@@ -53,6 +53,8 @@ export const adminDoneKey = (idempotencyId: string): string => `adminDone:${idem
 export const adminRateKey = (sub: string, hour: string): string => `adminRate:${sub}:${hour}`
 /** day: UTC 'YYYY-MM-DD'. */
 export const adminAddsKey = (sub: string, day: string): string => `adminAdds:${sub}:${day}`
+/** The latest completed allow-list change of an email (set when an allowFinish records ok). */
+export const adminAllowLatestKey = (email: string): string => `adminAllowLatest:${email}`
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -380,6 +382,31 @@ export const findDone: FindDone = (values, idempotencyId) => {
   const id = requireKeyPart(idempotencyId, 'idempotencyId')
   const key = adminDoneKey(id)
   return readDone(values.get(key), key)
+}
+
+// ---- the latest completed allow-list change of one email -----------------------------------------------------------
+
+/** What `adminAllowLatest:<email>` keeps: the idempotencyId and change of the last allow-list change that finished
+ *  ok. An older started change (its KV step still owed) is superseded by it and must never be completed. */
+export interface LatestAllowChange {
+  idempotencyId: string
+  change: 'add' | 'remove'
+  atMs: number
+}
+
+/** Reads the latest completed allow-list change of an email; null when none is stored; throws when damaged. */
+export function findLatestAllowChange(values: ReadonlyMap<string, unknown>, email: string): LatestAllowChange | null {
+  const key = adminAllowLatestKey(requireKeyPart(email, 'email'))
+  const raw = values.get(key)
+  if (raw === undefined) return null
+  if (!isRecord(raw)) throw unreadable(key)
+  const { idempotencyId, change, atMs } = raw
+  if (typeof idempotencyId !== 'string' || idempotencyId.length === 0 || idempotencyId.includes(':')) {
+    throw unreadable(key)
+  }
+  if (change !== 'add' && change !== 'remove') throw unreadable(key)
+  if (!isAmount(atMs)) throw unreadable(key)
+  return { idempotencyId, change, atMs }
 }
 
 // ---- the sweep: audit rows and done keys kept 12 months, expired nonces and day-old rate keys cleared --------

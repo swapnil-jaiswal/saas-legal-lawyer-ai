@@ -9,6 +9,7 @@ import type {
   AdminLedger, AdminRouteDeps, AdminSessionClaim, KvStep,
 } from '../signaturesAdmin'
 import { adminOperation, handleAdminRoute } from './admin'
+import { applyAdminOp } from '../ledgerAdmin'
 import { issueAdminNonce } from '../admin/adminNonce'
 import { adminNonceKey, adminOwnerKey, gateCheck } from '../ledgerAdminGate'
 
@@ -127,6 +128,7 @@ function memoryKv(entries: Record<string, string> = {}) {
   return {
     kv: kv as unknown as KVNamespace, store, puts: () => putCount,
     failReads: () => { readsFail = true }, failWrites: () => { writesFail = true }, failList: () => { listFails = true },
+    allowWrites: () => { writesFail = false },
     failGetsFrom: (n: number) => { failGetsFrom = n },
   }
 }
@@ -675,6 +677,86 @@ describe('handleAdminRoute: allow-add and allow-remove', () => {
       expect(res.status).toBe(400)
       expect(ledger.act).not.toHaveBeenCalled()
     }
+  })
+})
+
+describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
+  const NEW_ADVOCATE = 'new-advocate@example.com'
+  const NEW_SUB = 'sub-new-1'
+  const entries = (): Record<string, string> =>
+    baseEntries({ ['bind:' + NEW_ADVOCATE]: JSON.stringify({ sub: NEW_SUB }) })
+
+  /** A DO client that runs the real ledgerAdmin ops over a Map, as the durable object does. */
+  function pureLedger(): { ledger: AdminLedger; removed: string[] } {
+    const values = new Map<string, unknown>()
+    const removed: string[] = []
+    const act: AdminLedger['act'] = async (session, nowMs, idempotencyId, a, bodyHash) => {
+      const outcome = applyAdminOp(values, { op: 'adminAct', session, nowMs, idempotencyId, bodyHash, act: a })
+      for (const [key, value] of outcome.writes) {
+        if (value === null) values.delete(key)
+        else values.set(key, value)
+      }
+      return outcome.result
+    }
+    const ledger = {
+      act,
+      removeAccess: async (account: string) => { removed.push(account) },
+      read: async () => ({ ok: true, value: { rows: [], next: null } }),
+      signOut: async () => ({ ok: true }),
+      getBonus: async () => ({ drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }),
+    } as unknown as AdminLedger
+    return { ledger, removed }
+  }
+
+  it('add started with its KV write lost, remove completes, the add retried: 409 and nothing restored', async () => {
+    const mem = memoryKv(entries())
+    const { ledger, removed } = pureLedger()
+    // 1. Add: the KV put fails, so the DO records kv_failed and the KV step stays owed.
+    mem.failWrites()
+    const add = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(add.status).toBe(503)
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    mem.allowWrites()
+    // 2. A later remove for the same email completes.
+    const remove = await handleAdminRoute(
+      post('allow-remove', { email: NEW_ADVOCATE, idempotencyId: OTHER_ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(remove.status).toBe(200)
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    expect(removed).toEqual([NEW_SUB])
+    // 3. The older add is retried with its original id: 409 conflict, no KV put, no second removeAccess.
+    const putsBefore = mem.puts()
+    const retry = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(retry.status).toBe(409)
+    expect(await errorCode(retry)).toBe('conflict')
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    expect(mem.puts()).toBe(putsBefore)
+    expect(removed).toEqual([NEW_SUB])
+  })
+
+  it('the plain retry of the latest change (KV write lost, nothing later) still completes', async () => {
+    const mem = memoryKv(entries())
+    const { ledger } = pureLedger()
+    mem.failWrites()
+    const add = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(add.status).toBe(503)
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    mem.allowWrites()
+    const retry = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(retry.status).toBe(200)
+    // The finish step answers the stored first answer as applied; the same id can no longer be applied twice.
+    expect(await retry.json()).toEqual({ result: 'applied', before: false, after: true })
+    expect(mem.store.get('allow:' + NEW_ADVOCATE)).toBe('approved')
+    // A second retry of the finished change repeats its answer and writes nothing to KV again.
+    const putsAfterDone = mem.puts()
+    const again = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(again.status).toBe(200)
+    expect(await again.json()).toEqual({ result: 'repeat', before: false, after: true })
+    expect(mem.puts()).toBe(putsAfterDone)
   })
 })
 
