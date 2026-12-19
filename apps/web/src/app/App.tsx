@@ -2,6 +2,7 @@
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
@@ -32,7 +33,7 @@ import { clearStoredWords, trackPersonalWordsAccount } from '../features/dictati
 import { BackupPanel } from '../features/backup/BackupPanel';
 import { DisconnectDrive } from '../features/settings/DisconnectDrive';
 import { SignInAgainBar } from '../components/SignInAgainBar';
-import type { OneSignIn, OneSignInScreenProps, SyncLineProps } from '../contractAuth';
+import type { OneSignIn, OneSignInScreenProps } from '../contractAuth';
 import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
@@ -58,6 +59,13 @@ import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
+import type { WorkspaceTab } from './MatterWorkspace';
+import { useNavHistory } from './navHistory';
+import type { NavHistoryHandle } from './navHistory';
+import { forgetWaitingImport } from './useImport';
+import { forgetPastedImport } from '../features/matter/ImportPanel';
+import type { NavPlace } from './navHistory';
+import { announce } from '../ui/announce';
 import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
 import { CreditsView } from '../features/authorities/CreditsView';
 import { anyDraftHoldsIkData } from '../features/authorities/ikCreditHold';
@@ -103,6 +111,24 @@ const NAV: { id: View; labelKey: string }[] = [
   { id: 'settings', labelKey: 'nav.settings' },
 ];
 
+// Every view the address may name, and every tab of an open draft, in the order they are shown.
+const VIEW_IDS: readonly View[] = ['due', 'drafts', 'backup', 'settings', 'credits'];
+const WORKSPACE_TABS: readonly WorkspaceTab[] = ['entry', 'preview', 'sections', 'questions', 'authorities', 'export'];
+
+// The name of a view, in the interface language: the page title and the announcer say it, never a draft's name.
+const viewLabelKey = (view: View): string => NAV.find((item) => item.id === view)?.labelKey
+  ?? (view === 'credits' ? 's2cite.ik.credits_heading' : 'nav.due');
+
+// The catalogue keys of the workspace tabs, so the announcer can name a tab Back or Forward landed on.
+const TAB_LABEL_KEYS: Record<WorkspaceTab, string> = {
+  entry: 'workspace.tab.entry',
+  preview: 'workspace.tab.preview',
+  sections: 'workspace.tab.sections',
+  questions: 'workspace.tab.questions',
+  authorities: 'workspace.tab.authorities',
+  export: 'workspace.tab.export',
+};
+
 // The three ways the drafts view shows the same drafts: the version 1 list, the tracker table and the week.
 type DraftView = 'list' | 'tracker' | 'week';
 
@@ -117,8 +143,8 @@ const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 
 const viewButtonStyle = { minHeight: 44, padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
 const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 700, textDecoration: 'underline' } as const;
 
-// The one control that deletes the draft sits at the foot of its page, a step away from the work above it.
-const deleteRowStyle = { marginTop: 16 } as const;
+// The question that confirms the delete keeps its own row inside the "Draft actions" menu of the workspace header.
+const deleteRowStyle = { marginTop: 8 } as const;
 
 // Opening another draft while Dictate is recording or holds text not yet put in the draft: the same in-page
 // choice the workspace's Close shows, in the same words.
@@ -372,9 +398,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [dictation, setDictation] = useState<DictationStatus | undefined>(undefined);
   const [reloadToken, setReloadToken] = useState(0);
 
-  // The dictation hook keeps the relay's seconds left to itself; each /v1/dictate answer carries it. The meter reads
-  // it from that answer as the workspace's fetch returns, so it moves after every dictated piece and never asks /v1/me
-  // again or makes a request of its own for each second.
+  // The dictation hook keeps the relay's seconds left to itself; each /v1/dictate answer carries it. The dictation
+  // line beside the Dictate button reads it from that answer as the workspace's fetch returns, so it moves after every
+  // dictated piece and never asks /v1/me again or makes a request of its own for each second.
   const workspaceFetch = p.workspace?.fetchImpl;
   const fetchForWorkspace = useCallback(
     async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -392,6 +418,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   );
 
   const [view, setView] = useState<View>('due');
+  // The tab of the open draft, held here so the address and Back can name it.
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('entry');
+  // The new-draft form is closed once drafts exist; it opens on the button beside the heading.
+  const [newDraftOpen, setNewDraftOpen] = useState(false);
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
@@ -403,6 +433,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [frontSignal, setFrontSignal] = useState(0);
   // The question that deletes the open draft. It is a question, not a step: nothing is deleted until it is answered.
   const [deleteAsking, setDeleteAsking] = useState(false);
+  // A draft place read from the address on first load waits here until the list is in and the draft exists.
+  const [pendingPlace, setPendingPlace] = useState<NavPlace | null>(null);
+  // Bumped when a delete the store refuses leaves the draft open: the focus goes back to "Delete this draft" or the notice.
+  const [deleteFailedTick, setDeleteFailedTick] = useState(0);
 
   // What the drafts view is showing: the version 1 list of editable rows first, then the tracker and the week.
   const [draftView, setDraftView] = useState<DraftView>('list');
@@ -705,7 +739,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, []);
 
   // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read
-  // again so the meter starts the new day without a reload. The timer is set again for the next day.
+  // again so the minutes line starts the new day without a reload. The timer is set again for the next day.
   useEffect(() => {
     if (sessionSub === null) return undefined;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -850,6 +884,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
+  // The tab asked for with that draft: a list press asks for Entry, Back or Forward for its own place's tab.
+  const pendingOpenTabRef = useRef<WorkspaceTab>('entry');
+  // Back or Forward asked for a ghost (deleted or unknown) draft entry while dictation was pending: "Close anyway"
+  // runs this fallback after the flush instead of opening a draft.
+  const pendingGhostRef = useRef<(() => void) | null>(null);
+  // Whether the pending question was asked by Back or Forward ('place') or by a press in a list ('list').
+  const pendingOpenByRef = useRef<'list' | 'place'>('list');
+  // Counts the asks to show a draft: an awaited flush answers the latest ask only.
+  const switchSeq = useRef(0);
+  // The address handles of useNavHistory (replace the next entry, put a kept place back in the address).
+  const navHandleRef = useRef<NavHistoryHandle | null>(null);
   // The "Go back" answer of that notice: the keyboard moves to it when the notice appears.
   const goBackButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -858,6 +903,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const bringDraftToFront = useCallback((): void => {
     setPendingOpenId(null);
     pendingOpenerRef.current = null;
+    pendingGhostRef.current = null;
+    pendingOpenByRef.current = 'list';
     setDraftInFront(true);
     setFrontSignal((count) => count + 1);
   }, []);
@@ -867,8 +914,67 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   useEffect(() => {
     setPendingOpenId(null);
     pendingOpenerRef.current = null;
+    pendingGhostRef.current = null;
+    pendingOpenByRef.current = 'list';
   }, [drafts.openId, sessionSub]);
-  // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it.
+
+  // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
+  // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
+  // if dictation is still waiting, the microphone stops and the page asks first, remembering the target draft and its
+  // tab; otherwise the open draft's newest words are flushed first, and a refused write keeps the current draft and
+  // place instead of leaving words behind.
+  const switchToDraft = useCallback(
+    (id: string, tab: WorkspaceTab, opener: HTMLElement | null, by: 'list' | 'place'): void => {
+      const from = drafts.openId;
+      const seq = ++switchSeq.current;
+      if (id !== from) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          pendingOpenerRef.current = opener;
+          pendingOpenTabRef.current = tab;
+          pendingOpenByRef.current = by;
+          pendingGhostRef.current = null;
+          setPendingOpenId(id);
+          // The popstate has already moved the address to the refused entry: put back the place still shown.
+          if (by === 'place') navHandleRef.current?.syncAddress();
+          return;
+        }
+      }
+      const show = (): void => {
+        if (seq !== switchSeq.current) return;
+        setPendingOpenId(null);
+        if (by === 'list') {
+          openerRef.current = opener;
+          pendingOpenerRef.current = null;
+        }
+        returnFocusToOpener.current = false;
+        if (id !== from) openById(id);
+        // The Drafts view is set only once the switch succeeds, so a refused switch keeps the view it was on.
+        if (by === 'place') setView('drafts');
+        setWorkspaceTab(tab);
+        bringDraftToFront();
+        if (by === 'place') announce(t(TAB_LABEL_KEYS[tab]));
+      };
+      if (id === from) {
+        show();
+        return;
+      }
+      void flushOpenDraft().then((stored) => {
+        if (seq !== switchSeq.current) return;
+        if (!stored) {
+          // The current draft and place stay; the address is put back on the place that is still shown.
+          if (by === 'place') navHandleRef.current?.syncAddress();
+          return;
+        }
+        show();
+      });
+    },
+    [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t],
+  );
+
+  // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. It starts on
+  // the Entry tab, as a draft always has.
   const openDraft = useCallback(
     (id: string, clicked?: HTMLElement | null): void => {
       // A question asked about one draft is never left open on another.
@@ -877,35 +983,43 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // previous control), so a list passes the row that was pressed. Without one, the focused control opened it.
       const active = document.activeElement;
       const opener = clicked ?? (active instanceof HTMLElement ? active : null);
-      if (id !== drafts.openId) {
-        const guard = dictationGuard.current;
-        if (guard !== null && guard.hasPending()) {
-          guard.stopRecording();
-          pendingOpenerRef.current = opener;
-          setPendingOpenId(id);
-          return;
-        }
-      }
-      setPendingOpenId(null);
-      pendingOpenerRef.current = null;
-      openerRef.current = opener;
-      returnFocusToOpener.current = false;
-      openById(id);
-      bringDraftToFront();
+      switchToDraft(id, 'entry', opener, 'list');
     },
-    [drafts.openId, openById, bringDraftToFront],
+    [switchToDraft],
   );
 
-  // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go.
+  // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go. It starts on the tab
+  // that asked for it, as any opened draft does, and closing it later returns the keyboard to the control that asked.
   const openPendingDraft = useCallback((): void => {
     if (pendingOpenId === null) return;
+    const id = pendingOpenId;
+    const tab = pendingOpenTabRef.current;
+    const ghost = pendingGhostRef.current;
+    const by = pendingOpenByRef.current;
+    const opener = pendingOpenerRef.current;
+    const seq = ++switchSeq.current;
     setPendingOpenId(null);
-    openerRef.current = pendingOpenerRef.current;
-    pendingOpenerRef.current = null;
-    returnFocusToOpener.current = false;
-    openById(pendingOpenId);
-    bringDraftToFront();
-  }, [pendingOpenId, openById, bringDraftToFront]);
+    pendingGhostRef.current = null;
+    pendingOpenByRef.current = 'list';
+    void flushOpenDraft().then((stored) => {
+      if (seq !== switchSeq.current) return;
+      if (!stored) {
+        // The current draft and place stay; the address is put back on the place that is still shown.
+        if (by === 'place') navHandleRef.current?.syncAddress();
+        return;
+      }
+      if (ghost !== null) {
+        ghost();
+        return;
+      }
+      openerRef.current = opener;
+      pendingOpenerRef.current = null;
+      returnFocusToOpener.current = false;
+      openById(id);
+      setWorkspaceTab(tab);
+      bringDraftToFront();
+    });
+  }, [pendingOpenId, flushOpenDraft, openById, bringDraftToFront]);
 
   // "Go back" keeps the open draft and its dictation, so the keyboard returns to the row that asked to open another
   // draft; when that row is gone, it starts at the heading of what is in front: the open draft's own name when the
@@ -913,6 +1027,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // workspace heading being folded away then). Nothing is moved in front: the list stays in front only if it was.
   const goBackFromPendingOpen = useCallback((): void => {
     setPendingOpenId(null);
+    pendingGhostRef.current = null;
+    const by = pendingOpenByRef.current;
+    pendingOpenByRef.current = 'list';
+    // The popstate has already moved the address to the refused entry: put back the place still shown.
+    if (by === 'place') navHandleRef.current?.syncAddress();
     const opener = pendingOpenerRef.current;
     pendingOpenerRef.current = null;
     if (opener !== null && opener.isConnected) {
@@ -931,11 +1050,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (pendingOpenId !== null) goBackButtonRef.current?.focus();
   }, [pendingOpenId]);
 
-  // Closing a draft puts the drafts view in front: the meter and the list are what the advocate works from next.
+  // Closing a draft puts the drafts view in front: the status row and the list are what the advocate works from next.
   const closeDraft = useCallback((): void => {
+    switchSeq.current += 1;
     setDeleteAsking(false);
     setPendingOpenId(null);
+    pendingGhostRef.current = null;
     openById(null);
+    setWorkspaceTab('entry');
     void reload();
     setView('drafts');
     returnFocusToOpener.current = true;
@@ -948,6 +1070,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [topSignal, setTopSignal] = useState(0);
   const viewRef = useRef(view);
   const focusDraftsNext = useRef(false);
+  const focusViewHeadingNext = useRef(false);
+  const newDraftFormRef = useRef<HTMLDivElement | null>(null);
+  const newDraftFormWasOpen = useRef(false);
   viewRef.current = view;
   useEffect(() => {
     if (topSignal === 0) return;
@@ -956,10 +1081,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     } catch {
       // A browser without scrolling keeps the page where it is.
     }
-    // Credits is reached from the foot of the page and Drafts after a delete took the pressed button away, so reading
-    // starts at the view's heading, not at a link left behind or at the top of the page.
-    const headingId = viewRef.current === 'credits' ? 'credits-heading' : focusDraftsNext.current ? 'drafts-heading' : null;
+    // Credits is reached from the foot of the page, Drafts after a delete took the pressed button away, and a view
+    // Back or Forward lands on has no pressed button at all, so reading starts at the view's heading.
+    const focusHeading = focusDraftsNext.current || focusViewHeadingNext.current;
     focusDraftsNext.current = false;
+    focusViewHeadingNext.current = false;
+    const headingId = viewRef.current === 'credits' ? 'credits-heading' : focusHeading ? `${viewRef.current}-heading` : null;
     if (headingId !== null) {
       const heading = document.getElementById(headingId);
       if (heading !== null) {
@@ -994,11 +1121,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
     setPendingOpenId(null);
-    setView(NAV.find((item) => item.id === id)?.id ?? 'due');
+    pendingGhostRef.current = null;
+    const next = NAV.find((item) => item.id === id)?.id ?? 'due';
+    setView(next);
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
+    announce(t(viewLabelKey(next)));
     void reload();
-  }, [reload]);
+  }, [reload, t]);
 
   // The folded draft may still be writing its last words when a list is already in front: the list follows that write.
   const draftInFrontRef = useRef(draftInFront);
@@ -1012,6 +1142,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const openCredits = useCallback((): void => {
     setDeleteAsking(false);
     setPendingOpenId(null);
+    pendingGhostRef.current = null;
     setView('credits');
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -1025,19 +1156,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The heading takes the focus with tabindex -1, and the page its top. MatterWorkspace is not touched: the heading
   // is its own, and this only says where reading starts. The workspace reads its own record before it draws that
-  // heading, so this asks again for a moment rather than once.
+  // heading, so this waits for that heading for a moment rather than asking once. It watches the page for the heading
+  // and focuses it in the same task that draws it: a timer that only looked again every few milliseconds left the
+  // drawn draft with the keyboard on <body> until its next look (the week view's buttons are hidden by then).
   useEffect(() => {
     if (!routed || !draftInFront || frontSignal === 0 || focusedForSignal.current === frontSignal) return undefined;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let watcher: MutationObserver | null = null;
+    const stop = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      watcher?.disconnect();
+      watcher = null;
+    };
     const start = (): void => {
+      if (focusedForSignal.current === frontSignal) return;
       const heading = document.getElementById('workspace-heading');
-      if (heading === null) {
+      if (heading === null || draftPageRef.current?.hidden !== false) {
         // A store that has not answered within a second and a half has its own notice on screen, and nothing to focus.
-        tries += 1;
-        if (tries < 60) timer = setTimeout(start, 25);
+        if (timer === null) {
+          tries += 1;
+          if (tries < 60) timer = setTimeout(() => { timer = null; start(); }, 25);
+          else stop();
+        }
+        if (watcher === null && tries < 60 && typeof MutationObserver === 'function') {
+          watcher = new MutationObserver(() => start());
+          watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+        }
         return;
       }
+      stop();
       focusedForSignal.current = frontSignal;
       // The tabs are drawn before the heading. Someone already at work in the draft keeps the focus where it is.
       const held = document.activeElement;
@@ -1051,9 +1200,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }
     };
     start();
-    return () => {
-      if (timer !== null) clearTimeout(timer);
-    };
+    return stop;
   }, [routed, draftInFront, frontSignal]);
 
   // The question takes the focus on the answer that keeps the draft, so a second press is always a considered one.
@@ -1062,15 +1209,25 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [deleteAsking]);
 
   // Escape is the same answer as "Keep it": the question closes and the focus goes back to the press that asked.
+  // The question sits inside the "Draft actions" menu, so its Escape is heard in the capture phase and goes no
+  // further: the menu stays open (the menu's own Escape would close it and take the focus off the question) and the
+  // press that asked, now back in the menu, takes the focus again. It acts only while the focus is inside the
+  // question: an Escape pressed anywhere else on the page is left to that place.
   useEffect(() => {
     if (!deleteAsking) return undefined;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
+      const question = document.getElementById('delete-question');
+      const group = question === null ? null : question.closest('[role="group"]');
+      const held = document.activeElement;
+      if (group === null || held === null || !group.contains(held)) return;
+      event.preventDefault();
+      event.stopPropagation();
       setDeleteAsking(false);
       returnFocusToDelete.current = true;
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [deleteAsking]);
 
   useEffect(() => {
@@ -1078,6 +1235,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     returnFocusToDelete.current = false;
     deleteButtonRef.current?.focus();
   }, [deleteAsking]);
+
+  // A delete the store refused leaves the draft open: the focus goes back to "Delete this draft", or to the notice
+  // that says why when that button is not on the page.
+  useEffect(() => {
+    if (deleteFailedTick === 0) return;
+    const button = deleteButtonRef.current;
+    if (button !== null) {
+      button.focus();
+      return;
+    }
+    const notice = document.querySelector<HTMLElement>('.app-banner[role="status"]');
+    if (notice !== null) {
+      notice.setAttribute('tabindex', '-1');
+      notice.focus();
+    }
+  }, [deleteFailedTick]);
 
   const keepDraft = useCallback((): void => {
     setDeleteAsking(false);
@@ -1101,7 +1274,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         gone = false;
       }
       // The account may have been left while the delete ran: the next account's screen is told nothing.
-      if (!gone || !isOpen(store)) return;
+      if (!isOpen(store)) return;
+      // A delete the store refused (or a draft that changed elsewhere) leaves the page on the draft: the focus goes
+      // back to "Delete this draft" or to the notice that says why.
+      if (!gone) {
+        setDeleteFailedTick((tick) => tick + 1);
+        return;
+      }
+      // Whatever the deleted draft kept in the browser for Keep or Discard goes with it.
+      forgetWaitingImport(id);
+      forgetPastedImport(id);
       setView('drafts');
       setDraftInFront(false);
       focusDraftsNext.current = true;
@@ -1125,6 +1307,193 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [editingRecord]);
   const annexureRules = useAnnexureRuleLibrary(annexureCourt?.id ?? '', annexureCourt?.name ?? '', { newId, now });
 
+  // The list and the open draft. They stay above the sign-in returns with the hooks that read them: the place the
+  // address keeps, and the page title, are asked every render, signed in or not.
+  const rows: DraftMeta[] = useMemo(() => drafts.drafts ?? [], [drafts.drafts]);
+  // The list is null while the account's store is read, and after a read that failed.
+  const loading = drafts.drafts === null && drafts.notice === null;
+  const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
+  // The record of the open draft, once it has been read: the page the advocate works on. While it is still being read,
+  // this is null, so the drafts view is what shows and never an empty page. A draft deleted elsewhere stays on its page
+  // until it is closed, because words typed here may not be stored anywhere yet.
+  const openRecord =
+    editingRecord !== null && editingRecord.meta.id === drafts.openId && !editingRecord.meta.deleted ? editingRecord : null;
+  const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
+  // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
+  const draftShown = openRecord !== null && draftInFront;
+
+  // The place the address holds: the view, the draft's own random id when a draft is in front, and its tab. Never a
+  // title, a name or any word of the draft. A draft place read on first load keeps its address while it waits.
+  const draftInPlace = draftInFront && drafts.openId !== null ? drafts.openId : null;
+  const place: NavPlace = useMemo(
+    () => pendingPlace ?? { view, draft: draftInPlace, tab: draftInPlace === null ? null : workspaceTab },
+    [pendingPlace, view, draftInPlace, workspaceTab],
+  );
+  // Back or Forward brings the place of that history entry in front, opening its draft when it has to. It says the
+  // new view or tab in the announcer, and starts reading where a press would: the view's heading when no draft shows,
+  // the draft's own heading and top when one does. A draft that is deleted or not in the list leaves no ghost: it is
+  // closed and the Drafts view shows, with #/drafts in the address.
+  const applyPlace = useCallback((next: NavPlace): void => {
+    const nextView = VIEW_IDS.find((id) => id === next.view) ?? 'due';
+    setDeleteAsking(false);
+    setPendingOpenId(null);
+    pendingGhostRef.current = null;
+    switchSeq.current += 1;
+    if (next.draft === null) {
+      setPendingPlace(null);
+      setView(nextView);
+      setDraftInFront(false);
+      focusViewHeadingNext.current = true;
+      setTopSignal((count) => count + 1);
+      announce(t(viewLabelKey(nextView)));
+      return;
+    }
+    const nextTab = WORKSPACE_TABS.find((id) => id === next.tab) ?? 'entry';
+    if (drafts.drafts === null && drafts.notice === null) {
+      // The list has not loaded yet: the place waits for it, and is opened once the list is in and the draft exists.
+      setView('drafts');
+      setPendingPlace({ view: 'drafts', draft: next.draft, tab: nextTab });
+      return;
+    }
+    setPendingPlace(null);
+    const targetId = next.draft;
+    const known = drafts.drafts !== null && rows.some((draft) => draft.id === targetId && !draft.deleted);
+    if (!known) {
+      // A ghost entry: the draft is closed through the same awaited flush as any switch, and the address it came from
+      // is replaced by #/drafts so Back leaves instead of bouncing onto the same entry again. The Drafts view is not
+      // shown until the flush has answered, so a refused write keeps the page the advocate is on. If dictation is
+      // still waiting, the guard is asked first, as for any other draft switch.
+      const run = (): void => {
+        navHandleRef.current?.replaceNext();
+        setView('drafts');
+        openById(null);
+        setWorkspaceTab('entry');
+        setDraftInFront(false);
+        focusViewHeadingNext.current = true;
+        setTopSignal((count) => count + 1);
+        announce(t(viewLabelKey('drafts')));
+      };
+      const seq = ++switchSeq.current;
+      const finish = (): void => {
+        if (seq !== switchSeq.current) return;
+        run();
+      };
+      if (drafts.openId !== null) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          pendingOpenerRef.current = null;
+          pendingOpenTabRef.current = nextTab;
+          pendingOpenByRef.current = 'place';
+          pendingGhostRef.current = run;
+          setPendingOpenId(targetId);
+          navHandleRef.current?.syncAddress();
+          return;
+        }
+      }
+      if (drafts.openId === null) {
+        finish();
+        return;
+      }
+      void flushOpenDraft().then((stored) => {
+        if (seq !== switchSeq.current) return;
+        if (!stored) {
+          navHandleRef.current?.syncAddress();
+          return;
+        }
+        finish();
+      });
+      return;
+    }
+    // Another draft replaces the open one through the same path as a list press: the dictation guard first, then the
+    // awaited flush; a refused write keeps the current draft and place (the address is put back on them). The Drafts
+    // view is set only once the switch succeeds, so a refused switch keeps the view it was on.
+    if (drafts.openId !== targetId) {
+      switchToDraft(targetId, nextTab, null, 'place');
+      return;
+    }
+    setView('drafts');
+    setWorkspaceTab(nextTab);
+    bringDraftToFront();
+    announce(t(TAB_LABEL_KEYS[nextTab]));
+  }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft]);
+  const navHandle = useNavHistory(place, applyPlace, VIEW_IDS, WORKSPACE_TABS);
+  navHandleRef.current = navHandle;
+
+  // A draft place read from the address on first load: once the list is in, the draft is opened on its tab through the
+  // same guarded, flushed path as any other draft switch. A draft that is deleted or not in the list falls back to the
+  // Drafts view, and its ghost entry is replaced by #/drafts.
+  useEffect(() => {
+    if (pendingPlace === null || pendingPlace.draft === null) return;
+    if (drafts.drafts === null && drafts.notice === null) return;
+    const id = pendingPlace.draft;
+    const nextTab = WORKSPACE_TABS.find((item) => item === pendingPlace.tab) ?? 'entry';
+    const known = drafts.drafts !== null && rows.some((draft) => draft.id === id && !draft.deleted);
+    setPendingPlace(null);
+    if (!known) {
+      const run = (): void => {
+        navHandleRef.current?.replaceNext();
+        setView('drafts');
+        openById(null);
+        setWorkspaceTab('entry');
+        setDraftInFront(false);
+        focusViewHeadingNext.current = true;
+        setTopSignal((count) => count + 1);
+        announce(t(viewLabelKey('drafts')));
+      };
+      const seq = ++switchSeq.current;
+      const finish = (): void => {
+        if (seq !== switchSeq.current) return;
+        run();
+      };
+      if (drafts.openId !== null) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          pendingOpenerRef.current = null;
+          pendingOpenTabRef.current = nextTab;
+          pendingOpenByRef.current = 'place';
+          pendingGhostRef.current = run;
+          setPendingOpenId(id);
+          navHandleRef.current?.syncAddress();
+          return;
+        }
+      }
+      if (drafts.openId === null) {
+        finish();
+        return;
+      }
+      void flushOpenDraft().then((stored) => {
+        if (seq !== switchSeq.current) return;
+        if (!stored) {
+          navHandleRef.current?.syncAddress();
+          return;
+        }
+        finish();
+      });
+      return;
+    }
+    setView('drafts');
+    switchToDraft(id, nextTab, null, 'place');
+  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft]);
+
+  // With no draft the new-draft form is open; once drafts exist it opens from the button beside the heading. The form
+  // stays mounted, hidden while closed, so a half-typed title is kept; opening it puts the focus on the title field.
+  const newDraftFormOpen = !loading && (rows.length === 0 || newDraftOpen);
+  useEffect(() => {
+    const wasOpen = newDraftFormWasOpen.current;
+    newDraftFormWasOpen.current = newDraftFormOpen;
+    if (!newDraftFormOpen || wasOpen) return;
+    const title = newDraftFormRef.current?.querySelector<HTMLInputElement>('input[type="text"]');
+    if (title !== null && title !== undefined) title.focus();
+  }, [newDraftFormOpen]);
+
+  // The title names the view, in the interface language, and never the draft. Before sign-in no view is shown, so the
+  // title is the app's own name.
+  useEffect(() => {
+    document.title = session === null ? 'Arzi' : t(viewLabelKey(view));
+  }, [view, t, session]);
+
   // The sign-in screen's one-button props, only in redirect mode: a plain GoogleAuth and a relay that does not offer
   // one sign-in keep the older screen, whose button Google draws.
   const signInScreen: OneSignInScreenProps = oneSignIn === null || !redirectMode
@@ -1140,8 +1509,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           },
         },
       };
-  // The small line of SyncStatus is shown only in redirect mode: the older button path stays exactly as it was.
-  const syncLine: SyncLineProps = redirectMode ? { line: true } : {};
+  // The small line of SyncStatus is shown in the quiet status row of Due and Drafts; the settings screen carries the
+  // full card.
 
   if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} {...signInScreen} />;
   if (authError !== null) {
@@ -1202,26 +1571,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </div>
     );
 
-  const rows: DraftMeta[] = drafts.drafts ?? [];
-  // The list is null while the account's store is read, and after a read that failed.
-  const loading = drafts.drafts === null && drafts.notice === null;
   const loadingDrafts = (
     <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
       Loading drafts…
     </p>
   );
-  const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
-
-  // The record of the open draft, once it has been read: the page the advocate works on. While it is still being read,
-  // this is null, so the drafts view is what shows and never an empty page. A draft deleted elsewhere stays on its page
-  // until it is closed, because words typed here may not be stored anywhere yet.
-  const openRecord =
-    editingRecord !== null && editingRecord.meta.id === drafts.openId && !editingRecord.meta.deleted ? editingRecord : null;
-  const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
-  // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
-  const draftShown = openRecord !== null && draftInFront;
-
-
   // The drafts view. The list comes first because that is what an advocate's six drafts looked like before; the
   // tracker and the week are one press away, over the same drafts and the same store.
   const draftsBody =
@@ -1253,6 +1607,36 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     );
 
   const workspace = p.workspace;
+  // The one control that deletes the open draft lives in the workspace header's "Draft actions" menu. One press asks
+  // the question and the second deletes; the question keeps the words, the role and the focus on "Keep it" it had.
+  const deleteActions: ReactNode =
+    openRecord === null || deletedElsewhere ? undefined : deleteAsking ? (
+      <div className="app-banner" role="group" aria-labelledby="delete-question" style={deleteRowStyle}>
+        <p id="delete-question" role="alert" style={{ margin: 0 }}>
+          {t('drafts.delete_question', { title: openRecord.meta.title })}
+        </p>
+        <button type="button" onClick={deleteThisDraft}>
+          {t('drafts.delete')}
+        </button>
+        <button type="button" ref={keepButtonRef} onClick={keepDraft}>
+          {t('drafts.delete_keep')}
+        </button>
+      </div>
+    ) : (
+      <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
+        {t('drafts.delete_this')}
+      </button>
+    );
+  // The controlled tab and the header actions are the shared contract of the workspace header; the spread keeps this
+  // file building against the base before that piece lands too.
+  const workspaceExtras = {
+    tab: workspaceTab,
+    onTab: setWorkspaceTab,
+    ...(deleteActions === undefined ? {} : { headerActions: deleteActions }),
+    // When the "Draft actions" menu closes (a press outside, Escape, the menu button), the delete question it held is
+    // cleared too. The workspace calls this optional prop; it is passed through this spread until the workspace has it.
+    onMenuClosed: () => { setDeleteAsking(false); },
+  };
   // The switch beside the fields of the draft is handed down only while the draft is in front. A view in front of it
   // shows the one on the settings screen instead, so the page never holds two boxes that say the same state, and a
   // press of Alt and H is answered by the one listener mounted above both.
@@ -1283,36 +1667,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
+        {...workspaceExtras}
       />
     ) : null;
 
-  // The draft's own page: the workspace, and under it the one control that deletes the draft. Both live in a wrapper
-  // that is hidden, not unmounted, while a view is in front, so a typed word and a running request are still there
-  // when the advocate comes back to it.
+  // The draft's own page: the workspace, in a wrapper that is hidden, not unmounted, while a view is in front, so a
+  // typed word and a running request are still there when the advocate comes back to it. Deleting is in the header.
   const draftPage =
     openRecord === null ? null : (
       <div ref={draftPageRef} hidden={!draftShown}>
         {deletedElsewhere ? <p className="app-banner" role="status">{t('drafts.deleted_elsewhere')}</p> : null}
         {workspaceView}
-        {deletedElsewhere ? null : deleteAsking ? (
-          <div className="app-banner" role="group" aria-labelledby="delete-question" style={deleteRowStyle}>
-            <p id="delete-question" role="alert" style={{ margin: 0 }}>
-              {t('drafts.delete_question', { title: openRecord.meta.title })}
-            </p>
-            <button type="button" onClick={deleteThisDraft}>
-              {t('drafts.delete')}
-            </button>
-            <button type="button" ref={keepButtonRef} onClick={keepDraft}>
-              {t('drafts.delete_keep')}
-            </button>
-          </div>
-        ) : (
-          <div style={deleteRowStyle}>
-            <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
-              {t('drafts.delete_this')}
-            </button>
-          </div>
-        )}
       </div>
     );
 
@@ -1353,6 +1718,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     ) : view === 'settings' ? (
       <section aria-labelledby="settings-heading">
         <h1 id="settings-heading" className="view-heading">{t('nav.settings')}</h1>
+        {/* The full usage meter and the Drive card live here; Due and Drafts carry only one quiet status row. */}
+        <UsageMeter usage={usage} loading={usageLoading} />
+        {account === null ? null : (
+          <SyncStatus
+            state={drafts.sync.state}
+            lastSyncedAt={drafts.sync.lastSyncedAt}
+            onSyncNow={drafts.syncNow}
+            onConnect={drafts.connectDrive}
+            pending={drafts.sync.pending === true}
+          />
+        )}
         <LanguageSettings
           t={t}
           uiLang={uiLang}
@@ -1405,38 +1781,56 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </section>
     ) : view === 'drafts' ? (
       <section aria-labelledby="drafts-heading">
-        <h1 id="drafts-heading" className="view-heading">{t('nav.drafts')}</h1>
-        <NewDraftForm
-          // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
-          // starts with a copy of the default set of page values of its document type, when one is named.
-          onCreate={(input) => {
-            const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
-            const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
-            const copy = set === null ? undefined : draftSettingsFromSet(set);
-            // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
-            // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
-            const settings = copy === undefined || input.ownPaper === undefined
-              ? copy
-              : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
-            return drafts.createDraft({
-              title: input.title,
-              paperSize: input.paperSize,
-              ...(input.docType === undefined ? {} : { docType: input.docType }),
-              draftLanguage,
-              draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
-              ...(settings === undefined ? {} : { pageSettings: settings }),
-            });
-          }}
-          // The paper control starts on the paper of the type's default set, and moves with the type until the
-          // advocate picks one; a set that prints on its own size is named in the form, with that size.
-          setPaperFor={(docType) => {
-            const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
-            return set === null ? null : { paper: set.values.paper, setName: set.name };
-          }}
-          docTypeChoices={DOC_TYPE_CHOICES}
-          defaultDocType={DOC_TYPE_CHOICES[0]?.id}
-          t={t}
-        />
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <h1 id="drafts-heading" className="view-heading">{t('nav.drafts')}</h1>
+          {rows.length > 0 ? (
+            <button
+              type="button"
+              className="btn-quiet"
+              aria-expanded={newDraftFormOpen}
+              aria-controls="new-draft-form"
+              onClick={() => setNewDraftOpen((open) => !open)}
+            >
+              {t('design_a.new_draft')}
+            </button>
+          ) : null}
+        </div>
+        {/* With no drafts the form is open at once; once drafts exist the list comes first and "+ New draft" opens it.
+            It stays mounted, hidden while closed, so a half-typed title is kept. */}
+        <div id="new-draft-form" ref={newDraftFormRef} hidden={!newDraftFormOpen}>
+            <NewDraftForm
+              // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
+              // starts with a copy of the default set of page values of its document type, when one is named.
+              onCreate={(input) => {
+                const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
+                const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+                const copy = set === null ? undefined : draftSettingsFromSet(set);
+                // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
+                // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
+                const settings = copy === undefined || input.ownPaper === undefined
+                  ? copy
+                  : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
+                setNewDraftOpen(false);
+                return drafts.createDraft({
+                  title: input.title,
+                  paperSize: input.paperSize,
+                  ...(input.docType === undefined ? {} : { docType: input.docType }),
+                  draftLanguage,
+                  draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
+                  ...(settings === undefined ? {} : { pageSettings: settings }),
+                });
+              }}
+              // The paper control starts on the paper of the type's default set, and moves with the type until the
+              // advocate picks one; a set that prints on its own size is named in the form, with that size.
+              setPaperFor={(docType) => {
+                const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+                return set === null ? null : { paper: set.values.paper, setName: set.name };
+              }}
+              docTypeChoices={DOC_TYPE_CHOICES}
+              defaultDocType={DOC_TYPE_CHOICES[0]?.id}
+              t={t}
+            />
+        </div>
         <div role="group" aria-label={t('drafts.view.label')} style={viewSwitchStyle}>
           {DRAFT_VIEWS.map((option) => (
             <button
@@ -1472,15 +1866,54 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   const pendingOpenWords = dictationLeaveWords[uiLang] ?? dictationLeaveWords.en;
 
+  // One quiet status row above Due and Drafts: what usage stands at, where drafts are saved, and the way to the full
+  // cards in Settings. A real sync failure keeps its alert, in full.
+  const statusRow = draftShown || account === null || (view !== 'due' && view !== 'drafts') ? null : (
+    <div className="status-row">
+      <UsageMeter usage={usage} loading={usageLoading} compact />
+      {drafts.sync.state === 'error' ? (
+        <SyncStatus
+          state={drafts.sync.state}
+          lastSyncedAt={drafts.sync.lastSyncedAt}
+          onSyncNow={drafts.syncNow}
+          onConnect={drafts.connectDrive}
+          pending={drafts.sync.pending === true}
+        />
+      ) : (
+        <SyncStatus
+          state={drafts.sync.state}
+          lastSyncedAt={drafts.sync.lastSyncedAt}
+          onSyncNow={drafts.syncNow}
+          onConnect={drafts.connectDrive}
+          pending={drafts.sync.pending === true}
+          line
+        />
+      )}
+      <a
+        href="#/settings"
+        onClick={(event) => {
+          event.preventDefault();
+          chooseView('settings');
+        }}
+      >
+        {t('nav.settings')}
+      </a>
+    </div>
+  );
+
+  // The layout's current-item kind is part of the shared contract; the spread keeps this file building before that
+  // piece lands too. Inside an open draft the view "Drafts" is current with aria-current="true".
+  const layoutExtra = { currentKind: draftShown ? ('true' as const) : ('page' as const) };
+
   return (
     <AppLayout
       email={session.email}
       nav={NAV.map((item) => ({ id: item.id, label: t(item.labelKey) }))}
-      // While the draft is in front, no view is the page the advocate is on: the draft is.
-      current={draftShown ? '' : view}
+      current={draftShown ? 'drafts' : view}
       onNavigate={chooseView}
       onSignOut={signOut}
       banner={banner}
+      {...layoutExtra}
     >
       {signInAgainBar}
       {stillOpenBar}
@@ -1498,25 +1931,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           </div>
         </div>
       )}
-      {/* The meter and the Drive box belong to the views the navigation opens: the open draft is not one of them, so
-          they are not on its page. Neither holds anything the advocate typed. */}
-      {draftShown ? null : (
-        <UsageMeter usage={usage} loading={usageLoading} {...(dictation === undefined ? {} : { dictation })} />
-      )}
-      {draftShown || account === null ? null : (
-        <SyncStatus
-          state={drafts.sync.state}
-          lastSyncedAt={drafts.sync.lastSyncedAt}
-          onSyncNow={drafts.syncNow}
-          onConnect={drafts.connectDrive}
-          pending={drafts.sync.pending === true}
-          {...syncLine}
-        />
-      )}
       {unsavedField}
-      {/* The list, the tracker, the week and the due list, folded away under the open draft rather than unmounted: a
-          title half typed into the new-draft form and the filters the advocate chose are still there when it closes. */}
-      <div hidden={draftShown}>{body}</div>
+      <div hidden={draftShown}>
+        {statusRow}
+        {body}
+      </div>
       {draftPage}
       <p className="app-note">{t('workspace.app.first_draft_note')}</p>
       {/* The foot of every signed-in screen: the one way to the Credits view, and only while their data is really used:

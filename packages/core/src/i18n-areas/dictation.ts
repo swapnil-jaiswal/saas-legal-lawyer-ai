@@ -32,8 +32,8 @@ export const dictationWords: UiCatalogue = {
   // The recording row.
   'dictation.live.stopped': { en: 'Recording stopped', hi: 'रिकॉर्डिंग रुक गई' },
   'dictation.live.waiting_mic': { en: 'Waiting for the microphone', hi: 'माइक्रोफ़ोन की प्रतीक्षा हो रही है' },
-  'dictation.minutes_left': { en: '{minutes} minutes left today', hi: 'आज {minutes} मिनट शेष' },
-  'dictation.minutes_left_one': { en: '{minutes} minute left today', hi: 'आज {minutes} मिनट शेष है' },
+  'dictation.minutes_left': { en: 'Dictation: {minutes} min left today', hi: 'बोलकर लिखना: आज {minutes} मिनट शेष' },
+  'dictation.minutes_left_one': { en: 'Dictation: 1 min left today', hi: 'बोलकर लिखना: आज 1 मिनट शेष' },
 
   // Plain words of failure.
   'dictation.error.mic_denied': {
@@ -103,5 +103,10 @@ export const dictationWords: UiCatalogue = {
   'dictation.error.service_busy': {
     en: 'The speech service is busy. Try again in a little while.',
     hi: 'बोलकर लिखने की सेवा अभी व्यस्त है। थोड़ी देर बाद दोबारा कोशिश करें।',
+  },
+  // Under a minute left today, said in words with no number in them.
+  'dictation.less_than_a_minute': {
+    en: 'Dictation: less than a minute left today',
+    hi: 'बोलकर लिखना: आज एक मिनट से कम शेष',
   },
 }

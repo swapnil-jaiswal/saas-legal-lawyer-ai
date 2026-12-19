@@ -291,7 +291,7 @@ describe('MatterWorkspace: sending to the model', () => {
       return { status: 404, json: errorBody('not_found') };
     });
 
-  it('Send shows the preview first; only Confirm and send calls the relay, with no party name in the body', async () => {
+  it('Review masked text shows the preview first; only Confirm and send calls the relay, with no party name in the body', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = extractFetch();
     const onRelayCall = vi.fn();
@@ -301,7 +301,7 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed by ${NAME_B} on 3 March 2026.` } });
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     });
     expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(0);
@@ -336,7 +336,7 @@ describe('MatterWorkspace: sending to the model', () => {
       : { status: 404, json: errorBody('not_found') }));
     mount({ store, fetchImpl: f.impl });
     await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Review masked text' })); });
     expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -366,7 +366,7 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed; Tandakar signed the order.` } });
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     });
     expect(screen.getByText(/Part of a party's name is still visible: Tandakar\./)).toBeTruthy();
     await act(async () => {
@@ -396,7 +396,7 @@ describe('MatterWorkspace: sending to the model', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    const send = screen.getByRole('button', { name: 'Review masked text' }) as HTMLButtonElement;
     if (!send.disabled) {
       await act(async () => {
         fireEvent.click(send);
@@ -421,7 +421,7 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed on 3 March 2026.` } });
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -484,7 +484,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       await new Promise((r) => setTimeout(r, 200));
     });
   };
-  const gateText = () => screen.getByRole('region', { name: 'Download check' }).textContent ?? '';
+  const gateText = () => screen.getByRole('region', { name: 'Citation checks' }).textContent ?? '';
 
   /** The same one authority and passage, in a paragraph of the caller's choosing, with an optional confirmation. */
   const authMatterFor = async (para: string, confirmed?: string) => {
@@ -526,13 +526,13 @@ describe('MatterWorkspace: authorities and the download gate', () => {
           await new Promise((r) => setTimeout(r, 400));
         });
       }
-      await waitFor(() => expect(gateText()).toContain('Download allowed'), { timeout: 5000 });
+      await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
       expect(screen.queryAllByText('Lapsed')).toHaveLength(0);
       // Still current after the checks and the fingerprints have been computed again from the same text.
       await act(async () => { await new Promise((r) => setTimeout(r, 800)); });
       expect(screen.queryAllByText('Lapsed')).toHaveLength(0);
       expect(screen.getAllByText('Confirmed')).toHaveLength(expected);
-      expect(gateText()).toContain('Download allowed');
+      expect(gateText()).toContain('Citation checks passed');
     }
   }, 40_000);
 
@@ -616,7 +616,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
       await new Promise((r) => setTimeout(r, 1500));
     });
-    await waitFor(() => expect(gateText()).toContain('Download allowed'), { timeout: 5000 });
+    await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
     const c = bodyOf(rows)?.confirmations ?? [];
     expect(c).toHaveLength(1);
     expect(c[0]).toMatchObject({ key: 'g1:a1#ps1:0', passageId: 'ps1', paragraphId: 'g1', authorityId: 'a1', ikDocId: '4242', confirmedAt: NOW });
@@ -628,7 +628,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     const { store } = fakeStore([record({ id: 'd1' }, await authMatter('current'))]);
     mount({ store, fetchImpl: ikFetch().impl });
     await openAuthorities();
-    await waitFor(() => expect(gateText()).toContain('Download allowed'), { timeout: 5000 });
+    await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
     await waitFor(() => expect(screen.queryByText('Lapsed')).toBeNull(), { timeout: 5000 });
   });
 
@@ -685,7 +685,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     const held = new Promise<Response>((resolve) => { release = resolve; });
     mount({ store, fetchImpl: (async () => held) as unknown as typeof fetch });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Review masked text' })); });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
       await new Promise((r) => setTimeout(r, 20));
@@ -1020,7 +1020,7 @@ describe('MatterWorkspace: the account it was opened with', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1042,7 +1042,7 @@ describe('MatterWorkspace: the account it was opened with', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1193,7 +1193,7 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1277,6 +1277,7 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
     expect(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('button', { name: 'Approved' })).toBeTruthy();
 
     await goTab('Entry');
+    fireEvent.click(screen.getByRole('button', { name: /^Facts and dates/ }));
     fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
     await tick(20);
 
@@ -1292,6 +1293,7 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
     expect(screen.queryByText('Stale')).toBeNull();
 
     await goTab('Entry');
+    fireEvent.click(screen.getByRole('button', { name: /^Facts and dates/ }));
     const box = within(screen.getByRole('region', { name: 'Facts' })).getByLabelText('Fact') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'The notice was delivered by hand.' } });
     await tick(20);
@@ -1304,6 +1306,7 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
     await open(matter({ facts: [fact('fa1', 'A fact in the grounds.'), fact('fa2', 'A fact nothing rests on.')],
       sections: { grounds } }));
     await goTab('Entry');
+    fireEvent.click(screen.getByRole('button', { name: /^Facts and dates/ }));
     const rows = within(screen.getByRole('region', { name: 'Facts' })).getAllByLabelText('Fact') as HTMLTextAreaElement[];
     expect(rows).toHaveLength(2);
     fireEvent.click(within(rows[1]!.closest('li') as HTMLElement).getByRole('button', { name: 'Delete' }));
@@ -1317,6 +1320,7 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
   it('writes the empty fact list and the stale mark to the store', async () => {
     const { rows } = await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
     await goTab('Entry');
+    fireEvent.click(screen.getByRole('button', { name: /^Facts and dates/ }));
     fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
     await tick(1200);
     expect(bodyOf(rows)?.facts).toEqual([]);
@@ -1368,7 +1372,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
   // The one place the text names is offered under the preview; hiding it is the advocate's own press.
   const hidePlace = async (body: MatterBodyV1 = matter({ bareFacts: text })) => {
     const fake = await openWith(body);
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
     fireEvent.click(screen.getByRole('button', { name: `Hide ${ZENT}` }));
     return fake;
@@ -1377,6 +1381,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
   it('never draws a hidden word in the party register', async () => {
     await hidePlace();
     goTab('Entry');
+    fireEvent.click(screen.getByRole('button', { name: /^Parties/ }));
     expect(nameInputs().map((input) => input.value)).toEqual([NAME_A, NAME_B]);
     expect(screen.queryByDisplayValue(ZENT)).toBeNull();
   });
@@ -1384,6 +1389,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
   it('keeps the hidden words when the register is edited', async () => {
     const { rows } = await hidePlace();
     goTab('Entry');
+    fireEvent.click(screen.getByRole('button', { name: /^Parties/ }));
     const first = nameInputs()[0]!;
     fireEvent.change(first, { target: { value: 'Zorvan Quillfeather Rao' } });
     fireEvent.blur(first);
@@ -1396,6 +1402,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
   it('keeps them when every party is removed from the register', async () => {
     const { rows } = await hidePlace();
     goTab('Entry');
+    fireEvent.click(screen.getByRole('button', { name: /^Parties/ }));
     fireEvent.click(within(nameInputs()[0]!.closest('li') as HTMLElement).getByRole('button', { name: 'Remove' }));
     fireEvent.click(within(nameInputs()[0]!.closest('li') as HTMLElement).getByRole('button', { name: 'Remove' }));
     expect(nameInputs()).toHaveLength(0);
@@ -1429,7 +1436,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     const inner = fakeFetch(() => ({ status: 500, json: errorBody('internal') })).impl;
     mount({ store: fake.store, fetchImpl: ((...args: Parameters<typeof fetch>) => { sent += 1; return inner(...args); }) as typeof fetch });
     await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
     // The other device's record lands in the store. No sync notice reaches this editor.
     const row = [...fake.rows.values()][0]!;
@@ -1462,7 +1469,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
       parties: [{ ...parties[0]!, name: 'Rovan Tandakar', order: 1 }, { ...parties[1]!, order: 3 }],
       bareFacts: `${NAME_A} signed the order.`,
     }));
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     fireEvent.click(screen.getByRole('button', { name: `Add ${NAME_A} to register` }));
     const parties2 = await saved(rows);
     expect(parties2.map((party) => party.order)).toEqual([1, 3, 4]);

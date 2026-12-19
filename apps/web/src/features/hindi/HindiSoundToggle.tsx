@@ -14,6 +14,7 @@
 import { useId, useState } from 'react'
 import type { CSSProperties, FC } from 'react'
 import type { HindiSoundToggleProps } from '../../contractHindiSound'
+import { Fold } from '../../ui/Fold'
 
 const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 },
@@ -70,71 +71,76 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
       <p id={hintId} className="muted" style={styles.note}>
         {t('hindi.switch.hint')}
       </p>
-      <p className="muted" style={styles.note}>{t('hindi.switch.shortcut')}</p>
 
-      {/* A pasted text is never converted by itself, so the advocate needs one small way to ask for it. It is drawn
-          only beside the fields, where there is a field it can convert. */}
-      {onConvert === undefined ? null : (
+      {/* The switch, its state word and its hint stay in sight; the shortcut, the convert button and the help table
+          fold behind one quiet heading. */}
+      <Fold title={t('design_h.hindi.options')} level={2}>
+        <p className="muted" style={styles.note}>{t('hindi.switch.shortcut')}</p>
+
+        {/* A pasted text is never converted by itself, so the advocate needs one small way to ask for it. It is drawn
+            only beside the fields, where there is a field it can convert. */}
+        {onConvert === undefined ? null : (
+          <button
+            type="button"
+            onClick={() => {
+              onConvert()
+            }}
+            style={styles.open}
+          >
+            {t('hindi.switch.convert')}
+          </button>
+        )}
+
         <button
           type="button"
+          aria-expanded={open}
+          aria-controls={open ? tableId : undefined}
           onClick={() => {
-            onConvert()
+            setOpen((was) => was === false)
           }}
           style={styles.open}
         >
-          {t('hindi.switch.convert')}
+          {open ? t('hindi.help.close') : t('hindi.help.open')}
         </button>
-      )}
 
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? tableId : undefined}
-        onClick={() => {
-          setOpen((was) => was === false)
-        }}
-        style={styles.open}
-      >
-        {open ? t('hindi.help.close') : t('hindi.help.open')}
-      </button>
-
-      {/* Closed means out of the document, not hidden: a screenshot and a screen reader see the panel only when asked. */}
-      {open ? (
-        <div>
-          <div className="card" style={styles.boxed}>
-            <table id={tableId} className="table" style={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col" style={styles.head}>
-                    {t('hindi.help.typed')}
-                  </th>
-                  <th scope="col" style={styles.head}>
-                    {t('hindi.help.result')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {scheme.rows.map((row) => (
-                  <tr key={row.typed}>
-                    <td style={styles.cell}>{row.typed}</td>
-                    <td style={styles.cell} lang="hi">
-                      {row.result}
-                    </td>
+        {/* Closed means out of the document, not hidden: a screenshot and a screen reader see the panel only when asked. */}
+        {open ? (
+          <div>
+            <div className="card" style={styles.boxed}>
+              <table id={tableId} className="table" style={styles.table}>
+                <thead>
+                  <tr>
+                    <th scope="col" style={styles.head}>
+                      {t('hindi.help.typed')}
+                    </th>
+                    <th scope="col" style={styles.head}>
+                      {t('hindi.help.result')}
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {scheme.rows.map((row) => (
+                    <tr key={row.typed}>
+                      <td style={styles.cell}>{row.typed}</td>
+                      <td style={styles.cell} lang="hi">
+                        {row.result}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p style={styles.rulesTitle}>{t('hindi.help.rules')}</p>
+            <ul style={styles.rules}>
+              {scheme.about.map((rule) => (
+                <li key={rule} style={styles.rule}>
+                  {t(`hindi.help.rule.${rule}`)}
+                </li>
+              ))}
+            </ul>
           </div>
-          <p style={styles.rulesTitle}>{t('hindi.help.rules')}</p>
-          <ul style={styles.rules}>
-            {scheme.about.map((rule) => (
-              <li key={rule} style={styles.rule}>
-                {t(`hindi.help.rule.${rule}`)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+        ) : null}
+      </Fold>
     </section>
   )
 }

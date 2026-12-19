@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { WeekViewProps } from '../../contractNext';
 import { Icon } from '../../ui/Icon';
+import { EmptyState } from '../../ui/EmptyState';
 import './WeekView.css';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
@@ -87,11 +88,17 @@ const DaySection = ({
   </section>
 );
 
-export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { onOpen: OpenDraft }) => (
-  <div style={pageStyle}>
+export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { onOpen: OpenDraft }) => {
+  const empty = week.overdue.length === 0 && week.days.every((day) => day.rows.length === 0);
+  return (
+  <div className="week-view" style={pageStyle}>
     <h2 className="section-title" style={titleStyle}>{t('tracker.this_week')}</h2>
     <h3 className="section-title muted" style={weekStyle}>{t('tracker.week_of', { monday: week.monday, sunday: week.sunday })}</h3>
 
+    {empty ? (
+      <EmptyState icon="calendar-days" text={t('design_e.week_empty')} />
+    ) : (
+    <>
     {week.overdue.length > 0 ? (
       <section aria-label={t('tracker.overdue_heading')} style={sectionStyle}>
         <h4 className="section-title" style={sectionHeadStyle}>
@@ -115,5 +122,8 @@ export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { 
         onOpen={onOpen}
       />
     ))}
+    </>
+    )}
   </div>
-);
+  );
+};

@@ -23,7 +23,7 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await page.getByLabel('Not applicable').first().check();
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');

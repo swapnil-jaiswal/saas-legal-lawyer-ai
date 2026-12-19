@@ -54,12 +54,16 @@ describe('DueList in Hindi', () => {
         onOpen={vi.fn()}
       />,
     );
-    expect(screen.getByText(hi('frame.due.overdue'))).toBeInTheDocument();
+    expect(screen.getByText(`${hi('frame.due.overdue')} · 2026-12-10`)).toBeInTheDocument();
     expect(screen.getByText(hi('frame.due.today'))).toBeInTheDocument();
     expect(screen.getByText(hi('frame.due.tomorrow'))).toBeInTheDocument();
     // Three days is more than one, and the sentence says what it says in English, in Hindi.
     expect(screen.getByText(translate('hi', 'frame.due.in_days', { days: 3 }))).toBeInTheDocument();
     expect(screen.getByText(hi('frame.due.urgent'))).toBeInTheDocument();
+    // The group headings are Hindi words too.
+    for (const key of ['design_d.due.group_overdue', 'design_d.due.group_today', 'design_d.due.group_this_week']) {
+      expect(screen.getByRole('heading', { name: hi(key) })).toBeInTheDocument();
+    }
     expect(englishLeft(container, data)).toEqual([]);
   });
 
@@ -88,9 +92,11 @@ describe('DueList in Hindi', () => {
       </UiLangProvider>
     );
     const { rerender } = render(<Screen lang="en" />);
-    expect(screen.getByText('Overdue')).toBeInTheDocument();
+    expect(screen.getByText('Overdue · 2026-12-10')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Overdue' })).toBeInTheDocument();
     rerender(<Screen lang="hi" />);
-    expect(screen.getByText(hi('frame.due.overdue'))).toBeInTheDocument();
+    expect(screen.getByText(`${hi('frame.due.overdue')} · 2026-12-10`)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: hi('design_d.due.group_overdue') })).toBeInTheDocument();
     // The row is the same row, with the same draft on it.
     expect(screen.getByRole('button', { name: LATE })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(1);

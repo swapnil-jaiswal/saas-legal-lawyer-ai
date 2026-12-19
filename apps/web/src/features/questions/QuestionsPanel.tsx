@@ -82,12 +82,75 @@ const quietButtonStyle: CSSProperties = {
 
 const headingStyle: CSSProperties = { fontSize: 15, fontWeight: 600, margin: '0 0 6px' };
 
+// Decision 23: the Questions and Contradictions headings read alike: section-title, the same size and a line icon
+// of the same size beside them.
+const panelHeadingStyle: CSSProperties = { ...headingStyle, display: 'flex', alignItems: 'center', gap: 6 };
+
+const openParagraphStyle: CSSProperties = { ...headingStyle, fontWeight: 400, margin: '6px 0 0', textDecoration: 'underline' };
+
+// One contradiction: where it stands (when the caller knows), what was found, and the button to its paragraph.
+const ContradictionItem = ({
+  contradiction,
+  place,
+  onOpenParagraph,
+}: {
+  contradiction: Contradiction;
+  place: string | undefined;
+  onOpenParagraph?: (sectionId: string, paragraphId: string) => void;
+}) => {
+  const t = useT();
+  const sectionId = contradiction.sectionIds[0];
+  const paragraphId = contradiction.paragraphIds[0];
+  return (
+    <li
+      className="callout callout--warn"
+      style={{ ...cardStyle, display: 'flex', alignItems: 'flex-start', gap: 6 }}
+    >
+      <Icon name="triangle-alert" size={18} />
+      <div style={{ minWidth: 0 }}>
+        {place === undefined ? null : (
+          <p style={{ ...textStyle, marginBottom: 2, fontWeight: 600 }}>{place}</p>
+        )}
+        <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
+        {onOpenParagraph !== undefined && sectionId !== undefined && paragraphId !== undefined ? (
+          <button
+            type="button"
+            className="btn-quiet"
+            style={openParagraphStyle}
+            onClick={() => onOpenParagraph(sectionId, paragraphId)}
+          >
+            {t('design_q.open_paragraph')}
+          </button>
+        ) : null}
+      </div>
+    </li>
+  );
+};
+
 const disclosureButtonStyle: CSSProperties = {
   ...primaryButtonStyle,
   width: 'auto',
   padding: '6px 0',
   fontWeight: 600,
   textAlign: 'left',
+};
+
+// The unfinished sentence stays in the browser while the advocate visits another tab, keyed by the open draft and the
+// question; it is never sent anywhere, and Save answer or Dismiss clears it.
+const pendingAnswers = new Map<string, string>();
+
+// The open draft's random id from the address, never a title or any word of the draft. Empty when there is none.
+const draftScope = (): string => {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash;
+  const match = /^#\/draft\/([A-Za-z0-9_-]{1,64})\//.exec(hash);
+  return match?.[1] ?? '';
+};
+
+const pendingKey = (questionId: string): string => `${draftScope()}\u0000${questionId}`;
+
+/** Clears unfinished answers held in the browser. For tests and for a fresh session of the same page. */
+export const resetPendingAnswers = (): void => {
+  pendingAnswers.clear();
 };
 
 // One open question: its text, a box for the answer and the two actions. The answer text is the
@@ -106,8 +169,15 @@ const OpenQuestion = ({
 }) => {
   const t = useT();
   const fieldId = useId();
+  const key = pendingKey(group.question.id);
   const answerRef = useRef<HTMLTextAreaElement | null>(null);
-  const [answer, setAnswer] = useState('');
+  const [answer, setAnswer] = useState(() => pendingAnswers.get(key) ?? '');
+  // Typed and dictated words alike stay in the browser while the advocate visits another tab.
+  const changeAnswer = (value: string): void => {
+    setAnswer(value);
+    if (value === '') pendingAnswers.delete(key);
+    else pendingAnswers.set(key, value);
+  };
   const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId)).join(', ');
 
   return (
@@ -125,13 +195,13 @@ const OpenQuestion = ({
         style={controlStyle}
         rows={2}
         value={answer}
-        onChange={(event) => setAnswer(event.target.value)}
+        onChange={(event) => { changeAnswer(event.target.value); }}
       />
       <div style={rowStyle}>
         <BoxDictation
           boxRef={answerRef}
           value={answer}
-          onChange={setAnswer}
+          onChange={changeAnswer}
           boxKey={`question:${group.question.id}:answer`}
           placement="bar"
           label={`${t('interview.answer')} ${number}`}
@@ -143,6 +213,7 @@ const OpenQuestion = ({
             const text = answer.trim();
             if (text === '') return;
             for (const question of group.questions) onAnswer(question.id, text);
+            pendingAnswers.delete(key);
             setAnswer('');
           }}
         >
@@ -151,6 +222,8 @@ const OpenQuestion = ({
         </button>
         <button type="button" className="btn-quiet" style={quietButtonStyle} onClick={() => {
           for (const question of group.questions) onDismiss(question.id);
+          pendingAnswers.delete(key);
+          setAnswer('');
         }}>
           {t('interview.dismiss')}
         </button>
@@ -171,11 +244,13 @@ const AnsweredItem = ({ question }: { question: Question }) => {
   );
 };
 
-export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full' }: QuestionsPanelProps & {
+export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full', onOpenParagraph }: QuestionsPanelProps & {
   /** The section and paragraph a contradiction stands in, in words; absent shows the finding alone. */
   placeOf?(contradiction: Contradiction): string;
-  /** How much of the document on screen the check reads. */
+  /** How much of the draft the check reads. */
   contradictionCoverage?: ContradictionCoverage;
+  /** Opens Sections at that paragraph and focuses it (decision 5); absent shows the finding without the button. */
+  onOpenParagraph?(sectionId: string, paragraphId: string): void;
 }) => {
   const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);
@@ -191,6 +266,10 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
 
   return (
     <section aria-label={t('interview.questions_label')}>
+      <h3 className="section-title" style={panelHeadingStyle}>
+        <Icon name="list" size={18} />
+        {t('interview.questions_label')}
+      </h3>
       {limit ? (
         <p style={headingStyle}>
           {t('interview.questions_count', { used, total: limit.total })}
@@ -234,7 +313,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         </div>
       ) : null}
 
-      <h3 className="section-title" style={{ ...headingStyle, marginTop: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+      <h3 className="section-title" style={{ ...panelHeadingStyle, marginTop: 16 }}>
         <Icon name="triangle-alert" size={18} />
         {t('interview.contradictions')}
       </h3>
@@ -248,19 +327,12 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
       ) : (
         <ul aria-label={t('interview.contradictions')} style={listStyle}>
           {contradictions.map((contradiction) => (
-            <li
+            <ContradictionItem
               key={contradiction.id}
-              className="callout callout--warn"
-              style={{ ...cardStyle, display: 'flex', alignItems: 'flex-start', gap: 6 }}
-            >
-              <Icon name="triangle-alert" size={18} />
-              <div style={{ minWidth: 0 }}>
-                {placeOf === undefined ? null : (
-                  <p style={{ ...textStyle, marginBottom: 2, fontWeight: 600 }}>{placeOf(contradiction)}</p>
-                )}
-                <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
-              </div>
-            </li>
+              contradiction={contradiction}
+              place={placeOf === undefined ? undefined : placeOf(contradiction)}
+              onOpenParagraph={onOpenParagraph}
+            />
           ))}
         </ul>
       )}

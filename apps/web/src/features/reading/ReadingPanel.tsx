@@ -14,6 +14,8 @@ import type { T } from '../../contractNext'
 import { useUiLang } from '../../i18n/language'
 import { monthUsedUp, readingShared } from '../../app/useReading'
 import { Icon } from '../../ui/Icon'
+import { EmptyState } from '../../ui/EmptyState'
+import { FileButton } from '../../ui/FileButton'
 
 const MAX_MB = Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))
 
@@ -65,6 +67,8 @@ const lineStyle: CSSProperties = { ...panelStyle, margin: '0 0 8px', overflowWra
 const hintStyle: CSSProperties = { ...panelStyle, display: 'block', fontSize: 13, marginTop: 4, overflowWrap: 'anywhere' }
 
 const alertStyle: CSSProperties = { ...lineStyle, fontWeight: 600 }
+
+const loadingStyle: CSSProperties = { ...lineStyle, minHeight: 20, minWidth: 0 }
 
 const listStyle: CSSProperties = { ...panelStyle, listStyle: 'none', margin: '8px 0 0', padding: 0 }
 
@@ -231,6 +235,7 @@ export function ReadingPanel({
   const [doc, setDoc] = useState<ReadDocument | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [reading, setReading] = useState(false)
+  const [chosenName, setChosenName] = useState<string | null>(null)
   const [word, setWord] = useState('')
   const [docHidden, setDocHidden] = useState<string[]>([])
   const [task, setTask] = useState<'summary' | 'review'>('summary')
@@ -292,6 +297,7 @@ export function ReadingPanel({
     // Clear the field so the same file can be chosen again after it is hidden or edited.
     event.target.value = ''
     if (chosen === null) return
+    setChosenName(chosen.name)
     setFailure(null)
     setDoc(null)
     dropShown()
@@ -358,6 +364,7 @@ export function ReadingPanel({
     setDocHidden([])
     setWord('')
     setTask('summary')
+    setChosenName(null)
     dropShown()
   }
 
@@ -383,15 +390,11 @@ export function ReadingPanel({
       <p style={lineStyle}>{t('reading.intro')}</p>
 
       <div style={fieldStyle}>
-        <label style={labelStyle} htmlFor={ids.file}>
-          {t('reading.file')}
-        </label>
-        <input
+        <FileButton
           id={ids.file}
-          type="file"
-          style={controlStyle}
+          label={t('reading.file')}
+          chosen={chosenName ?? t('design_h.file.none')}
           accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-          aria-describedby={ids.fileHint}
           disabled={waiting}
           onChange={pickFile}
         />
@@ -401,8 +404,8 @@ export function ReadingPanel({
       </div>
 
       {reading ? (
-        <p role="status" className="badge badge--info" style={lineStyle}>
-          {t('reading.reading')}
+        <p role="status" className="skeleton" style={loadingStyle}>
+          <span className="visually-hidden">{t('reading.reading')}</span>
         </p>
       ) : null}
 
@@ -534,7 +537,7 @@ export function ReadingPanel({
                 </div>
               ) : null}
               {shown.pages.length === 0 ? (
-                <p style={lineStyle}>{t('reading.preview_empty')}</p>
+                <EmptyState icon="inbox" text={t('reading.preview_empty')} />
               ) : (
                 <ul style={listStyle}>
                   {shown.pages.map((page) => (

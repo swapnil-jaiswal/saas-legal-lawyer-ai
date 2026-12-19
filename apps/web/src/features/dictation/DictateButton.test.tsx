@@ -124,10 +124,12 @@ describe('DictateButton', () => {
     second.unmount()
   })
 
-  it('shows Recording, a timer, the minutes left today and Stop while recording, with aria-pressed', async () => {
+  it('shows the minutes left beside the button before and while recording, with Recording, a timer and Stop', async () => {
     vi.useFakeTimers()
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     render(<DictateButton {...makeProps()} />)
+    // Decision: the minutes left today now stand beside the Dictate button, not in the home-page usage meter.
+    expect(screen.getByText('Dictation: 10 min left today')).toBeInTheDocument()
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
       await flush()
@@ -136,7 +138,7 @@ describe('DictateButton', () => {
     expect(stop).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('status')).toHaveTextContent('Recording')
     expect(screen.getByRole('status')).not.toHaveTextContent('0:00')
-    expect(screen.getByText('10 minutes left today')).toBeInTheDocument()
+    expect(screen.getByText('Dictation: 10 min left today')).toBeInTheDocument()
     expect(screen.getByText('0:00')).toBeInTheDocument()
 
     await act(async () => {
@@ -281,6 +283,41 @@ describe('DictateButton', () => {
     expect(onPendingChange).toHaveBeenLastCalledWith(true)
   })
 
+  it('says one minute in the singular and under a minute in words beside the button', () => {
+    // Decision: whole minutes rounded down, matching the meter before it moved here; under sixty seconds is said
+    // in words with no number in them.
+    const one = render(<DictateButton {...makeProps()} secondsLeft={60} />)
+    expect(screen.getByText('Dictation: 1 min left today')).toBeInTheDocument()
+    one.unmount()
+    render(<DictateButton {...makeProps()} secondsLeft={59} />)
+    const line = screen.getByText('Dictation: less than a minute left today')
+    expect(line).toBeInTheDocument()
+    expect(line.textContent).not.toMatch(/\d/)
+  })
+
+  it('says the minutes left beside the button in Hindi', () => {
+    const many = render(
+      <UiLangProvider value="hi">
+        <DictateButton {...makeProps()} secondsLeft={185} />
+      </UiLangProvider>,
+    )
+    expect(screen.getByText('बोलकर लिखना: आज 3 मिनट शेष')).toBeInTheDocument()
+    many.unmount()
+    const one = render(
+      <UiLangProvider value="hi">
+        <DictateButton {...makeProps()} secondsLeft={60} />
+      </UiLangProvider>,
+    )
+    expect(screen.getByText('बोलकर लिखना: आज 1 मिनट शेष')).toBeInTheDocument()
+    one.unmount()
+    render(
+      <UiLangProvider value="hi">
+        <DictateButton {...makeProps()} secondsLeft={59} />
+      </UiLangProvider>,
+    )
+    expect(screen.getByText('बोलकर लिखना: आज एक मिनट से कम शेष')).toBeInTheDocument()
+  })
+
   it('uses a shared balance and reports every relay answer', async () => {
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     const fetchImpl = vi.fn(async () => okAnswer('first part', 75))
@@ -288,7 +325,8 @@ describe('DictateButton', () => {
     render(<DictateButton {...makeProps(fetchImpl)} secondsLeft={125} onSecondsLeft={onSecondsLeft} />)
     expect(screen.getByRole('status')).toBeInTheDocument()
     await startRecording()
-    expect(screen.getByText('3 minutes left today')).toBeInTheDocument()
+    // Decision: the line reads whole minutes rounded down (125 seconds is 2 minutes, not 3).
+    expect(screen.getByText('Dictation: 2 min left today')).toBeInTheDocument()
     await emitPiece()
     expect(onSecondsLeft).toHaveBeenCalledWith(75)
   })

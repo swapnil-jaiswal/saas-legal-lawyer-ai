@@ -4,6 +4,7 @@
 // Nothing here knows a court, a paper size or a format value: every action is a prop and every word is a catalogue key.
 import { useId, useState } from 'react';
 import { Icon } from '../../ui/Icon';
+import { Fold } from '../../ui/Fold';
 import type { CSSProperties, FC } from 'react';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
@@ -114,22 +115,69 @@ const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, p
 
 const itemStyle: CSSProperties = {
   ...pageStyle,
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'baseline',
-  gap: 8,
   padding: '6px 0',
 };
 
-// From a basis of 0 the words wrap beside the icon and never drop below it.
-const itemTextStyle: CSSProperties = { ...pageStyle, flex: '1 1 0', overflowWrap: 'anywhere' };
+// The first line of a row: icon, check name and status on one line. The explanation stands below at full width.
+const headStyle: CSSProperties = { ...pageStyle, display: 'flex', alignItems: 'center', gap: 8 };
+
+const bodyStyle: CSSProperties = { ...pageStyle, marginTop: 4 };
+
+// A link-style button: still a 44 px target, still shows the focus ring, and carries its colour by its words.
+const linkButtonStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'inline-block',
+  maxWidth: '100%',
+  minHeight: 44,
+  marginTop: 4,
+  padding: '8px 0',
+  fontSize: 16,
+  color: 'var(--accent)',
+  background: 'transparent',
+  border: 0,
+  textDecoration: 'underline',
+  textUnderlineOffset: '0.15em',
+  textAlign: 'start',
+  overflowWrap: 'anywhere',
+};
 
 const passRowStyle: CSSProperties = { borderBottom: '1px solid var(--line)' };
 
 /** A row that needs something: a box with room inside and a gap to the next one, so each reads as one point. */
 const needRowStyle: CSSProperties = { padding: '10px 12px', margin: '0 0 8px' };
 
-const nameStyle: CSSProperties = { fontWeight: 600 };
+const nameStyle: CSSProperties = { ...pageStyle, flex: '1 1 auto', fontWeight: 600, overflowWrap: 'anywhere' };
+
+/**
+ * The workspace tab that fixes each blocked check whose screen is known. A blocked check with no tab here shows no
+ * repair link. The tab name is read from the workspace words, so it reads in the same words as the tab strip.
+ */
+const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
+  citations: 'authorities',
+  details_missing: 'entry',
+  sworn_basis: 'sections',
+  sections_missing: 'sections',
+  revision_missing: 'sections',
+  placeholder_left: 'sections',
+  import_pending: 'entry',
+  token_unknown: 'entry',
+  dates_unconfirmed: 'entry',
+  annexures: 'export',
+};
+
+/**
+ * The Entry fold that holds the fix of each check repaired on Entry: case details, the import box, the parties or the
+ * facts and dates. A check with no fold of its own only opens Entry.
+ */
+const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
+  details_missing: 'case',
+  import_pending: 'import',
+  token_unknown: 'parties',
+  dates_unconfirmed: 'facts',
+};
+
+/** More empty case-detail fields than this fold behind their count, so a long list never fills the panel. */
+const LONG_DETAILS = 3;
 
 const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
 
@@ -162,43 +210,70 @@ const controlStyle: CSSProperties = {
 const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
 
 /**
- * One row of the checks. A blocked or warning check says its name, the step to take, the places it stands at and its
- * status word; a check that passed says its name and its status word alone, never a step it does not have.
+ * One row of the checks. A blocked or warning check says its name and its status word on one line, then the step to
+ * take, the places it stands at and, on a blocked check whose screen is known, the link to that screen, all below at
+ * full width. A check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string }> = ({ item, sentence, note }) => {
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string): void }> = ({
+  item,
+  sentence,
+  note,
+  onRepair,
+}) => {
   const t = useT();
   const lang = useUiLang();
   const placesKey = PLACES[item.id];
   const tone = item.status === 'block' ? 'callout callout--danger' : item.status === 'warn' ? 'callout callout--warn' : '';
   const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
   const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
+  const target = item.status === 'block' ? REPAIR_TARGET[item.id] : undefined;
+  const fold = target === 'entry' ? REPAIR_FOLD[item.id] : undefined;
+  const detailList = placesKey !== undefined && item.detail.length > 0 ? (
+    <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
+      {item.detail.map((label) => (
+        <li style={pathStyle} key={label}>
+          {shownLabel(lang, t, label)}
+        </li>
+      ))}
+    </ul>
+  ) : null;
+  // A long list of blank case details folds behind its count, so the panel stays readable before the file is written.
+  const longDetails = item.id === 'details_missing' && item.detail.length > LONG_DETAILS;
   return (
     <li className={tone === '' ? undefined : tone} style={{ ...itemStyle, ...(tone === '' ? passRowStyle : needRowStyle) }}>
-      <Icon name={statusIcon} size={18} />
-      <div style={itemTextStyle}>
+      <div style={headStyle}>
+        <span style={{ display: 'inline-flex', color: statusColour }}>
+          <Icon name={statusIcon} size={18} />
+        </span>
         <span style={nameStyle}>{t(checkName(item.id))}</span>
-        {sentence === '' ? null : (
-          <>
-            {' '}
-            <span>{sentence}</span>
-          </>
-        )}
+        <span className="export-check-status" style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
+      </div>
+      <div style={bodyStyle}>
+        {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}
         {/* S2-6: one line of the self-check, under the check it belongs to, so it is read with that row. */}
         {note === undefined || note === '' ? null : <p className="muted" style={noteStyle}>{note}</p>}
         {/* The details still to fill in and the places a citation, a reference or a missing name stands at are named one
             by one, so the advocate knows what is blank before the file is written. Labels only: never a value and
             never a name. A blank case detail is named in the words of the field the advocate fills in. */}
-        {placesKey !== undefined && item.detail.length > 0 ? (
-          <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
-            {item.detail.map((label) => (
-              <li style={pathStyle} key={label}>
-                {shownLabel(lang, t, label)}
-              </li>
-            ))}
-          </ul>
+        {detailList === null ? null : longDetails ? (
+          <Fold
+            title={t(item.detail.length === 1 ? 'design_x.export.details_fold_one' : 'design_x.export.details_fold_many',
+              { count: String(item.detail.length) })}
+            defaultOpen={false}
+          >
+            {detailList}
+          </Fold>
+        ) : detailList}
+        {target !== undefined && onRepair !== undefined ? (
+          <button
+            type="button"
+            style={linkButtonStyle}
+            onClick={() => { if (fold === undefined) onRepair(target); else onRepair(target, fold); }}
+          >
+            {t('design_x.export.fix_in', { tab: t(`workspace.tab.${target}`) })}
+          </button>
         ) : null}
       </div>
-      <span style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
     </li>
   );
 };
@@ -211,10 +286,16 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string }> = 
  * `selfChecked` says some citations carry the advocate's own check. It adds one line under the citations row while
  * that row warns, and nothing at all otherwise, so a screen that does not pass it reads exactly as it did before.
  */
-export const ExportChecks: FC<{ gate: ExportGate; gateText(id: ExportGateItemId): string; selfChecked?: boolean }> = ({
+export const ExportChecks: FC<{
+  gate: ExportGate;
+  gateText(id: ExportGateItemId): string;
+  selfChecked?: boolean;
+  onRepair?(target: string, fold?: string): void;
+}> = ({
   gate,
   gateText,
   selfChecked,
+  onRepair,
 }) => {
   const t = useT();
   const t2 = useS2T();
@@ -236,7 +317,7 @@ export const ExportChecks: FC<{ gate: ExportGate; gateText(id: ExportGateItemId)
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
             <CheckRow key={item.id} item={item} sentence={gateText(item.id)}
-              note={item.id === 'citations' ? selfCheckNote : undefined} />
+              note={item.id === 'citations' ? selfCheckNote : undefined} onRepair={onRepair} />
           ))}
         </ul>
       )}

@@ -4,11 +4,11 @@ The app keeps every draft in two views: "Due" for what is coming, "Drafts" for a
 
 ## The Due view
 
-"Due" lists every draft, with the soonest due date first. A draft with no due date goes last.
+"Due" lists every draft in four groups, by the day it is read: "Overdue", "Today", "This week" and "Later", with the soonest due date first in each group. The next seven days from today are "This week". A draft with no due date goes last, under "Later".
 
-Each row is a title you press to open the draft, and a label under it.
+Each row is a title you press to open the draft, and a label under it. The exact date stays beside the label.
 
-- "Overdue" when the due date has passed.
+- "Overdue" when the due date has passed, in red with the word and the date.
 - "Due today".
 - "Due tomorrow".
 - Due in 6 days, and so on.
@@ -24,7 +24,9 @@ The form has two fields. "Title" is the name you will recognise later. "Paper si
 
 ## The five fields on a draft
 
-Under the title of each draft are five fields, and a change is saved as you make it.
+A row of the list reads as a plain row: the title, the status, the due date, a mark for "Urgent", the next date and the note, all in words. Press anywhere on the row to open the draft.
+
+To change them, press "Edit dates" inside the row. Five fields open, and a change is saved as you make it.
 
 - "Status": "In progress", "Ready", "Filed" or "Archived". An archived draft is greyed and its word "Archived" shows beside the title.
 - "Due date": the date the work is due, if it has one. This is what the "Due" view reads.
@@ -38,13 +40,13 @@ None of these is read by the draft. They are for you and for the calendar in you
 
 ## Opening and closing
 
-Press a title to open the draft. The open draft then has the page to itself, starting on the "Entry" tab, with "Back to drafts" at the top.
+Press anywhere on a row of the list to open the draft. The open draft then has the page to itself, starting on the "Entry" tab. The title sits above the tabs, and "Back to drafts" stands at the top beside the save badge.
 
 You can look at another view without closing the draft. A bar at the top then names the draft that is still open, and "Back to the draft" returns you to it. Nothing you typed is lost.
 
-A press on "Back to drafts" saves first. If the last change could not be saved, the app keeps the draft open and says "Your last change was not saved. The draft is still open.". It then offers "Try again" and "Close without saving the last change".
+A press on "Back to drafts" at the top saves first. If the last change could not be saved, the app keeps the draft open and says "Your last change was not saved. The draft is still open.". It then offers "Try again" and "Close without saving the last change".
 
-At the foot of the open draft is "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list, and the "Due" view with it.
+The "Draft actions" menu holds "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list, and the "Due" view with it.
 
 Deleting is the one step that cannot be undone in the app. A backup taken before the deletion can bring the draft back.
 

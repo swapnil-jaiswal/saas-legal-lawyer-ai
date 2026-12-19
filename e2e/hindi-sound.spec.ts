@@ -124,8 +124,9 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   await expect(sound).toBeChecked()
   await expect(page.getByText('On', { exact: true })).toBeVisible()
 
-  // 3. The help panel is closed until its button opens it, and it teaches the scheme in words and a table.
+  // 3. The typing options fold holds the shortcut, the convert button and the help panel; it opens on a press.
   await expect(page.getByRole('table')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Typing options' }).click()
   await page.getByRole('button', { name: 'Sound key' }).click()
   await expect(page.getByRole('table')).toBeVisible()
   await expect(page.getByRole('table')).toContainText('nyayalaya')
@@ -158,6 +159,7 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   await facts.click()
   await page.keyboard.press('Control+V')
   await expect(facts).toHaveValue(/aadesh $/)
+  await page.getByRole('button', { name: 'Typing options' }).click()
   await page.getByRole('button', { name: 'Convert the pasted text' }).click()
   await expect(facts).toHaveValue(/आदेश $/)
 

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NewDraftForm } from './NewDraftForm';
+import { Fold } from '../../ui/Fold';
 
 describe('NewDraftForm', () => {
   it('requires a title', async () => {
@@ -42,5 +43,19 @@ describe('NewDraftForm', () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
     expect((screen.getByText('Title', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
     expect((screen.getByText('Paper size', { selector: 'legend' }) as HTMLElement).style.fontSize).toBe('14px');
+  });
+
+  // Decision 13: the form sits inside a Fold that already draws a card, so it must not draw a second one.
+  it('draws no card of its own inside a fold', () => {
+    const { container } = render(
+      <Fold title="New draft" defaultOpen>
+        <NewDraftForm onCreate={vi.fn()} />
+      </Fold>,
+    );
+    const form = container.querySelector('form');
+    expect(form).not.toBeNull();
+    expect(form).not.toHaveClass('card');
+    expect(container.querySelectorAll('.card')).toHaveLength(1);
+    expect((form as HTMLElement).style.padding).toBe('0px');
   });
 });

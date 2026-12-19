@@ -44,7 +44,7 @@ const item = (): ReturnType<typeof within> =>
   within(within(screen.getByRole('list', { name: 'हवालों की जाँचें' })).getAllByRole('listitem')[0]!);
 const row = (start: string): HTMLElement =>
   item().getByRole('row', { name: new RegExp(`^${start}`) });
-const gate = (): ReturnType<typeof within> => within(screen.getByRole('region', { name: 'डाउनलोड की जाँच' }));
+const gate = (): ReturnType<typeof within> => within(screen.getByRole('region', { name: 'हवालों की जाँचें' }));
 
 /** Hindi on the screen, no English left but the data that came in. Unmount it before rendering again. */
 const inHindi = (p: Props, data: readonly (string | RegExp)[] = DATA): { unmount(): void } => {
@@ -160,9 +160,11 @@ describe('CitationCheckPanel in Hindi', () => {
     expect(gate().getByText(/पाठ में 2 ऐसे हवाले हैं/)).toBeInTheDocument();
   });
 
-  it('says a download is allowed in Hindi', () => {
+  it('says the citation checks passed in Hindi and never a download is allowed', () => {
     inHindi(props({ gate: { allowed: true, blocking: [], unlisted: 0 } }, [[key, 'current']]));
-    expect(gate().getByText('डाउनलोड की अनुमति है')).toBeInTheDocument();
+    expect(gate().getByRole('heading', { name: 'हवालों की जाँचें' })).toBeInTheDocument();
+    expect(gate().getByText('हवालों की जाँचें पूरी हुईं')).toBeInTheDocument();
+    expect(gate().queryByText('डाउनलोड की अनुमति है')).not.toBeInTheDocument();
     expect(gate().getByText(/हर हवाला प्राधिकार सूची में है और पुष्ट है/)).toBeInTheDocument();
   });
 

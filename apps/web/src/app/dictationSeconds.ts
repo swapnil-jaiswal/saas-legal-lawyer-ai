@@ -1,5 +1,5 @@
-// One /v1/dictate answer carries the seconds left today. The app reads that number off the answer so the usage meter
-// moves after every dictated piece, without asking /v1/me again or making a request of its own each second.
+// One /v1/dictate answer carries the seconds left today. The app reads that number off the answer so the minutes beside
+// the Dictate button move after every dictated piece, without asking /v1/me again or making a request of its own each second.
 export const DICTATE_END = '/v1/dictate'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

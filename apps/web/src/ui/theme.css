@@ -311,14 +311,280 @@ a {
   vertical-align: -0.25em;
 }
 
-/* The six parts of a draft. On a phone they make two even rows of three, so none is cut off or scrolled out of sight.
-   The em width lets them fall back to two columns and then one as the text grows. */
+/* Shared parts (piece U): fold, file button, empty state, save badge, skeleton, draft header, status row. */
+.fold {
+  overflow-wrap: anywhere;
+}
+
+.fold__button {
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.fold__button .icon {
+  color: var(--ink-soft);
+}
+
+.fold__summary {
+  max-width: 70ch;
+}
+
+.fold__status {
+  white-space: nowrap;
+}
+
+@keyframes fold-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.file-button {
+  max-width: 100%;
+}
+
+/* global.css gives every file input the full width and padding; this hidden one stays a 1px focusable dot. */
+.file-button input.visually-hidden {
+  display: block;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+}
+
+.file-button__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.file-button input:not(:disabled) + .file-button__label:hover {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+
+.file-button:focus-within .file-button__label,
+.file-button--focused .file-button__label {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.file-button input:disabled + .file-button__label {
+  color: var(--ink-soft);
+  cursor: not-allowed;
+}
+
+.file-button__chosen {
+  max-width: 100%;
+}
+
+.empty-state__text {
+  max-width: 70ch;
+}
+
+.save-badge {
+  white-space: normal;
+}
+
+.save-badge button.btn-quiet {
+  min-height: 44px;
+  padding: 0 0.25rem;
+}
+
+@keyframes skeleton-reveal {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.skeleton {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 0.875rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  background: var(--neutral-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+/* The six parts of an open draft: one connected strip, with the current tab filled and underlined, not by colour alone.
+   On a phone the same six tabs make three columns and two rows, so none is cut off or scrolled out of sight. */
+.tab-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1px;
+  max-width: 100%;
+  padding: 0;
+  background: var(--field-line);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+}
+
+.tab-strip > [role='tab'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--card);
+  border: 0;
+  border-radius: 0;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tab-strip > [role='tab']:hover:not(:disabled) {
+  background: var(--card-hover);
+}
+
+.tab-strip > [role='tab'][aria-selected='true'] {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.tab-strip > [role='tab']:first-child {
+  border-top-left-radius: calc(var(--radius) - 1px);
+  border-bottom-left-radius: calc(var(--radius) - 1px);
+}
+
+.tab-strip > [role='tab']:last-child {
+  border-top-right-radius: calc(var(--radius) - 1px);
+  border-bottom-right-radius: calc(var(--radius) - 1px);
+}
+
 @media (max-width: 639px) {
-  [role='tablist']:has(> #tab-entry) > [role='tab'] {
-    flex: 1 1 calc((100% - 16px) / 3);
-    min-width: min(100%, 6.25em);
+  .tab-strip {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-columns: auto;
+  }
+
+  .tab-strip > [role='tab'] {
     padding-left: 0.25rem;
     padding-right: 0.25rem;
+  }
+
+  .tab-strip > [role='tab']:first-child {
+    border-bottom-left-radius: 0;
+  }
+
+  .tab-strip > [role='tab']:last-child {
+    border-top-right-radius: 0;
+  }
+
+  .tab-strip > [role='tab']:nth-child(3n) {
+    border-top-right-radius: calc(var(--radius) - 1px);
+  }
+
+  .tab-strip > [role='tab']:nth-child(3n + 1):nth-last-child(-n + 3) {
+    border-bottom-left-radius: calc(var(--radius) - 1px);
+  }
+}
+
+/* The header of an open draft: it stays at the top only on laptops, and on paper it is not sticky. */
+.draft-header {
+  max-width: 100%;
+  padding: 0.75rem 1rem;
+  overflow-wrap: anywhere;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 1024px) {
+  .draft-header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+}
+
+/* One quiet line of status, never the loudest thing on the page. */
+.status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  max-width: 100%;
+  margin: 0;
+  padding: 0.25rem 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.status-row p {
+  margin: 0;
+}
+
+/* The Settings link in the quiet line is still a touch target: 44px high, as every control on a phone. */
+.status-row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* Card paragraphs on laptops keep a comfortable measure; forms and tables keep their full width. */
+@media (min-width: 1024px) {
+  .card > p,
+  .callout > p {
+    max-width: 70ch;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .file-button__label {
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out;
+  }
+
+  .fold__body {
+    animation: fold-reveal 140ms ease-out;
+  }
+
+  .skeleton {
+    animation: skeleton-reveal 140ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-button__label,
+  .fold__body,
+  .skeleton,
+  .tab-strip > [role='tab'] {
+    animation: none;
+    transition: none;
   }
 }
 
@@ -359,6 +625,71 @@ button.btn-quiet:hover:not(:disabled) {
   .card .sheet {
     padding: 0;
     border: 0;
+  }
+
+  .draft-header {
+    position: static;
+  }
+
+  /* Decision 21: Due, Tracker and Week print as a clean list without the frame. */
+  .due-list,
+  .tracker-table,
+  .week-view {
+    display: block;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    color: #000;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    break-inside: auto;
+  }
+
+  .due-list {
+    list-style: none;
+  }
+
+  .due-list > *,
+  .week-view > * {
+    display: block;
+    margin: 0;
+    padding: 0.35rem 0;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #999;
+    border-radius: 0;
+    box-shadow: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .due-list > *:last-child,
+  .week-view > *:last-child {
+    border-bottom: 0;
+  }
+
+  .tracker-table {
+    display: table;
+    border-collapse: collapse;
+  }
+
+  .tracker-table thead {
+    display: table-header-group;
+  }
+
+  .tracker-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .tracker-table th,
+  .tracker-table td {
+    color: #000;
+    background: transparent;
+    border-color: #999;
   }
 }
 

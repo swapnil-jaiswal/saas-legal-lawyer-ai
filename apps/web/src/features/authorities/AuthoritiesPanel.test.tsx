@@ -113,6 +113,20 @@ describe('AuthoritiesPanel', () => {
     expect(screen.getByRole('link', { name: attribution.text })).toBeInTheDocument();
   });
 
+  it('puts the search hint under the field, tied to it, with Search below', () => {
+    setup();
+    const box = screen.getByRole('searchbox', { name: 'Search Indian Kanoon' });
+    const describedBy = box.getAttribute('aria-describedby') ?? '';
+    const hint = document.getElementById(describedBy);
+    expect(hint).not.toBeNull();
+    expect(hint).toHaveTextContent('Case name, section or words');
+    const button = screen.getByRole('button', { name: 'Search' });
+    expect((box as HTMLInputElement).style.width).toBe('100%');
+    expect(box.closest('form')?.style.flexDirection).toBe('column');
+    expect(box.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hint!.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('opens and removes an authority by id', async () => {
     const p = setup({ entries: [entry('a', 'found')] });
     await userEvent.click(authItem(0).getByRole('button', { name: 'Open' }));

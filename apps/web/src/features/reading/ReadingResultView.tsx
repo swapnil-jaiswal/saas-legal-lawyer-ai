@@ -17,6 +17,7 @@ import { warningKeys } from '../matter/MaskPreview';
 import { askFlow } from './askFlow';
 import { readingShared } from '../../app/useReading';
 import { Icon } from '../../ui/Icon';
+import { EmptyState } from '../../ui/EmptyState';
 
 // The order the headings print in: the summary headings, then the review headings, then the answer of a follow-up. A
 // point whose heading is not one of these (only a damaged stored result can carry one) prints under the last name, so
@@ -241,7 +242,7 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
         </div>
       </section>
 
-      {results.length === 0 ? <p style={lineStyle}>{t('reading_result.no_points')}</p> : null}
+      {results.length === 0 ? <EmptyState icon="inbox" text={t('reading_result.no_points')} /> : null}
 
       {results.map((result, resultIndex) => (
         <section key={`${result.task}-${resultIndex}`} className="sheet" style={sectionStyle}
@@ -274,7 +275,7 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
               <Icon name="list" size={18} />
               {t('reading_result.points')}
             </h3>
-            {result.points.length === 0 ? <p className="muted" style={lineStyle}>{t('reading_result.no_points')}</p>
+            {result.points.length === 0 ? <EmptyState icon="list" text={t('reading_result.no_points')} />
               : <ResultPoints t={t} points={result.points} />}
           </section>
 
@@ -418,7 +419,11 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
           </p>
         ) : null}
         {remaining <= 0 ? <p className="muted" style={lineStyle}>{t('reading_result.no_left')}</p> : null}
-        {busy ? <p className="muted" style={lineStyle}>{t('reading_result.busy')}</p> : null}
+        {busy ? (
+          <p role="status" className="skeleton" style={{ ...lineStyle, minHeight: 20, minWidth: 0 }}>
+            <span className="visually-hidden">{t('reading_result.busy')}</span>
+          </p>
+        ) : null}
       </section>
     </div>
   )

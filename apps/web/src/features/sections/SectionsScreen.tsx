@@ -72,6 +72,14 @@ export interface SectionsScreenFactProps {
   onOpenQuestions?(): void;
 }
 
+/**
+ * A paragraph to open and focus (decision 5): the workspace bumps `nonce` for each request, so the same paragraph
+ * asked for twice still moves the focus again. Optional so a screen without it reads exactly as before.
+ */
+export interface SectionsScreenFocusProps {
+  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number } | null;
+}
+
 // The sections of one document. State and persistence belong to the workspace: this screen only
 // shows what it is given and reports every action through a prop.
 // baseParagraphs (the paragraphs a citation sits in) is served by the workspace, which holds the
@@ -101,8 +109,9 @@ export const SectionsScreen = ({
   contradictionCoverage = 'full',
   onOpenQuestions,
   documents = V1_DOCUMENTS,
+  focusParagraph = null,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
-  & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
+  & SectionsScreenFocusProps & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
   const t = useT();
   // A document choice the workspace sends carries its own label, which is data and is never translated.
   const labelOf = (entry: DocumentChoice | NamedDocumentChoice): string =>
@@ -137,6 +146,36 @@ export const SectionsScreen = ({
     if (onInstruction !== undefined) onInstruction(sectionId, text);
     else setHeld((copy) => ({ ...copy, [sectionId]: text }));
   };
+
+  // Decision 5: when the workspace asks for a paragraph, it is shown in its own document, scrolled into view and
+  // given the focus. The callbacks live in refs so a caller making them anew on every render cannot restart the
+  // effect, and the nonce remembers the request already carried out.
+  const catalogueRef = useRef(catalogue);
+  catalogueRef.current = catalogue;
+  const onDocumentRef = useRef(onDocument);
+  onDocumentRef.current = onDocument;
+  const focusedNonce = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusParagraph === null) {
+      focusedNonce.current = null;
+      return;
+    }
+    if (focusedNonce.current === focusParagraph.nonce) return;
+    const wanted = `paragraph-${focusParagraph.paragraphId}`;
+    // Paragraph ids repeat across sections, so the paragraph is looked for inside its own section card.
+    const sectionEl = globalThis.document.getElementById(`section-${focusParagraph.sectionId}`);
+    const inSection = sectionEl === null ? null
+      : Array.from(sectionEl.querySelectorAll<HTMLElement>('li[id]')).find((item) => item.id === wanted) ?? null;
+    const target = inSection ?? (sectionEl === null ? globalThis.document.getElementById(wanted) : null);
+    if (target === null) {
+      const spec = catalogueRef.current.find((entry) => entry.id === focusParagraph.sectionId);
+      if (spec !== undefined && spec.document !== document) onDocumentRef.current(spec.document);
+      return;
+    }
+    focusedNonce.current = focusParagraph.nonce;
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
+    target.focus();
+  }, [focusParagraph, document]);
 
   // Arrow keys, Home and End move inside the document list; only the current one is a tab stop.
   const moveTab = (event: KeyboardEvent<HTMLDivElement>): void => {
