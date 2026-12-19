@@ -54,6 +54,7 @@ const MESSAGES = {
   notConfigured: 'The relay is not configured for model calls.',
   quotaExceeded: 'The monthly allowance for reading documents is used up.',
   spendCeilingReached: 'The monthly model spend ceiling is reached.',
+  servicePaused: 'This service is paused for now by the person who runs the app. Try again later.',
   // A finished reading is not a spent month: its own code and its own words (reading/docUsedUp.ts).
   documentUsedUp: DOCUMENT_USED_UP_WORDS.en,
   upstreamUnavailable: 'A service the relay needs could not be reached.',
@@ -402,6 +403,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
   if (!claimed.ok) {
+    // The owner paused drafting on the admin page: 503 service_paused with its own fixed words, and no model call.
+    if (claimed.reason === 'service_paused') return fail(deps, 'service_paused', MESSAGES.servicePaused)
     // A used-up follow-up allowance is answered as a quota refusal with its own fixed text; the other two refusals
     // keep the relay's words.
     if (claimed.reason === 'follow_up_limit') return fail(deps, 'quota_exceeded', FOLLOW_UPS_USED_MESSAGE)

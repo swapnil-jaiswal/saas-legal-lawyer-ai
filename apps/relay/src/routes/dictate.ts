@@ -20,6 +20,7 @@ const MESSAGES = {
   payloadTooLarge: 'The request is too large.',
   notConfigured: 'This feature is not configured.',
   paused: "Today's dictation time is used up. It starts again tomorrow.",
+  servicePaused: 'This service is paused for now by the person who runs the app. Try again later.',
   serviceBusy: 'The speech service is busy. Try again in a little while.',
   tooLong: 'This piece is longer than the dictation time left today.',
   pieceCharged: 'This piece was already charged. Its text was not kept, so dictate it again as a new piece.',
@@ -234,6 +235,14 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
   if (!claim.ok) {
+    // The owner paused dictation on the admin page: 503 service_paused, checked before the day's balance. Nothing was
+    // written and no speech call is made.
+    if (claim.reason === 'service_paused') {
+      return deps.respond(ERROR_STATUS.service_paused, {
+        error: { code: 'service_paused', message: MESSAGES.servicePaused, retryable: false },
+        secondsLeftToday: claim.secondsLeft,
+      })
+    }
     // Every refusal carries the seconds left today, so a refused piece never reads as a used-up day.
     if (claim.refused === 'piece_pending') {
       // A live reservation has not charged the advocate yet: answer as in progress, retryable, with no new charge.

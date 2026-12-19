@@ -32,6 +32,7 @@ import {
   unreadable,
   usageKey,
 } from './ledger'
+import { PAUSE_KEY, bonusKey, effectiveLimits, pausedFor, readMonthBonus } from './ledgerBonus'
 import type { LedgerRecord } from './ledger'
 
 // The one written form of a document id: folded here, so the key every reader builds is the key every writer writes,
@@ -166,6 +167,11 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   const usage = readUsage(values, account, month)
   const spend = readSpend(values, month)
   const before = readDoc(values, account, month, docId)
+  // Admin page v1 (P1): the month's bonus and the owner's pause, read with the other stored values.
+  const bonus = readMonthBonus(values, account, month)
+  const paused = pausedFor(values, 'drafting')
+  // The bonus raises the account's summaryReview allowance only; pages, follow-ups and the ceiling never change.
+  const effLimits = effectiveLimits(limits, bonus)
 
   const counted = before !== null && before.counted
   const followUps = before?.followUps ?? 0
@@ -189,8 +195,10 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
     writes: new Map(),
   })
 
+  // The pause is decided before every other refusal and writes nothing.
+  if (paused) return refuse('service_paused')
   // The quota only speaks for a document that still needs its unit: a counted one goes on.
-  if (!counted && usage.summaryReview >= limits.summaryReviewPerMonth) return refuse('quota_exceeded')
+  if (!counted && usage.summaryReview >= effLimits.summaryReviewPerMonth) return refuse('quota_exceeded')
   if (purpose === 'followup' && followUps >= limits.followUpsPerDocument) return refuse('follow_up_limit')
   // A document is read once: its parts and the join are its reading. Past that count the reading is complete, and a
   // further read is told so with its own code and its own words, never with the words of a used-up month. As many
@@ -202,7 +210,7 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   // The ceiling is the month's model spend, shared with every other model call of the month.
   const total = spend + max
   // A total past the safe integer range is past any ceiling: refuse, never wrap around.
-  if (!Number.isSafeInteger(total) || total > limits.modelSpendCeilingMicroUsd) return refuse('spend_ceiling_reached')
+  if (!Number.isSafeInteger(total) || total > effLimits.modelSpendCeilingMicroUsd) return refuse('spend_ceiling_reached')
 
   const countsNew = !counted
   const after: LedgerRecord = {
@@ -376,7 +384,9 @@ function apply(values: ReadonlyMap<string, unknown>, op: DocLedgerOp): Applied {
 export const docLedgerKeys: DocLedgerKeys = (op) => {
   switch (op.op) {
     case 'claimDoc':
-      return [usageKey(op.account, op.month), spendKey(op.month), docKey(op.account, op.month, op.need.docId)]
+      // Admin page v1 (P1): the month's bonus and the owner's pause are read beside the usage, spend and doc records.
+      return [usageKey(op.account, op.month), spendKey(op.month), docKey(op.account, op.month, op.need.docId),
+        bonusKey(op.month, op.account), PAUSE_KEY]
     case 'settleDoc':
     case 'releaseDoc':
       return [

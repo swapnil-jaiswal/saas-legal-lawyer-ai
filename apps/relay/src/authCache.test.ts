@@ -232,7 +232,9 @@ describe('fetchGoogleJwks', () => {
       module.verifyGoogleIdToken(token, deps),
       module.verifyGoogleIdToken(token, deps),
     ])
-    expect(first).toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234' } })
+    // Decision (admin page v1, P5): the verified identity now carries the token's iatSec beside email and sub,
+    // because the admin gate needs the token's iat for the nonce's iat check.
+    expect(first).toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234', iatSec: NOW_S - 60 } })
     expect(second).toEqual(first)
     // One refresh fetch, shared: the warm fetch and the one that published the new key id.
     expect(calls.count).toBe(2)

@@ -272,6 +272,11 @@ describe('ledger state logic', () => {
       const l = memoryLedger()
       const res = okReservation(l.claim(A, JAN, draft(M1, 100_000)))
       const ik = okReservation(l.claimIk(A, JAN, 1_000))
+      // Admin page v1 (P1) key list: claim and claimIk also read the month's bonus and admin:pause. Seeded valid so
+      // the loop below checks both keys strip by strip like the rest (decision: a bonus only adds to per-account
+      // limits, a paused service refuses first, and an unreadable value of either throws).
+      l.data.set(`bonus:${JAN}:${A}`, JSON.stringify({ drafts: 0, summaryReview: 0, ikMicroUsd: 0 }))
+      l.data.set('admin:pause', JSON.stringify({ drafting: false, ik: false, dictation: false }))
       return { l, res, ik }
     }
     const ops = (x: ReturnType<typeof build>): LedgerOp[] => [
