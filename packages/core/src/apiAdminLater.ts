@@ -36,11 +36,14 @@ export type AdminSetOverrideResponse = AdminActResponse<LimitOverride>
 
 // ---- (15) refusal history --------------------------------------------------------------------------------------
 
-/** The codes recorded per account: the refusals an advocate can meet. Nothing else is kept, never a path or text. */
+/** The codes recorded per account: the refusals an advocate can meet. Nothing else is kept, never a path or text.
+ *  not_allowed is not recorded per account (fix AF-2, Opus M2): it is answered before the account is known to be
+ *  allowed, so it is a stranger's answer, not a refusal of one of our accounts. The type keeps the member because
+ *  the admin drawer's CAUSE table (apps/web/src/admin/RefusalHistory.tsx, not this piece) is keyed by it. */
 export type RefusalCode = Extract<ErrorCode, 'not_allowed' | 'quota_exceeded' | 'spend_ceiling_reached' | 'ik_cap_reached'
   | 'document_used_up' | 'dictation_paused' | 'dictation_service_busy' | 'service_paused' | 'payload_too_large'>
 export const REFUSAL_CODES: readonly RefusalCode[] = [
-  'not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'document_used_up', 'dictation_paused',
+  'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'document_used_up', 'dictation_paused',
   'dictation_service_busy', 'service_paused', 'payload_too_large',
 ]
 /** Days of refusal history kept per account (`refusals:<day>:<account>`), swept by the alarm. */

@@ -202,6 +202,56 @@ describe('admin on: the tally hook', () => {
     expect(fake.noteOutcome).toHaveBeenCalledWith({ day: DAY, code: 'ik_cap_reached', account: SUB })
   })
 
+  // Fix AF-2 (Opus H1): only an answer of a signed-in, allowed account is tallied; never an answer with no account
+  // (401 no token, 404 unknown path, 405) and never upstream_unavailable or internal, even when an account signed in.
+  it('H1: 401 no token, 404 unknown path, 405, upstream_unavailable and internal make no tally call', async () => {
+    const fake = fakeLater()
+    later.current = fake.ledger
+    const errorCodeOf = async (res: Response): Promise<string> =>
+      ((await res.json()) as { error: { code: string } }).error.code
+    const cases: { name: string; res: () => Promise<Response>; status: number; code: string; pending: Promise<unknown>[]
+      schedules: boolean }[] = []
+    const c = (name: string, env: Env, r: Request, ledger: UsageLedger | null, status: number, code: string,
+      schedules: boolean) => {
+      const pending: Promise<unknown>[] = []
+      cases.push({ name, res: () => handleRequest(r, env, deps(ledger, pending)), status, code, pending, schedules })
+    }
+    c('401 no token', ADMIN_ON, req('/v1/me'), fakeLedger(), 401, 'unauthenticated', false)
+    c('404 unknown path', ADMIN_ON, req('/v1/nope', { token: GOOD_TOKEN }), fakeLedger(), 404, 'not_found', false)
+    c('405 wrong method', ADMIN_ON, req('/v1/me', { method: 'POST', token: GOOD_TOKEN }), fakeLedger(), 405,
+      'method_not_allowed', false)
+    // A verified, allowed account, then the ledger is missing: upstream_unavailable. The code is only known after
+    // the body is read, so the local read is scheduled, and it sends nothing to the ledger.
+    c('upstream_unavailable with an account', ADMIN_ON, req('/v1/me', { token: GOOD_TOKEN }), null, 503,
+      'upstream_unavailable', true)
+    // A verified, allowed account, then the limits are unreadable: internal.
+    c('internal with an account', { ...ADMIN_ON, LIMITS_JSON: '{' }, req('/v1/me', { token: GOOD_TOKEN }),
+      fakeLedger(), 500, 'internal', true)
+    for (const item of cases) {
+      const res = await item.res()
+      expect(res.status, item.name).toBe(item.status)
+      expect(await errorCodeOf(res), item.name).toBe(item.code)
+      await flush(item.pending)
+      if (!item.schedules) expect(item.pending, item.name).toHaveLength(0)
+    }
+    expect(fake.noteOutcome).not.toHaveBeenCalled()
+  })
+
+  // Fix AF-2 (Opus M2): onAccount is told only after the allow-list passes, so an unlisted Google account leaves
+  // neither a refusal key nor any tally call.
+  it('M2: a verified but unlisted token is 403 not_allowed and makes no tally call', async () => {
+    const fake = fakeLater()
+    later.current = fake.ledger
+    const pending: Promise<unknown>[] = []
+    const unlisted: TestDeps = { ...deps(fakeLedger(), pending), allowList: { isAllowed: async () => false } }
+    const res = await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), ADMIN_ON, unlisted)
+    expect(res.status).toBe(403)
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('not_allowed')
+    await flush(pending)
+    expect(pending).toHaveLength(0)
+    expect(fake.noteOutcome).not.toHaveBeenCalled()
+  })
+
   it('a 200 answer sends nothing to the tally', async () => {
     const fake = fakeLater()
     later.current = fake.ledger

@@ -1,7 +1,7 @@
 // Admin page LATER items (9) and (15), piece AL-2: error counts by code and the per-account refusal history.
 // Contract tests (AL-0), red until AL-2 builds admin/tally.ts. Counts and codes only: no path, no text, no id.
 import { describe, expect, it, vi } from 'vitest'
-import { ERROR_KEEP_DAYS, REFUSAL_KEEP_DAYS } from '@arzi/core/apiAdminLater'
+import { ERROR_KEEP_DAYS, REFUSAL_CODES, REFUSAL_KEEP_DAYS } from '@arzi/core/apiAdminLater'
 import type { AdminLaterLedger, TallyEvent } from '../signaturesAdminLater'
 import {
   applyTally, errorCodeOf, errorDayKeys, errorsKey, isRefusalCode, noteOutcome, readErrorDays, readRefusalDays,
@@ -41,6 +41,14 @@ describe('tally keys', () => {
     expect(isRefusalCode('internal')).toBe(false)
     expect(isRefusalCode('upstream_timeout')).toBe(false)
     expect(isRefusalCode('bad_request')).toBe(false)
+  })
+
+  // Fix AF-2 (Opus M2): not_allowed is answered before the account is known to be allowed, so it is never a refusal
+  // of an account: it is not in REFUSAL_CODES and it writes no refusals: key.
+  it('M2: not_allowed is not a refusal code and writes no refusal key', () => {
+    expect(REFUSAL_CODES).not.toContain('not_allowed')
+    expect(isRefusalCode('not_allowed')).toBe(false)
+    expect(tallyKeys({ day: DAY, code: 'not_allowed', account: A })).toEqual([errorsKey(DAY)])
   })
 })
 
@@ -138,8 +146,30 @@ describe('errorCodeOf and noteOutcome (the router hook)', () => {
     await Promise.all(pending)
     expect(l.noteOutcome).not.toHaveBeenCalled()
     l.noteOutcome.mockRejectedValueOnce(new Error('down'))
-    noteOutcome({ adminOn: true, ledger: l, response: errorJson('internal', 500), account: null, nowMs: NOW,
+    noteOutcome({ adminOn: true, ledger: l, response: errorJson('bad_request', 400), account: A, nowMs: NOW,
       waitUntil: (p) => { pending.push(p) } })
     await expect(Promise.all(pending)).resolves.toBeDefined()
+  })
+
+  // Fix AF-2 (Opus H1): the tally belongs to a signed-in, allowed account only, and never to a relay failure.
+  it('H1: an answer with no account (401 no token, 404 unknown path) sends nothing and schedules nothing', async () => {
+    const l = ledger()
+    const waitUntil = vi.fn()
+    for (const res of [errorJson('unauthenticated', 401), errorJson('not_found', 404)]) {
+      noteOutcome({ adminOn: true, ledger: l, response: res, account: null, nowMs: NOW, waitUntil })
+    }
+    expect(waitUntil).not.toHaveBeenCalled()
+    expect(l.noteOutcome).not.toHaveBeenCalled()
+  })
+
+  it('H1: upstream_unavailable and internal are never tallied, even with an account', async () => {
+    const l = ledger()
+    const pending: Promise<unknown>[] = []
+    const waitUntil = (p: Promise<unknown>): void => { pending.push(p) }
+    noteOutcome({ adminOn: true, ledger: l, response: errorJson('upstream_unavailable', 503), account: A, nowMs: NOW,
+      waitUntil })
+    noteOutcome({ adminOn: true, ledger: l, response: errorJson('internal', 500), account: A, nowMs: NOW, waitUntil })
+    await Promise.all(pending)
+    expect(l.noteOutcome).not.toHaveBeenCalled()
   })
 })

@@ -98,9 +98,9 @@ const refuse = (code: ErrorCode, message: string, cors: Record<string, string>):
 export const authorize: Authorize = (req, env, deps, need) => authorizeFor(req, env, deps, need)
 
 /**
- * The same gate. onAccount is told the account once the token has verified (before the allow-list and ledger checks),
- * so the router's tally can record a refusal of a signed-in account while the admin is on. It is never called for a
- * token that did not verify.
+ * The same gate. onAccount is told the account once the token has verified AND the allow-list has passed, so the
+ * router's tally records an answer of a signed-in, allowed account only while the admin is on. A stranger whose
+ * Google token verifies is never told to it (fix AF-2, Opus M2), and neither is a token that did not verify.
  */
 const authorizeFor = async (req: Request, env: Env, deps: RouterDeps, need: UsageNeed | undefined,
   onAccount?: (account: string) => void): Promise<AuthorizeResult> => {
@@ -119,7 +119,6 @@ const authorizeFor = async (req: Request, env: Env, deps: RouterDeps, need: Usag
     return refuse('unauthenticated', MESSAGES.unauthenticated, cors)
   }
   const { email, sub: account } = verified.identity
-  onAccount?.(account)
 
   let allowed: boolean
   try {
@@ -132,6 +131,8 @@ const authorizeFor = async (req: Request, env: Env, deps: RouterDeps, need: Usag
   if (!allowed) {
     return refuse('not_allowed', MESSAGES.notAllowed, cors)
   }
+  // Fix AF-2 (Opus M2): the allow-list has passed, so this account is one of ours.
+  onAccount?.(account)
   if (need !== undefined && !needIsValid(need)) {
     return refuse('bad_request', MESSAGES.badRequest, cors)
   }
@@ -508,7 +509,9 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
   const adminOn = adminConfigured(env)
   const state: RequestState = { account: null, adminOn, later: adminOn ? laterLedgerOf(env) : null }
   const response = await route(req, env, deps, state)
-  if (adminOn) {
+  // Fix AF-2 (Opus H1): an answer of a signed-in, allowed account only. A 401 with no token, a 404 on an unknown
+  // path, a 405 and origin_not_allowed never sign anyone in, so they cost the ledger nothing.
+  if (adminOn && state.account !== null) {
     noteOutcome({
       adminOn,
       ledger: state.later,

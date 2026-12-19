@@ -140,14 +140,21 @@ export const errorCodeOf: ErrorCodeOf = async (response) => {
   }
 }
 
+/** Relay failures are never tallied (fix AF-2, Opus H1): an overloaded ledger must not receive one more request
+ *  from every 5xx it causes. */
+const UNTALLIED: ReadonlySet<string> = new Set<string>(['upstream_unavailable', 'internal'])
+
 export const noteOutcome: NoteOutcome = (input) => {
   if (!input.adminOn || input.ledger === null) return
   if (input.response.status < 400) return
+  // Fix AF-2 (Opus H1): the tally belongs to a signed-in, allowed account only. An answer with no account (401 no
+  // token, 404 unknown path, 405, origin_not_allowed) sends nothing and schedules nothing.
+  const account = input.account
+  if (account === null) return
   const ledger = input.ledger
   const day = utcDay(input.nowMs)
-  const account = input.account
   const pending = errorCodeOf(input.response)
-    .then((code) => (code === null ? undefined : ledger.noteOutcome({ day, code, account })))
+    .then((code) => (code === null || UNTALLIED.has(code) ? undefined : ledger.noteOutcome({ day, code, account })))
     .catch(() => undefined)
   input.waitUntil(pending)
 }
