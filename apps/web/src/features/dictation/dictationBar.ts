@@ -80,7 +80,7 @@ export const DICTATION_SHORTCUT = { key: 'y', ctrlOrMeta: true, shift: true } as
 export const DICTATION_SHORTCUT_LABEL = { mac: '⌘⇧Y', other: 'Ctrl+Shift+Y' } as const;
 
 // Build-time switch: the header button and the bar render nothing until the per-box strips are removed.
-export const DICTATION_BAR_ON = false;
+export const DICTATION_BAR_ON = true;
 
 // Given by the provider (piece P3). null outside a provider or when dictation is off: the button and bar render nothing.
 export const DictationBarContext = createContext<DictationBar | null>(null);

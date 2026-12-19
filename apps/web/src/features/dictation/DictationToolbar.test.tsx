@@ -46,7 +46,7 @@ const renderToolbar = (bar: DictationBar | null, props: { force?: boolean } = {}
   )
 
 describe('DictationToolbar', () => {
-  it('renders nothing without a provider, when disabled, and while the switch is off unless forced', () => {
+  it('renders nothing without a provider or when disabled, and with the switch on renders without force', () => {
     const empty = render(
       <DictationBarContext.Provider value={null}>
         <DictationToolbar force />
@@ -59,11 +59,11 @@ describe('DictationToolbar', () => {
     expect(disabled.container.firstChild).toBeNull()
     disabled.unmount()
 
-    // Decision 13: DICTATION_BAR_ON is false, so nothing new renders without force.
-    expect(DICTATION_BAR_ON).toBe(false)
-    const off = renderToolbar(makeBar())
-    expect(off.container.firstChild).toBeNull()
-    off.unmount()
+    // The single Dictate bar is switched on (DICTATION_BAR_ON true), so the header button renders without force.
+    expect(DICTATION_BAR_ON).toBe(true)
+    const live = renderToolbar(makeBar())
+    expect(live.container.firstChild).not.toBeNull()
+    live.unmount()
 
     const forced = renderToolbar(makeBar(), { force: true })
     expect(forced.container.firstChild).not.toBeNull()
@@ -187,7 +187,7 @@ describe('DictationToolbar', () => {
   })
 
   it('does not react to the shortcut while it renders nothing', () => {
-    const bar = makeBar()
+    const bar = makeBar({ enabled: false })
     renderToolbar(bar)
     fireEvent.keyDown(document, { key: 'y', ctrlKey: true, shiftKey: true })
     expect(bar.start).not.toHaveBeenCalled()

@@ -1,0 +1,265 @@
+// The single Dictate bar, end to end on the real screens at a laptop (1366x768) and a phone (390x844): one
+// Dictate button in the draft header that names the focused box, no per-box Dictate strips anywhere, a stubbed
+// relay and Chromium's fake microphone, the review bar at the foot with Insert and Discard, Insert putting the
+// text in the focused box, no sideways scroll on the phone and every control at least 44 px. Only the outside
+// world is faked (Google and the relay). No real sound is taken and no real names or case text are used.
+//
+// Run it on its own port:
+//   ARZI_WEB_PORT=5464 npx playwright test e2e/dictate-bar.spec.ts --workers=2
+import { expect, test, type Page } from '@playwright/test';
+import { ACCOUNT_SUB, EMAIL, expectNoHorizontalScroll, openNewDraft, openStep, signIn } from './fixtures/flow';
+
+// Chromium's own fake microphone and its auto-answered permission prompt: getUserMedia resolves with made-up sound.
+test.use({
+  launchOptions: {
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+  },
+});
+
+const FIELD_LABEL = 'Bare facts';
+const DICTATE = 'Dictate';
+const STOP = 'Stop';
+const DICTATED = 'Invented dictated words.';
+const INSERT = `Insert into ${FIELD_LABEL}`;
+const DISCARD = 'Discard';
+const NOTICE_KEY = 'arzi.dictation.notice';
+
+const VIEWPORTS = [
+  { name: 'laptop', width: 1366, height: 768 },
+  { name: 'phone', width: 390, height: 844 },
+] as const;
+
+interface DictateCall {
+  audioLength: number;
+  mime: string | null;
+  language: string | null;
+  durationMs: number | null;
+}
+
+const meBody = {
+  email: EMAIL,
+  month: '2026-12',
+  usage: {
+    month: '2026-12',
+    drafts: { used: 2, limit: 10, remaining: 8 },
+    summaryReview: { used: 0, limit: 15, remaining: 15 },
+  },
+  limits: { pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 3 },
+};
+
+// The fake relay echoes the page's origin, as the real relay does for ALLOWED_ORIGINS.
+const cors = (origin: string) => ({
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Max-Age': '600',
+  Vary: 'Origin',
+});
+
+const fakeGisScript = `
+(() => {
+  const b64url = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  let cb = null;
+  window.google = { accounts: { id: {
+    initialize: (cfg) => { cb = cfg.callback; },
+    renderButton: (el) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = 'Sign in with Google (test)';
+      b.onclick = () => {
+        const exp = Math.floor(Date.now() / 1000) + 3600;
+        const jwt = [b64url({ alg: 'RS256', typ: 'JWT' }),
+          b64url({ email: ${JSON.stringify(EMAIL)}, email_verified: true, sub: ${JSON.stringify(ACCOUNT_SUB)}, exp }), 'sig'].join('.');
+        cb && cb({ credential: jwt });
+      };
+      el.appendChild(b);
+    },
+    prompt: () => {},
+    disableAutoSelect: () => {},
+  } } };
+})();
+`;
+
+/** Fakes Google, the older sign-in routes, /v1/me with a dictation block and POST /v1/dictate. */
+const fakeDictationRelay = async (page: Page): Promise<{ dictateCalls: DictateCall[]; escaped: string[] }> => {
+  const dictateCalls: DictateCall[] = [];
+  const escaped: string[] = [];
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return route.fallback();
+    escaped.push(`${url.origin}${url.pathname}`);
+    return route.abort('blockedbyclient');
+  });
+  await page.route('https://accounts.google.com/gsi/client**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeGisScript }),
+  );
+  await page.route('**/v1/**', async (route) => {
+    const req = route.request();
+    const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });
+    const path = new URL(req.url()).pathname;
+    const headers = { ...cors(origin), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (path === '/v1/auth/config' && req.method() === 'GET') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ oneSignIn: false }) });
+    }
+    if (path === '/v1/me' && req.method() === 'GET') {
+      return route.fulfill({
+        status: 200,
+        headers,
+        body: JSON.stringify({ ...meBody, dictation: { enabled: true, secondsLeftToday: 600 } }),
+      });
+    }
+    if (path === '/v1/dictate' && req.method() === 'POST') {
+      const raw = req.postData() ?? '';
+      const parsed = raw === '' ? null : (JSON.parse(raw) as Record<string, unknown>);
+      const audio = parsed !== null && typeof parsed.audio === 'string' ? parsed.audio : '';
+      dictateCalls.push({
+        audioLength: audio.length,
+        mime: parsed !== null && typeof parsed.mime === 'string' ? parsed.mime : null,
+        language: parsed !== null && typeof parsed.language === 'string' ? parsed.language : null,
+        durationMs: parsed !== null && typeof parsed.durationMs === 'number' ? parsed.durationMs : null,
+      });
+      return route.fulfill({
+        status: 200,
+        headers,
+        body: JSON.stringify({ text: DICTATED, secondsLeftToday: 480 }),
+      });
+    }
+    return route.fulfill({ status: 404, headers, body: JSON.stringify({ error: { code: 'not_found', message: 'x' } }) });
+  });
+  return { dictateCalls, escaped };
+};
+
+const openFactsStep = async (page: Page, title: string): Promise<void> => {
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, title);
+  await openStep(page, 'The order and the facts');
+  await expect(page.getByRole('textbox', { name: FIELD_LABEL, exact: true })).toBeVisible();
+};
+
+/** The one Dictate button, inside the draft header. */
+const headerDictate = (page: Page) =>
+  page.locator('.draft-header').getByRole('button', { name: DICTATE, exact: true });
+
+/** Every visible button and select in the header toolbar and the review bar is at least 44 by 44 px. */
+const expectFortyFour = async (page: Page): Promise<void> => {
+  const small = await page.evaluate<{ label: string; width: number; height: number }[]>(`(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('.dictation-toolbar button, .dictation-toolbar select, .dictation-bar button, .dictation-bar select')) {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (rect.width < 44 - 0.5 || rect.height < 44 - 0.5) {
+        out.push({ label: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40), width: rect.width, height: rect.height });
+      }
+    }
+    return out;
+  })()`);
+  expect(small, 'every control is 44 px or more').toEqual([]);
+};
+
+for (const viewport of VIEWPORTS) {
+  test.describe(`${viewport.name} ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport: { width: viewport.width, height: viewport.height } });
+
+    test('the Dictate button sits in the draft header and names the focused box; no per-box strips', async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
+      await fakeDictationRelay(page);
+      await openFactsStep(page, `Invented bar header ${viewport.name}`);
+
+      const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+      const header = page.locator('.draft-header');
+      const button = headerDictate(page);
+
+      // One Dictate button, and it lives inside the draft header.
+      await expect(button).toBeVisible();
+      await expect(button).toHaveCount(1);
+      const headerBox = (await header.boundingBox())!;
+      const buttonBox = (await button.boundingBox())!;
+      expect(buttonBox.y, 'the button starts inside the draft header').toBeGreaterThanOrEqual(headerBox.y - 1);
+      expect(buttonBox.y + buttonBox.height, 'the button ends inside the draft header')
+        .toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
+
+      // Before a box is focused the header asks the advocate to pick one.
+      await expect(header.getByText('Click where you want the words to go.')).toBeVisible();
+      await facts.click();
+      // The header names the focused box.
+      await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+      // Clicking a box that does not register a dictation target keeps the name on the last registered box.
+      const order = page.getByRole('textbox', { name: 'Impugned order', exact: true });
+      if (await order.count() === 1 && await order.isVisible()) {
+        await order.click();
+        await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+      }
+
+      // No per-box Dictate strips: no wrapper, no per-box button, no per-box language select under the boxes.
+      await expect(page.locator('.box-dictation')).toHaveCount(0);
+      await expect(page.locator('button.dictate__button')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: `Dictate: ${FIELD_LABEL}`, exact: true })).toHaveCount(0);
+      await expect(page.locator('.dictation-toolbar button.dictate__button')).toHaveCount(0);
+      await expectFortyFour(page);
+      await expectNoHorizontalScroll(page, viewport.width, `Dictate header on ${viewport.name}`);
+    });
+
+    test('dictating shows the review bar with Insert and Discard; Insert puts the text in the focused box', async ({ page }) => {
+      test.setTimeout(120_000);
+      await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
+      const world = await fakeDictationRelay(page);
+      await openFactsStep(page, `Invented bar dictate ${viewport.name}`);
+
+      const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+      const header = page.locator('.draft-header');
+      const bar = page.locator('.dictation-bar');
+
+      // Focus the box so the header names it, then press the one Dictate button in the header.
+      await facts.fill('');
+      await facts.click();
+      await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+      await headerDictate(page).click();
+
+      // Listening: the button in the header says Stop and the review bar at the foot shows Listening.
+      await expect(header.getByRole('button', { name: STOP, exact: true })).toBeVisible({ timeout: 10_000 });
+      await expect(bar).toBeVisible();
+      await expect(bar.getByText('Listening…')).toBeVisible();
+      // The timer counts a whole second, so the piece is long enough to be sent; a little more sound for the beep.
+      await expect(bar.locator('.dictation-bar__timer')).toHaveText('0:01', { timeout: 10_000 });
+      await page.waitForTimeout(400);
+      expect(world.dictateCalls).toHaveLength(0);
+
+      // Stop: the piece goes to the relay, and the text waits in the review bar, not yet in the box.
+      await header.getByRole('button', { name: STOP, exact: true }).click();
+      const checkBox = bar.getByLabel('Dictated text to check');
+      await expect(checkBox).toHaveValue(DICTATED, { timeout: 15_000 });
+      await expect(facts, 'the box is unchanged until Insert').toHaveValue('');
+
+      // Both Insert (named for the focused box) and Discard are offered, and Insert is enabled.
+      const insert = bar.getByRole('button', { name: INSERT, exact: true });
+      const discard = bar.getByRole('button', { name: DISCARD, exact: true });
+      await expect(insert).toBeVisible();
+      await expect(insert).toBeEnabled();
+      await expect(discard).toBeVisible();
+      await expect(discard).toBeEnabled();
+      expect(world.dictateCalls).toHaveLength(1);
+      expect(world.dictateCalls[0]?.audioLength).toBeGreaterThan(100);
+      expect(world.dictateCalls[0]?.language).toBe('en');
+      expect(world.escaped, 'nothing left the browser').toEqual([]);
+
+      // Layout: the bar stands at the foot of the screen, nothing scrolls sideways and every control is 44 px.
+      const barBox = (await bar.boundingBox())!;
+      expect(barBox.y + barBox.height, 'the review bar stands at the foot').toBeLessThanOrEqual(viewport.height + 1);
+      await expectFortyFour(page);
+      await expectNoHorizontalScroll(page, viewport.width, `Dictate review bar on ${viewport.name}`);
+
+      // Insert puts the text in the focused box, closes the bar and leaves the focus in the box.
+      await insert.click();
+      await expect(facts).toHaveValue(DICTATED);
+      await expect(bar).toHaveCount(0);
+      await expect(facts).toBeFocused();
+      await expect(header.getByRole('button', { name: DICTATE, exact: true })).toBeVisible();
+      await expectNoHorizontalScroll(page, viewport.width, `Dictate after Insert on ${viewport.name}`);
+    });
+  });
+}

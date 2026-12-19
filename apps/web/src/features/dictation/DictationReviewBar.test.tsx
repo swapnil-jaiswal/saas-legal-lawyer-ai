@@ -43,7 +43,7 @@ const renderBar = (bar: DictationBar | null, props: { force?: boolean } = {}) =>
   )
 
 describe('DictationReviewBar', () => {
-  it('renders nothing without a provider, when disabled, for idle and asking, and while the switch is off', () => {
+  it('renders nothing without a provider, when disabled, for idle and asking, and with the switch on shows without force', () => {
     const none = render(
       <DictationBarContext.Provider value={null}>
         <DictationReviewBar force />
@@ -62,11 +62,11 @@ describe('DictationReviewBar', () => {
       view.unmount()
     }
 
-    // Decision 13: DICTATION_BAR_ON is false, so nothing new renders without force.
-    expect(DICTATION_BAR_ON).toBe(false)
-    const off = renderBar(makeBar())
-    expect(off.container.firstChild).toBeNull()
-    off.unmount()
+    // The single Dictate bar is switched on (DICTATION_BAR_ON true), so the review bar renders without force.
+    expect(DICTATION_BAR_ON).toBe(true)
+    const live = renderBar(makeBar())
+    expect(live.container.firstChild).not.toBeNull()
+    live.unmount()
 
     const forced = renderBar(makeBar(), { force: true })
     expect(forced.container.firstChild).not.toBeNull()

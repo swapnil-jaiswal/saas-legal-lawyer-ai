@@ -1,7 +1,7 @@
 // The dictation bar provider state (DDEC 1, 2, 3, 6 state, 7, 9): one recorder owned by the provider, the target
 // registry, the bar's phases, gaps, newest range, insert/undo/maxLength rules, guard, account switch and tab change.
 // Recorder and client are fakes: no microphone, no relay.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRef, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -248,8 +248,9 @@ afterEach(() => {
 })
 
 describe('switch and registration', () => {
-  it('keeps the bar off when barOn is absent and the build switch is false', () => {
-    expect(DICTATION_BAR_ON).toBe(false)
+  it('turns the bar on by the build switch even without barOn, and draws no per-box strip', () => {
+    // The single Dictate bar is switched on (DICTATION_BAR_ON true), so the provider mounts it without barOn.
+    expect(DICTATION_BAR_ON).toBe(true)
     renderBar(
       <>
         <Probe />
@@ -257,9 +258,9 @@ describe('switch and registration', () => {
       </>,
       { barOn: false },
     )
-    expect(screen.getByText('no bar')).toBeTruthy()
-    expect(latest).toBeNull()
-    expect(fake.startCount).toBe(0)
+    expect(latest).not.toBeNull()
+    expect(document.querySelector('.box-dictation')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Dictate/ })).toBeNull()
   })
 
   it('BoxDictation registers its box as a target in bar mode and draws no per-box strip', () => {
@@ -846,8 +847,9 @@ describe('draft guard reads bar state (DDEC 7)', () => {
   })
 })
 
-describe('old behaviour stays when the bar is off', () => {
-  it('keeps the per-box Dictate button and its language select', () => {
+describe('per-box strips are gone with the bar on', () => {
+  it('draws no per-box Dictate button or language select under any box', () => {
+    // With DICTATION_BAR_ON true every BoxDictation only registers its box; the one button is in the header.
     renderBar(
       <>
         <Probe />
@@ -855,8 +857,11 @@ describe('old behaviour stays when the bar is off', () => {
       </>,
       { barOn: false },
     )
-    expect(screen.getByText('no bar')).toBeTruthy()
-    expect(within(document.body).queryByRole('button', { name: 'Start dictation' })).toBeNull()
+    focusBox('plain')
+    expect(bar().target).not.toBeNull()
+    expect(document.querySelector('.dictate__button')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Dictate: Plain' })).toBeNull()
+    expect(screen.queryByLabelText('Dictation language')).toBeNull()
   })
 })
 
@@ -1098,32 +1103,33 @@ describe('repair R2b: the guard counts bar text and gaps with enabled false (OP 
 
 describe('repair R2b: bar text survives an unmount and is read back on remount (OP M2)', () => {
   it('hands the bar text to the kept store on unmount and reads it back into the bar, clearing the copy', async () => {
-    const guardRef = createRef<DictationDraftGuard | null>()
-    const ui = (
-      <>
-        <Probe />
-        <BarBox boxKey="p1" label="Paragraph 1" />
-      </>
-    )
-    const view = renderBar(ui, { guardRef })
+    const handed: string[] = []
+    const onLateText = (text: string): void => {
+      handed.push(text)
+    }
+    const view = render(<DirectHost accountKey="acct-1" onLateText={onLateText} />)
     focusBoxAtEnd('p1')
     await click('Start dictation')
     await emit()
     await reply(0, ok('kept words'))
     expect(bar().text).toBe('kept words')
 
-    view.rerender(barTree(ui, { guardRef, barOn: false }))
-    expect(screen.getByText('no bar')).toBeTruthy()
-    expect(guardRef.current?.hasPending()).toBe(true)
+    // The bar provider unmounts (the switch is always on, so this is the only way it closes): the text reaches
+    // the outer kept store through onLateText and is never dropped.
+    view.unmount()
+    expect(handed).toEqual(['kept words'])
 
-    view.rerender(barTree(ui, { guardRef, barOn: true }))
+    // The bar mounts again under the same key; the kept copy comes back into the bar in review and is cleared.
+    const taken = vi.fn()
+    const again = render(<DirectHost accountKey="acct-1" pendingText="kept words" onPendingTextTaken={taken} />)
     expect(bar().text).toBe('kept words')
-    expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
-    expect(guardRef.current?.hasPending()).toBe(true)
-    focusBoxAtEnd('p1')
     expect(bar().phase).toBe('review')
+    expect(taken).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
+    focusBoxAtEnd('p1')
     await click('Insert dictated text')
     expect((screen.getByLabelText('box-p1') as HTMLTextAreaElement).value).toBe('Hello world kept words')
+    again.unmount()
   })
 })
 
@@ -1410,13 +1416,11 @@ describe('repair R3: dictation switched off keeps what was said in review (NEW-1
 
 describe('repair R3: late text for the bar key is appended while the bar is already mounted (OP M2)', () => {
   it('appends a late reply from an earlier inner provider as soon as it lands', async () => {
-    const ui = (
-      <>
-        <Probe />
-        <BarBox boxKey="p1" label="Paragraph 1" />
-      </>
-    )
-    const view = renderBar(ui)
+    const handed: string[] = []
+    const onLateText = (text: string): void => {
+      handed.push(text)
+    }
+    const view = render(<DirectHost accountKey="acct-1" onLateText={onLateText} />)
     focusBoxAtEnd('p1')
     await click('Start dictation')
     await emit()
@@ -1424,19 +1428,19 @@ describe('repair R3: late text for the bar key is appended while the bar is alre
     const stale = fake.sends[0]
     expect(bar().phase).toBe('writing')
 
-    // The bar is turned off, so the inner provider unmounts while its reply is still on its way.
-    view.rerender(barTree(ui, { barOn: false }))
-    expect(screen.getByText('no bar')).toBeTruthy()
-    // The bar comes back with a fresh inner provider under the same bar key.
-    view.rerender(barTree(ui, { barOn: true }))
-    expect(bar().text).toBe('')
-
+    // The bar provider unmounts while its reply is still on its way; the outer kept store receives the late reply.
+    view.unmount()
     await act(async () => {
       stale?.resolve(ok('late words'))
       for (let i = 0; i < 40; i += 1) await Promise.resolve()
     })
+    expect(handed).toContain('late words')
+
+    // The bar comes back with a fresh inner provider under the same bar key; the kept text is read into it.
+    const again = render(<DirectHost accountKey="acct-1" pendingText={handed[handed.length - 1] ?? ''} />)
     expect(bar().text).toBe('late words')
     expect(bar().phase).toBe('review')
+    again.unmount()
   })
 
   it('appends pendingText that changes after mount without touching the advocate\'s edits', () => {
