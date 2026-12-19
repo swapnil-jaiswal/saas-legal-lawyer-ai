@@ -5,7 +5,7 @@
 // extract them, confirm them, draft a section of that type with the fake model, and download the file. The relay body
 // carries the type and the section key, and no name leaves the browser.
 // Labels come from the real screens: NewDraftForm "Title" and the DocTypePicker "Document type", the Entry date
-// fields by their definition labels, "Bare facts", "Send", "Confirm and send", the Document tab list and "Download".
+// fields by their definition labels, "Bare facts", "Review masked text", "Confirm and send", the Document tab list and "Download".
 //
 // Run it on port 5327:   ARZI_WEB_PORT=5327 npx playwright test e2e/doctypes.spec.ts
 import { readFile } from 'node:fs/promises';
@@ -55,7 +55,7 @@ for (const width of [375, 1280]) {
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
     // The facts are read out by the fake model after the preview is confirmed, then confirmed by the advocate.
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect.poll(() => modelCalls(world, 'extract')).toBe(1);

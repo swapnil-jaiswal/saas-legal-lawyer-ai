@@ -13,7 +13,7 @@
 //
 // Every name is made up and the only email is advocate@example.com, assembled in the fixtures. Labels come from the
 // real screens: NewDraftForm "Title" and DocTypePicker "Document type", the Case details "Court", "Bare facts",
-// "Send", "Confirm and send", the Document tab list, "Download", the Settings groups and the tracker filters.
+// "Review masked text", "Confirm and send", the Document tab list, "Download", the Settings groups and the tracker filters.
 //
 // Run it on port 5327:   ARZI_WEB_PORT=5327 npx playwright test e2e/next.spec.ts --trace off --workers=1
 import { readFile } from 'node:fs/promises';
@@ -217,7 +217,7 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
   }
 
   // Send previews the masked text and its own button sends; the fake model answers with one fact.
-  await walkTo(page, /^button "Send"$/, { max: 200 });
+  await walkTo(page, /^button "Review masked text"$/, { max: 200 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
@@ -377,7 +377,7 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await page.getByLabel('Date of the notice').fill(NOTICE_DATE);
   await addParty(page, NAME_A);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
@@ -439,7 +439,10 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
   ];
   await showDrafts(page);
   for (const draft of drafts) {
-    await page.getByRole('textbox', { name: 'Title' }).fill(draft.title);
+    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+    const titleBox = page.getByRole('textbox', { name: 'Title' });
+    if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+    await titleBox.fill(draft.title);
     await page.getByLabel('Document type').selectOption(draft.docType);
     await page.getByRole('button', { name: 'Create draft' }).click();
     await page.getByRole('button', { name: draft.title }).click();
@@ -459,6 +462,7 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
     [drafts[2]?.title ?? '', '2026-12-22'],
   ];
   for (const [title, date] of dueDates) {
+    await rowOf(title).getByRole('button', { name: 'Edit dates' }).click();
     await rowOf(title).getByLabel('Due date').fill(date);
     await expect.poll(() => storedDrafts(page), { message: `the due date ${date} is stored` }).toContain(date);
   }
@@ -468,6 +472,9 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
   await page.getByRole('button', { name: 'Tracker', exact: true }).click();
   const rowsIn = page.locator('table tbody tr');
   await expect(rowsIn).toHaveCount(3);
+  // Filters sit inside the "Filters (n)" fold (design stage 3), which is opened first when it is closed.
+  const filtersFold = page.getByRole('button', { name: /^Filters \(\d+\)$/ });
+  if ((await filtersFold.getAttribute('aria-expanded')) !== 'true') await filtersFold.click();
   const filters = page.getByRole('region', { name: 'Filters' });
   await filters.getByLabel('Document type').selectOption(NOTICE);
   await expect(rowsIn, 'one notice among three drafts').toHaveCount(1);
@@ -520,8 +527,10 @@ test('a reload in the middle of typing a new document type keeps the text', asyn
   await page.getByLabel('Bare facts').fill(typed);
   await expectStored(page, 'The notice is dated 3 March 2026.');
 
-  // The page goes away while the draft is open; the store is what the next load reads.
-  await page.reload();
+  // The page goes away while the draft is open; the store is what the next load reads. The next load opens the app's
+  // own address: an address naming the draft would open it straight away (design stage 3), and this test reopens it
+  // from the list.
+  await page.goto('/');
   await signIn(page);
   await showDrafts(page);
   await page.getByRole('button', { name: title }).click();
@@ -540,16 +549,24 @@ test('the tracker and the week request nothing from the relay', async ({ page })
   await signIn(page);
   const before = world.meCalls();
 
-  await showDrafts(page);
+  await showDrafts(page)
   for (const [title, docType] of [['Invented quiet writ', 'petition'], ['Invented quiet appeal', APPEAL]] as const) {
-    await page.getByRole('textbox', { name: 'Title' }).fill(title);
+    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+    const titleBox = page.getByRole('textbox', { name: 'Title' });
+    if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+    await titleBox.fill(title);
     await page.getByLabel('Document type').selectOption(docType);
     await page.getByRole('button', { name: 'Create draft' }).click();
+    await expect(page.getByRole('button', { name: title, exact: true }).first()).toBeVisible();
   }
+  await expect(page.getByRole('button', { name: 'Edit dates' }).first()).toBeVisible();
+  for (const fold of await page.getByRole('button', { name: 'Edit dates' }).all()) await fold.click();
   await page.getByLabel('Due date').first().fill('2026-12-09');
   await page.getByLabel('Due date').nth(1).fill('2027-02-02');
 
   await page.getByRole('button', { name: 'Tracker', exact: true }).click();
+  const filtersFold = page.getByRole('button', { name: /^Filters \(\d+\)$/ });
+  if ((await filtersFold.getAttribute('aria-expanded')) !== 'true') await filtersFold.click();
   const filters = page.getByRole('region', { name: 'Filters' });
   await filters.getByLabel('Status').selectOption('in_progress');
   await filters.getByLabel('Urgent only').check();

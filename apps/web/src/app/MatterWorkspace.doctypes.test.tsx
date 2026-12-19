@@ -284,7 +284,8 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(screen.getByRole('region', { name: 'Questions of law' })).toHaveTextContent('1');
 
     await goTab('Export');
-    expect(screen.getByText(APPEAL_TITLE)).toBeTruthy();
+    // The draft header names the type on every tab; the Export panel itself names it too.
+    expect(within(document.getElementById('panel-export') as HTMLElement).getByText(APPEAL_TITLE)).toBeTruthy();
     await clickDownload();
     expect(saved).toHaveLength(1);
     const text = wordText(await documentXml(saved[0]!.blob));

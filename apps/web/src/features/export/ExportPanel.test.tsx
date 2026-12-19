@@ -9,7 +9,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ExportPanelProps } from '../../contract45'
 import type { ExportGate, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import { ExportPanel } from './ExportPanel'
@@ -22,8 +21,8 @@ const mixedGate: ExportGate = { canExport: false, blockedBy: ['citations'], item
 const gateText = (id: ExportGateItemId) => `Made-up step for ${id.replace(/_/g, ' ')}.`
 const nameOf = (id: ExportGateItemId): string => UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? ''
 
-const renderPanel = (over: Partial<ExportPanelProps> = {}) => {
-  const props: ExportPanelProps = {
+const renderPanel = (over: Partial<Parameters<typeof ExportPanel>[0]> = {}) => {
+  const props: Parameters<typeof ExportPanel>[0] = {
     documentId: 'petition', onDocument: vi.fn(),
     paperOptions: [{ value: 'A4', label: 'Sheet Alpha' }, { value: 'legal', label: 'Sheet Beta' }],
     paperSize: 'A4', onPaperSize: vi.fn(), gate: passGate, gateText: vi.fn(gateText), unconfirmed: [],
@@ -253,5 +252,26 @@ describe('ExportPanel', () => {
     expect(within(screen.getByRole('list', { name: 'Export warnings' })).getAllByRole('listitem')).toHaveLength(1)
     expect(screen.getByRole('list', { name: 'Export warnings' }))
       .toHaveTextContent('Made-up line about a placeholder. This came up 9 times.')
+  })
+
+  it('draws the checklist slot after the checks and before Download, with the document and paper choice first', () => {
+    renderPanel({ checklist: <section aria-label="Before filing">Made-up checklist body.</section> })
+    const documentAndPaper = screen.getByRole('region', { name: 'Export' })
+    const checks = screen.getByRole('region', { name: 'Before the file is written' })
+    const checklist = screen.getByRole('region', { name: 'Before filing' })
+    const download = screen.getByRole('button', { name: 'Download' })
+    const before = (first: HTMLElement, second: HTMLElement): boolean =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    expect(before(documentAndPaper, checks)).toBe(true)
+    expect(before(checks, checklist)).toBe(true)
+    expect(before(checklist, download)).toBe(true)
+  })
+
+  it('hands a repair link from a blocked check back to the screen that passed onRepair', async () => {
+    const onRepair = vi.fn()
+    renderPanel({ gate: mixedGate, onRepair })
+    await userEvent.click(within(rowOf('citations')).getByRole('button', { name: 'Fix this in Authorities' }))
+    expect(onRepair).toHaveBeenCalledTimes(1)
+    expect(onRepair).toHaveBeenCalledWith('authorities')
   })
 })

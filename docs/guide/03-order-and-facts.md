@@ -9,7 +9,7 @@ The tab opens on "Paste the matter". Under it is one line of help and two boxes.
 - "Impugned order": paste the text of the order you are challenging.
 - "Bare facts": type the facts of your case, in your own words.
 
-Type, or paste, and carry on. There is no save button. The word "Saving…" shows in the top bar while the app writes, and the draft keeps itself.
+Type, or paste, and carry on. There is no save button. The top of the draft says "Saved" with the time of the last saved change, or "Saving" while the app writes, and the draft keeps itself.
 
 ## What makes good bare facts
 
@@ -39,7 +39,7 @@ So the annexure list gains a row for the PDF, and you attach the file by hand at
 
 ## Before you can send
 
-The "Send" button on this tab is offered only when two things are true.
+The "Review masked text" button on this tab is offered only when two things are true.
 
 - The register has at least one party. Until then you see "Add at least one party to the register.".
 - The masked preview in your hand still matches the text in the boxes.

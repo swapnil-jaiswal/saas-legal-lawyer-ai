@@ -31,7 +31,7 @@ const enterMatter = async (page: Page, world: World, width: number): Promise<voi
   await expectNoHorizontalScroll(page, width, 'Entry');
 
   // Send opens the preview first; nothing reaches the model until the advocate confirms.
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
   expect(modelCalls(world, 'extract')).toBe(0);
   await expectNoHorizontalScroll(page, width, 'Preview');
@@ -85,7 +85,7 @@ const checkCitations = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Check citations' }).click();
   const checks = page.getByRole('list', { name: 'Citation checks' });
   await expect(checks.getByRole('listitem')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'Download check' })).toContainText('Download blocked');
+  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Download blocked');
 };
 
 const exportScreen = async (page: Page) => {
@@ -134,7 +134,7 @@ for (const width of [375, 1280]) {
     // Confirm the citation against the marked passage; the gate opens.
     await openTab(page, 'Authorities');
     await page.getByRole('list', { name: 'Citation checks' }).getByRole('button', { name: 'Confirm' }).click();
-    await expect(page.getByRole('region', { name: 'Download check' })).toContainText('Download allowed');
+    await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
 
     screen = await exportScreen(page);
     await expect(screen.download).toBeEnabled();
@@ -183,7 +183,7 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   await draftFacts(page, world);
   await checkCitations(page);
   await page.getByRole('list', { name: 'Citation checks' }).getByRole('button', { name: 'Confirm' }).click();
-  await expect(page.getByRole('region', { name: 'Download check' })).toContainText('Download allowed');
+  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
   await page.getByRole('button', { name: 'Back to drafts' }).click();
 
   // The stored draft now names a template this build does not have, as a copy from elsewhere would.
@@ -193,7 +193,7 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   await reopenDraft(page, title);
   // The judgment text lives in memory only, so the Authorities tab fetches it again before the export.
   await openTab(page, 'Authorities');
-  await expect(page.getByRole('region', { name: 'Download check' })).toContainText('Download allowed');
+  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
 
   const screen = await exportScreen(page);
   // A fallback is a warning, never a block.

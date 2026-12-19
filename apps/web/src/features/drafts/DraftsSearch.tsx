@@ -21,6 +21,7 @@ import { definitionFor } from '@arzi/core/buildDocument'
 import type { DocTypeId } from '@arzi/core/doctype'
 import { docTypeName } from '../doctype/docTypeName'
 import { DraftsList } from './DraftsList'
+import { Fold } from '../../ui/Fold'
 
 /** A draft made before document types existed is a petition: the words its row shows. */
 const V1_DOC_TYPE = 'petition'
@@ -30,7 +31,7 @@ export interface DraftsSearchProps {
   today: IsoDate
   /** The account's store, read once per change of the list for the bodies; null: the meta alone is searched. */
   store: DraftStore | null
-  onOpen(id: string): void
+  onOpen(id: string, opener?: HTMLElement | null): void
   onUpdateMeta(id: string, patch: MetaPatch): void
   statuses: DraftStatus[]
   t?: T
@@ -48,7 +49,16 @@ const barStyle: CSSProperties = {
 }
 
 const fieldStyle: CSSProperties = { flex: '1 1 180px', minWidth: 0 }
-const wideFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 100%' }
+// The search field shares its row with the clear button, and falls under it on a phone.
+const searchFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 220px' }
+const filtersGridStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'flex-end',
+  gap: 12,
+  maxWidth: '100%',
+}
 const labelStyle: CSSProperties = { display: 'block', fontSize: 13, lineHeight: '20px', marginBottom: 4 }
 
 // 44 px high: a thumb on a phone hits the whole control, and a field and a select on one row stay level.
@@ -215,10 +225,15 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
       <DraftsList drafts={shown} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
     )
 
+  // Decision 13: the search stays in sight, and every other filter folds behind one heading that counts the filters
+  // that are not at their default. The fold opens at first render only when one of them already is (it starts closed,
+  // since the filters begin empty).
+  const activeFilters = (docType === '' ? 0 : 1) + (nextDate === '' ? 0 : 1) + (state === '' ? 0 : 1)
+
   return (
     <div>
       <div className="card" style={barStyle} role="search">
-        <div style={wideFieldStyle}>
+        <div style={searchFieldStyle}>
           <label style={labelStyle} htmlFor={`${fieldId}-search`}>
             {t('draft_search.label')}
           </label>
@@ -234,61 +249,65 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
           <span id={`${fieldId}-hint`} className="muted" style={hintStyle}>{t('draft_search.hint')}</span>
         </div>
 
-        <div style={fieldStyle}>
-          <label style={labelStyle} htmlFor={`${fieldId}-type`}>
-            {t('draft_search.type')}
-          </label>
-          <select
-            id={`${fieldId}-type`}
-            style={controlStyle}
-            value={docType}
-            onChange={(event) => setDocType(event.target.value)}
-          >
-            <option value="">{t('draft_search.any')}</option>
-            {typeChoices.map((choice) => (
-              <option key={choice} value={choice}>{docTypeWords(choice, t)}</option>
-            ))}
-          </select>
-        </div>
-
-        <div style={fieldStyle}>
-          <label style={labelStyle} htmlFor={`${fieldId}-next`}>
-            {t('draft_search.next_date')}
-          </label>
-          <select
-            id={`${fieldId}-next`}
-            style={controlStyle}
-            value={nextDate}
-            onChange={(event) => setNextDate(event.target.value as '' | NextDateFilter)}
-          >
-            <option value="">{t('draft_search.any')}</option>
-            {NEXT_CHOICES.map((choice) => (
-              <option key={choice.value} value={choice.value}>{t(choice.key)}</option>
-            ))}
-          </select>
-        </div>
-
-        <div style={fieldStyle}>
-          <label style={labelStyle} htmlFor={`${fieldId}-state`}>
-            {t('draft_search.state')}
-          </label>
-          <select
-            id={`${fieldId}-state`}
-            style={controlStyle}
-            value={state}
-            onChange={(event) => setState(event.target.value as '' | DraftStateFilter)}
-          >
-            <option value="">{t('draft_search.any')}</option>
-            {STATE_CHOICES.map((choice) => (
-              <option key={choice.value} value={choice.value}>{t(choice.key)}</option>
-            ))}
-          </select>
-        </div>
-
         <button type="button" style={clearStyle} onClick={clear} disabled={!narrowed}>
           {t('draft_search.clear')}
         </button>
       </div>
+
+      <Fold title={t('design_e.filters', { count: activeFilters })} defaultOpen={false} level={2}>
+        <div style={filtersGridStyle}>
+          <div style={fieldStyle}>
+            <label style={labelStyle} htmlFor={`${fieldId}-type`}>
+              {t('draft_search.type')}
+            </label>
+            <select
+              id={`${fieldId}-type`}
+              style={controlStyle}
+              value={docType}
+              onChange={(event) => setDocType(event.target.value)}
+            >
+              <option value="">{t('draft_search.any')}</option>
+              {typeChoices.map((choice) => (
+                <option key={choice} value={choice}>{docTypeWords(choice, t)}</option>
+              ))}
+            </select>
+          </div>
+
+          <div style={fieldStyle}>
+            <label style={labelStyle} htmlFor={`${fieldId}-next`}>
+              {t('draft_search.next_date')}
+            </label>
+            <select
+              id={`${fieldId}-next`}
+              style={controlStyle}
+              value={nextDate}
+              onChange={(event) => setNextDate(event.target.value as '' | NextDateFilter)}
+            >
+              <option value="">{t('draft_search.any')}</option>
+              {NEXT_CHOICES.map((choice) => (
+                <option key={choice.value} value={choice.value}>{t(choice.key)}</option>
+              ))}
+            </select>
+          </div>
+
+          <div style={fieldStyle}>
+            <label style={labelStyle} htmlFor={`${fieldId}-state`}>
+              {t('draft_search.state')}
+            </label>
+            <select
+              id={`${fieldId}-state`}
+              style={controlStyle}
+              value={state}
+              onChange={(event) => setState(event.target.value as '' | DraftStateFilter)}
+            >
+              <option value="">{t('draft_search.any')}</option>
+              {STATE_CHOICES.map((choice) => (
+                <option key={choice.value} value={choice.value}>{t(choice.key)}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </Fold>
 
       {live.length === 0 ? null : (
         <p className="badge" style={countStyle} role="status">

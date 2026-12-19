@@ -58,7 +58,7 @@ import {
 import type {
   CitationOutcome, IkSide, PlainCiteOccurrence, SelfCheckEntry, SelfCheckRecord,
 } from '@arzi/core/selfCheck';
-import { normalizeForQuoteLegacy } from '@arzi/core/quotation';
+import { legacyDifferenceIndex, normalizeForQuoteLegacy } from '@arzi/core/quotation';
 import { readSelfCheckSetting } from './selfCheckSetting';
 import type { IkAttribution, IkDocMeta, IkSearchHit, IkSearchResponse, SupportCheckRequest } from '@arzi/core/api';
 import type {
@@ -759,19 +759,30 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           for (const candidate of candidates) candidateHashes.push(await digest(canonicalQuotationText(candidate.inner)));
           let matched = storedFindings.find((finding) => finding.passageId === occurrence.passageId
             && candidateHashes.includes(finding.quotationHash));
+          let fallbackIndex: number | null | undefined;
           if (matched === undefined) {
             // A finding stored before the Devanagari normalisation was hashed over the older normalised text. Its
             // hash is tried when the current one has no entry, so a Hindi quotation does not fall back to "not
-            // checked" while its passage is not at hand.
+            // checked" while its passage is not at hand. That finding's difference index was measured in the older
+            // normalised words, so it is moved to the current normalisation of the same quotation before it is
+            // shown; the stored record keeps its own index beside its own hash.
             for (const candidate of candidates) {
               candidateHashes.push(await digest(normalizeForQuoteLegacy(candidate.inner)));
             }
-            matched = storedFindings.find((finding) => finding.passageId === occurrence.passageId
-              && candidateHashes.includes(finding.quotationHash));
+            for (const candidate of candidates) {
+              const legacyHash = await digest(normalizeForQuoteLegacy(candidate.inner));
+              const hit = storedFindings.find((finding) => finding.passageId === occurrence.passageId
+                && finding.quotationHash === legacyHash);
+              if (hit === undefined) continue;
+              matched = hit;
+              fallbackIndex = hit.firstDifferenceAt === null
+                ? null : legacyDifferenceIndex(candidate.inner, hit.firstDifferenceAt);
+              break;
+            }
           }
           if (matched !== undefined) {
             quotation = 'differs';
-            firstDifferenceAt = matched.firstDifferenceAt;
+            firstDifferenceAt = fallbackIndex === undefined ? matched.firstDifferenceAt : fallbackIndex;
           }
         }
         return { occurrence, paragraph, entry, inside, read, stored, paragraphHash, propositionHash, passageHash,

@@ -33,6 +33,7 @@ import type { UiLang } from '@arzi/core/signaturesNext'
 import { safeStorage } from '../../auth/safeStorage'
 import { useT, useUiLang } from '../../i18n/language'
 import { DictateButton, FAILED_PART_MARKER, stripFailedMarkers as stripLiveMarkers } from './DictateButton'
+import type { RecoveredFailedPart } from './useDictation'
 import './boxDictation.css'
 
 /** Kept in step with DictateButton's own keys: one notice state and one language for the whole workspace. */
@@ -137,6 +138,8 @@ export interface BoxDictationContextValue {
   /** Per-box stop request counters; each new value stops that box's recording at once. */
   stopSignals: Readonly<Record<string, number>>
   kept: Readonly<Record<string, KeptText>>
+  /** Failed parts with their sound kept per box while the box is off the screen, so Try again still works. */
+  recovered: Readonly<Record<string, readonly RecoveredFailedPart[]>>
   getIdToken(): string | null
   relayBaseUrl: string
   accountKey: string
@@ -161,6 +164,20 @@ interface Coordinator {
   appendPending(key: string, text: string, label: string, cursor: { start: number; end: number } | null): void
   updateKept(key: string, text: string): void
   removeKept(key: string): void
+  /**
+   * Holds one mounted box's detached drain (a final piece, a reply still on its way or a retryable failed part's
+   * sound) until it arrives, fails or is left out. The key stays pending while any hook's token remains: an old
+   * hook finishing after a new one mounted on the same box key removes only its own token.
+   */
+  setDraining(key: string, token: number, draining: boolean): void
+  /** Stores failed parts with their sound handed over by a box that is going away. */
+  keepRecovered(key: string, parts: readonly RecoveredFailedPart[]): void
+  /** Removes a box's recovered failed parts without wiping their sound (the box has taken them back). */
+  takeRecovered(key: string): void
+  /** Removes and wipes a box's recovered failed parts (explicit Discard). */
+  discardRecovered(key: string): void
+  /** Forgets every detached drain entry (account change or sign-out). */
+  clearDraining(): void
   claim(key: string): void
   unclaim(key: string): void
 }
@@ -216,11 +233,15 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   const [ownerId, setOwnerId] = useState<string | null>(null)
   const [stopSignals, setStopSignals] = useState<Readonly<Record<string, number>>>({})
   const [kept, setKept] = useState<Record<string, KeptText>>({})
+  const [recovered, setRecovered] = useState<Record<string, readonly RecoveredFailedPart[]>>({})
   const [claimed, setClaimed] = useState<ReadonlySet<string>>(() => new Set())
 
   const ownerRef = useRef<string | null>(null)
   const liveTextRef = useRef<Map<string, string>>(new Map())
   const claimedRef = useRef<Set<string>>(new Set())
+  const drainingRef = useRef<Map<string, Set<number>>>(new Map())
+  const recoveredRef = useRef<Record<string, readonly RecoveredFailedPart[]>>(recovered)
+  recoveredRef.current = recovered
   const accountRef = useRef(accountKey)
   // The account of this very render, so a late reply from a previous account is refused before any effect runs.
   const currentAccountRef = useRef(accountKey)
@@ -324,6 +345,54 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
           return next
         })
       },
+      setDraining: (key, token, draining) => {
+        if (draining) {
+          if (accountOfKey(key) !== currentAccountRef.current) return
+          const tokens = drainingRef.current.get(key)
+          if (tokens === undefined) drainingRef.current.set(key, new Set([token]))
+          else tokens.add(token)
+        } else {
+          const tokens = drainingRef.current.get(key)
+          if (tokens === undefined) return
+          tokens.delete(token)
+          if (tokens.size === 0) drainingRef.current.delete(key)
+        }
+      },
+      keepRecovered: (key, parts) => {
+        if (parts.length === 0) return
+        if (accountOfKey(key) !== currentAccountRef.current) {
+          // A signed-out or previous account's speech is never kept.
+          for (const part of parts) part.piece.bytes.fill(0)
+          return
+        }
+        setRecovered((previous) => {
+          const existing = previous[key] ?? []
+          return { ...previous, [key]: [...existing, ...parts] }
+        })
+      },
+      takeRecovered: (key) => {
+        setRecovered((previous) => {
+          if (!(key in previous)) return previous
+          const next = { ...previous }
+          delete next[key]
+          return next
+        })
+      },
+      discardRecovered: (key) => {
+        const parts = recoveredRef.current[key]
+        if (parts !== undefined) {
+          for (const part of parts) part.piece.bytes.fill(0)
+        }
+        setRecovered((previous) => {
+          if (!(key in previous)) return previous
+          const next = { ...previous }
+          delete next[key]
+          return next
+        })
+      },
+      clearDraining: () => {
+        drainingRef.current.clear()
+      },
       claim: (key) => {
         if (claimedRef.current.has(key)) return
         claimedRef.current.add(key)
@@ -339,7 +408,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   }
   const coordinator = coordinatorRef.current
 
-  // A sign-out or another account lets every kept preview and live preview go.
+  // A sign-out or another account lets every kept preview, live preview, detached drain and recovered speech go.
   useEffect(() => {
     if (accountRef.current === accountKey) return
     accountRef.current = accountKey
@@ -348,6 +417,11 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
     setOwnerId(null)
     setStopSignals({})
     setKept({})
+    coordinator.clearDraining()
+    for (const parts of Object.values(recoveredRef.current)) {
+      for (const part of parts) part.piece.bytes.fill(0)
+    }
+    setRecovered({})
   }, [accountKey, coordinator])
 
   // The workspace's Close asks this draft whether any dictation is still recording or waiting to be inserted.
@@ -358,9 +432,21 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         if (ownerRef.current !== null) return true
         if (liveTextRef.current.size > 0) return true
         const account = currentAccountRef.current
-        return Object.entries(keptRef.current).some(
-          ([key, entry]) => accountOfKey(key) === account && stripFailedMarkers(entry.text).trim() !== '',
-        )
+        // A detached drain (Stop or unmount with the final piece or a reply still on its way, or a retryable failed
+        // part's sound) holds the draft while any mounted or unmounted hook owns a token for the key.
+        for (const [key, tokens] of drainingRef.current) {
+          if (tokens.size > 0 && accountOfKey(key) === account) return true
+        }
+        // Failed parts with their sound kept for Try again count as pending too.
+        for (const [key, parts] of Object.entries(recoveredRef.current)) {
+          if (accountOfKey(key) === account && parts.length > 0) return true
+        }
+        return Object.entries(keptRef.current).some(([key, entry]) => {
+          if (accountOfKey(key) !== account) return false
+          const stripped = stripFailedMarkers(entry.text)
+          // Text that is not blank is pending; so is a failed-part marker alone, which keeps its speech for Try again.
+          return stripped.trim() !== '' || stripped !== entry.text
+        })
       },
       stopRecording: () => coordinator.stopOwner(),
     }
@@ -398,6 +484,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       recording: ownerId !== null,
       stopSignals,
       kept,
+      recovered,
       getIdToken,
       relayBaseUrl,
       accountKey,
@@ -415,6 +502,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       ownerId,
       stopSignals,
       kept,
+      recovered,
       getIdToken,
       relayBaseUrl,
       accountKey,
@@ -443,6 +531,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
               words={words}
               onDiscard={() => {
                 coordinator.removeKept(key)
+                coordinator.discardRecovered(key)
               }}
             />
           ))}
@@ -463,7 +552,7 @@ const KeptCard: FC<{
   const copy = (): void => {
     const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
     if (clipboard === undefined || typeof clipboard.writeText !== 'function') return
-    void clipboard.writeText(entry.text).then(
+    void clipboard.writeText(stripFailedMarkers(entry.text)).then(
       () => {
         setCopied(true)
       },
@@ -591,9 +680,41 @@ type ContractDictateButtonProps = {
   onRecordingChange?(recording: boolean): void
   onPendingChange?(hasText: boolean, lateText?: string): void
   stopSignal?: number
+  recoveredParts?: readonly RecoveredFailedPart[]
+  initialText?: string
+  onRecoveredTaken?(): void
+  onFailedKept?(parts: RecoveredFailedPart[]): void
+  onDrainChange?(draining: boolean): void
 }
 
 const ContractDictateButton = DictateButton as unknown as FC<ContractDictateButtonProps>
+
+/**
+ * One mounted Dictate button owns one drain token. A box that unmounts mid-drain and mounts again gets a new
+ * token, so the old hook's later "drained" call removes only its own token and the provider keeps the key pending
+ * while any hook instance still owes a piece or holds retryable failed sound.
+ */
+let nextDrainToken = 1
+
+const DrainScope: FC<{
+  coordinator: Coordinator
+  boxKeyRef: RefObject<string>
+  children: (onDrainChange: (draining: boolean) => void) => ReactNode
+}> = ({ coordinator, boxKeyRef, children }) => {
+  const tokenRef = useRef<number | null>(null)
+  if (tokenRef.current === null) {
+    nextDrainToken += 1
+    tokenRef.current = nextDrainToken
+  }
+  const token = tokenRef.current
+  const onDrainChange = useCallback(
+    (draining: boolean): void => {
+      coordinator.setDraining(boxKeyRef.current, token, draining)
+    },
+    [coordinator, boxKeyRef, token],
+  )
+  return <>{children(onDrainChange)}</>
+}
 
 export const BoxDictation: FC<BoxDictationProps> = ({
   boxRef,
@@ -896,6 +1017,8 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   }
 
   const keptEntry = direct === null ? undefined : direct.kept[myKey]
+  const recoveredParts = direct === null ? undefined : direct.recovered[myKey]
+  const hasRecovered = recoveredParts !== undefined && recoveredParts.length > 0
 
   const insertNow = (current: string, cur: { start: number; end: number }, text: string): boolean => {
     const result = insertDictatedText(current, cur.start, cur.end, text)
@@ -919,6 +1042,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
       if (coordinator !== null) {
         coordinator.clearLiveText(keyRef.current)
         coordinator.removeKept(keyRef.current)
+        coordinator.discardRecovered(keyRef.current)
       }
       return
     }
@@ -948,6 +1072,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
       if (coordinator !== null) {
         coordinator.clearLiveText(keyRef.current)
         coordinator.removeKept(keyRef.current)
+        coordinator.discardRecovered(keyRef.current)
       }
     }
   }
@@ -957,6 +1082,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     if (coordinator !== null) {
       coordinator.clearLiveText(keyRef.current)
       coordinator.removeKept(keyRef.current)
+      coordinator.discardRecovered(keyRef.current)
     }
   }
 
@@ -966,7 +1092,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation'
   const keptText = keptEntry === undefined ? '' : textToInsert(keptEntry.text)
 
-  if (keptEntry !== undefined) {
+  if (keptEntry !== undefined && !(hasRecovered && direct.status.enabled)) {
     return (
       <div
         ref={rowRef}
@@ -1058,34 +1184,49 @@ export const BoxDictation: FC<BoxDictationProps> = ({
         captureCursor()
       }}
     >
-      <ContractDictateButton
-        status={direct.status}
-        language={direct.language}
-        noticeAccepted={direct.noticeAccepted}
-        onNoticeAccepted={direct.acceptNotice}
-        secondsLeft={direct.secondsLeft}
-        onSecondsLeft={direct.reportSecondsLeft}
-        label={label}
-        canStart={() => {
-          if (!enabled || disabled) return false
-          if (direct.secondsLeft <= 0) {
-            // A start refused at 0 seconds never becomes active; never keep the one recording slot for it.
-            if (coordinator.owner() === id) coordinator.recordingChanged(id, false)
-            return coordinator.owner() === null
-          }
-          return coordinator.canStart(id)
-        }}
-        onRecordingChange={(recording) => {
-          coordinator.recordingChanged(id, recording)
-        }}
-        onPendingChange={handlePendingChange}
-        stopSignal={stopSignals?.[id] ?? 0}
-        onInsert={handleInsert}
-        getIdToken={direct.getIdToken}
-        relayBaseUrl={direct.relayBaseUrl}
-        fetchImpl={direct.fetchImpl}
-        {...{ accountKey: direct.accountKey }}
-      />
+      <DrainScope coordinator={coordinator} boxKeyRef={keyRef}>
+        {(onDrainChange) => (
+          <ContractDictateButton
+            status={direct.status}
+            language={direct.language}
+            noticeAccepted={direct.noticeAccepted}
+            onNoticeAccepted={direct.acceptNotice}
+            secondsLeft={direct.secondsLeft}
+            onSecondsLeft={direct.reportSecondsLeft}
+            label={label}
+            canStart={() => {
+              if (!enabled || disabled) return false
+              if (direct.secondsLeft <= 0) {
+                // A start refused at 0 seconds never becomes active; never keep the one recording slot for it.
+                if (coordinator.owner() === id) coordinator.recordingChanged(id, false)
+                return coordinator.owner() === null
+              }
+              return coordinator.canStart(id)
+            }}
+            onRecordingChange={(recording) => {
+              coordinator.recordingChanged(id, recording)
+            }}
+            onPendingChange={handlePendingChange}
+            stopSignal={stopSignals?.[id] ?? 0}
+            onInsert={handleInsert}
+            getIdToken={direct.getIdToken}
+            relayBaseUrl={direct.relayBaseUrl}
+            fetchImpl={direct.fetchImpl}
+            {...{ accountKey: direct.accountKey }}
+            {...(recoveredParts === undefined ? {} : { recoveredParts })}
+            {...(keptEntry === undefined ? {} : { initialText: keptEntry.text })}
+            onRecoveredTaken={() => {
+              // The hook has taken the recovered failed parts: the provider lets its copy and the marker-only kept text go.
+              coordinator.takeRecovered(keyRef.current)
+              coordinator.removeKept(keyRef.current)
+            }}
+            onFailedKept={(parts) => {
+              coordinator.keepRecovered(keyRef.current, parts)
+            }}
+            onDrainChange={onDrainChange}
+          />
+        )}
+      </DrainScope>
       {disabled && liveInsertBlocked ? (
         <p id={reasonId} className="box-dictation__reason" role="status">
           {words.insertUnavailable}

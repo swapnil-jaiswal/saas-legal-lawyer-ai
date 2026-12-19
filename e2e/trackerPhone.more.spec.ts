@@ -106,6 +106,8 @@ const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
   };
   const shown = (el) => {
     if (el.closest('[hidden]') !== null) return false;
+    // Text kept only for a screen reader (the one live region, for instance) is hidden on purpose, not cut off.
+    if (el.closest('.visually-hidden') !== null) return false;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') return false;
     const box = el.getBoundingClientRect();
@@ -304,7 +306,10 @@ const seed = async (page: Page, size: { width: number; height: number }, drafts:
   await showDrafts(page);
 
   for (const draft of drafts) {
-    await page.getByRole('textbox', { name: 'Title' }).fill(draft.title);
+    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+    const titleBox = page.getByRole('textbox', { name: 'Title' });
+    if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+    await titleBox.fill(draft.title);
     await page.getByLabel('Document type').selectOption(draft.docType);
     await page.getByRole('button', { name: 'Create draft' }).click();
     await expect(page.getByRole('button', { name: draft.title, exact: true }).first()).toBeVisible();
@@ -312,6 +317,10 @@ const seed = async (page: Page, size: { width: number; height: number }, drafts:
   for (const draft of drafts) {
     // The list sorts itself the moment a date is written, so the row is found by its title each time.
     const row = page.getByRole('button', { name: draft.title, exact: true }).locator('xpath=ancestor::li[1]');
+    // The five date fields of a row sit behind its own "Edit dates" fold (design stage 3, decision F-D).
+    const fold = row.getByRole('button', { name: 'Edit dates' });
+    if ((draft.due !== '' || draft.urgent === true || draft.note !== undefined)
+      && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
     if (draft.due !== '') {
       await row.getByLabel('Due date').fill(draft.due);
       await expect(row.getByLabel('Due date')).toHaveValue(draft.due);
@@ -674,6 +683,9 @@ test('the tracker table wrapper is not an empty tab stop on a phone (375x812)', 
   await openTracker(page, FOUR.length);
 
   // From Clear, the next Tab stop is a title button, not a wrapper that has nothing to scroll at phone width.
+  // Clear sits inside the "Filters (n)" fold (design stage 3), which is opened first when it is closed.
+  const filtersFold = page.getByRole('button', { name: /^Filters \(\d+\)$/ });
+  if ((await filtersFold.getAttribute('aria-expanded')) !== 'true') await filtersFold.click();
   await page.getByRole('button', { name: 'Clear', exact: true }).focus();
   await page.keyboard.press('Tab');
   const stop = await page.evaluate<{

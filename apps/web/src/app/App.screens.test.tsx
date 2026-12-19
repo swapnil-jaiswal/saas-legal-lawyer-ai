@@ -23,7 +23,7 @@ const approvalStore = () => {
 const renderApp = (o: { auth?: GoogleAuth; store?: ReturnType<typeof fakeStore> } = {}) => {
   const fake = o.store ?? fakeStore([record({})]);
   const sync = fakeStartSync();
-  render(
+  const view = render(
     <App
       auth={o.auth ?? fakeAuth(sessionA).auth}
       relay={fakeRelay({ ok: true, data: meOk })}
@@ -37,7 +37,7 @@ const renderApp = (o: { auth?: GoogleAuth; store?: ReturnType<typeof fakeStore> 
       approval={approvalStore()}
     />,
   );
-  return { store: fake, sync };
+  return { store: fake, sync, container: view.container };
 };
 
 const goTo = async (label: string) => {
@@ -45,6 +45,11 @@ const goTo = async (label: string) => {
   const nav = await screen.findByRole('navigation', { name: /^(Main|मुख्य)$/ });
   await userEvent.click(within(nav).getByRole('button', { name: label }));
 };
+
+// Each test starts with a clean address: a place a test left is not the address the next test loads with.
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
 
 describe('the drafts view', () => {
   beforeEach(() => {
@@ -55,8 +60,12 @@ describe('the drafts view', () => {
   it('shows the version 1 list first, one row per draft', async () => {
     renderApp();
     await goTo('Drafts');
-    // The editable row of version 1 is what the drafts view opens on.
-    expect(await screen.findByLabelText('Status')).toBeInTheDocument();
+    // The row of version 1 is what the drafts view opens on: one per draft, read-only until its "Edit dates" fold
+    // opens (decision F-D).
+    expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Status')).not.toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
+    expect(screen.getByLabelText('Status')).toBeVisible();
     expect(screen.getByLabelText('Due date')).toBeInTheDocument();
     expect(screen.getByLabelText('Next date')).toBeInTheDocument();
     expect(screen.getByLabelText('Urgent')).toBeInTheDocument();
@@ -70,8 +79,9 @@ describe('the drafts view', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Tracker' }));
     // Every filter of the tracker, and the table it narrows. The new-draft form keeps its own document type picker, so
-    // the filters are read inside their own region.
+    // the filters are read inside their own region; they fold behind "Filters (0)" until opened (decision 13).
     const filters = screen.getByRole('region', { name: 'Filters' });
+    await userEvent.click(within(filters).getByRole('button', { name: 'Filters (0)' }));
     expect(within(filters).getByLabelText('Document type')).toBeInTheDocument();
     expect(within(filters).getByLabelText('Court')).toBeInTheDocument();
     expect(within(filters).getByLabelText('Status')).toBeInTheDocument();
@@ -90,7 +100,9 @@ describe('the drafts view', () => {
     expect(screen.getByRole('region', { name: 'Thu 2026-12-10' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'List' }));
-    expect(await screen.findByLabelText('Due date')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
+    expect(screen.getByLabelText('Due date')).toBeInTheDocument();
   });
 
   it('narrows the tracker table with the filter the advocate sets', async () => {
@@ -100,6 +112,8 @@ describe('the drafts view', () => {
     const table = screen.getByRole('table');
     expect(within(table).getByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
 
+    await userEvent.click(within(screen.getByRole('region', { name: 'Filters' }))
+      .getByRole('button', { name: 'Filters (0)' }));
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'filed');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText('No drafts yet.')).toBeInTheDocument();
@@ -118,7 +132,9 @@ describe('the drafts view', () => {
     await userEvent.keyboard('{Enter}');
     expect(screen.getByRole('table')).toBeInTheDocument();
 
-    const picker = within(screen.getByRole('region', { name: 'Filters' })).getByLabelText('Document type');
+    const filters = screen.getByRole('region', { name: 'Filters' });
+    await userEvent.click(within(filters).getByRole('button', { name: 'Filters (0)' }));
+    const picker = within(filters).getByLabelText('Document type');
     picker.focus();
     await userEvent.keyboard('{ArrowDown}');
     expect(picker).toHaveFocus();
@@ -196,9 +212,58 @@ describe('the settings screen', () => {
     expect(localStorage.getItem('arzi.uiLang')).toBe('hi');
     // The screens outside an open draft read in Hindi now, from the same catalogue.
     await goTo('मसौदे');
-    expect(await screen.findByLabelText('स्थिति')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'तिथियाँ बदलें' }));
+    expect(screen.getByLabelText('स्थिति')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'सूची' })).toBeInTheDocument();
+    // A draft exists, so the new-draft form is behind its own button beside the heading.
+    await userEvent.click(screen.getByRole('button', { name: '+ नया मसौदा' }));
     expect(screen.getByRole('button', { name: 'मसौदा बनाएँ' })).toBeInTheDocument();
+  });
+
+  it('keeps the draft list first and opens the new-draft form from the button beside the heading', async () => {
+    renderApp();
+    await goTo('Drafts');
+    // A draft exists: the list is in sight and the form is not open yet.
+    expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
+    const open = screen.getByRole('button', { name: '+ New draft' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    await userEvent.click(open);
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBeInTheDocument();
+    // Pressing it again folds the form away; the list is still there.
+    await userEvent.click(open);
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
+  });
+
+  it('carries one quiet status row above Due and Drafts and the full usage meter in Settings', async () => {
+    const { container } = renderApp();
+    await screen.findByRole('navigation', { name: 'Main' });
+    // Due: one .status-row with the usage words and the way to Settings.
+    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    const row = container.querySelector('.status-row');
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+    expect(container.querySelector('.usage-meter__track')).toBeNull();
+    // Drafts: the same one row.
+    await goTo('Drafts');
+    expect(container.querySelector('.status-row')).not.toBeNull();
+    // Settings: the full meter (with its bars) and no status row.
+    await goTo('Settings');
+    expect(container.querySelector('.status-row')).toBeNull();
+    expect(container.querySelector('.usage-meter__track')).not.toBeNull();
+  });
+
+  it('names the view in the page title, never the draft', async () => {
+    renderApp();
+    await goTo('Drafts');
+    expect(document.title).toBe('Drafts');
+    await goTo('Settings');
+    expect(document.title).toBe('Settings');
+    await goTo('Due');
+    expect(document.title).toBe('Due');
   });
 
   it('keeps the draft language and the Devanagari numerals as the default for new drafts', async () => {

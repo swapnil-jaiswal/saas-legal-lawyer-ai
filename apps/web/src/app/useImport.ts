@@ -11,11 +11,23 @@ const TOO_LARGE = 'That file is too large to read in the browser. Choose a small
 
 const DECIDE_FIRST = 'Keep or discard the text you have already read, then read the next one.';
 
+// Read text that waits for Keep or Discard, kept in the browser by draft id: switching to another draft and coming back
+// (or a workspace that unmounts as another replaces it) finds the same waiting import, so a decision is never lost.
+// Keep or Discard clears it, and a deleted draft's entry is forgotten with it.
+const waitingByDraft = new Map<string, E.ImportResult>();
+
+/** Forgets the waiting import kept for a draft, e.g. when the draft is deleted. */
+export const forgetWaitingImport = (draftId: string): void => {
+  waitingByDraft.delete(draftId);
+};
+
 export interface ImportOptions {
   /** Called only when the advocate keeps the imported text; an import never changes the matter on its own. */
   onKeep(result: E.ImportResult): void;
   /** The readers. The real ones by default; a test may stand in for them. */
   read?: { file: (file: File) => ReturnType<ReadImportFileFn>; text(input: E.ImportInput): Promise<E.ImportResult> };
+  /** The draft the panel belongs to, the key its waiting text is kept under. */
+  draftId?: string;
 }
 
 export interface ImportState {
@@ -35,20 +47,28 @@ export interface ImportState {
 
 export const useImport = (o: ImportOptions): ImportState => {
   const { onKeep } = o;
+  // Only a panel that named its draft keeps its waiting text across mounts; without a draft id the state lives in the
+  // component as before.
+  const persist = o.draftId !== undefined;
+  const draftKey = o.draftId ?? '';
   const injected = o.read;
   const read = useMemo(() => injected ?? { file: readPickedFile, text: readImportText }, [injected]);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<E.ImportResult | null>(null);
-  const [waiting, setWaiting] = useState<E.ImportResult | null>(null);
+  const [waiting, setWaiting] = useState<E.ImportResult | null>(() => (persist ? waitingByDraft.get(draftKey) ?? null : null));
   const busyRef = useRef(false);
   // Read text waits for one decision: a second read must never take its place, whether it works or fails.
-  const waitingRef = useRef(false);
+  const waitingRef = useRef(waiting !== null);
   const hold = useCallback((result: E.ImportResult | null): void => {
     waitingRef.current = result !== null;
+    if (persist) {
+      if (result === null) waitingByDraft.delete(draftKey);
+      else waitingByDraft.set(draftKey, result);
+    }
     setWaiting(result);
-  }, []);
+  }, [draftKey, persist]);
 
   const run = useCallback((work: () => Promise<E.ImportResult | null>): void => {
     if (busyRef.current) return;

@@ -528,14 +528,14 @@ export const CitationCheckPanel = ({
         </>
       )}
 
-      <section role="region" aria-label={t('citations.gate')}
+      <section role="region" aria-label={t('design_q.citation_checks')}
         className={nothingToCheck ? 'callout callout--info' : gate.allowed ? 'callout callout--ok' : 'callout callout--danger'}
         style={gateStyle}>
         <h3 className="section-title" style={gateHeadingStyle}>
           <Icon name={nothingToCheck ? 'info' : gate.allowed ? 'circle-check' : 'lock'} size={18} />
-          {t('citations.gate')}
+          {t('design_q.citation_checks')}
         </h3>
-        <p style={textStyle}>{t(nothingToCheck ? 'citations.gate_nothing' : gate.allowed ? 'citations.gate_allowed' : 'citations.gate_blocked')}</p>
+        <p style={textStyle}>{t(nothingToCheck ? 'citations.gate_nothing' : gate.allowed ? 'design_q.citation_checks_passed' : 'citations.gate_blocked')}</p>
         <p style={textStyle}>{t(attentionKey(gate.blocking.length), { count: gate.blocking.length })}</p>
         <p style={textStyle}>{t(unlistedKey(gate.unlisted), { count: gate.unlisted })}</p>
         {nothingToCheck ? null : gate.allowed ? (

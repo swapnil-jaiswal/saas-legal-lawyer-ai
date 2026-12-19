@@ -1,8 +1,9 @@
 // Expects export PartyRegister: React component taking PartyRegisterProps (apps/web/src/contract.ts) from './PartyRegister'.
-// Labels: one list item per party, shown by `order`; in it text boxes "Name", "Aliases" (one per line) and
-// "Description", a select "Role" (options "Petitioner", "Respondent", "Proforma respondent", "Deponent",
-// "Other person"), buttons "Move up", "Move down", "Remove"; below the list a button "Add party". Each item shows the
-// mask label code gives the party ([[PARTY_n]], n = 1.. by order). No checkbox and no unmask or opt-out control exist.
+// Labels: heading "Party register"; one list item per party, shown by `order`; in it text boxes "Name", "Aliases"
+// (one per line) and "Description", a select "Role" (options "Petitioner", "Respondent", "Proforma respondent",
+// "Deponent", "Other person"), buttons "Move up", "Move down", "Remove"; below the list a button "Add party" with id
+// "party-register-add". Each item shows the mask label code gives the party ([[PARTY_n]], n = 1.. by order). No
+// checkbox and no unmask or opt-out control exist.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -24,6 +25,13 @@ function setup(parties: Party[] = [zorvan, mirel]) {
 const items = () => screen.getAllByRole('listitem');
 
 describe('PartyRegister', () => {
+  it('has a visible Party register heading and an Add button with a stable id', () => {
+    setup();
+    const heading = screen.getByRole('heading', { level: 3, name: 'Party register' });
+    expect(heading.className).toContain('section-title');
+    expect(screen.getByRole('button', { name: 'Add party' })).toHaveAttribute('id', 'party-register-add');
+  });
+
   it('shows each party by order with its name', () => {
     setup([mirel, zorvan]);
     expect(within(items()[0]!).getByRole('textbox', { name: 'Name' })).toHaveValue('Zorvan Quillfeather');
@@ -56,6 +64,40 @@ describe('PartyRegister', () => {
     fireEvent.change(box, { target: { value: 'Z. Quillfeather\n   \n\nZorvan Q.' } });
     fireEvent.blur(box);
     expect(last().find((p) => p.id === 'p1')?.aliases).toEqual(['Z. Quillfeather', 'Zorvan Q.']);
+  });
+
+  it('keeps spaces and line breaks while typing aliases, one per line', () => {
+    const { last } = setup();
+    const box = within(items()[0]!).getByRole('textbox', { name: 'Aliases' });
+    fireEvent.change(box, { target: { value: 'Blue Stone' } });
+    expect(box).toHaveValue('Blue Stone');
+    fireEvent.change(box, { target: { value: 'Blue Stone\n' } });
+    expect(box).toHaveValue('Blue Stone\n');
+    fireEvent.change(box, { target: { value: 'Blue Stone\nWind Crest' } });
+    expect(box).toHaveValue('Blue Stone\nWind Crest');
+    fireEvent.blur(box);
+    expect(last().find((p) => p.id === 'p1')?.aliases).toEqual(['Blue Stone', 'Wind Crest']);
+  });
+
+  it('trims an alias only on blur, not while it is being typed', () => {
+    const { onChange, last, view } = setup();
+    const box = within(items()[0]!).getByRole('textbox', { name: 'Aliases' });
+    fireEvent.change(box, { target: { value: '  Blue Stone  \nWind Crest ' } });
+    // The workspace echoes what it stored back as a prop; the typed text in the box stays as it was typed.
+    view.rerender(<PartyRegister parties={last()} onChange={onChange} />);
+    expect(box).toHaveValue('  Blue Stone  \nWind Crest ');
+    fireEvent.blur(box);
+    expect(box).toHaveValue('Blue Stone\nWind Crest');
+    expect(last().find((p) => p.id === 'p1')?.aliases).toEqual(['Blue Stone', 'Wind Crest']);
+  });
+
+  it('gives one alias per line for pasted multi-line text and drops blank lines', () => {
+    const { last } = setup();
+    const box = within(items()[0]!).getByRole('textbox', { name: 'Aliases' });
+    fireEvent.change(box, { target: { value: 'Blue Stone\n\n  Wind Crest  \n' } });
+    expect(box).toHaveValue('Blue Stone\n\n  Wind Crest  \n');
+    fireEvent.blur(box);
+    expect(last().find((p) => p.id === 'p1')?.aliases).toEqual(['Blue Stone', 'Wind Crest']);
   });
 
   it('moving down changes order, not role', async () => {

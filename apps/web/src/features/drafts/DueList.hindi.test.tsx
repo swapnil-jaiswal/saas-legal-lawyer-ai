@@ -54,12 +54,16 @@ describe('DueList in Hindi', () => {
         onOpen={vi.fn()}
       />,
     );
-    expect(screen.getByText(hi('frame.due.overdue'))).toBeInTheDocument();
+    expect(screen.getByText(`${hi('frame.due.overdue')} · 2026-12-10`)).toBeInTheDocument();
     expect(screen.getByText(hi('frame.due.today'))).toBeInTheDocument();
     expect(screen.getByText(hi('frame.due.tomorrow'))).toBeInTheDocument();
     // Three days is more than one, and the sentence says what it says in English, in Hindi.
     expect(screen.getByText(translate('hi', 'frame.due.in_days', { days: 3 }))).toBeInTheDocument();
     expect(screen.getByText(hi('frame.due.urgent'))).toBeInTheDocument();
+    // The group headings are Hindi words too.
+    for (const key of ['design_d.due.group_overdue', 'design_d.due.group_today', 'design_d.due.group_this_week']) {
+      expect(screen.getByRole('heading', { name: hi(key) })).toBeInTheDocument();
+    }
     expect(englishLeft(container, data)).toEqual([]);
   });
 
@@ -67,14 +71,17 @@ describe('DueList in Hindi', () => {
     const onOpen = vi.fn();
     const items = [meta('d1', LATE, '2026-12-10')];
     const hindi = renderHindi(<DueList items={items} today="2026-12-12" onOpen={onOpen} />);
-    await userEvent.click(screen.getByRole('button', { name: LATE }));
-    expect(onOpen).toHaveBeenCalledWith('d1');
+    const hindiButton = screen.getByRole('button', { name: LATE });
+    await userEvent.click(hindiButton);
+    // The clicked button is passed as the opener: a pointer click does not focus it in every browser.
+    expect(onOpen).toHaveBeenCalledWith('d1', hindiButton);
     hindi.unmount();
 
     vi.mocked(onOpen).mockClear();
     render(<DueList items={items} today="2026-12-12" onOpen={onOpen} />);
-    await userEvent.click(screen.getByRole('button', { name: LATE }));
-    expect(onOpen).toHaveBeenCalledWith('d1');
+    const englishButton = screen.getByRole('button', { name: LATE });
+    await userEvent.click(englishButton);
+    expect(onOpen).toHaveBeenCalledWith('d1', englishButton);
   });
 
   it('reads the same rows in the new language when the language changes', () => {
@@ -85,9 +92,11 @@ describe('DueList in Hindi', () => {
       </UiLangProvider>
     );
     const { rerender } = render(<Screen lang="en" />);
-    expect(screen.getByText('Overdue')).toBeInTheDocument();
+    expect(screen.getByText('Overdue · 2026-12-10')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Overdue' })).toBeInTheDocument();
     rerender(<Screen lang="hi" />);
-    expect(screen.getByText(hi('frame.due.overdue'))).toBeInTheDocument();
+    expect(screen.getByText(`${hi('frame.due.overdue')} · 2026-12-10`)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: hi('design_d.due.group_overdue') })).toBeInTheDocument();
     // The row is the same row, with the same draft on it.
     expect(screen.getByRole('button', { name: LATE })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(1);

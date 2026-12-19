@@ -207,4 +207,23 @@ describe('a definite quotation finding is never lost while the quotation and the
     await waitFor(() => expect(findingsOf(h.saved())).toEqual(
       [expect.objectContaining({ passageId: 'p1', quotationHash: oldHash })]));
   });
+
+  it('moves a main 1.8.0 finding\'s difference index into the current normalisation of the quotation', async () => {
+    // G4 (SOLB item 2): the stored finding's index was measured in main2's normalised words, where the precomposed
+    // nukta is one unit and the space before the danda stays. Under the current normalisation the nukta decomposes
+    // (+1) and the space is dropped (-1), so old index 29 (the space after the nukta word) is current index 30.
+    // The precomposed nukta letter is U+095B here; in OLD_HASHED it is base U+091C + nukta U+093C.
+    const HINDI = 'न्यायालय  ने अभियुक्त को ज़मानत  दी है ।';
+    const OLD_HASHED = 'न्यायालय ने अभियुक्त को ज़मानत दी है ।';
+    const text = `यह कहा गया कि “${HINDI}” ${MARKER}।`;
+    const baseM = await baseMatter(text);
+    const oldHash = await sha256Hex(OLD_HASHED);
+    const withFinding = withQuotationFindings(baseM,
+      [{ authorityId: 'a1', passageId: 'p1', quotationHash: oldHash, firstDifferenceAt: 29 }]);
+    const DOC_FAIL: CallResult<IkDocResponse> = { ok: false, status: 502, code: 'upstream_error', message: 'x', retryable: true };
+    const h = setupDesk(withFinding, true, runChecks as RunChecks, DOC_FAIL);
+    await waitFor(() => expect(h.hook.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.hook.result.current.checks[0]?.quotation).toBe('differs'));
+    expect(h.hook.result.current.checks[0]?.firstDifferenceAt).toBe(30);
+  });
 });

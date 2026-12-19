@@ -19,7 +19,7 @@ import { safeStorage } from '../../auth/safeStorage'
 import { useT } from '../../i18n/language'
 import { createDictationClient } from './dictationClient'
 import { useDictation } from './useDictation'
-import type { DictationPart } from './useDictation'
+import type { DictationPart, RecoveredFailedPart } from './useDictation'
 import { RecorderStartError } from './recorder'
 import type { DictationRecorder, RecorderOptions, RecorderStartFailure } from './recorder'
 import { createBrowserRecorder } from './browserRecorder'
@@ -107,6 +107,16 @@ export interface DictateButtonProps {
   fetchImpl?: typeof fetch
   /** The signed-in account (null when signed out). The kept preview text is wiped only when this changes. */
   accountKey?: string | null
+  /** Failed parts with their sound, handed back by the provider when this box mounts again. */
+  recoveredParts?: readonly RecoveredFailedPart[]
+  /** Text to start the preview with, e.g. a kept preview restored with its failed parts. */
+  initialText?: string
+  /** Called once the recovered failed parts have been taken into the preview. */
+  onRecoveredTaken?(): void
+  /** Called with failed parts that still have their sound as the button unmounts, so Try again works later. */
+  onFailedKept?(parts: RecoveredFailedPart[]): void
+  /** Called when a piece is on its way or owed after Stop/unmount, and again when no reply is outstanding. */
+  onDrainChange?(draining: boolean): void
 }
 
 const readLocal = (key: string): string | null => {
@@ -193,7 +203,8 @@ const reconcileParts = (
     if (part.state === 'done' && part.text.trim() !== '' && before?.state !== 'done') {
       result = appendChunk(result, part.text);
     } else if (part.state === 'failed' && before?.state !== 'failed') {
-      result = appendChunk(result, partMarker(part.id, markerLabel));
+      // A restored part's marker may already be in the kept text under the same id: never double it.
+      if (markerRange(result, part.id).start < 0) result = appendChunk(result, partMarker(part.id, markerLabel));
     }
   }
   return result;
@@ -216,6 +227,11 @@ export const DictateButton: FC<DictateButtonProps> = ({
   relayBaseUrl,
   fetchImpl,
   accountKey = null,
+  recoveredParts,
+  initialText,
+  onRecoveredTaken,
+  onFailedKept,
+  onDrainChange,
 }) => {
   const t = useT()
   const radioName = `${useId()}-lang`
@@ -227,7 +243,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
   const [showNotice, setShowNotice] = useState(false)
   const [localSelected, setLocalSelected] = useState<DictationLanguage>(() => initialLanguage(language ?? 'en'))
   const selected = language !== undefined ? language : localSelected
-  const [edited, setEdited] = useState('')
+  const [edited, setEdited] = useState(() => initialText ?? '')
   const [elapsed, setElapsed] = useState(0)
   const [live, setLive] = useState<'none' | 'waiting' | 'recording' | 'text_ready' | 'stopped'>('none')
   const startErrorRef = useRef<RecorderStartFailure | null>(null)
@@ -252,6 +268,24 @@ export const DictateButton: FC<DictateButtonProps> = ({
   const lastEditedRef = useRef('')
   const markerLabelRef = useRef('')
   markerLabelRef.current = t('dictation.failed.marker')
+  const recoveredTakenRef = useRef(onRecoveredTaken)
+  recoveredTakenRef.current = onRecoveredTaken
+  const failedKeptRef = useRef(onFailedKept)
+  failedKeptRef.current = onFailedKept
+  const drainChangeRef = useRef(onDrainChange)
+  drainChangeRef.current = onDrainChange
+
+  const handleRecoveredTaken = useCallback((): void => {
+    recoveredTakenRef.current?.()
+  }, [])
+
+  const handleFailedKept = useCallback((parts: RecoveredFailedPart[]): void => {
+    failedKeptRef.current?.(parts)
+  }, [])
+
+  const handleDrainChange = useCallback((draining: boolean): void => {
+    drainChangeRef.current?.(draining)
+  }, [])
 
   useEffect(() => {
     mountedRef.current = true
@@ -316,6 +350,10 @@ export const DictateButton: FC<DictateButtonProps> = ({
     timers,
     ...(onSecondsLeft === undefined ? {} : { onSecondsLeft }),
     onText: deliverLateText,
+    ...(onDrainChange === undefined ? {} : { onDrainingChange: handleDrainChange }),
+    ...(onFailedKept === undefined ? {} : { onFailedKept: handleFailedKept }),
+    ...(onRecoveredTaken === undefined ? {} : { onRecoveredTaken: handleRecoveredTaken }),
+    ...(recoveredParts === undefined ? {} : { recoveredFailed: recoveredParts }),
   })
 
   const recording = dict.state === 'recording'

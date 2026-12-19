@@ -42,6 +42,7 @@ describe('the screens outside an open draft, at their edges', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.lang = 'en';
+    window.history.replaceState(null, '', '/');
   });
 
   it('reads in English when the browser kept a language it does not know', async () => {
@@ -121,6 +122,8 @@ describe('the screens outside an open draft, at their edges', () => {
     const store = fakeStore([record({})]);
     render(<App {...props(fakeAuth(sessionA).auth, store.store)} />);
     await goTo('Drafts');
+    // A draft exists, so the new-draft form opens from its button beside the heading.
+    await userEvent.click(await screen.findByRole('button', { name: '+ New draft' }));
     const picker = await screen.findByLabelText('Document type');
     const ids = ALL_DEFINITIONS.map((definition) => definition.id);
 

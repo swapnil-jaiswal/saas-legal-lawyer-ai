@@ -6,7 +6,7 @@
 // support", "Not checked"; always "Not checked by the app"); an overall status "Overall: <label>" with labels "Found",
 // "Found but details differ", "Found, passage does not support", "Not found", "Lookup failed"; a "Confirm" button,
 // the text "Confirmed" for a current confirmation, a "Lapsed" badge saying "The text changed since you confirmed";
-// a "Recheck" button on a failed lookup. A region "Download check" reads "Download allowed" or "Download blocked"
+// a "Recheck" button on a failed lookup. A region "Citation checks" reads "Citation checks passed" or "Download blocked"
 // with "<n> citations need attention" and "<u> unlisted citations".
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
@@ -39,9 +39,9 @@ const row = (name: string) => item().getByRole('row', { name: new RegExp(`^${nam
 describe('CitationCheckPanel', () => {
   it('shows no pass when nothing is cited', () => {
     setup({ checks: [], gate: { allowed: true, blocking: [], unlisted: 0 } }, []);
-    const panel = within(screen.getByRole('region', { name: 'Download check' }));
+    const panel = within(screen.getByRole('region', { name: 'Citation checks' }));
     expect(panel.getByText('No citations to check in the drafted sections')).toBeInTheDocument();
-    expect(panel.queryByText(/Download allowed|Every citation/)).not.toBeInTheDocument();
+    expect(panel.queryByText(/Citation checks passed|Download allowed|Every citation/)).not.toBeInTheDocument();
     expect(panel.getByText(/The Export tab also checks citations elsewhere in the file/)).toBeInTheDocument();
   });
 
@@ -101,15 +101,18 @@ describe('CitationCheckPanel', () => {
 
   it('summarises the download gate', () => {
     setup({ gate: { allowed: false, blocking: [{ key, reason: 'missing' }, { key: 'p2:au1#ps1:0', reason: 'lapsed' }], unlisted: 1 } });
-    const gate = within(screen.getByRole('region', { name: 'Download check' }));
+    const gate = within(screen.getByRole('region', { name: 'Citation checks' }));
     expect(gate.getByText(/Download blocked/)).toBeInTheDocument();
     expect(gate.getByText(/2 citations need attention/)).toBeInTheDocument();
     expect(gate.getByText(/1 unlisted citation/)).toBeInTheDocument();
   });
 
-  it('says when download is allowed and shows a current confirmation', () => {
+  it('says when the citation checks passed and never "Download allowed", with a current confirmation', () => {
     setup({ gate: { allowed: true, blocking: [], unlisted: 0 } }, [[key, 'current']]);
-    expect(within(screen.getByRole('region', { name: 'Download check' })).getByText(/Download allowed/)).toBeInTheDocument();
+    const gate = within(screen.getByRole('region', { name: 'Citation checks' }));
+    expect(gate.getByRole('heading', { name: 'Citation checks' })).toBeInTheDocument();
+    expect(gate.getByText('Citation checks passed')).toBeInTheDocument();
+    expect(gate.queryByText(/Download allowed/)).not.toBeInTheDocument();
     expect(item().getByText('Confirmed')).toBeInTheDocument();
   });
 

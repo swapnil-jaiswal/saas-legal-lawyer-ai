@@ -608,15 +608,17 @@ describe('the pure dictation ledger: dispatch, claims and pieces', () => {
     expect(s.data.get(pieceKey)).toEqual({ state: 'reserved', textLength: null })
     expect(Object.keys(s.data.get(pieceKey) as object).sort()).toEqual(['state', 'textLength'])
     const before = s.snapshot()
+    // Decision (third review, item 8): a live reservation has not charged the advocate yet, so the repeat is
+    // answered as pending (retryable), never as already charged.
     expect(s.claim(A, DAY, 4, l, undefined, 'piece-1')).toMatchObject({
-      ok: false, secondsLeft: 16, refused: 'piece_charged', pieceState: 'reserved',
+      ok: false, secondsLeft: 16, refused: 'piece_pending', pieceState: 'reserved',
     })
     expect(s.snapshot()).toBe(before)
     // Another account is a separate piece.
     expect(okClaim(s.claim(B, DAY, 1, l, undefined, 'piece-1')).ok).toBe(true)
-    // A retry that crosses midnight UTC still finds yesterday's piece and is refused.
+    // A retry that crosses midnight UTC still finds yesterday's live reservation and is answered as pending.
     expect(s.claim(A, NEXT, 1, l, undefined, 'piece-1')).toMatchObject({
-      ok: false, refused: 'piece_charged', pieceState: 'reserved',
+      ok: false, refused: 'piece_pending', pieceState: 'reserved',
     })
     s.dispatch(A, DAY, first.claimId, 'piece-1')
     expect(s.data.get(pieceKey)).toEqual({ state: 'dispatched', textLength: null })
@@ -820,14 +822,15 @@ describe('a stale reservation swept in the same operation does not refuse the re
     expect(s.data.get(`dictation:${NEXT}:account:${A}`)).toBe(3)
   })
 
-  it('a yesterday reservation still inside its grace time refuses the repeat', () => {
+  it('a yesterday reservation still inside its grace time is pending, not charged', () => {
     const s = pureStore()
     const l = limits(10, 10)
     s.setNow(Date.parse('2026-12-15T23:59:50Z'))
     okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-f'))
     s.setNow(Date.parse('2026-12-16T00:00:10Z'))
+    // Decision (third review, item 8): a live reservation is pending (retryable), not already charged.
     expect(s.claim(A, NEXT, 1, l, undefined, 'piece-f')).toMatchObject({
-      ok: false, refused: 'piece_charged', pieceState: 'reserved',
+      ok: false, refused: 'piece_pending', pieceState: 'reserved',
     })
     // A reservation still within its grace time is not swept: yesterday's claim is still there.
     expect(s.data.has(`dictation:${DAY}:claim:c1`)).toBe(true)
@@ -866,6 +869,74 @@ describe('a stale reservation swept in the same operation does not refuse the re
     expect(JSON.parse(o.data.get(`dictation:${DAY}:account:${A}`) ?? 'null')).toBe(3)
     expect(JSON.parse(o.data.get(`dictation:${DAY}:total`) ?? 'null')).toBe(3)
     expect(JSON.parse(o.data.get(`dictation:${DAY}:piece:${A}:piece-do`) ?? 'null')).toEqual({
+      state: 'reserved', textLength: null,
+    })
+  })
+})
+
+describe('a live reservation is pending and a refunded piece is new across midnight UTC (Sol 8)', () => {
+  it('a live reservation answers piece_pending without a second charge, and its own request still settles', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    const first = okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-live'))
+    const before = s.snapshot()
+    expect(s.claim(A, DAY, 3, l, undefined, 'piece-live')).toEqual({
+      ok: false, secondsLeft: 7, refused: 'piece_pending', pieceState: 'reserved',
+    })
+    // No second charge and no second reservation: the retry wrote nothing.
+    expect(s.snapshot()).toBe(before)
+    s.dispatch(A, DAY, first.claimId, 'piece-live')
+    s.settle(A, DAY, first.claimId, 'piece-live', 4)
+    expect(s.claim(A, DAY, 3, l, undefined, 'piece-live')).toMatchObject({
+      ok: false, refused: 'piece_charged', pieceState: 'settled',
+    })
+    expect(s.data.get(`dictation:${DAY}:account:${A}`)).toBe(3)
+  })
+
+  it('a refund recorded yesterday does not block a next-day retry: the retry is new and charged once', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(Date.parse('2026-12-15T23:59:50Z'))
+    const first = okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-rf-y'))
+    s.dispatch(A, DAY, first.claimId, 'piece-rf-y')
+    s.markRefund(A, DAY, first.claimId, 'piece-rf-y')
+    expect(s.data.has(`dictation:${DAY}:refund:${A}`)).toBe(true)
+    expect(s.data.get(`dictation:${DAY}:piece:${A}:piece-rf-y`)).toEqual({ state: 'dispatched', textLength: null })
+    s.setNow(Date.parse('2026-12-16T00:00:10Z'))
+    const retry = okClaim(s.claim(A, NEXT, 3, l, undefined, 'piece-rf-y'))
+    expect(retry.secondsLeft).toBe(7)
+    // Yesterday's refund is completed: counters, claim, piece and marker are gone.
+    expect(s.data.get(`dictation:${DAY}:account:${A}`)).toBe(0)
+    expect(s.data.get(`dictation:${DAY}:total`)).toBe(0)
+    expect(s.data.has(`dictation:${DAY}:claim:${first.claimId}`)).toBe(false)
+    expect(s.data.has(`dictation:${DAY}:piece:${A}:piece-rf-y`)).toBe(false)
+    expect(s.data.has(`dictation:${DAY}:refund:${A}`)).toBe(false)
+    expect(s.data.get(`dictation:${DAY}:open`)).toEqual({})
+    // Today's retry is charged exactly once and reserves the piece under today.
+    expect(s.data.get(`dictation:${NEXT}:account:${A}`)).toBe(3)
+    expect(s.data.get(`dictation:${NEXT}:total`)).toBe(3)
+    expect(s.data.get(`dictation:${NEXT}:piece:${A}:piece-rf-y`)).toEqual({ state: 'reserved', textLength: null })
+  })
+
+  it('over the real object a refund recorded yesterday is completed before the next-day retry is judged', async () => {
+    const o = object()
+    const l = limits(10, 10)
+    const first = await o.ledger.claimDictation(A, DAY, 4, l, 'piece-rf-real')
+    if (!first.ok) throw new Error('expected claim')
+    await o.ledger.dispatchDictation(A, DAY, first.claimId, 'piece-rf-real')
+    await o.ledger.markDictationRefund(A, DAY, first.claimId, 'piece-rf-real')
+    expect(o.data.has(`dictation:${DAY}:refund:${A}`)).toBe(true)
+    const retry = await o.ledger.claimDictation(A, NEXT, 4, l, 'piece-rf-real')
+    expect(retry).toMatchObject({ ok: true, secondsLeft: 6 })
+    expect(o.data.has(`dictation:${DAY}:refund:${A}`)).toBe(false)
+    expect(o.data.has(`dictation:${DAY}:claim:${first.claimId}`)).toBe(false)
+    expect(o.data.has(`dictation:${DAY}:piece:${A}:piece-rf-real`)).toBe(false)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:account:${A}`) ?? 'null')).toBe(0)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:total`) ?? 'null')).toBe(0)
+    expect(JSON.parse(o.data.get(`dictation:${NEXT}:account:${A}`) ?? 'null')).toBe(4)
+    expect(JSON.parse(o.data.get(`dictation:${NEXT}:total`) ?? 'null')).toBe(4)
+    expect(JSON.parse(o.data.get(`dictation:${NEXT}:piece:${A}:piece-rf-real`) ?? 'null')).toEqual({
       state: 'reserved', textLength: null,
     })
   })

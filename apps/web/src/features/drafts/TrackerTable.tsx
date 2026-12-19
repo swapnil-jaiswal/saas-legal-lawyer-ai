@@ -8,7 +8,7 @@ import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { TrackerTableProps } from '../../contractNext';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeId } from '@arzi/core/doctype';
-import { Icon } from '../../ui/Icon';
+import { EmptyState } from '../../ui/EmptyState';
 import './TrackerTable.css';
 
 /**
@@ -62,7 +62,7 @@ const badgeStyle: CSSProperties = { fontSize: 12, marginTop: 2 };
 // A due date already gone reads in the alert colour, and one that is today is picked out without adding a word.
 const dueCellStyle = (row: TrackerRow, today: IsoDate): CSSProperties => {
   if (row.overdue) return { ...cellStyle, color: 'var(--danger)', fontWeight: 600 };
-  if (row.due !== null && row.due === today) return { ...cellStyle, fontWeight: 700 };
+  if (row.meta.dueDate !== null && row.meta.dueDate === today) return { ...cellStyle, fontWeight: 700 };
   return cellStyle;
 };
 
@@ -76,7 +76,10 @@ const columns = (t: TrackerTableProps['t']): { key: string; label: string }[] =>
   { key: 'order_note', label: t('tracker.col.order_note') },
 ];
 
-export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
+// The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
+type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
+
+export const TrackerTable = ({ t, rows, today, onOpen }: Omit<TrackerTableProps, 'onOpen'> & { onOpen: OpenDraft }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const [scrolls, setScrolls] = useState(false);
@@ -110,10 +113,9 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
 
   if (rows.length === 0) {
     return (
-      <p className="empty-state" style={{ margin: 0 }}>
-        <Icon name="files" size={18} />
-        <span>{t('tracker.no_drafts')}</span>
-      </p>
+      <div className="tracker-table">
+        <EmptyState icon="files" text={t('tracker.no_drafts')} />
+      </div>
     );
   }
 
@@ -143,7 +145,7 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
           {rows.map((row) => (
             <tr key={row.meta.id}>
               <td style={cellStyle} data-label={labelOf('title')}>
-                <button type="button" className="title-link tracker-title-button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
+                <button type="button" className="title-link tracker-title-button" style={titleButtonStyle} onClick={(event) => onOpen(row.meta.id, event.currentTarget)}>
                   {row.meta.title}
                 </button>
                 {row.meta.urgent ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.urgent')}</span> : null}
@@ -152,7 +154,8 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
               <td style={cellStyle} data-label={labelOf('court')}>{row.court ?? ''}</td>
               <td style={cellStyle} data-label={labelOf('status')}>{t(`status.${row.meta.status}`)}</td>
               <td style={dueCellStyle(row, today)} data-label={labelOf('due')}>
-                <span className="figures">{row.due ?? ''}</span>
+                {/* The draft's own due date, never the nearer of the two dates the row is sorted by. */}
+                <span className="figures">{row.meta.dueDate ?? ''}</span>
                 {row.overdue ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
               </td>
               <td style={cellStyle} data-label={labelOf('next_date')}><span className="figures">{row.meta.nextDate ?? ''}</span></td>

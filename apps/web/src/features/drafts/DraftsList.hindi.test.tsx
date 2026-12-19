@@ -1,5 +1,6 @@
 // U11-FRAME: the drafts list in Hindi. Every word on the list is Hindi, the draft's own words stay as they are, the
-// values it hands back do not change with the language, and a change of the language keeps what was typed.
+// values it hands back do not change with the language, and a change of the language keeps what was typed. The five
+// fields sit behind the "Edit dates" fold, which opens in Hindi too.
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -42,6 +43,12 @@ const hi = (key: string) => translate('hi', key);
 // Hindi word with the English term in brackets, so the English word inside the brackets is allowed.
 const data = [TITLE, NOTE, TYPED, 'Writ'];
 
+const openAllDates = async (): Promise<void> => {
+  const fold = hi('design_d.drafts.edit_dates');
+  await userEvent.click(screen.getAllByRole('button', { name: fold })[0]!);
+  await userEvent.click(screen.getAllByRole('button', { name: fold })[1]!);
+};
+
 describe('DraftsList in Hindi', () => {
   it('says the list is empty in Hindi', () => {
     const { container } = renderHindi(
@@ -51,7 +58,7 @@ describe('DraftsList in Hindi', () => {
     expect(englishLeft(container, data)).toEqual([]);
   });
 
-  it('leaves no English on a filled row, with an overdue and an archived one too', () => {
+  it('leaves no English on a filled row, with an overdue and an archived one too', async () => {
     const { container } = renderHindi(
       <DraftsList
         drafts={[meta({ dueDate: '2026-12-01' }), meta({ id: 'd2', title: 'Rovan Selk reply', status: 'archived', dueDate: null })]}
@@ -61,6 +68,7 @@ describe('DraftsList in Hindi', () => {
         statuses={statuses}
       />,
     );
+    await openAllDates();
     // Every field label, every status in the select, the overdue sign and the archived sign read in Hindi. There are
     // two rows, so each label is on the screen twice.
     for (const key of ['drafts.field.status', 'drafts.field.due_date', 'drafts.field.urgent', 'drafts.field.next_date', 'drafts.field.note']) {
@@ -70,8 +78,8 @@ describe('DraftsList in Hindi', () => {
       expect(screen.getAllByRole('option', { name: hi(`status.${status}`) })).toHaveLength(2);
     }
     expect(screen.getByText(hi('tracker.overdue'))).toBeInTheDocument();
-    // The archived sign beside the second row, and the same word in both status selects.
-    expect(screen.getAllByText(hi('status.archived'))).toHaveLength(3);
+    // The archived word in the read-only line of the second row, beside its title, and in both status selects.
+    expect(screen.getAllByText(hi('status.archived'))).toHaveLength(4);
     // The short label of the draft's type is Hindi with the English term in brackets.
     expect(screen.getAllByText(hi('doctype.short.petition'))).toHaveLength(2);
     expect(englishLeft(container, [...data, 'Rovan Selk reply'])).toEqual([]);
@@ -86,11 +94,14 @@ describe('DraftsList in Hindi', () => {
       );
 
     const hindi = start();
+    await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
     await userEvent.selectOptions(screen.getByLabelText(hi('drafts.field.status')), 'filed');
-    await userEvent.click(screen.getByRole('button', { name: TITLE }));
+    const hindiButton = screen.getByRole('button', { name: TITLE });
+    await userEvent.click(hindiButton);
     const hindiCalls = onUpdateMeta.mock.calls.slice();
     expect(hindiCalls).toEqual([['d1', { status: 'filed' }]]);
-    expect(onOpen).toHaveBeenCalledWith('d1');
+    // The clicked button is passed as the opener: a pointer click does not focus it in every browser.
+    expect(onOpen).toHaveBeenCalledWith('d1', hindiButton);
     hindi.unmount();
 
     // The same clicks on the English screen reach the store with exactly the same values.
@@ -99,10 +110,12 @@ describe('DraftsList in Hindi', () => {
     render(
       <DraftsList drafts={[meta()]} today="2026-12-12" onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} />,
     );
+    await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'filed');
-    await userEvent.click(screen.getByRole('button', { name: TITLE }));
+    const englishButton = screen.getByRole('button', { name: TITLE });
+    await userEvent.click(englishButton);
     expect(onUpdateMeta.mock.calls).toEqual(hindiCalls);
-    expect(onOpen).toHaveBeenCalledWith('d1');
+    expect(onOpen).toHaveBeenCalledWith('d1', englishButton);
   });
 });
 
@@ -121,6 +134,7 @@ const Harness = ({ lang }: { lang: UiLang }) => {
 describe('DraftsList language change', () => {
   it('keeps the typed text when the language changes', async () => {
     const { rerender } = render(<Harness lang="hi" />);
+    await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
     const note = screen.getByLabelText(hi('drafts.field.note'));
     await userEvent.clear(note);
     await userEvent.type(note, TYPED);

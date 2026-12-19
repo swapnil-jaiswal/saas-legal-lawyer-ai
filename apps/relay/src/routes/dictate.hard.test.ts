@@ -1197,3 +1197,53 @@ describe('wrong method, wrong type, oversized body and bad base64', () => {
     signedInOnly(s)
   })
 })
+
+describe('a repeated piece id over the real ledger and route (Sol 8)', () => {
+  it('answers a live reservation as 503 retryable without a speech call or a second charge', async () => {
+    const s = setup()
+    const reserve = await s.counted.ledger.claimDictation(ACCOUNT_A, s.day, 1, s.limits, 'piece-live-h')
+    expect(reserve.ok).toBe(true)
+    expect(await s.left()).toBe(99)
+    const r = await send(s, bodyOf({ pieceId: 'piece-live-h' }))
+    expect(r.status).toBe(503)
+    expect(r.json).toEqual({
+      error: {
+        code: 'dictation_service_busy',
+        message: 'This piece is still being processed. Try again in a little while.',
+        retryable: true,
+      },
+      secondsLeftToday: 99,
+    })
+    expect(s.speechSpy).not.toHaveBeenCalled()
+    expect(s.settles).toHaveLength(0)
+    expect(s.dispatches).toHaveLength(0)
+    // Still one reservation of one second, never a second charge.
+    expect(await s.left()).toBe(99)
+    expect(JSON.parse(s.data.get(`dictation:${s.day}:account:${ACCOUNT_A}`) ?? 'null')).toBe(1)
+  })
+
+  it('a refund recorded yesterday is completed before the next-day retry, which is charged once', async () => {
+    const s = setup({ now: () => new Date('2026-12-16T00:00:05Z') })
+    const first = await s.counted.ledger.claimDictation(ACCOUNT_A, DAY, 1, s.limits, 'piece-rf-h')
+    if (!first.ok) throw new Error('expected claim')
+    await s.counted.ledger.dispatchDictation(ACCOUNT_A, DAY, first.claimId, 'piece-rf-h')
+    await s.counted.ledger.markDictationRefund(ACCOUNT_A, DAY, first.claimId, 'piece-rf-h')
+    expect(s.data.has(`dictation:${DAY}:refund:${ACCOUNT_A}`)).toBe(true)
+    const r = await send(s, bodyOf({ pieceId: 'piece-rf-h' }))
+    expect(r.status).toBe(200)
+    expect(r.json.text).toBe('made-up words')
+    expect(s.speechSpy).toHaveBeenCalledTimes(1)
+    // Yesterday's refund landed: its counters, marker, claim and piece record are gone.
+    expect(JSON.parse(s.data.get(`dictation:${DAY}:account:${ACCOUNT_A}`) ?? 'null')).toBe(0)
+    expect(JSON.parse(s.data.get(`dictation:${DAY}:total`) ?? 'null')).toBe(0)
+    expect(s.data.has(`dictation:${DAY}:refund:${ACCOUNT_A}`)).toBe(false)
+    expect(s.data.has(`dictation:${DAY}:piece:${ACCOUNT_A}:piece-rf-h`)).toBe(false)
+    // Today's retry is charged once and settled.
+    const today = '2026-12-16'
+    expect(JSON.parse(s.data.get(`dictation:${today}:account:${ACCOUNT_A}`) ?? 'null')).toBe(1)
+    expect(JSON.parse(s.data.get(`dictation:${today}:total`) ?? 'null')).toBe(1)
+    expect(JSON.parse(s.data.get(`dictation:${today}:piece:${ACCOUNT_A}:piece-rf-h`) ?? 'null')).toEqual({
+      state: 'settled', textLength: 'made-up words'.length,
+    })
+  })
+})

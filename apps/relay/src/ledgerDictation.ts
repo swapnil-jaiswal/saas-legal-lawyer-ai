@@ -30,10 +30,14 @@ import { dictationBonusKey, PAUSE_KEY, effectiveLimits, pausedFor, readBonus } f
 export const DICTATION_KEY_PREFIX = 'dictation:'
 export const DICTATION_CLAIM_GRACE_MS = 120_000
 
-/** A claim refusal caused by a repeated piece id, not by the daily allowance, carries `refused`; a refusal caused
- *  by the owner's pause (admin page v1) carries `reason: 'service_paused'` and writes nothing. */
+/**
+ * A claim refusal caused by a repeated piece id, not by the daily allowance, carries `refused`. A live
+ * reservation (not expired, not dispatched) is `piece_pending`: no charge has landed yet, so a retry may come
+ * back later; only a dispatched or settled piece is `piece_charged`. A refusal caused by the owner's pause
+ * (admin page v1) carries `reason: 'service_paused'` and writes nothing.
+ */
 export type DictationClaimResult = Extract<DictationClaim, { ok: true }> | (Extract<DictationClaim, { ok: false }> & {
-  refused?: 'piece_charged'
+  refused?: 'piece_charged' | 'piece_pending'
   pieceState?: 'reserved' | 'dispatched' | 'settled'
   reason?: 'service_paused'
 })
@@ -338,7 +342,18 @@ export function dictationExtraKeys(values: ReadonlyMap<string, unknown>, op: Dic
     for (const key of sweepAccountKeys(values, op.day, op.nowMs)) keys.add(key)
     if (op.op === 'claimDictation' && op.pieceId !== undefined) {
       const prev = dictationPreviousDay(op.day)
-      if (prev !== null) for (const key of sweepAccountKeys(values, prev, op.nowMs)) keys.add(key)
+      if (prev !== null) {
+        for (const key of sweepAccountKeys(values, prev, op.nowMs)) keys.add(key)
+        // A refund_pending marker left on the previous day must complete before its piece id is deduped, so load
+        // its claim records and, when there are any, the previous day's counter it refunds.
+        const pending = refundPendingKeys(values, op.account, prev)
+        if (pending.length > 0) {
+          for (const key of pending) keys.add(key)
+          if (typeof op.account === 'string' && op.account.length > 0 && !op.account.includes(':')) {
+            keys.add(dictationAccountKey(prev, op.account))
+          }
+        }
+      }
     }
   }
   if (op.op !== 'dispatchDictation') {
@@ -487,11 +502,19 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedger
 
   const accountKey = dictationAccountKey(day, account)
   const totalKey = dictationTotalKey(day)
-  const swept = sweepStaleClaims(values, day, nowMs)
+  const prevDay = pieceId === undefined ? null : dayBefore(day)
+  // A refund_pending marker left on the previous day is completed before its piece is deduped: a refunded piece
+  // is not charged, so a retry that crosses midnight UTC is judged as new and charged once.
+  const prevRefund = prevDay === null
+    ? { values, writes: new Map<string, unknown>() }
+    : carryPendingRefunds(values, account, prevDay)
+  const base = prevRefund.values
+  const swept = sweepStaleClaims(base, day, nowMs)
   // A reservation left undispatched on the previous day is swept too (when a piece id is being checked), so a
   // retry that crosses midnight UTC is not refused by a reservation that was already given back.
-  const prevSwept = pieceId === undefined ? null : sweepStaleClaims(values, dayBefore(day), nowMs)
-  const sweepWrites = new Map<string, unknown>(swept.writes)
+  const prevSwept = prevDay === null ? null : sweepStaleClaims(base, prevDay, nowMs)
+  const sweepWrites = new Map<string, unknown>(prevRefund.writes)
+  for (const [key, value] of swept.writes) sweepWrites.set(key, value)
   if (prevSwept !== null) for (const [key, value] of prevSwept.writes) sweepWrites.set(key, value)
   // The dedupe check reads the post-sweep state: a reservation swept by this very operation is already gone.
   const view = new Map(values)
@@ -504,12 +527,14 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedger
   const secondsLeft = leftOf(accountUsed, totalUsed, limits)
 
   // A repeat of the same account and piece id on the same day, or on the day after its charge (a retry that
-  // crosses midnight UTC): answer from the stored piece state only.
+  // crosses midnight UTC): answer from the stored piece state only. A live reservation has not charged the
+  // advocate yet, so it is reported as pending (retryable) rather than as already charged.
   if (pieceId !== undefined) {
     const piece = readPiece(view, dictationPieceKey(day, account, pieceId))
       ?? readPiece(view, dictationPieceKey(dayBefore(day), account, pieceId))
     if (piece !== null) {
-      return { result: { ok: false, secondsLeft, refused: 'piece_charged', pieceState: piece.state }, writes: sweepWrites }
+      const refused = piece.state === 'reserved' ? 'piece_pending' : 'piece_charged'
+      return { result: { ok: false, secondsLeft, refused, pieceState: piece.state }, writes: sweepWrites }
     }
   }
 
@@ -721,7 +746,9 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
         refundKey, dictationBonusKey(op.day, account), PAUSE_KEY, ...claimPieceKeysFor(op)]
       if (op.pieceId !== undefined) {
         const prev = dictationPreviousDay(op.day)
-        if (prev !== null) keys.push(dictationOpenKey(prev), dictationTotalKey(prev))
+        if (prev !== null) {
+          keys.push(dictationOpenKey(prev), dictationTotalKey(prev), dictationRefundKey(prev, account))
+        }
       }
       return keys
     }

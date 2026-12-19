@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { WeekViewProps } from '../../contractNext';
 import { Icon } from '../../ui/Icon';
+import { EmptyState } from '../../ui/EmptyState';
 import './WeekView.css';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
@@ -39,9 +40,12 @@ const badgeStyle: CSSProperties = { marginLeft: 6, fontSize: 12 };
 const noteStyle: CSSProperties = { marginTop: 4, fontSize: 13, overflowWrap: 'anywhere' };
 const emptyStyle: CSSProperties = { margin: 0, fontSize: 13 };
 
-const Row = ({ t, row, onOpen }: { t: WeekViewProps['t']; row: TrackerRow; onOpen(id: string): void }) => (
+// The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
+type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
+
+const Row = ({ t, row, onOpen }: { t: WeekViewProps['t']; row: TrackerRow; onOpen: OpenDraft }) => (
   <li style={itemStyle}>
-    <button type="button" className="title-link week-title-button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
+    <button type="button" className="title-link week-title-button" style={titleButtonStyle} onClick={(event) => onOpen(row.meta.id, event.currentTarget)}>
       {row.meta.title}
     </button>
     {row.meta.urgent ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.urgent')}</span> : null}
@@ -65,7 +69,7 @@ const DaySection = ({
   t: WeekViewProps['t'];
   label: string;
   rows: TrackerRow[];
-  onOpen(id: string): void;
+  onOpen: OpenDraft;
 }) => (
   <section aria-label={label} style={sectionStyle}>
     <h4 className="section-title" style={sectionHeadStyle}>
@@ -84,11 +88,17 @@ const DaySection = ({
   </section>
 );
 
-export const WeekView = ({ t, week, onOpen }: WeekViewProps) => (
-  <div style={pageStyle}>
+export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { onOpen: OpenDraft }) => {
+  const empty = week.overdue.length === 0 && week.days.every((day) => day.rows.length === 0);
+  return (
+  <div className="week-view" style={pageStyle}>
     <h2 className="section-title" style={titleStyle}>{t('tracker.this_week')}</h2>
     <h3 className="section-title muted" style={weekStyle}>{t('tracker.week_of', { monday: week.monday, sunday: week.sunday })}</h3>
 
+    {empty ? (
+      <EmptyState icon="calendar-days" text={t('design_e.week_empty')} />
+    ) : (
+    <>
     {week.overdue.length > 0 ? (
       <section aria-label={t('tracker.overdue_heading')} style={sectionStyle}>
         <h4 className="section-title" style={sectionHeadStyle}>
@@ -112,5 +122,8 @@ export const WeekView = ({ t, week, onOpen }: WeekViewProps) => (
         onOpen={onOpen}
       />
     ))}
+    </>
+    )}
   </div>
-);
+  );
+};

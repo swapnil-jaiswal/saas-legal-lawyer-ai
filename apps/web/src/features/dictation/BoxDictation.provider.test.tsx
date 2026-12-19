@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import { UiLangProvider } from '../../i18n/language'
 import { partMarker } from './DictateButton'
 import { BoxDictation, BoxDictationProvider, DictationLanguageSelect, insertDictatedText } from './BoxDictation'
+import type { DictationDraftGuard } from './BoxDictation'
 
 /** The real marker builder's output, as DictateButton writes a failed part into the preview. */
 const marker = (id: number, label = 'not transcribed'): string => partMarker(id, label)
@@ -542,6 +543,40 @@ describe('pending preview kept by the provider', () => {
     expect(screen.queryAllByLabelText('Dictated text not yet inserted')).toHaveLength(0)
   })
 
+  it('strips failed-part markers on the kept preview Copy, as Insert does', () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const Harness = () => {
+      const [shown, setShown] = useState(true)
+      const [value, setValue] = useState('Hello world')
+      const ref = useRef<HTMLTextAreaElement | null>(null)
+      return (
+        <>
+          <button type="button" onClick={() => setShown((now) => !now)}>
+            Toggle box
+          </button>
+          {shown ? (
+            <textarea aria-label="box-Fact 1" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
+          ) : null}
+          {shown ? <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="fact-1" label="Fact 1" /> : null}
+          <output data-testid="value-Fact 1">{value}</output>
+        </>
+      )
+    }
+    mount(<Harness />)
+    const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    box.focus()
+    box.setSelectionRange(5, 5)
+    fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Dictate: Fact 1' }))
+    receive(box, `there ${marker(2)} friend`)
+    fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Stop' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle box' }))
+    const card = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith('there friend')
+  })
+
   it('clears kept previews when the account changes', () => {
     const Harness = () => {
       const [shown, setShown] = useState(true)
@@ -728,6 +763,35 @@ describe('pending preview kept by the provider', () => {
     )
     const area = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
     expect((within(area).getByRole('button', { name: 'Insert' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('reports a kept preview that holds only a failed-part marker as pending, so leaving asks first', () => {
+    const guardRef: { current: DictationDraftGuard | null } = { current: null }
+    const provider = (status: { enabled: boolean; secondsLeftToday: number }) => (
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={status}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl={PROVIDER.relayBaseUrl}
+          accountKey={PROVIDER.accountKey}
+          draftKey={PROVIDER.draftKey}
+          guardRef={guardRef}
+        >
+          <Box label="One" />
+        </BoxDictationProvider>
+      </UiLangProvider>
+    )
+    const view = mount(<Box label="One" />)
+    const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
+    receive(one, marker(2))
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
+
+    // Dictation turns off: the preview is kept by the provider, holding only the failed-part marker.
+    view.rerender(provider(OFF))
+    expect(screen.getAllByRole('region', { name: 'Dictated text not yet inserted' }).length).toBeGreaterThan(0)
+    expect(guardRef.current?.hasPending()).toBe(true)
   })
 
   it('disables Insert with a reason when a kept preview sits on a disabled box, and Discard still works', () => {

@@ -135,7 +135,7 @@ const enterMatter = async (page: Page) => {
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   await page.getByLabel('Not applicable').first().check();
   await page.getByRole('button', { name: 'Next' }).click();
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await openTab(page, 'Entry');
   const facts = page.getByRole('list', { name: 'Facts' });

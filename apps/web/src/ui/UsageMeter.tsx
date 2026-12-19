@@ -24,7 +24,12 @@ const lineForDrafts = (t: T, used: number, limit: number, remaining: number): st
 const lineForSummaryReview = (t: T, used: number, limit: number): string =>
   t(used === 1 ? 'frame.usage.summaries_one' : 'frame.usage.summaries_many', { used, limit });
 
-export const UsageMeter: FC<UsageMeterProps> = ({ usage, loading, error }) => {
+export const UsageMeter: FC<UsageMeterProps & { compact?: boolean }> = ({
+  usage,
+  loading,
+  error,
+  compact = false,
+}) => {
   const t = useT();
 
   if (loading) {
@@ -54,6 +59,21 @@ export const UsageMeter: FC<UsageMeterProps> = ({ usage, loading, error }) => {
     draftsAtLimit ? t('frame.usage.drafts_at_limit') : null,
     summaryAtLimit ? t('frame.usage.summaries_at_limit') : null,
   ].filter((notice): notice is string => notice !== null);
+
+  // The quiet form sits in the status row of Due and Drafts: the same words, without the bars. The full card stays in
+  // Settings.
+  if (compact) {
+    return (
+      <div className="usage-meter usage-meter--compact">
+        <p style={{ margin: 0 }}>
+          {lineForDrafts(t, usage.drafts.used, usage.drafts.limit, usage.drafts.remaining)}
+          {' · '}
+          {lineForSummaryReview(t, usage.summaryReview.used, usage.summaryReview.limit)}
+        </p>
+        {notices.length > 0 && <p role="alert">{notices.join(' ')}</p>}
+      </div>
+    );
+  }
 
   return (
     <div className="usage-meter">

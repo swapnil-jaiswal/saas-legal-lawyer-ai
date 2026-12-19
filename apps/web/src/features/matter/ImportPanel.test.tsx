@@ -1,13 +1,13 @@
-// Labels chosen for this test: textbox "Paste text" with button "Import pasted text" (onPaste); file input
-// labelled "Choose a file" (onPick) whose accept attribute is accept.join(','); the last result shown as
+// Labels chosen for this test: textbox "Paste text" with button "Import pasted text" (onPaste); file picker drawn
+// by ui/FileButton with the catalogue word "Choose a file" (onPick) whose accept attribute is accept.join(','); the last result shown as
 // resultText(lastResult.messageKey); when pending, buttons "Keep imported text" and "Discard imported text"
 // (onResolvePending(true / false)). An error has role alert.
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ImportPanelProps } from '../../contract45'
 import type { ImportResult } from '@arzi/core/export'
-import { ImportPanel } from './ImportPanel'
+import { forgetPastedImport, ImportPanel } from './ImportPanel'
 
 const resultText = (k: ImportResult['messageKey']) => `Made-up result ${k.replace(/_/g, ' ')}.`
 const RESULT_KEYS = ['imported', 'pdf_attached_not_read'] as const
@@ -26,6 +26,8 @@ describe('ImportPanel', () => {
     const props = renderPanel()
     const input = screen.getByLabelText('Choose a file')
     expect(input).toHaveAttribute('accept', '.made,.up,text/x-made-up')
+    expect(input.closest('.file-button')).not.toBeNull()
+    expect(document.querySelector('.file-button__label')?.textContent).toContain('Choose a file')
     const f = new File(['words'], 'Zorvan Quillfeather notes.made', { type: 'text/x-made-up' })
     await userEvent.upload(input, f)
     expect(props.onPick).toHaveBeenCalledWith(f)
@@ -99,5 +101,30 @@ describe('ImportPanel', () => {
   it('shows an error in an alert', () => {
     renderPanel({ error: 'Made-up failure text.' })
     expect(screen.getByRole('alert')).toHaveTextContent('Made-up failure text.')
+  })
+
+  // Review 40b item 1: the pasted words stay in the browser by draft id, so a panel that mounts again for the same
+  // draft (Back or Forward across drafts) finds them; Keep or Discard clears them.
+  it('keeps the pasted words for the same draft across mounts, and clears them on Keep or Discard', async () => {
+    window.history.replaceState(null, '', '#/draft/d-paste/entry')
+    try {
+      renderPanel()
+      await userEvent.type(screen.getByRole('textbox', { name: 'Paste text' }), 'A long pasted order.')
+      cleanup()
+      renderPanel()
+      expect(screen.getByRole('textbox', { name: 'Paste text' })).toHaveValue('A long pasted order.')
+      cleanup()
+
+      const props = renderPanel({ pending: true, lastResult: { ...pdfResult, kind: 'txt', annexure: null, messageKey: 'imported', text: 'x', paragraphCount: 1 } })
+      await userEvent.click(screen.getByRole('button', { name: 'Keep imported text' }))
+      expect(props.onResolvePending).toHaveBeenLastCalledWith(true)
+      expect(screen.getByRole('textbox', { name: 'Paste text' })).toHaveValue('')
+      cleanup()
+      renderPanel()
+      expect(screen.getByRole('textbox', { name: 'Paste text' })).toHaveValue('')
+    } finally {
+      forgetPastedImport('d-paste')
+      window.history.replaceState(null, '', '/')
+    }
   })
 })
