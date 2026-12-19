@@ -9,9 +9,23 @@ const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u
 const MARKS_RUN = /\p{M}{4}/u
 /** Markup characters refused after NFKC (so fullwidth forms are caught too). */
 const MARKUP = /[<>‹›〈〉]/
-/** A domain shape: a label, a dot, a known TLD (so Indian-English abbreviations written with no space after the dot
- *  like Mr.Sharma, S.No, No.of, w.e.f. and Rs.500 pass; LW-1 N2), then a path/query/fragment, whitespace or end. */
-const DOMAIN_SHAPE = /[\p{L}\p{N}-]+\.(?:com|net|org|in|co|io|app|dev|gov|nic|edu|info|biz|me|xyz|online|site|example)(?:[/:?#]|$|\s)/iu
+/** Dots a browser treats as the dot in a host name (ideographic and halfwidth forms; NFKC keeps U+3002). */
+const HOST_DOTS = /[\u3002\uFF0E\uFF61]/g
+/** A domain with a path, a port, a query or a fragment, whatever its TLD (bit.ly/x, evil.ru/x, x.co.in/a, evil.top?q).
+ *  Indian-English abbreviations (Mr.Sharma, S.No, No.of, w.e.f., Rs.500) are never followed by one of those. */
+const PATH_DOMAIN = /[\p{L}\p{M}\p{N}-]+\.[\p{L}\p{M}]{2,}(?:[/?#]|:\d)/iu
+/** A bare domain: labels joined by dots ending in a known TLD, with no letter, mark, digit or hyphen after it, so
+ *  "visit evil.com.", "(evil.com)", "evil.com!" and evil.co.uk are caught. The list leaves out word-like endings that
+ *  abbreviations use (no, of, it, is), so Mr.Sharma, S.No, No.of, w.e.f. and Rs.500 pass (LW-1 N2, LR reviews). */
+const BARE_DOMAIN = new RegExp(
+  '[\\p{L}\\p{M}\\p{N}-]+(?:\\.[\\p{L}\\p{M}\\p{N}-]+)*\\.(?:'
+    + ['com', 'net', 'org', 'in', 'co', 'io', 'app', 'dev', 'gov', 'nic', 'edu', 'info', 'biz', 'me', 'xyz', 'online',
+      'site', 'example', 'uk', 'us', 'au', 'ca', 'de', 'fr', 'eu', 'ai', 'tv', 'ru', 'ly', 'gl', 'shop', 'top', 'link',
+      'click', 'bank', 'cc', 'to', 'tk', 'gg', 'live', 'store', 'pro', 'cloud', 'travel', 'xn--[a-z0-9-]+', 'भारत',
+      'рф'].join('|')
+    + ')(?![\\p{L}\\p{M}\\p{N}-])',
+  'iu',
+)
 /** The link words refused in any case. */
 const LINK_WORDS: readonly string[] = ['http:', 'https:', 'javascript:', 'data:', 'mailto:', 'www.']
 
@@ -33,7 +47,8 @@ export function announcementText(raw: string): string | null {
   for (const word of LINK_WORDS) {
     if (lower.includes(word)) return null
   }
-  if (DOMAIN_SHAPE.test(text)) return null
+  const hosts = text.replace(HOST_DOTS, '.')
+  if (PATH_DOMAIN.test(hosts) || BARE_DOMAIN.test(hosts)) return null
   return text
 }
 

@@ -46,6 +46,17 @@ describe('announcementText', () => {
     }
   })
 
+  it('refuses short links, any TLD with a path, more TLDs, punctuation after a domain and other dots (LR reviews)', () => {
+    for (const bad of [
+      'bit.ly/x', 'goo.gl/x', 'evil.ru/x', 'evil.click/x', 'login at evil.co.uk', 'pay at bank.uk', 'pay at sbi.bank',
+      'pay at upi.link', 'evil.shop', 'evil.ai', 'evil.top', 'visit evil.com.', 'pay at evil.com, today', '(evil.com)',
+      'evil.com!', 'pay at bank.in.', 'evil.com.au', 'evil\u3002com/x', 'evil\uFF61com/x', 'evil.भारत', 'evil.рф',
+      'evil.xn--p1ai', 'evil.com', 'x.co.in/a', 'pay at bank.in', 'evil.top?q=1', 'evil.example:8080',
+    ]) {
+      expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
   it('keeps Indian-English abbreviations with no space after the dot (LW-1 N2)', () => {
     for (const ok of [
       'Mr.Sharma will take questions on Monday.',
@@ -54,6 +65,8 @@ describe('announcementText', () => {
       'The rule applies w.e.f. 1 April.',
       'Fee is Rs.500 per draft.',
       'e.g. 5.30 p.m. at the office.',
+      'Mr.Sharma: please call the office.',
+      'Hearing at 10.30 a.m., Court No.4.',
     ]) {
       expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
     }
