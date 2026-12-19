@@ -1,5 +1,7 @@
 // Dictate in the section card and the paragraph editor: first in the box's own action row, just before Revise or
-// Save, with the bar placement and a label naming the box.
+// Save, with the bar placement and a label naming the box. Piece PB1 (the single Dictate bar): the label says which
+// box it is (a numbered paragraph, '<section title>: revision instruction') and the box gives the Draft stage as
+// its tab, so the bar can bring it on screen.
 import { createElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,13 +11,14 @@ import { SectionCard } from './SectionCard';
 import { ParagraphEditor } from './ParagraphEditor';
 
 vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: { placement?: string; label?: string; maxLength?: number }) =>
+  BoxDictation: (props: { placement?: string; label?: string; maxLength?: number; tab?: string }) =>
     createElement(
       'div',
       {
         className: props.placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation',
         'data-placement': props.placement ?? 'under',
         'data-label': props.label ?? '',
+        'data-tab': props.tab ?? '',
         'data-max': props.maxLength === undefined ? '' : String(props.maxLength),
       },
       createElement('button', { type: 'button' }, 'Dictate'),
@@ -65,7 +68,9 @@ describe('SectionCard Dictate placement', () => {
     const dictation = row.firstElementChild!;
     expect(dictation).toHaveClass('box-dictation', 'box-dictation--bar');
     expect(dictation).toHaveAttribute('data-placement', 'bar');
-    expect(dictation).toHaveAttribute('data-label', 'Revision instruction');
+    // Piece PB1: the label names the section's box, and the box names the Draft stage as its tab.
+    expect(dictation).toHaveAttribute('data-label', 'Grounds: revision instruction');
+    expect(dictation).toHaveAttribute('data-tab', 'draft');
     expect(revise.previousElementSibling).toBe(dictation);
     const box = screen.getByRole('textbox', { name: 'Revision instruction' });
     expect(box.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false);
@@ -74,12 +79,14 @@ describe('SectionCard Dictate placement', () => {
   it('names the box in Hindi', () => {
     withLang(card, 'hi');
     const revise = screen.getByRole('button', { name: 'संशोधित करें' });
-    expect(revise.parentElement!.firstElementChild).toHaveAttribute('data-label', 'संस्करण के लिए निर्देश');
+    // Piece PB1: the section title as the card shows it, in the interface language.
+    expect(revise.parentElement!.firstElementChild).toHaveAttribute('data-label', 'आधार: संस्करण के लिए निर्देश');
+    expect(revise.parentElement!.firstElementChild).toHaveAttribute('data-tab', 'draft');
   });
 });
 
 const editor = (
-  <ParagraphEditor paragraph={PARAGRAPH} label="1" render={renderText} disabled={false} onSave={noop} />
+  <ParagraphEditor paragraph={PARAGRAPH} label="4" render={renderText} disabled={false} onSave={noop} />
 );
 
 describe('ParagraphEditor Dictate placement', () => {
@@ -92,7 +99,9 @@ describe('ParagraphEditor Dictate placement', () => {
     const dictation = row.firstElementChild!;
     expect(dictation).toHaveClass('box-dictation', 'box-dictation--bar');
     expect(dictation).toHaveAttribute('data-placement', 'bar');
-    expect(dictation).toHaveAttribute('data-label', 'Paragraph text');
+    // Piece PB1: the label names the paragraph by the number the draft shows, and the box names its tab.
+    expect(dictation).toHaveAttribute('data-label', 'Paragraph 4');
+    expect(dictation).toHaveAttribute('data-tab', 'draft');
     expect(Array.from(row.children)).toEqual([dictation, save, cancel]);
     const box = screen.getByRole('textbox', { name: 'Paragraph text' });
     expect(box.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false);
@@ -102,6 +111,7 @@ describe('ParagraphEditor Dictate placement', () => {
     withLang(editor, 'hi');
     fireEvent.click(screen.getByRole('button', { name: 'संपादित करें' }));
     const save = screen.getByRole('button', { name: 'सहेजें' });
-    expect(save.parentElement!.firstElementChild).toHaveAttribute('data-label', 'अनुच्छेद का पाठ');
+    expect(save.parentElement!.firstElementChild).toHaveAttribute('data-label', 'अनुच्छेद 4');
+    expect(save.parentElement!.firstElementChild).toHaveAttribute('data-tab', 'draft');
   });
 });
