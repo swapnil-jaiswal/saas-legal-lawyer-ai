@@ -152,8 +152,10 @@ const continueIdOf = (rows: readonly DraftMeta[]): string | null => {
 // The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
 type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
 
-// continueDated: the Continue card above shows the most recently edited draft with its own next date and event. Only
-// then is that draft left out of Later; otherwise its dated row stays, so a date is never traded for an undated link.
+// continueDated: the Continue card above shows the most recently edited draft with both its labelled dates and its
+// Urgent mark. Only then is that draft left out of Later; otherwise its dated row stays, so a date is never traded for
+// an undated link. Today and This week keep the row: it also says how near the due day is and the court and type,
+// which the card does not.
 export const DueList = ({ items, today, onOpen, continueDated = false }: Omit<DueListProps, 'onOpen'> & {
   onOpen: OpenDraft;
   continueDated?: boolean;
