@@ -28,6 +28,11 @@ const describe = (row: AuditRow): string => {
       return `allowed ${who}`;
     case 'allow-remove':
       return `removed ${who}`;
+    // LATER items (contract AL-0): the announce row never carries the text.
+    case 'set-override':
+      return `set the limits of ${who}`;
+    case 'announce':
+      return 'changed the announcement';
   }
 };
 

@@ -1,0 +1,93 @@
+// Admin page LATER items: the client of the four new admin paths (AL-4). Same rules as v1's adminClient.ts:
+// every call is a POST of JSON with the bearer token; any 404 is 'gone' and calls onGone; no token in memory is
+// 'gone' without a request and without calling onGone.
+import { ERROR_STATUS } from '@arzi/core/api';
+import type { ErrorCode } from '@arzi/core/api';
+import { ADMIN_PREFIX } from '@arzi/core/apiAdmin';
+import type {
+  AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminRefusalsRequest,
+  AdminRefusalsResponse, AdminSetOverrideRequest, AdminSetOverrideResponse,
+} from '@arzi/core/apiAdminLater';
+import type { AdminCall, AdminClientDeps } from '../contractAdmin';
+import type { AdminLaterClient, CreateAdminLaterClient } from '../contractAdminLater';
+
+const isErrorCode = (code: unknown): code is ErrorCode => typeof code === 'string' && Object.hasOwn(ERROR_STATUS, code);
+
+const readJson = async (response: Response): Promise<unknown> => {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return undefined;
+  }
+  if (text.trim() === '') return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+};
+
+const errorCodeOf = (body: unknown): ErrorCode | null => {
+  if (typeof body !== 'object' || body === null) return null;
+  const error = (body as { error?: unknown }).error;
+  if (typeof error !== 'object' || error === null) return null;
+  const code = (error as { code?: unknown }).code;
+  return isErrorCode(code) ? code : null;
+};
+
+const readAnswer = async <T>(response: Response): Promise<AdminCall<T>> => {
+  if (response.ok) {
+    const body = await readJson(response);
+    if (body === undefined) return { ok: false, kind: 'network' };
+    return { ok: true, value: body as T };
+  }
+  const body = await readJson(response);
+  return { ok: false, kind: 'refused', status: response.status, code: errorCodeOf(body) ?? 'internal' };
+};
+
+export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDeps): AdminLaterClient => {
+  const root = d.relayUrl.replace(/\/+$/, '');
+
+  const call = async <T>(path: AdminLaterPath, body: unknown): Promise<AdminCall<T>> => {
+    let token: string | null;
+    try {
+      token = d.getToken();
+    } catch {
+      return { ok: false, kind: 'network' };
+    }
+    // No token in memory: gone without a request (the page is not signed in); onGone is for an answer of 404.
+    if (token === null || token === '') return { ok: false, kind: 'gone' };
+
+    let response: Response;
+    try {
+      response = await d.fetchImpl(`${root}${ADMIN_PREFIX}/${path}`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+        credentials: 'omit',
+        cache: 'no-store',
+      });
+    } catch {
+      // The thrown error may quote the URL, so it is not passed on.
+      return { ok: false, kind: 'network' };
+    }
+
+    if (response.status === 404) {
+      d.onGone();
+      return { ok: false, kind: 'gone' };
+    }
+    return readAnswer<T>(response);
+  };
+
+  return {
+    refusals: (req: AdminRefusalsRequest) => call<AdminRefusalsResponse>('refusals', req),
+    errors: () => call<AdminErrorsResponse>('errors', {}),
+    setOverride: (req: AdminSetOverrideRequest) => call<AdminSetOverrideResponse>('set-override', req),
+    announce: (req: AdminAnnounceRequest) => call<AdminAnnounceResponse>('announce', req),
+  };
+};

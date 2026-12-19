@@ -26,6 +26,7 @@
 import type { DictationClaim, DictationLedger, DictationLimits } from '@arzi/core/apiDictation'
 import { isAmount, unreadable } from './ledger'
 import { dictationBonusKey, PAUSE_KEY, effectiveLimits, pausedFor, readBonus } from './ledgerBonus'
+import { applyOverride, overrideKey, readOverride } from './ledgerOverride'
 
 export const DICTATION_KEY_PREFIX = 'dictation:'
 export const DICTATION_CLAIM_GRACE_MS = 120_000
@@ -187,10 +188,12 @@ function readUsed(values: ReadonlyMap<string, unknown>, key: string): number {
  */
 const monthOfDay = (day: string): string => day.slice(0, 7)
 
-/** The limits with this account's bonus for the day: the per-account limit only, never the day total. */
+/** The limits with this account's override (admin page LATER, AL-1) and day bonus (v1): the per-account limit
+ *  only, never the day total. The override replaces the base limit first, the bonus is added on top. */
 function dictationLimitsFor(values: ReadonlyMap<string, unknown>, account: string, day: string,
   limits: DictationLimits): DictationLimits {
-  return effectiveLimits(limits, readBonus(values, account, monthOfDay(day), day))
+  return effectiveLimits(applyOverride(limits, readOverride(values, account)),
+    readBonus(values, account, monthOfDay(day), day))
 }
 
 interface ClaimRecord {
@@ -743,7 +746,7 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
   switch (op.op) {
     case 'claimDictation': {
       const keys = [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day),
-        refundKey, dictationBonusKey(op.day, account), PAUSE_KEY, ...claimPieceKeysFor(op)]
+        refundKey, dictationBonusKey(op.day, account), PAUSE_KEY, overrideKey(account), ...claimPieceKeysFor(op)]
       if (op.pieceId !== undefined) {
         const prev = dictationPreviousDay(op.day)
         if (prev !== null) {
@@ -775,7 +778,7 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
       ]
     case 'dictationLeft':
       return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day), refundKey,
-        dictationBonusKey(op.day, account), PAUSE_KEY]
+        dictationBonusKey(op.day, account), PAUSE_KEY, overrideKey(account)]
     case 'markDictationRefund':
       return [
         refundKey,

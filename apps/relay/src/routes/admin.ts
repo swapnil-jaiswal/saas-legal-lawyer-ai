@@ -30,6 +30,7 @@ import type {
   AdminActResponse, AdminAllowResponse, AdminAuditResponse, AdminOverviewResponse, AdminPath,
   AdminPreviewBonusResponse, AdminService, BonusKind,
 } from '@arzi/core/apiAdmin'
+import type { AdminLaterPath } from '@arzi/core/apiAdminLater'
 import { parseDictationLimits } from '@arzi/core/dictationConfig'
 import { monthKey, parseLimits } from '@arzi/core/quota'
 import type { Env } from '../env'
@@ -37,12 +38,14 @@ import type {
   AdminAct, AdminLedger, AdminLimits, AdminRead, AdminRefused, AdminRouteDeps, AdminSessionClaim, AdminSignOutResult,
   AdvocateRef, HandleAdmin,
 } from '../signaturesAdmin'
+import type { AdminLaterLedger } from '../signaturesAdminLater'
 import { checkAdmin } from '../admin/adminAuth'
 import { issueAdminNonce } from '../admin/adminNonce'
 import { utcDayKey } from './dictate'
+import { handleAdminLater } from './adminLater'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
-const MESSAGES = {
+export const MESSAGES = {
   notFound: 'No such route.',
   badRequest: 'The request is missing a valid field.',
   rateLimited: 'Too many changes in a short time. Wait a while, then try again.',
@@ -58,7 +61,7 @@ const MESSAGES = {
 type RefusalReason = AdminRefused['reason'] | 'conflict' | 'busy'
 
 /** Where a refused DO answer goes. no_session is the expired or bound-elsewhere session: 404 like every gate failure. */
-const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCode, string]>> = {
+export const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCode, string]>> = {
   no_session: ['not_found', MESSAGES.notFound],
   rate_limited: ['rate_limited', MESSAGES.rateLimited],
   bonus_cap_reached: ['bonus_cap_reached', MESSAGES.bonusCap],
@@ -68,6 +71,8 @@ const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCode, stri
 const ADMIN_PATHS: readonly AdminPath[] = [
   'nonce', 'overview', 'preview-bonus', 'give-bonus', 'pause', 'allow-add', 'allow-remove', 'audit', 'sign-out',
 ]
+/** The four LATER paths (apiAdminLater.ts): v1's gate first, then routes/adminLater.ts. */
+export const LATER_PATHS: readonly AdminLaterPath[] = ['refusals', 'errors', 'set-override', 'announce']
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -77,19 +82,22 @@ const ALLOW_VALUE = 'approved'
 const MAX_CURSOR_CHARS = 512
 
 /** The last path of the contract adds sign-out (fix AF1); the core AdminPath union names the other eight. */
-export type AdminRouteOp = AdminPath
+export type AdminRouteOp = AdminPath | AdminLaterPath
+
+const isLaterPath = (op: AdminRouteOp): op is AdminLaterPath =>
+  (LATER_PATHS as readonly string[]).includes(op)
 
 type Json = Record<string, unknown>
 
-const isRecord = (value: unknown): value is Json =>
+export const isRecord = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const hasExactKeys = (body: Json, keys: readonly string[]): boolean => {
+export const hasExactKeys = (body: Json, keys: readonly string[]): boolean => {
   const actual = Object.keys(body)
   return actual.length === keys.length && keys.every((key) => key in body)
 }
 
-const emailOf = (value: unknown): string | null =>
+export const emailOf = (value: unknown): string | null =>
   typeof value === 'string' && value.length <= 254 && !/\s/.test(value) && EMAIL.test(value) ? value.toLowerCase() : null
 const kindOf = (value: unknown): BonusKind | null =>
   typeof value === 'string' && (KINDS as readonly string[]).includes(value) ? (value as BonusKind) : null
@@ -97,7 +105,7 @@ const serviceOf = (value: unknown): AdminService | null =>
   typeof value === 'string' && (SERVICES as readonly string[]).includes(value) ? (value as AdminService) : null
 const amountOf = (value: unknown): number | null =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null
-const idOf = (value: unknown): string | null =>
+export const idOf = (value: unknown): string | null =>
   typeof value === 'string' && UUID.test(value) ? value : null
 
 /** '/v1/admin/<path>' → its operation; anything else null (the router answers 404). */
@@ -105,7 +113,8 @@ export const adminOperation = (pathname: string): AdminRouteOp | null => {
   const prefix = ADMIN_PREFIX + '/'
   if (!pathname.startsWith(prefix)) return null
   const tail = pathname.slice(prefix.length)
-  return (ADMIN_PATHS as readonly string[]).includes(tail) ? (tail as AdminRouteOp) : null
+  if ((LATER_PATHS as readonly string[]).includes(tail)) return tail as AdminLaterPath
+  return (ADMIN_PATHS as readonly string[]).includes(tail) ? (tail as AdminPath) : null
 }
 
 /** A canonical JSON text: object keys sorted at every level, no whitespace. Used for the done-record body hash. */
@@ -122,7 +131,7 @@ function canonicalJson(value: unknown): string {
  * The hash stored in adminDone:<idempotencyId>: SHA-256 hex of the path and the canonical JSON body without the
  * idempotencyId (shared contract, AF1). A repeat with another body has another hash and is refused by the DO.
  */
-async function bodyHashOf(deps: { auth: { sha256Hex(text: string): Promise<string> } }, op: AdminRouteOp, body: Json): Promise<string> {
+export async function bodyHashOf(deps: { auth: { sha256Hex(text: string): Promise<string> } }, op: AdminRouteOp, body: Json): Promise<string> {
   const rest: Json = {}
   for (const [key, value] of Object.entries(body)) if (key !== 'idempotencyId') rest[key] = value
   return deps.auth.sha256Hex(op + '\n' + canonicalJson(rest))
@@ -170,7 +179,7 @@ function refFromValues(email: string, allowRaw: string | null, bindRaw: string |
   return { email, account: sub, allowed, bound: sub !== null }
 }
 
-async function advocateRef(kv: KVNamespace, email: string): Promise<AdvocateRef> {
+export async function advocateRef(kv: KVNamespace, email: string): Promise<AdvocateRef> {
   const [allowRaw, bindRaw] = await Promise.all([kv.get('allow:' + email), kv.get('bind:' + email)])
   return refFromValues(email, allowRaw, bindRaw)
 }
@@ -244,7 +253,7 @@ function parseAudit(body: Json): { cursor: string | null } | null {
 }
 
 /** The month, day and limits of the request's clock; null when LIMITS_JSON is broken (500 internal). */
-function limitsAt(env: Env, now: Date): AdminLimits | null {
+export function limitsAt(env: Env, now: Date): AdminLimits | null {
   let limits
   try {
     limits = parseLimits(env.LIMITS_JSON)
@@ -261,7 +270,7 @@ function limitsAt(env: Env, now: Date): AdminLimits | null {
  * {"sub":null}. A later owner delete or re-pin is therefore never overwritten: no later DO answer has pinnedNow. A
  * failed read or put is ignored, because the DO pin stays the authority. /nonce never writes: it has no answer.
  */
-async function mirrorPinOnce(answer: { pinnedNow?: boolean }, kv: KVNamespace, session: AdminSessionClaim): Promise<void> {
+export async function mirrorPinOnce(answer: { pinnedNow?: boolean }, kv: KVNamespace, session: AdminSessionClaim): Promise<void> {
   if (answer.pinnedNow !== true) return
   try {
     const key = 'admin:' + session.email
@@ -341,6 +350,15 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
   const body = gate.body as Json
   const ledger = deps.adminLedger
   const nowMs = deps.auth.nowMs()
+
+  // The four LATER paths: after v1's gate, to routes/adminLater.ts with the verified session and body. No session
+  // is the gate's 404; the later ledger missing (old router, admin off in practice) is 404 too, never a hint.
+  if (isLaterPath(op)) {
+    const laterSession = gate.admin
+    if (laterSession === null) return fail('not_found', MESSAGES.notFound)
+    const laterLedger = (deps as AdminRouteDeps & { laterLedger?: AdminLaterLedger | null }).laterLedger ?? null
+    return handleAdminLater(req, env, { ...deps, laterLedger }, op, laterSession, body)
+  }
 
   if (op === 'nonce') {
     if (Object.keys(body).length !== 0) return fail('bad_request', MESSAGES.badRequest)

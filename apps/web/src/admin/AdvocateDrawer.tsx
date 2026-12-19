@@ -1,15 +1,19 @@
 // Admin page v1, piece W3: the advocate drawer. Counters, "Give extra" (preview, then confirm, end shown in IST) and
 // removal after typing the email. A change is previewed before Confirm exists, sends one request however fast it is
 // clicked, and keeps one idempotency id for its whole retry life (network failure or a 503 after the write).
-import { useEffect, useMemo, useRef, useState, type FC } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FC } from 'react';
 import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
+import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
 import type { AdminCall, AdminClient } from '../contractAdmin';
+import type { AdvocateDrawerLaterProps } from '../contractAdminLater';
 import {
   giveKey, PENDING_CHANGE_TEXT, removeKey, usePendingStore, type PendingStore,
 } from './adminPending';
 import { actFailure, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, type ActFailure } from './adminAct';
+import { OverrideForm } from './OverrideForm';
+import { RefusalHistory } from './RefusalHistory';
 
 export interface AdvocateDrawerProps {
   /** The advocate shown; null keeps the drawer shut. */
@@ -40,11 +44,19 @@ const okayAmount = (text: string): number => {
   return Number.isSafeInteger(value) && value > 0 ? value : Number.NaN;
 };
 
-export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({
-  row, client, onClose, onChanged, newId = newIdempotencyId, pending: givenPending,
+/** The v1 props plus the optional later client; absent, the later block does not render and asks for nothing. */
+export type AdvocateDrawerAllProps = AdvocateDrawerProps & AdvocateDrawerLaterProps;
+
+export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
+  row, client, onClose, onChanged, newId = newIdempotencyId, pending: givenPending, laterClient,
 }) => {
   const email = row?.email ?? '';
   const pending = usePendingStore(givenPending);
+
+  // LATER items (15) refusals and (3) override: read when the drawer opens for an advocate, again after a save.
+  const [later, setLater] = useState<{ email: string; view: AdminRefusalsResponse } | null>(null);
+  const [laterError, setLaterError] = useState<string | null>(null);
+  const laterSeq = useRef(0);
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -83,6 +95,40 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({
     pendingGrantRef.current = null;
     pendingRemoveRef.current = null;
   }, [email]);
+
+  const loadLater = useCallback(async (target: string): Promise<void> => {
+    if (laterClient === undefined) return;
+    laterSeq.current += 1;
+    const seq = laterSeq.current;
+    setLaterError(null);
+    const answer = await laterClient.refusals({ email: target });
+    if (seq !== laterSeq.current) return;
+    if (answer.ok) {
+      setLater({ email: target, view: answer.value });
+      return;
+    }
+    setLater(null);
+    if (answer.kind === 'gone') {
+      setLaterError('This page is not available.');
+      return;
+    }
+    setLaterError(answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.');
+  }, [laterClient]);
+
+  useEffect(() => {
+    if (email === '' || laterClient === undefined) {
+      laterSeq.current += 1;
+      setLater(null);
+      setLaterError(null);
+      return;
+    }
+    void loadLater(email);
+  }, [email, laterClient, loadLater]);
+
+  const reloadLater = useCallback((): void => {
+    if (email !== '') void loadLater(email);
+    onChanged();
+  }, [email, loadLater, onChanged]);
 
   const amount = useMemo(() => okayAmount(amountText), [amountText]);
   const amountOk = Number.isSafeInteger(amount) && amount > 0;
@@ -349,6 +395,40 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({
           )}
           {removeResult !== null && <p className="admin-drawer__result" role="status">{removeResult}</p>}
         </section>
+
+        {laterClient !== undefined ? (
+          <div className="admin-drawer__later">
+            {laterError !== null ? (
+              <div className="admin-failure" role="alert">
+                <p className="admin-failure__text">{laterError}</p>
+                <button
+                  type="button"
+                  className="admin-btn"
+                  onClick={() => { if (email !== '') void loadLater(email); }}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : later !== null && later.email === email ? (
+              <>
+                <RefusalHistory days={later.view.days} />
+                <section aria-labelledby="admin-override-title">
+                  <h3 id="admin-override-title">Limits</h3>
+                  <OverrideForm
+                    email={email}
+                    current={later.view.override}
+                    base={later.view.base}
+                    onSave={(req) => laterClient.setOverride(req)}
+                    onSaved={reloadLater}
+                    newId={newId}
+                  />
+                </section>
+              </>
+            ) : (
+              <p className="admin-quiet" role="status">Loading…</p>
+            )}
+          </div>
+        ) : null}
       </aside>
     </div>
   );

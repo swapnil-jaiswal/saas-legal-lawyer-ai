@@ -1,0 +1,87 @@
+// Admin page LATER item (12): the announcement check shared by relay and site. Contract tests (AL-0), red until
+// AL-2 builds announcement.ts.
+import { describe, expect, it } from 'vitest'
+import { ANNOUNCEMENT_MAX_CHARS } from './apiAdminLater'
+import { announcementId, announcementText } from './announcement'
+
+describe('announcementText', () => {
+  it('keeps plain one-line text, trimmed; empty stays empty', () => {
+    expect(announcementText('  Office closed on Monday.  ')).toBe('Office closed on Monday.')
+    expect(announcementText('')).toBe('')
+    expect(announcementText('   ')).toBe('')
+    expect(announcementText('सोमवार को कार्यालय बंद रहेगा।')).toBe('सोमवार को कार्यालय बंद रहेगा।')
+    expect(announcementText('Fees revised: 10% off (till 5 pm).')).toBe('Fees revised: 10% off (till 5 pm).')
+  })
+
+  it('refuses links, markup, line breaks and control characters', () => {
+    for (const bad of ['See https://example.com', 'HTTP://EXAMPLE.COM', 'go to www.example.com', 'javascript:alert(1)',
+      'data:text/html,x', 'mailto:advocate@example.com', '<b>bold</b>', 'a > b', 'two\nlines', 'cr\rhere', 'tab\there',
+      'nul\u0000x', 'bidi\u202ex']) {
+      expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
+  it('refuses links, markup and invisible tricks in Unicode form (AR-opus H2 probes)', () => {
+    const tricks = [
+      'https\u200B://evil.example/x', // zero-width space inside the scheme
+      'www\u2060.evil.example', // word joiner
+      'ht\u00ADtps://x.example', // soft hyphen
+      'ｈｔｔｐｓ：／／evil.example', // fullwidth link words
+      '＜script＞x', // fullwidth markup
+      'login at evil.example/arzi', // bare domain with a path
+      'tag \u{E0041}\u{E0042}', // tag characters
+      'Office \uFEFFclosed', // BOM inside the text
+      'a' + '\u0336'.repeat(150), // stacked combining marks
+      'h\u200Bttps://example.com',
+      '\u200B',
+    ]
+    for (const bad of tricks) {
+      expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
+  it('normalises with NFKC and returns the normalised text that was checked', () => {
+    expect(announcementText('  Ｆees １０％ off  ')).toBe('Fees 10% off')
+    expect(announcementText('\u3000Office closed.\u3000')).toBe('Office closed.')
+  })
+
+  it('keeps Hindi (Devanagari), including nukta letters with a vowel sign and anusvara (three marks after NFKC)', () => {
+    for (const ok of ['क्षेत्र', 'हिंदी', 'सूचना', 'न्यायालय की अवकाश सूची।', 'कृपया सूचना ध्यान से पढ़ें।', 'ज़िंदगी', 'बढ़ें', 'पड़ें', 'प\u093C\u0947\u0902']) {
+      expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
+    }
+  })
+
+  it('keeps ordinary English, digits, dates, rupee amounts and punctuation', () => {
+    for (const ok of [
+      'Office closed on Monday.',
+      'Court closed 25 Dec; filings resume 26 Dec.',
+      'Fee: ₹500 from 1 Jan 2027 (No. 12).',
+      'Office 101, Sector 12; 9 am to 5 pm.',
+    ]) {
+      expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
+    }
+  })
+
+  it('counts code points, not UTF-16 halves', () => {
+    expect(announcementText('x'.repeat(ANNOUNCEMENT_MAX_CHARS))).toHaveLength(ANNOUNCEMENT_MAX_CHARS)
+    expect(announcementText('x'.repeat(ANNOUNCEMENT_MAX_CHARS + 1))).toBeNull()
+    const emoji = '\u{1F600}'.repeat(ANNOUNCEMENT_MAX_CHARS)
+    expect(announcementText(emoji)).toBe(emoji)
+    expect(announcementText(emoji + 'x')).toBeNull()
+  })
+})
+
+describe('announcementId', () => {
+  it('8 lowercase hex characters, stable, different for different text', () => {
+    const a = announcementId('Office closed on Monday.')
+    expect(a).toMatch(/^[0-9a-f]{8}$/)
+    expect(announcementId('Office closed on Monday.')).toBe(a)
+    expect(announcementId('Office closed on Tuesday.')).not.toBe(a)
+    expect(announcementId('\u{1F600}')).toMatch(/^[0-9a-f]{8}$/)
+  })
+
+  it('is FNV-1a 32-bit of the UTF-8 bytes', () => {
+    expect(announcementId('')).toBe('811c9dc5')
+    expect(announcementId('a')).toBe('e40c292c')
+  })
+})

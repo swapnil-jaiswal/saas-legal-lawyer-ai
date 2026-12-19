@@ -154,6 +154,7 @@ vi.mock('./ledgerAdminGate', () => {
 })
 
 import { adminKeys, applyAdminOp } from './ledgerAdmin'
+import { overrideKey } from './ledgerOverride'
 
 const NOW = Date.UTC(2030, 0, 15, 10, 0, 0)
 const MONTH = '2030-01'
@@ -1259,5 +1260,102 @@ describe('ledgerAdmin: every allow KV write under the lock (SG8)', () => {
     })
     expect(keys).toContain(lockKey)
     expect(keys).toContain('adminDone:id-k')
+  })
+})
+
+describe('ledgerAdmin: the stored override on the admin screens (AF-3, Opus M1 / DeepSeek MEDIUM 1)', () => {
+  it('overview shows the override base with the bonus on top, and names the override key', () => {
+    const values = seeded()
+    values.set(overrideKey(ACC), { draftsPerMonth: 40 })
+    values.set(`bonus:${MONTH}:${ACC}`, { drafts: 2, summaryReview: 0, ikMicroUsd: 0 })
+    const read: AdminRead = { view: 'overview', advocates: [advocate], ...adminLimits }
+    const { result } = apply(values, { op: 'adminRead', session, nowMs: NOW, read })
+    if (!result.ok) throw new Error('refused')
+    const o = result.value as import('@arzi/core/apiAdmin').AdminOverviewResponse
+    expect(o.advocates[0]!.counts.drafts).toEqual({ used: 2, limit: 42, bonus: 2 })
+    expect(o.advocates[0]!.counts.summaryReview).toEqual({ used: 3, limit: 15, bonus: 0 })
+    expect(adminKeys({ op: 'adminRead', session, nowMs: NOW, read })).toContain(overrideKey(ACC))
+  })
+
+  it('preview-bonus and give-bonus use the overridden base: before, after, cap and the raised limit agree', () => {
+    const values = seeded()
+    values.set(overrideKey(ACC), { draftsPerMonth: 40 })
+    const read: AdminRead = { view: 'preview', advocate, kind: 'drafts', amount: 4, ...adminLimits }
+    const preview = apply(values, { op: 'adminRead', session, nowMs: NOW, read })
+    if (!preview.result.ok) throw new Error('refused')
+    const p = preview.result.value as import('@arzi/core/apiAdmin').AdminPreviewBonusResponse
+    expect(p).toEqual({ before: 40, after: 44, cap: 40, refusedByAfter: null, endsAt: Date.UTC(2030, 1, 1) })
+    expect(adminKeys({ op: 'adminRead', session, nowMs: NOW, read })).toContain(overrideKey(ACC))
+    const act: AdminAct = { act: 'giveBonus', advocate: { ...advocate, account: ACC }, kind: 'drafts', amount: 4, ...adminLimits }
+    const op = { op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-ov', bodyHash: 'hash-id-ov', act } as const
+    expect(adminKeys(op)).toContain(overrideKey(ACC))
+    const done = apply(values, op)
+    expect(done.result).toMatchObject({ ok: true, value: { result: 'applied', before: 40, after: 44 } })
+    const overview = apply(values, {
+      op: 'adminRead', session, nowMs: NOW, read: { view: 'overview', advocates: [advocate], ...adminLimits },
+    })
+    if (!overview.result.ok) throw new Error('refused')
+    const o = overview.result.value as import('@arzi/core/apiAdmin').AdminOverviewResponse
+    expect(o.advocates[0]!.counts.drafts).toEqual({ used: 2, limit: 44, bonus: 4 })
+  })
+})
+
+describe('ledgerAdmin: removing an advocate clears the override (AF-3, Opus L1)', () => {
+  it('allow-remove deletes the override and frees the slot in the same transaction as its audit row and done record', () => {
+    const values = seeded()
+    const OTHER = 'sub-2002'
+    values.set(overrideKey(ACC), { draftsPerMonth: 20 })
+    values.set(overrideKey(OTHER), { draftsPerMonth: 30 })
+    values.set('overrideAccounts', [ACC, OTHER])
+    const start: AdminAct = { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }
+    const op = {
+      op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-rm-ov', bodyHash: 'hash-id-rm-ov', act: start,
+    } as const
+    const outcome = apply(values, op)
+    expect(outcome.result).toMatchObject({ ok: true, kvStep: 'delete' })
+    // The writes map of the one act carries the delete, the slot change, the audit row and the done record together.
+    expect(outcome.writes.get(overrideKey(ACC))).toBeNull()
+    expect(outcome.writes.get('overrideAccounts')).toEqual([OTHER])
+    expect(outcome.writes.has(`audit:${MONTH}:1`)).toBe(true)
+    expect(outcome.writes.has('adminDone:id-rm-ov')).toBe(true)
+    expect(values.has(overrideKey(ACC))).toBe(false)
+    expect(values.get(overrideKey(OTHER))).toEqual({ draftsPerMonth: 30 })
+    expect(values.get('overrideAccounts')).toEqual([OTHER])
+    const keys = adminKeys(op)
+    expect(keys).toContain(overrideKey(ACC))
+    expect(keys).toContain('overrideAccounts')
+  })
+})
+
+describe('ledgerAdmin: a later done record replayed on a v1 act (AF-3, Opus L3 / DeepSeek LOW 2)', () => {
+  it('answers bad_request and writes nothing, never 503 and never the later act\'s answer', () => {
+    const values = seeded()
+    // Bind the session first, so a refusal that dropped the gate's nonce write is visible as "writes nothing".
+    apply(values, { op: 'adminRead', session, nowMs: NOW, read: { view: 'audit', cursor: null } })
+    values.set('adminDone:id-later', {
+      op: 'announce', response: { result: 'applied', before: '', after: 'Short notice.' }, kvStep: null,
+      outcome: 'applied', atMs: NOW, bodyHash: 'hash-later',
+    })
+    const before = new Map(values)
+    const pause: AdminAct = { act: 'pause', service: 'ik', paused: true }
+    const outcome = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-later', bodyHash: 'hash-later', act: pause,
+    })
+    expect(outcome.result).toEqual({ ok: false, reason: 'bad_request' })
+    expect(outcome.writes.size).toBe(0)
+    expect(values).toEqual(before)
+    // A set-override record (object before/after) is refused the same way.
+    values.set('adminDone:id-ovr', {
+      op: 'setOverride', response: { result: 'applied', before: {}, after: { draftsPerMonth: 20 } }, kvStep: null,
+      outcome: 'applied', atMs: NOW, bodyHash: 'hash-ovr',
+    })
+    const bonus: AdminAct = {
+      act: 'giveBonus', advocate: { ...advocate, account: ACC }, kind: 'drafts', amount: 2, ...adminLimits,
+    }
+    const second = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-ovr', bodyHash: 'hash-ovr', act: bonus,
+    })
+    expect(second.result).toEqual({ ok: false, reason: 'bad_request' })
+    expect(second.writes.size).toBe(0)
   })
 })

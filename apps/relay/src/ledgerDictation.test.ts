@@ -13,6 +13,7 @@ import {
 } from './ledgerDictation'
 import { LEDGER_OBJECT_NAME, UsageLedgerDO, createDictationLedger } from './ledgerDo'
 import { ledgerKeys } from './ledger'
+import { overrideKey } from './ledgerOverride'
 
 const A = 'sub-0001'
 const B = 'sub-0002'
@@ -254,7 +255,8 @@ describe('the pure dictation ledger', () => {
     for (const op of ops) {
       const keys = dictationLedgerKeys(op)
       expect(keys.length).toBeGreaterThan(0)
-      expect(keys.every((key) => key.startsWith('dictation:') || key === 'admin:pause')).toBe(true)
+      expect(keys.every((key) => key.startsWith('dictation:') || key === 'admin:pause'
+        || key === overrideKey(A))).toBe(true)
     }
     const moneyOps: Parameters<typeof ledgerKeys>[0][] = [
       { op: 'getUsage', account: A, month: '2026-12' },
@@ -468,8 +470,10 @@ describe('createDictationLedger over UsageLedgerDO', () => {
 
     // Decision (admin page v1, P2): a claim and dictationLeft also read the day's dictation bonus key and `admin:pause`
     // (owner's pause, read-only here), so those two reads are allowed beside the dictation keys. A dictation op never
-    // writes `admin:pause` and still never reads, writes or deletes any money key.
-    expect(o.access.gets.every((k) => k.startsWith('dictation:') || k === 'admin:pause')).toBe(true)
+    // writes `admin:pause` and still never reads, writes or deletes any money key. Admin page LATER (AL-1): they also
+    // read the account's override key.
+    expect(o.access.gets.every((k) => k.startsWith('dictation:') || k === 'admin:pause'
+      || k === overrideKey(A))).toBe(true)
     expect(o.access.lists.every((p) => p.startsWith('dictation:'))).toBe(true)
     for (const put of o.access.puts) expect(put.keys.every((k) => k.startsWith('dictation:'))).toBe(true)
     expect(o.access.deletes.every((k) => k.startsWith('dictation:'))).toBe(true)
@@ -727,7 +731,7 @@ describe('createDictationLedger: sweep, index and pieces over UsageLedgerDO', ()
     // Decision (admin page v1, P2): dictationLeft also reads the day's bonus key and `admin:pause`, so the status read
     // names those two beside its counters, the open index and the refund marker.
     const allowed = new Set([`dictation:${DAY}:account:${A}`, `dictation:${DAY}:total`, `dictation:${DAY}:open`,
-      `dictation:${DAY}:refund:${A}`, `dictation:${DAY}:bonus:${A}`, 'admin:pause'])
+      `dictation:${DAY}:refund:${A}`, `dictation:${DAY}:bonus:${A}`, 'admin:pause', overrideKey(A)])
     expect(o.access.gets.every((key) => allowed.has(key))).toBe(true)
   })
 

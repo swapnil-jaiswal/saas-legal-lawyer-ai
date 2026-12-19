@@ -42,6 +42,7 @@ import {
   findLatestAllowChange, gateCheck, rateCheck,
 } from './ledgerAdminGate'
 import { grantKey, sessionKey } from './grantOps'
+import { OVERRIDE_ACCOUNTS, applyOverride, overrideKey, readOverride, readOverrideAccounts } from './ledgerOverride'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
 import type {
   AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
@@ -52,7 +53,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const ALLOW_BUSY_MS = 60_000
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
-const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove']
+const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce']
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -62,6 +63,20 @@ const isService = (value: unknown): value is AdminService =>
   typeof value === 'string' && (SERVICES as readonly string[]).includes(value)
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value)
+
+/** The two acts whose done records ledgerAdminLater.ts writes; a record naming one of them is never a v1 record. */
+const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce']
+
+/** True when a stored `adminDone:<idempotencyId>` belongs to the later family (an act name of that family, or its
+ *  string/object before/after shape). Fix round AF-3 (Opus L3 / DeepSeek LOW 2). */
+function isLaterDoneRecord(raw: unknown): boolean {
+  if (!isRecord(raw)) return false
+  if (typeof raw.op === 'string' && LATER_DONE_OPS.includes(raw.op)) return true
+  const response = raw.response
+  if (!isRecord(response)) return false
+  const bothStrings = typeof response.before === 'string' && typeof response.after === 'string'
+  return bothStrings || (isRecord(response.before) && isRecord(response.after))
+}
 
 const monthOf = (nowMs: number): MonthKey => monthKey(new Date(nowMs))
 const dayOf = (nowMs: number): string => dictationDayOf(nowMs)
@@ -217,8 +232,13 @@ function countsFor(values: ReadonlyMap<string, unknown>, account: string | null,
     }
   }
   const bonus = bonusGiven ?? readBonus(values, account, month, day)
-  const effective = effectiveLimits(limits, bonus)
-  const effectiveDictation = dictationLimits === null ? null : effectiveLimits(dictationLimits, bonus)
+  // Fix round AF-3 (Opus M1 / DeepSeek MEDIUM 1): the account's stored override replaces its base limits on the
+  // admin screens too, BEFORE the bonus, exactly as every claim and /v1/me compute them.
+  const override = readOverride(values, account)
+  const effective = effectiveLimits(applyOverride(limits, override), bonus)
+  const effectiveDictation = dictationLimits === null
+    ? null
+    : effectiveLimits(applyOverride(dictationLimits, override), bonus)
   const record = readUsage(values, account, month)
   return {
     drafts: { used: record.draftMatterIds.length, limit: effective.draftsPerMonth, bonus: bonus.drafts },
@@ -382,7 +402,11 @@ function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRe
   // Decision (fix round AF2, DeepSeek M2 / Fable L3): a bonus hangs on the account, so an advocate who has not signed
   // in yet is refused here exactly as give-bonus refuses them, never promised a bonus that cannot be given.
   if (advocate.account === null) return { ok: false, reason: 'bad_request' }
-  const base = baseLimit(read.limits, read.dictationLimits, read.kind)
+  // Fix round AF-3: the preview judges the base the account really has (its stored override on the plan base).
+  const override = readOverride(values, advocate.account)
+  const overLimits = applyOverride(read.limits, override)
+  const overDictation = read.dictationLimits === null ? null : applyOverride(read.dictationLimits, override)
+  const base = baseLimit(overLimits, overDictation, read.kind)
   // No dictation limits configured: there is no dictation limit to raise.
   if (base === null) return { ok: false, reason: 'bonus_cap_reached' }
   const bonus = readBonus(values, advocate.account, month, day)
@@ -402,7 +426,7 @@ function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRe
   // Decision (fix round AF2, Fable M5 / Opus M7): the preview judges only the kind being given, because the relay's
   // claims are per kind: a drafts bonus is never blocked by a spent summary-review limit and the reverse.
   const refusedByAfter = wouldRefuseKind({
-    allowed: advocate.allowed, paused, counts, totals, limits: read.limits, dictationLimits: read.dictationLimits,
+    allowed: advocate.allowed, paused, counts, totals, limits: overLimits, dictationLimits: overDictation,
   }, read.kind)
   const endsAt = read.kind === 'dictationSeconds' ? dayEndMs(day) : monthEndMs(month)
   return { ok: true, value: { before: base + current, after: base + current + amount, cap: base, refusedByAfter, endsAt } }
@@ -452,7 +476,13 @@ function applyGiveBonus(values: ReadonlyMap<string, unknown>, act: Extract<Admin
   const amount = requirePositiveAmount(act.amount)
   if (!isKind(act.kind)) throw new RangeError('bad bonus kind')
   const account = act.advocate.account
-  const base = baseLimit(act.limits, act.dictationLimits, act.kind)
+  // Fix round AF-3: the bonus cap is measured against the base the account really has (its stored override).
+  const override = readOverride(values, account)
+  const base = baseLimit(
+    applyOverride(act.limits, override),
+    act.dictationLimits === null ? null : applyOverride(act.dictationLimits, override),
+    act.kind,
+  )
   if (base === null) return refused('bonus_cap_reached')
   const bonus = readBonus(values, account, month, day)
   const current = bonus[act.kind]
@@ -523,6 +553,13 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   // of this holder (ok or kv_failed) releases it only while the token it carries matches.
   const token = newLockToken()
   writes.set(adminAllowBusyKey(act.email), lockRecord(idempotencyId, seq, nowMs, token))
+  // Fix round AF-3 (Opus L1): removing an advocate also clears their override and frees its slot in the same
+  // transaction as the started audit row, so an account removed while holding an override leaves neither behind.
+  if (act.change === 'remove' && act.account !== null) {
+    const accounts = readOverrideAccounts(values)
+    if (accounts.includes(act.account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== act.account))
+    if (values.has(overrideKey(act.account))) writes.set(overrideKey(act.account), null)
+  }
   // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: 'started',
@@ -599,6 +636,9 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
   // 2. The done lookup right after the session check and BEFORE the rate counters (fix round AF2, Opus M6 / Fable L2):
   //    a repeat never counts a rate slot and never answers 429. A repeat with another body hash is bad_request and
   //    writes nothing (Fable M3).
+  //    Fix round AF-3 (Opus L3 / DeepSeek LOW 2): a done record of the later family (set-override, announce) is
+  //    refused bad_request here, never read as a v1 repeat and never thrown on (which would answer 503).
+  if (isLaterDoneRecord(values.get(adminDoneKey(op.idempotencyId)))) return refused('bad_request')
   const done = findDone(values, op.idempotencyId)
   const repairDone = asRepairDone(act)
   if (repairDone !== null) {
@@ -742,7 +782,8 @@ const totalsKeys = (month: MonthKey, day: string): string[] =>
   [spendKey(month), ikSpendKey(month), ikAccountsKey(month), dictationTotalKey(day), PAUSE_KEY]
 
 const advocateKeys = (account: string, month: MonthKey, day: string): string[] =>
-  [usageKey(account, month), bonusKey(month, account), dictationBonusKey(day, account), dictationAccountKey(day, account)]
+  [usageKey(account, month), bonusKey(month, account), dictationBonusKey(day, account), dictationAccountKey(day, account),
+    overrideKey(account)]
 
 export const adminKeys: AdminKeys = (op, first) => {
   if (op.op === 'adminSignOut') return sessionKeys(op.session)
@@ -789,7 +830,8 @@ export const adminKeys: AdminKeys = (op, first) => {
   // instead of writing seq 1 over the month's earlier row.
   keys.push(adminDoneKey(op.idempotencyId), AUDIT_SEQ)
   if (act.act === 'giveBonus') {
-    keys.push(bonusKey(month, act.advocate.account), dictationBonusKey(day, act.advocate.account), bonusAccountsKey(month))
+    keys.push(bonusKey(month, act.advocate.account), dictationBonusKey(day, act.advocate.account), bonusAccountsKey(month),
+      overrideKey(act.advocate.account))
   }
   if (act.act === 'pause') keys.push(PAUSE_KEY)
   const repairDone = asRepairDone(act)
@@ -801,5 +843,9 @@ export const adminKeys: AdminKeys = (op, first) => {
     keys.push(adminAllowLatestKey(act.email), adminAllowBusyKey(act.email))
   }
   if (act.act === 'allowStart') keys.push(adminAllowSeqKey(act.email))
+  // Fix round AF-3 (Opus L1): a remove also reads the account's override and the override slot list to clear them.
+  if (act.act === 'allowStart' && act.change === 'remove' && act.account !== null) {
+    keys.push(overrideKey(act.account), OVERRIDE_ACCOUNTS)
+  }
   return dedupe(keys)
 }

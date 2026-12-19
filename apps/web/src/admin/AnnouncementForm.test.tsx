@@ -1,0 +1,34 @@
+// Admin page LATER item (12), piece AL-5. Contract tests (AL-0), red until AL-5 (and AL-2's announcement.ts).
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AnnouncementForm } from './AnnouncementForm';
+
+const ID = '0f0e0d0c-0b0a-4908-8706-050403020100';
+
+describe('AnnouncementForm', () => {
+  it('sets plain text with one request', async () => {
+    const onAnnounce = vi.fn(async () => ({ ok: true as const, value: { result: 'applied' as const, before: '', after: 'Office closed on Monday.' } }));
+    render(<AnnouncementForm current="" onAnnounce={onAnnounce} newId={() => ID} />);
+    fireEvent.change(screen.getByLabelText('Announcement'), { target: { value: 'Office closed on Monday.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    await waitFor(() => expect(onAnnounce).toHaveBeenCalledTimes(1));
+    expect(onAnnounce).toHaveBeenCalledWith({ text: 'Office closed on Monday.', idempotencyId: ID });
+  });
+
+  it('a link or markup is refused on the page and nothing is sent', () => {
+    const onAnnounce = vi.fn();
+    render(<AnnouncementForm current="" onAnnounce={onAnnounce} newId={() => ID} />);
+    fireEvent.change(screen.getByLabelText('Announcement'), { target: { value: 'See https://example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    expect(screen.getByText('Plain text on one line, no links.')).toBeInTheDocument();
+    expect(onAnnounce).not.toHaveBeenCalled();
+  });
+
+  it('Clear sends an empty text; the field is capped at 200 characters', async () => {
+    const onAnnounce = vi.fn(async () => ({ ok: true as const, value: { result: 'applied' as const, before: 'Old.', after: '' } }));
+    render(<AnnouncementForm current="Old." onAnnounce={onAnnounce} newId={() => ID} />);
+    expect(screen.getByLabelText('Announcement')).toHaveAttribute('maxLength', '200');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(onAnnounce).toHaveBeenCalledWith({ text: '', idempotencyId: ID }));
+  });
+});
