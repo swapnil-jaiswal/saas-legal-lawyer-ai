@@ -96,14 +96,17 @@ interface EntryRowProps {
   entry: DiaryRow
   idBase: string
   lang: UiLang
+  /** The entry's date (or its numbered fallback when it has none), ahead of the field name in each box's label. */
+  labelPrefix: string
   undoable: boolean
   onChange(id: string, patch: DiaryEntryPatch): void
   onRemove(id: string): void
   onUndo(id: string): void
 }
 
-const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUndo }: EntryRowProps) => {
+const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, onRemove, onUndo }: EntryRowProps) => {
   const word = (key: DiaryKey): string => diaryWord(lang, key)
+  const boxLabel = (key: DiaryKey): string => `${labelPrefix}: ${word(key)}`
   const noteRef = useRef<HTMLTextAreaElement | null>(null)
   const toDoRef = useRef<HTMLTextAreaElement | null>(null)
   const [hearing, setHearing] = useTyped(entry.hearingDate ?? '')
@@ -177,7 +180,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
       <BoxDictation boxRef={noteRef} value={note} onChange={(next) => {
         setNote(next)
         onChange(entry.id, { orderNote: next })
-      }} boxKey={`diary:${entry.id}:order_note`} label={word('diary.field.order_note')} maxLength={DIARY_NOTE_MAX} />
+      }} boxKey={`diary:${entry.id}:order_note`} label={boxLabel('diary.field.order_note')} tab="brief" maxLength={DIARY_NOTE_MAX} />
 
       <div style={fields}>
         <div style={wideFieldBox}>
@@ -218,7 +221,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
           <BoxDictation boxRef={toDoRef} value={toDo} onChange={(next) => {
             setToDo(next)
             onChange(entry.id, { toDo: next })
-          }} boxKey={`diary:${entry.id}:to_do`} label={word('diary.field.to_do')} maxLength={DIARY_TEXT_MAX} />
+          }} boxKey={`diary:${entry.id}:to_do`} label={boxLabel('diary.field.to_do')} tab="brief" maxLength={DIARY_TEXT_MAX} />
         </div>
       </div>
 
@@ -251,6 +254,21 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
   const word = (key: DiaryKey): string => diaryWord(lang, key)
   const rows = diaryRows(entries, legacy)
   const liveRows = rows.filter((item) => !item.legacy)
+  // Every diary box is named by its entry's date, then its field (DDEC 2). An entry with no date, and two entries
+  // that share a date, add their place among the live entries so no two boxes on the screen carry the same label.
+  const dateCounts = new Map<string, number>()
+  for (const item of liveRows) {
+    const date = item.hearingDate ?? item.nextDate ?? ''
+    if (date !== '') dateCounts.set(date, (dateCounts.get(date) ?? 0) + 1)
+  }
+  const labelPrefixes = new Map<string, string>()
+  liveRows.forEach((item, at) => {
+    const date = item.hearingDate ?? item.nextDate ?? ''
+    const number = at + 1
+    if (date === '') labelPrefixes.set(item.id, `${word('diary.entry')} ${number}`)
+    else if ((dateCounts.get(date) ?? 0) > 1) labelPrefixes.set(item.id, `${date} (${number})`)
+    else labelPrefixes.set(item.id, date)
+  })
 
   return (
     <div className="card" style={panel}>
@@ -288,6 +306,7 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
                   entry={item}
                   idBase={rowId}
                   lang={lang}
+                  labelPrefix={labelPrefixes.get(item.id) ?? ''}
                   undoable={item.id === undoableId}
                   onChange={onChange}
                   onRemove={onRemove}

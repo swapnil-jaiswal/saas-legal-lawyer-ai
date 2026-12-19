@@ -107,7 +107,7 @@ const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onAnswer({ answer: event.target.value })}
       />
       <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
-        boxKey={boxKey} label={title} />
+        boxKey={boxKey} label={title} tab="brief" />
       <div style={checkRowStyle}>
         <input
           id={checkId}
@@ -150,7 +150,7 @@ const WideTopicAsk = ({ title, question, boxId, boxKey, stored, onAnswer, onLate
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onAnswer({ answer: event.target.value })}
       />
       <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
-        boxKey={boxKey} label={question} />
+        boxKey={boxKey} label={question} tab="brief" />
       <div style={buttonRowStyle}>
         <button type="button" onClick={onLater}>
           {t('stagesix_questions.answer_later')}
@@ -332,7 +332,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
           <BoxDictation boxRef={reliefRef} value={stay.interimRelief}
             onChange={(next) => onStayChange({ sought: stay.sought, interimRelief: next })}
             boxKey="interview:stay:interim_relief"
-            label={t('interview.interim_relief')} />
+            label={t('interview.interim_relief')} tab="brief" />
         </div>
       </fieldset>
     </div>
