@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRef, useState } from 'react'
 import { UiLangProvider } from '../../i18n/language'
+import { SideSheet } from '../../ui/SideSheet'
 import { BoxDictation } from './BoxDictation'
 import { harnessTree, resetSpeech, speech } from './barTestKit'
 
@@ -305,5 +306,34 @@ describe('the notice card as a modal', () => {
       )
       expect(screen.getByText('जहाँ आप शब्द रखना चाहते हैं, वहाँ टैप करें।')).toBeInTheDocument()
     })
+  })
+})
+
+// NT M1: a modal SideSheet (narrow screen) behind the card must not take Tab away from it.
+describe('the notice card over a modal side sheet', () => {
+  it('leaves Tab to the card, so the side sheet does not pull the focus back', async () => {
+    render(
+      harnessTree({
+        children: (
+          <SideSheet open title="Invented sheet" onClose={() => undefined} closeLabel="Close sheet">
+            <Box />
+          </SideSheet>
+        ),
+      }),
+    )
+    const box = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    box.focus()
+    fireEvent.focus(box)
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'y', ctrlKey: true, shiftKey: true })
+      await flush()
+    })
+    const dialog = screen.getByRole('dialog', { name: NOTICE_TITLE })
+    const more = screen.getByRole('button', { name: 'Read more' })
+    more.focus()
+    const notPrevented = fireEvent.keyDown(more, { key: 'Tab' })
+    // Read more to Continue is the browser's own move: nobody may cancel it.
+    expect(notPrevented).toBe(true)
+    expect(dialog.contains(document.activeElement)).toBe(true)
   })
 })

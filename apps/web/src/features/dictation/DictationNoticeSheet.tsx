@@ -90,6 +90,8 @@ export const DictationNoticeSheet: FC<DictationNoticeSheetProps> = ({ onContinue
         return
       }
       if (event.key !== 'Tab') return
+      // The card owns Tab while it is open: a modal SideSheet behind it must not pull the focus back (NT M1).
+      event.stopPropagation()
       const card = cardRef.current
       if (card === null) return
       const items = focusableIn(card)
