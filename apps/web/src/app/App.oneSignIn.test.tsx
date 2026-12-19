@@ -97,6 +97,7 @@ vi.mock('./MatterWorkspace', async () => {
     MatterWorkspace: (p: {
       registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
       onRelayCall: () => void;
+      headerActions?: unknown;
     }) => {
       workspaceSpy.onRelayCall = p.onRelayCall;
       const registerFlush = p.registerFlush;
@@ -108,7 +109,7 @@ vi.mock('./MatterWorkspace', async () => {
         });
         return () => registerFlush(null);
       }, [registerFlush]);
-      return React.createElement('div', { 'data-testid': 'matter-workspace' }, 'Matter workspace');
+      return React.createElement('div', { 'data-testid': 'matter-workspace' }, 'Matter workspace', p.headerActions as React.ReactNode);
     },
   };
 });
@@ -230,7 +231,7 @@ const goTo = async (label: string) => {
 const openDraftAndStepBack = async () => {
   await goTo('Drafts');
   await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-  await screen.findByRole('button', { name: 'Delete this draft' });
+  await findDeleteButton();
   // A view in front of the open draft is where SyncStatus is shown; the draft itself stays mounted behind it.
   await goTo('Due');
 };
@@ -238,7 +239,7 @@ const openDraftAndStepBack = async () => {
 const openDraftInFront = async () => {
   await goTo('Drafts');
   await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-  await screen.findByRole('button', { name: 'Delete this draft' });
+  await findDeleteButton();
 };
 
 const dispatchOnline = async () => {
@@ -246,6 +247,24 @@ const dispatchOnline = async () => {
     window.dispatchEvent(new Event('online'));
   });
 };
+
+
+/** Opens the "Draft actions" menu of the workspace header when that piece is present, so the delete control is in sight. */
+const openDraftActions = async (): Promise<void> => {
+  const menu = screen.queryByRole('button', { name: 'Draft actions' });
+  if (menu !== null && menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
+};
+/** The delete control of the open draft, inside "Draft actions"; opens the menu when it is closed. */
+const findDeleteButton = async (): Promise<HTMLElement> => {
+  const shown = screen.queryByRole('button', { name: 'Delete this draft' });
+  if (shown !== null) return shown;
+  await openDraftActions();
+  return screen.findByRole('button', { name: 'Delete this draft' });
+};
+// Each test starts with a clean address, and so does each fresh page load inside a test.
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
 
 describe('one sign-in at the sign-in screen', () => {
   beforeEach(() => {
@@ -473,27 +492,24 @@ describe('the SyncStatus line and the auto start of Drive', () => {
     syncSpy.latest = null;
   });
 
-  it('gives SyncStatus the small line in redirect mode only', async () => {
-    const one = fakeOneSignIn({ mode: 'redirect', granted: true, current: sessionA });
-    renderApp({ auth: one.auth });
-    await screen.findByRole('navigation', { name: 'Main' });
-    await vi.waitFor(() => expect(syncSpy.latest?.line).toBe(true));
-
-    cleanup();
-    syncSpy.latest = null;
-    const plain = fakeAuth(sessionA).auth;
-    renderApp({ auth: plain });
-    await screen.findByRole('navigation', { name: 'Main' });
-    await vi.waitFor(() => expect(syncSpy.latest).not.toBeNull());
-    expect(syncSpy.latest as SyncLineProps | null).not.toHaveProperty('line', true);
-
-    cleanup();
-    syncSpy.latest = null;
-    const button = fakeOneSignIn({ mode: 'button', current: sessionA });
-    renderApp({ auth: button.auth });
-    await screen.findByRole('navigation', { name: 'Main' });
-    await vi.waitFor(() => expect(syncSpy.latest).not.toBeNull());
-    expect(syncSpy.latest as SyncLineProps | null).not.toHaveProperty('line', true);
+  it('shows the small SyncStatus line in the status row of Due and the full card in Settings, in every mode', async () => {
+    const modes: { auth: GoogleAuth; label: string }[] = [
+      { auth: fakeOneSignIn({ mode: 'redirect', granted: true, current: sessionA }).auth, label: 'redirect' },
+      { auth: fakeAuth(sessionA).auth, label: 'plain' },
+      { auth: fakeOneSignIn({ mode: 'button', current: sessionA }).auth, label: 'button' },
+    ];
+    for (const mode of modes) {
+      cleanup();
+      window.history.replaceState(null, '', '/');
+      syncSpy.latest = null;
+      renderApp({ auth: mode.auth });
+      await screen.findByRole('navigation', { name: 'Main' });
+      // Due carries the quiet status row, whose SyncStatus is the small line.
+      await vi.waitFor(() => expect(syncSpy.latest?.line, mode.label).toBe(true));
+      // Settings carries the full card, with no line.
+      await goTo('Settings');
+      await vi.waitFor(() => expect(syncSpy.latest as SyncLineProps | null, mode.label).not.toHaveProperty('line', true));
+    }
   });
 
   it('starts Drive once by itself only after the account is approved and its store is open, with a grant', async () => {
@@ -615,10 +631,10 @@ describe('a renewed token, an ended token, sign out and disconnecting Drive', ()
 
   it('keeps the open draft, the store, the sync session and the approval on a renewed token of the same sub', async () => {
     const one = fakeOneSignIn({ mode: 'redirect', granted: true, current: sessionA });
-    const { openStore, sync, relay } = renderApp({ auth: one.auth });
+    const { openStore, sync, relay } = renderApp({ auth: one.auth, routed: true });
     await goTo('Drafts');
     await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-    await screen.findByRole('button', { name: 'Delete this draft' });
+    await findDeleteButton();
     await vi.waitFor(() => expect(sync.started).toHaveLength(1));
     const meCalls = vi.mocked(relay.me).mock.calls.length;
 
@@ -628,17 +644,17 @@ describe('a renewed token, an ended token, sign out and disconnecting Drive', ()
     expect(openStore).toHaveBeenCalledTimes(1);
     expect(sync.started).toHaveLength(1);
     expect(sync.last().session.stop).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Delete this draft' })).toBeInTheDocument();
+    expect(await findDeleteButton()).toBeInTheDocument();
     expect(screen.queryByText(/Checking your account/)).not.toBeInTheDocument();
     expect(vi.mocked(relay.me)).toHaveBeenCalledTimes(meCalls);
   });
 
   it('keeps an ended token and its open draft on the screen: no relay question again, no sign-out', async () => {
     const one = fakeOneSignIn({ mode: 'redirect', granted: true, current: sessionA });
-    const { relay, openStore, sync } = renderApp({ auth: one.auth });
+    const { relay, openStore, sync } = renderApp({ auth: one.auth, routed: true });
     await goTo('Drafts');
     await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-    await screen.findByRole('button', { name: 'Delete this draft' });
+    await findDeleteButton();
     await vi.waitFor(() => expect(sync.started).toHaveLength(1));
     const meCalls = vi.mocked(relay.me).mock.calls.length;
 
@@ -649,7 +665,7 @@ describe('a renewed token, an ended token, sign out and disconnecting Drive', ()
 
     expect(await screen.findByRole('button', { name: 'Sign in again' })).toBeInTheDocument();
     expect(one.auth.signOut).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Delete this draft' })).toBeInTheDocument();
+    expect(await findDeleteButton()).toBeInTheDocument();
     expect(openStore).toHaveBeenCalledTimes(1);
     expect(vi.mocked(relay.me)).toHaveBeenCalledTimes(meCalls);
   });
@@ -672,7 +688,7 @@ describe('a renewed token, an ended token, sign out and disconnecting Drive', ()
     await vi.waitFor(() => expect(vi.mocked(relay.me)).toHaveBeenCalledTimes(2));
     await settle();
     expect(one.auth.signOut).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Delete this draft' })).toBeInTheDocument();
+    expect(await findDeleteButton()).toBeInTheDocument();
 
     // The older button path still signs out on a refused token, exactly as before.
     cleanup();

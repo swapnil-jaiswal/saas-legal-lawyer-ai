@@ -228,7 +228,7 @@ describe('two people, one browser: one tab at a time', () => {
 
     const tab = mountSession({ session: sessionOf(subA), browser, answer: (call) => meFor({ [subA]: 7, [subB]: 2 })(call) ?? errorOf(404, 'not_found') });
     expect(await screen.findByText('Invented A bail plea')).toBeInTheDocument();
-    expect(await screen.findByText('7 of 10 drafts used, 3 left')).toBeInTheDocument();
+    expect(await screen.findByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeInTheDocument();
@@ -243,7 +243,7 @@ describe('two people, one browser: one tab at a time', () => {
     for (const text of ['Invented A bail plea', typedA, NAME_A, '7 of 10 drafts used']) {
       expect(screen.queryByText(new RegExp(text))).not.toBeInTheDocument();
     }
-    expect(await screen.findByText('2 of 10 drafts used, 8 left')).toBeInTheDocument();
+    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
 
     // Nothing of A is under a key B reads: not in B's store, not in B's entries of the browser's storage.
     expect(JSON.stringify(await bStore.all())).not.toContain(NAME_A);
@@ -280,8 +280,8 @@ describe('two people, one browser: one tab at a time', () => {
     expect(within(one).queryByText('Invented B eviction plea')).toBeNull();
     expect(within(two).queryByText('Invented A bail plea')).toBeNull();
     expect(within(two).queryByText(typedA)).toBeNull();
-    expect(within(one).getByText('7 of 10 drafts used, 3 left')).toBeInTheDocument();
-    expect(within(two).getByText('2 of 10 drafts used, 8 left')).toBeInTheDocument();
+    expect(within(one).getByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
+    expect(within(two).getByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
 
     // The device ids are separate keys, one per account, and neither names a draft.
     expect(browser.storage.getItem(`arzi-device-id:${subA}`)).not.toBeNull();
@@ -347,7 +347,7 @@ describe('two people, one browser: one tab at a time', () => {
       return subOf(call.authorization) === subA ? okMe(7) : errorOf(503, 'upstream_unavailable');
     };
     const tab = mountSession({ session: sessionOf(subA), browser, answer });
-    expect(await screen.findByText('7 of 10 drafts used, 3 left')).toBeInTheDocument();
+    expect(await screen.findByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
 
     await act(async () => {
       tab.emit(sessionOf(subB));
@@ -427,11 +427,11 @@ describe("a backup of A restored in B's account", () => {
     await act(async () => {
       tab.emit(sessionOf(subB));
     });
-    // B is signed in and has its own counter from the relay.
-    expect(await screen.findByText('2 of 10 drafts used, 8 left')).toBeInTheDocument();
+    await tabIn(undefined, 'Drafts');
+    // B is signed in and has its own counter from the relay, in the quiet status row above the drafts list.
+    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
     // The failure belongs to the account that was left.
     expect(screen.queryByText(/not every draft/i)).not.toBeInTheDocument();
-    await tabIn(undefined, 'Drafts');
     expect(await screen.findByText('Invented B eviction plea')).toBeInTheDocument();
   });
 });
@@ -769,7 +769,8 @@ const mountWorkspace = (o: {
 );
 
 const sendSection = async (): Promise<void> => {
-  await waitFor(() => expect(screen.getByRole('tab', { name: 'Sections' })).toBeInTheDocument());
+  // The body, not only the tab strip: the strip is drawn while the record is still being read, and the body replaces it.
+  await screen.findByLabelText('Bare facts');
   await userEvent.click(screen.getByRole('tab', { name: 'Sections' }));
   fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
   await screen.findByRole('region', { name: 'What will be sent' });
@@ -786,7 +787,7 @@ describe('the token of one account is never spent on another', () => {
     let token: string | null = sessionOf(subA).idToken;
     mountWorkspace({ store, idToken: () => token, accountKey: subA, fetchImpl: wire.fetchImpl });
 
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Sections' })).toBeInTheDocument());
+    await screen.findByLabelText('Bare facts');
     await userEvent.click(screen.getByRole('tab', { name: 'Sections' }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });

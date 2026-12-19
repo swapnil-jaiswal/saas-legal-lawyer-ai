@@ -23,6 +23,7 @@ import type { DiaryKey } from '@arzi/core/caseDiaryMessages'
 import type { UiLang } from '@arzi/core/signaturesNext'
 import { useUiLang } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { EmptyState } from '../../ui/EmptyState';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
@@ -71,7 +72,6 @@ const legacyLine: CSSProperties = { margin: 0, overflowWrap: 'anywhere' }
 const buttonRow: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }
 const button: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14,
   display: 'inline-flex', alignItems: 'center', gap: 6 }
-const empty: CSSProperties = { margin: 0 }
 // A line for the screen reader that the eye does not need: it gives each Delete button the date of hearing it belongs
 // to, without putting a word on the screen that the catalogue does not hold.
 const aloudOnly: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0,
@@ -296,7 +296,7 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
               )
             })}
           </ul>
-          {liveRows.length === 0 ? <p className="muted" style={empty}>{word('diary.empty')}</p> : null}
+          {liveRows.length === 0 ? <EmptyState icon="scroll-text" text={word('diary.empty')} /> : null}
           <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => onAdd({ ...EMPTY_INPUT })}>
             <Icon name="plus" size={16} />
             {word('diary.add')}

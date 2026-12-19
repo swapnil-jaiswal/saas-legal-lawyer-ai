@@ -60,7 +60,7 @@ test('a failed call counts no draft, and the meter is read again with no reload'
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   await page.getByLabel('Not applicable').first().check();
   await page.getByRole('button', { name: 'Next' }).click();
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Confirm and send' }).click();
 

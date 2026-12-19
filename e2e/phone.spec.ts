@@ -58,6 +58,8 @@ const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
   };
   const shown = (el) => {
     if (el.closest('[hidden]') !== null) return false;
+    // Text kept only for a screen reader (the one live region, for instance) is hidden on purpose, not cut off.
+    if (el.closest('.visually-hidden') !== null) return false;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') return false;
     const box = el.getBoundingClientRect();
@@ -203,7 +205,7 @@ const openMatter = async (page: Page, title: string): Promise<void> => {
 /** Entry, interview and preview, then the extraction; the answer makes one fact, which is confirmed. */
 const sendMatter = async (page: Page): Promise<void> => {
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   // The facts live on the Entry tab, which a hidden panel keeps out of the page's own tree.
@@ -276,18 +278,27 @@ for (const size of SIZES) {
     // Two drafts with a due date and an urgent flag, created through the real form and left closed.
     await openView(page, 'Drafts');
     for (const title of [`Invented phone writ ${size.width}`, `Invented urgent writ ${size.width}`]) {
-      await page.getByRole('textbox', { name: 'Title' }).fill(title);
+      // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+      const titleBox = page.getByRole('textbox', { name: 'Title' });
+      if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+      await titleBox.fill(title);
       await page.getByRole('button', { name: 'Create draft' }).click();
       await expect(page.getByRole('button', { name: title })).toBeVisible();
     }
-    await page.getByRole('textbox', { name: 'Due date' }).last().fill('2026-12-20');
+    const row = page.locator('li.draft-row').filter({ hasText: `Invented urgent writ ${size.width}` });
+    await row.getByRole('button', { name: 'Edit dates' }).click();
+    await row.getByRole('textbox', { name: 'Due date' }).fill('2026-12-20');
     // The row writes through the account's store, so the tick arrives a moment after the press.
-    await page.getByLabel('Urgent').last().click();
-    await expect(page.getByLabel('Urgent').last()).toBeChecked();
-    await expect(page.getByRole('textbox', { name: 'Due date' }).last()).toHaveValue('2026-12-20');
+    await row.getByRole('checkbox', { name: 'Urgent' }).click();
+    await expect(row.getByRole('checkbox', { name: 'Urgent' })).toBeChecked();
+    await expect(row.getByRole('textbox', { name: 'Due date' })).toHaveValue('2026-12-20');
 
     await expectPhoneScreen(page, size.width, `Drafts ${size.label}`);
-    await expectFocusReachable(page, page.getByRole('textbox', { name: 'Title' }), `Drafts ${size.label}`);
+    // After a draft is made the new-draft form folds behind "+ New draft" (design stage 3), so it is opened again
+    // before its Title box is focused.
+    const titleBoxAfter = page.getByRole('textbox', { name: 'Title' });
+    if (!(await titleBoxAfter.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+    await expectFocusReachable(page, titleBoxAfter, `Drafts ${size.label}`);
 
     // The due list, with the same drafts.
     await openView(page, 'Due');
@@ -329,7 +340,10 @@ for (const size of PORTRAIT) {
     }
     expect(checked, 'stops looked at').toBeGreaterThanOrEqual(5);
 
-    // A field that stands behind the bar when it takes the focus moves clear of it.
+    // A field that stands behind the bar when it takes the focus moves clear of it. The filters sit inside the
+    // "Filters (n)" fold (design stage 3), which is opened first when it is closed.
+    const filtersFold = page.getByRole('button', { name: /^Filters \(\d+\)$/ });
+    if ((await filtersFold.getAttribute('aria-expanded')) !== 'true') await filtersFold.click();
     const search = page.locator('main select').last();
     await page.evaluate('window.scrollTo(0, 0)');
     const fieldTop = (await search.boundingBox())!.y;
@@ -411,7 +425,7 @@ for (const size of SIZES) {
     await openMatter(page, `Invented preview writ ${size.width}`);
     await addParty(page, NAME_B);
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('region', { name: 'Masked text' })).toContainText('[[PARTY_1]]');
     await expectPhoneScreen(page, size.width, `Preview ${size.label}`);
@@ -554,7 +568,11 @@ for (const size of SIZES) {
     await expectPhoneScreen(page, size.width, `Drafts with a 120-character title ${size.label}`);
 
     await page.getByRole('button', { name: LONG_TITLE }).click();
+    // Delete sits in the "Draft actions" menu (design stage 3): the menu is opened first when it is closed.
+    const actions = page.getByRole('button', { name: 'Draft actions' });
+    if ((await actions.getAttribute('aria-expanded')) !== 'true') await actions.click();
     await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await expectPhoneScreen(page, size.width, `Open draft with a 120-character title ${size.label}`);
 
     // The same title as the workspace heading, with a party whose name is long and in Devanagari.
@@ -568,7 +586,7 @@ for (const size of SIZES) {
     await expectPhoneScreen(page, size.width, `Entry with a 120-character title and a Hindi name ${size.label}`);
 
     // The preview carries the same name, masked.
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('region', { name: 'Masked text' })).toContainText('[[PARTY_1]]');
     await expectPhoneScreen(page, size.width, `Preview with a Hindi name ${size.label}`);
 
@@ -640,7 +658,7 @@ for (const size of SIZES) {
     await page.getByRole('button', { name: 'Keep imported text' }).click();
     await expect(page.getByRole('button', { name: 'Keep imported text' })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
     await walk('Preview');
     await page.getByRole('button', { name: 'Confirm and send' }).click();

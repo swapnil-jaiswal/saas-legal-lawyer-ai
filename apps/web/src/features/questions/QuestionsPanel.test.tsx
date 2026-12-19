@@ -4,7 +4,7 @@
 // a separate list "Contradictions" showing each message. With a limit, a counter reads "Questions: <n> of <total>"
 // (n = every question in the list) and, once n ≥ total − warnRemaining, a status reads "<total − n> questions left
 // before the limit". Nothing is disabled by the limit in stage 2.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType } from 'react';
@@ -12,7 +12,13 @@ import type { QuestionsPanelProps } from '../../contract';
 import type { Question } from '@arzi/core/matter';
 
 const modPath = './QuestionsPanel';
-const { QuestionsPanel } = (await import(/* @vite-ignore */ modPath)) as { QuestionsPanel: ComponentType<QuestionsPanelProps> };
+const { QuestionsPanel, resetPendingAnswers } = (await import(/* @vite-ignore */ modPath)) as {
+  QuestionsPanel: ComponentType<QuestionsPanelProps>; resetPendingAnswers(): void;
+};
+
+beforeEach(() => {
+  resetPendingAnswers();
+});
 
 const at = '2026-03-01T08:00:00.000Z';
 const q = (id: string, text: string, status: Question['status'] = 'open', answer: string | null = null): Question =>
@@ -25,8 +31,8 @@ const many = (n: number) => Array.from({ length: n }, (_, i) => q(`m${i}`, `Ques
 function setup(over: Partial<QuestionsPanelProps> = {}) {
   const props: QuestionsPanelProps = { questions: [open1, answered, dismissed], contradictions: [], limit: null,
     onAnswer: vi.fn(), onDismiss: vi.fn(), ...over };
-  render(<QuestionsPanel {...props} />);
-  return props;
+  const view = render(<QuestionsPanel {...props} />);
+  return { ...props, unmount: view.unmount };
 }
 const openList = () => within(screen.getByRole('list', { name: 'Open questions' }));
 
@@ -42,6 +48,19 @@ describe('QuestionsPanel', () => {
     fireEvent.change(openList().getByRole('textbox', { name: 'Answer' }), { target: { value: 'On 3 March' } });
     await userEvent.click(openList().getByRole('button', { name: 'Save answer' }));
     expect(p.onAnswer).toHaveBeenCalledWith('q1', 'On 3 March');
+  });
+
+  it('keeps an unfinished answer across a tab switch, ready to save', async () => {
+    const fresh = (): Question[] => [q('q-unsaved', 'When was the order served?')];
+    const first = setup({ questions: fresh() });
+    fireEvent.change(openList().getByRole('textbox', { name: 'Answer' }), { target: { value: 'On 5 March' } });
+    first.unmount();
+    const p = setup({ questions: fresh() });
+    expect(openList().getByRole('textbox', { name: 'Answer' })).toHaveValue('On 5 March');
+    expect(openList().getByRole('button', { name: 'Save answer' })).toBeInTheDocument();
+    expect(openList().getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    await userEvent.click(openList().getByRole('button', { name: 'Save answer' }));
+    expect(p.onAnswer).toHaveBeenCalledWith('q-unsaved', 'On 5 March');
   });
 
   it('dismisses a question', async () => {
@@ -73,6 +92,21 @@ describe('QuestionsPanel', () => {
     setup({ contradictions: [{ id: 'k1', kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['p1'], message: 'Annexure not in the list' }] });
     expect(within(screen.getByRole('list', { name: 'Contradictions' })).getByText('Annexure not in the list')).toBeInTheDocument();
     expect(openList().queryByText('Annexure not in the list')).not.toBeInTheDocument();
+  });
+
+  it('gives the Questions and Contradictions headings one class, size and icon style', () => {
+    setup({ contradictions: [{ id: 'k1', kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['p1'], message: 'Annexure not in the list' }] });
+    const questions = screen.getByRole('heading', { name: 'Questions' });
+    const contradictions = screen.getByRole('heading', { name: 'Contradictions' });
+    expect(questions.className).toBe(contradictions.className);
+    expect(questions.className).toContain('section-title');
+    expect(questions.style.fontSize).toBe(contradictions.style.fontSize);
+    for (const heading of [questions, contradictions]) {
+      const icon = heading.querySelector('svg');
+      expect(icon).not.toBeNull();
+      expect(icon?.getAttribute('width')).toBe('18');
+      expect(icon?.getAttribute('height')).toBe('18');
+    }
   });
 
   it('hides the counter when there is no limit', () => {

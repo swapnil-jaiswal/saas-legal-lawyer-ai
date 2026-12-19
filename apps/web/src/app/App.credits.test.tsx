@@ -1,7 +1,7 @@
 // The Credits view and the small link that reaches it: shown at the foot of every signed-in screen only while their
 // data is really used (the relay says the service is set up, or a draft on this device already holds an authority from
 // it), and the four things their terms ask the view to say.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DraftRecord } from '@arzi/core/types';
@@ -55,6 +55,10 @@ const draftWithAuthority = (): DraftRecord => record({ id: 'd1' }, {
   authorities: [{ source: 'link', addedAt: '2026-01-01T00:00:00.000Z', identity: 'found', passages: [],
     authority: { id: 'au1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: 'Test citation',
       court: 'Invented High Court', date: '2001-01-01', fetchedAt: '2026-01-01T00:00:00.000Z' } }],
+});
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
 });
 
 describe('the Credits link at the foot of every signed-in screen', () => {

@@ -7,6 +7,7 @@ import type { ChangeEvent, CSSProperties, FC } from 'react';
 import type { ImportPanelProps } from '../../contract45';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { FileButton } from '../../ui/FileButton';
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 16 };
 
@@ -45,6 +46,38 @@ const buttonStyle: CSSProperties = {
 
 const questionStyle: CSSProperties = { ...sectionStyle, padding: 0, marginTop: 16 };
 
+// The pasted words stay in the browser, keyed by the draft's own random id from the address, so a tab switch or
+// another draft replacing this one does not lose a long paste. Keep or Discard clears them, and a deleted draft's entry
+// is forgotten with it. Nothing here is ever sent anywhere.
+const pastedByDraft = new Map<string, string>();
+
+// The open draft's random id from the address, never a title or any word of the draft. Empty when there is none.
+const draftScope = (): string => {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash;
+  const match = /^#\/draft\/([A-Za-z0-9_-]{1,64})\//.exec(hash);
+  return match?.[1] ?? '';
+};
+
+/** Forgets the pasted words kept for a draft, e.g. when the draft is deleted. */
+export const forgetPastedImport = (draftId: string): void => {
+  pastedByDraft.delete(draftId);
+};
+
+// The page's own file-input rule outranks the visually-hidden class, so the real picker is parked out of layout
+// and out of sight here, while the catalogue-word label stays the target on screen.
+function hidePickerInput(input: HTMLInputElement | null): void {
+  if (input === null) return;
+  input.style.position = 'absolute';
+  input.style.width = '0px';
+  input.style.height = '0px';
+  input.style.margin = '0';
+  input.style.padding = '0';
+  input.style.overflow = 'hidden';
+  input.style.clip = 'rect(0 0 0 0)';
+  input.style.whiteSpace = 'nowrap';
+  input.style.border = '0';
+}
+
 // The same words the screen shows, kept for the pieces that name the notice without rendering the panel. The screen
 // takes the text from the catalogue in the interface language instead.
 export const PDF_NOT_STORED =
@@ -72,7 +105,19 @@ export const ImportPanel: FC<ImportPanelProps> = ({
     questionHint: useId(),
   };
   const t = useT();
-  const [pasted, setPasted] = useState('');
+  const scope = draftScope();
+  const [pasted, setPastedState] = useState(() => (scope === '' ? '' : pastedByDraft.get(scope) ?? ''));
+  const setPasted = (value: string): void => {
+    setPastedState(value);
+    if (scope === '') return;
+    if (value === '') pastedByDraft.delete(scope);
+    else pastedByDraft.set(scope, value);
+  };
+  // Keep or Discard decides the read text: the pasted words that asked for it are spent with that decision.
+  const resolvePending = (keep: boolean): void => {
+    setPasted('');
+    onResolvePending(keep);
+  };
 
   const importPasted = (): void => {
     // An empty or blank paste is nothing to import, so the panel does nothing.
@@ -124,17 +169,13 @@ export const ImportPanel: FC<ImportPanelProps> = ({
         </div>
       </div>
 
-      <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
-        <label style={labelStyle} htmlFor={ids.file}>
-          {t('annexures.import.choose_file')}
-        </label>
-        <input
+      <div style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }}>
+        <FileButton
           id={ids.file}
-          type="file"
-          style={controlStyle}
+          label={t('annexures.import.choose_file')}
           accept={accept.join(',')}
           disabled={busy || pending}
-          aria-describedby={ids.fileHint}
+          inputRef={hidePickerInput}
           onChange={pickFile}
         />
         <span id={ids.fileHint} className="muted" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
@@ -171,11 +212,11 @@ export const ImportPanel: FC<ImportPanelProps> = ({
             <p style={{ margin: '0 0 8px' }}>{t('annexures.import.pdf_not_stored')}</p>
           ) : null}
           <div style={actionRowStyle}>
-            <button type="button" style={buttonStyle} disabled={busy} onClick={() => onResolvePending(true)}>
+            <button type="button" style={buttonStyle} disabled={busy} onClick={() => resolvePending(true)}>
               <Icon name="check" size={16} />
               {t('annexures.import.keep')}
             </button>
-            <button type="button" style={buttonStyle} disabled={busy} onClick={() => onResolvePending(false)}>
+            <button type="button" style={buttonStyle} disabled={busy} onClick={() => resolvePending(false)}>
               <Icon name="x" size={16} />
               {t('annexures.import.discard')}
             </button>

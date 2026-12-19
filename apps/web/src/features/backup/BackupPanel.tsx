@@ -8,6 +8,7 @@ import type { BackupPanelProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
 import { Icon } from '../../ui/Icon';
+import { FileButton } from '../../ui/FileButton';
 
 /** One section of the panel: a card with even padding. */
 const sectionStyle: CSSProperties = { padding: 16, maxWidth: '100%', boxSizing: 'border-box', margin: '0 0 16px' };
@@ -291,10 +292,10 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           }}
         >
           <p>
-            <label htmlFor={ids.file} style={labelStyle}>{t('backup.file_label')}</label>
-            <input
+            <FileButton
               id={ids.file}
-              type="file"
+              label={t('backup.file_label')}
+              chosen={file ? file.name : t('design_h.file.none')}
               accept=".json,application/json"
               disabled={importing}
               onChange={(event) => {
@@ -303,7 +304,6 @@ export const BackupPanel: FC<BackupPanelProps> = ({
                 setFile(event.target.files?.[0] ?? null);
               }}
             />
-            {file ? <span>{file.name}</span> : null}
           </p>
           <p>
             <label htmlFor={ids.importPassword} style={labelStyle}>{t('backup.import_password_label')}</label>

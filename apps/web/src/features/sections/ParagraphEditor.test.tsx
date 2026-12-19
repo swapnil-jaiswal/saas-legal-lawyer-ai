@@ -3,13 +3,18 @@
 // exactly the words typed and nothing else; Cancel and Escape change nothing; blank words are refused on the screen;
 // one step of undo appears after a save and sends back the words and the mark it replaced; and a model draft asks
 // before it replaces the advocate's own words.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { SectionsScreenProps } from '../../contract';
 import { SectionsScreen } from './SectionsScreen';
 import type { SectionsScreenEditProps } from './SectionsScreen';
+import { resetPendingParagraphEdits } from './ParagraphEditor';
+
+beforeEach(() => {
+  resetPendingParagraphEdits();
+});
 
 const at = '2026-02-01T10:00:00.000Z';
 const STORED = 'Zorvan Quillfeather was dismissed as held {{cite:au1#p1}}, see {{para:g2}}.';
@@ -41,8 +46,8 @@ function setup(over: Partial<SectionsScreenProps & SectionsScreenEditProps> = {}
     onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), onEditParagraph: vi.fn(), onUndoParagraphEdit: vi.fn(),
     ...over,
   };
-  render(<SectionsScreen {...props} />);
-  return props;
+  const view = render(<SectionsScreen {...props} />);
+  return { ...props, unmount: view.unmount };
 }
 
 const card = (name: string) => within(screen.getByRole('region', { name }));
@@ -109,6 +114,30 @@ describe('editing a paragraph by hand', () => {
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
     expect(p.onEditParagraph).not.toHaveBeenCalled();
     expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
+  });
+
+  it('keeps unfinished words across a tab switch, ready to save or cancel', async () => {
+    const first = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    fireEvent.change(box(), { target: { value: 'Unfinished words kept across tabs' } });
+    first.unmount();
+    const p = setup();
+    expect(box().value).toBe('Unfinished words kept across tabs');
+    expect(card('Grounds').getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(card('Grounds').getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Unfinished words kept across tabs');
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+  });
+
+  it('drops unfinished words on Cancel, so they do not come back after a tab switch', async () => {
+    const first = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    fireEvent.change(box(), { target: { value: 'Abandoned words' } });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    first.unmount();
+    setup();
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
   });
 
   it('refuses blank words on the screen, so a paragraph is never emptied', async () => {

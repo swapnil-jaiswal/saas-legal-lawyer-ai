@@ -35,6 +35,18 @@ describe('UsageMeter', () => {
     expect(screen.getByText('x')).toBeInTheDocument();
   });
 
+  it('compact shows the same words without bars, and keeps the limit alert', () => {
+    const { container, rerender } = render(<UsageMeter usage={snapshot(2, 3)} loading={false} compact />);
+    expect(screen.getByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    expect(screen.getByText(/3 of 15 summaries and reviews used/)).toBeInTheDocument();
+    expect(container.querySelector('.usage-meter__track')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    rerender(<UsageMeter usage={snapshot(10, 15)} loading={false} compact />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(container.querySelector('.usage-meter__track')).toBeNull();
+  });
+
   // Decision: the bare "minutes left today" line was confusing on the home page. The meter now holds only the
   // drafts and summary reviews words; the dictation minutes are shown beside the Dictate button.
   it('shows only drafts and summary reviews, never a dictation line', () => {

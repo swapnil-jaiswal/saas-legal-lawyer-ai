@@ -67,6 +67,20 @@ const controlStyle: CSSProperties = {
 
 const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4, flexBasis: '100%' };
 
+// Decision 24: one column, so the field takes its own row and Search stands below it on every width; the hint is a
+// line under the field that the field points at with aria-describedby.
+const searchFormStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  gap: 6,
+  maxWidth: '100%',
+};
+
+const searchFieldStyle: CSSProperties = { ...controlStyle, flex: 'none', width: '100%' };
+
+const searchHintStyle: CSSProperties = { margin: 0, fontSize: 14, maxWidth: '100%', overflowWrap: 'anywhere' };
+
 // A heading that a reader moves to after the block above it: twenty pixels of room keeps the two from running together.
 const sectionHeadingStyle: CSSProperties = { margin: '20px 0 8px', display: 'flex', alignItems: 'center', gap: 8 };
 
@@ -162,7 +176,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   ikNotConnected,
 }: AuthoritiesHeldProps) => {
   const t = useT();
-  const ids = { query: useId(), link: useId(), results: useId(), list: useId() };
+  const ids = { query: useId(), link: useId(), results: useId(), list: useId(), hint: useId() };
 
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -254,28 +268,31 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           <p role="status" style={noticeStyle}>{t('s2cite.ik.party_first')}</p>
         ) : (
         <form
+          style={searchFormStyle}
           onSubmit={(event) => {
             event.preventDefault();
             if (held !== null && !checked.checked) return;
             void runSearch(query, 0, ticket !== null && checked.checked ? ticket : undefined);
           }}
         >
-          <div style={rowStyle}>
-            <input
-              id={ids.query}
-              style={controlStyle}
-              type="search"
-              aria-label={t('authorities.search.heading')}
-              placeholder={t('authorities.search.placeholder')}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <button type="submit" className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              disabled={searching || (held !== null && !checked.checked)}>
-              <Icon name="search" size={18} />
-              {t('authorities.search.submit')}
-            </button>
-          </div>
+          {/* Decision 24: the field keeps a row of its own, the hint stands under it in words a reader hears through
+              aria-describedby, and Search sits below so a phone never cuts the field or the button short. */}
+          <input
+            id={ids.query}
+            style={searchFieldStyle}
+            type="search"
+            aria-label={t('authorities.search.heading')}
+            aria-describedby={ids.hint}
+            placeholder={t('authorities.search.placeholder')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <p id={ids.hint} className="muted" style={searchHintStyle}>{t('authorities.search.placeholder')}</p>
+          <button type="submit" className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            disabled={searching || (held !== null && !checked.checked)}>
+            <Icon name="search" size={18} />
+            {t('authorities.search.submit')}
+          </button>
         </form>
         )}
         {held !== null && registerHasParty !== false ? (

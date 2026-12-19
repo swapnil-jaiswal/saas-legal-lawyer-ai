@@ -48,6 +48,7 @@ const goToDrafts = async (): Promise<void> => {
 };
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/');
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
 });
 
@@ -97,6 +98,9 @@ describe('the shared local day of the tracker and the week', () => {
     await goToDrafts();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Tracker' }));
+    // The tracker's filters fold behind "Filters (0)" until opened (decision 13).
+    await userEvent.click(within(screen.getByRole('region', { name: 'Filters' }))
+      .getByRole('button', { name: 'Filters (0)' }));
     await userEvent.selectOptions(screen.getByLabelText('Court'), 'Invented District Court');
     expect(screen.queryByText('Invented stay plea')).not.toBeInTheDocument();
 

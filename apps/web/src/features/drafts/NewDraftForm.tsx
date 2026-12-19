@@ -75,8 +75,9 @@ export const NewDraftForm = ({
   };
 
   // Twenty pixels below the form: the view switch that follows it sits against the Create draft button otherwise.
+  // It carries no card of its own: inside a Fold the card would be a card within a card, so the form is only the fields.
   return (
-    <form className="card form-grid" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 16 }}>
+    <form className="form-grid" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 0 }}>
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-title`}>
           {t('drafts.form.title')}

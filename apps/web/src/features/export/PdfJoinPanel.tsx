@@ -20,6 +20,7 @@ import type { PdfJoinPanelProps } from '../../contractS3B';
 import { readSource } from '../../export/pdfRead';
 import { joinPdfs } from '../../export/pdfJoin';
 import { Icon } from '../../ui/Icon';
+import { FileButton } from '../../ui/FileButton';
 
 /** The kinds a part may be. Anything else is named as not accepted, never guessed at. */
 const ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
@@ -737,11 +738,9 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     const refusal = refused[key];
     return (
       <div style={fieldStyle}>
-        <label style={labelStyle} htmlFor={fileId(key)}>{words}</label>
-        <input
+        <FileButton
           id={fileId(key)}
-          style={controlStyle}
-          type="file"
+          label={words}
           accept={ACCEPT}
           disabled={busy}
           onChange={(event: ChangeEvent<HTMLInputElement>) => {

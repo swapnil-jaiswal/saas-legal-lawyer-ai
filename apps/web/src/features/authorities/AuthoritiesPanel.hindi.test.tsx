@@ -57,6 +57,10 @@ describe('AuthoritiesPanel in Hindi', () => {
     const { view } = setup({ attribution });
     expect(screen.getByRole('heading', { name: 'इंडियन कानून में खोजें' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'इंडियन कानून में खोजें' })).toBeInTheDocument();
+    const box = screen.getByRole('searchbox', { name: 'इंडियन कानून में खोजें' });
+    const hint = document.getElementById(box.getAttribute('aria-describedby') ?? '');
+    expect(hint).not.toBeNull();
+    expect(hint).toHaveTextContent('मुकदमे का नाम, धारा या शब्द');
     expect(screen.getByRole('button', { name: 'खोजें' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'लिंक से जोड़ें' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'इंडियन कानून लिंक' })).toBeInTheDocument();

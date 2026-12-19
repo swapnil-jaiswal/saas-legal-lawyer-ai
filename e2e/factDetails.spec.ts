@@ -85,7 +85,7 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
   await addParty(page, NAME_A);
   await addParty(page, NAME_B);
   await page.getByLabel('Bare facts').fill(DETAILS_NOTE);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => world.sent.filter((sent) => sent.path === '/v1/model' && sent.body.includes('"task":"extract"')).length)
     .toBe(1);

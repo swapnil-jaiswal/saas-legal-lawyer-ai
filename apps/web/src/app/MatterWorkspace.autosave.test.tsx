@@ -25,6 +25,7 @@ vi.mock('./useMatterAutosave', () => ({
   useMatterAutosave: () => ({
     matter: hook.matter,
     saving: false,
+    pending: false,
     notice: null,
     conflictCopyId: null,
     unreadable: hook.unreadable,
@@ -87,7 +88,7 @@ describe('MatterWorkspace: Close and the flush', () => {
     const { store } = fakeStore([record({ id: 'd1' }, {})]);
     const onClose = vi.fn();
     mount({ store, onClose });
-    await screen.findByRole('button', { name: 'Back to drafts' });
+    await screen.findByRole('button', { name: 'Draft actions' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await screen.findByText(/not saved/i);
@@ -97,7 +98,7 @@ describe('MatterWorkspace: Close and the flush', () => {
     // Trying again with a flush that works closes the workspace.
     hook.flush.mockImplementation(async () => true);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByRole('button', { name: 'Back to drafts' });
+    await screen.findByRole('button', { name: 'Draft actions' });
     expect(onClose).toHaveBeenCalledTimes(1);
 
     // The other choice closes without saving.

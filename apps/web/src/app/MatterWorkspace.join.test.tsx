@@ -188,7 +188,11 @@ describe('S3B-6: the panel on the Export tab of a draft', () => {
     const panel = screen.getByRole('region', { name: pdfJoinWords['pdf_join.open']!.hi });
     expect(within(panel).getByText(pdfJoinWords['pdf_join.intro']!.hi)).toBeTruthy();
     // The annexure's own label is data: it rides inside the Hindi sentence of its box, never translated.
-    const named = Array.from(panel.querySelectorAll('label')).map((one) => one.textContent ?? '');
+    // FileButton is one visible button now, so the box's words are read from its button and the remaining labels.
+    const named = [
+      ...Array.from(panel.querySelectorAll('label')).map((one) => one.textContent ?? ''),
+      ...within(panel).getAllByRole('button').map((one) => one.textContent ?? ''),
+    ];
     // The Hindi sentence of the box, with the annexure's own label inside it.
     expect(named).toContain(`${label(1)} की फ़ाइल`);
     // No key is drawn anywhere in the panel, in either language.

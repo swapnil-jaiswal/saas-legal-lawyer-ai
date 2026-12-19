@@ -101,6 +101,18 @@ describe('QuestionsPanel in Hindi', () => {
     expect(englishLeft(container, DATA)).toEqual([]);
   });
 
+  it('opens the paragraph of a contradiction in Hindi', async () => {
+    const onOpenParagraph = vi.fn();
+    const { props } = setup({
+      contradictions: [{ id: 'k1', kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['p1'], message: CONTRADICTION }],
+    });
+    const { container } = renderHindi(<QuestionsPanel {...props} onOpenParagraph={onOpenParagraph} />);
+    const row = within(screen.getByRole('list', { name: 'अंतर्विरोध' }));
+    await userEvent.click(row.getByRole('button', { name: 'पैराग्राफ खोलें' }));
+    expect(onOpenParagraph).toHaveBeenCalledWith('facts', 'p1');
+    expect(englishLeft(container, DATA)).toEqual([]);
+  });
+
   it('saves an answer in Hindi with the same values as in English', async () => {
     const savedIn = async (hindi: boolean) => {
       const { props, onAnswer } = setup();
