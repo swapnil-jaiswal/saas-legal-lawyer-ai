@@ -116,6 +116,8 @@ const DEFAULT_SILENCE = 0.01;
 const DEFAULT_ANALYSER_SIZE = 1024;
 /** A cut is made only in a real pause: 400 ms of quiet in a row, or 200 ms from 8 seconds on. */
 const PAUSE_MS = 400;
+/** The longest start() waits for a suspended AudioContext to run before recording anyway. */
+const RESUME_WAIT_MS = 800;
 const LATE_PAUSE_MS = 200;
 const LATE_FROM_MS = 8_000;
 /** A level below a fifth of the loudest level of this piece also counts as quiet. */
@@ -234,13 +236,26 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     return typeof analyser?.fftSize === 'number' ? analyser.fftSize : analyserWindow;
   };
 
-  /** Safari starts an AudioContext suspended; ask it to run and let the state say whether it does. */
+  /**
+   * Safari starts an AudioContext suspended; ask it to run and let the state say whether it does. Mobile browsers
+   * leave resume() pending for good when the tap that started dictation is a few seconds old (after a permission
+   * prompt), so wait at most RESUME_WAIT_MS: MediaRecorder records the stream without the context, and a context
+   * that is not running only means pieces are kept instead of dropped as silent.
+   */
   const resumeContext = async (context: AudioContextLike): Promise<void> => {
     if (context.state === 'running' || typeof context.resume !== 'function') return;
+    let handle: unknown = null;
     try {
-      await context.resume();
+      await Promise.race([
+        Promise.resolve(context.resume()),
+        new Promise<void>((resolve) => {
+          handle = deps.timers.setTimeout(resolve, RESUME_WAIT_MS);
+        }),
+      ]);
     } catch {
       // A context that cannot run is not a reason to fail: every piece is kept instead of dropped as silent.
+    } finally {
+      if (handle !== null) deps.timers.clearTimeout(handle);
     }
   };
 
@@ -293,8 +308,10 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     audioContext = null;
     analyser = null;
     if (context !== null) {
+      // Not awaited: a browser that keeps the context from running (Firefox for Android blocking sound) can leave
+      // close() pending too, and Stop must never wait on it.
       try {
-        await context.close();
+        void Promise.resolve(context.close()).catch(() => undefined);
       } catch {
         // Closing an already closed context is fine.
       }

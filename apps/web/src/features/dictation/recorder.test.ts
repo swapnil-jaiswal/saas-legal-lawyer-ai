@@ -652,6 +652,54 @@ describe('recorder', () => {
     expect(pieces[0]?.durationMs).toBe(10_000);
   });
 
+  it('starts recording when resume() never settles, as mobile browsers do once the tap is a few seconds old', async () => {
+    const h = makeHarness({
+      levelByte: SILENT,
+      state: 'suspended',
+      resume: () => new Promise<void>(() => undefined),
+    });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    let started = false;
+    const starting = recorder.start().then(() => {
+      started = true;
+    });
+    await h.clock.advance(100);
+    expect(started).toBe(false);
+    await h.clock.advance(1_000);
+    await starting;
+    expect(started).toBe(true);
+    expect(h.recorders).toHaveLength(1);
+    await h.clock.advance(5_000);
+    await recorder.stop();
+    // The context never ran, so the piece is kept rather than dropped as silent.
+    expect(pieces).toHaveLength(1);
+  });
+
+  it('stops at once even when close() never settles, and Stop during a pending resume ends the start', async () => {
+    const h = makeHarness({
+      levelByte: SILENT,
+      state: 'suspended',
+      resume: () => new Promise<void>(() => undefined),
+    });
+    h.close.mockImplementation(() => new Promise<undefined>(() => undefined));
+    const { options } = collect();
+    const recorder = h.run(options);
+    const starting = recorder.start();
+    await h.clock.advance(100);
+    let stopped = false;
+    const stopping = recorder.stop().then(() => {
+      stopped = true;
+    });
+    await h.clock.advance(1_000);
+    await starting;
+    await stopping;
+    expect(stopped).toBe(true);
+    // Stopped before the recorder opened: nothing was recorded and the microphone was handed back.
+    expect(h.recorders).toHaveLength(0);
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a piece when the AudioContext stops running in the middle of it', async () => {
     const h = makeHarness({ levelByte: SILENT, state: 'running' });
     const { pieces, options } = collect();

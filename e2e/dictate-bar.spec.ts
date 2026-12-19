@@ -263,3 +263,48 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+// A phone browser that never lets the page's sound engine run (Firefox for Android blocking sound): resume() stays
+// pending for good, and so does close(). Recording must still start, the clock must run, Stop must work and the words must arrive (19 Dec 2026, owner's
+// phone showed "Listening… 0:00" frozen with the microphone on).
+test.describe('phone browser whose sound engine never resumes', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('recording still starts, the clock runs and the words arrive', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}
+      (() => {
+        const Real = window.AudioContext;
+        if (Real === undefined) return;
+        window.AudioContext = class extends Real {
+          get state() { return 'suspended'; }
+          resume() { return new Promise(() => {}); }
+          close() { return new Promise(() => {}); }
+        };
+        const md = navigator.mediaDevices;
+        const real = md.getUserMedia.bind(md);
+        md.getUserMedia = (c) => new Promise((res, rej) => setTimeout(() => real(c).then(res, rej), 1500));
+      })();`);
+    const world = await fakeDictationRelay(page);
+    await openFactsStep(page, 'Invented never resumes');
+
+    const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+    const header = page.locator('.draft-header');
+    const bar = page.locator('.dictation-bar');
+    await facts.click();
+    await headerDictate(page).click();
+
+    // While the permission is pending the bar says the microphone is starting, with no frozen timer.
+    await expect(bar.locator('.dictation-bar__listening')).toHaveText('Starting the microphone…', { timeout: 5_000 });
+    await expect(bar.getByRole('status')).toHaveText('Starting the microphone…');
+    await expect(bar.locator('.dictation-bar__timer')).toHaveCount(0);
+    await expect(header.getByRole('button', { name: STOP, exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(bar.getByText('Listening…')).toBeVisible({ timeout: 10_000 });
+    await expect(bar.locator('.dictation-bar__timer')).toHaveText('0:01', { timeout: 10_000 });
+    await page.waitForTimeout(400);
+
+    await header.getByRole('button', { name: STOP, exact: true }).click();
+    await expect(bar.getByLabel('Dictated text to check')).toHaveValue(DICTATED, { timeout: 15_000 });
+    expect(world.dictateCalls).toHaveLength(1);
+  });
+});

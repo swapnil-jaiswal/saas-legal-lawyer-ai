@@ -131,6 +131,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   // Screen readers hear Listening, Writing, failures and Ready to review; never timer ticks.
   let announcement = ''
   if (errorMessage !== null) announcement = errorMessage
+  else if (phase === 'listening' && bar.micStarting === true) announcement = t('dictation.bar.mic_starting')
   else if (phase === 'listening') announcement = t('dictation.bar.listening')
   else if (phase === 'writing') announcement = t('dictation.bar.writing')
   else if (phase === 'review') announcement = t('dictation.bar.ready_review')
@@ -219,12 +220,17 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
             ))}
           </span>
         ) : null}
-        {listening ? (
+        {listening && bar.micStarting === true ? (
+          <span className="dictation-bar__listening">{t('dictation.bar.mic_starting')}</span>
+        ) : null}
+        {listening && bar.micStarting !== true ? (
           <span className="dictation-bar__listening">{t('dictation.bar.listening')}…</span>
         ) : null}
-        <span className="dictation-bar__timer" aria-hidden="true">
-          {clock}
-        </span>
+        {listening && bar.micStarting === true ? null : (
+          <span className="dictation-bar__timer" aria-hidden="true">
+            {clock}
+          </span>
+        )}
         <select
           className="dictation-bar__language"
           aria-label={t('dictation.language.label')}

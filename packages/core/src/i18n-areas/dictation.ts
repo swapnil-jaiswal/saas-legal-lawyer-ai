@@ -118,6 +118,7 @@ export const dictationWords: UiCatalogue = {
   },
   'dictation.bar.show_target': { en: 'Show {label}', hi: '{label} दिखाएँ' },
   'dictation.bar.listening': { en: 'Listening', hi: 'सुन रहा है' },
+  'dictation.bar.mic_starting': { en: 'Starting the microphone…', hi: 'माइक्रोफ़ोन चालू हो रहा है…' },
   'dictation.bar.writing': { en: 'Writing what you said…', hi: 'आपकी बात लिखी जा रही है…' },
   'dictation.bar.ready_review': { en: 'Ready to review', hi: 'जाँच के लिए तैयार' },
   'dictation.bar.gap_missing': { en: '{start}–{end} missing', hi: '{start}–{end} छूटा हुआ' },
