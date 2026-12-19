@@ -510,3 +510,25 @@ test.describe(`wide touch tablet ${size.width}x${size.height}`, () => {
   });
 });
 }
+
+// Chrome on Android (owner, 20 Dec 2026): a tap in a box the advocate writes in, then a tap on the mic, must start
+// dictation; a tap in a box Dictate cannot write in says so plainly instead of asking for a tap the advocate made.
+test.describe('touch phone 412x915 (Chrome on Android): every writing box is a target', () => {
+  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.625 });
+
+  for (const label of ['Bare facts', 'Impugned order']) {
+    test(`a tap in ${label} then on the mic starts dictating`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
+      await fakeDictationRelay(page);
+      await openFactsStep(page, `Invented touch ${label}`);
+      const box = page.getByRole('textbox', { name: label, exact: true });
+      await box.tap();
+      await expect(box).toBeFocused();
+      await footMic(page).tap();
+      await expect(page.locator('.dictation-mic__nudge')).toHaveCount(0);
+      await expect(stopFor(page, true)).toBeVisible({ timeout: 10_000 });
+      await stopFor(page, true).tap();
+    });
+  }
+});
