@@ -4,7 +4,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
+import type { ErrorDay } from '@arzi/core/apiAdminLater';
+import type { AdminAppLaterProps } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
+import { AnnouncementForm } from './AnnouncementForm';
+import { ErrorCounts } from './ErrorCounts';
 import { Meters } from './Meters';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
@@ -18,6 +22,13 @@ const newId = (): string | null => {
   const c = globalThis.crypto;
   if (c !== undefined && typeof c.randomUUID === 'function') return c.randomUUID();
   return null;
+};
+
+/** A new change id for a form that asks for a string; a throw tells the form the browser has no secure random source. */
+const secureId = (): string => {
+  const id = newId();
+  if (id === null) throw new Error('no secure random id');
+  return id;
 };
 
 const codeMessage = (code: string, status: number): string => {
@@ -35,8 +46,13 @@ const timeIst = (atMs: number): string => formatIst(atMs).split(', ')[1] ?? '';
 
 type View = 'overview' | 'audit';
 
-export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now, renderAdvocates }) => {
+/** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
+export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
+
+export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.now, renderAdvocates, laterClient }) => {
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
+  const [errorDays, setErrorDays] = useState<ErrorDay[] | null>(null);
+  const [errorsError, setErrorsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
@@ -84,6 +100,27 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadErrors = useCallback(async (): Promise<void> => {
+    if (laterClient === undefined) return;
+    setErrorsError(null);
+    const answer = await laterClient.errors();
+    if (goneRef.current) return;
+    if (answer.ok) {
+      setErrorDays(answer.value.days);
+      return;
+    }
+    if (answer.kind === 'gone') {
+      failClosed();
+      return;
+    }
+    setErrorsError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
+      : 'Could not reach the relay. Try again.');
+  }, [failClosed, laterClient]);
+
+  useEffect(() => {
+    void loadErrors();
+  }, [loadErrors]);
 
   const openAudit = useCallback(async (cursor?: string): Promise<void> => {
     setAuditLoading(true);
@@ -165,7 +202,7 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
           {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
         </span>
         <div className="admin-bar__actions">
-          <button type="button" className="admin-btn" onClick={() => { void load(true); }} disabled={loading}>Refresh</button>
+          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); }} disabled={loading}>Refresh</button>
           <button type="button" className="admin-btn" onClick={() => { setView('overview'); void openAudit(); }}>Audit</button>
           <button type="button" className="admin-btn" onClick={onSignOut}>Sign out</button>
         </div>
@@ -193,6 +230,35 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
               <section className="admin-section" aria-label="Advocates">
                 {renderAdvocates({ rows: overview.advocates, reload: () => { void load(); } })}
               </section>
+            ) : null}
+            {laterClient !== undefined ? (
+              <>
+                <section className="admin-section" aria-label="Announcement">
+                  <div className="admin-section__head">
+                    <h2 className="admin-section__title">Announcement</h2>
+                  </div>
+                  <AnnouncementForm
+                    current=""
+                    onAnnounce={(req) => laterClient.announce(req)}
+                    newId={secureId}
+                  />
+                </section>
+                <section className="admin-section" aria-label="Errors">
+                  <div className="admin-section__head">
+                    <h2 className="admin-section__title">Errors</h2>
+                  </div>
+                  {errorsError !== null ? (
+                    <div className="admin-failure" role="alert">
+                      <p className="admin-failure__text">{errorsError}</p>
+                      <button type="button" className="admin-btn" onClick={() => { void loadErrors(); }}>Try again</button>
+                    </div>
+                  ) : errorDays === null ? (
+                    <p className="admin-quiet" role="status">Loading…</p>
+                  ) : (
+                    <ErrorCounts days={errorDays} />
+                  )}
+                </section>
+              </>
             ) : null}
           </>
         ) : null}

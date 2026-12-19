@@ -1,0 +1,69 @@
+// Admin page LATER items, site side: exact props and the client (contract AL-0). Wire shapes:
+// packages/core/src/apiAdminLater.ts. Nothing here renders or calls while the admin is off: admin.html is 404 on the
+// relay and /v1/me carries no announcement.
+import type {
+  AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminRefusalsRequest, AdminRefusalsResponse,
+  AdminSetOverrideRequest, AdminSetOverrideResponse, ErrorDay, LimitOverride, RefusalDay,
+} from '@arzi/core/apiAdminLater';
+import type { AdminCall, AdminClientDeps } from './contractAdmin';
+
+// ---- admin/adminLaterClient.ts (AL-4) ---------------------------------------------------------------------------
+
+/** Same rules as AdminClient: POST JSON, Bearer token, credentials omitted, no cache; any 404 is 'gone' and calls
+ *  onGone; no token held is 'gone' without a request. */
+export interface AdminLaterClient {
+  refusals(req: AdminRefusalsRequest): Promise<AdminCall<AdminRefusalsResponse>>;
+  errors(): Promise<AdminCall<AdminErrorsResponse>>;
+  setOverride(req: AdminSetOverrideRequest): Promise<AdminCall<AdminSetOverrideResponse>>;
+  announce(req: AdminAnnounceRequest): Promise<AdminCall<AdminAnnounceResponse>>;
+}
+export type CreateAdminLaterClient = (d: AdminClientDeps) => AdminLaterClient;
+
+// ---- admin components (AL-5) ------------------------------------------------------------------------------------
+
+/** (9) The admin page's error table: one row per day (IST date label of the UTC day), codes with counts. Empty:
+ *  "No errors recorded." */
+export interface ErrorCountsProps { days: ErrorDay[] }
+/** (15) In the advocate drawer: "Refusals" with one line per day, e.g. `quota_exceeded × 3`, each code followed by its
+ *  plain cause. Empty: "No refusals in the last 14 days." */
+export interface RefusalHistoryProps { days: RefusalDay[] }
+/** (3) In the advocate drawer: four number fields (blank = base limit), Save after a confirm that lists the changes,
+ *  Clear all. One idempotencyId per confirmed change, kept for a retry of the same change. */
+export interface OverrideFormProps {
+  email: string;
+  current: LimitOverride;
+  /** The base limits, shown as the placeholder of each field. */
+  base: Partial<Readonly<Record<keyof Required<LimitOverride>, number>>>;
+  onSave(req: AdminSetOverrideRequest): Promise<AdminCall<AdminSetOverrideResponse>>;
+  /** Called after an applied or repeat answer. */
+  onSaved(): void;
+  newId?(): string;
+}
+/** (12) On the admin page: one text field (maxLength ANNOUNCEMENT_MAX_CHARS), Set and Clear. The text is checked with
+ *  announcementText before sending; an invalid text shows "Plain text on one line, no links." and sends nothing. */
+export interface AnnouncementFormProps {
+  current: string;
+  onAnnounce(req: AdminAnnounceRequest): Promise<AdminCall<AdminAnnounceResponse>>;
+  newId?(): string;
+}
+
+/** Extra optional props AL-5 adds to AdminApp (ErrorCounts and AnnouncementForm sections) and AdvocateDrawer
+ *  (RefusalHistory and OverrideForm, filled from laterClient.refusals). Absent: those sections do not render, so v1's
+ *  tests stand unchanged. main.tsx creates the later client next to the v1 client and passes it to both. The current
+ *  announcement text the form starts from is '' (the admin page does not read /v1/me). */
+export interface AdminAppLaterProps { laterClient?: AdminLaterClient }
+export interface AdvocateDrawerLaterProps { laterClient?: AdminLaterClient }
+
+// ---- the main site (AL-2) ---------------------------------------------------------------------------------------
+
+/** (12) One dismissible line for a signed-in user. Renders nothing when announcement is undefined, when its text
+ *  fails announcementText, or when its id was dismissed for this account (localStorage key prefix
+ *  ANNOUNCEMENT_DISMISS_PREFIX + encodeURIComponent(accountKey)). The text renders as a text node only, never as
+ *  HTML and never as a link. Makes no request of its own. */
+export interface AnnouncementLineProps {
+  announcement: { id: string; text: string } | undefined;
+  accountKey: string;
+  dismissLabel: string;
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+}
+export const ANNOUNCEMENT_DISMISS_PREFIX = 'arzi.announcementDismissed.';

@@ -30,6 +30,9 @@ const overview = {
 };
 
 const auditPage = { rows: overview.audit, next: null };
+// The later reads (admin later items): invented counts, no user content.
+const errorsPage = { days: [{ day: '2026-12-19', counts: { quota_exceeded: 2, not_allowed: 1 } }] };
+const refusalsPage = (email: string) => ({ email, days: [], override: {}, base: { draftsPerMonth: 5 } });
 
 const cors = (origin: string) => ({
   'Access-Control-Allow-Origin': origin,
@@ -62,6 +65,12 @@ const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
     if (path === 'overview' && overviewStatus !== 200) {
       return route.fulfill({ status: overviewStatus, headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ error: { code: 'not_found', message: 'generic' } }) });
+    }
+    if (path === 'errors' || path === 'refusals') {
+      const later = path === 'errors' ? errorsPage
+        : refusalsPage((req.postDataJSON() as { email?: string } | null)?.email ?? ADVOCATE);
+      return route.fulfill({ status: 200, headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(later) });
     }
     const body = path === 'nonce' ? { nonce: 'n-test-0001', expiresAtMs: Date.now() + 600_000 }
       : path === 'overview' ? overview
@@ -122,6 +131,12 @@ const openAdminAdvocates = async (page: Page): Promise<{ giveIds: string[]; over
         body: JSON.stringify({ before: 5, after: 8, cap: 10, refusedByAfter: null, endsAt: NOW }) });
     }
     if (path === 'overview') overviewCalls += 1;
+    if (path === 'errors' || path === 'refusals') {
+      const later = path === 'errors' ? errorsPage
+        : refusalsPage((req.postDataJSON() as { email?: string } | null)?.email ?? ADVOCATE);
+      return route.fulfill({ status: 200, headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(later) });
+    }
     const body = path === 'nonce' ? { nonce: 'n-test-0001', expiresAtMs: Date.now() + 600_000 }
       : path === 'overview' ? { ...overview, advocates: [ADVOCATE_ROW] }
         : path === 'audit' ? auditPage

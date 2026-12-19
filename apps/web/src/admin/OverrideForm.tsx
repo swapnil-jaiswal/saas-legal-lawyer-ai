@@ -1,0 +1,285 @@
+// Admin page LATER item (3): an advocate's persistent limit override. Four number fields (blank = base limit),
+// Save after a confirm that lists the changes, Clear all, one idempotency id per confirmed change kept for its Retry.
+import { useEffect, useRef, useState, type FC } from 'react';
+import type { AdminSetOverrideResponse, LimitOverride, OverrideField } from '@arzi/core/apiAdminLater';
+import type { AdminCall } from '../contractAdmin';
+import type { OverrideFormProps } from '../contractAdminLater';
+import { newIdempotencyId } from './adminAct';
+
+interface FieldSpec {
+  name: OverrideField;
+  label: string;
+}
+
+const FIELDS: readonly FieldSpec[] = [
+  { name: 'draftsPerMonth', label: 'Drafts a month' },
+  { name: 'summaryReviewPerMonth', label: 'Reviews a month' },
+  { name: 'ikSpendCapMicroUsdPerAccount', label: 'Indian Kanoon spend a month (micro-USD)' },
+  { name: 'secondsPerDayPerAccount', label: 'Dictation seconds a day' },
+];
+
+const fieldId = (key: OverrideField): string => `admin-override-${key}`;
+
+const emptyValues = (): Record<OverrideField, string> => ({
+  draftsPerMonth: '',
+  summaryReviewPerMonth: '',
+  ikSpendCapMicroUsdPerAccount: '',
+  secondsPerDayPerAccount: '',
+});
+
+const valuesFrom = (override: LimitOverride): Record<OverrideField, string> => {
+  const values = emptyValues();
+  for (const field of FIELDS) {
+    const value = override[field.name];
+    if (value !== undefined) values[field.name] = String(value);
+  }
+  return values;
+};
+
+const showValue = (value: number | undefined): string => (value === undefined ? 'base' : String(value));
+
+/** A field's text: undefined = blank (the base limit), null = not a non-negative whole number. */
+const parseField = (text: string): number | null | undefined => {
+  const trimmed = text.trim();
+  if (trimmed === '') return undefined;
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : null;
+};
+
+interface Confirm {
+  override: LimitOverride;
+  lines: string[];
+  clear: boolean;
+}
+
+interface Failure {
+  text: string;
+  request: LimitOverride;
+  retry: boolean;
+}
+
+const failureText = (
+  call: Extract<AdminCall<AdminSetOverrideResponse>, { ok: false; kind: 'refused' | 'network' }>,
+): string => {
+  if (call.kind === 'network') return 'The connection failed. Retry is safe; the change is not applied twice.';
+  if (call.status === 503) return 'The change did not finish. Retry is safe; it is not applied twice.';
+  if (call.code === 'bonus_cap_reached') return 'That value is above the cap: at most four times the base limit.';
+  if (call.code === 'bad_request') return 'The relay did not accept these values. Check them and try again.';
+  if (call.code === 'rate_limited') return 'Too many changes in a short time. Wait a while, then try again.';
+  return `The relay refused the change (${call.code}).`;
+};
+
+export const OverrideForm: FC<OverrideFormProps> = ({
+  email, current, base, onSave, onSaved, newId = newIdempotencyId,
+}) => {
+  const [values, setValues] = useState<Record<OverrideField, string>>(() => valuesFrom(current));
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const pendingRef = useRef<{ key: string; id: string } | null>(null);
+  const currentRef = useRef(current);
+  currentRef.current = current;
+
+  // Another advocate, or a stored override that changed after a save, starts from the stored values again. The
+  // key is a plain string, so a parent making a new object with the same values never resets the form.
+  const syncKey = `${email}\n${JSON.stringify(current)}\n${JSON.stringify(base)}`;
+  useEffect(() => {
+    setValues(valuesFrom(currentRef.current));
+    setConfirm(null);
+    setFailure(null);
+    setFieldError(null);
+    setResult(null);
+    pendingRef.current = null;
+  }, [syncKey]);
+
+  const visible = FIELDS.filter((field) =>
+    field.name !== 'secondsPerDayPerAccount' || base[field.name] !== undefined);
+  const hasOverride = FIELDS.some((field) => current[field.name] !== undefined);
+
+  const collect = (): { override: LimitOverride; lines: string[] } | { error: string } => {
+    const override: { [K in OverrideField]?: number } = {};
+    const lines: string[] = [];
+    for (const field of FIELDS) {
+      const isVisible = visible.some((shown) => shown.name === field.name);
+      const oldValue = current[field.name] ?? base[field.name];
+      if (!isVisible) {
+        const stored = current[field.name];
+        if (stored !== undefined) override[field.name] = stored;
+        continue;
+      }
+      const parsed = parseField(values[field.name]);
+      if (parsed === null) {
+        return { error: `Enter a whole number for "${field.label}", or leave it blank for the base limit.` };
+      }
+      const baseValue = base[field.name];
+      if (parsed !== undefined && (baseValue === undefined || parsed !== baseValue)) {
+        override[field.name] = parsed;
+      }
+      const newValue = parsed === undefined ? baseValue : parsed;
+      if (oldValue !== newValue) {
+        lines.push(`${field.label}: ${showValue(oldValue)} → ${showValue(newValue)}`);
+      }
+    }
+    return { override, lines };
+  };
+
+  const openSave = (): void => {
+    setFailure(null);
+    setResult(null);
+    setFieldError(null);
+    const built = collect();
+    if ('error' in built) {
+      setConfirm(null);
+      setFieldError(built.error);
+      return;
+    }
+    if (built.lines.length === 0) {
+      setConfirm(null);
+      setResult('No changes to save.');
+      return;
+    }
+    setConfirm({ override: built.override, lines: built.lines, clear: false });
+  };
+
+  const openClear = (): void => {
+    setFailure(null);
+    setResult(null);
+    setFieldError(null);
+    const lines: string[] = [];
+    for (const field of FIELDS) {
+      const stored = current[field.name];
+      if (stored !== undefined) lines.push(`${field.label}: ${stored} → ${showValue(base[field.name])}`);
+    }
+    setConfirm({ override: {}, lines, clear: true });
+  };
+
+  const send = async (override: LimitOverride): Promise<void> => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setFailure(null);
+    setConfirm(null);
+    const key = JSON.stringify(override);
+    const kept = pendingRef.current;
+    let id: string;
+    if (kept !== null && kept.key === key) {
+      id = kept.id;
+    } else {
+      try {
+        id = newId();
+      } catch {
+        id = '';
+      }
+      if (id === '') {
+        busyRef.current = false;
+        setBusy(false);
+        setFailure({ text: 'This browser cannot generate a safe request id. Use a current browser and try again.',
+          request: override, retry: false });
+        return;
+      }
+      pendingRef.current = { key, id };
+    }
+    const answer = await onSave({ email, override, idempotencyId: id });
+    busyRef.current = false;
+    setBusy(false);
+    if (answer.ok) {
+      pendingRef.current = null;
+      setValues(valuesFrom(answer.value.after));
+      setResult(answer.value.result === 'repeat' ? 'Already saved.' : 'Saved.');
+      onSaved();
+      return;
+    }
+    if (answer.kind === 'gone') {
+      pendingRef.current = null;
+      setFailure({ text: 'This page is not available.', request: override, retry: false });
+      return;
+    }
+    // A refused or network answer keeps the id: Retry repeats the same change, and a new change mints a new id.
+    setFailure({ text: failureText(answer), request: override, retry: true });
+  };
+
+  return (
+    <div className="admin-override">
+      <div className="admin-override__fields">
+        {visible.map((field) => (
+          <div key={field.name} className="admin-override__field">
+            <label htmlFor={fieldId(field.name)}>{field.label}</label>
+            <input
+              id={fieldId(field.name)}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder={base[field.name] !== undefined ? String(base[field.name]) : ''}
+              value={values[field.name]}
+              onChange={(event) => {
+                const next = event.target.value;
+                setValues((prev) => ({ ...prev, [field.name]: next }));
+                setConfirm(null);
+                setFailure(null);
+                setResult(null);
+                setFieldError(null);
+              }}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="admin-drawer__actions">
+        <button type="button" className="admin-btn admin-btn--primary" onClick={openSave} disabled={busy}>Save</button>
+        <button type="button" className="admin-btn" onClick={openClear} disabled={busy || !hasOverride}>Clear all</button>
+      </div>
+      {confirm !== null ? (
+        <div className="admin-confirm" role="dialog" aria-modal="true" aria-label="Confirm override">
+          <p className="admin-confirm__text">
+            {confirm.clear ? `Clear every override for ${email}?` : `Save these changes for ${email}?`}
+          </p>
+          {confirm.lines.length > 0 ? (
+            <ul className="admin-confirm__lines">
+              {confirm.lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="admin-confirm__actions">
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => { setConfirm(null); }}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="admin-btn admin-btn--primary"
+              onClick={() => { void send(confirm.override); }}
+              disabled={busy}
+            >
+              Confirm
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {fieldError !== null ? <p className="admin-drawer__error" role="alert">{fieldError}</p> : null}
+      {failure !== null ? (
+        <div className="admin-failure" role="alert">
+          <p className="admin-failure__text">{failure.text}</p>
+          {failure.retry ? (
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => { void send(failure.request); }}
+              disabled={busy}
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {result !== null ? <p className="admin-drawer__result" role="status">{result}</p> : null}
+    </div>
+  );
+};

@@ -6,8 +6,10 @@ import { useState, useSyncExternalStore } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AdvocateRow } from '@arzi/core/apiAdmin';
-import type { AdminAdvocatesSlot, AdminAppProps, AdminClient } from '../contractAdmin';
+import type { AdminAdvocatesSlot, AdminAppProps, AdminClient, AdminClientDeps } from '../contractAdmin';
+import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
 import { createAdminClient } from './adminClient';
+import { createAdminLaterClient } from './adminLaterClient';
 import { finishAdminSignIn, startAdminSignIn } from './adminSignIn';
 import { AddAdvocate } from './AddAdvocate';
 import { AdvocateDrawer } from './AdvocateDrawer';
@@ -91,6 +93,8 @@ export interface AdminEnv {
 
 export interface AdminPage {
   client: AdminClient;
+  /** The client of the LATER admin paths, built with the same deps as client; undefined while that piece is absent. */
+  laterClient?: AdminLaterClient;
   snapshot(): AdminSnapshot;
   subscribe(listener: () => void): () => void;
   /** Reads a return from Google once: keeps the token in memory and strips the fragment. */
@@ -108,7 +112,7 @@ export const createAdminPage = (config: AdminConfig, env: AdminEnv): AdminPage =
     for (const listener of [...listeners]) listener();
   };
 
-  const client = createAdminClient({
+  const deps: AdminClientDeps = {
     relayUrl: config.relayUrl,
     getToken: () => snap.token,
     fetchImpl: env.fetchImpl,
@@ -118,7 +122,16 @@ export const createAdminPage = (config: AdminConfig, env: AdminEnv): AdminPage =
       if (snap.token !== null) set({ token: null, gone: false, notice: ADMIN_SESSION_ENDED });
       else set({ token: null, gone: true, notice: null });
     },
-  });
+  };
+  const client = createAdminClient(deps);
+  // The LATER client shares the v1 deps (same relay, token, fetch and gone handling). Until that module is built
+  // (piece AL-4) it throws: the page then runs with no later sections and makes no later request.
+  let laterClient: AdminLaterClient | undefined;
+  try {
+    laterClient = createAdminLaterClient(deps);
+  } catch {
+    laterClient = undefined;
+  }
 
   const start = (): void => {
     const ret = finishAdminSignIn({
@@ -173,6 +186,7 @@ export const createAdminPage = (config: AdminConfig, env: AdminEnv): AdminPage =
 
   return {
     client,
+    laterClient,
     snapshot: () => snap,
     subscribe: (listener) => {
       listeners.add(listener);
@@ -192,11 +206,13 @@ export const createAdminPage = (config: AdminConfig, env: AdminEnv): AdminPage =
  *  all given the page's client and the overview reload. */
 export interface AdminAdvocatesProps {
   client: AdminClient;
+  /** The LATER client handed to the drawer's RefusalHistory and OverrideForm; absent, the drawer is v1 only. */
+  laterClient?: AdminLaterClient;
   rows: AdvocateRow[];
   reload(): void;
 }
 
-export const AdminAdvocates = ({ client, rows, reload }: AdminAdvocatesProps) => {
+export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvocatesProps) => {
   const [query, setQuery] = useState('');
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
@@ -242,15 +258,19 @@ export const AdminAdvocates = ({ client, rows, reload }: AdminAdvocatesProps) =>
           setSelectedEmail(null);
         }}
         onChanged={reload}
+        laterClient={laterClient}
       />
     </div>
   );
 };
 
-/** The renderAdvocates slot W2's AdminApp expects, given the page's client. */
-export const advocatesRenderer = (client: AdminClient): (o: AdminAdvocatesSlot) => ReactNode => {
+/** The renderAdvocates slot W2's AdminApp expects, given the page's client and later client. */
+export const advocatesRenderer = (
+  client: AdminClient,
+  laterClient?: AdminLaterClient,
+): (o: AdminAdvocatesSlot) => ReactNode => {
   const render = ({ rows, reload }: AdminAdvocatesSlot) => (
-    <AdminAdvocates client={client} rows={rows} reload={reload} />
+    <AdminAdvocates client={client} rows={rows} reload={reload} laterClient={laterClient} />
   );
   return render;
 };
@@ -258,7 +278,7 @@ export const advocatesRenderer = (client: AdminClient): (o: AdminAdvocatesSlot) 
 export interface AdminRootProps {
   page: AdminPage;
   /** AdminApp from AdminApp.tsx; null while that module is absent (the page then shows a plain sign-in button). */
-  App: ComponentType<AdminAppProps> | null;
+  App: ComponentType<AdminAppProps & AdminAppLaterProps> | null;
 }
 
 export const AdminMessage = ({ text }: { text: string }) => (
@@ -307,7 +327,8 @@ export const AdminRoot = ({ page, App }: AdminRootProps) => {
     <App
       client={page.client}
       onSignOut={page.signOut}
-      renderAdvocates={advocatesRenderer(page.client)}
+      renderAdvocates={advocatesRenderer(page.client, page.laterClient)}
+      laterClient={page.laterClient}
     />
   );
 };
@@ -315,13 +336,13 @@ export const AdminRoot = ({ page, App }: AdminRootProps) => {
 // ---- the browser entry ----------------------------------------------------------------------------------------
 
 interface AdminAppModule {
-  AdminApp?: ComponentType<AdminAppProps>;
+  AdminApp?: ComponentType<AdminAppProps & AdminAppLaterProps>;
 }
 
 // The glob resolves to nothing until AdminApp.tsx (piece W2) exists, so this piece type checks and runs alone.
 const adminAppModules = import.meta.glob<AdminAppModule>('./AdminApp.tsx');
 
-export const loadAdminApp = async (): Promise<ComponentType<AdminAppProps> | null> => {
+export const loadAdminApp = async (): Promise<ComponentType<AdminAppProps & AdminAppLaterProps> | null> => {
   const loader = adminAppModules['./AdminApp.tsx'];
   if (loader === undefined) return null;
   try {

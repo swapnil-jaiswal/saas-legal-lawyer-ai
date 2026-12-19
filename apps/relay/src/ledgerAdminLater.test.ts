@@ -1,0 +1,173 @@
+// Admin page LATER items, piece AL-3: the new ops of the one ledger object, pure (applyAdminLaterOp over a Map, the
+// read/apply/write loop of the Durable Object). Contract tests (AL-0), red until AL-3 builds ledgerAdminLater.ts; they
+// also need AL-1 (ledgerOverride.ts) and AL-2 (admin/tally.ts). v1's ledgerAdminGate.ts is real here.
+import { describe, expect, it } from 'vitest'
+import type { Limits } from '@arzi/core/types'
+import type { DictationLimits } from '@arzi/core/apiDictation'
+import type { AdminSessionClaim } from './signaturesAdmin'
+import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
+import { ANNOUNCEMENT_KEY, adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
+import { overrideKey } from './ledgerOverride'
+import { errorsKey, refusalsKey } from './admin/tally'
+
+const NOW = Date.UTC(2030, 0, 15, 10, 0, 0)
+const MONTH = '2030-01'
+const DAY = '2030-01-15'
+const ACC = 'sub-1001'
+const EMAIL = 'advocate@example.com'
+const ADMIN_EMAIL = ('admin' + '@' + 'example.com')
+const limits: Limits = {
+  draftsPerMonth: 10, summaryReviewPerMonth: 15, pagesPerDocument: 40, followUpsPerDocument: 10,
+  followUpWarnRemaining: 2, modelSpendCeilingMicroUsd: 600_000, ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000,
+}
+const dictationLimits: DictationLimits = { secondsPerDayPerAccount: 600, secondsPerDayTotal: 3600 }
+const adminLimits = { month: MONTH, day: DAY, limits, dictationLimits }
+const session: AdminSessionClaim = {
+  email: ADMIN_EMAIL, sub: 'sub-admin', nonceHash: 'hash-1', tokenHash: 'token-1',
+  iatSec: Math.floor(NOW / 1000), expMs: NOW + 3_600_000, issuedAtMs: NOW, pinSub: false,
+}
+const advocate = { email: EMAIL, account: ACC, allowed: true, bound: true }
+const ID = (n: number) => `0f0e0d0c-0b0a-4908-8706-0504030201${String(n).padStart(2, '0')}`
+
+function store() {
+  const data = new Map<string, unknown>()
+  const run = <O extends AdminLaterOp>(op: O): AdminLaterResults[O['op']] => {
+    const first = new Map<string, unknown>()
+    for (const key of adminLaterKeys(op)) if (data.has(key)) first.set(key, data.get(key))
+    const values = new Map(first)
+    for (const key of adminLaterKeys(op, first)) if (data.has(key)) values.set(key, data.get(key))
+    const applied = applyAdminLaterOp(values, op)
+    for (const [key, value] of applied.writes) if (value === null) data.delete(key); else data.set(key, value)
+    return applied.result
+  }
+  const snapshot = () => JSON.stringify([...data].sort(([x], [y]) => (x < y ? -1 : 1)))
+  const auditRows = () => [...data].filter(([key]) => key.startsWith('audit:')).map(([, value]) => value)
+  return { data, run, snapshot, auditRows }
+}
+
+const act = (idempotencyId: string, a: Extract<AdminLaterOp, { op: 'adminLaterAct' }>['act'], s = session) =>
+  ({ op: 'adminLaterAct', session: s, nowMs: NOW, idempotencyId, bodyHash: 'h-' + idempotencyId, act: a }) as const
+
+describe('announce', () => {
+  it('sets the text with one audit row that does not copy the text; getMeAdmin then carries it with an id', () => {
+    const s = store()
+    expect(s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY }).announcement).toBeNull()
+    const res = s.run(act(ID(1), { act: 'announce', text: 'Relay maintenance on Sunday morning.' }))
+    expect(res).toMatchObject({ ok: true, value: { result: 'applied', before: '', after: 'Relay maintenance on Sunday morning.' } })
+    expect(s.data.has(ANNOUNCEMENT_KEY)).toBe(true)
+    const rows = s.auditRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ action: 'announce', by: ADMIN_EMAIL, email: null, amount: null })
+    expect(JSON.stringify(rows)).not.toContain('maintenance')
+    const me = s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY })
+    expect(me.announcement).toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}$/), text: 'Relay maintenance on Sunday morning.' })
+    expect(me.bonus).toEqual({ drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 })
+  })
+
+  it('a repeat of the same id answers repeat and writes no second row; empty text clears', () => {
+    const s = store()
+    s.run(act(ID(1), { act: 'announce', text: 'Short notice.' }))
+    expect(s.run(act(ID(1), { act: 'announce', text: 'Short notice.' }))).toMatchObject({ ok: true, value: { result: 'repeat' } })
+    expect(s.auditRows()).toHaveLength(1)
+    s.run(act(ID(2), { act: 'announce', text: '' }))
+    expect(s.data.has(ANNOUNCEMENT_KEY)).toBe(false)
+    expect(s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY }).announcement).toBeNull()
+  })
+})
+
+describe('setOverride', () => {
+  it('stores the override, audits it with the email, and an empty override deletes the key', () => {
+    const s = store()
+    const res = s.run(act(ID(3), { act: 'setOverride', advocate, override: { draftsPerMonth: 20 }, ...adminLimits }))
+    expect(res).toMatchObject({ ok: true, value: { result: 'applied', before: {}, after: { draftsPerMonth: 20 } } })
+    expect(s.data.get(overrideKey(ACC))).toEqual({ draftsPerMonth: 20 })
+    expect(s.auditRows()[0]).toMatchObject({ action: 'set-override', email: EMAIL })
+    s.run(act(ID(4), { act: 'setOverride', advocate, override: {}, ...adminLimits }))
+    expect(s.data.has(overrideKey(ACC))).toBe(false)
+  })
+
+  it('above OVERRIDE_MAX_FACTOR × base: bonus_cap_reached and nothing written', () => {
+    const s = store()
+    s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } }) // binds the session
+    const before = s.snapshot()
+    expect(s.run(act(ID(5), { act: 'setOverride', advocate, override: { draftsPerMonth: 41 }, ...adminLimits })))
+      .toEqual({ ok: false, reason: 'bonus_cap_reached' })
+    expect(s.snapshot()).toBe(before)
+  })
+})
+
+describe('reads and the tally', () => {
+  it('noteOutcome counts; refusals and errors read them back for a bound session', () => {
+    const s = store()
+    s.run({ op: 'noteOutcome', event: { day: DAY, code: 'quota_exceeded', account: ACC } })
+    s.run({ op: 'noteOutcome', event: { day: DAY, code: 'internal', account: null } })
+    expect(s.data.get(refusalsKey(DAY, ACC))).toEqual({ quota_exceeded: 1 })
+    expect(s.data.get(errorsKey(DAY))).toEqual({ quota_exceeded: 1, internal: 1 })
+    expect(s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'refusals', advocate, ...adminLimits } }))
+      .toEqual({ ok: true, value: { email: EMAIL, days: [{ day: DAY, counts: { quota_exceeded: 1 } }], override: {},
+        base: { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000,
+          secondsPerDayPerAccount: 600 } } })
+    expect(s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } }))
+      .toEqual({ ok: true, value: { days: [{ day: DAY, counts: { quota_exceeded: 1, internal: 1 } }] } })
+  })
+
+  it('a session bound to another token is no_session and nothing is written', () => {
+    const s = store()
+    s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } })
+    const before = s.snapshot()
+    const other = { ...session, tokenHash: 'token-2' }
+    expect(s.run({ op: 'adminLaterRead', session: other, nowMs: NOW, read: { view: 'errors' } }))
+      .toEqual({ ok: false, reason: 'no_session' })
+    expect(s.run(act(ID(6), { act: 'announce', text: 'Hello.' }, other))).toEqual({ ok: false, reason: 'no_session' })
+    expect(s.snapshot()).toBe(before)
+  })
+
+  it('getMeAdmin reads the override key in the same call and returns the stored override (AF-3, Opus M1 / DeepSeek MEDIUM 1)', () => {
+    const s = store()
+    s.data.set(overrideKey(ACC), { draftsPerMonth: 40 })
+    const me = s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY })
+    expect(me).toEqual({
+      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 },
+      announcement: null,
+      override: { draftsPerMonth: 40 },
+    })
+    expect(adminLaterKeys({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY })).toContain(overrideKey(ACC))
+  })
+
+  it('no answer carries a matter id, a document id or a grant', () => {
+    const s = store()
+    s.data.set('doc:2030-01:' + ACC + ':11111111-2222-4333-8444-555555555555', { units: 1 })
+    s.run({ op: 'noteOutcome', event: { day: DAY, code: 'document_used_up', account: ACC } })
+    const text = JSON.stringify(s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'refusals', advocate, ...adminLimits } }))
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
+  })
+})
+
+describe('done records of the two families never answer each other (AF-3, Opus L3 / DeepSeek LOW 2)', () => {
+  it('a v1 done record replayed on a later act is bad_request and writes nothing, never 503', () => {
+    const s = store()
+    s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } }) // binds the session
+    s.data.set(`adminDone:${ID(7)}`, {
+      response: { result: 'applied', before: 10, after: 12 }, kvStep: null, outcome: 'applied', atMs: NOW,
+      bodyHash: 'h-v1',
+    })
+    const before = s.snapshot()
+    expect(s.run(act(ID(7), { act: 'announce', text: 'Notice.' }))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.run(act(ID(7), { act: 'setOverride', advocate, override: { draftsPerMonth: 20 }, ...adminLimits })))
+      .toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+  })
+
+  it('a later record is stored with its act name and answers only that act; the other later act is bad_request', () => {
+    const s = store()
+    s.run(act(ID(8), { act: 'announce', text: 'Notice.' }))
+    expect(s.data.get(`adminDone:${ID(8)}`)).toMatchObject({ op: 'announce' })
+    const before = s.snapshot()
+    expect(s.run(act(ID(8), { act: 'setOverride', advocate, override: { draftsPerMonth: 20 }, ...adminLimits })))
+      .toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+    // The same act still repeats its first answer.
+    expect(s.run(act(ID(8), { act: 'announce', text: 'Notice.' }))).toMatchObject({ ok: true, value: { result: 'repeat' } })
+  })
+})

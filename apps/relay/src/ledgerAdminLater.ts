@@ -1,0 +1,418 @@
+// Admin page LATER items, piece AL-3: the new ops of the one ledger object (refusal and error reads, set-override and
+// announce acts, the router's tally, /v1/me's getMeAdmin). Reuses v1's gate, rate check and done lookup shape
+// (ledgerAdminGate.ts) and AL-1/AL-2's pure readers, and keeps every change with its audit row in one writes map so
+// the Durable Object stores them in one transaction.
+//
+// Contract note (worked around here, in this file only): v1's appendAudit/cleanRow accepts only the four v1 actions
+// with their own field shapes, and v1's findDone accepts only boolean or amount before/after; the two new audit
+// actions ('set-override', 'announce') and their object/string answers cannot pass either check without editing
+// ledgerAdminGate.ts beyond its ACTIONS list. So this file appends the new audit rows in the exact stored shape
+// appendAudit writes (same auditSeq, audit:<month>:<seq> key and fields) and reads its own done records, while
+// ledgerAdmin's reader accepts the rows once its ACTIONS list names the two actions.
+import type { MonthKey } from '@arzi/core/types'
+import type { AdminActResponse } from '@arzi/core/apiAdmin'
+import {
+  OVERRIDE_ACCOUNTS_MAX,
+  OVERRIDE_FIELDS,
+  type AdminRefusalsResponse,
+  type LimitOverride,
+  type OverrideField,
+} from '@arzi/core/apiAdminLater'
+import { announcementId } from '@arzi/core/announcement'
+import { monthKey } from '@arzi/core/quota'
+import { isAmount, unreadable } from './ledger'
+import { bonusKey, dictationBonusKey, readBonus } from './ledgerBonus'
+import {
+  AUDIT_SEQ,
+  DONE_BODY_HASH_UNKNOWN,
+  adminDoneKey,
+  adminHourOf,
+  adminNonceKey,
+  adminOwnerKey,
+  adminRateKey,
+  auditKey,
+  gateCheck,
+  rateCheck,
+} from './ledgerAdminGate'
+import { OVERRIDE_ACCOUNTS, checkOverride, overrideKey, readOverride, readOverrideAccounts } from './ledgerOverride'
+import { applyTally, errorDayKeys, readErrorDays, readRefusalDays, refusalDayKeys, tallyKeys } from './admin/tally'
+import type { AdminRefused, AdminSessionClaim, Bonus, KvStep } from './signaturesAdmin'
+import type {
+  AdminLaterAct,
+  AdminLaterKeys,
+  AdminLaterOp,
+  AdminLaterResults,
+  ApplyAdminLaterOp,
+  CreateAdminLaterLedger,
+  TallyEvent,
+} from './signaturesAdminLater'
+
+export const ANNOUNCEMENT_KEY = 'admin:announcement'
+
+/** The one ledger instance, the same as ledgerDo.ts (kept local: ledgerDo.ts imports this file). */
+const LEDGER_OBJECT_NAME = 'usage-ledger'
+const LEDGER_URL = 'https://ledger.invalid/'
+const OVERRIDES: readonly OverrideField[] = OVERRIDE_FIELDS
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const OUTCOMES = ['applied', 'started', 'ok', 'kv_failed'] as const
+
+// ---- stored announcement ----------------------------------------------------------------------------------------
+
+interface Announcement { id: string; text: string }
+
+/** Reads `admin:announcement`. Missing: null. Unreadable: throws. Pure. */
+function readAnnouncement(values: ReadonlyMap<string, unknown>): Announcement | null {
+  const raw = values.get(ANNOUNCEMENT_KEY)
+  if (raw === undefined) return null
+  if (!isRecord(raw)) throw unreadable(ANNOUNCEMENT_KEY)
+  const { id, text } = raw
+  if (typeof id !== 'string' || id.length === 0 || typeof text !== 'string' || text.length === 0) {
+    throw unreadable(ANNOUNCEMENT_KEY)
+  }
+  return { id, text }
+}
+
+// ---- overrideAccounts: the accounts that hold an override --------------------------------------------------------
+
+// readOverrideAccounts lives in ledgerOverride.ts (shared with ledgerAdmin's allow-remove clear).
+
+// ---- the done record of the two new acts --------------------------------------------------------------------------
+
+/** The two acts whose done records carry `op`, so a record of the other family (v1) or of the other later act is
+ *  never read as this act's first answer (fix round AF-3, Opus L3 / DeepSeek LOW 2). */
+type LaterActName = 'setOverride' | 'announce'
+
+/** What `adminDone:<idempotencyId>` holds for these acts: same fields as v1's done record, plus the act name; the
+ *  before/after are the stored override (object) or the text (string). */
+interface LaterDone {
+  op: LaterActName
+  response: AdminActResponse<LimitOverride | string>
+  kvStep: KvStep
+  outcome: 'applied'
+  atMs: number
+  bodyHash: string
+}
+
+function requireIdempotencyId(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0 || value.includes(':')) {
+    throw new RangeError('idempotencyId must be a non-empty string without a colon')
+  }
+  return value
+}
+
+function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: string, expected: LaterActName): LaterDone | null {
+  const id = requireIdempotencyId(idempotencyId)
+  const key = adminDoneKey(id)
+  const raw = values.get(key)
+  if (raw === undefined) return null
+  if (!isRecord(raw)) throw unreadable(key)
+  const { op, response, kvStep, outcome, atMs, bodyHash } = raw
+  if (op !== 'setOverride' && op !== 'announce') throw unreadable(key)
+  if (op !== expected) throw unreadable(key)
+  if (atMs !== undefined && !isAmount(atMs)) throw unreadable(key)
+  if (bodyHash !== undefined && (typeof bodyHash !== 'string' || bodyHash.length === 0)) throw unreadable(key)
+  if (kvStep !== 'put' && kvStep !== 'delete' && kvStep !== null) throw unreadable(key)
+  if (typeof outcome !== 'string' || !(OUTCOMES as readonly string[]).includes(outcome)) throw unreadable(key)
+  if (!isRecord(response)) throw unreadable(key)
+  if (response.result !== 'applied' && response.result !== 'repeat') throw unreadable(key)
+  const { before, after } = response
+  const bothStrings = typeof before === 'string' && typeof after === 'string'
+  const bothRecords = isRecord(before) && isRecord(after)
+  if (op === 'announce' ? !bothStrings : !bothRecords) throw unreadable(key)
+  return {
+    op,
+    response: { result: response.result, before, after } as AdminActResponse<LimitOverride | string>,
+    kvStep: kvStep as KvStep,
+    outcome: outcome as 'applied',
+    atMs: atMs === undefined ? 0 : (atMs as number),
+    bodyHash: bodyHash === undefined ? DONE_BODY_HASH_UNKNOWN : (bodyHash as string),
+  }
+}
+
+// ---- the audit row of the two new acts ----------------------------------------------------------------------------
+
+interface LaterAuditRow {
+  atMs: number
+  by: string
+  action: 'set-override' | 'announce'
+  outcome: 'applied'
+  email: string | null
+}
+
+/** Appends one audit row exactly as ledgerAdminGate.appendAudit stores it (same auditSeq and audit:<month>:<seq>
+ *  key), so the audit page reads it back once its ACTIONS list names the two new actions. */
+function appendLaterAudit(values: ReadonlyMap<string, unknown>, writes: Map<string, unknown>, row: LaterAuditRow): void {
+  const rawSeq = values.get(AUDIT_SEQ)
+  if (rawSeq !== undefined && !isAmount(rawSeq)) throw unreadable(AUDIT_SEQ)
+  const seq = rawSeq === undefined ? 0 : rawSeq
+  const next = seq + 1
+  if (!Number.isSafeInteger(next)) throw unreadable(AUDIT_SEQ)
+  const month = monthKey(new Date(row.atMs))
+  const id = `${month}:${next}`
+  const key = auditKey(month, next)
+  // A row already sitting under the next sequence is damaged state: never overwrite an audit row.
+  if (values.get(key) !== undefined) throw unreadable(key)
+  writes.set(AUDIT_SEQ, next)
+  writes.set(key, {
+    id, atMs: row.atMs, by: row.by, action: row.action, outcome: row.outcome,
+    email: row.email, service: null, kind: null, amount: null, paused: null,
+  })
+}
+
+// ---- the ops ------------------------------------------------------------------------------------------------------
+
+function refused(reason: AdminRefused['reason']): { result: AdminRefused; writes: Map<string, unknown> } {
+  return { result: { ok: false, reason }, writes: new Map() }
+}
+
+type Applied = { result: AdminLaterResults[AdminLaterOp['op']]; writes: Map<string, unknown> }
+
+/** Fix round AF-3 (DeepSeek LOW 1): the same rule as v1's stampPinned. gateCheck puts adminOwner:<email> in its
+ *  writes only when the stored pin was missing and this call bound it, so writes.has(adminOwnerKey(email)) is
+ *  exactly "pinned now"; every later ok answer carries no pinnedNow. */
+function stampPinned(out: Applied, writes: ReadonlyMap<string, unknown>, email: string): Applied {
+  const result = out.result as { ok?: boolean } | null
+  if (result === null || typeof result !== 'object' || result.ok !== true) return out
+  if (!writes.has(adminOwnerKey(email))) return out
+  return { ...out, result: { ...result, pinnedNow: true } as Applied['result'] }
+}
+
+function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminLaterOp, { op: 'adminLaterRead' }>): Applied {
+  const gate = gateCheck(values, { session: op.session, nowMs: op.nowMs })
+  if (!gate.result.ok) return refused(gate.result.reason)
+  const read = op.read
+  if (read.view === 'errors') {
+    return stampPinned(
+      { result: { ok: true, value: { days: readErrorDays(values, op.nowMs) } }, writes: new Map(gate.writes) },
+      gate.writes, op.session.email,
+    )
+  }
+  const account = read.advocate.account
+  const days = account === null ? [] : readRefusalDays(values, account, op.nowMs)
+  const override = account === null ? {} : readOverride(values, account)
+  const base: Partial<Record<OverrideField, number>> = {
+    draftsPerMonth: read.limits.draftsPerMonth,
+    summaryReviewPerMonth: read.limits.summaryReviewPerMonth,
+    ikSpendCapMicroUsdPerAccount: read.limits.ikSpendCapMicroUsdPerAccount,
+  }
+  if (read.dictationLimits !== null) base.secondsPerDayPerAccount = read.dictationLimits.secondsPerDayPerAccount
+  const value: AdminRefusalsResponse = { email: read.advocate.email, days, override, base }
+  return stampPinned(
+    { result: { ok: true, value }, writes: new Map(gate.writes) },
+    gate.writes, op.session.email,
+  )
+}
+
+function applySetOverride(values: ReadonlyMap<string, unknown>, act: Extract<AdminLaterAct, { act: 'setOverride' }>,
+  op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>, writes: Map<string, unknown>): Applied {
+  if (!isRecord(act.override)) return refused('bad_request')
+  const verdict = checkOverride(act.override, act.limits, act.dictationLimits)
+  if (verdict === 'too_high') return refused('bonus_cap_reached')
+  if (verdict === 'bad_value') return refused('bad_request')
+  const account = act.advocate.account
+  const before = readOverride(values, account)
+  const accounts = readOverrideAccounts(values)
+  const fields: Record<string, number> = {}
+  for (const field of OVERRIDES) {
+    const value = act.override[field]
+    if (value !== undefined) fields[field] = value
+  }
+  const clean: LimitOverride = fields
+  const clearing = Object.keys(fields).length === 0
+  if (clearing) {
+    writes.set(overrideKey(account), null)
+    if (accounts.includes(account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== account))
+  } else {
+    if (!accounts.includes(account)) {
+      if (accounts.length >= OVERRIDE_ACCOUNTS_MAX) return refused('bonus_cap_reached')
+      writes.set(OVERRIDE_ACCOUNTS, [...accounts, account])
+    }
+    writes.set(overrideKey(account), clean)
+  }
+  const after: LimitOverride = clearing ? {} : clean
+  appendLaterAudit(values, writes, {
+    atMs: op.nowMs, by: op.session.email, action: 'set-override', outcome: 'applied', email: act.advocate.email,
+  })
+  const response: AdminActResponse<LimitOverride> = { result: 'applied', before, after }
+  writes.set(adminDoneKey(op.idempotencyId), {
+    op: 'setOverride', response, kvStep: null, outcome: 'applied', atMs: op.nowMs, bodyHash: op.bodyHash,
+  })
+  return { result: { ok: true, value: response, kvStep: null }, writes }
+}
+
+function applyAnnounce(values: ReadonlyMap<string, unknown>, act: Extract<AdminLaterAct, { act: 'announce' }>,
+  op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>, writes: Map<string, unknown>): Applied {
+  if (typeof act.text !== 'string') throw new RangeError('text must be a string')
+  const stored = readAnnouncement(values)
+  const before = stored === null ? '' : stored.text
+  const after = act.text
+  if (after === '') writes.set(ANNOUNCEMENT_KEY, null)
+  else writes.set(ANNOUNCEMENT_KEY, { text: after, id: announcementId(after) })
+  // The announcement text is never copied into the audit row.
+  appendLaterAudit(values, writes, {
+    atMs: op.nowMs, by: op.session.email, action: 'announce', outcome: 'applied', email: null,
+  })
+  const response: AdminActResponse<string> = { result: 'applied', before, after }
+  writes.set(adminDoneKey(op.idempotencyId), {
+    op: 'announce', response, kvStep: null, outcome: 'applied', atMs: op.nowMs, bodyHash: op.bodyHash,
+  })
+  return { result: { ok: true, value: response, kvStep: null }, writes }
+}
+
+function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>): Applied {
+  if (typeof op.bodyHash !== 'string' || op.bodyHash.length === 0) {
+    throw new RangeError('bodyHash must be a non-empty string')
+  }
+  // 1. The session check (and the first-use bind and owner pin).
+  const gate = gateCheck(values, { session: op.session, nowMs: op.nowMs })
+  if (!gate.result.ok) return refused(gate.result.reason)
+  // 2. The done lookup before the rate counters: a repeat answers the first answer and counts nothing.
+  //    A done record of the v1 family (no act name) or of the other later act is never read as this act's first
+  //    answer and never thrown on (fix round AF-3, Opus L3 / DeepSeek LOW 2): bad_request, nothing written.
+  const rawDone = values.get(adminDoneKey(op.idempotencyId))
+  if (isRecord(rawDone) && rawDone.op !== op.act.act) return refused('bad_request')
+  const done = findLaterDone(values, op.idempotencyId, op.act.act)
+  if (done !== null) {
+    if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
+    const value: AdminActResponse<LimitOverride | string> = { ...done.response, result: 'repeat' }
+    return stampPinned(
+      { result: { ok: true, value, kvStep: done.kvStep }, writes: new Map(gate.writes) },
+      gate.writes, op.session.email,
+    )
+  }
+  // 3. The rate counters, only for a first call.
+  const rate = rateCheck(values, { sub: op.session.sub, nowMs: op.nowMs, use: 'act' })
+  if (!rate.result.ok) return refused(rate.result.reason)
+  const writes = new Map(gate.writes)
+  for (const [key, value] of rate.writes) writes.set(key, value)
+  if (op.act.act === 'setOverride') {
+    return stampPinned(applySetOverride(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  if (op.act.act === 'announce') {
+    return stampPinned(applyAnnounce(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  throw new RangeError('bad admin later act')
+}
+
+function applyNoteOutcome(values: ReadonlyMap<string, unknown>, op: Extract<AdminLaterOp, { op: 'noteOutcome' }>): Applied {
+  try {
+    return { result: null, writes: applyTally(values, op.event) }
+  } catch {
+    // A lost count never blocks a request, and a malformed event counts nothing.
+    return { result: null, writes: new Map() }
+  }
+}
+
+function applyGetMeAdmin(values: ReadonlyMap<string, unknown>,
+  op: Extract<AdminLaterOp, { op: 'getMeAdmin' }>): Applied {
+  const bonus: Bonus = readBonus(values, op.account, op.month, op.day)
+  const announcement = readAnnouncement(values)
+  // Fix round AF-3 (Opus M1 / DeepSeek MEDIUM 1): the stored override is read in the same call, so /v1/me's usage
+  // shows the limits the account really has (override, then the bonus).
+  const override: LimitOverride = readOverride(values, op.account)
+  return { result: { bonus, announcement, override }, writes: new Map() }
+}
+
+function apply(values: ReadonlyMap<string, unknown>, op: AdminLaterOp): Applied {
+  if (op.op === 'adminLaterRead') return applyLaterRead(values, op)
+  if (op.op === 'adminLaterAct') return applyLaterAct(values, op)
+  if (op.op === 'getMeAdmin') return applyGetMeAdmin(values, op)
+  if (op.op === 'noteOutcome') return applyNoteOutcome(values, op)
+  throw new RangeError('bad admin later op')
+}
+
+export const applyAdminLaterOp: ApplyAdminLaterOp = apply as unknown as ApplyAdminLaterOp
+
+// ---- the keys each op reads ----------------------------------------------------------------------------------------
+
+const dedupe = (keys: string[]): string[] => [...new Set(keys)]
+
+function sessionKeys(session: AdminSessionClaim): string[] {
+  const keys = [adminNonceKey(session.nonceHash)]
+  if (session.pinSub) keys.push(adminOwnerKey(session.email))
+  return keys
+}
+
+function gateKeys(session: AdminSessionClaim, nowMs: number, use: 'read' | 'act'): string[] {
+  const keys = sessionKeys(session)
+  if (use === 'act') keys.push(adminRateKey(session.sub, adminHourOf(nowMs)))
+  return keys
+}
+
+/** The audit seq of the first pass as ledgerAdmin's reader sees it; null when damaged (apply throws). */
+function firstPassSeq(first: ReadonlyMap<string, unknown>): number | null {
+  const raw = first.get(AUDIT_SEQ)
+  if (raw === undefined) return 0
+  if (isAmount(raw)) return raw
+  if (isRecord(raw) && isAmount(raw.seq)) return raw.seq
+  return null
+}
+
+export const adminLaterKeys: AdminLaterKeys = (op, first) => {
+  if (op.op === 'adminLaterRead') {
+    const keys = gateKeys(op.session, op.nowMs, 'read')
+    if (op.read.view === 'refusals') {
+      const account = op.read.advocate.account
+      if (account !== null) keys.push(...refusalDayKeys(account, op.nowMs), overrideKey(account))
+    } else {
+      keys.push(...errorDayKeys(op.nowMs))
+    }
+    return dedupe(keys)
+  }
+  if (op.op === 'adminLaterAct') {
+    const keys = [...gateKeys(op.session, op.nowMs, 'act'), adminDoneKey(op.idempotencyId), AUDIT_SEQ]
+    const act = op.act
+    if (act.act === 'setOverride') keys.push(overrideKey(act.advocate.account), OVERRIDE_ACCOUNTS)
+    else keys.push(ANNOUNCEMENT_KEY)
+    // A second pass, once auditSeq is known: the row this act may write (to never overwrite a damaged row).
+    if (first !== undefined) {
+      const seq = firstPassSeq(first)
+      if (seq !== null) keys.push(auditKey(monthKey(new Date(op.nowMs)), seq + 1))
+    }
+    return dedupe(keys)
+  }
+  if (op.op === 'getMeAdmin') {
+    return dedupe([
+      bonusKey(op.month, op.account), dictationBonusKey(op.day, op.account), ANNOUNCEMENT_KEY,
+      overrideKey(op.account),
+    ])
+  }
+  // noteOutcome: the tally keys; a malformed event reads nothing (apply counts nothing for it too).
+  try {
+    return dedupe(tallyKeys(op.event))
+  } catch {
+    return []
+  }
+}
+
+// ---- the client of the four ops ------------------------------------------------------------------------------------
+
+/** The client of the four ops. It stays exported from this file (router.ts imports it from here); the ops themselves
+ *  are wired into the object in ledgerDo.ts. */
+export const createAdminLaterLedger: CreateAdminLaterLedger = (ns) => {
+  async function post<R>(op: AdminLaterOp): Promise<R> {
+    const res = await ns.get(ns.idFromName(LEDGER_OBJECT_NAME)).fetch(LEDGER_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(op),
+    })
+    // Nothing is known to have changed, so the router may report an upstream failure.
+    if (res.status === 400) throw new RangeError('usage ledger refused the request')
+    if (res.status !== 200) throw new Error('usage ledger failed with status ' + String(res.status))
+    const body = (await res.json()) as { result: R }
+    return body.result
+  }
+
+  return {
+    read: (session: AdminSessionClaim, nowMs: number, read) =>
+      post<AdminLaterResults['adminLaterRead']>({ op: 'adminLaterRead', session, nowMs, read }),
+    act: (session: AdminSessionClaim, nowMs: number, idempotencyId: string, act: AdminLaterAct, bodyHash: string) =>
+      post<AdminLaterResults['adminLaterAct']>({ op: 'adminLaterAct', session, nowMs, idempotencyId, bodyHash, act }),
+    noteOutcome: (event: TallyEvent) => post<null>({ op: 'noteOutcome', event }).then(() => undefined),
+    getMeAdmin: (account, month: MonthKey, day: string) =>
+      post<AdminLaterResults['getMeAdmin']>({ op: 'getMeAdmin', account, month, day }),
+  }
+}

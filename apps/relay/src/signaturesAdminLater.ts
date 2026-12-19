@@ -1,0 +1,114 @@
+// Admin page LATER items, relay side: exact signatures (contract AL-0). Wire shapes: packages/core/src/apiAdminLater.ts.
+// Nothing here runs while the admin is off (ADMIN_GOOGLE_CLIENT_ID or ADMIN_NONCE_SECRET unset): no tally write, no
+// announcement read, every new path 404.
+//
+// Stored keys (the one ledger object, ledgerDo.ts):
+// `override:<account>`        LimitOverride, non-empty; deleted when cleared                    (ledgerOverride.ts, AL-1)
+// `overrideAccounts`          AccountId[], at most OVERRIDE_ACCOUNTS_MAX                        (ledgerOverride.ts, AL-1)
+// `refusals:<day>:<account>`  Partial<Record<RefusalCode, number>>, swept after REFUSAL_KEEP_DAYS (admin/tally.ts, AL-2)
+// `errors:<day>`              Partial<Record<ErrorCode, number>>, swept after ERROR_KEEP_DAYS     (admin/tally.ts, AL-2)
+// `admin:announcement`        {text, id}; missing = none                                         (ledgerAdminLater.ts, AL-3)
+// A stored value of the wrong shape makes a claim or an admin op throw and write nothing (as ledgerBonus.ts); the
+// tally op instead overwrites an unreadable counter with a fresh one (a lost count never blocks a request).
+import type { Limits, MonthKey } from '@arzi/core/types'
+import type { ErrorCode } from '@arzi/core/api'
+import type { DictationLimits } from '@arzi/core/apiDictation'
+import type { AdminRefusalsResponse, ErrorDay, LimitOverride, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
+import type { AccountId } from './signatures'
+import type { AdminLimits, AdminRefused, AdminSessionClaim, AdvocateRef, Bonus, KvStep } from './signaturesAdmin'
+import type { AdminActResponse } from '@arzi/core/apiAdmin'
+
+// ---- ledgerOverride.ts (AL-1) -----------------------------------------------------------------------------------
+
+/** Reads `override:<account>`. Missing: {}. Unreadable (not a record, unknown field, negative, not a safe integer):
+ *  throws `usage ledger storage is unreadable: <key>`. Pure. */
+export type ReadOverride = (values: ReadonlyMap<string, unknown>, account: AccountId) => LimitOverride
+/** Reads `overrideAccounts` (the accounts that hold an override). Missing: []. Unreadable: throws. Pure. */
+export type ReadOverrideAccounts = (values: ReadonlyMap<string, unknown>) => string[]
+/** The base limits with the override's fields replacing the per-account ones; ceilings and totals unchanged. Run
+ *  BEFORE effectiveLimits (bonus): effective = (override ?? base) + bonus. Each field is clamped to
+ *  OVERRIDE_MAX_FACTOR x its base at read time too (fix round AF-3, Opus M3), so a stored override cannot outlive a
+ *  lower base limit. Pure. */
+export interface ApplyOverride {
+  (limits: Limits, override: LimitOverride): Limits
+  (limits: DictationLimits, override: LimitOverride): DictationLimits
+}
+/** null when the override is allowed against these base limits; otherwise why not. 'too_high': a field above
+ *  OVERRIDE_MAX_FACTOR × its base; 'bad_value': not a non-negative safe integer or an unknown field. Pure. */
+export type CheckOverride = (override: LimitOverride, limits: Limits, dictationLimits: DictationLimits | null)
+  => null | 'too_high' | 'bad_value'
+// Claims (ledger.ts claim/claimIk, ledgerDoc.ts claimDoc, ledgerDictation.ts claimDictation/dictationLeft) add
+// overrideKey(account) to their key lists and use effectiveLimits(applyOverride(limits, readOverride(...)), bonus).
+// Settle and release do not change. getBonus is unchanged.
+
+// ---- admin/tally.ts (AL-2) --------------------------------------------------------------------------------------
+
+/** One answered error, as the router sees it. account: the signed-in account when the router knew it, else null. */
+export interface TallyEvent { day: string; code: ErrorCode; account: AccountId | null }
+/** The keys noteOutcome reads: `errors:<day>` always, `refusals:<day>:<account>` when account is set and the code is
+ *  a RefusalCode. */
+export type TallyKeys = (event: TallyEvent) => string[]
+/** Adds one to the code in `errors:<day>` and, for a refusal of a known account, in `refusals:<day>:<account>`.
+ *  Never throws: an unreadable counter restarts at this one. Pure. */
+export type ApplyTally = (values: ReadonlyMap<string, unknown>, event: TallyEvent) => Map<string, unknown>
+/** The deletes for tally keys older than their keep days, from the stored keys the sweep listed. Pure. */
+export type SweepTally = (keys: readonly string[], nowMs: number) => Map<string, null>
+/** Reads the history of one account from the values of refusalDayKeys(account, nowMs): newest first, empty days out. */
+export type ReadRefusalDays = (values: ReadonlyMap<string, unknown>, account: AccountId, nowMs: number) => RefusalDay[]
+export type ReadErrorDays = (values: ReadonlyMap<string, unknown>, nowMs: number) => ErrorDay[]
+/** The error code of a relay answer: the JSON body's error.code when the status is >= 400 and the body is an ErrorBody
+ *  with a known code, else null. Reads a clone; never throws. */
+export type ErrorCodeOf = (response: Response) => Promise<ErrorCode | null>
+/** The router's hook: when the admin is on and the answer is an error, sends one noteOutcome to the ledger through
+ *  ctx.waitUntil and returns at once. Off, or no ledger: does nothing. A rejected send is swallowed. */
+export type NoteOutcome = (input: {
+  adminOn: boolean; ledger: AdminLaterLedger | null; response: Response; account: AccountId | null; nowMs: number
+  waitUntil(promise: Promise<unknown>): void
+}) => void
+export type IsRefusalCode = (code: ErrorCode) => code is RefusalCode
+
+// ---- ledgerAdminLater.ts (AL-3): the new ops of the one ledger object -------------------------------------------
+
+export type AdminLaterRead =
+  | ({ view: 'refusals'; advocate: AdvocateRef } & AdminLimits)
+  | { view: 'errors' }
+export type AdminLaterAct =
+  | ({ act: 'setOverride'; advocate: AdvocateRef & { account: AccountId }; override: LimitOverride } & AdminLimits)
+  | { act: 'announce'; text: string }
+/** Audit rows for the two new acts use AuditRow with action 'set-override' (email set, amount null) or 'announce'
+ *  (every optional field null: the text itself is not copied into the audit). */
+export type AdminLaterAuditAction = 'set-override' | 'announce'
+export type AdminLaterOp =
+  | { op: 'adminLaterRead'; session: AdminSessionClaim; nowMs: number; read: AdminLaterRead }
+  | { op: 'adminLaterAct'; session: AdminSessionClaim; nowMs: number; idempotencyId: string; bodyHash: string; act: AdminLaterAct }
+  /** No session: the router's tally. */
+  | { op: 'noteOutcome'; event: TallyEvent }
+  /** No session: /v1/me's one call, replacing getBonus there (no extra request). announcement null when none. */
+  | { op: 'getMeAdmin'; account: AccountId; month: MonthKey; day: string }
+export interface AdminLaterResults {
+  /** pinnedNow (fix round AF-3, DeepSeek LOW 1): true only on the ok answer of the call where the DO itself wrote
+   *  adminOwner:<email> (same rule as v1's stampPinned); absent on every other answer. */
+  adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] }; pinnedNow?: boolean } | AdminRefused
+  adminLaterAct: {
+    ok: true; value: AdminActResponse<LimitOverride | string>; kvStep: KvStep; pinnedNow?: boolean
+  } | AdminRefused
+  noteOutcome: null
+  /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). Optional
+   *  on the type so a fake written before the field still typechecks; the real op always returns it. */
+  getMeAdmin: { bonus: Bonus; announcement: { id: string; text: string } | null; override?: LimitOverride }
+}
+export type AdminLaterKeys = (op: AdminLaterOp, first?: ReadonlyMap<string, unknown>) => string[]
+/** Pure, like applyAdminOp: the session gate, rate check, done lookup and audit of v1 apply to adminLaterAct; reads
+ *  use the gate only. A refusal or a throw writes nothing. */
+export type ApplyAdminLaterOp = <O extends AdminLaterOp>(values: ReadonlyMap<string, unknown>, op: O)
+  => { result: AdminLaterResults[O['op']]; writes: Map<string, unknown> }
+
+/** The client (ledgerDo.ts, AL-3). A rejected promise: the route answers 503 and nothing changed. */
+export interface AdminLaterLedger {
+  read(session: AdminSessionClaim, nowMs: number, read: AdminLaterRead): Promise<AdminLaterResults['adminLaterRead']>
+  act(session: AdminSessionClaim, nowMs: number, idempotencyId: string, act: AdminLaterAct, bodyHash: string)
+    : Promise<AdminLaterResults['adminLaterAct']>
+  noteOutcome(event: TallyEvent): Promise<void>
+  getMeAdmin(account: AccountId, month: MonthKey, day: string): Promise<AdminLaterResults['getMeAdmin']>
+}
+export type CreateAdminLaterLedger = (ns: DurableObjectNamespace) => AdminLaterLedger

@@ -1252,8 +1252,10 @@ describe('UsageLedgerDO daily sweep alarm', () => {
 
   // Decision (admin page v1, P3/P4; fix round AF2): the daily alarm also lists `audit:` rows and `adminDone:` records
   // (swept after 12 months) and the admin session keys `adminNonce:`, `adminRate:` and `adminAdds:` (swept with
-  // sweepAdmin). The ledger's usage keys (usage:, spend:, reservation:) are still never listed or deleted.
-  it('alarm() sweeps only grant:, sessions:, dictation:, and the admin keys (audit:, adminDone:, adminNonce:, adminRate:, adminAdds:), leaves ledger keys alone and sets the next alarm while anything is left', async () => {
+  // sweepAdmin). Decision (admin page LATER, AL-plan): it also lists the tally keys `refusals:` and `errors:` (swept
+  // with sweepTally after 14 and 30 days), while an override and the announcement are never listed or swept.
+  // The ledger's usage keys (usage:, spend:, reservation:) are still never listed or deleted.
+  it('alarm() sweeps only grant:, sessions:, dictation:, the admin keys (audit:, adminDone:, adminNonce:, adminRate:, adminAdds:) and the tally keys (refusals:, errors:), leaves ledger keys alone and sets the next alarm while anything is left', async () => {
     const calls: string[] = []
     const alarms = { at: null as number | null, sets: [] as number[] }
     const data = new Map<string, string>()
@@ -1262,6 +1264,11 @@ describe('UsageLedgerDO daily sweep alarm', () => {
     data.set('usage:A', ledgerUsage)
     data.set('spend:2030-01', ledgerSpend)
     data.set('reservation:r1', JSON.stringify({ held: 1 }))
+    // An override and the announcement are kept until changed: the sweep never lists or deletes them.
+    const overrideValue = JSON.stringify({ draftsPerMonth: 20 })
+    const announcementValue = JSON.stringify({ id: 'id-1', text: 'Plain notice.' })
+    data.set('override:A', overrideValue)
+    data.set('admin:announcement', announcementValue)
     // A: active session plus an ended one; the ended one drops, the grant and active one stay.
     data.set(sessionKey('A'), JSON.stringify({ v: 1, list: [sessionOf(1, { endsAtMs: 1 }), sessionOf(2)] }))
     data.set(grantKey('A'), JSON.stringify(sealedOf('g-a')))
@@ -1275,16 +1282,22 @@ describe('UsageLedgerDO daily sweep alarm', () => {
     await inst.alarm()
     const after = Date.now()
 
-    // The sweep touched only the grant, session, dictation and admin prefixes and never even listed a ledger key.
+    // The sweep touched only the grant, session, dictation, admin and tally prefixes and never even listed a ledger
+    // key (nor an override or the announcement).
     expect(calls.filter((one) => one.startsWith('list:')).sort()).toEqual([
       'list:adminAdds:', 'list:adminDone:', 'list:adminNonce:', 'list:adminRate:', 'list:audit:',
-      'list:' + DICTATION_KEY_PREFIX, 'list:' + GRANT_KEY_PREFIX, 'list:' + SESSIONS_KEY_PREFIX,
+      'list:' + DICTATION_KEY_PREFIX, 'list:errors:', 'list:' + GRANT_KEY_PREFIX, 'list:refusals:',
+      'list:' + SESSIONS_KEY_PREFIX,
     ])
     for (const key of keysInCalls(calls)) {
       expect(key.startsWith(GRANT_KEY_PREFIX) || key.startsWith(SESSIONS_KEY_PREFIX)
         || key.startsWith(DICTATION_KEY_PREFIX) || key.startsWith('audit:') || key.startsWith('adminDone:')
-        || key.startsWith('adminNonce:') || key.startsWith('adminRate:') || key.startsWith('adminAdds:')).toBe(true)
+        || key.startsWith('adminNonce:') || key.startsWith('adminRate:') || key.startsWith('adminAdds:')
+        || key.startsWith('refusals:') || key.startsWith('errors:')).toBe(true)
     }
+    expect(calls.some((one) => one.includes('override:') || one.includes('admin:announcement'))).toBe(false)
+    expect(data.get('override:A')).toBe(overrideValue)
+    expect(data.get('admin:announcement')).toBe(announcementValue)
     for (const ledgerKey of ['usage:A', 'spend:2030-01', 'reservation:r1']) {
       expect(calls.some((one) => one.includes(ledgerKey))).toBe(false)
       expect(data.get(ledgerKey)).toBe(ledgerKey === 'usage:A' ? ledgerUsage : ledgerKey === 'spend:2030-01' ? ledgerSpend : JSON.stringify({ held: 1 }))
@@ -1314,6 +1327,52 @@ describe('UsageLedgerDO daily sweep alarm', () => {
     // Still no ledger key was touched.
     expect(data.get('usage:A')).toBe(ledgerUsage)
     expect(data.get('spend:2030-01')).toBe(ledgerSpend)
+  })
+
+  // Decision (admin page LATER, AL-plan): refusals: are kept 14 days and errors: 30 days; sweepTally clears the day
+  // keys that fell past those days, a kept tally key holds the daily alarm, and an override and the announcement are
+  // never listed, swept or deleted.
+  it('alarm() expires refusals: after 14 days and errors: after 30, keeps an override and the announcement untouched', async () => {
+    const calls: string[] = []
+    const alarms = { at: null as number | null, sets: [] as number[] }
+    const data = new Map<string, string>()
+    const now = Date.now()
+    const day = (back: number): string => new Date(now - back * 86_400_000).toISOString().slice(0, 10)
+    const refusal = (back: number): string => `refusals:${day(back)}:sub-0001`
+    const error = (back: number): string => `errors:${day(back)}`
+    data.set(refusal(14), JSON.stringify({ quota_exceeded: 2 }))
+    data.set(refusal(13), JSON.stringify({ quota_exceeded: 1 }))
+    data.set(error(30), JSON.stringify({ internal: 3 }))
+    data.set(error(29), JSON.stringify({ internal: 1 }))
+    const overrideValue = JSON.stringify({ draftsPerMonth: 20 })
+    const announcementValue = JSON.stringify({ id: 'id-1', text: 'Plain notice.' })
+    data.set('override:sub-0001', overrideValue)
+    data.set('admin:announcement', announcementValue)
+    const inst = new UsageLedgerDO(fakeState(data, { calls, alarms, list: true }), {})
+    await inst.alarm()
+
+    expect(data.has(refusal(14))).toBe(false)
+    expect(data.has(error(30))).toBe(false)
+    expect(data.get(refusal(13))).toBe(JSON.stringify({ quota_exceeded: 1 }))
+    expect(data.get(error(29))).toBe(JSON.stringify({ internal: 1 }))
+    expect(data.get('override:sub-0001')).toBe(overrideValue)
+    expect(data.get('admin:announcement')).toBe(announcementValue)
+    // The kept tally keys hold the next daily alarm.
+    expect(alarms.sets).toHaveLength(1)
+
+    // Only days past their keep days are left: they are swept and, nothing kept remaining, no alarm is set again.
+    data.delete(refusal(13))
+    data.delete(error(29))
+    data.set(refusal(20), JSON.stringify({ quota_exceeded: 1 }))
+    data.set(error(40), JSON.stringify({ internal: 1 }))
+    alarms.at = null
+    await inst.alarm()
+    expect(data.has(refusal(20))).toBe(false)
+    expect(data.has(error(40))).toBe(false)
+    expect(alarms.sets).toHaveLength(1)
+    expect(alarms.at).toBeNull()
+    expect(data.get('override:sub-0001')).toBe(overrideValue)
+    expect(data.get('admin:announcement')).toBe(announcementValue)
   })
 
   it('runs alarm() in the same one-at-a-time queue as fetch ops', async () => {

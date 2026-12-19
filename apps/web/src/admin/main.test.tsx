@@ -261,9 +261,22 @@ describe('AdminRoot', () => {
   });
 
   it('wires renderAdvocates to W3 table, add form and drawer with the client and reload', async () => {
+    // The drawer now reads the later refusals path when it opens (AL-5): the relay answers it as it would with the
+    // admin page on, so the page stays signed in. Any other path still answers 404 as before.
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/v1/admin/refusals')) {
+        return jsonResponse(200, {
+          email: 'advocate@example.com', days: [], override: {},
+          base: { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000,
+            secondsPerDayPerAccount: 600 },
+        });
+      }
+      return jsonResponse(404, {});
+    });
     const { page } = setup({
       hash: '#state=state-1&id_token=token-abc',
       stored: JSON.stringify({ state: 'state-1', nonce: 'nonce-1' }),
+      fetchImpl,
     });
     page.start();
     const reload = vi.fn();
