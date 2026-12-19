@@ -553,13 +553,6 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   // of this holder (ok or kv_failed) releases it only while the token it carries matches.
   const token = newLockToken()
   writes.set(adminAllowBusyKey(act.email), lockRecord(idempotencyId, seq, nowMs, token))
-  // Fix round AF-3 (Opus L1): removing an advocate also clears their override and frees its slot in the same
-  // transaction as the started audit row, so an account removed while holding an override leaves neither behind.
-  if (act.change === 'remove' && act.account !== null) {
-    const accounts = readOverrideAccounts(values)
-    if (accounts.includes(act.account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== act.account))
-    if (values.has(overrideKey(act.account))) writes.set(overrideKey(act.account), null)
-  }
   // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: 'started',
@@ -567,8 +560,21 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   })
   for (const [key, value] of auditWrites.writes) writes.set(key, value)
   const response: AdminActResponse<boolean> = { result: 'applied', before, after }
-  writes.set(adminDoneKey(idempotencyId), { response, kvStep, outcome: 'started', atMs: nowMs, bodyHash, seq })
+  const doneRecord: Record<string, unknown> = { response, kvStep, outcome: 'started', atMs: nowMs, bodyHash, seq }
+  // LW-1 N3: a remove carries its account in the done record; allowFinish clears the override then, and only
+  // on outcome ok, so a remove that ends kv_failed leaves the advocate's override in place.
+  if (act.change === 'remove' && act.account !== null) doneRecord.account = act.account
+  writes.set(adminDoneKey(idempotencyId), doneRecord)
   return okAct(response, kvStep, writes, token)
+}
+
+/** LW-1 N3: the account a remove's done record carries (written at allowStart); null when absent. */
+function doneRemoveAccount(raw: unknown, key: string): string | null {
+  if (!isRecord(raw)) return null
+  const account = raw.account
+  if (account === undefined || account === null) return null
+  if (typeof account !== 'string' || account.length === 0) throw unreadable(key)
+  return account
 }
 
 function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'allowFinish' }>,
@@ -594,15 +600,26 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   if (latest !== null) return conflictWithLock(values, act.email, idempotencyId, ownSeq, latest, nowMs, token)
   const kvStep: KvStep = act.outcome === 'ok' ? null : (done.kvStep ?? kvStepOf(act.change))
   const writes = new Map(gateWrites)
+  const doneKey = adminDoneKey(idempotencyId)
+  const account = act.change === 'remove' ? doneRemoveAccount(values.get(doneKey), doneKey) : null
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: act.outcome,
     email: act.email, service: null, kind: null, amount: null, paused: null,
   })
   for (const [key, value] of auditWrites.writes) writes.set(key, value)
-  writes.set(adminDoneKey(idempotencyId), { ...done, outcome: act.outcome, kvStep, atMs: nowMs })
+  const nextDone: Record<string, unknown> = { ...done, outcome: act.outcome, kvStep, atMs: nowMs }
+  if (account !== null) nextDone.account = account
+  writes.set(doneKey, nextDone)
   // The change is completed: this email's latest completed change is now this one, superseding any older KV step.
   if (act.outcome === 'ok') {
     writes.set(adminAllowLatestKey(act.email), { idempotencyId, change: act.change, atMs: nowMs, seq: ownSeq })
+  }
+  // LW-1 N3 (Opus L1): removing an advocate clears their override and frees its slot only when the remove ends ok,
+  // in the same transaction as its ok audit row, so a remove that ends kv_failed leaves the override in place.
+  if (act.outcome === 'ok' && account !== null) {
+    const accounts = readOverrideAccounts(values)
+    if (accounts.includes(account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== account))
+    if (values.has(overrideKey(account))) writes.set(overrideKey(account), null)
   }
   // SG7/SG9: allowFinish (ok or kv_failed) of the lock's own request releases the email's in-flight lock.
   writes.set(adminAllowBusyKey(act.email), null)
@@ -843,9 +860,13 @@ export const adminKeys: AdminKeys = (op, first) => {
     keys.push(adminAllowLatestKey(act.email), adminAllowBusyKey(act.email))
   }
   if (act.act === 'allowStart') keys.push(adminAllowSeqKey(act.email))
-  // Fix round AF-3 (Opus L1): a remove also reads the account's override and the override slot list to clear them.
-  if (act.act === 'allowStart' && act.change === 'remove' && act.account !== null) {
-    keys.push(overrideKey(act.account), OVERRIDE_ACCOUNTS)
+  // LW-1 N3: a remove's override clear runs at allowFinish ok. The account is in the done record read in the
+  // first pass, so the second pass names the override keys of that account.
+  if (act.act === 'allowFinish' && act.change === 'remove' && first !== undefined) {
+    const raw = first.get(adminDoneKey(op.idempotencyId))
+    if (isRecord(raw) && typeof raw.account === 'string' && raw.account.length > 0) {
+      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS)
+    }
   }
   return dedupe(keys)
 }

@@ -40,6 +40,25 @@ describe('announcementText', () => {
     }
   })
 
+  it('refuses real domains with a known TLD (LW-1 N2)', () => {
+    for (const bad of ['evil.example/x', 'login at evil.example', 'www.x.in', 'site.co.in']) {
+      expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
+  it('keeps Indian-English abbreviations with no space after the dot (LW-1 N2)', () => {
+    for (const ok of [
+      'Mr.Sharma will take questions on Monday.',
+      'Please read the S.No column carefully.',
+      'No.of drafts per month is now 40.',
+      'The rule applies w.e.f. 1 April.',
+      'Fee is Rs.500 per draft.',
+      'e.g. 5.30 p.m. at the office.',
+    ]) {
+      expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
+    }
+  })
+
   it('normalises with NFKC and returns the normalised text that was checked', () => {
     expect(announcementText('  Ｆees １０％ off  ')).toBe('Fees 10% off')
     expect(announcementText('\u3000Office closed.\u3000')).toBe('Office closed.')

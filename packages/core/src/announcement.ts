@@ -9,8 +9,9 @@ const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u
 const MARKS_RUN = /\p{M}{4}/u
 /** Markup characters refused after NFKC (so fullwidth forms are caught too). */
 const MARKUP = /[<>‹›〈〉]/
-/** A domain shape: a label, a dot, a letters-only TLD of 2+ letters, then a path/query/fragment or end of text. */
-const DOMAIN_SHAPE = /[\p{L}\p{N}-]+\.[a-z]{2,}(?:[/:?#]|$|\s)/iu
+/** A domain shape: a label, a dot, a known TLD (so Indian-English abbreviations written with no space after the dot
+ *  like Mr.Sharma, S.No, No.of, w.e.f. and Rs.500 pass; LW-1 N2), then a path/query/fragment, whitespace or end. */
+const DOMAIN_SHAPE = /[\p{L}\p{N}-]+\.(?:com|net|org|in|co|io|app|dev|gov|nic|edu|info|biz|me|xyz|online|site|example)(?:[/:?#]|$|\s)/iu
 /** The link words refused in any case. */
 const LINK_WORDS: readonly string[] = ['http:', 'https:', 'javascript:', 'data:', 'mailto:', 'www.']
 

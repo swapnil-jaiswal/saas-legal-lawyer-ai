@@ -1300,30 +1300,80 @@ describe('ledgerAdmin: the stored override on the admin screens (AF-3, Opus M1 /
   })
 })
 
-describe('ledgerAdmin: removing an advocate clears the override (AF-3, Opus L1)', () => {
-  it('allow-remove deletes the override and frees the slot in the same transaction as its audit row and done record', () => {
+describe('ledgerAdmin: removing an advocate clears the override on finish ok (AF-3, Opus L1; LW-1 N3)', () => {
+  const OTHER = 'sub-2002'
+  function seededOverride() {
     const values = seeded()
-    const OTHER = 'sub-2002'
     values.set(overrideKey(ACC), { draftsPerMonth: 20 })
     values.set(overrideKey(OTHER), { draftsPerMonth: 30 })
     values.set('overrideAccounts', [ACC, OTHER])
-    const start: AdminAct = { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }
-    const op = {
-      op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-rm-ov', bodyHash: 'hash-id-rm-ov', act: start,
-    } as const
-    const outcome = apply(values, op)
+    return values
+  }
+  const removeStart: AdminAct = { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }
+  const startOp = {
+    op: 'adminAct' as const, session, nowMs: NOW, idempotencyId: 'id-rm-ov', bodyHash: 'hash-id-rm-ov', act: removeStart,
+  }
+
+  it('a remove that ends kv_failed leaves the override and its slot in place', () => {
+    const values = seededOverride()
+    const outcome = apply(values, startOp)
     expect(outcome.result).toMatchObject({ ok: true, kvStep: 'delete' })
-    // The writes map of the one act carries the delete, the slot change, the audit row and the done record together.
-    expect(outcome.writes.get(overrideKey(ACC))).toBeNull()
-    expect(outcome.writes.get('overrideAccounts')).toEqual([OTHER])
-    expect(outcome.writes.has(`audit:${MONTH}:1`)).toBe(true)
-    expect(outcome.writes.has('adminDone:id-rm-ov')).toBe(true)
+    // The start writes no override change: the override survives a failed KV delete.
+    expect(outcome.writes.has(overrideKey(ACC))).toBe(false)
+    expect(outcome.writes.has('overrideAccounts')).toBe(false)
+    expect(values.get(overrideKey(ACC))).toEqual({ draftsPerMonth: 20 })
+    expect(values.get('overrideAccounts')).toEqual([ACC, OTHER])
+    const failed = apply(values, {
+      op: 'adminAct', session, nowMs: NOW + 1, idempotencyId: 'id-rm-ov', bodyHash: 'hash-id-rm-ov',
+      act: { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'kv_failed' },
+    })
+    expect(failed.result).toMatchObject({ ok: true })
+    expect(values.get(overrideKey(ACC))).toEqual({ draftsPerMonth: 20 })
+    expect(values.get('overrideAccounts')).toEqual([ACC, OTHER])
+  })
+
+  it('a remove that ends ok deletes the override and frees the slot with its finish audit row and latest', () => {
+    const values = seededOverride()
+    const outcome = apply(values, startOp)
+    expect(outcome.result).toMatchObject({ ok: true, kvStep: 'delete' })
+    const finished = apply(values, {
+      op: 'adminAct', session, nowMs: NOW + 1, idempotencyId: 'id-rm-ov', bodyHash: 'hash-id-rm-ov',
+      act: { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' },
+    })
+    expect(finished.result).toMatchObject({ ok: true, kvStep: null })
+    expect(finished.writes.get(overrideKey(ACC))).toBeNull()
+    expect(finished.writes.get('overrideAccounts')).toEqual([OTHER])
+    expect(finished.writes.has(`audit:${MONTH}:2`)).toBe(true)
     expect(values.has(overrideKey(ACC))).toBe(false)
     expect(values.get(overrideKey(OTHER))).toEqual({ draftsPerMonth: 30 })
     expect(values.get('overrideAccounts')).toEqual([OTHER])
-    const keys = adminKeys(op)
-    expect(keys).toContain(overrideKey(ACC))
-    expect(keys).toContain('overrideAccounts')
+    // A start no longer reads the override keys; the finish reads them for the account in its done record.
+    expect(adminKeys(startOp)).not.toContain(overrideKey(ACC))
+    const done = new Map<string, unknown>([['adminDone:id-rm-ov', values.get('adminDone:id-rm-ov')]])
+    const finishKeys = adminKeys({
+      op: 'adminAct', session, nowMs: NOW + 1, idempotencyId: 'id-rm-ov', bodyHash: 'hash-id-rm-ov',
+      act: { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' },
+    }, done)
+    expect(finishKeys).toContain(overrideKey(ACC))
+    expect(finishKeys).toContain('overrideAccounts')
+  })
+
+  it('kv_failed then retry then ok still clears the override', () => {
+    const values = seededOverride()
+    apply(values, startOp)
+    apply(values, {
+      op: 'adminAct', session, nowMs: NOW + 1, idempotencyId: 'id-rm-ov', bodyHash: 'hash-id-rm-ov',
+      act: { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'kv_failed' },
+    })
+    const retry = apply(values, { ...startOp, nowMs: NOW + 2 })
+    expect(retry.result).toMatchObject({ ok: true, value: { result: 'repeat' } })
+    expect(values.get(overrideKey(ACC))).toEqual({ draftsPerMonth: 20 })
+    apply(values, {
+      op: 'adminAct', session, nowMs: NOW + 3, idempotencyId: 'id-rm-ov', bodyHash: 'hash-id-rm-ov',
+      act: { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' },
+    })
+    expect(values.has(overrideKey(ACC))).toBe(false)
+    expect(values.get('overrideAccounts')).toEqual([OTHER])
   })
 })
 
