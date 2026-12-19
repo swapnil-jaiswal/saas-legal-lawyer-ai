@@ -1,5 +1,6 @@
 // M2: a retried piece goes back where its gap was, not after pieces that arrived while the gap was open.
-// When the review text before the saved spot changed, the recovered text is added at the end instead.
+// When the review text before the saved spot changed, the recovered text goes before the next later piece still
+// in the text, so spoken order is kept.
 // Recorder and client are fakes; invented words only.
 import { act, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -81,7 +82,7 @@ describe('retry keeps the order of the dictated pieces', () => {
     expect(screen.getByLabelText('box-Order note')).toBeInTheDocument()
   })
 
-  it('adds the recovered piece at the end when the review text before the gap changed', async () => {
+  it('puts the recovered piece before the next later piece still in the text when the text before the gap changed', async () => {
     render(harnessTree({ children: <Box /> }))
     focusBox('box-Order note')
     await clickNamed('Dictate')
@@ -101,7 +102,89 @@ describe('retry keeps the order of the dictated pieces', () => {
     })
     await retryGap(2)
     await reply(3, ok('two'))
-    expect(barNow().text).toBe('changed three two')
+    expect(barNow().text).toBe('changed two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('keeps adjacent gaps in spoken order when the later gap is retried first', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, { ok: false, error: 'offline' })
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([1, 2])
+
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('two three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([1])
+    await retryGap(1)
+    await reply(4, ok('one'))
+    expect(barNow().text).toBe('one two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('keeps adjacent gaps in spoken order when the earlier gap is retried first', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, { ok: false, error: 'offline' })
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+
+    await retryGap(1)
+    await reply(3, ok('one'))
+    expect(barNow().text).toBe('one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+    await retryGap(2)
+    await reply(4, ok('two'))
+    expect(barNow().text).toBe('one two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('anchors a failed piece after a done piece from the same parts update', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    // The day runs out on the first piece: the second is kept as failed in the same parts update.
+    await reply(0, ok('one', 0))
+    expect(barNow().text).toBe('one')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    await retryGap(2)
+    await reply(1, ok('two'))
+    expect(barNow().text).toBe('one two')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('orders two pieces failed in the same parts update after the done piece and by piece sequence', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one', 0))
+    expect(barNow().text).toBe('one')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2, 3])
+
+    await retryGap(3)
+    await reply(1, ok('three'))
+    await retryGap(2)
+    await reply(2, ok('two'))
+    expect(barNow().text).toBe('one two three')
     expect(barNow().gaps).toEqual([])
   })
 })

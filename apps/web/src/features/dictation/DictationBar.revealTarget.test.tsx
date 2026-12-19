@@ -438,6 +438,129 @@ describe('showTarget and the revealer', () => {
     expect(scrolls).toContain(box)
   })
 
+  it('expires a deferred Insert when the revealed box never takes focus and keeps the review text', async () => {
+    vi.useFakeTimers()
+    const StuckBox = () => {
+      const [value, setValue] = useState('')
+      const ref = useRef<HTMLTextAreaElement | null>(null)
+      const wrapRef = useRef<HTMLDivElement | null>(null)
+      useDictationRevealer('diary:1:', () => {
+        wrapRef.current?.removeAttribute('hidden')
+        return true
+      })
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              wrapRef.current?.setAttribute('hidden', '')
+            }}
+          >
+            Hide box
+          </button>
+          <div ref={wrapRef}>
+            <textarea
+              aria-label="box-Order note"
+              ref={ref}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </div>
+          <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey={BOX_KEY} label={LABEL} />
+        </>
+      )
+    }
+    render(harnessTree({ children: <StuckBox /> }))
+    await dictateKept('kept words')
+    expect(barNow().text).toBe('kept words')
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    const focusSpy = vi.spyOn(box, 'focus').mockImplementation(() => undefined)
+    await clickInAct('Hide box')
+    expect(box.closest('[hidden]')).not.toBeNull()
+
+    await act(async () => {
+      barNow().insert()
+      await flush()
+    })
+    // The revealer showed the box in the same turn, so Insert went down the immediate path, but focus did not land.
+    expect(box.closest('[hidden]')).toBeNull()
+    expect(focusSpy).toHaveBeenCalled()
+    expect(document.activeElement).not.toBe(box)
+    expect(box.value).toBe('')
+
+    await act(async () => {
+      vi.advanceTimersByTime(2100)
+      await flush()
+    })
+    await act(async () => {
+      fireEvent.focus(box)
+      await flush()
+    })
+    expect(box.value).toBe('')
+    expect(barNow().text).toBe('kept words')
+    expect(barNow().phase).toBe('review')
+  })
+
+  it('leaves the review intact and says the box is unavailable when Insert cannot reveal a hidden box', async () => {
+    const BlindBox = () => {
+      const [value, setValue] = useState('')
+      const [hidden, setHidden] = useState(false)
+      const ref = useRef<HTMLTextAreaElement | null>(null)
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setHidden(true)
+            }}
+          >
+            Hide box
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setHidden(false)
+            }}
+          >
+            Show box
+          </button>
+          <div hidden={hidden}>
+            <textarea
+              aria-label="box-Order note"
+              ref={ref}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </div>
+          <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey={BOX_KEY} label={LABEL} />
+        </>
+      )
+    }
+    render(harnessTree({ children: <BlindBox /> }))
+    await dictateKept('kept words')
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    await clickInAct('Hide box')
+    expect(box.closest('[hidden]')).not.toBeNull()
+
+    await act(async () => {
+      barNow().insert()
+      await flush()
+    })
+    expect(box.value).toBe('')
+    expect(barNow().text).toBe('kept words')
+    expect(barNow().phase).toBe('review')
+    expect(barNow().errorText).toBe('This box is unavailable right now.')
+
+    await clickInAct('Show box')
+    await act(async () => {
+      barNow().insert()
+      await flush()
+    })
+    expect(box.value).toBe('kept words')
+    expect(barNow().text).toBe('')
+    expect(barNow().errorText).toBeNull()
+  })
+
   it('falls through a revealer that declines first and opens the box in both registration orders', async () => {
     const Decline = () => {
       useDictationRevealer('diary:1:', (key) => {
