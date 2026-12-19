@@ -110,6 +110,11 @@ export const ParagraphEditor = ({
   const [undo, setUndo] = useState<ParagraphSnapshot | null>(null);
   // True while Cancel has raised the inline choice for words that differ from the stored ones (decision 6.6).
   const [asking, setAsking] = useState(false);
+  // True once a save was refused because Arzi is drafting the section: a short line says why, until the drafting ends.
+  const [refusedBusy, setRefusedBusy] = useState(false);
+  useEffect(() => {
+    if (!disabled) setRefusedBusy(false);
+  }, [disabled]);
   // Piece Q2: a container (SectionCard's revealer) asks the box to open; a raised signal opens it once.
   const openedSignal = useRef(openSignal ?? 0);
   useEffect(() => {
@@ -166,8 +171,11 @@ export const ParagraphEditor = ({
     if (typing === null) return true;
     // While the section is busy (being drafted or redrafted) Save is disabled, and every way of saving (Ctrl+Enter,
     // the unsaved choice, a guarded change of stage) refuses the same way: an edit stored now would go into the
-    // revision the reply is about to replace. The words stay in the box.
-    if (disabled) return false;
+    // revision the reply is about to replace. The words stay in the box, and a status line says why.
+    if (disabled) {
+      setRefusedBusy(true);
+      return false;
+    }
     const text = typing.trim();
     if (text === '') {
       setProblem(true);
@@ -325,6 +333,7 @@ export const ParagraphEditor = ({
         </div>
       ) : null}
       {problem ? <p role="alert" style={problemStyle}>{t('paragraph_edit.blank')}</p> : null}
+      {refusedBusy && disabled ? <p role="status" style={noteStyle}>{t('design_v.save_refused_busy')}</p> : null}
       <p className="muted" style={noteStyle}>{t('paragraph_edit.marks_kept')}</p>
       <p className="muted" style={noteStyle}>{t('paragraph_edit.lapse_note')}</p>
     </div>

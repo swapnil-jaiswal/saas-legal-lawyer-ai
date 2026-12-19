@@ -183,6 +183,18 @@ describe('PaperSheet', () => {
     expect(within(screen.getByRole('region', { name: 'Grounds' })).queryByRole('combobox')).not.toBeInTheDocument();
   });
 
+  it('disables Basis of verification while Arzi drafts that section, and leaves it alone otherwise', () => {
+    const facts: SectionDraft = { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [rev(['The petitioner was appointed.'])] };
+    const onSetBasis = vi.fn();
+    const base = { catalogue: [spec('facts', 'petition', 'Facts', 'model'), ...catalogue.slice(1)], sections: { facts, grounds, synopsis }, onSetBasis };
+    const { unmount } = setup({ ...base, busy: 'facts' });
+    expect(within(screen.getByRole('region', { name: 'Facts' })).getByRole('combobox', { name: 'Basis of verification' })).toBeDisabled();
+    unmount();
+    setup({ ...base, busy: 'grounds' });
+    expect(within(screen.getByRole('region', { name: 'Facts' })).getByRole('combobox', { name: 'Basis of verification' })).toBeEnabled();
+  });
+
   it('says "No dates to include" with an "Add dates" link when the List of dates has no row', async () => {
     const withDates = [spec('list_of_dates', 'petition', 'List of dates', 'code'), ...catalogue.slice(1)];
     const onAddDates = vi.fn();

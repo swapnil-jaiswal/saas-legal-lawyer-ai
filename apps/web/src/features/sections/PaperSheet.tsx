@@ -196,9 +196,18 @@ export function PaperSheet({
     if (back === null || root === null) return;
     // Used once: the workspace clears it, whether or not the paragraph is still on the paper.
     returnUsedRef.current?.();
-    const target = Array.from(root.querySelectorAll<HTMLElement>('[data-return]'))
-      .find((el) => el.dataset.return === `${back.sectionId}:${back.paragraphId}`);
+    const key = `${back.sectionId}:${back.paragraphId}`;
+    const button = Array.from(root.querySelectorAll<HTMLElement>('[data-return]')).find((el) => el.dataset.return === key);
+    // The Edit button when it can take the focus. While its section is being drafted the button is disabled, and a
+    // paragraph may be gone after a redraft: then the paragraph itself, else its section's heading, takes the focus
+    // (tabIndex -1, out of the Tab order), so the focus never falls to the page.
+    const usable = button !== undefined && !(button instanceof HTMLButtonElement && button.disabled);
+    const target: HTMLElement | undefined = usable ? button
+      : Array.from(root.querySelectorAll<HTMLElement>('[data-return-para]')).find((el) => el.dataset.returnPara === key)
+        ?? Array.from(root.querySelectorAll<HTMLElement>('[data-return-section]'))
+          .find((el) => el.dataset.returnSection === back.sectionId);
     if (target === undefined) return;
+    if (!usable && !target.hasAttribute('tabindex')) target.tabIndex = -1;
     if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
     target.focus();
   }, []);
@@ -312,14 +321,15 @@ export function PaperSheet({
           const asksBasis = onSetBasis !== undefined && sectionAsksBasis(spec.document, spec.id);
           return (
             <section key={spec.id} className="paper-sheet__section" aria-label={title}>
-              <h2 className="paper-sheet__heading">{title}</h2>
+              <h2 className="paper-sheet__heading" data-return-section={spec.id}>{title}</h2>
               {paragraphs.length === 0 ? (
                 <p className="paper-sheet__empty">{t('stagesix_paper.code_section_note')}</p>
               ) : paragraphs.map((paragraph) => {
                 const label = labels.get(paragraph.id);
                 return (
                   <div key={paragraph.id} className="paper-sheet__para-row">
-                    <p className={label === undefined ? 'paper-sheet__para paper-sheet__para--nolabel' : 'paper-sheet__para'}>
+                    <p className={label === undefined ? 'paper-sheet__para paper-sheet__para--nolabel' : 'paper-sheet__para'}
+                      data-return-para={`${spec.id}:${paragraph.id}`}>
                       {label === undefined ? null : (
                         <>
                           <span className="paper-sheet__para-label">{label}</span>{' '}
@@ -347,7 +357,7 @@ export function PaperSheet({
                           {t('polish_paper.basis_of_verification')}
                         </label>
                         <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 44 }}
-                          value={paragraph.basis ?? ''}
+                          value={paragraph.basis ?? ''} disabled={busy === spec.id}
                           onChange={(event) => onSetBasis?.(spec.id, paragraph.id,
                             event.target.value === '' ? null : event.target.value as Basis)}>
                           <option value="">{t('polish_paper.choose_basis')}</option>

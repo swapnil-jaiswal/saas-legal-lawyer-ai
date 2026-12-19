@@ -167,6 +167,29 @@ describe('PaperSheet: editing a paragraph', () => {
       returnTo: { sectionId: 'grounds', paragraphId: '' } });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change this section' }));
   });
+
+  it('gives the focus to the paragraph itself when its Edit button is disabled while the section is drafted', () => {
+    setup({ sections: { grounds: drafted('grounds', ['First.', 'Second.']) }, busy: 'grounds',
+      returnTo: { sectionId: 'grounds', paragraphId: 'grounds-p2' } });
+    expect(screen.getByRole('button', { name: 'Edit paragraph 2' })).toBeDisabled();
+    const focused = document.activeElement;
+    expect(focused).not.toBe(document.body);
+    expect(focused?.tagName).toBe('P');
+    expect(focused).toHaveTextContent('Second.');
+    expect(focused).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('gives the focus to the section heading when the paragraph is gone, busy or not', () => {
+    const { unmount } = setup({ sections: { grounds: drafted('grounds', ['First.']) },
+      returnTo: { sectionId: 'grounds', paragraphId: 'grounds-p9' } });
+    const heading = within(screen.getByRole('region', { name: 'Grounds' })).getByRole('heading', { level: 2 });
+    expect(document.activeElement).toBe(heading);
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    unmount();
+    setup({ sections: { grounds: drafted('grounds', ['First.']) }, busy: 'grounds',
+      returnTo: { sectionId: 'grounds', paragraphId: 'grounds-p9' } });
+    expect(document.activeElement).toBe(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('heading', { level: 2 }));
+  });
 });
 
 describe('citedAt', () => {
