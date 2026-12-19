@@ -211,10 +211,12 @@ for (const viewport of VIEWPORTS) {
       await facts.click();
       // The header names the focused box.
       await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
-      // Clicking a box that does not register a dictation target keeps the name on the last registered box.
+      // The impugned order box is a dictation target too (Chrome on Android, 20 Dec 2026): the header follows it.
       const order = page.getByRole('textbox', { name: 'Impugned order', exact: true });
       if (await order.count() === 1 && await order.isVisible()) {
         await order.click();
+        await expect(header.getByText('Dictate into Impugned order', { exact: true })).toBeVisible();
+        await facts.click();
         await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
       }
 
