@@ -5,6 +5,7 @@ import type { InterviewProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { useDictationRevealer } from '../dictation/dictationBar';
 import { useWide } from '../../ui/useWide';
 
 // The seven topics of the plan, in plan order. The name is the interview's own wording, held as a key so it is read in
@@ -172,6 +173,18 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
   const [index, setIndex] = useState(0);
   const wide = useWide();
   const oneAtATime = wide && mode === 'interview';
+
+  // Both one-at-a-time views mount only the current topic's answer box. Show switches the view to the topic that
+  // holds the box; a boxKey for a topic that is not one of the seven cannot be shown, so return false.
+  useDictationRevealer('interview:', (boxKey) => {
+    if (boxKey === 'interview:stay:interim_relief') return true
+    const match = /^interview:([a-z_]+):answer$/.exec(boxKey)
+    if (match === null) return false
+    const at = TOPICS.findIndex((entry) => entry.topic === match[1])
+    if (at < 0) return false
+    setIndex(at)
+    return true
+  })
 
   const current = TOPICS[index] ?? TOPICS[0];
 

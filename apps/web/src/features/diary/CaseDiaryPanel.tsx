@@ -25,6 +25,7 @@ import { useUiLang } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { EmptyState } from '../../ui/EmptyState';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { useDictationRevealer } from '../dictation/dictationBar';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 export interface CaseDiaryPanelProps {
@@ -261,6 +262,20 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
     const date = item.hearingDate ?? item.nextDate ?? ''
     if (date !== '') dateCounts.set(date, (dateCounts.get(date) ?? 0) + 1)
   }
+  // The panel folds its rows away when closed, so a diary box that is not mounted is brought back by opening the
+  // panel. An entry that no longer exists (removed, or a field with no box) cannot be shown: return false.
+  useDictationRevealer('diary:', (boxKey) => {
+    const rest = boxKey.slice('diary:'.length)
+    const cut = rest.lastIndexOf(':')
+    if (cut < 0) return false
+    const id = rest.slice(0, cut)
+    const field = rest.slice(cut + 1)
+    if (field !== 'order_note' && field !== 'to_do') return false
+    if (!liveRows.some((item) => item.id === id)) return false
+    setOpen(true)
+    return true
+  })
+
   const labelPrefixes = new Map<string, string>()
   liveRows.forEach((item, at) => {
     const date = item.hearingDate ?? item.nextDate ?? ''
