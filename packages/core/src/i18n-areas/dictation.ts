@@ -38,6 +38,18 @@ export const dictationWords: UiCatalogue = {
     en: 'Names you say, and personal words you save, go to the speech service as they are.',
     hi: 'आप जो नाम बोलते हैं और जो व्यक्तिगत शब्द सहेजते हैं, वे वैसे ही वाणी सेवा तक जाते हैं।',
   },
+  'dictation.mic.no_box': {
+    en: 'Click in a box in the draft first, then press Dictate.',
+    hi: 'पहले ड्राफ़्ट के किसी बॉक्स में क्लिक करें, फिर “बोलकर लिखें” दबाएँ।',
+  },
+  'dictation.mic.no_box_header_touch': {
+    en: 'Tap a box in the draft first, then tap Dictate.',
+    hi: 'पहले ड्राफ़्ट के किसी बॉक्स पर टैप करें, फिर “बोलकर लिखें” पर टैप करें।',
+  },
+  'dictation.mic.no_box_touch': {
+    en: 'Tap a box in the draft first, then tap the mic.',
+    hi: 'पहले ड्राफ़्ट के किसी बॉक्स पर टैप करें, फिर माइक पर टैप करें।',
+  },
   'dictation.notice.read_more': { en: 'Read more', hi: 'और पढ़ें' },
   'dictation.notice.read_less': { en: 'Show less', hi: 'कम दिखाएँ' },
   'dictation.notice.not_now': { en: 'Not now', hi: 'अभी नहीं' },

@@ -519,7 +519,7 @@ test('switching the draft tab while recording keeps the spoken text in the revie
 
 // ---- 375 px ------------------------------------------------------------------------------------------------
 
-test('at 375 px Stop is visible and stands clear of the bar at the foot', async ({ page }) => {
+test('at 375 px the mic stands at the foot and Stop takes its place in the listening bar', async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 375, height: 812 });
   const world = await fakeDictationRelay(page);
@@ -535,29 +535,48 @@ test('at 375 px Stop is visible and stands clear of the bar at the foot', async 
   const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
   const bar = reviewBar(page);
   await facts.fill('Invented phone facts.');
-  await startFromHeader(page, facts);
-  const stop = headerButton(page, STOP);
+  await facts.click();
+  await expect(draftHeader(page).getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+
+  // The header has no Dictate button at this width; the mic at the foot is the one.
+  await expect(headerButton(page, DICTATE)).toBeHidden();
+  const mic = page.locator('.dictation-mic').getByRole('button', { name: DICTATE, exact: true });
+  await expect(mic).toBeVisible();
+  const micBox = (await mic.boundingBox())!;
+  expect(Math.abs(micBox.x + micBox.width / 2 - 375 / 2), 'the mic stands in the middle').toBeLessThanOrEqual(2);
+  expect(micBox.y + micBox.height, 'the mic ends inside the window').toBeLessThanOrEqual(812);
+  expect(micBox.height).toBeGreaterThanOrEqual(44);
+  const nav = await page.locator('.app-layout__nav').boundingBox();
+  expect(nav, 'a phone has a bottom navigation').not.toBeNull();
+  expect(nav!.y, 'the navigation stands at the foot').toBeGreaterThan(812 / 2);
+  expect(micBox.y + micBox.height, 'the mic stands above the bottom navigation').toBeLessThanOrEqual(nav!.y + 1);
+  // The page can scroll a long way; the mic stays at the foot.
+  await page.mouse.wheel(0, 2000);
+  await expect(mic).toBeInViewport();
+  await facts.scrollIntoViewIfNeeded();
+  await mic.click();
+
+  const stop = bar.getByRole('button', { name: STOP, exact: true });
   await expect(stop).toBeVisible({ timeout: 10_000 });
   await expect(bar.getByText('Listening…')).toBeVisible();
+  await expect(mic, 'the mic hides while the listening bar shows').toBeHidden();
+  // No empty box while listening.
+  await expect(bar.getByLabel('Dictated text to check')).toBeHidden();
   await waitOneSecond(page);
 
-  // Bring Stop to where a thumb would press it and measure it against the window and the review bar at the foot.
-  await stop.scrollIntoViewIfNeeded();
   const stopBox = (await stop.boundingBox())!;
   const barBox = (await bar.boundingBox())!;
-  expect(stopBox.x).toBeGreaterThanOrEqual(0);
-  expect(stopBox.x + stopBox.width).toBeLessThanOrEqual(375);
-  expect(stopBox.y).toBeGreaterThanOrEqual(0);
+  expect(Math.abs(stopBox.x + stopBox.width / 2 - 375 / 2), 'Stop stands in the middle').toBeLessThanOrEqual(2);
   expect(stopBox.y + stopBox.height, 'Stop ends inside the window').toBeLessThanOrEqual(812);
-  expect(stopBox.y + stopBox.height, 'Stop ends above the review bar at the foot').toBeLessThanOrEqual(barBox.y + 1);
+  expect(stopBox.height).toBeGreaterThanOrEqual(44);
   expect(barBox.y + barBox.height, 'the review bar stands at the foot').toBeLessThanOrEqual(812 + 1);
   // On a phone the review bar takes the place of the bottom navigation while it is open.
   expect(await page.evaluate<string | undefined>('document.body.dataset.dictationBar')).toBe('open');
 
   // Nothing lies over Stop: at the centre of Stop the page answers with Stop itself.
   const hit = await page.evaluate<{ covered: boolean; under: string }>(`(() => {
-    const stop = Array.from(document.querySelectorAll('.draft-header button')).find((b) => (b.textContent || '').trim() === ${JSON.stringify(STOP)});
-    if (stop === undefined) return { covered: true, under: 'no Stop button' };
+    const stop = document.querySelector('.dictation-bar__stop');
+    if (stop === null) return { covered: true, under: 'no Stop button' };
     const rect = stop.getBoundingClientRect();
     const at = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     const under = at === null ? 'nothing' : at.tagName.toLowerCase() + ' "' + (at.textContent || '').trim().slice(0, 30) + '"';

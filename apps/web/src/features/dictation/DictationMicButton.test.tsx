@@ -1,0 +1,281 @@
+// The phone and tablet layout of dictation (owner, 19 Dec 2026): below the laptop width the header's Dictate button
+// gives way to a mic at the foot of the screen, Stop stands in the listening bar, and a press with no box chosen
+// says what to do. matchMedia is stubbed per test; jsdom has none of its own (test-setup answers false).
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { UiLangProvider } from '../../i18n/language'
+import { DictationBarContext } from './dictationBar'
+import type { DictationBar } from './dictationBar'
+import { DictationReviewBar } from './DictationReviewBar'
+import { DictationToolbar } from './DictationToolbar'
+import { readFootOffset } from './dictationScreen'
+
+/** The mic's own live region: always there, filled only by a nudge. */
+const micStatus = (): HTMLElement => document.querySelector('.dictation-mic [role="status"]') as HTMLElement
+
+const makeBar = (overrides: Partial<DictationBar> = {}): DictationBar => ({
+  enabled: true,
+  phase: 'idle',
+  target: { boxKey: 'para-4', label: 'Paragraph 4', visible: true },
+  elapsedMs: 0,
+  level: 0,
+  secondsLeftToday: 600,
+  text: '',
+  newest: null,
+  gaps: [],
+  canInsert: false,
+  canUndo: false,
+  language: 'en',
+  errorText: null,
+  start: vi.fn(),
+  stop: vi.fn(),
+  insert: vi.fn(),
+  discard: vi.fn(),
+  undo: vi.fn(),
+  retry: vi.fn(),
+  dropGap: vi.fn(),
+  showTarget: vi.fn(),
+  setText: vi.fn(),
+  setLanguage: vi.fn(),
+  ...overrides,
+})
+
+const tree = (bar: DictationBar, lang: 'en' | 'hi' = 'en') => (
+  <UiLangProvider value={lang}>
+    <DictationBarContext.Provider value={bar}>
+      <DictationToolbar force />
+      <DictationReviewBar force />
+    </DictationBarContext.Provider>
+  </UiLangProvider>
+)
+
+const stubScreen = (narrow: boolean, touch: boolean): void => {
+  window.matchMedia = ((query: string) =>
+    ({
+      matches: query.includes('max-width: 1023') ? narrow : query.includes('pointer: coarse') ? touch : false,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList) as typeof window.matchMedia
+}
+
+describe('dictation below the laptop width', () => {
+  let before: typeof window.matchMedia
+  beforeEach(() => {
+    before = window.matchMedia
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    window.matchMedia = before
+    vi.useRealTimers()
+    delete document.body.dataset.dictationMic
+  })
+
+  it('puts the mic at the foot of the screen in place of the header button, and a tap starts', () => {
+    stubScreen(true, true)
+    const bar = makeBar()
+    const view = render(tree(bar))
+    const buttons = screen.getAllByRole('button', { name: 'Dictate' })
+    expect(buttons).toHaveLength(1)
+    const mic = buttons[0]!
+    expect(mic).toHaveClass('dictation-mic__button')
+    // Drawn into <body>, outside the toolbar, so it stays at the foot of the screen as the page scrolls.
+    expect(view.container.contains(mic)).toBe(false)
+    expect(document.body.dataset.dictationMic).toBe('on')
+    expect(fireEvent.mouseDown(mic)).toBe(false)
+    fireEvent.click(mic)
+    expect(bar.start).toHaveBeenCalledTimes(1)
+    view.unmount()
+    expect(document.body.dataset.dictationMic).toBeUndefined()
+  })
+
+  it('says to tap a box first when none is chosen, and does not start', () => {
+    stubScreen(true, true)
+    const bar = makeBar({ target: null })
+    const view = render(tree(bar))
+    // The live region is there, empty, before the nudge (screen readers miss regions that arrive with their text).
+    expect(micStatus()).toHaveTextContent('')
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(bar.start).not.toHaveBeenCalled()
+    expect(micStatus()).toHaveTextContent('Tap a box in the draft first, then tap the mic.')
+    // The visible bubble is not read a second time.
+    expect(document.querySelector('.dictation-mic__nudge')).toHaveAttribute('aria-hidden', 'true')
+    act(() => {
+      vi.advanceTimersByTime(4100)
+    })
+    expect(micStatus()).toHaveTextContent('')
+    expect(document.querySelector('.dictation-mic__nudge')).toBeNull()
+    view.unmount()
+  })
+
+  it('says it in Hindi', () => {
+    stubScreen(true, true)
+    render(tree(makeBar({ target: null }), 'hi'))
+    fireEvent.click(screen.getByRole('button', { name: 'बोलकर लिखें' }))
+    expect(micStatus()).toHaveTextContent('पहले ड्राफ़्ट के किसी बॉक्स पर टैप करें, फिर माइक पर टैप करें।')
+  })
+
+  it('stands Stop in the listening bar where the mic was, and hides the mic and the header Stop', () => {
+    stubScreen(true, true)
+    const bar = makeBar({ phase: 'listening', elapsedMs: 3000 })
+    render(tree(bar))
+    const stops = screen.getAllByRole('button', { name: 'Stop' })
+    expect(stops).toHaveLength(1)
+    expect(stops[0]).toHaveClass('dictation-bar__stop')
+    // Insert and Discard wait for the words; while listening only Stop is offered here.
+    expect(screen.queryByRole('button', { name: /Insert/ })).toBeNull()
+    fireEvent.click(stops[0]!)
+    expect(bar.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the laptop layout at laptop width: header Dictate, no foot mic, Insert in the bar', () => {
+    stubScreen(false, false)
+    const bar = makeBar({ phase: 'review', text: 'Words', canInsert: true })
+    render(tree(bar))
+    expect(document.querySelector('.dictation-mic')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Dictate' })).toHaveClass('dictation-toolbar__button--dictate')
+    expect(screen.getByRole('button', { name: 'Insert into Paragraph 4' })).toBeEnabled()
+  })
+
+  it('on a laptop a press with no box chosen highlights the hint and says why', () => {
+    stubScreen(false, false)
+    const bar = makeBar({ target: null })
+    render(tree(bar))
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(bar.start).not.toHaveBeenCalled()
+    expect(document.querySelector('.dictation-toolbar__target--nudge')).not.toBeNull()
+    expect(screen.getByText('Click in a box in the draft first, then press Dictate.')).toBeInTheDocument()
+  })
+
+  it('on a laptop the shortcut with no box chosen nudges too, and starts nothing', () => {
+    stubScreen(false, false)
+    const bar = makeBar({ target: null })
+    render(tree(bar))
+    fireEvent.keyDown(document, { key: 'y', ctrlKey: true, shiftKey: true })
+    expect(bar.start).not.toHaveBeenCalled()
+    expect(screen.getByText('Click in a box in the draft first, then press Dictate.')).toBeInTheDocument()
+  })
+
+  it('on a wide touch screen the header nudge says Tap', () => {
+    stubScreen(false, true)
+    render(tree(makeBar({ target: null })))
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(screen.getByText('Tap a box in the draft first, then tap Dictate.')).toBeInTheDocument()
+  })
+
+  it('names the chosen box as the mic\'s description', () => {
+    stubScreen(true, true)
+    render(tree(makeBar()))
+    const mic = screen.getByRole('button', { name: 'Dictate' })
+    expect(mic).toHaveAccessibleDescription('Dictate into Paragraph 4')
+  })
+
+  it('offers Dictate again in the bar once the words are back, so a phone can say more before Insert', () => {
+    stubScreen(true, true)
+    const bar = makeBar({ phase: 'review', text: 'Words', canInsert: true })
+    render(tree(bar))
+    // In a browser the foot mic is hidden while the bar is open (CSS); jsdom keeps it, so look inside the bar.
+    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate' })
+    expect(again).toHaveClass('dictation-bar__dictate')
+    expect(fireEvent.mouseDown(again)).toBe(false)
+    fireEvent.click(again)
+    expect(bar.start).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Insert into Paragraph 4' })).toBeEnabled()
+  })
+
+  it('keeps the caret where it is when Stop is pressed, and moves focus from the mic to Stop and on to the box', () => {
+    stubScreen(true, true)
+    const idle = makeBar()
+    const view = render(tree(idle))
+    screen.getByRole('button', { name: 'Dictate' }).focus()
+    view.rerender(tree(makeBar({ phase: 'listening' })))
+    const stop = screen.getByRole('button', { name: 'Stop' })
+    expect(stop).toHaveFocus()
+    expect(fireEvent.mouseDown(stop)).toBe(false)
+    fireEvent.click(stop)
+    view.rerender(tree(makeBar({ phase: 'review', text: 'Words' })))
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toHaveFocus()
+  })
+})
+
+describe('focus from the bar\'s Dictate', () => {
+  let before: typeof window.matchMedia
+  beforeEach(() => {
+    before = window.matchMedia
+  })
+  afterEach(() => {
+    window.matchMedia = before
+  })
+
+  it('moves to Stop when the bar\'s Dictate is pressed from the keyboard', () => {
+    stubScreen(true, false)
+    const view = render(tree(makeBar({ phase: 'review', text: 'Words' })))
+    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate' })
+    again.focus()
+    fireEvent.click(again)
+    view.rerender(tree(makeBar({ phase: 'listening', text: 'Words' })))
+    expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus()
+  })
+})
+
+describe('where the mic stands', () => {
+  const realViewport = window.visualViewport
+  const setViewport = (height: number, scale = 1): void => {
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: { height, offsetTop: 0, scale, addEventListener: () => undefined, removeEventListener: () => undefined },
+    })
+  }
+  const addNav = (top: number, height: number): HTMLElement => {
+    const nav = document.createElement('nav')
+    nav.className = 'app-layout__nav'
+    nav.getBoundingClientRect = () => ({ top, height, bottom: top + height, left: 0, right: 390, width: 390, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    document.body.appendChild(nav)
+    return nav
+  }
+  beforeEach(() => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+  })
+  afterEach(() => {
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: realViewport })
+    document.querySelectorAll('.app-layout__nav').forEach((n) => n.remove())
+    delete document.body.dataset.dictationBar
+  })
+
+  it('stands over a navigation stuck to the foot', () => {
+    setViewport(844)
+    addNav(788, 56)
+    expect(readFootOffset()).toEqual({ px: 56, keyboard: false })
+  })
+
+  it('stands over the keyboard when it is open, and goes compact', () => {
+    setViewport(500)
+    addNav(788, 56)
+    expect(readFootOffset()).toEqual({ px: 344, keyboard: true })
+  })
+
+  it('does not take a pinch-zoom for the keyboard', () => {
+    setViewport(400, 2)
+    addNav(788, 56)
+    expect(readFootOffset()).toEqual({ px: 56, keyboard: false })
+  })
+
+  it('stands at the foot when the navigation is at the top (a tablet)', () => {
+    setViewport(844)
+    addNav(60, 56)
+    expect(readFootOffset()).toEqual({ px: 0, keyboard: false })
+  })
+
+  it('keeps its place while the listening bar hides the navigation', () => {
+    setViewport(844)
+    addNav(0, 0)
+    document.body.dataset.dictationBar = 'open'
+    expect(readFootOffset({ px: 56, keyboard: false })).toEqual({ px: 56, keyboard: false })
+    delete document.body.dataset.dictationBar
+    expect(readFootOffset({ px: 56, keyboard: false })).toEqual({ px: 0, keyboard: false })
+  })
+})

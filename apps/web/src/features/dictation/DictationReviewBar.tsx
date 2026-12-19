@@ -21,6 +21,7 @@ import {
   useDictationBar,
 } from './dictationBar'
 import type { DictationBarLanguage, DictationBarPhase } from './dictationBar'
+import { useNarrowScreen } from './dictationScreen'
 import './dictationBar.css'
 
 export interface DictationReviewBarProps {
@@ -69,6 +70,11 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const awayRef = useRef(away)
   awayRef.current = away
   const [viewportBottom, setViewportBottom] = useState(0)
+  const narrow = useNarrowScreen()
+  // Once the words' box has shown in a listening run it stays until the run ends, so clearing it never hides it
+  // under the advocate's caret (PH H1 / M1).
+  const editorShownRef = useRef(false)
+  const stopRef = useRef<HTMLButtonElement | null>(null)
 
   const phase: DictationBarPhase = bar?.phase ?? 'idle'
   const listening = phase === 'listening'
@@ -107,6 +113,27 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
 
   const newestKey = newest === null ? '' : `${newest.start}:${newest.end}`
 
+  // Focus follows the swap of controls on a narrow screen: from the mic to Stop when listening starts, and from Stop
+  // to the words' box when it ends, so a screen reader or keyboard user does not land on <body> (PH M2).
+  const stopHadFocusRef = useRef(false)
+  // The bar's own Dictate (review, error, paused) unmounts when listening starts; a keyboard or screen-reader press
+  // on it hands the focus to Stop, as the mic does (PI M-a).
+  const dictateHadFocusRef = useRef(false)
+  useEffect(() => {
+    if (!visible || !narrow) return
+    if (listening) {
+      const active = document.activeElement
+      const fromMic = active instanceof HTMLElement && active.classList.contains('dictation-mic__button')
+      if (fromMic || dictateHadFocusRef.current) stopRef.current?.focus()
+      dictateHadFocusRef.current = false
+      return
+    }
+    if (stopHadFocusRef.current) {
+      stopHadFocusRef.current = false
+      textareaRef.current?.focus()
+    }
+  }, [visible, narrow, listening])
+
   // Arriving phrases scroll to the bottom only while the advocate is still at the end. Never move their caret.
   useEffect(() => {
     if (!visible || newestKey === '' || composing || awayRef.current) return
@@ -137,6 +164,14 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   else if (phase === 'review') announcement = t('dictation.bar.ready_review')
 
   const shownText = composing ? draft : text
+  // While listening, no empty box: the words' box appears with the first words (owner, 19 Dec 2026).
+  if (!listening) editorShownRef.current = false
+  else if (shownText !== '' || composing) editorShownRef.current = true
+  const showEditor = !listening || editorShownRef.current
+  // Below the laptop width the header's Stop and Dictate are hidden: Stop stands here while listening, where the
+  // mic was, and Dictate stands beside Insert and Discard once the words are back, to say more (PH H2).
+  const stopHere = narrow && listening
+  const dictateHere = narrow && bar.enabled && (phase === 'review' || phase === 'error' || phase === 'paused')
 
   const atScrollEnd = (box: HTMLTextAreaElement): boolean =>
     box.scrollHeight - box.scrollTop - box.clientHeight <= 4
@@ -256,7 +291,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
 
       {phase === 'writing' ? <p className="dictation-bar__writing">{t('dictation.bar.writing')}</p> : null}
 
-      <div className="dictation-bar__editor">
+      <div className="dictation-bar__editor" hidden={!showEditor}>
         {newest !== null ? (
           <div className="dictation-bar__mirror" aria-hidden="true">
             {text.slice(0, Math.max(0, newest.start))}
@@ -327,28 +362,68 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
         </button>
       ) : null}
 
-      <div className="dictation-bar__actions">
-        <button
-          type="button"
-          className="dictation-bar__btn dictation-bar__btn--primary"
-          disabled={!bar.canInsert}
-          onClick={() => {
-            bar.insert()
-          }}
-        >
-          {insertLabel}
-        </button>
-        <button
-          type="button"
-          className="dictation-bar__btn"
-          disabled={listening}
-          onClick={() => {
-            bar.discard()
-          }}
-        >
-          {t('dictation.preview.discard')}
-        </button>
-      </div>
+      {stopHere ? (
+        <div className="dictation-bar__actions dictation-bar__actions--stop">
+          <button
+            ref={stopRef}
+            type="button"
+            className="dictation-bar__stop"
+            onMouseDown={(event) => {
+              event.preventDefault()
+            }}
+            onClick={() => {
+              stopHadFocusRef.current = document.activeElement === stopRef.current
+              bar.stop()
+            }}
+          >
+            <span className="dictation-bar__stop-square" aria-hidden="true" />
+            {t('dictation.button.stop')}
+          </button>
+        </div>
+      ) : (
+        <div className="dictation-bar__actions">
+          <button
+            type="button"
+            className="dictation-bar__btn dictation-bar__btn--primary"
+            disabled={!bar.canInsert}
+            onClick={() => {
+              bar.insert()
+            }}
+          >
+            {insertLabel}
+          </button>
+          <button
+            type="button"
+            className="dictation-bar__btn"
+            disabled={listening}
+            onClick={() => {
+              bar.discard()
+            }}
+          >
+            {t('dictation.preview.discard')}
+          </button>
+          {dictateHere ? (
+            <button
+              type="button"
+              className="dictation-bar__btn dictation-bar__dictate"
+              disabled={bar.target === null}
+              onMouseDown={(event) => {
+                event.preventDefault()
+              }}
+              onClick={(event) => {
+                dictateHadFocusRef.current = document.activeElement === event.currentTarget
+                bar.start()
+              }}
+            >
+              <svg className="dictation-toolbar__mic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7" fill="none" />
+              </svg>
+              {t('dictation.button.dictate')}
+            </button>
+          ) : null}
+        </div>
+      )}
     </div>
   )
 }

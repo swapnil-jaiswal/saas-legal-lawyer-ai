@@ -1,0 +1,143 @@
+// The mic at the foot of a phone or tablet screen (owner, 19 Dec 2026: the Dictate button in the draft header scrolled
+// out of reach, and so did Stop). Below the laptop width it replaces the header's Dictate button: a round mic in the
+// middle, just above the bottom navigation, or a smaller one at the side just above the keyboard when the keyboard
+// is open. One tap starts; while the listening bar shows, the mic hides and the bar offers Stop (and, after it,
+// Dictate again) in the same place. A tap with no box chosen says so instead of doing nothing. It is drawn into
+// <body>, so a modal that makes the page inert hides it.
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, FC } from 'react'
+import { createPortal } from 'react-dom'
+import { useT } from '../../i18n/language'
+import { useDictationBar } from './dictationBar'
+import { readFootOffset, useTouchScreen } from './dictationScreen'
+import type { FootOffset } from './dictationScreen'
+
+const NUDGE_MS = 4000
+
+export interface DictationMicButtonProps {
+  /** The id of the header line that names the box ("Dictate into …"), read as the mic's description. */
+  describedBy?: string
+}
+
+export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy }) => {
+  const bar = useDictationBar()
+  const t = useT()
+  const touch = useTouchScreen()
+  const [foot, setFoot] = useState<FootOffset>(() => readFootOffset())
+  const footRef = useRef(foot)
+  footRef.current = foot
+  const [nudge, setNudge] = useState(false)
+  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    let frame = 0
+    const measure = (): void => {
+      frame = 0
+      const next = readFootOffset(footRef.current)
+      if (next.px !== footRef.current.px || next.keyboard !== footRef.current.keyboard) setFoot(next)
+    }
+    // Scrolling fires often; measure once per frame.
+    const update = (): void => {
+      if (frame !== 0) return
+      frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(measure) : 0
+      if (frame === 0) measure()
+    }
+    measure()
+    const viewport = window.visualViewport
+    viewport?.addEventListener('resize', update)
+    viewport?.addEventListener('scroll', update)
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, { passive: true })
+    // The bar opening or closing changes nothing the events above see; nor does the navigation growing.
+    const bodyWatch =
+      typeof MutationObserver === 'function' ? new MutationObserver(update) : null
+    bodyWatch?.observe(document.body, { attributes: true, attributeFilter: ['data-dictation-bar'] })
+    const nav = document.querySelector('.app-layout__nav')
+    const navWatch = typeof ResizeObserver === 'function' && nav !== null ? new ResizeObserver(update) : null
+    if (nav !== null) navWatch?.observe(nav)
+    return () => {
+      if (frame !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+      viewport?.removeEventListener('resize', update)
+      viewport?.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update)
+      bodyWatch?.disconnect()
+      navWatch?.disconnect()
+    }
+  }, [])
+
+  // The page keeps room at its foot so the mic never sits over the last lines.
+  useEffect(() => {
+    document.body.dataset.dictationMic = 'on'
+    return () => {
+      delete document.body.dataset.dictationMic
+    }
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
+    },
+    [],
+  )
+
+  // A box chosen after a nudge takes the nudge away.
+  const hasTarget = bar !== null && bar.target !== null
+  useEffect(() => {
+    if (hasTarget) setNudge(false)
+  }, [hasTarget])
+
+  if (bar === null || typeof document === 'undefined') return null
+
+  const writing = bar.phase === 'writing'
+  const style = {
+    bottom: foot.px > 0 ? `${foot.px + 12}px` : 'calc(12px + env(safe-area-inset-bottom, 0px))',
+  } as CSSProperties
+  const nudgeText = t(touch ? 'dictation.mic.no_box_touch' : 'dictation.mic.no_box')
+
+  const mic = (
+    <div
+      className={foot.keyboard ? 'dictation-mic dictation-mic--compact' : 'dictation-mic'}
+      style={style}
+    >
+      {/* The live region is always there, empty until a nudge, so screen readers hear the words when they come. */}
+      <p className="visually-hidden" role="status">
+        {nudge ? nudgeText : ''}
+      </p>
+      {nudge ? (
+        <p className="dictation-mic__nudge" aria-hidden="true">
+          {nudgeText}
+        </p>
+      ) : null}
+      <button
+        type="button"
+        className="dictation-mic__button"
+        disabled={writing}
+        aria-describedby={describedBy}
+        onMouseDown={(event) => {
+          // Keeps focus, the caret and the keyboard in the advocate's box.
+          event.preventDefault()
+        }}
+        onClick={() => {
+          if (bar.target === null) {
+            setNudge(true)
+            if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
+            nudgeTimer.current = setTimeout(() => {
+              setNudge(false)
+            }, NUDGE_MS)
+            return
+          }
+          bar.start()
+        }}
+      >
+        <svg className="dictation-mic__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7" fill="none" />
+        </svg>
+        <span className="dictation-mic__label">{t('dictation.button.dictate')}</span>
+      </button>
+    </div>
+  )
+
+  return createPortal(mic, document.body)
+}

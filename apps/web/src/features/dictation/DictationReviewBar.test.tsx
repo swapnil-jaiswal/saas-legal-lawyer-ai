@@ -72,9 +72,35 @@ describe('DictationReviewBar', () => {
     expect(forced.container.firstChild).not.toBeNull()
   })
 
-  it.each(['listening', 'writing', 'review', 'paused', 'error'] as const)('shows the bar in %s', (phase) => {
+  it.each(['writing', 'review', 'paused', 'error'] as const)('shows the bar in %s', (phase) => {
     renderBar(makeBar({ phase }), { force: true })
     expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toBeInTheDocument()
+  })
+
+  it('keeps no empty box while listening, and shows the box with the first words', () => {
+    const view = renderBar(makeBar({ phase: 'listening', text: '' }), { force: true })
+    expect(screen.getByRole('region', { name: 'Dictate' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Dictated text to check' })).toBeNull()
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'listening', text: 'The plaintiff' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toHaveValue('The plaintiff')
+  })
+
+  it('keeps the words\' box once shown in a listening run, even when the advocate clears it', () => {
+    const bar = makeBar({ phase: 'listening', text: 'The' })
+    const view = renderBar(bar, { force: true })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' })
+    box.focus()
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'listening', text: '' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toHaveFocus()
+    expect(box.closest('[hidden]')).toBeNull()
   })
 
   it('shows five sound bars that sit down at level 0 and Listening with a hidden timer', () => {
