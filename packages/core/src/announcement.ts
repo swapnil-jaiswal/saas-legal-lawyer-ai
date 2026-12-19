@@ -16,11 +16,13 @@ const HOST_DOTS = /[\u3002\uFF0E\uFF61]/g
 const ABBREVIATIONS: ReadonlySet<string> = new Set([
   'mr', 'mrs', 'ms', 'dr', 'sh', 'shri', 'smt', 'adv', 'ld', 'no', 'nos', 'ref', 'file', 'crl', 'civ', 'misc', 'mob', 'ph',
   'tel', 'ct', 'rev', 'natl', 'co-op', 'sec', 'art', 'ex', 'para', 'rs', 'st', 'govt', 'dept', 'estt', 'vs', 'viz', 's',
+  'sr', 'reg', 'regd', 'roll', 'item', 'dy', 'spl', 'prof', 'jt', 'jr', 'insp', 'supdt', 'asstt', 'er', 'hon', 'retd',
+  'dist', 'distt', 'hr', 'gen', 'bar', 'vol',
   'डॉ', 'श्री', 'श्रीमती',
 ])
 /** A domain with a path, a port, a query or a fragment, whatever its TLD (bit.ly/x, evil.ru/x, x.co.in/a, evil.top?q=1,
  *  evil.win:443, evil.win\pay). A '?' counts only with text after it, so "Is Mr.Sharma?" passes. */
-const PATH_DOMAIN = /([\p{L}\p{M}\p{N}-]+)\.[\p{L}\p{M}]{2,}(?:[/\\#]|\?(?=\S)|:\d{2,5}(?![\d-]))/giu
+const PATH_DOMAIN = /([\p{L}\p{M}\p{N}-]+)\.([\p{L}\p{M}]{2,})(?:[/\\#]|\?(?=\S)|:\d{2,5}(?![\d-]))/giu
 /** The TLDs refused for a bare domain (no path). Endings that ordinary text uses after a dot (no, of, it, is, to, pro,
  *  app, de, fr) are left out: their path forms are still refused above. */
 const BARE_TLDS = [
@@ -31,17 +33,26 @@ const BARE_TLDS = [
 /** A bare domain: a label, a dot and a listed TLD, with no letter, mark, digit or hyphen after it, so "visit evil.com.",
  *  "(evil.com)", "evil.com!" and evil.co.uk are caught. */
 const BARE_DOMAIN = new RegExp(`([\\p{L}\\p{M}\\p{N}-]+)\\.(${BARE_TLDS.join('|')})(?![\\p{L}\\p{M}\\p{N}-])`, 'giu')
-/** A numeric host: four dotted numbers (dates such as 01.01.2027 have three parts). */
-const IPV4 = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/u
+/** A numeric host: four dotted numbers followed by a path, port or query, or a bare one with a three-digit part. Dates
+ *  (01.01.2027) have three parts, and paragraph numbers such as 4.1.2.3 have no three-digit part (LD-opus M2). */
+const IPV4 = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}[/\\:?#]|(?<![\d.])(?=[\d.]*\d{3})\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/u
+/** Endings that are hosts, never words after an abbreviation: a match ending in one of these is always a link, whatever
+ *  its label (no.com/x, mr.com, s.id/x, file.io/x, app.x.com; LD reviews). in, to, dev and online are left out because
+ *  ordinary text uses them ("Sec.In force", "F.No.TO/123", "Sh.Dev Kumar", "The Ex.Online hearing"). */
+const HOST_TLDS: ReadonlySet<string> = new Set([
+  'com', 'net', 'org', 'co', 'io', 'ly', 'gl', 'gd', 'id', 'st', 'me', 'be', 'gy', 'cc', 'tk', 'ai', 'link', 'top',
+  'click', 'shop', 'xyz', 'site', 'info', 'biz', 'app', 'uk', 'us', 'ru', 'eu', 'win', 'live', 'store', 'cloud', 'gg',
+])
 const ASCII_LABEL = /^[a-z0-9-]+$/i
 
 /** True when a domain-looking match is ordinary text: its label is a known abbreviation, a single letter that follows a
  *  dot (initials such as P.S.Saket), or a non-Latin word before a non-Latin TLD (a Hindi sentence ending in '.'). */
-const isOrdinary = (text: string, index: number, label: string, tld: string | undefined): boolean => {
+const isOrdinary = (text: string, index: number, label: string, tld: string): boolean => {
+  if (HOST_TLDS.has(tld.toLowerCase()) || tld.toLowerCase().startsWith('xn--')) return false
   const lower = label.toLowerCase()
   if (ABBREVIATIONS.has(lower)) return true
   if ([...label].length === 1 && text[index - 1] === '.') return true
-  if (tld !== undefined && !ASCII_LABEL.test(tld) && !tld.toLowerCase().startsWith('xn--') && !ASCII_LABEL.test(label)) return true
+  if (!ASCII_LABEL.test(tld) && !ASCII_LABEL.test(label)) return true
   return false
 }
 
@@ -50,10 +61,10 @@ const isOrdinary = (text: string, index: number, label: string, tld: string | un
 const hasHost = (text: string): boolean => {
   if (IPV4.test(text)) return true
   for (const match of text.matchAll(PATH_DOMAIN)) {
-    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', undefined)) return true
+    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2] ?? '')) return true
   }
   for (const match of text.matchAll(BARE_DOMAIN)) {
-    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2])) return true
+    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2] ?? '')) return true
   }
   return false
 }
