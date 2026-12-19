@@ -435,6 +435,79 @@ describe('the daily sweep (sweepAdmin)', () => {
     expect(writes.has(adminDoneKey('bad'))).toBe(false)
     expect(writes.has(adminNonceKey('bad'))).toBe(false)
   })
+
+  it('sweeps later announce done records older than the window and keeps newer ones', () => {
+    const now = Date.UTC(2026, 11, 19, 10, 0, 0)
+    const announceDone = (atMs: number, before: string, after: string) => ({
+      op: 'announce',
+      response: { result: 'applied', before, after },
+      kvStep: null, outcome: 'applied', atMs, bodyHash: BODY_HASH,
+    })
+    const data = new Map<string, unknown>([
+      [adminDoneKey('ann-old'), announceDone(Date.UTC(2025, 11, 31), '', 'Notice one')],
+      [adminDoneKey('ann-old-clear'), announceDone(Date.UTC(2025, 11, 31), 'Notice two', '')],
+      [adminDoneKey('ann-keep'), announceDone(Date.UTC(2026, 0, 1), '', 'Notice three')],
+      [adminDoneKey('ann-keep-clear'), announceDone(Date.UTC(2026, 0, 1), 'Notice four', '')],
+    ])
+    const writes = sweepAdmin(data, now)
+    expect(writes.get(adminDoneKey('ann-old'))).toBeNull()
+    expect(writes.get(adminDoneKey('ann-old-clear'))).toBeNull()
+    expect(writes.has(adminDoneKey('ann-keep'))).toBe(false)
+    expect(writes.has(adminDoneKey('ann-keep-clear'))).toBe(false)
+  })
+
+  it('sweeps later setOverride done records older than the window and keeps newer ones', () => {
+    const now = Date.UTC(2026, 11, 19, 10, 0, 0)
+    const overrideDone = (atMs: number, before: Record<string, number>, after: Record<string, number>) => ({
+      op: 'setOverride',
+      response: { result: 'applied', before, after },
+      kvStep: null, outcome: 'applied', atMs, bodyHash: BODY_HASH,
+    })
+    const data = new Map<string, unknown>([
+      [adminDoneKey('ovr-old'), overrideDone(Date.UTC(2025, 11, 31), {}, { draftsPerMonth: 10 })],
+      [adminDoneKey('ovr-old-clear'), overrideDone(Date.UTC(2025, 11, 31), { draftsPerMonth: 10 }, {})],
+      [adminDoneKey('ovr-keep'), overrideDone(Date.UTC(2026, 0, 1), {}, { draftsPerMonth: 10 })],
+      [adminDoneKey('ovr-keep-clear'), overrideDone(Date.UTC(2026, 0, 1), { draftsPerMonth: 10 }, {})],
+    ])
+    const writes = sweepAdmin(data, now)
+    expect(writes.get(adminDoneKey('ovr-old'))).toBeNull()
+    expect(writes.get(adminDoneKey('ovr-old-clear'))).toBeNull()
+    expect(writes.has(adminDoneKey('ovr-keep'))).toBe(false)
+    expect(writes.has(adminDoneKey('ovr-keep-clear'))).toBe(false)
+  })
+
+  it('keeps a later-shaped done record of an unknown or malformed shape', () => {
+    const now = Date.UTC(2026, 11, 19, 10, 0, 0)
+    const old = Date.UTC(2025, 11, 31)
+    const base = { kvStep: null, outcome: 'applied', atMs: old, bodyHash: BODY_HASH }
+    const data = new Map<string, unknown>([
+      // Unknown op name.
+      [adminDoneKey('unknown-op'), { ...base, op: 'otherAct', response: { result: 'applied', before: 'a', after: 'b' } }],
+      // Announce with a shape that is not two strings (nor a valid old boolean/amount pair).
+      [adminDoneKey('ann-bad-pair'), { ...base, op: 'announce', response: { result: 'applied', before: 'a', after: 1 } }],
+      // setOverride with a shape that is not two records.
+      [adminDoneKey('ovr-bad-pair'), { ...base, op: 'setOverride', response: { result: 'applied', before: null, after: null } }],
+      // A bad result, a bad kvStep and a bad atMs on an otherwise later record.
+      [adminDoneKey('later-bad-result'), { ...base, op: 'announce', response: { result: 'other', before: 'a', after: 'b' } }],
+      [adminDoneKey('later-bad-kv'), { ...base, kvStep: 'maybe', op: 'announce', response: { result: 'applied', before: 'a', after: 'b' } }],
+      [adminDoneKey('later-bad-at'), { ...base, atMs: -1, op: 'announce', response: { result: 'applied', before: 'a', after: 'b' } }],
+    ])
+    const writes = sweepAdmin(data, now)
+    for (const key of data.keys()) expect(writes.has(key)).toBe(false)
+  })
+
+  it('keeps a later done record with no stored time, treated as fresh', () => {
+    const now = Date.UTC(2026, 11, 19, 10, 0, 0)
+    const data = new Map<string, unknown>([
+      [adminDoneKey('ann-no-time'), { op: 'announce', response: { result: 'applied', before: '', after: 'Notice' },
+        kvStep: null, outcome: 'applied', bodyHash: BODY_HASH }],
+      [adminDoneKey('ovr-no-time'), { op: 'setOverride', response: { result: 'applied', before: {}, after: {} },
+        kvStep: null, outcome: 'applied', bodyHash: BODY_HASH }],
+    ])
+    const writes = sweepAdmin(data, now)
+    expect(writes.has(adminDoneKey('ann-no-time'))).toBe(false)
+    expect(writes.has(adminDoneKey('ovr-no-time'))).toBe(false)
+  })
 })
 
 describe('the latest completed allow-list change per email (SOLC PR 46 MEDIUM)', () => {
