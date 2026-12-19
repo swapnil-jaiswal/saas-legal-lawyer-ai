@@ -112,6 +112,21 @@ describe('dictation below the laptop width', () => {
     view.unmount()
   })
 
+  it('says plainly that Dictate does not write in a focused box it cannot use, and does not start', () => {
+    stubScreen(true, true)
+    const bar = makeBar({ target: null })
+    const view = render(tree(bar))
+    const other = document.createElement('input')
+    other.type = 'text'
+    document.body.appendChild(other)
+    other.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(bar.start).not.toHaveBeenCalled()
+    expect(micStatus()).toHaveTextContent('Dictate does not write in this box. Use it in a box for words, such as Bare facts.')
+    other.remove()
+    view.unmount()
+  })
+
   it('says it in Hindi', () => {
     stubScreen(true, true)
     render(tree(makeBar({ target: null }), 'hi'))

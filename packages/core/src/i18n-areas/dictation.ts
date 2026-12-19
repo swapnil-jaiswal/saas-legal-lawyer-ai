@@ -48,6 +48,10 @@ export const dictationWords: UiCatalogue = {
     en: 'Tap a box in the draft first, then tap the mic.',
     hi: 'पहले ड्राफ़्ट के किसी बॉक्स पर टैप करें, फिर माइक पर टैप करें।',
   },
+  'dictation.mic.not_a_box': {
+    en: 'Dictate does not write in this box. Use it in a box for words, such as Bare facts.',
+    hi: '“बोलकर लिखें” इस बॉक्स में नहीं लिखता। इसे शब्दों वाले बॉक्स में इस्तेमाल करें, जैसे “मूल तथ्य”।',
+  },
   'dictation.notice.read_more': { en: 'Read more', hi: 'और पढ़ें' },
   'dictation.notice.read_less': { en: 'Show less', hi: 'कम दिखाएँ' },
   'dictation.notice.not_now': { en: 'Not now', hi: 'अभी नहीं' },
