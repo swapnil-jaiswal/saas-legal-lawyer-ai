@@ -56,7 +56,24 @@ function kvWith(keys: string[]): KVNamespace {
   } as unknown as KVNamespace
 }
 
-/** Admin on (fix AF1): client id AND nonce secret set, and KV holds an admin: key. */
+/** A KV that counts every call: the unauthenticated admin paths must make none (fix AF4, item 2). */
+function countingKv(keys: string[]) {
+  const calls: string[] = []
+  const fake = {
+    async get(name: string) { calls.push('get:' + name); return null },
+    async put(name: string) { calls.push('put:' + name) },
+    async delete(name: string) { calls.push('delete:' + name) },
+    async list(options?: { prefix?: string; limit?: number }) {
+      calls.push('list:' + (options?.prefix ?? ''))
+      const prefix = options?.prefix ?? ''
+      const names = keys.filter((name) => name.startsWith(prefix))
+      return { keys: names.map((name) => ({ name })), list_complete: true, cacheStatus: null }
+    },
+  }
+  return { kv: fake as unknown as KVNamespace, calls }
+}
+
+/** Admin on (fix AF4, Opus N2 / Fable M2): the two secrets alone; the admin: key is checked after a token. */
 const ADMIN_ON: Env = {
   ...env,
   ARZI_KV: kvWith(['admin:' + ADMIN_EMAIL]),
@@ -156,17 +173,42 @@ describe('the admin paths are mounted in handleRequest', () => {
     expect(await errorCode(unlisted)).toBe('not_found')
   })
 
-  it('admin off without ADMIN_NONCE_SECRET or without an admin: key in KV is 404, preflight included', async () => {
-    const noSecret = { ...ADMIN_ON, ADMIN_NONCE_SECRET: undefined }
-    const noKey = { ...ADMIN_ON, ARZI_KV: kvWith([]) }
-    for (const off of [noSecret, noKey]) {
-      const post = await handleRequest(req('/v1/admin/overview', { method: 'POST', body: '{}' }), off, deps())
-      expect(post.status).toBe(404)
-      expect(await errorCode(post)).toBe('not_found')
-      const preflight = await handleRequest(req('/v1/admin/overview', { method: 'OPTIONS' }), off, deps())
-      expect(preflight.status).toBe(404)
-      expect(await errorCode(preflight)).toBe('not_found')
+  it('admin off is the two secrets missing: 404 for a POST, /nonce and a preflight (fix AF4, item 2)', async () => {
+    for (const off of [{ ...ADMIN_ON, ADMIN_NONCE_SECRET: undefined }, { ...ADMIN_ON, ADMIN_GOOGLE_CLIENT_ID: undefined }]) {
+      for (const [path, method, body] of [
+        ['/v1/admin/overview', 'POST', '{}'],
+        ['/v1/admin/nonce', 'POST', '{}'],
+        ['/v1/admin/overview', 'OPTIONS', undefined],
+      ] as const) {
+        const res = await handleRequest(req(path, { method, body }), off, deps())
+        expect(res.status).toBe(404)
+        expect(await errorCode(res)).toBe('not_found')
+      }
     }
+  })
+
+  it('with the two secrets set an empty KV still answers /nonce and preflight; the admin: key is checked after a token (fix AF4, item 2)', async () => {
+    const emptyKv: Env = { ...ADMIN_ON, ARZI_KV: kvWith([]) }
+    expect((await handleRequest(req('/v1/admin/overview', { method: 'OPTIONS' }), emptyKv, deps())).status).toBe(204)
+    expect((await handleRequest(req('/v1/admin/nonce', { method: 'POST', body: '{}' }), emptyKv, deps())).status).toBe(200)
+    // No token: still 404, and with a token the missing admin: key is the gate's 404 (routes/admin.test.ts).
+    const overview = await handleRequest(req('/v1/admin/overview', { method: 'POST', body: '{}' }), emptyKv, deps())
+    expect(overview.status).toBe(404)
+    expect(await errorCode(overview)).toBe('not_found')
+  })
+
+  it('50 /nonce calls and 50 OPTIONS make zero KV calls (fix AF4, item 2)', async () => {
+    const { kv, calls } = countingKv([])
+    const on: Env = { ...env, ARZI_KV: kv, ADMIN_GOOGLE_CLIENT_ID: 'admin-client-1.apps.example', ADMIN_NONCE_SECRET: 'fake-secret-1' }
+    for (let index = 0; index < 50; index += 1) {
+      const nonce = await handleRequest(req('/v1/admin/nonce', { method: 'POST', body: '{}' }), on, deps())
+      expect(nonce.status).toBe(200)
+      const body = (await nonce.json()) as { nonce: string; expiresAtMs: number }
+      expect(body.nonce.split('.').length).toBe(2)
+      const preflight = await handleRequest(req('/v1/admin/overview', { method: 'OPTIONS' }), on, deps())
+      expect(preflight.status).toBe(204)
+    }
+    expect(calls).toEqual([])
   })
 
   it('a GET on an admin path is 404 not_found, not 405, and an unknown sub-path is 404', async () => {
@@ -201,5 +243,24 @@ describe('the admin paths are mounted in handleRequest', () => {
     const res = await handleRequest(req('/v1/admin', { method: 'POST', body: '{}' }), ADMIN_ON, deps())
     expect(res.status).toBe(404)
     expect(await errorCode(res)).toBe('not_found')
+  })
+
+  it('any other path under /v1/admin/ is 404 for every method, OPTIONS included, admin on or off (fix AF4, item 4)', async () => {
+    for (const path of ['/v1/admin/nope', '/v1/admin/overview/1', '/v1/admin/', '/v1/admin']) {
+      for (const method of ['OPTIONS', 'GET', 'POST'] as const) {
+        for (const on of [ADMIN_ON, env]) {
+          const res = await handleRequest(req(path, { method, body: method === 'POST' ? '{}' : undefined }), on, deps())
+          expect(res.status).toBe(404)
+          expect(await errorCode(res)).toBe('not_found')
+          expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN)
+        }
+      }
+    }
+    const unlisted = await handleRequest(req('/v1/admin/nope', { method: 'OPTIONS', origin: 'https://evil.example' }), ADMIN_ON, deps())
+    expect(unlisted.status).toBe(404)
+    expect(await errorCode(unlisted)).toBe('not_found')
+    // A preflight on a path that is not the admin's is unchanged.
+    const me = await handleRequest(req('/v1/me', { method: 'OPTIONS' }), ADMIN_ON, deps())
+    expect(me.status).toBe(204)
   })
 })

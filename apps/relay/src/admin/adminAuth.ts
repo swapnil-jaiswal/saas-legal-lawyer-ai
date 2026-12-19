@@ -1,20 +1,27 @@
-// Admin page v1, piece P5 and fix AF1: the gate of every /v1/admin/* path. Every failure is 404 not_found, never a
-// hint of which check failed (a KV error and a JWKS outage included).
+// Admin page v1, piece P5 and fixes AF1, AF4: the gate of every /v1/admin/* path. Every failure is 404 not_found,
+// never a hint of which check failed (a KV error and a JWKS outage included).
 //
-// Admin is OFF unless ADMIN_GOOGLE_CLIENT_ID and ADMIN_NONCE_SECRET are both set and KV holds at least one admin:
-// key (kv.list prefix 'admin:' limit 1; a list error is 404). Then, in order: Origin present and listed (as
-// allowedOrigin in routes/auth.ts); POST with a JSON body; for every op but 'nonce': Bearer only; the token verifies
-// for ADMIN_GOOGLE_CLIENT_ID with email_verified, `nonce` and `iat`; the nonce is a stateless nonce signed with
-// ADMIN_NONCE_SECRET and no older than 10 minutes (admin/adminNonce.ts), so /nonce writes nothing anywhere; KV
-// `admin:<email>` = {"sub":"..."} equal to its sub or {"sub":null} with pinSub true (a KV error is 404 too). The DO
+// Admin is ON when ADMIN_GOOGLE_CLIENT_ID and ADMIN_NONCE_SECRET are both set; otherwise every /v1/admin/* path and
+// its OPTIONS is 404. Only the two unauthenticated paths answer while admin is on, and neither reads KV: /nonce
+// (writes nothing anywhere) and an OPTIONS preflight from a listed origin. No KV read happens before a token
+// verifies (fix AF4, Opus N2 / Fable M2: no kv.list, so a flood of /nonce or OPTIONS costs no KV operation).
+//
+// Then, in order: Origin present and listed (as allowedOrigin in routes/auth.ts); POST with a JSON body; for every
+// op but 'nonce': Bearer only; the token verifies for ADMIN_GOOGLE_CLIENT_ID with email_verified, `nonce` and
+// `iat`; the nonce is a stateless nonce signed with ADMIN_NONCE_SECRET (admin/adminNonce.ts): its format, MAC and
+// issue time (not more than 60 s in the future) are checked here. Its 10-minute age is NOT checked here: that rule
+// is the DO gate's first-bind rule (ledgerAdminGate.ts, gateCheck first-use branch), so a session bound to the
+// nonce lasts until the token's exp (fix AF4, item 1). Then KV `admin:<email>` is read: {"sub":"..."} equal to
+// its sub or {"sub":null} with pinSub true; a missing key, another shape or a KV error is 404. The DO
 // session check follows in every op.
 //
-// For 'nonce' no token is read: Origin, POST JSON, the configuration and the admin key only, and admin is null.
+// For 'nonce' no token is read: Origin, POST JSON and the two secrets only, and admin is null.
 //
 // Decision (A0, trust on first use): KV `admin:<email>` may hold {"sub":null}, meaning "pin the sub at the first
 // successful fresh admin sign-in". The gate passes a token that meets every other check with pinSub true; the DO
-// gate pins the sub on the first call (adminOwner:<email>, written once) and from then on only that sub passes. Any
-// other shape is 404. See packages/core/src/apiAdmin.ts.
+// gate pins the sub on the first call (adminOwner:<email>, written once) and refuses any other sub with no_session.
+// After the DO answers ok the route mirrors {"sub":"<sub>"} to KV, best effort, once (routes/admin.ts, fix AF4,
+// item 3). Any other shape is 404. See packages/core/src/apiAdmin.ts.
 import { allowedOrigin, corsHeaders, errorResponse } from '../http'
 import type { Env } from '../env'
 import type { AdminGate, AdminSessionClaim, CheckAdmin } from '../signaturesAdmin'
@@ -86,18 +93,13 @@ function adminSecrets(env: { ADMIN_GOOGLE_CLIENT_ID?: string; ADMIN_NONCE_SECRET
 }
 
 /**
- * Whether admin is on at all (shared contract, AF1): ADMIN_GOOGLE_CLIENT_ID and ADMIN_NONCE_SECRET both set, AND KV
- * holds at least one admin: key. Any error reading KV is "off" (fail closed). The router asks this before answering
- * an OPTIONS preflight; checkAdmin asks it again for every request.
+ * Whether admin is on at all (fix AF4, Opus N2 / Fable M2): ADMIN_GOOGLE_CLIENT_ID and ADMIN_NONCE_SECRET both
+ * set. This is the whole rule for the unauthenticated paths (/nonce and the OPTIONS preflight) and it reads no KV,
+ * so such a request costs no KV operation. The router asks this before answering an OPTIONS preflight; checkAdmin
+ * asks it again for every request. After a token verifies, the KV `admin:<email>` read is the check.
  */
-export async function adminConfigured(env: Env, kv: KVNamespace): Promise<boolean> {
-  if (adminSecrets(env) === null) return false
-  try {
-    const listed = await kv.list({ prefix: 'admin:', limit: 1 })
-    return Array.isArray(listed.keys) && listed.keys.length > 0
-  } catch {
-    return false
-  }
+export function adminConfigured(env: Env): boolean {
+  return adminSecrets(env) !== null
 }
 
 export const checkAdmin: CheckAdmin = async (req, env, deps, op) => {
@@ -130,8 +132,9 @@ export const checkAdmin: CheckAdmin = async (req, env, deps, op) => {
     }
     if (!isRecord(body)) return refuse
 
-    // Admin is off unless KV holds an admin: key: the same 404 for every path, nonce included.
-    if (!(await adminConfigured(env, deps.kv))) return refuse
+    // Admin is off unless both secrets are set: the same 404 for every path, nonce included. No KV read here
+    // (fix AF4, item 2): the admin:<email> read below, after the token, is the check.
+    if (!adminConfigured(env)) return refuse
 
     // The nonce op takes no token. The DO stores nothing until a token carrying this nonce binds it.
     if (op === 'nonce') return { ok: true, origin, body, admin: null, pinSub: false }
@@ -153,11 +156,13 @@ export const checkAdmin: CheckAdmin = async (req, env, deps, op) => {
     const expSec = tokenExpSec(token)
     if (expSec === null) return refuse
 
-    // Stateless nonce (AF1): its signature with ADMIN_NONCE_SECRET, its issue time and 10-minute window are checked
-    // here; the hash of the whole nonce and its issue time go on to the DO gate, which does the rest.
-    const checkedNonce = await verifyAdminNonce(secrets.secret, nonce, deps.nowMs())
+    // Stateless nonce (AF1): its format, MAC and issue time (not more than 60 s in the future) are checked here.
+    // The 10-minute age is the DO gate's first-bind rule, so a bound session lasts until the token's exp (fix AF4,
+    // item 1). The hash of the whole nonce and its issue time go on to the DO gate, which does the rest.
+    const checkedNonce = await verifyAdminNonce(secrets.secret, nonce, deps.nowMs(), { maxAgeMs: null })
     if (!checkedNonce.ok) return refuse
 
+    // After the token verifies, KV admin:<email> is the check: missing, another shape or a KV error is 404.
     let raw: string | null
     try {
       raw = await deps.kv.get('admin:' + email)

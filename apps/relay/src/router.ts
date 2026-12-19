@@ -40,6 +40,7 @@ import { handleDictate, utcDayKey } from './routes/dictate'
 import { effectiveLimits } from './ledgerBonus'
 import { handleAdminRoute, adminOperation } from './routes/admin'
 import { adminConfigured } from './admin/adminAuth'
+import { ADMIN_PREFIX } from '@arzi/core/apiAdmin'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
 const MESSAGES = {
@@ -471,14 +472,14 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
   }
   const adminOp = adminPath === null ? null : adminOperation(adminPath)
   if (adminOp !== null) {
-    // Fix AF1 (Opus L3): admin off (no client id, no nonce secret, no admin: key, or a KV error) is 404 for the
-    // preflight too, not only for the POST that follows it.
+    // Fix AF1 (Opus L3): admin off is 404 for the preflight too, not only for the POST that follows it.
+    // Fix AF4 (Opus N2, Fable M2): admin is on from the two secrets alone and this reads no KV, so a flood of
+    // OPTIONS costs no KV operation.
     if (req.method === 'OPTIONS') {
       if (cors['Access-Control-Allow-Origin'] === undefined) {
         return errorResponse('not_found', MESSAGES.notFound, cors)
       }
-      const configured = await adminConfigured(env, env.ARZI_KV)
-      return configured ? preflight(cors) : errorResponse('not_found', MESSAGES.notFound, cors)
+      return adminConfigured(env) ? preflight(cors) : errorResponse('not_found', MESSAGES.notFound, cors)
     }
     try {
       return await handleAdminRoute(req, env, adminDeps(deps, env, cors), adminOp)
@@ -486,6 +487,11 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
       // Nothing of the admin route may answer with its own failure: fail closed, 404.
       return errorResponse('not_found', MESSAGES.notFound, cors)
     }
+  }
+  // Fix AF4 (DeepSeek N-L1): any other path under /v1/admin/ (and /v1/admin itself) is 404 for every method,
+  // OPTIONS included, admin on or off: an unknown admin path is never a preflight 204 or another route.
+  if (adminPath !== null && (adminPath === ADMIN_PREFIX || adminPath.startsWith(ADMIN_PREFIX + '/'))) {
+    return errorResponse('not_found', MESSAGES.notFound, cors)
   }
 
   // A missing Origin is a plain tool or a server, not a page: it gets an answer with no CORS header.

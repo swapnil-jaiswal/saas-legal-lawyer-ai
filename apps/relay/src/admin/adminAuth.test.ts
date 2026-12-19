@@ -1,6 +1,7 @@
-// Admin page v1, piece P5 and fix AF1: the gate of every /v1/admin/* path (admin/adminAuth.ts). Every failure is
-// 404 not_found. Admin is off unless ADMIN_GOOGLE_CLIENT_ID and ADMIN_NONCE_SECRET are both set and KV holds an
-// admin: key; the nonce is stateless and verified with its HMAC, not read from KV.
+// Admin page v1, piece P5 and fixes AF1, AF4: the gate of every /v1/admin/* path (admin/adminAuth.ts). Every
+// failure is 404 not_found. Admin is off unless ADMIN_GOOGLE_CLIENT_ID and ADMIN_NONCE_SECRET are both set; the
+// admin: key is the check after a token verifies and costs no KV call on /nonce. The nonce is stateless and verified
+// with its HMAC (age is the DO's first-bind rule).
 import { describe, expect, it, vi } from 'vitest'
 import type { Env } from '../env'
 import type { AdminAuthDeps, AdminGate, AdminOperation } from '../signaturesAdmin'
@@ -85,14 +86,17 @@ function memoryKv(data: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(data))
   let broken = false
   let getBroken = false
+  const calls: string[] = []
   const fake = {
     async get(key: string) {
+      calls.push('get')
       if (broken || getBroken) throw new Error('kv down')
       return store.get(key) ?? null
     },
-    async put(key: string, value: string) { store.set(key, value) },
-    async delete(key: string) { store.delete(key) },
+    async put(key: string, value: string) { calls.push('put'); store.set(key, value) },
+    async delete(key: string) { calls.push('delete'); store.delete(key) },
     async list(options?: { prefix?: string; limit?: number }) {
+      calls.push('list')
       if (broken) throw new Error('kv down')
       const prefix = options?.prefix ?? ''
       const names = [...store.keys()].filter((name) => name.startsWith(prefix))
@@ -100,7 +104,7 @@ function memoryKv(data: Record<string, string> = {}) {
       return { keys: limited.map((name) => ({ name })), list_complete: true, cacheStatus: null }
     },
   }
-  return { kv: fake as unknown as KVNamespace, store, break: () => { broken = true }, breakGet: () => { getBroken = true } }
+  return { kv: fake as unknown as KVNamespace, store, calls, break: () => { broken = true }, breakGet: () => { getBroken = true } }
 }
 
 function depsWith(mem = memoryKv({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: ADMIN_SUB }) })) {
@@ -195,32 +199,59 @@ describe('checkAdmin', () => {
     }
   })
 
-  it('no admin: key in KV is 404, nonce included (admin is off)', async () => {
-    const { deps } = depsWith(memoryKv({ [('allow:advocate' + '@' + 'example.com')]: 'approved' }))
-    const nonce = await validNonce()
-    for (const op of ['nonce', 'overview'] as const) {
-      const gate = await checkAdmin(req({ token: goodTokenFor(nonce) }), envWith(), deps, op)
-      await expectNotFound(await refused(gate))
-    }
+  it('with both secrets set and no admin: key in KV: nonce passes with no KV call, overview is 404 after the KV read (fix AF4, item 2)', async () => {
+    // Decision (fix AF4, Opus N2 / Fable M2): admin is on from the two secrets alone; the admin: key is the check
+    // after a token verifies, never before /nonce.
+    const mem = memoryKv({ [('allow:advocate' + '@' + 'example.com')]: 'approved' })
+    const { deps } = depsWith(mem)
+    const nonceGate = await checkAdmin(req({ body: '{}' }), envWith(), deps, 'nonce')
+    expect(nonceGate).toEqual({ ok: true, origin: ORIGIN, body: {}, admin: null, pinSub: false })
+    expect(mem.calls).toEqual([])
+    const gate = await checkAdmin(req({ token: goodTokenFor(await validNonce()) }), envWith(), deps, 'overview')
+    await expectNotFound(await refused(gate))
+    expect(mem.calls).toEqual(['get'])
   })
 
-  it('a KV list error is 404 too (fail closed)', async () => {
+  it('the nonce op costs no KV call: 50 calls read, list and write nothing (fix AF4, item 2)', async () => {
+    const mem = memoryKv({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: ADMIN_SUB }) })
+    const { deps } = depsWith(mem)
+    for (let index = 0; index < 50; index += 1) {
+      const gate = await checkAdmin(req({ body: '{}' }), envWith(), deps, 'nonce')
+      expect(gate.ok).toBe(true)
+    }
+    expect(mem.calls).toEqual([])
+  })
+
+  it('a KV read error is 404 too (fail closed)', async () => {
     const mem = memoryKv({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: ADMIN_SUB }) })
     mem.break()
     const { deps } = depsWith(mem)
     const gate = await checkAdmin(req({ token: goodTokenFor(await validNonce()) }), envWith(), deps, 'overview')
     await expectNotFound(await refused(gate))
+    expect(mem.calls).toEqual(['get'])
   })
 
-  it('a nonce signed with another secret, expired, from the future or garbled is 404', async () => {
+  it('a nonce signed with another secret, more than 60 s in the future or garbled is 404', async () => {
     const { deps } = depsWith()
     const wrongSecret = await validNonce(OTHER_KEY)
-    const expired = await validNonce(NONCE_KEY, NOW_MS - 600_001)
-    const future = await validNonce(NONCE_KEY, NOW_MS + 1)
-    for (const nonce of [wrongSecret, expired, future, 'not-a-nonce', 'a.b', '']) {
+    const future = await validNonce(NONCE_KEY, NOW_MS + 60_001)
+    for (const nonce of [wrongSecret, future, 'not-a-nonce', 'a.b', '']) {
       const gate = await checkAdmin(req({ token: goodTokenFor(nonce) }), envWith(), deps, 'overview')
       await expectNotFound(await refused(gate))
     }
+  })
+
+  it('a nonce issued 11 minutes ago passes the gate: the 10-minute age is the DO first-bind rule (fix AF4, item 1)', async () => {
+    // Decision (fix AF4, Opus N1 / Fable M1 / DeepSeek N-H1): a bound session lasts one ID token, so the gate must
+    // not cut it off 10 minutes after the nonce was issued. The DO refuses an unbound nonce older than 10 minutes.
+    const { deps } = depsWith()
+    const issuedMs = NOW_MS - 11 * 60_000
+    const nonce = await validNonce(NONCE_KEY, issuedMs)
+    const token = tokenFor({ nonce, iat: issuedMs / 1000 })
+    const gate = await checkAdmin(req({ token }), envWith(), deps, 'overview')
+    expect(gate.ok).toBe(true)
+    if (!gate.ok) return
+    expect(gate.admin?.issuedAtMs).toBe(issuedMs)
   })
 
   it('a valid nonce for another account sub (not admin:<email>) is 404', async () => {

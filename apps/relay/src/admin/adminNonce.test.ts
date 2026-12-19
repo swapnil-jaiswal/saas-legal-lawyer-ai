@@ -55,9 +55,26 @@ describe('issueAdminNonce and verifyAdminNonce', () => {
     expect(await verifyAdminNonce(NONCE_KEY, issued.nonce, NOW_MS + ADMIN_NONCE_TTL_MS + 1)).toEqual({ ok: false })
   })
 
-  it('a nonce from the future or before its own issue time is not valid', async () => {
+  it('allows 60 s of clock skew on the issue time and refuses a nonce further in the future (fix AF4, item 1)', async () => {
+    const inSkew = await issueAdminNonce(NONCE_KEY, NOW_MS + 60_000)
+    expect(await verifyAdminNonce(NONCE_KEY, inSkew.nonce, NOW_MS)).toMatchObject({ ok: true })
+    const tooFar = await issueAdminNonce(NONCE_KEY, NOW_MS + 60_001)
+    expect(await verifyAdminNonce(NONCE_KEY, tooFar.nonce, NOW_MS)).toEqual({ ok: false })
+  })
+
+  it('maxAgeMs null skips the 10-minute age check: a bound session lives until its token exp (fix AF4, item 1)', async () => {
     const issued = await issueAdminNonce(NONCE_KEY, NOW_MS)
-    expect(await verifyAdminNonce(NONCE_KEY, issued.nonce, NOW_MS - 1)).toEqual({ ok: false })
+    // The route checks only the MAC, the format and "not in the future"; the DO applies the 10 minutes at first bind.
+    const at11 = await verifyAdminNonce(NONCE_KEY, issued.nonce, NOW_MS + 11 * 60_000, { maxAgeMs: null })
+    expect(at11).toEqual({ ok: true, nonceHash: await sha256Hex(issued.nonce), issuedAtMs: NOW_MS })
+    // Skipping the age check skips nothing else: another secret or a tampered MAC is still refused.
+    expect(await verifyAdminNonce(OTHER_KEY, issued.nonce, NOW_MS + 11 * 60_000, { maxAgeMs: null })).toEqual({ ok: false })
+    const [payloadText, macText] = issued.nonce.split('.') as [string, string]
+    const mac = fromBase64url(macText)
+    mac[0] = (mac[0] as number) ^ 0x01
+    expect(await verifyAdminNonce(NONCE_KEY, payloadText + '.' + toBase64url(mac), NOW_MS + 11 * 60_000, { maxAgeMs: null })).toEqual({ ok: false })
+    // The default stays the 10-minute TTL (the nonce is aged by 11 minutes here).
+    expect(await verifyAdminNonce(NONCE_KEY, issued.nonce, NOW_MS + 11 * 60_000)).toEqual({ ok: false })
   })
 
   it('another secret, a tampered payload or a tampered MAC is refused', async () => {

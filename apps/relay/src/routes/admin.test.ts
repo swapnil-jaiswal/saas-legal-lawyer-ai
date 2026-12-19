@@ -10,6 +10,7 @@ import type {
 } from '../signaturesAdmin'
 import { adminOperation, handleAdminRoute } from './admin'
 import { issueAdminNonce } from '../admin/adminNonce'
+import { adminNonceKey, gateCheck } from '../ledgerAdminGate'
 
 const BASE = 'https://relay.example'
 const ORIGIN = 'https://app.example'
@@ -248,16 +249,18 @@ describe('handleAdminRoute: the gate comes first', () => {
     expect(ledger.act).not.toHaveBeenCalled()
   })
 
-  it('admin off (no admin: key in KV) is 404, nonce included', async () => {
+  it('no admin: key in KV is not admin-off any more: nonce is 200, overview is 404 after the KV read (fix AF4, item 2)', async () => {
+    // Decision (fix AF4, Opus N2 / Fable M2): admin is on for /nonce and OPTIONS from the two secrets alone; the
+    // admin: key is the check after a token verifies.
     const entries = baseEntries()
     delete entries['admin:' + ADMIN_EMAIL]
     const mem = memoryKv(entries)
     const ledger = fakeLedger()
-    for (const op of ['nonce', 'overview'] as const) {
-      const res = await handleAdminRoute(post(op, {}, op === 'nonce' ? { token: null } : {}), env, depsFor(mem.kv, ledger), op)
-      expect(res.status).toBe(404)
-      expect(await errorCode(res)).toBe('not_found')
-    }
+    const nonce = await handleAdminRoute(post('nonce', {}, { token: null }), env, depsFor(mem.kv, ledger), 'nonce')
+    expect(nonce.status).toBe(200)
+    const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(404)
+    expect(await errorCode(res)).toBe('not_found')
     expect(ledger.read).not.toHaveBeenCalled()
   })
 
@@ -354,15 +357,15 @@ describe('handleAdminRoute: overview', () => {
     expect(ledger.read).not.toHaveBeenCalled()
   })
 
-  it('a KV list failure in the admin-off check is 404 (the gate fails closed before the route)', async () => {
-    // Decision (fix AF1, shared contract): the admin-off rule lists admin: and any KV error is 404, so a list
-    // failure is refused by the gate as 404 not_found, not answered as 503 by the overview's own read.
+  it('a KV list failure no longer decides the gate: the overview answers 503 when its own list fails (fix AF4, item 2)', async () => {
+    // Decision (fix AF4): admin-off no longer lists KV, so a list error is not a gate refusal; it fails the
+    // overview's own advocate list instead.
     const mem = memoryKv(baseEntries())
     mem.failList()
     const ledger = fakeLedger()
     const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
-    expect(res.status).toBe(404)
-    expect(await errorCode(res)).toBe('not_found')
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('upstream_unavailable')
     expect(ledger.read).not.toHaveBeenCalled()
   })
 
@@ -728,5 +731,114 @@ describe('handleAdmin: sign-out', () => {
     const down = await handleAdminRoute(post('sign-out', {}), env, depsFor(mem.kv, downLedger), 'sign-out')
     expect(down.status).toBe(503)
     expect(await errorCode(down)).toBe('upstream_unavailable')
+  })
+})
+
+describe('handleAdminRoute: session length and the pin mirror (fix AF4)', () => {
+  /** A DO stand-in that runs the real gateCheck on a values map, then answers the overview. */
+  const gateLedger = (values: Map<string, unknown>, answer: 'overview' | 'no_session' = 'overview') => fakeLedger({
+    read: async (session, nowMs) => {
+      const checked = gateCheck(values, { session, nowMs })
+      if (!checked.result.ok) return { ok: false, reason: checked.result.reason }
+      if (answer === 'no_session') return { ok: false, reason: 'no_session' }
+      return {
+        ok: true,
+        value: {
+          meters: { drafting: { used: 0, ceiling: 10 }, ik: { used: 0, ceiling: 2_000_000 }, dictation: { used: 0, ceiling: 120 } },
+          paused: { drafting: false, ik: false, dictation: false }, audit: [], advocates: [],
+        },
+      }
+    },
+  })
+
+  const overviewWith = (token: string, kv: KVNamespace, ledger: AdminLedger): Promise<Response> =>
+    handleAdminRoute(
+      new Request(BASE + '/v1/admin/overview', {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: '{}',
+      }),
+      env, depsFor(kv, ledger), 'overview',
+    )
+
+  it('a bound session 11 minutes after the nonce was issued is 200 on overview (fix AF4, item 1)', async () => {
+    // Decision (fix AF4, Opus N1 / Fable M1 / DeepSeek N-H1): a session lasts one ID token. The gate checks the
+    // nonce MAC, format and future only; the DO applies the 10 minutes at first bind only.
+    const issuedMs = NOW_MS - 11 * 60_000
+    const nonce = (await issueAdminNonce(NONCE_KEY, issuedMs)).nonce
+    const token = tokenFor({ nonce, iat: issuedMs / 1000 })
+    const values = new Map<string, unknown>([[
+      adminNonceKey(await sha256Hex(nonce)),
+      { issuedAtMs: issuedMs, sub: ADMIN_SUB, tokenHash: await sha256Hex(token), expMs: (NOW_S + 3600) * 1000 },
+    ]])
+    const mem = memoryKv(baseEntries())
+    const ledger = gateLedger(values)
+    const res = await overviewWith(token, mem.kv, ledger)
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as AdminOverviewResponse).refreshedAtMs).toBe(NOW_MS)
+    expect(ledger.read).toHaveBeenCalledTimes(1)
+  })
+
+  it('an unbound nonce first used 11 minutes after issue is 404 (the DO first-bind rule, fix AF4, item 1)', async () => {
+    const issuedMs = NOW_MS - 11 * 60_000
+    const nonce = (await issueAdminNonce(NONCE_KEY, issuedMs)).nonce
+    const token = tokenFor({ nonce, iat: issuedMs / 1000 })
+    const mem = memoryKv(baseEntries())
+    const ledger = gateLedger(new Map())
+    const res = await overviewWith(token, mem.kv, ledger)
+    expect(res.status).toBe(404)
+    expect(await errorCode(res)).toBe('not_found')
+    expect(ledger.read).toHaveBeenCalledTimes(1)
+  })
+
+  it('a {"sub":null} admin whose DO answers ok is mirrored to KV admin:<email> = {"sub":"<sub>"} (fix AF4, item 3)', async () => {
+    const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+    const ledger = fakeLedger()
+    const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(200)
+    expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: ADMIN_SUB }))
+    // From then on another sub is 404 at the gate before any DO call.
+    const other = tokenFor({ nonce: NONCE, iat: NOW_S - 30, sub: 'other-sub' })
+    const again = await handleAdminRoute(post('overview', {}, { token: other }), env, depsFor(mem.kv, ledger), 'overview')
+    expect(again.status).toBe(404)
+    expect(await errorCode(again)).toBe('not_found')
+    expect(ledger.read).toHaveBeenCalledTimes(1)
+  })
+
+  it('the mirror is written after a DO ok on audit, pause, allow-add and sign-out too (fix AF4, item 3)', async () => {
+    const cases = [
+      ['audit', {}],
+      ['pause', { service: 'ik', paused: true, idempotencyId: ID }],
+      ['allow-add', { email: ADVOCATE, idempotencyId: ID }],
+      ['give-bonus', { email: ADVOCATE, kind: 'drafts', amount: 1, idempotencyId: ID }],
+      ['sign-out', {}],
+    ] as const
+    for (const [op, body] of cases) {
+      const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+      const ledger = fakeLedger({
+        read: async () => ({ ok: true, value: { rows: [], next: null } as AdminAuditResponse }),
+        act: async () => ({ ok: true, value: { result: 'applied', before: false, after: true }, kvStep: null }),
+      })
+      const res = await handleAdminRoute(post(op, body), env, depsFor(mem.kv, ledger), op)
+      expect(res.status).toBe(200)
+      expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: ADMIN_SUB }))
+    }
+  })
+
+  it('a DO refusal writes no KV mirror: only a DO ok does (fix AF4, item 3)', async () => {
+    const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+    const ledger = gateLedger(new Map(), 'no_session')
+    const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(404)
+    expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: null }))
+  })
+
+  it('a failed mirror put is ignored: the answer stays 200 and the DO pin remains the authority (fix AF4, item 3)', async () => {
+    const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+    mem.failWrites()
+    const ledger = fakeLedger()
+    const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(200)
+    expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: null }))
   })
 })

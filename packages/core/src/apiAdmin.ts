@@ -1,17 +1,23 @@
 // Admin page v1: every request and response shape of POST /v1/admin/*. Contract only (piece A0); the relay side is in
 // apps/relay/src/signaturesAdmin.ts and the site side in apps/web/src/admin/*.
 //
-// Admin is on only when the relay secret ADMIN_GOOGLE_CLIENT_ID (a separate Google client whose only redirect is
-// `<site>/admin.html`) is set and KV holds an `admin:<email>` key; otherwise every /v1/admin/* path is 404. An
-// advocate's token has another audience, so it is never an admin token. Every gate failure is 404 not_found, never a
-// hint of which check failed.
+// Admin is on only when the relay secrets ADMIN_GOOGLE_CLIENT_ID (a separate Google client whose only redirect is
+// `<site>/admin.html`) and ADMIN_NONCE_SECRET are both set. Only then do the two unauthenticated admin paths
+// answer: POST /v1/admin/nonce (which writes nothing) and an OPTIONS preflight from a listed origin (204) and
+// neither reads KV. Otherwise every /v1/admin/* path and its OPTIONS is 404. No KV read happens before a token
+// verifies; any path under /v1/admin/ that is not one of the nine answer paths is 404 for every method. Once the
+// token verifies (audience, email_verified, nonce, fresh iat, listed Origin), KV `admin:<email>` must hold a valid
+// value: missing, unreadable or a KV error is 404. An advocate's token has another audience, so it is never an
+// admin token. Every gate failure is 404 not_found, never a hint of which check failed.
 //
 // KV `admin:<email>` (email lowercased) holds JSON `{"sub":"<Google sub>"}`: the admin is that Google account only.
 // Decision (A0, trust on first use): the value may also be `{"sub":null}`, which means "pin the sub at the first
-// successful fresh admin sign-in". The gate (apps/relay/src/admin/adminAuth.ts) then accepts the first token that
-// passes every other check (audience, email_verified, nonce, fresh iat, Origin, DO session) and in the same request
-// writes `{"sub":"<that token's sub>"}` over it; from then on only that sub is the admin. A KV value of any other
-// shape, an unreadable value or a KV error is 404. The owner types the key only on his own machine at deploy time.
+// successful fresh admin sign-in". The relay gate accepts the first token that passes every other check and says
+// so (pinSub); the ledger object pins the sub once in `adminOwner:<email>`, and when the ledger answers ok the route
+// writes `{"sub":"<that token's sub>"}` over the KV value once, best effort (fix round AF4; a failed put is ignored
+// because the ledger pin stays the authority). From then on only that sub is the admin, and the gate refuses any
+// other sub before the ledger is called. A KV value of any other shape, an unreadable value or a KV error is 404.
+// The owner types the key only on his own machine at deploy time.
 //
 // No answer ever carries a matter id, a document id, a grant, a token or a reservation: counts and emails only.
 

@@ -4,10 +4,14 @@
 // nonce = base64url(16 random bytes || issuedAtMs as 8 big-endian bytes) + '.' +
 //         base64url(HMAC-SHA256(ADMIN_NONCE_SECRET, those 24 bytes))
 //
-// A nonce is valid for ADMIN_NONCE_TTL_MS (10 minutes) from issuedAtMs. verifyAdminNonce returns the SHA-256 hex
-// hash of the whole nonce (the key the DO binds the session under) and issuedAtMs. The secret is never logged and
-// an unreadable or wrongly signed nonce is simply { ok: false }.
-import { ADMIN_NONCE_TTL_MS } from '@arzi/core/apiAdmin'
+// verifyAdminNonce checks the format, the MAC and that the issue time is not more than 60 s in the future, and
+// returns the SHA-256 hex hash of the whole nonce (the key the DO binds the session under) and issuedAtMs.
+// A nonce is valid for ADMIN_NONCE_TTL_MS (10 minutes) from issuedAtMs: that age limit is the DO's rule at first
+// bind (ledgerAdminGate.ts, gateCheck first-use branch), and it is verifyAdminNonce's default here. The admin gate
+// passes maxAgeMs null (fix AF4, Opus N1 / Fable M1 / DeepSeek N-H1): a session bound to a nonce lasts one ID token,
+// so the route must not cut a bound session off 10 minutes after the nonce was issued. The secret is never logged
+// and an unreadable or wrongly signed nonce is simply { ok: false }.
+import { ADMIN_IAT_SKEW_MS, ADMIN_NONCE_TTL_MS } from '@arzi/core/apiAdmin'
 
 const NONCE_BYTES = 16
 const PAYLOAD_BYTES = NONCE_BYTES + 8
@@ -24,6 +28,11 @@ export interface IssuedAdminNonce {
 export type AdminNonceCheck =
   | { ok: true; nonceHash: string; issuedAtMs: number }
   | { ok: false }
+
+export interface AdminNonceVerifyOptions {
+  /** Longest accepted age (nowMs - issuedAtMs) in ms; null skips the age check. Default ADMIN_NONCE_TTL_MS. */
+  maxAgeMs?: number | null
+}
 
 const REFUSED: AdminNonceCheck = { ok: false }
 
@@ -86,10 +95,20 @@ export async function issueAdminNonce(secret: string, nowMs: number): Promise<Is
   return { nonce: base64url(payload) + '.' + base64url(mac), expiresAtMs }
 }
 
-/** The payload, issue time and hash of a nonce issued with this secret and no older than the TTL; else {ok:false}. */
-export async function verifyAdminNonce(secret: string, nonce: string, nowMs: number): Promise<AdminNonceCheck> {
+/**
+ * The payload, issue time and hash of a nonce signed with this secret whose issue time is not more than 60 s in the
+ * future; else {ok:false}. With maxAgeMs (the default, ADMIN_NONCE_TTL_MS) the nonce must also be no older than that;
+ * null leaves the age to the DO's first-bind rule (fix AF4, item 1).
+ */
+export async function verifyAdminNonce(
+  secret: string, nonce: string, nowMs: number, options: AdminNonceVerifyOptions = {},
+): Promise<AdminNonceCheck> {
   const key = requireSecret(secret)
   const now = requireNowMs(nowMs)
+  const maxAgeMs = options.maxAgeMs === undefined ? ADMIN_NONCE_TTL_MS : options.maxAgeMs
+  if (maxAgeMs !== null && (typeof maxAgeMs !== 'number' || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 0)) {
+    throw new RangeError('maxAgeMs must be a non-negative safe integer or null')
+  }
   if (typeof nonce !== 'string') return REFUSED
   const parts = nonce.split('.')
   if (parts.length !== 2) return REFUSED
@@ -103,8 +122,9 @@ export async function verifyAdminNonce(secret: string, nonce: string, nowMs: num
   if (difference !== 0) return REFUSED
   const issuedAtMs = Number(new DataView(payload.buffer).getBigUint64(NONCE_BYTES, false))
   if (!Number.isSafeInteger(issuedAtMs) || issuedAtMs < 0) return REFUSED
-  // Valid for 10 minutes from its issue time; a nonce from the future is not valid either.
-  if (now < issuedAtMs) return REFUSED
-  if (now - issuedAtMs > ADMIN_NONCE_TTL_MS) return REFUSED
+  // A nonce issued further than 60 s after our clock is not valid (fix AF4, item 1: the same 60 s skew).
+  if (issuedAtMs - now > ADMIN_IAT_SKEW_MS) return REFUSED
+  // The 10-minute age applies at first bind only: here by default (the TTL), skipped when the gate says maxAgeMs null.
+  if (maxAgeMs !== null && now - issuedAtMs > maxAgeMs) return REFUSED
   return { ok: true, nonceHash: await sha256Hex(nonce), issuedAtMs }
 }

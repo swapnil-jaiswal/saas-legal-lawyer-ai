@@ -8,6 +8,8 @@
 // to end the bound session; allow-add on an address already allowed writes nothing and answers before true/after
 // true; preview-bonus refuses an unbound advocate with the same 400 give-bonus uses; every act carries a hash of
 // (path + canonical JSON body without idempotencyId) so a repeat with another body is 400 bad_request.
+// Fix AF4: when the gate had pinSub true and the DO answers ok, the pinned sub is mirrored to KV admin:<email> =
+// {"sub":"<sub>"} once, best effort (a failed put is ignored; the DO pin stays the authority). /nonce never writes.
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
 import { ADMIN_PREFIX } from '@arzi/core/apiAdmin'
@@ -234,6 +236,21 @@ function limitsAt(env: Env, now: Date): AdminLimits | null {
   return { month: monthKey(now), day: utcDayKey(now), limits, dictationLimits: parseDictationLimits(env.LIMITS_JSON) }
 }
 
+/**
+ * Fix AF4 (DeepSeek N-M1, item 3): when the gate had pinSub true (KV admin:<email> was {"sub":null}) and the DO
+ * answered ok, the pinned sub is mirrored to KV admin:<email> = {"sub":"<sub>"} once. Best effort: a failed put is
+ * ignored, because the DO pin (adminOwner:<email>) stays the authority. Once written, the gate refuses any other sub
+ * before the DO is called. /nonce never writes: it has no pinSub.
+ */
+async function mirrorPinOnce(pinSub: boolean, kv: KVNamespace, session: AdminSessionClaim): Promise<void> {
+  if (!pinSub) return
+  try {
+    await kv.put('admin:' + session.email, JSON.stringify({ sub: session.sub }))
+  } catch {
+    // Best effort: the DO pin stays the authority.
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 
 export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteDeps, op: AdminRouteOp): Promise<Response> {
@@ -271,6 +288,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     try {
       const answer = await signOut.call(ledger, session, nowMs)
       if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(gate.pinSub, deps.kv, session)
       return deps.respond(200, answer)
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
@@ -291,6 +309,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     try {
       const answer = await ledger.read(session, nowMs, read)
       if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(gate.pinSub, deps.kv, session)
       const value = answer.value as Omit<AdminOverviewResponse, 'refreshedAtMs'>
       const overview: AdminOverviewResponse = { ...value, refreshedAtMs: nowMs }
       return deps.respond(200, overview)
@@ -305,6 +324,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     try {
       const answer = await ledger.read(session, nowMs, { view: 'audit', cursor: parsed.cursor })
       if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(gate.pinSub, deps.kv, session)
       return deps.respond(200, answer.value as AdminAuditResponse)
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
@@ -329,6 +349,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     try {
       const answer = await ledger.read(session, nowMs, read)
       if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(gate.pinSub, deps.kv, session)
       return deps.respond(200, answer.value as AdminPreviewBonusResponse)
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
@@ -356,6 +377,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     try {
       const answer = await actOf(ledger)(session, nowMs, parsed.idempotencyId, act, await bodyHashOf(deps, op, body))
       if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(gate.pinSub, deps.kv, session)
       return deps.respond(200, answer.value as AdminActResponse<number>)
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
@@ -370,6 +392,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
         act: 'pause', service: parsed.service, paused: parsed.paused,
       }, await bodyHashOf(deps, op, body))
       if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(gate.pinSub, deps.kv, session)
       return deps.respond(200, answer.value as AdminActResponse<boolean>)
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
@@ -407,6 +430,8 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     return fail('upstream_unavailable', MESSAGES.upstream)
   }
   if (!started.ok) return refused(started.reason)
+  // The DO answered ok: mirror the first-use pin to KV once, best effort (fix AF4, item 3).
+  await mirrorPinOnce(gate.pinSub, deps.kv, session)
   if (started.kvStep === null) {
     return deps.respond(200, withBeforeAfter(started.value as AdminAllowResponse))
   }
