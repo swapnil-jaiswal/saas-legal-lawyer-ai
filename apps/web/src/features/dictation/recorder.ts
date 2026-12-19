@@ -139,6 +139,8 @@ const PEAK_FRACTION = 0.2;
  * A piece is treated as silent only when the page watched it closely enough to know: a stalled main thread runs
  * no level checks, so a long hole between two checks could hide speech and the piece must be kept, not dropped.
  */
+/** A level above this shows the meter works: a dead analyser reads exactly zero, a quiet room a little noise. */
+const METER_ALIVE = 1e-4;
 const MAX_UNWATCHED_MS = 2_000;
 /** An AnalyserNode's fftSize is a power of two in this range. */
 const MIN_ANALYSER_SIZE = 32;
@@ -230,12 +232,13 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   let byteBuffer = new Uint8Array(0);
   let floatBuffer = new Float32Array(0);
   /**
-   * True once a level check in this recording heard sound. Some browsers (Firefox for Android) report a running
-   * AudioContext whose analyser hears nothing at all although the recorder captures speech; a meter that has never
-   * heard anything cannot tell silence from speech, so no piece is dropped as silent until it has.
+   * True once a level check in this recording read anything above exact zero. Some browsers (Firefox for Android)
+   * report a running AudioContext whose analyser reads exactly zero although the recorder captures speech; such a
+   * meter cannot tell silence from speech, so no piece is dropped as silent until the meter is seen to work. A quiet
+   * room on a working microphone still reads a little noise, so its silence is dropped as before (HR H1).
    */
-  let meterHeardSound = false;
-  /** Pieces the meter called silent before it had heard anything: sent at stop if it never does, else dropped. */
+  let meterWorks = false;
+  /** Pieces called silent before the meter was seen to work: sent at stop if it never is, else dropped. */
   let heldSilent: AudioPiece[] = [];
 
   const now = (): number => deps.now();
@@ -393,7 +396,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       session.chunks = [];
       const watched = session.contextRunning && session.checks > 0 && session.maxGapMs <= MAX_UNWATCHED_MS;
       const silent = session.peak <= silenceThreshold && watched;
-      if (silent && meterHeardSound) return;
+      if (silent && meterWorks) return;
       if (durationMs < minDurationMs) return;
       if (chunks.length === 0) {
         reportFailedPiece(durationMs);
@@ -412,14 +415,17 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
           reportFailedPiece(durationMs);
           return;
         }
-        if (silent && !meterHeardSound) {
+        if (silent && !meterWorks) {
           heldSilent.push({ bytes, mime: mime ?? '', durationMs });
           return;
         }
         if (heldSilent.length > 0) {
-          // This piece was not silent, so the meter has heard sound: the pieces held before it were really quiet.
-          for (const held of heldSilent) held.bytes.fill(0);
+          const held = heldSilent;
           heldSilent = [];
+          // A working meter called the held pieces silent, so they were. A piece that is "not silent" only because
+          // it was not watched proves nothing about the meter: the held pieces go first, in order (HR M1).
+          if (meterWorks) for (const piece of held) piece.bytes.fill(0);
+          else for (const piece of held) options.onPiece(piece);
         }
         options.onPiece({ bytes, mime: mime ?? '', durationMs });
       } catch {
@@ -531,7 +537,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     let quietEnough = false;
     if (measured) {
       if (level > session.peak) session.peak = level;
-      if (level > silenceThreshold) meterHeardSound = true;
+      if (level > METER_ALIVE) meterWorks = true;
       const quietBelow = Math.max(silenceThreshold, session.peak * PEAK_FRACTION);
       if (level >= quietBelow) session.quietSince = at;
       const pauseMs = elapsed >= LATE_FROM_MS ? LATE_PAUSE_MS : PAUSE_MS;
@@ -570,7 +576,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       // speech service in order instead of being lost without a word.
       const held = heldSilent;
       heldSilent = [];
-      if (meterHeardSound) for (const piece of held) piece.bytes.fill(0);
+      if (meterWorks) for (const piece of held) piece.bytes.fill(0);
       else for (const piece of held) options.onPiece(piece);
       stoppedCleanly = true;
       // An automatic stop tells the hook it must finish the session; an explicit stop() resolves instead.

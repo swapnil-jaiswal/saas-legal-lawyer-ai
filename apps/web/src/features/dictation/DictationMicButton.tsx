@@ -9,18 +9,25 @@ import type { CSSProperties, FC } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../i18n/language'
 import { useDictationBar } from './dictationBar'
+import { dictationBoxes } from './dictationBoxes'
 import { FOOT_BARS, readFootOffset, useTouchScreen } from './dictationScreen'
 import type { FootOffset } from './dictationScreen'
 
 const NUDGE_MS = 4000
 
-/** True when the focus is in a field the advocate types in: the mic was tapped from a box Dictate cannot write in. */
+/**
+ * True when the focus is in a field the advocate types in that is not a Dictate box: the mic was tapped from a box
+ * Dictate cannot write in. The dictation bar's own fields do not count.
+ */
 const typingInOtherField = (): boolean => {
   const el = typeof document === 'undefined' ? null : document.activeElement
-  if (el === null || el === document.body) return false
+  if (!(el instanceof HTMLElement) || el === document.body) return false
+  if (dictationBoxes.has(el) || el.closest('.dictation-bar') !== null) return false
   if (el instanceof HTMLTextAreaElement) return true
-  if (el instanceof HTMLInputElement) return !['button', 'checkbox', 'radio', 'submit', 'reset', 'file', 'range', 'color'].includes(el.type)
-  return el instanceof HTMLElement && el.isContentEditable
+  if (el instanceof HTMLInputElement) {
+    return !['button', 'checkbox', 'radio', 'submit', 'reset', 'file', 'range', 'color', 'image', 'hidden'].includes(el.type)
+  }
+  return el.isContentEditable
 }
 
 export interface DictationMicButtonProps {
@@ -131,10 +138,12 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
           event.preventDefault()
         }}
         onClick={() => {
-          if (bar.target === null) {
-            // The focus stays in the box the advocate tapped (mousedown is held back), so a box Dictate cannot
-            // write in is named as such instead of asking for a tap the advocate already made.
-            setNudge(typingInOtherField() ? 'not_a_box' : 'no_box')
+          // The focus stays in the box the advocate tapped (mousedown is held back), so a box Dictate cannot write in
+          // is named as such instead of asking for a tap already made, and the words never go to an earlier box
+          // the advocate is no longer looking at (HR L5).
+          const otherField = typingInOtherField()
+          if (bar.target === null || otherField) {
+            setNudge(otherField ? 'not_a_box' : 'no_box')
             if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
             nudgeTimer.current = setTimeout(() => {
               setNudge(false)

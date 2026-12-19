@@ -11,6 +11,7 @@
 // 4. useDictation gains level and each part's startMs/endMs in piece P3b. They are read as optional here and a
 //    missing value is treated as 0, so this file compiles and runs before or after P3b lands.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { dictationBoxes } from './dictationBoxes'
 import type { FC, ReactNode, RefObject } from 'react'
 import type { DictationLanguage } from '@arzi/core/apiDictation'
 import { useT, useUiLang } from '../../i18n/language'
@@ -585,6 +586,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       const onValueChange = (): void => {
         checkUndoStillValid(boxKey)
       }
+      // Known as a Dictate box, so the mic can tell it from a field Dictate does not write in.
+      dictationBoxes.add(el)
       el.addEventListener('focus', onFocus)
       el.addEventListener('blur', onSelect)
       el.addEventListener('select', onSelect)
@@ -600,6 +603,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
         el.removeEventListener('mouseup', onSelect)
         el.removeEventListener('input', onValueChange)
         el.removeEventListener('change', onValueChange)
+        dictationBoxes.delete(el)
       }
     },
     [checkUndoStillValid, clearPendingInsert, focusBox, recordSelection],
@@ -1292,7 +1296,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     } else if (dict.state === 'error' && startErrorRef.current === 'unsupported') {
       errorText = t('dictation.error.unsupported')
     } else if (dict.state === 'error' && dict.failedCount === 0) errorText = t('dictation.error.unavailable')
-    else if (dict.noSpeech) errorText = t('dictation.error.no_speech')
+    else if (dict.noSpeech && dict.failedCount === 0 && text.trim() === '') errorText = t('dictation.error.no_speech')
     // OP M3: Insert is held back because the target box is disabled; say why.
     else if (
       phase === 'review' &&

@@ -554,13 +554,18 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
             });
             nextIdRef.current += 1;
             publishSegments();
+            syncDraining();
+            return;
           }
         }
+        // Discarded, halted or restarted: the sound is let go now, not left readable in memory (HR M2).
+        piece.bytes.fill(0);
         syncDraining();
         return;
       }
       // A closing hook still accepts the recorder's final piece so its text can arrive as a late part.
       if (!aliveRef.current && !closingRef.current) {
+        piece.bytes.fill(0);
         syncDraining();
         return;
       }
@@ -615,8 +620,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     if (watch.startedAt === null) return;
     const lastedMs = Math.max(endedAt - watch.startedAt, watch.ticks * 1000, watch.audioMs);
     if (!(lastedMs >= DICTATION_MIN_MS)) return;
-    const own = segmentsRef.current.filter((segment) => segment.generation === generation && !segment.removed);
-    if (own.some((segment) => segment.state !== 'done' || segment.text.trim() !== '')) return;
+    // Words or a failed part from any recording still in review: the bar is not empty, so it does not say that
+    // nothing was heard (HR M3).
+    const live = segmentsRef.current.filter((segment) => !segment.removed);
+    if (live.some((segment) => segment.state !== 'done' || segment.text.trim() !== '')) return;
     setNoSpeech(true);
   }, []);
 

@@ -191,7 +191,10 @@ const makeHarness = (
         },
         getByteTimeDomainData: (data: Uint8Array) => {
           levelBuffers.push(data);
-          for (let i = 0; i < data.length; i += 1) data[i] = i % 2 === 0 ? holder.fill : 255 - holder.fill;
+          // DEAD: an analyser that reads exactly zero (Firefox for Android), unlike SILENT's little room noise.
+          for (let i = 0; i < data.length; i += 1) {
+            data[i] = holder.fill === DEAD ? 128 : i % 2 === 0 ? holder.fill : 255 - holder.fill;
+          }
         },
       };
     }
@@ -246,6 +249,8 @@ const collect = (): { pieces: AudioPiece[]; options: Parameters<typeof createRec
 
 const LOUD = 255;
 const SILENT = 128;
+/** An analyser that reads exactly zero although the microphone records (Firefox for Android). */
+const DEAD = -1;
 
 describe('recorder', () => {
   it('chooses opus webm, then mp4, then ogg by what the browser supports', () => {
@@ -445,7 +450,7 @@ describe('recorder', () => {
   });
 
   it('sends the pieces of a recording whose meter never heard a sound, in order, at stop (Firefox for Android)', async () => {
-    const deaf = makeHarness({ levelByte: SILENT });
+    const deaf = makeHarness({ levelByte: DEAD });
     const c = collect();
     const recorder = deaf.run(c.options);
     await recorder.start();
@@ -459,8 +464,34 @@ describe('recorder', () => {
     expect(c.pieces.every((piece) => piece.bytes.length > 0)).toBe(true);
   });
 
+  it('drops a quiet room on a working microphone: a 60 second silent take sends nothing (HR H1)', async () => {
+    const quiet = makeHarness({ levelByte: SILENT });
+    const q = collect();
+    const recorder = quiet.run(q.options);
+    await recorder.start();
+    await quiet.clock.advance(60_000);
+    await recorder.stop();
+    expect(q.pieces).toHaveLength(0);
+  });
+
+  it('keeps held pieces, in order, when a later piece is only unwatched (HR M1)', async () => {
+    const h = makeHarness({ levelByte: DEAD });
+    const m = collect();
+    const recorder = h.run(m.options);
+    await recorder.start();
+    await h.clock.advance(7_000);
+    h.clock.block(13_000);
+    await h.clock.advance(100);
+    await h.clock.advance(3_000);
+    await recorder.stop();
+    const total = m.pieces.reduce((sum, piece) => sum + piece.durationMs, 0);
+    // Before the fix the first, held piece (about 6 s) was zeroed and dropped, leaving about 15 s.
+    expect(total).toBeGreaterThanOrEqual(20_000);
+    expect(m.pieces.every((piece) => piece.bytes.some((b) => b !== 0))).toBe(true);
+  });
+
   it('drops the held silent pieces once a later piece hears sound', async () => {
-    const h = makeHarness({ levelByte: SILENT });
+    const h = makeHarness({ levelByte: DEAD });
     const d = collect();
     const recorder = h.run(d.options);
     await recorder.start();
@@ -472,7 +503,7 @@ describe('recorder', () => {
   });
 
   it('sends the final piece of an 8 second recording on Stop when the meter heard nothing', async () => {
-    const h = makeHarness({ levelByte: SILENT });
+    const h = makeHarness({ levelByte: DEAD });
     const e = collect();
     const recorder = h.run(e.options);
     await recorder.start();
@@ -934,8 +965,17 @@ describe('recorder', () => {
     expect(silent.resume).toHaveBeenCalledTimes(1);
     await silent.clock.advance(10_000);
     await second.stop();
-    // The context ran but its meter never heard a sound, so the silent pieces are sent rather than lost.
-    expect(b.pieces.length).toBeGreaterThan(0);
+    // The context ran and its working meter heard only room noise: the silent pieces are dropped.
+    expect(b.pieces).toHaveLength(0);
+
+    const dead = makeHarness({ levelByte: DEAD, state: 'suspended' });
+    const c = collect();
+    const third = dead.run(c.options);
+    await third.start();
+    await dead.clock.advance(10_000);
+    await third.stop();
+    // A meter that reads exactly zero cannot judge: the pieces are sent rather than lost.
+    expect(c.pieces.length).toBeGreaterThan(0);
   });
 
   it('sizes the analyser buffer to cover the interval since the last level check where it can', async () => {

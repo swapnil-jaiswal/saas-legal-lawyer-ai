@@ -101,7 +101,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
           value={annexure.description}
           onChange={(next) => onPatch({ description: next })}
           boxKey={`annexure:${annexure.id}:description`}
-          label={`${annexure.label}: ${descriptionLabel}`}
+          label={annexure.label.trim() === '' ? descriptionLabel : `${annexure.label}: ${descriptionLabel}`}
           tab="brief"
         />
       </div>
