@@ -7,6 +7,7 @@ import { englishLeft } from '../../i18n/testing'
 import { DICTATION_BAR_ON, DictationBarContext } from './dictationBar'
 import type { DictationBar } from './dictationBar'
 import { DictationReviewBar } from './DictationReviewBar'
+import { readFootOffset } from './dictationScreen'
 
 const makeBar = (overrides: Partial<DictationBar> = {}): DictationBar => ({
   enabled: true,
@@ -675,6 +676,82 @@ describe('DictationReviewBar over a stuck step footer', () => {
     expect(bottomOf(view.container)).toBe('344px')
     // The keyboard closes: back over the stuck footer.
     setViewport(844)
+    act(() => {
+      listeners.resize?.()
+    })
+    expect(bottomOf(view.container)).toBe('64px')
+  })
+
+  it('counts only the foot bars visible now when asked, ignoring the nav hidden under the bar', () => {
+    addNav(0, 0)
+    document.body.dataset.dictationBar = 'open'
+    expect(readFootOffset({ px: 56, keyboard: false }, { keepHiddenNav: false })).toEqual({
+      px: 0,
+      keyboard: false,
+    })
+    // A stuck step footer still counts while the nav is hidden under the bar.
+    addFoot(780, 64)
+    expect(readFootOffset({ px: 56, keyboard: false }, { keepHiddenNav: false })).toEqual({
+      px: 64,
+      keyboard: false,
+    })
+  })
+
+  it('sits flush at the foot of a phone once the bar hides the bottom navigation', async () => {
+    const visible = { top: 788, height: 56, bottom: 844, left: 0, right: 390, width: 390, x: 0, y: 788 }
+    const hidden = { top: 0, height: 0, bottom: 0, left: 0, right: 0, width: 0, x: 0, y: 0 }
+    const nav = document.createElement('nav')
+    nav.className = 'app-layout__nav'
+    nav.getBoundingClientRect = () =>
+      ({
+        ...(document.body.dataset.dictationBar === 'open' ? hidden : visible),
+        toJSON: () => ({}),
+      }) as DOMRect
+    document.body.appendChild(nav)
+    // The bar mounts while idle with the navigation still showing at the foot.
+    const view = renderBar(makeBar({ phase: 'idle' }), { force: true })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'review', text: 'the words' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(document.body.dataset.dictationBar).toBe('open')
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(bottomOf(view.container)).toBe('0px')
+  })
+
+  it('stands above a stuck step footer even while the bar hides the bottom navigation', async () => {
+    const visible = { top: 788, height: 56, bottom: 844, left: 0, right: 390, width: 390, x: 0, y: 788 }
+    const hidden = { top: 0, height: 0, bottom: 0, left: 0, right: 0, width: 0, x: 0, y: 0 }
+    const nav = document.createElement('nav')
+    nav.className = 'app-layout__nav'
+    nav.getBoundingClientRect = () =>
+      ({
+        ...(document.body.dataset.dictationBar === 'open' ? hidden : visible),
+        toJSON: () => ({}),
+      }) as DOMRect
+    document.body.appendChild(nav)
+    const view = renderBar(makeBar({ phase: 'idle' }), { force: true })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'review', text: 'the words' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    // A step footer now sticks to the foot while the bar is open and the nav is hidden.
+    addFoot(780, 64)
     act(() => {
       listeners.resize?.()
     })

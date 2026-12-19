@@ -125,10 +125,11 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const newestKey = newest === null ? '' : `${newest.start}:${newest.end}`
 
   // Stand above whatever holds the window's foot: a step footer stuck there, as the foot mic does, or the keyboard,
-  // whichever needs the more room. Re-measured on the same triggers the mic uses.
+  // whichever needs the more room. The bar replaces the phone's bottom nav, so it counts only foot bars visible now
+  // (no kept nav height) and sits flush at the foot over the keyboard gap alone. Re-measured on the mic's triggers.
   useEffect(() => {
     const measure = (): void => {
-      const foot = readFootOffset(footRef.current)
+      const foot = readFootOffset(footRef.current, { keepHiddenNav: false })
       footRef.current = foot
       let keyboardGap = 0
       const viewport = typeof window === 'undefined' ? undefined : window.visualViewport

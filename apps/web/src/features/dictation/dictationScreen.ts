@@ -59,12 +59,24 @@ export interface FootOffset {
   keyboard: boolean
 }
 
+export interface FootOffsetOptions {
+  /**
+   * While the navigation is hidden under the open dictation bar, keep the last place (the foot mic comes back where
+   * it was when the bar closes). False counts only the foot bars visible now, for the bar that replaces the
+   * navigation.
+   */
+  keepHiddenNav?: boolean
+}
+
 /**
  * Where the mic stands: over the keyboard when it is open, else over a navigation stuck to the window's foot, else at
  * the foot. `last` is kept while the navigation is hidden (the listening bar takes its place on a phone), so the mic
- * comes back where it was when the bar closes.
+ * comes back where it was when the bar closes; pass `keepHiddenNav: false` to count only foot bars visible now.
  */
-export const readFootOffset = (last: FootOffset = { px: 0, keyboard: false }): FootOffset => {
+export const readFootOffset = (
+  last: FootOffset = { px: 0, keyboard: false },
+  options: FootOffsetOptions = {},
+): FootOffset => {
   if (typeof window === 'undefined') return { px: 0, keyboard: false }
   const viewport = window.visualViewport
   if (viewport !== undefined && viewport !== null) {
@@ -73,7 +85,13 @@ export const readFootOffset = (last: FootOffset = { px: 0, keyboard: false }): F
     if (!zoomed && gap > KEYBOARD_MIN_PX) return { px: Math.round(gap), keyboard: true }
   }
   const nav = document.querySelector('.app-layout__nav')
-  if (nav !== null && nav.getBoundingClientRect().height === 0 && document.body.dataset.dictationBar === 'open') {
+  const keepHiddenNav = options.keepHiddenNav ?? true
+  if (
+    keepHiddenNav &&
+    nav !== null &&
+    nav.getBoundingClientRect().height === 0 &&
+    document.body.dataset.dictationBar === 'open'
+  ) {
     // Hidden while the listening bar is open: keep the last place rather than reading it as gone.
     return { px: last.px, keyboard: false }
   }
