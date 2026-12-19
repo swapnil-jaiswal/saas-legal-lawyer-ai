@@ -126,8 +126,10 @@ describe('DraftsList', () => {
 
   it('opens a draft with one press on the row', async () => {
     const props = renderList([meta()]);
-    await userEvent.click(screen.getByRole('button', { name: 'Invented writ petition' }));
-    expect(props.onOpen).toHaveBeenCalledWith('d1');
+    const button = screen.getByRole('button', { name: 'Invented writ petition' });
+    await userEvent.click(button);
+    // The clicked button is passed as the opener: a pointer click does not focus it in every browser.
+    expect(props.onOpen).toHaveBeenCalledWith('d1', button);
   });
 
   it('toggles urgent', async () => {

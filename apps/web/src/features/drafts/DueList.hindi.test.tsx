@@ -71,14 +71,17 @@ describe('DueList in Hindi', () => {
     const onOpen = vi.fn();
     const items = [meta('d1', LATE, '2026-12-10')];
     const hindi = renderHindi(<DueList items={items} today="2026-12-12" onOpen={onOpen} />);
-    await userEvent.click(screen.getByRole('button', { name: LATE }));
-    expect(onOpen).toHaveBeenCalledWith('d1');
+    const hindiButton = screen.getByRole('button', { name: LATE });
+    await userEvent.click(hindiButton);
+    // The clicked button is passed as the opener: a pointer click does not focus it in every browser.
+    expect(onOpen).toHaveBeenCalledWith('d1', hindiButton);
     hindi.unmount();
 
     vi.mocked(onOpen).mockClear();
     render(<DueList items={items} today="2026-12-12" onOpen={onOpen} />);
-    await userEvent.click(screen.getByRole('button', { name: LATE }));
-    expect(onOpen).toHaveBeenCalledWith('d1');
+    const englishButton = screen.getByRole('button', { name: LATE });
+    await userEvent.click(englishButton);
+    expect(onOpen).toHaveBeenCalledWith('d1', englishButton);
   });
 
   it('reads the same rows in the new language when the language changes', () => {

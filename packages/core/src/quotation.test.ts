@@ -1,8 +1,8 @@
 // Expects exports compareQuotation, normalizeForQuote, findPassage, extractQuotations from './quotation', and
 // propositionFor from './checks': both must attribute a marker to the same sentence.
 import { describe, expect, it } from 'vitest'
-import { compareQuotation, extractQuotations, findPassage, normalizeForQuote, normalizeForQuoteLegacy,
-  sentenceSpanForMarker } from './quotation'
+import { compareQuotation, extractQuotations, findPassage, legacyDifferenceIndex, normalizeForQuote,
+  normalizeForQuoteLegacy, sentenceSpanForMarker } from './quotation'
 import { propositionFor } from './checks'
 
 const NBSP = '\u00a0'
@@ -38,6 +38,32 @@ describe('normalizeForQuoteLegacy is exactly main 1.8.0 (main2)', () => {
     expect(normalizeForQuoteLegacy(' «guillemets» ')).toBe('«guillemets»')
     expect(normalizeForQuoteLegacy('\u201chello\u201d \u2014 okay  there ')).toBe('"hello" - okay there')
     expect(normalizeForQuote('«guillemets»')).toBe('"guillemets"')
+  })
+})
+
+describe('legacyDifferenceIndex moves a main 1.8.0 index into the current normalisation', () => {
+  // The raw quotation has a precomposed nukta letter (one unit in main 1.8.0, two under NFC) and a space before the
+  // danda (kept by main 1.8.0, dropped now).
+  const HINDI = 'न्यायालय  ने अभियुक्त को ज़मानत  दी है ।'
+  const LEGACY = normalizeForQuoteLegacy(HINDI)
+  const CURRENT = normalizeForQuote(HINDI)
+
+  it('moves the index past the decomposed nukta and the dropped space', () => {
+    expect(LEGACY.indexOf('मानत')).toBe(25)
+    expect(CURRENT.indexOf('मानत')).toBe(26)
+    // Old index 29 is the space after the nukta word: one unit later in the current text.
+    expect(LEGACY.charAt(29)).toBe(' ')
+    expect(CURRENT.charAt(30)).toBe(' ')
+    expect(legacyDifferenceIndex(HINDI, 29)).toBe(30)
+    expect(legacyDifferenceIndex(HINDI, 25)).toBe(26)
+    // Before the rewritten part the index is unchanged.
+    expect(legacyDifferenceIndex(HINDI, 4)).toBe(4)
+  })
+
+  it('keeps the ends as they are', () => {
+    expect(legacyDifferenceIndex(HINDI, 0)).toBe(0)
+    expect(legacyDifferenceIndex(HINDI, LEGACY.length)).toBe(CURRENT.length)
+    expect(legacyDifferenceIndex('a b', 99)).toBe(normalizeForQuote('a b').length)
   })
 })
 
@@ -392,8 +418,6 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
       `न्यायालय ने अभियुक्त को ${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया। अगला वाक्य।`],
     ['chandrabindu and matras on both sides', 'वह माँग पूरी करेगा', 'उसने कहा वह माँग पूरी करेगा॥'],
     ['Hindi curly double marks around the quotation', `“${WORDS}”`, SOURCE],
-    ['Hindi curly single marks around the quotation', `‘${WORDS}’`, SOURCE],
-    ['straight single marks around the quotation', `'${WORDS}'`, SOURCE],
     ['guillemets around the quotation', `«${WORDS}»`, SOURCE],
     ['English curly marks in the quotation against straight marks in the source',
       `न्यायालय ने कहा कि “दोष सिद्ध नहीं हुआ” और छोड़ दिया`, 'न्यायालय ने कहा कि "दोष सिद्ध नहीं हुआ" और छोड़ दिया।'],
@@ -436,10 +460,13 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
     expect(normalizeForQuote('है॥  नया')).toBe('है॥नया')
   })
 
-  it('strips outer single quotes only when the source does not have them too', () => {
+  it('keeps single marks literal; only a double pair around the whole quotation is the draft\'s', () => {
+    // G4 (SOLB item 2): a single mark may be a real apostrophe, so the low-level helpers never strip it; the draft
+    // reader passes the words inside the marks (DraftQuotation.inner) without them.
     expect(compareQuotation("'the court said'", "'the court said more'").exact).toBe(false)
     expect(compareQuotation("'the court said'", "'the court said'").exact).toBe(true)
-    expect(compareQuotation("'the court said'", 'the court said').exact).toBe(true)
+    expect(compareQuotation("'the court said'", 'the court said').exact).toBe(false)
+    expect(findPassage("'the court said'", 'the court said')).toBeNull()
   });
 
   it('normalizeForQuote drops word joiner, invisible operators and Mongolian vowel separator', () => {
@@ -449,6 +476,27 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
   it('does not strip single quotes that are apostrophes of the words', () => {
     expect(compareQuotation("'tis the dogs'", 'tis the dogs were fed').exact).toBe(false)
     expect(compareQuotation("'tis the dogs'", 'The note reads tis the dogs were fed.').exact).toBe(false)
+    // G4 (SOLB item 2): a source that holds only the matching words does not make the apostrophes delimiters.
+    expect(compareQuotation("'tis the dogs'", 'tis the dogs').exact).toBe(false)
+    expect(findPassage("'tis the dogs'", 'tis the dogs')).toBeNull()
+    expect(findPassage("'tis the dogs'", 'The note reads tis the dogs were fed.')).toBeNull()
+  })
+
+  // G4 (SOLB item 2): single marks around a quotation are literal in the low-level helpers; the draft reader unwraps
+  // the marks it knows wrapped the whole quotation before it calls them.
+  it('does not strip single marks around the quotation in comparison or passage lookup', () => {
+    for (const [open, close] of [["'", "'"], ['‘', '’']] as const) {
+      const quote = `${open}${WORDS}${close}`
+      expect(compareQuotation(quote, SOURCE).exact).toBe(false)
+      expect(findPassage(quote, SOURCE)).toBeNull()
+      expect(compareQuotation(quote, quote)).toEqual({ exact: true, firstDifferenceAt: null })
+    }
+    expect(compareQuotation(`"${WORDS}"`, SOURCE)).toEqual({ exact: true, firstDifferenceAt: null })
+    // A judgment that itself holds the single marks matches, and the offsets cover the marks.
+    const source = "The note reads 'tis the dogs' were fed."
+    const found = findPassage("'tis the dogs'", source)
+    expect(found).not.toBeNull()
+    expect(source.slice(found!.start, found!.end)).toBe("'tis the dogs'")
   })
 
   it('findPassage returns offsets into the original source for these forms', () => {

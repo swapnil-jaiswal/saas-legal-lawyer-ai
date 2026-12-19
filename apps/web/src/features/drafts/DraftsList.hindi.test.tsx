@@ -96,10 +96,12 @@ describe('DraftsList in Hindi', () => {
     const hindi = start();
     await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
     await userEvent.selectOptions(screen.getByLabelText(hi('drafts.field.status')), 'filed');
-    await userEvent.click(screen.getByRole('button', { name: TITLE }));
+    const hindiButton = screen.getByRole('button', { name: TITLE });
+    await userEvent.click(hindiButton);
     const hindiCalls = onUpdateMeta.mock.calls.slice();
     expect(hindiCalls).toEqual([['d1', { status: 'filed' }]]);
-    expect(onOpen).toHaveBeenCalledWith('d1');
+    // The clicked button is passed as the opener: a pointer click does not focus it in every browser.
+    expect(onOpen).toHaveBeenCalledWith('d1', hindiButton);
     hindi.unmount();
 
     // The same clicks on the English screen reach the store with exactly the same values.
@@ -110,9 +112,10 @@ describe('DraftsList in Hindi', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'filed');
-    await userEvent.click(screen.getByRole('button', { name: TITLE }));
+    const englishButton = screen.getByRole('button', { name: TITLE });
+    await userEvent.click(englishButton);
     expect(onUpdateMeta.mock.calls).toEqual(hindiCalls);
-    expect(onOpen).toHaveBeenCalledWith('d1');
+    expect(onOpen).toHaveBeenCalledWith('d1', englishButton);
   });
 });
 

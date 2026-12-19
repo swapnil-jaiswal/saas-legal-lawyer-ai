@@ -10,6 +10,9 @@ import { Fold } from '../../ui/Fold';
 
 const NOTE_MAX = 280;
 
+// The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
+type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
+
 // The words of the list come from the catalogue: the `t` a caller binds, or the one of the interface language around
 // the list, which reads in English when nothing sets it.
 
@@ -117,7 +120,7 @@ const DraftRow = ({
   draft: DraftMeta;
   today: string;
   statuses: DraftStatus[];
-  onOpen(id: string): void;
+  onOpen: OpenDraft;
   onUpdateMeta(id: string, patch: Parameters<DraftsListProps['onUpdateMeta']>[1]): void;
   t: T;
 }) => {
@@ -185,7 +188,7 @@ const DraftRow = ({
         className="draft-row__open"
         style={openButtonStyle}
         aria-label={draft.title}
-        onClick={() => onOpen(draft.id)}
+        onClick={(event) => onOpen(draft.id, event.currentTarget)}
       />
       </div>
 
@@ -275,7 +278,7 @@ const DraftRow = ({
   );
 };
 
-export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: boundT }: DraftsListProps) => {
+export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: boundT }: Omit<DraftsListProps, 'onOpen'> & { onOpen: OpenDraft }) => {
   // A caller that binds the catalogue keeps that binding; otherwise the list reads in the interface language.
   const fromLang = useT();
   const t = boundT ?? fromLang;

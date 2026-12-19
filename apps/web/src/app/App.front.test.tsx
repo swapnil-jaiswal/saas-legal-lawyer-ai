@@ -364,6 +364,24 @@ describe('closing the draft', () => {
     expect(opener).toHaveFocus();
   });
 
+  it('returns the focus to the clicked row even when the click did not move focus', async () => {
+    renderApp();
+    await goTo('Drafts');
+    await userEvent.click(await screen.findByRole('button', { name: 'Tracker' }));
+    const opener = within(await screen.findByRole('table')).getByRole('button', { name: TITLE });
+    // Safari does not focus a button on a pointer click: the keyboard stays on the previous control, so the
+    // clicked row cannot be read from document.activeElement.
+    const elsewhere = within(await nav()).getByRole('button', { name: 'Drafts' });
+    elsewhere.focus();
+    fireEvent.click(opener);
+    await screen.findByLabelText('Bare facts');
+    expect(opener).not.toHaveFocus();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    await screen.findByRole('heading', { name: 'Drafts' });
+    expect(opener).toHaveFocus();
+  });
+
   it('puts the focus on the drafts heading when the row that opened the draft is gone', async () => {
     renderApp();
     await screen.findByRole('button', { name: 'Connect Google Drive' });

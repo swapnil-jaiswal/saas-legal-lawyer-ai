@@ -874,14 +874,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // --- The open draft, the view in front of it, and the question that deletes it. Every hook lives here, above the
   // early returns, so the order of the hooks is the same whatever the account is doing.
 
-  // Opening a draft, or coming back to it, starts at the top of it: the first words read are the draft's own name.
-  const bringDraftToFront = useCallback((): void => {
-    setDraftInFront(true);
-    setFrontSignal((count) => count + 1);
-  }, []);
-
   // The control that opened the open draft, so closing it puts the keyboard back where it came from.
   const openerRef = useRef<HTMLElement | null>(null);
+  // The control pressed while another draft was open with pending dictation, kept until the notice is answered.
+  const pendingOpenerRef = useRef<HTMLElement | null>(null);
   const returnFocusToOpener = useRef(false);
   const openById = drafts.open;
   // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it.
@@ -890,8 +886,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
   // The tab asked for with that draft: a list press asks for Entry, Back or Forward for its own place's tab.
   const pendingOpenTabRef = useRef<WorkspaceTab>('entry');
-  // The control that asked for that draft, kept so the draft's later Close can return the keyboard to it.
-  const pendingOpenerRef = useRef<HTMLElement | null>(null);
   // Back or Forward asked for a ghost (deleted or unknown) draft entry while dictation was pending: "Close anyway"
   // runs this fallback after the flush instead of opening a draft.
   const pendingGhostRef = useRef<(() => void) | null>(null);
@@ -901,6 +895,35 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const switchSeq = useRef(0);
   // The address handles of useNavHistory (replace the next entry, put a kept place back in the address).
   const navHandleRef = useRef<NavHistoryHandle | null>(null);
+  // The "Go back" answer of that notice: the keyboard moves to it when the notice appears.
+  const goBackButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // Opening a draft, or coming back to it, starts at the top of it: the first words read are the draft's own name.
+  // A question about opening another draft belongs to the draft that was open when it was asked, so it goes with it.
+  const bringDraftToFront = useCallback((): void => {
+    setPendingOpenId(null);
+    pendingOpenerRef.current = null;
+    pendingGhostRef.current = null;
+    pendingOpenByRef.current = 'list';
+    setDraftInFront(true);
+    setFrontSignal((count) => count + 1);
+  }, []);
+
+  // The open draft changing (closed, opened, replaced) or the account changing ends the question with the draft it
+  // was asked about: no notice of an earlier session stays on screen and no leftover "Close anyway" opens its id.
+  useEffect(() => {
+    setPendingOpenId(null);
+    pendingOpenerRef.current = null;
+    pendingGhostRef.current = null;
+    pendingOpenByRef.current = 'list';
+  }, [drafts.openId, sessionSub]);
+
+  // An account change cancels an awaited "Close anyway" or switch: the flush it waits on can answer under the
+  // new account, and its answer must not open the previous account's draft. This is its own effect, so an
+  // openId change never cancels a switch started in the same tick.
+  useEffect(() => {
+    switchSeq.current += 1;
+  }, [sessionSub]);
 
   // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
   // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
@@ -960,11 +983,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. It starts on
   // the Entry tab, as a draft always has.
   const openDraft = useCallback(
-    (id: string): void => {
+    (id: string, clicked?: HTMLElement | null): void => {
       // A question asked about one draft is never left open on another.
       setDeleteAsking(false);
+      // A pointer click does not move focus to a button in every browser (Safari leaves the keyboard on the
+      // previous control), so a list passes the row that was pressed. Without one, the focused control opened it.
       const active = document.activeElement;
-      const opener = active instanceof HTMLElement ? active : null;
+      const opener = clicked ?? (active instanceof HTMLElement ? active : null);
       switchToDraft(id, 'entry', opener, 'list');
     },
     [switchToDraft],
@@ -978,6 +1003,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const tab = pendingOpenTabRef.current;
     const ghost = pendingGhostRef.current;
     const by = pendingOpenByRef.current;
+    const opener = pendingOpenerRef.current;
     const seq = ++switchSeq.current;
     setPendingOpenId(null);
     pendingGhostRef.current = null;
@@ -993,7 +1019,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         ghost();
         return;
       }
-      openerRef.current = pendingOpenerRef.current;
+      openerRef.current = opener;
       pendingOpenerRef.current = null;
       returnFocusToOpener.current = false;
       openById(id);
@@ -1001,6 +1027,35 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       bringDraftToFront();
     });
   }, [pendingOpenId, flushOpenDraft, openById, bringDraftToFront]);
+
+  // "Go back" keeps the open draft and its dictation, so the keyboard returns to the row that asked to open another
+  // draft; when that row is gone, it starts at the heading of what is in front: the open draft's own name when the
+  // draft is the page, otherwise the heading of the view that is (the Drafts heading while the list is in front, the
+  // workspace heading being folded away then). Nothing is moved in front: the list stays in front only if it was.
+  const goBackFromPendingOpen = useCallback((): void => {
+    setPendingOpenId(null);
+    pendingGhostRef.current = null;
+    const by = pendingOpenByRef.current;
+    pendingOpenByRef.current = 'list';
+    // The popstate has already moved the address to the refused entry: put back the place still shown.
+    if (by === 'place') navHandleRef.current?.syncAddress();
+    const opener = pendingOpenerRef.current;
+    pendingOpenerRef.current = null;
+    if (opener !== null && opener.isConnected) {
+      opener.focus();
+      return;
+    }
+    const heading = document.getElementById(draftInFront ? 'workspace-heading' : `${view}-heading`);
+    if (heading !== null) {
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus();
+    }
+  }, [draftInFront, view]);
+
+  // The question takes the focus on the answer that keeps the draft, so a second press is always a considered one.
+  useEffect(() => {
+    if (pendingOpenId !== null) goBackButtonRef.current?.focus();
+  }, [pendingOpenId]);
 
   // Closing a draft puts the drafts view in front: the status row and the list are what the advocate works from next.
   const closeDraft = useCallback((): void => {
@@ -1874,14 +1929,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <div role="alert" style={dictationNoticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
           <div style={dictationBarStyle}>
-            <button type="button" onClick={() => {
-              setPendingOpenId(null);
-              pendingGhostRef.current = null;
-              const by = pendingOpenByRef.current;
-              pendingOpenByRef.current = 'list';
-              // The popstate has already moved the address to the refused entry: put back the place still shown.
-              if (by === 'place') navHandleRef.current?.syncAddress();
-            }}>
+            <button type="button" ref={goBackButtonRef} onClick={goBackFromPendingOpen}>
               {pendingOpenWords.goBack}
             </button>
             <button type="button" onClick={openPendingDraft}>
