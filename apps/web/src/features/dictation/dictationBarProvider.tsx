@@ -202,23 +202,49 @@ const isRetryable = (error: DictationPart['error']): boolean =>
   error !== 'piece_charged' && error !== 'part_too_long'
 
 /**
- * Moves each gap anchor across the advocate's edit to the review text (retry placement). The common prefix p and
- * common suffix s bound the edited region old[p, oldLen-s), replaced by new[p, newLen-s). Anchors at or before p
- * stay, anchors at or after oldLen-s move by the length change, and anchors inside the edited region move to the
- * end of the replacement. Prefix and suffix walk whole code points so a surrogate pair is never split.
+ * Moves each gap anchor across the advocate's edit to the review text (retry placement).
+ *
+ * When the textarea's caret after the edit is given, the edit is taken as the contiguous replacement that ends at
+ * the caret: old[oldEditEnd, oldLen) is kept as the unchanged suffix of new[caret, newLen), the common prefix p is
+ * capped at min(caret, oldEditEnd), anchors before p stay, anchors after oldEditEnd shift by the length change, and
+ * anchors in [p, oldEditEnd] move to the caret. So text typed at a gap's place stays in front of the recovered piece.
+ *
+ * Without a caret, the common prefix p and common suffix s bound the edited region old[p, oldLen-s), replaced by
+ * new[p, newLen-s). Anchors before p stay, anchors after oldLen-s move by the length change, and anchors inside the
+ * edited region move to the end of the replacement. At a tie (anchor at p and p at oldLen-s, a pure insertion there)
+ * the anchor moves past the insertion when the character before p in the new text is not whitespace, so a letter
+ * typed onto the end of the earlier word does not put the recovered piece inside that word. Every walk steps whole
+ * code points so a surrogate pair is never split.
  */
-const mapAnchorsAcrossEdit = (anchors: Map<number, number>, oldText: string, newText: string): void => {
+const mapAnchorsAcrossEdit = (
+  anchors: Map<number, number>,
+  oldText: string,
+  newText: string,
+  caret?: number,
+): void => {
   if (anchors.size === 0 || oldText === newText) return
   const oldLen = oldText.length
   const newLen = newText.length
   const minLen = Math.min(oldLen, newLen)
-  let p = 0
-  while (p < minLen) {
-    const a = oldText.codePointAt(p)
-    const b = newText.codePointAt(p)
+  let prefix = 0
+  while (prefix < minLen) {
+    const a = oldText.codePointAt(prefix)
+    const b = newText.codePointAt(prefix)
     if (a !== b) break
-    p += a !== undefined && a > 0xffff ? 2 : 1
+    prefix += a !== undefined && a > 0xffff ? 2 : 1
   }
+  const delta = newLen - oldLen
+  if (caret !== undefined) {
+    const newEditEnd = Math.max(0, Math.min(newLen, caret))
+    const oldEditEnd = Math.max(0, oldLen - (newLen - newEditEnd))
+    const p = Math.max(0, Math.min(prefix, newEditEnd, oldEditEnd))
+    for (const [id, anchor] of [...anchors]) {
+      const next = anchor < p ? anchor : anchor > oldEditEnd ? anchor + delta : newEditEnd
+      anchors.set(id, Math.max(0, Math.min(newLen, next)))
+    }
+    return
+  }
+  const p = prefix
   const prevStart = (text: string, end: number): number => {
     const last = text.charCodeAt(end - 1)
     if (last >= 0xdc00 && last <= 0xdfff && end >= 2) {
@@ -238,10 +264,19 @@ const mapAnchorsAcrossEdit = (anchors: Map<number, number>, oldText: string, new
     s += oEnd - oStart
   }
   const editEndOld = oldLen - s
-  const delta = newLen - oldLen
   const replacementEnd = newLen - s
+  const tieMoves = p > 0 && p === editEndOld && !/\s/.test(newText[p - 1] ?? ' ')
   for (const [id, anchor] of [...anchors]) {
-    const next = anchor <= p ? anchor : anchor >= editEndOld ? anchor + delta : replacementEnd
+    const next =
+      anchor < p
+        ? anchor
+        : anchor === p
+          ? tieMoves
+            ? replacementEnd
+            : anchor
+          : anchor >= editEndOld
+            ? anchor + delta
+            : replacementEnd
     anchors.set(id, Math.max(0, Math.min(newLen, next)))
   }
 }
@@ -814,9 +849,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       const at = Math.max(0, Math.min(pos, nextText.length))
       const prefix = nextText.slice(0, at)
       const suffix = nextText.slice(at)
-      const punctStart = /^\p{P}/u
-      const sepBefore = prefix === '' || /\s$/.test(prefix) || punctStart.test(phrase) ? '' : ' '
-      const sepAfter = suffix === '' || /^\s/.test(suffix) || punctStart.test(suffix) ? '' : ' '
+      // A space joins the recovered piece unless the neighbour on that side is already whitespace or starts with
+      // closing or trailing punctuation. Opening punctuation, quotes and dashes keep the space before them.
+      const joinsTight = /^(?:\p{Pe}|\p{Pf}|[,.:!?\u003b])/u
+      const sepBefore = prefix === '' || /\s$/.test(prefix) || joinsTight.test(phrase) ? '' : ' '
+      const sepAfter = suffix === '' || /^\s/.test(suffix) || joinsTight.test(suffix) ? '' : ' '
       const start = prefix.length + sepBefore.length
       const inserted = sepBefore + phrase + sepAfter
       nextText = prefix + inserted + suffix
@@ -1143,9 +1180,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (revealTarget()) setInsertUnavailable(false)
   }, [revealTarget])
 
-  const setText = useCallback((next: string): void => {
+  const setText = useCallback((next: string, caret?: number): void => {
     const previous = textRef.current
-    if (next !== previous) mapAnchorsAcrossEdit(gapAnchorsRef.current, previous, next)
+    if (next !== previous) mapAnchorsAcrossEdit(gapAnchorsRef.current, previous, next, caret)
     textRef.current = next
     setTextState(next)
     setNewest(null)

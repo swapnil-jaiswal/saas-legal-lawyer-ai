@@ -248,9 +248,10 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   }
 
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
-    const next = event.currentTarget.value
+    const box = event.currentTarget
+    const next = box.value
     if (composing) setDraft(next)
-    else bar.setText(next)
+    else bar.setText(next, box.selectionStart)
   }
 
   const handleCompositionStart = (event: CompositionEvent<HTMLTextAreaElement>): void => {

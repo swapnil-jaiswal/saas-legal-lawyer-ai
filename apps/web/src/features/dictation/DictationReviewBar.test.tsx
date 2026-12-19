@@ -237,7 +237,15 @@ describe('DictationReviewBar', () => {
     const box = screen.getByRole('textbox', { name: 'Dictated text to check' })
     expect(box).toHaveValue('pehla hissa')
     fireEvent.change(box, { target: { value: 'pehla hissa, edited' } })
-    expect(bar.setText).toHaveBeenCalledWith('pehla hissa, edited')
+    expect(bar.setText).toHaveBeenCalledWith('pehla hissa, edited', 'pehla hissa, edited'.length)
+  })
+
+  it('passes the caret after the edit to setText so a piece placed at the edit stays after the typed text', () => {
+    const bar = makeBar({ phase: 'review', text: 'one three' })
+    renderBar(bar, { force: true })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' }) as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'one two three', selectionStart: 7, selectionEnd: 7 } })
+    expect(bar.setText).toHaveBeenCalledWith('one two three', 7)
   })
 
   it('holds the composition locally during IME and does not push arriving props into the textarea', () => {

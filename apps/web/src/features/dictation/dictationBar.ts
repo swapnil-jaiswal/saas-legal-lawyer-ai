@@ -71,7 +71,7 @@ export interface DictationBarActions {
   retry: (gapId: number) => void;
   dropGap: (gapId: number) => void;
   showTarget: () => void;
-  setText: (next: string) => void;
+  setText: (next: string, caret?: number) => void;
   setLanguage: (language: DictationBarLanguage) => void;
 }
 

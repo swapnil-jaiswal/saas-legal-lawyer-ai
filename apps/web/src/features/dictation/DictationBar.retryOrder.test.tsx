@@ -2,7 +2,7 @@
 // When the review text before the saved spot changed, the recovered text goes before the next later piece still
 // in the text, so spoken order is kept.
 // Recorder and client are fakes; invented words only.
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRef, useState } from 'react'
 import { BoxDictation } from './BoxDictation'
@@ -32,6 +32,43 @@ const retryGap = async (gapId: number): Promise<void> => {
     barNow().retry(gapId)
     await flush()
   })
+}
+
+/** The review bar's own textarea, where the advocate edits the dictated text. */
+const reviewBox = (): HTMLTextAreaElement =>
+  screen.getByRole('textbox', { name: 'Dictated text to check' }) as HTMLTextAreaElement
+
+/** One change in the review textarea: replace [start, end) with insert and leave the caret after it. */
+const editAt = async (box: HTMLTextAreaElement, start: number, end: number, insert: string): Promise<void> => {
+  const next = box.value.slice(0, start) + insert + box.value.slice(end)
+  const caret = start + insert.length
+  await act(async () => {
+    fireEvent.change(box, { target: { value: next, selectionStart: caret, selectionEnd: caret } })
+    await flush()
+  })
+}
+
+/** Type each character at the caret, one change event per keystroke. */
+const typeAt = async (box: HTMLTextAreaElement, caret: number, text: string): Promise<number> => {
+  let at = caret
+  for (const ch of text) {
+    await editAt(box, at, at, ch)
+    at += ch.length
+  }
+  return at
+}
+
+/** Select [start, end) and type over it keystroke by keystroke. */
+const typeOver = async (box: HTMLTextAreaElement, start: number, end: number, text: string): Promise<void> => {
+  const chars = [...text]
+  const first = chars[0] ?? ''
+  await editAt(box, start, end, first)
+  await typeAt(box, start + first.length, chars.slice(1).join(''))
+}
+
+/** Backspace the character before the caret, as the key does. */
+const backspaceAt = async (box: HTMLTextAreaElement, caret: number): Promise<void> => {
+  await editAt(box, caret - 1, caret, '')
 }
 
 beforeEach(() => {
@@ -264,13 +301,13 @@ describe('retry keeps the order of the dictated pieces', () => {
     expect(barNow().text).toBe('one three')
     expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
 
-    await act(async () => {
-      barNow().setText('changed three, then')
-      await flush()
-    })
+    const box = reviewBox()
+    await typeOver(box, 0, 3, 'changed')
+    await typeAt(box, box.value.length, ', then')
+    expect(box.value).toBe('changed three, then')
     await retryGap(2)
     await reply(3, ok('two'))
-    expect(barNow().text).toBe('changed three, then two')
+    expect(barNow().text).toBe('changed two three, then')
     expect(barNow().gaps).toEqual([])
   })
 
@@ -550,6 +587,192 @@ describe('retry keeps the order of the dictated pieces', () => {
     await retryGap(2)
     await reply(2, ok('two'))
     expect(barNow().text).toBe('one two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('places the recovered piece after a word retyped over the gap, keystroke by keystroke (R4)', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('a one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('a one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await typeOver(box, 2, 5, 'won')
+    expect(box.value).toBe('a won three')
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('a won two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('places the recovered piece after a word deleted and retyped before the gap (R1)', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('a one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('a one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await backspaceAt(box, 5)
+    await backspaceAt(box, 4)
+    await backspaceAt(box, 3)
+    expect(box.value).toBe('a  three')
+    await typeAt(box, 2, 'won')
+    expect(box.value).toBe('a won three')
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('a won two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('keeps the recovered piece after a word deleted and retyped when the gap is at the end (R2)', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('a one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('a one')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await backspaceAt(box, 5)
+    await backspaceAt(box, 4)
+    await backspaceAt(box, 3)
+    expect(box.value).toBe('a ')
+    await typeAt(box, 2, 'won')
+    expect(box.value).toBe('a won')
+    await retryGap(2)
+    await reply(2, ok('two'))
+    expect(barNow().text).toBe('a won two')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('keeps the recovered piece after a one-word piece deleted and retyped before the gap', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await backspaceAt(box, 3)
+    await backspaceAt(box, 2)
+    await backspaceAt(box, 1)
+    expect(box.value).toBe(' three')
+    await typeAt(box, 0, 'xy')
+    expect(box.value).toBe('xy three')
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('xy two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('keeps the recovered piece after a letter typed at the gap that extends the earlier word', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('on'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('on three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await editAt(box, 2, 2, 'e')
+    expect(box.value).toBe('one three')
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('one two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('keeps the recovered piece after letters appended to the earlier word at the gap', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await typeAt(box, 3, 's')
+    expect(box.value).toBe('ones three')
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('ones two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('keeps a space before a recovered phrase that starts with an opening bracket', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('one three')
+
+    await retryGap(2)
+    await reply(3, ok('(a) two'))
+    expect(barNow().text).toBe('one (a) two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('keeps a space before a recovered phrase that starts with a quote', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('one three')
+
+    await retryGap(2)
+    await reply(3, ok('"two"'))
+    expect(barNow().text).toBe('one "two" three')
     expect(barNow().gaps).toEqual([])
   })
 })
