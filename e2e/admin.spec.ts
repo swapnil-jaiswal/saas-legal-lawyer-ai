@@ -90,6 +90,63 @@ const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
   }
 };
 
+const ADVOCATE_ROW = {
+  email: ADVOCATE,
+  bound: true,
+  counts: {
+    drafts: { used: 3, limit: 5, bonus: 0 },
+    summaryReview: { used: 1, limit: 4, bonus: 0 },
+    ikMicroUsd: { used: 0, limit: 5_000_000, bonus: 0 },
+    dictationSeconds: { used: 600, limit: 1800, bonus: 0 },
+  },
+  refusedBy: { drafting: null, ik: null, dictation: null },
+};
+
+/** Fakes the relay with one advocate in the overview; the first give-bonus drops like a lost connection. */
+const openAdminAdvocates = async (page: Page): Promise<{ giveIds: string[]; overviewCalls: () => number }> => {
+  let overviewCalls = 0;
+  const giveIds: string[] = [];
+  await page.route(/\/v1\/admin\//, async (route: Route) => {
+    const req = route.request();
+    const headers = cors(new URL(page.url()).origin);
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const path = new URL(req.url()).pathname.replace('/v1/admin/', '');
+    if (path === 'give-bonus') {
+      giveIds.push((req.postDataJSON() as { idempotencyId: string }).idempotencyId);
+      if (giveIds.length === 1) return route.abort('failed');
+      return route.fulfill({ status: 200, headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ result: 'applied', before: 5, after: 8 }) });
+    }
+    if (path === 'preview-bonus') {
+      return route.fulfill({ status: 200, headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ before: 5, after: 8, cap: 10, refusedByAfter: null, endsAt: NOW }) });
+    }
+    if (path === 'overview') overviewCalls += 1;
+    const body = path === 'nonce' ? { nonce: 'n-test-0001', expiresAtMs: Date.now() + 600_000 }
+      : path === 'overview' ? { ...overview, advocates: [ADVOCATE_ROW] }
+        : path === 'audit' ? auditPage
+          : path === 'pause' ? { result: 'applied', before: false, after: true }
+            : path === 'sign-out' ? {}
+              : { error: { code: 'not_found', message: 'generic' } };
+    const status = path === 'pause' || path === 'overview' || path === 'audit' || path === 'nonce'
+      || path === 'sign-out' ? 200 : 404;
+    return route.fulfill({ status, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  });
+  await page.route(/accounts\.google\.com\//, async (route: Route) => {
+    const url = new URL(route.request().url());
+    const state = url.searchParams.get('state') ?? '';
+    const redirect = url.searchParams.get('redirect_uri') ?? '/admin.html';
+    const target = new URL(redirect, 'http://127.0.0.1');
+    target.hash = new URLSearchParams({ id_token: idToken(), state, token_type: 'Bearer',
+      expires_in: '3600', scope: 'openid email' }).toString();
+    return route.fulfill({ status: 302, headers: { Location: target.toString() } });
+  });
+  await page.goto('/admin.html');
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
+  return { giveIds, overviewCalls: () => overviewCalls };
+};
+
 /** The four screen rules on the page as it stands: no sideways scroll, no hidden text, 44 px targets, focus seen. */
 const layoutProblems = (page: Page): Promise<string[]> => page.evaluate<string[]>(`(() => {
   const out = [];
@@ -156,6 +213,53 @@ test.describe('admin page on a laptop', () => {
     await page.getByRole('button', { name: /sign out/i }).click();
     await expect(page.getByRole('button', { name: /sign in with google/i })).toBeVisible();
     await expect.poll(() => calls).toContain('POST /v1/admin/sign-out');
+  });
+
+  // Decision (SF3, SOLC PR 46): a give-extra whose answer was lost keeps its idempotency id in the admin app's
+  // memory across closing and reopening the drawer for the same advocate and values; the page shows the refresh
+  // message instead of minting a new id, and a Refresh that read the overview drops the kept id.
+  test('a give-extra whose answer was lost asks for Refresh instead of minting a new id', async ({ page }) => {
+    const relay = await openAdminAdvocates(page);
+    await page.getByRole('button', { name: ADVOCATE }).click();
+    await expect(page.getByRole('dialog', { name: `Advocate ${ADVOCATE}` })).toBeVisible();
+    await page.getByLabel('Extra amount').fill('3');
+    await page.getByRole('button', { name: 'Preview' }).click();
+    await expect(page.getByText(/Limit with extra: 5 → 8\./)).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByRole('alert')).toContainText('Retry is safe');
+    expect(relay.giveIds).toHaveLength(1);
+
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.getByRole('button', { name: ADVOCATE }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByLabel('Extra amount').fill('3');
+    await page.getByRole('button', { name: 'Preview' }).click();
+    await expect(page.getByText(/Limit with extra: 5 → 8\./)).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText(
+      'The last change may have gone through. Refresh before trying again.',
+    );
+    await expect(page.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    expect(relay.giveIds).toHaveLength(1);
+
+    // The drawer covers the page, so Refresh is reached after closing it.
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    const before = relay.overviewCalls();
+    await page.getByRole('button', { name: /^refresh$/i }).click();
+    await expect.poll(() => relay.overviewCalls()).toBeGreaterThan(before);
+
+    await page.getByRole('button', { name: ADVOCATE }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByLabel('Extra amount').fill('3');
+    await page.getByRole('button', { name: 'Preview' }).click();
+    await expect(page.getByText(/Limit with extra: 5 → 8\./)).toBeVisible();
+    await expect(page.getByText('The last change may have gone through. Refresh before trying again.')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByRole('status')).toContainText('the limit with extra is now 8');
+    await expect.poll(() => relay.giveIds.length).toBe(2);
+    expect(relay.giveIds[1]).not.toBe(relay.giveIds[0]);
   });
 });
 

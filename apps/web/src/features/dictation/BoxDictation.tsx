@@ -180,6 +180,10 @@ interface Coordinator {
   discardRecovered(key: string): void
   /** Forgets every detached drain entry (account change or sign-out). */
   clearDraining(): void
+  /** Registers the one mounted box's live preview, so a late reply appends into it rather than replacing it (PR 47). */
+  setLiveAppender(key: string, append: ((text: string) => void) | null): void
+  /** Appends a late reply to the mounted live preview for this key; false when no live preview is on screen. */
+  appendToLive(key: string, text: string): boolean
   claim(key: string): void
   unclaim(key: string): void
 }
@@ -254,6 +258,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   const liveTextRef = useRef<Map<string, string>>(new Map())
   const claimedRef = useRef<Set<string>>(new Set())
   const drainingRef = useRef<Map<string, Set<number>>>(new Map())
+  const liveAppenderRef = useRef<Map<string, (text: string) => void>>(new Map())
   const recoveredRef = useRef<Record<string, readonly RecoveredFailedPart[]>>(recovered)
   recoveredRef.current = recovered
   const accountRef = useRef(accountKey)
@@ -407,6 +412,16 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       clearDraining: () => {
         drainingRef.current.clear()
       },
+      setLiveAppender: (key, append) => {
+        if (append === null) liveAppenderRef.current.delete(key)
+        else liveAppenderRef.current.set(key, append)
+      },
+      appendToLive: (key, text) => {
+        const append = liveAppenderRef.current.get(key)
+        if (append === undefined) return false
+        append(text)
+        return true
+      },
       claim: (key) => {
         if (claimedRef.current.has(key)) return
         claimedRef.current.add(key)
@@ -427,6 +442,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
     if (accountRef.current === accountKey) return
     accountRef.current = accountKey
     coordinator.clearAllLiveText()
+    liveAppenderRef.current.clear()
     ownerRef.current = null
     setOwnerId(null)
     setStopSignals({})
@@ -763,6 +779,7 @@ type ContractDictateButtonProps = {
   onRecoveredTaken?(): void
   onFailedKept?(parts: RecoveredFailedPart[]): void
   onDrainChange?(draining: boolean): void
+  lateTexts?: readonly string[]
 }
 
 const ContractDictateButton = DictateButton as unknown as FC<ContractDictateButtonProps>
@@ -837,6 +854,10 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   const [blocked, setBlocked] = useState(false)
   const [tooLong, setTooLong] = useState<number | null>(null)
   const [liveInsertBlocked, setLiveInsertBlocked] = useState(false)
+  // Late replies that landed while this box was on screen (PR 47): appended to the live preview, never kept
+  // as a separate entry that would replace the preview and the advocate's newer words.
+  const [lateTexts, setLateTexts] = useState<readonly string[]>([])
+  const lateTextsRef = useRef<readonly string[]>([])
   const reasonId = `${id}-insert-reason`
 
   const coordinator = ctx?.coordinator ?? null
@@ -1081,12 +1102,23 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     captureCursor()
   }
 
+  // A new box, account or draft starts with no pending late replies.
+  useEffect(() => {
+    if (lateTextsRef.current.length === 0) return
+    lateTextsRef.current = []
+    setLateTexts([])
+  }, [myKey])
+
   const handlePendingChange = (hasText: boolean, lateText?: string): void => {
     if (coordinator === null) return
     const key = keyRef.current
     if (lateText !== undefined) {
+      if (lateText.trim() === '') return
+      // PR 47: when the box is on screen with a live Dictate button (possibly newer words), append the late
+      // reply to that preview instead of creating a kept entry that would replace the button and its text.
+      if (coordinator.appendToLive(key, lateText)) return
       // A reply that arrived after the box left the screen: keep it after anything already kept, never over an edit.
-      if (lateText.trim() !== '') coordinator.appendPending(key, lateText, labelRef.current ?? '', cursorRef.current)
+      coordinator.appendPending(key, lateText, labelRef.current ?? '', cursorRef.current)
       return
     }
     if (hasText) {
@@ -1110,6 +1142,39 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   const keptEntry = direct === null ? undefined : direct.kept[myKey]
   const recoveredParts = direct === null ? undefined : direct.recovered[myKey]
   const hasRecovered = recoveredParts !== undefined && recoveredParts.length > 0
+
+  // Once the kept preview is on screen the live preview is gone: its late-reply buffer starts fresh.
+  useEffect(() => {
+    if (keptEntry === undefined || lateTextsRef.current.length === 0) return
+    lateTextsRef.current = []
+    setLateTexts([])
+  }, [keptEntry])
+
+  // PR 47: while the live Dictate button is the one on screen for this box, a late reply for the same box key
+  // is appended into its preview (after the advocate's latest words) instead of replacing it with a kept entry.
+  const showingKept = keptEntry !== undefined && !(hasRecovered && direct?.status.enabled === true)
+  const liveShown = bar === null && direct !== null && direct.status.enabled && !showingKept
+  const appendLateToPreview = useCallback(
+    (text: string): void => {
+      if (coordinator === null) return
+      const key = keyRef.current
+      const base = readPreviewText() || coordinator.liveText(key)
+      coordinator.setLiveText(key, appendChunkText(base, text))
+      const next = [...lateTextsRef.current, text]
+      lateTextsRef.current = next
+      setLateTexts(next)
+    },
+    [coordinator],
+  )
+  useEffect(() => {
+    if (coordinator === null || !liveShown) return undefined
+    const key = myKey
+    coordinator.setLiveAppender(key, appendLateToPreview)
+    return () => {
+      // Only this very handler is removed: a newer mount for the same key keeps its own.
+      coordinator.setLiveAppender(key, null)
+    }
+  }, [appendLateToPreview, coordinator, liveShown, myKey])
 
   const insertNow = (current: string, cur: { start: number; end: number }, text: string): boolean => {
     const result = insertDictatedText(current, cur.start, cur.end, text)
@@ -1316,6 +1381,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
               coordinator.keepRecovered(keyRef.current, parts)
             }}
             onDrainChange={onDrainChange}
+            lateTexts={lateTexts}
           />
         )}
       </DrainScope>

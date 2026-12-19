@@ -10,6 +10,7 @@
 //   audit:<month>:<seq>              AuditRow; seq is the global audit number, month is the month of row.atMs
 //   auditSeq                         the last seq written (a number; {seq} is accepted too)
 //   adminDone:<idempotencyId>        {response, kvStep, outcome, atMs}
+//   adminAllowLatest:<email>         {idempotencyId, change, atMs}: the latest allow-list change finished ok
 // A stored value of the wrong shape, negative or not a safe integer makes the op throw and write nothing.
 // Every answer carries counts and emails only: never a matter id, a document id or a grant.
 import type { Limits, MonthKey } from '@arzi/core/types'
@@ -28,8 +29,8 @@ import {
   PAUSE_KEY, bonusAccountsKey, bonusKey, dictationBonusKey, effectiveLimits, pausedFor, readBonus,
 } from './ledgerBonus'
 import {
-  AUDIT_SEQ, adminAddsKey, adminDoneKey, adminNonceKey, adminOwnerKey, adminRateKey, appendAudit, auditKey,
-  DONE_BODY_HASH_UNKNOWN, findDone, gateCheck, rateCheck,
+  AUDIT_SEQ, adminAddsKey, adminAllowLatestKey, adminDoneKey, adminNonceKey, adminOwnerKey, adminRateKey, appendAudit,
+  auditKey, DONE_BODY_HASH_UNKNOWN, findDone, findLatestAllowChange, gateCheck, rateCheck,
 } from './ledgerAdminGate'
 import { grantKey, sessionKey } from './grantOps'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
@@ -223,9 +224,24 @@ function countsFor(values: ReadonlyMap<string, unknown>, account: string | null,
 // ---- reads -------------------------------------------------------------------------------------------------------
 
 type ReadResult = AdminResults['adminRead']
-type Refusal = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' }
-const refused = (reason: Refusal['reason']): { result: Refusal; writes: Map<string, unknown> } =>
-  ({ result: { ok: false, reason }, writes: new Map() })
+/** The latest completed allow-list change a conflict refusal carries (SFR N1): the route re-applies its KV step. */
+type LatestAllow = { idempotencyId: string; change: 'add' | 'remove'; atMs: number }
+type Refusal = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' | 'conflict'; latest?: LatestAllow }
+const refused = (reason: Refusal['reason'], latest?: LatestAllow): { result: Refusal; writes: Map<string, unknown> } =>
+  ({ result: latest === undefined ? { ok: false, reason } : { ok: false, reason, latest }, writes: new Map() })
+
+/**
+ * Decision (SOLC PR 46 MEDIUM): an allow-list add or remove whose KV step is still outstanding is superseded once a
+ * later allow-list change for the same email has completed (adminAllowLatest:<email>). Retrying the older change
+ * answers conflict and writes nothing, so its stale KV step can never restore or undo the later change. The latest
+ * change itself, and a change for another email, are never refused this way.
+ * Decision (SFR N1): the conflict refusal names the latest completed change, so the route can re-apply that change's
+ * KV step after an in-flight older request has already written its own stale step.
+ */
+function supersedingChange(values: ReadonlyMap<string, unknown>, email: string, idempotencyId: string): LatestAllow | null {
+  const latest = findLatestAllowChange(values, email)
+  return latest !== null && latest.idempotencyId !== idempotencyId ? latest : null
+}
 
 /**
  * Fix AF5 (ARV3 M1): the route mirrors the first-use pin to KV only on the request where the DO itself wrote it.
@@ -414,6 +430,10 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   if (act.outcome !== 'ok' && act.outcome !== 'kv_failed') throw new RangeError('bad outcome')
   const done = findDone(values, idempotencyId)
   if (done === null) return refused('bad_request')
+  if (done.outcome !== 'ok') {
+    const latest = supersedingChange(values, act.email, idempotencyId)
+    if (latest !== null) return refused('conflict', latest)
+  }
   const response = done.response
   if (done.outcome === 'ok') {
     // Already finished: a repeat of the finish answers what the first one did.
@@ -427,6 +447,10 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   })
   for (const [key, value] of auditWrites.writes) writes.set(key, value)
   writes.set(adminDoneKey(idempotencyId), { ...done, outcome: act.outcome, kvStep, atMs: nowMs })
+  // The change is completed: this email's latest completed change is now this one, superseding any older KV step.
+  if (act.outcome === 'ok') {
+    writes.set(adminAllowLatestKey(act.email), { idempotencyId, change: act.change, atMs: nowMs })
+  }
   return okAct({ ...response, result: 'applied' }, kvStep, writes)
 }
 
@@ -452,6 +476,12 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
   }
   if (done !== null) {
     if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
+    // A retry of an older allow-list change whose KV step is still outstanding is superseded by a later completed
+    // change for the same email: conflict, nothing written (SOLC PR 46 MEDIUM). The route writes nothing to KV then.
+    if (act.act === 'allowStart' && done.outcome !== 'ok') {
+      const latest = supersedingChange(values, act.email, op.idempotencyId)
+      if (latest !== null) return refused('conflict', latest)
+    }
     const kvStep: KvStep = done.outcome === 'ok' ? null : done.kvStep
     return stampPinned(
       okAct({ ...done.response, result: 'repeat' }, kvStep, new Map(gate.writes)),
@@ -584,5 +614,6 @@ export const adminKeys: AdminKeys = (op, first) => {
     keys.push(bonusKey(month, act.advocate.account), dictationBonusKey(day, act.advocate.account), bonusAccountsKey(month))
   }
   if (act.act === 'pause') keys.push(PAUSE_KEY)
+  if (act.act === 'allowStart' || act.act === 'allowFinish') keys.push(adminAllowLatestKey(act.email))
   return dedupe(keys)
 }
