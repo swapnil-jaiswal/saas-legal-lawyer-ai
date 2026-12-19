@@ -365,8 +365,10 @@ export class UsageLedgerDO {
 
   /**
    * Admin later ops (piece AL-3): the same two-pass read as applyAdmin (the new act's audit row key follows from
-   * auditSeq), one writes map stored in one transaction. The alarm is armed only when the op stores something and
-   * only by the two session ops (their nowMs sets it); noteOutcome and getMeAdmin never arm it.
+   * auditSeq), one writes map stored in one transaction. The alarm is armed when the op stores something: by the two
+   * session ops (their nowMs sets it), and by noteOutcome when it creates a tally key that was absent (fix round
+   * AF-3, Opus M4 / DeepSeek MEDIUM 2: the 14/30-day sweep must run on a ledger nobody signs in to). getMeAdmin
+   * never arms it.
    */
   private async applyAdminLater(op: AdminLaterOp): Promise<AdminLaterResults[AdminLaterOp['op']]> {
     const fetched = new Set<string>()
@@ -385,6 +387,19 @@ export class UsageLedgerDO {
     const { result, writes } = applyAdminLaterOp(values, op)
     if (writes.size > 0 && (op.op === 'adminLaterRead' || op.op === 'adminLaterAct')) {
       await this.scheduleAlarmIfNone(op.nowMs + ALARM_DELAY_MS)
+    }
+    // noteOutcome has no nowMs of its own: a key it creates arms the daily alarm at the object's clock, and a key
+    // that already existed checks no alarm (at most one getAlarm per key per day). The alarm is set before the
+    // write, as in signIn: if setting it fails nothing is written.
+    if (op.op === 'noteOutcome') {
+      let created = false
+      for (const [key, value] of writes) {
+        if (value !== null && !values.has(key)) {
+          created = true
+          break
+        }
+      }
+      if (created) await this.scheduleAlarmIfNone(Date.now() + ALARM_DELAY_MS)
     }
     await this.applyWrites(writes)
     return result

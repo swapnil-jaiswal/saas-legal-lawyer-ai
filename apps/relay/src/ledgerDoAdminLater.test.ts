@@ -1,7 +1,7 @@
 // Admin page LATER items, piece AL-3: the four new ops through the real Durable Object (UsageLedgerDO) and
 // createAdminLaterLedger: one act, one noteOutcome and the alarm sweep over the tally keys. The fakeState harness is
 // copied from ledgerDoAdmin.test.ts.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ERROR_KEEP_DAYS, REFUSAL_KEEP_DAYS } from '@arzi/core/apiAdminLater'
 import type { AdminSessionClaim } from './signaturesAdmin'
 import { LEDGER_OBJECT_NAME, UsageLedgerDO } from './ledgerDo'
@@ -129,7 +129,7 @@ describe('createAdminLaterLedger and the later ops in UsageLedgerDO', () => {
     const later = createAdminLaterLedger(fake.ns)
     const me0 = await later.getMeAdmin(ACC, MONTH, DAY)
     expect(me0).toEqual({
-      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }, announcement: null,
+      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }, announcement: null, override: {},
     })
     expect(fake.alarms.at).toBeNull()
     const text = 'Relay maintenance on Sunday morning.'
@@ -145,7 +145,7 @@ describe('createAdminLaterLedger and the later ops in UsageLedgerDO', () => {
     expect(stored.text).toBe(text)
     expect(stored.id).toMatch(/^[0-9a-f]{8}$/)
     expect(await later.getMeAdmin(ACC, MONTH, DAY)).toEqual({
-      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }, announcement: stored,
+      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }, announcement: stored, override: {},
     })
     // The repeat answers the first answer and writes no second audit row; another body hash is bad_request.
     expect(await later.act(session, NOW, 'id-ann-1', act, 'hash-ann-1'))
@@ -164,18 +164,57 @@ describe('createAdminLaterLedger and the later ops in UsageLedgerDO', () => {
     expect(data).toEqual(snapshot)
   })
 
-  it('one noteOutcome stores the day aggregate and the refusal of a known account, and arms nothing', async () => {
+  it('one noteOutcome stores the day aggregate and the refusal of a known account and arms the daily alarm; 15 days on the sweep clears the refusals key, 31 the errors key (AF-3, Opus M4 / DeepSeek MEDIUM 2)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(NOW)
+      const fake = fakeNamespace()
+      const later = createAdminLaterLedger(fake.ns)
+      await later.noteOutcome({ day: DAY, code: 'quota_exceeded', account: ACC })
+      await later.noteOutcome({ day: DAY, code: 'internal', account: null })
+      await later.noteOutcome({ day: DAY, code: 'quota_exceeded', account: null })
+      const data = fake.dataFor(LEDGER_OBJECT_NAME)
+      expect(JSON.parse(data.get(`errors:${DAY}`) as string)).toEqual({ quota_exceeded: 2, internal: 1 })
+      expect(JSON.parse(data.get(`refusals:${DAY}:${ACC}`) as string)).toEqual({ quota_exceeded: 1 })
+      expect(data.has(`refusals:${DAY}:null`)).toBe(false)
+      // The key noteOutcome created armed the alarm once; the next two wrote existing keys and asked for no alarm.
+      expect(fake.alarms.sets).toEqual([NOW + DAY_MS])
+      // 15 days: the refusal key is past its 14-day keep and the sweep clears it; the errors key (30 days) stays.
+      vi.setSystemTime(NOW + 15 * DAY_MS)
+      await new UsageLedgerDO(fakeState(data, { alarms: fake.alarms }), {}).alarm()
+      expect(data.has(`refusals:${DAY}:${ACC}`)).toBe(false)
+      expect(data.has(`errors:${DAY}`)).toBe(true)
+      // 31 days: the errors key is past its 30-day keep too, and nothing is left to keep the alarm going.
+      vi.setSystemTime(NOW + 31 * DAY_MS)
+      const stale = new UsageLedgerDO(fakeState(data, { alarms: fake.alarms }), {})
+      await stale.alarm()
+      expect(data.has(`errors:${DAY}`)).toBe(false)
+      expect(fake.alarms.at).toBeLessThan(NOW + 31 * DAY_MS)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a later op that pins the admin owner answers pinnedNow true once; the next call carries none (AF-3, DeepSeek LOW 1)', async () => {
     const fake = fakeNamespace()
     const later = createAdminLaterLedger(fake.ns)
-    await later.noteOutcome({ day: DAY, code: 'quota_exceeded', account: ACC })
-    await later.noteOutcome({ day: DAY, code: 'internal', account: null })
-    await later.noteOutcome({ day: DAY, code: 'quota_exceeded', account: null })
+    const pinned: AdminSessionClaim = { ...session, pinSub: true }
+    const first = await later.read(pinned, NOW, { view: 'errors' })
+    expect(first).toMatchObject({ ok: true, pinnedNow: true })
     const data = fake.dataFor(LEDGER_OBJECT_NAME)
-    expect(JSON.parse(data.get(`errors:${DAY}`) as string)).toEqual({ quota_exceeded: 2, internal: 1 })
-    expect(JSON.parse(data.get(`refusals:${DAY}:${ACC}`) as string)).toEqual({ quota_exceeded: 1 })
-    expect(data.has(`refusals:${DAY}:null`)).toBe(false)
-    expect(fake.alarms.at).toBeNull()
-    expect(fake.alarms.sets).toEqual([])
+    expect(JSON.parse(data.get(`adminOwner:${ADMIN_EMAIL}`) as string)).toBe('sub-admin')
+    const again = await later.read(pinned, NOW + 1000, { view: 'errors' })
+    expect(again).toMatchObject({ ok: true })
+    expect('pinnedNow' in again).toBe(false)
+    // An act that pins the owner carries the flag too, once.
+    const pinnedAct: AdminSessionClaim = {
+      ...session, email: 'admin2' + '@' + 'example.com', nonceHash: 'hash-2', tokenHash: 'token-2', pinSub: true,
+    }
+    const acted = await later.act(pinnedAct, NOW, 'id-ann-pin', { act: 'announce', text: 'Short notice.' }, 'hash-pin')
+    expect(acted).toMatchObject({ ok: true, pinnedNow: true })
+    const actedAgain = await later.act(pinnedAct, NOW + 1000, 'id-ann-pin2', { act: 'announce', text: 'Another.' }, 'hash-pin2')
+    expect(actedAgain).toMatchObject({ ok: true })
+    expect('pinnedNow' in actedAgain).toBe(false)
   })
 
   it('the alarm sweeps refusals: and errors: past their keep days, keeps fresh ones, and stays armed only while one is left', async () => {

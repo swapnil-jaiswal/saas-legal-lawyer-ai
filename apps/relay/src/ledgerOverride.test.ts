@@ -48,8 +48,8 @@ function store() {
   return {
     data,
     snapshot: () => JSON.stringify([...data].sort(([x], [y]) => (x < y ? -1 : 1))),
-    claim: (account: string, month: string, need: UsageNeed) =>
-      run({ op: 'claim', account, month, need, limits, reservationId: `m${++n}` }) as LedgerResults['claim'],
+    claim: (account: string, month: string, need: UsageNeed, atLimits: Limits = limits) =>
+      run({ op: 'claim', account, month, need, limits: atLimits, reservationId: `m${++n}` }) as LedgerResults['claim'],
     claimIk: (account: string, month: string, microUsd: number) =>
       run({ op: 'claimIk', account, month, microUsd, limits, reservationId: `k${++n}` }) as LedgerResults['claimIk'],
     claimDoc: (account: string, month: string, docId: string) =>
@@ -129,6 +129,20 @@ describe('claims read the override in every month, the bonus on top', () => {
     s.data.set(bonusKey(JAN, A), { drafts: 1, summaryReview: 0, ikMicroUsd: 0 })
     for (let i = 1; i <= 4; i++) expect(s.claim(A, JAN, draft(M(i)))).toMatchObject({ ok: true })
     expect(s.claim(A, JAN, draft(M(5)))).toMatchObject({ ok: false, reason: 'quota_exceeded' })
+  })
+
+  it('a stored override is clamped to 4 x the base a claim now sees: 400 under base 100, base cut to 50, the claim sees 200 (AF-3, Opus M3)', () => {
+    const s = store()
+    // Stored while the base was 100 (400 = 4 x 100); the owner then lowers the base to 50.
+    s.data.set(overrideKey(A), { draftsPerMonth: 400 })
+    const low: Limits = { ...limits, draftsPerMonth: 50, modelSpendCeilingMicroUsd: 1_000_000 }
+    expect(applyOverride(low, { draftsPerMonth: 400 }).draftsPerMonth).toBe(200)
+    const uid = (n: number) => `3f2b8c1e-5d4a-4c7b-9e1f-${n.toString(16).padStart(12, '0')}`
+    for (let i = 1; i <= 200; i += 1) expect(s.claim(A, JAN, draft(uid(i)), low)).toMatchObject({ ok: true })
+    expect(s.claim(A, JAN, draft(uid(201)), low)).toMatchObject({ ok: false, reason: 'quota_exceeded' })
+    // Dictation is clamped the same way: 400 s stored under 100 s/day is 200 today, not 400.
+    expect(applyOverride({ secondsPerDayPerAccount: 50, secondsPerDayTotal: 10_000 }, { secondsPerDayPerAccount: 400 }))
+      .toEqual({ secondsPerDayPerAccount: 200, secondsPerDayTotal: 10_000 })
   })
 
   it('claim: an override of 0 refuses the first draft; the ceiling still binds above an override', () => {

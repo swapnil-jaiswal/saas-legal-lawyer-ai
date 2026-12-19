@@ -6,7 +6,7 @@ import type { DictationLimits } from '@arzi/core/apiDictation'
 import type { LimitOverride, OverrideField } from '@arzi/core/apiAdminLater'
 import { OVERRIDE_FIELDS, OVERRIDE_MAX_FACTOR } from '@arzi/core/apiAdminLater'
 import type { AccountId } from './signatures'
-import type { CheckOverride, ReadOverride } from './signaturesAdminLater'
+import type { CheckOverride, ReadOverride, ReadOverrideAccounts } from './signaturesAdminLater'
 
 export const overrideKey = (account: AccountId): string => `override:${account}`
 export const OVERRIDE_ACCOUNTS = 'overrideAccounts'
@@ -21,6 +21,14 @@ const isAmount = (value: unknown): value is number =>
 
 /** A stored value that does not read back as this file wrote it (same wording as ledger.ts unreadable). */
 const unreadable = (key: string): Error => new Error(`usage ledger storage is unreadable: ${key}`)
+
+/** signaturesAdminLater.ts ReadOverrideAccounts: `overrideAccounts` is the list of accounts holding an override. */
+export const readOverrideAccounts: ReadOverrideAccounts = (values) => {
+  const raw = values.get(OVERRIDE_ACCOUNTS)
+  if (raw === undefined) return []
+  if (!Array.isArray(raw) || !raw.every((one) => typeof one === 'string')) throw unreadable(OVERRIDE_ACCOUNTS)
+  return [...(raw as string[])]
+}
 
 /** signaturesAdminLater.ts ReadOverride. */
 export const readOverride: ReadOverride = (values, account) => {
@@ -41,18 +49,25 @@ export const readOverride: ReadOverride = (values, account) => {
 export function applyOverride(limits: Limits, override: LimitOverride): Limits
 export function applyOverride(limits: DictationLimits, override: LimitOverride): DictationLimits
 export function applyOverride(limits: Limits | DictationLimits, override: LimitOverride): Limits | DictationLimits {
+  // Fix round AF-3 (Opus M3): the cap is also enforced here, at read time, so an override stored under an older,
+  // higher base limit never exceeds OVERRIDE_MAX_FACTOR x the base the claim (or the screen) sees now.
+  const capped = (value: number, base: number): number => Math.min(value, base * OVERRIDE_MAX_FACTOR)
   if ('secondsPerDayPerAccount' in limits) {
     const seconds = override.secondsPerDayPerAccount
-    return seconds === undefined ? { ...limits } : { ...limits, secondsPerDayPerAccount: seconds }
+    return seconds === undefined
+      ? { ...limits }
+      : { ...limits, secondsPerDayPerAccount: capped(seconds, limits.secondsPerDayPerAccount) }
   }
   const model = limits
   return {
     ...model,
-    ...(override.draftsPerMonth === undefined ? {} : { draftsPerMonth: override.draftsPerMonth }),
-    ...(override.summaryReviewPerMonth === undefined ? {} : { summaryReviewPerMonth: override.summaryReviewPerMonth }),
+    ...(override.draftsPerMonth === undefined
+      ? {} : { draftsPerMonth: capped(override.draftsPerMonth, model.draftsPerMonth) }),
+    ...(override.summaryReviewPerMonth === undefined
+      ? {} : { summaryReviewPerMonth: capped(override.summaryReviewPerMonth, model.summaryReviewPerMonth) }),
     ...(override.ikSpendCapMicroUsdPerAccount === undefined
       ? {}
-      : { ikSpendCapMicroUsdPerAccount: override.ikSpendCapMicroUsdPerAccount }),
+      : { ikSpendCapMicroUsdPerAccount: capped(override.ikSpendCapMicroUsdPerAccount, model.ikSpendCapMicroUsdPerAccount) }),
   }
 }
 

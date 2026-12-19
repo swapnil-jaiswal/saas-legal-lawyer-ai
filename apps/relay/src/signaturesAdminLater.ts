@@ -23,8 +23,12 @@ import type { AdminActResponse } from '@arzi/core/apiAdmin'
 /** Reads `override:<account>`. Missing: {}. Unreadable (not a record, unknown field, negative, not a safe integer):
  *  throws `usage ledger storage is unreadable: <key>`. Pure. */
 export type ReadOverride = (values: ReadonlyMap<string, unknown>, account: AccountId) => LimitOverride
+/** Reads `overrideAccounts` (the accounts that hold an override). Missing: []. Unreadable: throws. Pure. */
+export type ReadOverrideAccounts = (values: ReadonlyMap<string, unknown>) => string[]
 /** The base limits with the override's fields replacing the per-account ones; ceilings and totals unchanged. Run
- *  BEFORE effectiveLimits (bonus): effective = (override ?? base) + bonus. Pure. */
+ *  BEFORE effectiveLimits (bonus): effective = (override ?? base) + bonus. Each field is clamped to
+ *  OVERRIDE_MAX_FACTOR x its base at read time too (fix round AF-3, Opus M3), so a stored override cannot outlive a
+ *  lower base limit. Pure. */
 export interface ApplyOverride {
   (limits: Limits, override: LimitOverride): Limits
   (limits: DictationLimits, override: LimitOverride): DictationLimits
@@ -82,10 +86,16 @@ export type AdminLaterOp =
   /** No session: /v1/me's one call, replacing getBonus there (no extra request). announcement null when none. */
   | { op: 'getMeAdmin'; account: AccountId; month: MonthKey; day: string }
 export interface AdminLaterResults {
-  adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] } } | AdminRefused
-  adminLaterAct: { ok: true; value: AdminActResponse<LimitOverride | string>; kvStep: KvStep } | AdminRefused
+  /** pinnedNow (fix round AF-3, DeepSeek LOW 1): true only on the ok answer of the call where the DO itself wrote
+   *  adminOwner:<email> (same rule as v1's stampPinned); absent on every other answer. */
+  adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] }; pinnedNow?: boolean } | AdminRefused
+  adminLaterAct: {
+    ok: true; value: AdminActResponse<LimitOverride | string>; kvStep: KvStep; pinnedNow?: boolean
+  } | AdminRefused
   noteOutcome: null
-  getMeAdmin: { bonus: Bonus; announcement: { id: string; text: string } | null }
+  /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). Optional
+   *  on the type so a fake written before the field still typechecks; the real op always returns it. */
+  getMeAdmin: { bonus: Bonus; announcement: { id: string; text: string } | null; override?: LimitOverride }
 }
 export type AdminLaterKeys = (op: AdminLaterOp, first?: ReadonlyMap<string, unknown>) => string[]
 /** Pure, like applyAdminOp: the session gate, rate check, done lookup and audit of v1 apply to adminLaterAct; reads

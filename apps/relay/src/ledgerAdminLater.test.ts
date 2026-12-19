@@ -123,11 +123,51 @@ describe('reads and the tally', () => {
     expect(s.snapshot()).toBe(before)
   })
 
+  it('getMeAdmin reads the override key in the same call and returns the stored override (AF-3, Opus M1 / DeepSeek MEDIUM 1)', () => {
+    const s = store()
+    s.data.set(overrideKey(ACC), { draftsPerMonth: 40 })
+    const me = s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY })
+    expect(me).toEqual({
+      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 },
+      announcement: null,
+      override: { draftsPerMonth: 40 },
+    })
+    expect(adminLaterKeys({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY })).toContain(overrideKey(ACC))
+  })
+
   it('no answer carries a matter id, a document id or a grant', () => {
     const s = store()
     s.data.set('doc:2030-01:' + ACC + ':11111111-2222-4333-8444-555555555555', { units: 1 })
     s.run({ op: 'noteOutcome', event: { day: DAY, code: 'document_used_up', account: ACC } })
     const text = JSON.stringify(s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'refusals', advocate, ...adminLimits } }))
     expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
+  })
+})
+
+describe('done records of the two families never answer each other (AF-3, Opus L3 / DeepSeek LOW 2)', () => {
+  it('a v1 done record replayed on a later act is bad_request and writes nothing, never 503', () => {
+    const s = store()
+    s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } }) // binds the session
+    s.data.set(`adminDone:${ID(7)}`, {
+      response: { result: 'applied', before: 10, after: 12 }, kvStep: null, outcome: 'applied', atMs: NOW,
+      bodyHash: 'h-v1',
+    })
+    const before = s.snapshot()
+    expect(s.run(act(ID(7), { act: 'announce', text: 'Notice.' }))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.run(act(ID(7), { act: 'setOverride', advocate, override: { draftsPerMonth: 20 }, ...adminLimits })))
+      .toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+  })
+
+  it('a later record is stored with its act name and answers only that act; the other later act is bad_request', () => {
+    const s = store()
+    s.run(act(ID(8), { act: 'announce', text: 'Notice.' }))
+    expect(s.data.get(`adminDone:${ID(8)}`)).toMatchObject({ op: 'announce' })
+    const before = s.snapshot()
+    expect(s.run(act(ID(8), { act: 'setOverride', advocate, override: { draftsPerMonth: 20 }, ...adminLimits })))
+      .toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+    // The same act still repeats its first answer.
+    expect(s.run(act(ID(8), { act: 'announce', text: 'Notice.' }))).toMatchObject({ ok: true, value: { result: 'repeat' } })
   })
 })

@@ -39,6 +39,8 @@ import { promptFor } from '@arzi/core/dictationWords'
 import { callSpeech } from './upstream/speech'
 import { handleDictate, utcDayKey } from './routes/dictate'
 import { effectiveLimits } from './ledgerBonus'
+import { applyOverride } from './ledgerOverride'
+import type { LimitOverride } from '@arzi/core/apiAdminLater'
 import { handleAdminRoute, adminOperation } from './routes/admin'
 import { adminConfigured } from './admin/adminAuth'
 import { ADMIN_PREFIX } from '@arzi/core/apiAdmin'
@@ -588,25 +590,32 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
       // while the admin is on, the one getBonus call becomes getMeAdmin (bonus and announcement), no extra request;
       // a failing getMeAdmin leaves today's answer without a bonus and without an announcement.
       let bonus: Bonus | null = null
+      let override: LimitOverride = {}
       let announcement: MeResponse['announcement']
       if (state.adminOn) {
         if (state.later !== null) {
           try {
             const meAdmin = await state.later.getMeAdmin(result.account, result.month, day)
             bonus = bonusOrNull(meAdmin.bonus)
+            override = meAdmin.override ?? {}
             if (meAdmin.announcement !== null) {
               const text = announcementText(meAdmin.announcement.text)
               if (text !== null && text !== '') announcement = { id: meAdmin.announcement.id, text }
             }
           } catch {
             bonus = null
+            override = {}
             announcement = undefined
           }
         }
       } else {
         bonus = await bonusOf(deps, result.account, result.month, day)
       }
-      const effective = bonus === null ? result.limits : effectiveLimits(result.limits, bonus)
+      // Fix round AF-3 (Opus M1 / DeepSeek MEDIUM 1): while the admin is on, the usage counters show the limits the
+      // account really has: its stored override (clamped to 4 x base) replaces the base limit, then the bonus is
+      // added. With the admin off there is no override and this is the line it always was.
+      const base = state.adminOn ? applyOverride(result.limits, override) : result.limits
+      const effective = bonus === null ? base : effectiveLimits(base, bonus)
       const body: MeResponse = {
         email: result.email,
         month: result.month,
