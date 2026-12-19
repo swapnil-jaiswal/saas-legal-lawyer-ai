@@ -80,6 +80,9 @@ const goTab = async (name: string) => { fireEvent.click(screen.getByRole('tab', 
 // The register already holds one party, so its own Name box is the one written into. Under a loaded worker the
 // workspace takes a moment to open, so the box is waited for rather than assumed.
 const writeName = async (name: string) => {
+  // The draft already holds one party, so the parties fold opens closed; open it to reach the register's Name box.
+  const opener = await screen.findByRole('button', { name: /^Parties/ }, { timeout: 10_000 });
+  fireEvent.click(opener);
   const box = await screen.findByLabelText('Name', { exact: true }, { timeout: 10_000 });
   await act(async () => { fireEvent.change(box, { target: { value: name } }); });
   await settle(2);

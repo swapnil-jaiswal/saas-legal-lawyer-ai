@@ -16,7 +16,9 @@ const DOC = '11111111-2222-4333-8444-555555555555'
 const DOC2 = '66666666-7777-4888-9999-aaaaaaaaaaaa'
 const MATTER = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 
-/** One store, both op families, exactly the read/apply/write loop of the Durable Object. */
+/** One store, both op families, exactly the read/apply/write loop of the Durable Object. Admin page v1 (P1): claim
+ *  and claimDoc now name the month's bonus key and admin:pause in their key lists, and settle and release do not
+ *  (decision: a bonus only adds to per-account limits and a paused claim refuses first, writing nothing). */
 function store() {
   const data = new Map<string, unknown>()
   let n = 0

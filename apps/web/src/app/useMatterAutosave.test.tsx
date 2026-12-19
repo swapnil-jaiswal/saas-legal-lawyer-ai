@@ -667,3 +667,44 @@ describe('trying to break the rule', () => {
     expect(copies.map((r) => r.body.bareFacts)).toContain('typed once, and again');
   });
 });
+
+describe('pending: the signal the badge reads while an edit is not stored yet', () => {
+  it('is false at open, true from edit() until the write that carries it resolves', async () => {
+    const fake = fakeStore([initial({ bareFacts: '' })]);
+    const { store, hold } = gated(fake.store);
+    const h = mount(store, fake.rows.get('d1') as DraftRecord);
+    expect(h.result.current.pending).toBe(false);
+
+    act(() => h.result.current.edit(matterOf({ bareFacts: 'waiting for the idle write' })));
+    expect(h.result.current.pending).toBe(true);
+    expect(h.result.current.saving).toBe(false);
+
+    const gate = hold('replaceIf');
+    const flushed = h.result.current.flush();
+    await tick();
+    // The write that carries the edit has started and is held: still pending and saving.
+    expect(store.replaceIf).toHaveBeenCalledTimes(1);
+    expect(h.result.current.saving).toBe(true);
+    expect(h.result.current.pending).toBe(true);
+    gate.resolve();
+    expect(await act(async () => flushed)).toBe(true);
+    expect(h.result.current.saving).toBe(false);
+    expect(h.result.current.pending).toBe(false);
+  });
+
+  it('stays pending after dismissNotice while the refused change is still not stored', async () => {
+    const fake = fakeStore([initial({ bareFacts: '' })]);
+    fake.store.replaceIf.mockRejectedValueOnce(new Error('the store refused'));
+    const h = mount(fake.store, fake.rows.get('d1') as DraftRecord);
+    act(() => h.result.current.edit(matterOf({ bareFacts: 'not stored yet' })));
+    expect(await act(async () => h.result.current.flush())).toBe(false);
+    expect(h.result.current.notice).not.toBeNull();
+    expect(h.result.current.pending).toBe(true);
+
+    act(() => h.result.current.dismissNotice());
+    expect(h.result.current.notice).toBeNull();
+    // The notice is gone, the change is not stored: the badge still must not say Saved.
+    expect(h.result.current.pending).toBe(true);
+    expect(h.result.current.saving).toBe(false);
+  });
+});

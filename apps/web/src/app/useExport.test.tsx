@@ -59,6 +59,27 @@ describe('warningLines', () => {
   })
 })
 
+describe('useExport file name day', () => {
+  it('uses the India date for the name shown and for the downloaded file, not the UTC date', async () => {
+    // 1:20 AM IST on 19 December 2026 is 7:50 PM UTC on 18 December.
+    const LATE_UTC = '2026-12-18T19:50:00.000Z';
+    const steps = stepsWith([]);
+    const { result } = renderHook(() => useExport({
+      matter: emptyMatter(), title: 'Invented writ', labels: new Map(), documentId: 'petition',
+      onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+      now: () => LATE_UTC, newId: () => 'n1', onBackup: () => undefined, steps,
+    }));
+    expect(result.current.fileNamePreview).toContain('2026-12-19');
+    expect(result.current.fileNamePreview).not.toContain('2026-12-18');
+    await act(async () => { result.current.onExport() });
+    await waitFor(() => { expect(steps.save).toHaveBeenCalled() });
+    const saved = vi.mocked(steps.save).mock.calls[0]?.[0] as { fileName: string } | undefined;
+    expect(saved?.fileName).toContain('2026-12-19');
+    expect(saved?.fileName).not.toContain('2026-12-18');
+  });
+});
+
 describe('useExport warnings', () => {
   it('keeps the build warnings after a download, beside the last export', async () => {
     const { result } = mount(stepsWith(warnings))

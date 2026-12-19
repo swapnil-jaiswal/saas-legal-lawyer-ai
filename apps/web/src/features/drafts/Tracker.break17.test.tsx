@@ -2,7 +2,7 @@
 // their own: these three check that no English word is left on them, and that every control of the filter row can be
 // found by its own name, which is what a screen reader reads out. Nothing here changes a product file.
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { translate } from '@arzi/core/i18n';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
 import { englishLeft, renderHindi } from '../../i18n/testing';
@@ -74,6 +74,8 @@ describe('the tracker in Hindi', () => {
         onChange={onChange}
       />,
     );
+    // No filter is set, so the filters start folded behind the Hindi heading; open them first.
+    fireEvent.click(screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) }));
     // Every select, date field and checkbox is reachable by its label: an unnamed control reads out as "combo box".
     expect(screen.getByLabelText(t('tracker.filter.doc_type'))).toBeInTheDocument();
     expect(screen.getByLabelText(t('tracker.filter.court'))).toBeInTheDocument();

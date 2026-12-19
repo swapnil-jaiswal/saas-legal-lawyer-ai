@@ -31,6 +31,13 @@ import {
 } from './ledgerDictation'
 import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
+import { adminKeys, applyAdminOp } from './ledgerAdmin'
+import { sweepAdmin } from './ledgerAdminGate'
+import type {
+  AdminAct, AdminLedger, AdminOp, AdminRead, AdminResults, AdminSessionClaim, AdminSignOutResult, Bonus,
+  CreateAdminLedger,
+} from './signaturesAdmin'
+import { GRANT_OBJECT_NAME } from './grantStore'
 import {
   applyGrantOp,
   GRANT_KEY_PREFIX,
@@ -53,6 +60,13 @@ const LEDGER_URL = 'https://ledger.invalid/'
 const OP_NAMES = new Set(['getUsage', 'claim', 'claimIk', 'settle', 'release', 'totalSpend',
   'claimDoc', 'settleDoc', 'releaseDoc', 'claimDictation', 'dispatchDictation', 'releaseDictation', 'settleDictation',
   'dictationLeft', 'markDictationRefund'])
+/** Admin ops (piece P4): the same instance and queue, their own keys; refused like a ledger op on an error. */
+const ADMIN_OP_NAMES = new Set(['adminSignOut', 'adminRead', 'adminAct', 'getBonus', 'removeAccess'])
+const isAdminOp = (value: unknown): value is AdminOp =>
+  typeof value === 'object' && value !== null && typeof (value as { op?: unknown }).op === 'string'
+  && ADMIN_OP_NAMES.has((value as { op: string }).op)
+/** The admin prefixes the daily alarm lists and sweepAdmin clears; never a usage key. */
+const ADMIN_SWEEP_PREFIXES = ['audit:', 'adminDone:', 'adminNonce:', 'adminRate:', 'adminAdds:'] as const
 
 /** The document ops run in the same object, the same queue and on the same spend record as every other op. */
 type AnyOp = LedgerOp | DocLedgerOp | DictationLedgerOp
@@ -145,9 +159,25 @@ export class UsageLedgerDO {
     for (const key of dictation.keys()) if (key.startsWith(DICTATION_KEY_PREFIX)) dictationKeys.push(key)
     const stale = new Set(staleDictationKeys(dictationKeys, dictationDayOf(nowMs)))
     for (const key of stale) writes.set(key, null)
+    // Admin keys: audit rows and adminDone keys past 12 months, expired adminNonce records and adminRate:/adminAdds:
+    // keys of a period that started more than a day ago (sweepAdmin). Usage keys are never listed.
+    const adminValues = new Map<string, unknown>()
+    for (const prefix of ADMIN_SWEEP_PREFIXES) {
+      const found = await maybe.list({ prefix })
+      for (const [key, value] of found) if (key.startsWith(prefix)) adminValues.set(key, value)
+    }
+    const adminWrites = sweepAdmin(adminValues, nowMs)
+    for (const [key, value] of adminWrites) writes.set(key, value)
+    let adminLeft = false
+    for (const key of adminValues.keys()) {
+      if (adminWrites.get(key) !== null) {
+        adminLeft = true
+        break
+      }
+    }
     // Any grant, session or kept dictation key left after the sweep keeps the daily alarm going. It is set first, so
     // a sweep that fails half way is taken up again the next day.
-    let left = dictationKeys.some((key) => !stale.has(key))
+    let left = adminLeft || dictationKeys.some((key) => !stale.has(key))
     if (!left) {
       for (const key of values.keys()) {
         if (writes.get(key) !== null) {
@@ -183,6 +213,15 @@ export class UsageLedgerDO {
     }
 
     const op = raw as AnyOp
+    if (isAdminOp(raw)) {
+      try {
+        const result = await this.applyAdmin(raw)
+        return json({ result }, 200)
+      } catch (error) {
+        if (error instanceof RangeError) return json({ error: 'bad_request' }, 400)
+        return json({ error: 'storage_unreadable' }, 500)
+      }
+    }
     if (!OP_NAMES.has(op.op)) return json({ error: 'bad_request' }, 400)
 
     try {
@@ -258,6 +297,35 @@ export class UsageLedgerDO {
     if (typeof maybe.getAlarm !== 'function' || typeof maybe.setAlarm !== 'function') return
     const current = await maybe.getAlarm()
     if (current === null || current === undefined) await maybe.setAlarm(atMs)
+  }
+
+  /**
+   * Admin ops: the keys the op names are read first; for the audit page and the overview the audit row keys follow
+   * from auditSeq, so a second pass reads those too. Every change and its audit row are in one writes map, which
+   * applyWrites stores in one transaction (or one batch), so a failed write leaves neither.
+   */
+  private async applyAdmin(op: AdminOp): Promise<AdminResults[AdminOp['op']]> {
+    const fetched = new Set<string>()
+    const values = new Map<string, unknown>()
+    const fetch = async (keys: string[]): Promise<void> => {
+      const missing = [...new Set(keys)].filter((key) => !fetched.has(key))
+      for (let start = 0; start < missing.length; start += STORAGE_BATCH_KEYS) {
+        const batch = missing.slice(start, start + STORAGE_BATCH_KEYS)
+        for (const key of batch) fetched.add(key)
+        const got = await this.storage.get(batch)
+        for (const [key, value] of got) values.set(key, value)
+      }
+    }
+    await fetch(adminKeys(op))
+    await fetch(adminKeys(op, values))
+    const { result, writes } = applyAdminOp(values, op)
+    // Decision (fix round AF2, Opus M2 / Fable M2): an admin write on the ledger instance arms the daily alarm, so
+    // the admin sweep runs where the admin keys live. Set before the write, like signIn: if it fails nothing is written.
+    if (writes.size > 0 && (op.op === 'adminRead' || op.op === 'adminAct' || op.op === 'adminSignOut')) {
+      await this.scheduleAlarmIfNone(op.nowMs + ALARM_DELAY_MS)
+    }
+    await this.applyWrites(writes)
+    return result
   }
 
   /**
@@ -378,5 +446,35 @@ export const createDictationLedger = (ns: DurableObjectNamespace): DictationLedg
     markDictationRefund: (account: string, day: string, claimId: string, pieceId?: string) =>
       post<null>({ op: 'markDictationRefund', account, day, claimId,
         ...(pieceId === undefined ? {} : { pieceId }) }).then(() => undefined),
+  }
+}
+
+/**
+ * The admin client the route uses (piece P4): the same LEDGER_OBJECT_NAME instance and queue, and removeAccess on
+ * the 'google-grants' instance beside it. Same error mapping as every other client: a bad amount or shape is a
+ * RangeError (400) and anything else a rejected promise, which the route answers 503 upstream_unavailable.
+ */
+export const createAdminLedger: CreateAdminLedger = (ns): AdminLedger => {
+  async function post<R>(op: AdminOp, objectName: string = LEDGER_OBJECT_NAME): Promise<R> {
+    const res = await ns.get(ns.idFromName(objectName)).fetch(LEDGER_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(op),
+    })
+    if (res.status === 400) throw new RangeError('usage ledger refused the request')
+    if (res.status !== 200) throw new Error('usage ledger failed with status ' + String(res.status))
+    const body = (await res.json()) as { result: R }
+    return body.result
+  }
+
+  return {
+    signOut: (session: AdminSessionClaim, nowMs: number) =>
+      post<AdminSignOutResult>({ op: 'adminSignOut', session, nowMs }),
+    read: (session: AdminSessionClaim, nowMs: number, read: AdminRead) =>
+      post<AdminResults['adminRead']>({ op: 'adminRead', session, nowMs, read }),
+    act: (session: AdminSessionClaim, nowMs: number, idempotencyId: string, act: AdminAct, bodyHash: string) =>
+      post<AdminResults['adminAct']>({ op: 'adminAct', session, nowMs, idempotencyId, bodyHash, act }),
+    getBonus: (account, month, day) => post<Bonus>({ op: 'getBonus', account, month, day }),
+    removeAccess: (account) => post<null>({ op: 'removeAccess', account }, GRANT_OBJECT_NAME).then(() => undefined),
   }
 }

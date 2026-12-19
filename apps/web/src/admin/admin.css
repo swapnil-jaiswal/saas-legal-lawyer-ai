@@ -1,0 +1,312 @@
+/*
+ * The admin page's own styles. Laptop first; at 640 px and below the layout becomes one column of cards and every
+ * control keeps a 44 px target, so a phone at 375 px never scrolls sideways. No element is wider than the viewport.
+ */
+
+.admin-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.admin-page,
+.admin-main {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.admin-bar {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px max(16px, calc((100% - 960px) / 2 + 16px));
+  background: var(--card, #fff);
+  border-bottom: 1px solid var(--line, #e2dcd0);
+}
+
+.admin-bar__title {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+  color: var(--accent, #1f3a5f);
+}
+
+.admin-bar__refreshed {
+  font-size: 0.875rem;
+  color: var(--ink-soft, #4a5160);
+}
+
+.admin-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.admin-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+  cursor: pointer;
+}
+
+.admin-btn:hover:not(:disabled) {
+  background: var(--card-hover, #fbf9f5);
+}
+
+.admin-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.admin-btn--primary {
+  color: #fff;
+  background: var(--accent, #1f3a5f);
+  border-color: var(--accent, #1f3a5f);
+}
+
+.admin-section {
+  margin-block: 16px;
+}
+
+.admin-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.admin-section__title {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.3;
+}
+
+.admin-section__head .admin-btn {
+  margin-left: auto;
+}
+
+.admin-quiet {
+  margin: 8px 0;
+  color: var(--ink-soft, #4a5160);
+  font-size: 0.9375rem;
+}
+
+.admin-gone {
+  margin: 48px auto;
+  max-width: 32rem;
+  padding: 16px;
+  text-align: center;
+  background: var(--danger-bg, #fbeaea);
+  border: 1px solid var(--danger-line, #e5b9b9);
+  border-radius: var(--radius-card, 10px);
+  color: var(--danger, #9d2f2f);
+}
+
+.admin-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0;
+  padding: 12px;
+  background: var(--warn-bg, #fff4e0);
+  border: 1px solid var(--warn-line, #e6cb9a);
+  border-radius: var(--radius, 6px);
+  color: var(--warn, #8a4b00);
+}
+
+.admin-failure__text {
+  margin: 0;
+  flex: 1 1 12rem;
+}
+
+/* ---- audit ---------------------------------------------------------------------------------------------------- */
+
+.admin-audit__list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius-card, 10px);
+}
+
+.admin-audit__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  font-size: 0.9375rem;
+}
+
+.admin-audit__row + .admin-audit__row {
+  border-top: 1px solid var(--line, #e2dcd0);
+}
+
+.admin-audit__at,
+.admin-audit__by {
+  color: var(--ink-soft, #4a5160);
+}
+
+.admin-audit__what {
+  overflow-wrap: anywhere;
+}
+
+/* ---- meters and pauses ---------------------------------------------------------------------------------------- */
+
+.admin-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 12px;
+}
+
+.admin-meter {
+  padding: 12px 14px;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius-card, 10px);
+  box-shadow: var(--shadow-card, 0 1px 2px rgb(27 31 42 / 5%));
+}
+
+.admin-meter[data-full='true'] {
+  border-color: var(--danger-line, #e5b9b9);
+  background: var(--danger-bg, #fbeaea);
+}
+
+.admin-meter__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-meter__label {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+.admin-meter__percent {
+  font-size: 0.875rem;
+  color: var(--ink-soft, #4a5160);
+}
+
+.admin-meter__bar {
+  height: 10px;
+  margin: 8px 0;
+  background: var(--neutral-bg, #f1ede4);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.admin-meter__fill {
+  display: block;
+  height: 100%;
+  background: var(--accent, #1f3a5f);
+}
+
+.admin-meter[data-full='true'] .admin-meter__fill {
+  background: var(--danger, #9d2f2f);
+}
+
+.admin-meter__line {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
+.admin-pauses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.admin-pause {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+  cursor: pointer;
+}
+
+.admin-pause--paused {
+  color: var(--danger, #9d2f2f);
+  background: var(--danger-bg, #fbeaea);
+  border-color: var(--danger-line, #e5b9b9);
+}
+
+.admin-confirm {
+  flex: 1 1 100%;
+  padding: 12px;
+  background: var(--warn-bg, #fff4e0);
+  border: 1px solid var(--warn-line, #e6cb9a);
+  border-radius: var(--radius, 6px);
+}
+
+.admin-confirm__text {
+  margin: 0 0 8px;
+}
+
+.admin-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* ---- phone ---------------------------------------------------------------------------------------------------- */
+
+@media (max-width: 639.98px) {
+  .admin-bar {
+    padding: 12px 16px;
+  }
+
+  .admin-bar__actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .admin-bar__actions .admin-btn {
+    flex: 1 1 auto;
+  }
+
+  .admin-audit__row {
+    flex-direction: column;
+  }
+
+  .admin-pauses .admin-pause {
+    flex: 1 1 calc(50% - 4px);
+  }
+
+  .admin-confirm__actions .admin-btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-btn,
+  .admin-pause {
+    transition: none;
+  }
+}

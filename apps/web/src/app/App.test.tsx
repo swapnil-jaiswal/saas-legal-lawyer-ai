@@ -31,6 +31,7 @@ import { decryptBackup, encryptBackup } from '@arzi/core/backup';
 import type { DraftRecord } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
 import type { DraftStore, DriveApi, GoogleAuth, RelayClient, StartSync, SyncDrafts } from '../contract';
+import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { App } from './App';
 import { createSyncSession } from './syncSession';
 import { getDeviceId } from './deviceId';
@@ -54,6 +55,13 @@ const approvals = (approvedBefore: string[] = []) => {
   };
   return { approval: createApprovalStore(storage), allowed };
 };
+
+/** A network that answers every call with a refused relay answer: nothing here sends a draft anywhere. */
+const fakeFetch = (async () =>
+  new Response(JSON.stringify({ error: { code: 'internal', message: 'invented failure', retryable: false } }), {
+    status: 500,
+    headers: { 'content-type': 'application/json' },
+  })) as unknown as typeof fetch;
 
 const renderApp = (o: {
   auth: GoogleAuth; relay?: RelayClient; store?: DraftStore; openStore?: (key: string) => Promise<DraftStore>;
@@ -79,6 +87,12 @@ const renderApp = (o: {
       now={() => NOW}
       newId={() => `new-${n++}`}
       approval={approval}
+      workspace={{
+        templates: [DEFAULT_TEMPLATE],
+        relayBaseUrl: 'https://relay.example.com',
+        getIdToken: () => sessionA.idToken,
+        fetchImpl: fakeFetch,
+      }}
     />,
   );
   return { store, openStore, deviceIdFor, sync, approval };
@@ -89,6 +103,35 @@ const goTo = async (label: 'Due' | 'Drafts' | 'Backup') => {
   const nav = await screen.findByRole('navigation', { name: /^(Main|मुख्य)$/ });
   await userEvent.click(within(nav).getByRole('button', { name: label }));
 };
+
+
+/** Opens the "Edit dates" fold of the first draft row (decision F-D: the row is read-only until the fold opens). */
+const openEditDates = async (): Promise<void> => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit dates' }));
+};
+
+/** Opens the new-draft form when drafts exist and it is folded behind "+ New draft". */
+const openNewDraftForm = async (): Promise<void> => {
+  const button = screen.queryByRole('button', { name: '+ New draft' });
+  if (button !== null) await userEvent.click(button);
+};
+
+/** Opens the "Draft actions" menu of the workspace header so the draft's own controls and Close are in sight. */
+const openDraftActions = async (): Promise<void> => {
+  // The header is drawn once the workspace has read the draft, so wait for its menu button.
+  const menu = await screen.findByRole('button', { name: 'Draft actions' });
+  if (menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
+};
+/** The delete control of the open draft, inside "Draft actions"; opens the menu when it is closed. */
+const findDeleteButton = async (): Promise<HTMLElement> => {
+  const shown = screen.queryByRole('button', { name: 'Delete this draft' });
+  if (shown !== null) return shown;
+  await openDraftActions();
+  return screen.findByRole('button', { name: 'Delete this draft' });
+};
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
 
 describe('App', () => {
   it('shows the sign-in screen when signed out', async () => {
@@ -203,7 +246,7 @@ describe('App', () => {
       const { store, rows } = fakeStore([record({})]);
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
-      await screen.findByLabelText('Status');
+      await openEditDates();
       await edit();
       await vi.waitFor(() => expect(rows.get('d1')?.meta).toMatchObject(bumped));
       // Every change after creation goes through replaceIf with the versions the editor loaded, never put.
@@ -215,7 +258,7 @@ describe('App', () => {
       const { store, rows } = fakeStore([record({})]);
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
-      await screen.findByLabelText('Status');
+      await openEditDates();
       // Another tab or a sync changes d1 after App loaded it; App's list still shows the old record.
       const fresh = record({ title: 'Invented synced title', versions: { [DEVICE]: 1, 'device-other': 1 }, revision: 2,
         updatedAt: '2026-12-11T10:00:00.000Z' });
@@ -241,7 +284,7 @@ describe('App', () => {
       await goTo('Drafts');
       await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
       // One press asks the question; the delete is the second press.
-      await userEvent.click(await screen.findByRole('button', { name: 'Delete this draft' }));
+      await userEvent.click(await findDeleteButton());
       await userEvent.click(await screen.findByRole('button', { name: 'Delete draft' }));
       await vi.waitFor(() => expect(store.remove).toHaveBeenCalledWith('d1', { [DEVICE]: 1 }, DEVICE, NOW));
       await expect(store.remove.mock.results[0]?.value).resolves.toBe(true);
@@ -664,7 +707,7 @@ describe('App', () => {
       await goTo('Drafts');
       await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
       // The open draft is the page in front: it carries the one control that deletes it.
-      await screen.findByRole('button', { name: 'Delete this draft' });
+      await findDeleteButton();
       rendered.sync.last().opts.onChange({ state: 'idle', lastSyncedAt: NOW, message: null });
       return rendered;
     };
@@ -678,7 +721,7 @@ describe('App', () => {
       expect(sync.started).toHaveLength(1);
       expect(sync.last().session.stop).not.toHaveBeenCalled();
       // The draft is still the page in front.
-      expect(screen.getByRole('button', { name: 'Delete this draft' })).toBeInTheDocument();
+      expect(await findDeleteButton()).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Drafts' })).not.toBeInTheDocument();
       // The view the advocate chose, with its Drive box, is kept behind it and comes back on one press.
       await goTo('Drafts');
@@ -758,7 +801,7 @@ describe('App', () => {
       const { store, rows } = fakeStore([record({})]);
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
-      await screen.findByLabelText('Status');
+      await openEditDates();
       store[method].mockRejectedValue(new Error('invented storage error'));
       await userEvent.selectOptions(screen.getByLabelText('Status'), 'filed');
       await expectStorageNotice();
@@ -772,12 +815,12 @@ describe('App', () => {
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
       await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Delete this draft' }));
+      await userEvent.click(await findDeleteButton());
       await userEvent.click(await screen.findByRole('button', { name: 'Delete draft' }));
       await expectStorageNotice();
       expect(rows.get('d1')?.meta.deleted).toBe(false);
       // The draft is still the page in front, so it can be asked about again.
-      expect(screen.getByRole('button', { name: 'Delete this draft' })).toBeInTheDocument();
+      expect(await findDeleteButton()).toBeInTheDocument();
     });
 
     it('reports a list that cannot be read on open, and Try again reads it again', async () => {
@@ -832,10 +875,10 @@ describe('App', () => {
     renderApp({ auth: fakeAuth(sessionA).auth, store });
     await goTo('Drafts');
     await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-    await screen.findByRole('button', { name: 'Delete this draft' });
+    await findDeleteButton();
     // A sync or another tab saves d1 while the advocate looks at the old version.
     rows.set('d1', record({ title: 'Invented changed elsewhere', versions: { [DEVICE]: 1, 'device-other': 1 }, revision: 2 }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete this draft' }));
+    await userEvent.click(await findDeleteButton());
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
     expect(await screen.findByText(/delete again/i)).toBeInTheDocument();
     // The delete went to the store with the versions the advocate saw, and the store refused it.
@@ -844,7 +887,7 @@ describe('App', () => {
     expect(rows.get('d1')?.meta.deleted).toBe(false);
     expect((await screen.findAllByText('Invented changed elsewhere')).length).toBeGreaterThan(0);
     // The refused delete leaves the page on the draft, so the newer draft can be read and deleted again.
-    await userEvent.click(screen.getByRole('button', { name: 'Delete this draft' }));
+    await userEvent.click(await findDeleteButton());
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
     await vi.waitFor(() => expect(rows.get('d1')?.meta.deleted).toBe(true));
     expect(store.remove).toHaveBeenLastCalledWith('d1', { [DEVICE]: 1, 'device-other': 1 }, DEVICE, NOW);
@@ -855,14 +898,14 @@ describe('App', () => {
     renderApp({ auth: fakeAuth(sessionA).auth, store });
     await goTo('Drafts');
     await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-    await screen.findByRole('button', { name: 'Delete this draft' });
+    await findDeleteButton();
     // The other tab's edit lands between any read App makes and the store's own check.
     const base = store.remove.getMockImplementation();
     store.remove.mockImplementationOnce(async (id, expected, device, now) => {
       rows.set('d1', record({ title: 'Invented edit in another tab', versions: { [DEVICE]: 2 }, revision: 2 }));
       return (await base?.(id, expected, device, now)) ?? false;
     });
-    await userEvent.click(screen.getByRole('button', { name: 'Delete this draft' }));
+    await userEvent.click(await findDeleteButton());
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
     expect(await screen.findByText(/delete again/i)).toBeInTheDocument();
     expect(rows.get('d1')?.meta.deleted).toBe(false);
@@ -874,7 +917,7 @@ describe('App', () => {
     const { store, rows } = fakeStore([record({})]);
     renderApp({ auth: fakeAuth(sessionA).auth, store });
     await goTo('Drafts');
-    await screen.findByLabelText('Note');
+    await openEditDates();
     // The other tab deletes the draft; this tab still shows it.
     rows.set('d1', record({ deleted: true, versions: { [DEVICE]: 2 }, revision: 2 }));
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Invented note the advocate typed' } });
@@ -935,6 +978,7 @@ describe('App', () => {
       const { store } = fakeStore([existing]);
       renderApp({ auth: fakeAuth(sessionA).auth, store, deviceIdFor: withRealDeviceId('device-old') });
       await goTo('Drafts');
+      await openNewDraftForm();
       await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented appeal');
       await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
       await vi.waitFor(() =>

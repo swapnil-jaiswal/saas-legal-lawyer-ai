@@ -4,6 +4,7 @@
 // field the advocate fills in on the Entry tab. Every name below is made up for this test.
 import { describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import { renderHindi } from '../../i18n/testing'
@@ -40,18 +41,23 @@ const hindiOf = (): readonly string[] => [
 ]
 
 describe('the missing case details of the Export tab', () => {
-  it('reads in English exactly as the check reports them, so the check keeps its own value', () => {
+  it('reads in English exactly as the check reports them, so the check keeps its own value', async () => {
     const gate = gateOf([item('details_missing', 'warn', BLANK)])
     render(<ExportChecks gate={gate} gateText={gateText} />)
+    // A long list of empty case details folds behind its count until the advocate asks for it.
+    expect(screen.queryByRole('list', { name: 'Case details still to fill in' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show 13 empty case detail fields' }))
     const list = screen.getByRole('list', { name: 'Case details still to fill in' })
     expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(BLANK)
     // The value the screen was handed is the value it still holds.
     expect(gate.items[0]?.detail).toEqual(BLANK)
   })
 
-  it('reads in Hindi in the words of the Entry form, with no English field name left', () => {
+  it('reads in Hindi in the words of the Entry form, with no English field name left', async () => {
     const gate = gateOf([item('details_missing', 'warn', BLANK)])
     renderHindi(<ExportChecks gate={gate} gateText={gateText} />)
+    await userEvent.click(screen.getByRole('button',
+      { name: words('design_x.export.details_fold_many', 'hi', { count: '13' }) }))
     const list = screen.getByRole('list', { name: words('export_panel.places.details_missing', 'hi') })
     expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(hindiOf())
     // Not one English field name is on the screen: each line is the Hindi the form itself shows for that field.
@@ -75,6 +81,38 @@ describe('the missing case details of the Export tab', () => {
     renderHindi(<ExportChecks gate={gate} gateText={gateText} />)
     expect(screen.getByText('Case details, counsel for')).toBeInTheDocument()
     expect(screen.getByText('List of dates, row 3')).toBeInTheDocument()
+  })
+
+  it('keeps a short list of empty case details open, with no fold to press', () => {
+    const short = ['court', 'bench', 'date']
+    const gate = gateOf([item('details_missing', 'warn', short)])
+    render(<ExportChecks gate={gate} gateText={gateText} />)
+    const list = screen.getByRole('list', { name: 'Case details still to fill in' })
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(short)
+    expect(screen.queryByRole('button', { name: /empty case detail/ })).not.toBeInTheDocument()
+  })
+
+  it('folds a list of more than three empty case details and unfolds it on a press', async () => {
+    const four = ['court', 'bench', 'date', 'place']
+    const gate = gateOf([item('details_missing', 'warn', four)])
+    render(<ExportChecks gate={gate} gateText={gateText} />)
+    expect(screen.queryByRole('list', { name: 'Case details still to fill in' })).not.toBeInTheDocument()
+    const fold = screen.getByRole('button', { name: 'Show 4 empty case detail fields' })
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
+    const list = screen.getByRole('list', { name: 'Case details still to fill in' })
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(four)
+    await userEvent.click(fold)
+    expect(screen.queryByRole('list', { name: 'Case details still to fill in' })).not.toBeInTheDocument()
+  })
+
+  it('writes the fold count in Hindi with no English left', () => {
+    const gate = gateOf([item('details_missing', 'warn', ['court', 'bench', 'date', 'place'])])
+    const { container } = renderHindi(<ExportChecks gate={gate} gateText={gateText} />)
+    expect(screen.getByRole('button',
+      { name: words('design_x.export.details_fold_many', 'hi', { count: '4' }) })).toBeInTheDocument()
+    expect(container.textContent ?? '').not.toContain('empty case detail')
   })
 })
 

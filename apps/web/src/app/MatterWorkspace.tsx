@@ -25,8 +25,13 @@
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode, Ref, RefObject } from 'react';
+import { SaveBadge } from '../ui/SaveBadge';
+import type { SaveState } from '../ui/SaveBadge';
+import { announce } from '../ui/announce';
+import { Fold } from '../ui/Fold';
+import { Icon } from '../ui/Icon';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
@@ -35,7 +40,7 @@ import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core
 import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
-import { sectionsOf } from '@arzi/core/printedTexts';
+import { DETAIL_LABELS, asRead, sectionsOf } from '@arzi/core/printedTexts';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -72,7 +77,7 @@ import { runSection } from '../drafting/runSection';
 import { createIkClient } from '../authorities/ikClient';
 import { createJudgmentCache } from '../authorities/judgmentCache';
 import { runChecks } from '../authorities/runChecks';
-import { PasteEntry } from '../features/matter/PasteEntry';
+import { PasteEntry, hasNamedParty } from '../features/matter/PasteEntry';
 import { Interview } from '../features/matter/Interview';
 import { PartyRegister } from '../features/matter/PartyRegister';
 import { CaseDetails } from '../features/matter/CaseDetails';
@@ -230,6 +235,16 @@ export interface MatterWorkspaceProps {
    */
   hindiSound?: HindiSoundTyping;
   /**
+   * The tab shown, when the app keeps it (for example the address bar). Absent: the workspace keeps its own tab.
+   */
+  tab?: WorkspaceTab;
+  /** Called when the advocate chooses another tab. Given with `tab`, the app keeps the chosen tab. */
+  onTab?(tab: WorkspaceTab): void;
+  /** Controls drawn in the "Draft actions" menu of the draft header. */
+  headerActions?: ReactNode;
+  /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
+  onMenuClosed?(): void;
+  /**
    * Hands the autosave flush of this open draft to the app, so Connect Google Drive and Sign in again can write any
    * pending text before the page leaves for Google. Called with null when the workspace goes away.
    */
@@ -259,6 +274,167 @@ const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%',
 const pageToggleStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '0 12px', fontSize: 16, overflowWrap: 'anywhere' };
 // A title with no space to break at must not widen the page on a phone.
 const titleStyle: CSSProperties = { margin: 0, maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' };
+// The draft header: title and the small type and court on the left, the save badge, Close and Draft actions on the right.
+const draftHeaderStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
+const draftHeaderRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, minWidth: 0 };
+const draftHeaderMainStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0 };
+const draftHeaderToolsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0, maxWidth: '100%' };
+const draftMetaStyle: CSSProperties = { margin: 0, fontSize: '0.875rem', overflowWrap: 'anywhere' };
+const draftMenuStyle: CSSProperties = { position: 'absolute', insetInlineEnd: 0, top: '100%', zIndex: 20, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, minWidth: 180, maxWidth: 'min(280px, calc(100vw - 32px))', padding: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 'var(--radius-card)', overflowWrap: 'anywhere' };
+const continueFootStyle: CSSProperties = { marginTop: 16, display: 'flex', flexWrap: 'wrap' };
+// Decision 19: the page settings and the e-filing PDF triggers sit in one row, wrapping on phones.
+const exportToolsRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', marginBottom: 12, minWidth: 0 };
+// Decision 3: the parts beside Download (back up) and Download itself share one row, wrapping on phones.
+const downloadRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', margin: '0 0 12px', minWidth: 0 };
+const downloadButtonStyle: CSSProperties = { minHeight: 44, padding: '10px 16px', fontSize: 16, maxWidth: '100%' };
+const returnChecksStyle: CSSProperties = { minHeight: 44, padding: '8px 12px', maxWidth: '100%' };
+
+/** The time of a stored change on the clock in India, written for the reader; null when the stamp cannot be read. */
+const indianTime = (value: string | null, lang: UiLang): string | null => {
+  if (value === null) return null;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN',
+      { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).format(at);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The header of an open draft (decisions 10, F-B, A-29): its title above the tabs, its type and court in small words,
+ * the save badge, Close beside it and the "Draft actions" menu that holds the draft's own actions (Delete). On a
+ * laptop it stays at the top of the screen and on a phone title and Close share one row; both come from the shared
+ * stylesheet.
+ */
+function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, onWhy, actions, onClose, onMenuClosed, t, children }: {
+  headerRef?: Ref<HTMLDivElement>;
+  title: string;
+  typeName: string;
+  court: string;
+  saveState: SaveState;
+  savedAt: string | null;
+  onWhy?: () => void;
+  actions?: ReactNode;
+  onClose(): void;
+  onMenuClosed?(): void;
+  t: T;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  // Every way the menu closes tells its owner, so a question asked inside the menu is never left standing alone.
+  const closeMenu = useCallback((): void => {
+    setOpen(false);
+    onMenuClosed?.();
+  }, [onMenuClosed]);
+  // A press outside the menu closes it. Escape closes it and puts the focus back on its button.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (event: MouseEvent): void => {
+      if (menuRef.current !== null && event.target instanceof Node && menuRef.current.contains(event.target)) return;
+      closeMenu();
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open, closeMenu]);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Escape' || !open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+    buttonRef.current?.focus();
+  };
+  return (
+    <div className="draft-header" ref={headerRef} style={draftHeaderStyle} onKeyDown={onKeyDown}>
+      <div style={draftHeaderRowStyle}>
+        <div style={draftHeaderMainStyle}>
+          <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{title}</h1>
+          <p className="muted" style={draftMetaStyle}>{typeName}{court === '' ? null : <> · {court}</>}</p>
+          {children}
+        </div>
+        <div style={draftHeaderToolsStyle}>
+          <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
+          <button type="button" onClick={onClose}>{t('workspace.close')}</button>
+          <div ref={menuRef} style={{ position: 'relative', minWidth: 0 }}>
+            <button type="button" ref={buttonRef} aria-haspopup="true" aria-expanded={open} aria-controls={menuId}
+              onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
+              {t('design_w.actions')}
+            </button>
+            {open ? (
+              // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
+              // inside the menu, and the answer "Keep it" must be in sight and take the focus. Escape, a press
+              // outside and a press on the menu button close it, and the owner hears of every close.
+              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}>
+                {actions}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The six tabs of a draft as one strip. Only the current tab is a tab stop (roving tabindex). */
+function TabStrip({ t, tab, onSelect, tabRefs, onMoveKey }: {
+  t: T;
+  tab: WorkspaceTab;
+  onSelect(next: WorkspaceTab): void;
+  tabRefs: { current: Record<string, HTMLButtonElement | null> };
+  onMoveKey(event: KeyboardEvent<HTMLDivElement>): void;
+}) {
+  return (
+    <div role="tablist" aria-label={t('workspace.label')} className="tab-strip" style={barStyle} onKeyDown={onMoveKey}>
+      {TABS.map((entry) => (
+        <button
+          key={entry.id}
+          ref={(el) => {
+            tabRefs.current[entry.id] = el;
+          }}
+          id={`tab-${entry.id}`}
+          type="button"
+          role="tab"
+          aria-selected={tab === entry.id}
+          aria-controls={`panel-${entry.id}`}
+          tabIndex={tabStop(tab === entry.id)}
+          onClick={() => onSelect(entry.id)}
+        >
+          {t(entry.labelKey)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Arrow keys, Home and End move inside the tab list; the chosen tab is given to `choose`. */
+const moveTabKey = (tab: WorkspaceTab, choose: (next: WorkspaceTab) => void) =>
+  (event: KeyboardEvent<HTMLDivElement>): void => {
+    const index = TABS.findIndex((entry) => entry.id === tab);
+    const next = tabIndexOf(event.key, index, TABS.length);
+    if (next === null) return;
+    const target = TABS[next];
+    if (target === undefined) return;
+    event.preventDefault();
+    choose(target.id);
+  };
+
+/** The quiet next-step button at the foot of every tab except Export (decision 9). */
+function ContinueFoot({ current, t, onContinue }: { current: WorkspaceTab; t: T; onContinue(next: WorkspaceTab): void }) {
+  const index = TABS.findIndex((entry) => entry.id === current);
+  const next = index < 0 ? undefined : TABS[index + 1];
+  if (next === undefined) return null;
+  return (
+    <div style={continueFootStyle}>
+      <button type="button" className="btn-quiet" onClick={() => onContinue(next.id)}>
+        {t('design_w.continue_to', { tab: t(next.labelKey) })}
+      </button>
+    </div>
+  );
+}
 
 /** The template of a draft: its own templateId, else the one whose id is the default, else the default template. */
 const templateOf = (templates: readonly CourtTemplate[], templateId: string | undefined): CourtTemplate => {
@@ -298,25 +474,15 @@ const storedUiLang = (): UiLang => {
 };
 
 /**
- * The document type a stored record names, from its meta or, when the meta names none, from its body. A record made
- * before a type was chosen holds neither, and that is the version 1 petition.
- */
-const storedDocType = (record: DraftRecord): string | undefined => {
-  const meta = record.meta.docType;
-  if (meta !== undefined && meta !== '') return meta;
-  const body = record.body.docTypeId;
-  return typeof body === 'string' && body !== '' ? body : undefined;
-};
-
-/**
  * One tab's panel. While the tab is shown the panel holds that screen; while it is not, the panel is an empty hidden
  * element, so every tab points at something and no tab is left without a panel to open. The Entry panel is not made
  * this way: it is mounted for as long as the workspace is open, so the paste box keeps what was typed into it.
  */
-function TabPanel({ id, shown, children }: { id: WorkspaceTab; shown: boolean; children: ReactNode }) {
+function TabPanel({ id, shown, children, foot }: { id: WorkspaceTab; shown: boolean; children: ReactNode;
+  foot?: ReactNode }) {
   return (
     <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={!shown}>
-      {shown ? children : null}
+      {shown ? <>{children}{foot}</> : null}
     </div>
   );
 }
@@ -335,8 +501,9 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definition: DocTypeDefinition;
-  exporter: ExportState; selfChecked: boolean }) {
+function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair }: { t: T;
+  definition: DocTypeDefinition; exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
+  onRepair?(target: string, fold?: string): void }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -360,13 +527,15 @@ function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definit
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} />
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
           </p>
         )}
       </section>
+
+      {checklist}
 
       {exporter.unconfirmed.length === 0 ? null : (
         <div style={{ marginBottom: 20 }}>
@@ -384,10 +553,10 @@ function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definit
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
         {t('workspace.export.file_name')} {exporter.fileNamePreview}
       </p>
-      <p style={{ margin: '0 0 12px' }}>
-        <button type="button" onClick={exporter.onBackup}>{t('workspace.export.backup_first')}</button>
-      </p>
-      <div style={{ margin: '0 0 12px' }}>
+      <div style={downloadRowStyle}>
+        <button type="button" onClick={exporter.onBackup} style={downloadButtonStyle}>
+          {t('workspace.export.backup_first')}
+        </button>
         <DownloadAction canExport={exporter.gate.canExport} busy={exporter.busy} onExport={exporter.onExport} />
       </div>
       {exporter.lastExportAt === null ? null : (
@@ -431,31 +600,30 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
   const t = useT();
   const [initial, setInitial] = useState<DraftRecord | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  // {} opens the Entry tab, and so does every draft: the advocate starts at the text they pasted.
-  const [tab, setTab] = useState<WorkspaceTab>('entry');
-  // A body that cannot be read has no form, so it has no tab list either.
-  const [unreadable, setUnreadable] = useState(false);
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // {} opens the Entry tab, and so does every draft: the advocate starts at the text they pasted. The app may keep
+  // the tab itself (for example from the address bar); when it does, `tab` is its and `onTab` is told every change.
+  const [ownTab, setOwnTab] = useState<WorkspaceTab>('entry');
+  const tab = p.tab ?? ownTab;
+  const onTabChange = p.onTab;
+  const controlled = p.tab !== undefined;
+  const setTab = useCallback((next: WorkspaceTab): void => {
+    if (!controlled) setOwnTab(next);
+    onTabChange?.(next);
+  }, [controlled, onTabChange]);
+  // The tab strip is drawn while the record is still being read, as it always was; once the record is in hand the body
+  // draws it under the draft header. Tests and the browser find the tabs at once.
+  const loadingTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  // Arrow keys, Home and End move inside the tab list; only the current tab is a tab stop.
-  const moveTab = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const index = TABS.findIndex((entry) => entry.id === tab);
-    const next = tabIndexOf(event.key, index, TABS.length);
-    if (next === null) return;
-    const target = TABS[next];
-    if (target === undefined) return;
-    event.preventDefault();
-    setTab(target.id);
-    tabRefs.current[target.id]?.focus();
-  };
-
-  // A tab opened by a press on a tab, on Send or on "Open annexures" takes the focus, so a keyboard user is never
-  // thrown back to the top of the document. Nothing is focused when a draft is first drawn, so opening one leaves the
-  // focus where the advocate put it.
-  const showTab = useCallback((next: WorkspaceTab): void => {
-    setTab(next);
-    tabRefs.current[next]?.focus();
-  }, []);
+  // Decision 2: a new tab's name is said in the polite live region; the focus stays where the advocate put it.
+  const announcedTab = useRef<WorkspaceTab | null>(null);
+  useEffect(() => {
+    if (announcedTab.current === tab) return;
+    const first = announcedTab.current === null;
+    announcedTab.current = tab;
+    if (first) return;
+    const entry = TABS.find((one) => one.id === tab);
+    if (entry !== undefined) announce(t(entry.labelKey));
+  }, [tab, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -476,35 +644,11 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
     };
   }, [p.store, p.draftId]);
 
-  // A record whose type this build has no definition for has no screens to switch between: the body says so in words
-  // and the tab list is not drawn at all. The type is read from the meta, or from the body when the meta names none:
-  // a synced or hand-written record may hold a type the meta never carries.
-  const known = initial === null || storedDocType(initial) === undefined || definitionFor(storedDocType(initial) ?? '') !== null;
-
   return (
     <section style={sectionStyle}>
-      {unreadable || !known ? null : (
-      <div role="tablist" aria-label={t('workspace.label')} style={barStyle} onKeyDown={moveTab}>
-        {TABS.map((entry) => (
-          <button
-            key={entry.id}
-            ref={(el) => {
-              tabRefs.current[entry.id] = el;
-            }}
-            id={`tab-${entry.id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === entry.id}
-            aria-controls={`panel-${entry.id}`}
-            tabIndex={tabStop(tab === entry.id)}
-            onClick={() => showTab(entry.id)}
-          >
-            {t(entry.labelKey)}
-          </button>
-        ))}
-      </div>
-      )}
-
+      {initial === null ? (
+        <TabStrip t={t} tab={tab} onSelect={setTab} tabRefs={loadingTabRefs} onMoveKey={moveTabKey(tab, setTab)} />
+      ) : null}
       {loadFailed ? (
         <>
           <p role="alert">{t('workspace.load_failed')}</p>
@@ -513,21 +657,40 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
       ) : null}
       {loadFailed || initial !== null ? null : <p role="status">{t('workspace.opening')}</p>}
       {initial === null ? null : (
-        <WorkspaceBody key={initial.meta.id} props={p} initial={initial} tab={tab} onTab={showTab}
-          onUnreadable={setUnreadable} />
+        <WorkspaceBody key={initial.meta.id} props={p} initial={initial} tab={tab} onTab={setTab} />
       )}
     </section>
   );
 }
 
-const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props: MatterWorkspaceProps;
-  initial: DraftRecord; tab: WorkspaceTab; onTab(next: WorkspaceTab): void; onUnreadable(unreadable: boolean): void }) => {
+const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspaceProps;
+  initial: DraftRecord; tab: WorkspaceTab; onTab(next: WorkspaceTab): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose }
     = p;
   // The one Indian day this workspace reads: the app's live day when it is passed (it moves at midnight even while
   // the draft stays open), else the day of `now`. Every "after today" check and every today's date follows it.
   const liveDay = p.today ?? localDay(now());
-  const setTab = onTab;
+  // A tab opened by a press on a tab, on Send, on "Open annexures" or on "Continue to" takes the focus, so a keyboard
+  // user is never thrown back to the top of the document. Nothing is focused when a draft is first drawn, so opening
+  // one leaves the focus where the advocate put it.
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const setTab = useCallback((next: WorkspaceTab): void => {
+    onTab(next);
+    tabRefs.current[next]?.focus();
+  }, [onTab]);
+
+  // Decision 8: a tab other than Entry opens at its top, so the advocate starts at the title and the tab strip. Entry
+  // keeps its place, and the Entry panel keeps the text typed into it. Declared before the place-and-focus effect
+  // below so a link that opens one paragraph scrolls to that paragraph last.
+  const openedTab = useRef<WorkspaceTab>(tab);
+  useEffect(() => {
+    if (openedTab.current === tab) return;
+    openedTab.current = tab;
+    if (tab === 'entry') return;
+    const header = headerRef.current;
+    if (header !== null && typeof header.scrollIntoView === 'function') header.scrollIntoView({ block: 'start' });
+  }, [tab]);
 
   // Whether the advocate pressed the check: the result itself is always read from the matter as it stands now.
   const [contradictionsAsked, setContradictionsAsked] = useState(false);
@@ -698,7 +861,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     })();
   }, [store, deviceId, now]);
 
-  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
+  // The time of the last stored change, shown by the save badge on the clock in India. The record's own stamp
+  // covers a draft opened after an earlier save; every write this workspace makes moves it through onSaved.
+  const [storedAt, setStoredAt] = useState<string | null>(initial.meta.updatedAt ?? null);
+  const noteSaved = useCallback((written: DraftRecord): void => {
+    setStoredAt(written.meta.updatedAt ?? null);
+    patchMeta(written);
+  }, [patchMeta]);
+  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
   const matter = autosave.matter;
 
   // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
@@ -878,12 +1048,111 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // Once the advocate folds or unfolds it, that stands until the draft is closed.
   const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(null);
   const pagePanelOpen = pagePanelChoice ?? (draftPages !== null || pageLibrary.sets.length > 0);
+
+  // Decision 14: Entry is in folding groups. The four groups below open at first when empty and need input and are
+  // closed when filled; once the advocate has opened or closed one, that choice stands while the draft stays open.
+  const caseDetailsNow = matter.caseDetails ?? {};
+  // The same field list the gate reads: the fold says filled only when no case detail the gate names is blank.
+  const caseFilled = DETAIL_LABELS.every(({ field }) => {
+    const value = caseDetailsNow[field];
+    return typeof value === 'string' && asRead(value).trim() !== '';
+  });
+  const partyCount = realParties(matter.parties).length;
+  const importFilled = (matter.impugnedOrder?.text ?? '').trim() !== '' || matter.annexures.length > 0;
+  const factsCount = matter.facts.length;
+  const datesCount = matter.chronology.length;
+  const factsFilled = factsCount > 0 || datesCount > 0;
+  const [caseFoldOpen, setCaseFoldOpen] = useState<boolean>(() => !caseFilled);
+  const [partiesFoldOpen, setPartiesFoldOpen] = useState<boolean>(() => partyCount === 0);
+  const [importFoldOpen, setImportFoldOpen] = useState<boolean>(() => !importFilled);
+  const [factsFoldOpen, setFactsFoldOpen] = useState<boolean>(() => !factsFilled);
+  // The party register's Add button is focused after the calm "Add a party" link opens the parties fold.
+  const [partyFocusNonce, setPartyFocusNonce] = useState(0);
+  const onAddPartyFromPaste = useCallback((): void => {
+    setPartiesFoldOpen(true);
+    setPartyFocusNonce((nonce) => nonce + 1);
+  }, []);
+  useEffect(() => {
+    if (partyFocusNonce === 0) return;
+    const add = globalThis.document.getElementById('party-register-add');
+    if (add instanceof HTMLElement) add.focus();
+  }, [partyFocusNonce]);
+
+  // A-33: an Export repair link followed leaves a quiet way back on the tab it opened, until it is used or Export is
+  // shown again.
+  const [repairFrom, setRepairFrom] = useState(false);
+  const entryFocusNonce = useRef(0);
+  const [entryFocus, setEntryFocus] = useState<{ fold: string; nonce: number } | null>(null);
+  // A blocked check's repair link names a workspace tab (and, on Entry, the fold that holds the fix); it is followed
+  // only when the name is one of the tabs.
+  const onExportRepair = useCallback((target: string, fold?: string): void => {
+    const tabs: readonly string[] = ['entry', 'preview', 'sections', 'questions', 'authorities', 'export'];
+    if (!tabs.includes(target)) return;
+    setTab(target as WorkspaceTab);
+    setRepairFrom(target !== 'export');
+    if (target !== 'entry' || fold === undefined) return;
+    if (fold === 'case') setCaseFoldOpen(true);
+    else if (fold === 'import') setImportFoldOpen(true);
+    else if (fold === 'parties') setPartiesFoldOpen(true);
+    else if (fold === 'facts') setFactsFoldOpen(true);
+    entryFocusNonce.current += 1;
+    setEntryFocus({ fold, nonce: entryFocusNonce.current });
+  }, [setTab]);
+  useEffect(() => {
+    if (entryFocus === null) return;
+    const body = globalThis.document.getElementById(`entry-${entryFocus.fold}-fold`);
+    if (body === null || body.closest('[hidden]') !== null) return;
+    const control = body.querySelector('input, select, textarea, button');
+    if (control instanceof HTMLElement) {
+      if (typeof control.scrollIntoView === 'function') control.scrollIntoView({ block: 'center' });
+      control.focus();
+    }
+    setEntryFocus(null);
+  }, [entryFocus, tab]);
+  useEffect(() => {
+    if (tab === 'export') setRepairFrom(false);
+  }, [tab]);
+  const returnChecksNonce = useRef(0);
+  const [checksFocus, setChecksFocus] = useState(0);
+  const returnToChecks = useCallback((): void => {
+    setRepairFrom(false);
+    setTab('export');
+    returnChecksNonce.current += 1;
+    setChecksFocus(returnChecksNonce.current);
+  }, [setTab]);
+  // A-33: the way back lands on the checks heading of Export and puts the keyboard there; the gate is derived from
+  // the matter, so the checks have already run again.
+  useEffect(() => {
+    if (checksFocus === 0 || tab !== 'export') return;
+    const panel = globalThis.document.getElementById('panel-export');
+    if (panel === null) return;
+    const heading = globalThis.document.getElementById('doctype-checks-heading')
+      ?? [...panel.querySelectorAll('h2')].find((one) => one.textContent?.trim() === t('workspace.export.checks_heading'))
+      ?? null;
+    if (!(heading instanceof HTMLElement)) return;
+    heading.tabIndex = -1;
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
+    heading.focus();
+    setChecksFocus(0);
+  }, [checksFocus, tab, t]);
   // The type of this draft: the one chosen when it was made, else the one stored in the matter, else the version 1
   // petition. A type this build has no definition for is shown as it is and is never edited here.
   const chosenType = initial.meta.docType === undefined || initial.meta.docType === '' ? undefined : initial.meta.docType;
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
+
+  // Decision 5: a contradiction's "Open the paragraph" opens Sections on the paragraph's own document and asks the
+  // screen to scroll that paragraph into view and give it the focus.
+  const [focusParagraph, setFocusParagraph] = useState<{ sectionId: string; paragraphId: string; nonce: number } | null>(null);
+  const focusNonceRef = useRef(0);
+  const onOpenContradictionParagraph = useCallback((sectionId: string, paragraphId: string): void => {
+    const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
+    if (spec !== undefined && spec.document !== document) setDocument(spec.document);
+    setTab('sections');
+    focusNonceRef.current += 1;
+    setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current });
+  }, [document, setTab]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
   const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
@@ -895,10 +1164,6 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
   const [backupNote, setBackupNote] = useState(false);
   const { unreadable } = autosave;
-  // The tab list lives above this body, so the workspace is told when there is no form to show.
-  useEffect(() => {
-    onUnreadable(unreadable);
-  }, [unreadable, onUnreadable]);
 
   // A model answer changes the body only while this workspace is still open and still on its own account: the drafting
   // hook writes through editLine below, which is the same rule for the same reason.
@@ -1182,7 +1447,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     });
   }, [edit, matter, annexureRefs, annexureLabelOf, annexureUsed, newId]);
 
-  const importer = useImport({ onKeep: onKeepImport });
+  const importer = useImport({ onKeep: onKeepImport, draftId });
+  // An import error or a waiting question is never hidden behind a closed fold.
+  useEffect(() => {
+    if (importer.error !== null || importer.pending) setImportFoldOpen(true);
+  }, [importer.error, importer.pending]);
 
   // The file follows the draft's own language and numerals: a Hindi draft is written with the Hindi styles and the
   // numerals it chose, an English draft and every version 1 matter exactly as before. The settings screen cannot
@@ -1416,6 +1685,26 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [authorities]);
 
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
+  // Decisions 11 and F-B: the save badge never says Saved while a save is pending, was refused or went to a conflict
+  // copy. Otherwise it gives the time of the last stored change, on the clock in India.
+  const saveState: SaveState = autosave.notice !== null || autosave.conflictCopyId !== null || unreadable ? 'not_saved'
+    : autosave.saving || autosave.pending ? 'saving' : 'saved';
+  const savedAt = indianTime(storedAt, uiLang);
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  const conflictNoteRef = useRef<HTMLParagraphElement | null>(null);
+  const unreadableNoticeRef = useRef<HTMLParagraphElement | null>(null);
+  // "Not saved, see why" puts the focus on the notice that says why: the autosave notice, the conflict-copy line, or
+  // the unreadable-body alert. A ref with nothing drawn for it is skipped.
+  const focusSaveWhy = useCallback((): void => {
+    const order = autosave.notice !== null ? [noticeRef.current, conflictNoteRef.current, unreadableNoticeRef.current]
+      : autosave.conflictCopyId !== null ? [conflictNoteRef.current, noticeRef.current, unreadableNoticeRef.current]
+      : [unreadableNoticeRef.current, noticeRef.current, conflictNoteRef.current];
+    const target = order.find((el) => el !== null && el.isConnected && el.closest('[hidden]') === null);
+    target?.focus();
+  }, [autosave.notice, autosave.conflictCopyId]);
+  const headerType = docTypeName(docType, t);
+  const headerCourt = (matter.caseDetails?.court ?? initial.meta.court ?? '').trim();
+  const saveWhy = saveState === 'not_saved' ? focusSaveWhy : undefined;
   const viewerEntry = authorities.viewer.authorityId === null ? null
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
   // The check reads a fixed set of sections; a draft with sections outside it is checked only in part.
@@ -1476,13 +1765,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   if (unreadable) {
     return (
       <div style={sectionStyle}>
-        <div style={barStyle}>
-          <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
-          <button type="button" onClick={onClose}>{t('workspace.close')}</button>
-        </div>
-        <p role="alert" style={noticeStyle}>{t('workspace.unreadable')}</p>
+        <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
+          saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={onClose}
+          onMenuClosed={p.onMenuClosed} t={t} />
+        <p ref={unreadableNoticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{t('workspace.unreadable')}</p>
         {autosave.conflictCopyId === null ? null : (
-          <p role="status" style={noticeStyle}>{t('workspace.conflict_copy_kept')}</p>
+          <p ref={conflictNoteRef} tabIndex={-1} role="status" style={noticeStyle}>{t('workspace.conflict_copy_kept')}</p>
         )}
       </div>
     );
@@ -1493,14 +1781,34 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   if (definition === null) {
     return (
       <div style={sectionStyle}>
-        <div style={barStyle}>
-          <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
-          <button type="button" onClick={onClose}>{t('workspace.close')}</button>
-        </div>
+        <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
+          saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={onClose}
+          onMenuClosed={p.onMenuClosed} t={t} />
         <p role="alert" style={noticeStyle}>{t('doctype.unknown_readonly', { doc_type: docType })}</p>
       </div>
     );
   }
+
+  // The before-filing reminder of the document chosen in Export. It is handed to the export panel's checklist slot so
+  // the tab reads document and paper, checks, checklist, Download (decisions 3, F-E). The ticks belong to the document
+  // chosen in Export: the petition keeps its own and the stay application of a petition draft keeps its own, so a
+  // point ticked for one file is never shown on the other. It stores them through this workspace's own edit and it
+  // blocks nothing.
+  const filingChecklist = (
+    <FilingChecklistPanel
+      docTypeId={docType}
+      // Only a draft that prints two files has to say which one these ticks belong to.
+      documentName={docType === 'petition' && (document === 'petition' || document === 'stay')
+        ? t(`export_panel.document.${document}`) : undefined}
+      checked={(stayDocument ? matter.stayFilingChecks : matter.filingChecks) ?? []}
+      // How many citations the advocate checked himself, of those this file holds. A reminder only: it holds nothing
+      // back and ticks nothing. Handed over only when there is one, so a draft without a self-check reads as before.
+      selfCheckedCount={selfCheckedCount === 0 ? undefined : selfCheckedCount}
+      onChange={(next) => edit(stayDocument
+        ? { ...matter, stayFilingChecks: next }
+        : { ...matter, filingChecks: next })}
+    />
+  );
 
   return (
     <BoxDictationProvider
@@ -1514,15 +1822,25 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       guardRef={dictationGuard}
     >
     <div style={sectionStyle}>
-      <div style={barStyle}>
-        <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
-        <button type="button" onClick={close}>{t('workspace.close')}</button>
-        {/* The indicator keeps its space, so the page never shifts under a click while a save runs. */}
-        <span role="status" style={{ visibility: autosave.saving ? 'visible' : 'hidden' }}>{t('workspace.saving')}</span>
+      <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
+        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={close}
+        onMenuClosed={p.onMenuClosed} t={t}>
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
+        {/* The one language every Dictate button of this draft listens in: in the header, never inside a menu. */}
         <DictationLanguageSelect />
-      </div>
+      </DraftHeader>
+
+      <TabStrip t={t} tab={tab} onSelect={setTab} tabRefs={tabRefs} onMoveKey={moveTabKey(tab, setTab)} />
+
+      {/* A-33: the quiet way back to the checks, at the top of the tab a repair link from Export opened. */}
+      {repairFrom && tab !== 'export' ? (
+        <p style={{ margin: '0 0 12px' }}>
+          <button type="button" className="btn-quiet" style={returnChecksStyle} onClick={returnToChecks}>
+            {t('design_w.return_to_checks')}
+          </button>
+        </p>
+      ) : null}
 
       {closeUnsaved ? (
         <div role="alert" style={noticeStyle}>
@@ -1559,7 +1877,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         </div>
       ) : null}
 
-      {notice !== null ? <p role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
+            {notice !== null ? <p ref={noticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
       {/* N5: a refused drafting call is told in full: what happened, the text safe, whether it counted, what to do. */}
       {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={() => {
         if (drafting.retryFault() === 'preview') setTab('preview');
@@ -1581,7 +1899,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         <p role="status" style={noticeStyle}>{t('workspace.moved_to_copy')}</p>
       ) : null}
       {autosave.conflictCopyId !== null ? (
-        <p role="status" style={noticeStyle}>{t('workspace.changed_elsewhere')}</p>
+        <p ref={conflictNoteRef} tabIndex={-1} role="status" style={noticeStyle}>{t('workspace.changed_elsewhere')}</p>
       ) : null}
 
       {/* Mounted even while another tab is shown: the paste box keeps what was typed into it. */}
@@ -1605,7 +1923,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             orderText={orderText}
             bareFacts={matter.bareFacts}
             suggestedNames={suggestedNotInRegister}
-            registerHasParty={realParties(matter.parties).length > 0}
+            registerHasParty={hasNamedParty(realParties(matter.parties))}
             changedSinceSnapshot={false}
             stalePreview={previewStale}
             onChange={(change) => edit({
@@ -1618,22 +1936,33 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               ...(change.bareFacts === undefined ? {} : { bareFacts: change.bareFacts }),
             })}
             onAddName={onAddName}
+            onAddParty={onAddPartyFromPaste}
             onSubmit={() => { setPreviewStale(false); setTab('preview'); }}
             onRefreshPreview={() => { setPreviewStale(false); setTab('preview'); }}
             busy={drafting.extracting}
           />
 
-          <ImportPanel
-            accept={importer.accept}
-            busy={importer.busy}
-            error={importer.error}
-            lastResult={importer.lastResult}
-            resultText={importer.resultText}
-            onPick={importer.onPick}
-            onPaste={importer.onPaste}
-            pending={importer.pending}
-            onResolvePending={importer.onResolvePending}
-          />
+          <Fold
+            title={t('design_w.entry.import_title')}
+            summary={importFilled ? t('design_w.entry.import_filled') : t('design_w.entry.import_needed')}
+            status={<><Icon name={importFilled ? 'circle-check' : 'info'} size={16} />{' '}
+              {t(importFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            id="entry-import-fold"
+            open={importFoldOpen}
+            onToggle={setImportFoldOpen}
+          >
+            <ImportPanel
+              accept={importer.accept}
+              busy={importer.busy}
+              error={importer.error}
+              lastResult={importer.lastResult}
+              resultText={importer.resultText}
+              onPick={importer.onPick}
+              onPaste={importer.onPaste}
+              pending={importer.pending}
+              onResolvePending={importer.onResolvePending}
+            />
+          </Fold>
 
           {/* Stream S1: read a document. Closed until the advocate opens it; the readings are kept on the draft. */}
           <ReadingPanel
@@ -1686,9 +2015,31 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onStayChange={(stay) => edit({ ...matter, stay })}
           />
 
-          <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />
+          <Fold
+            title={t('design_w.entry.parties_title')}
+            summary={partyCount === 0 ? t('design_w.entry.parties_none')
+              : partyCount === 1 ? t('design_w.entry.parties_one')
+                : t('design_w.entry.parties_many', { count: String(partyCount) })}
+            status={<><Icon name={partyCount > 0 ? 'circle-check' : 'info'} size={16} />{' '}
+              {t(partyCount > 0 ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            id="entry-parties-fold"
+            open={partiesFoldOpen}
+            onToggle={setPartiesFoldOpen}
+          >
+            <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />
+          </Fold>
 
-          <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
+          <Fold
+            title={t('design_w.entry.case_title')}
+            summary={caseFilled ? t('design_w.entry.case_all_filled') : t('design_w.entry.case_all_needed')}
+            status={<><Icon name={caseFilled ? 'circle-check' : 'info'} size={16} />{' '}
+              {t(caseFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            id="entry-case-fold"
+            open={caseFoldOpen}
+            onToggle={setCaseFoldOpen}
+          >
+            <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
+          </Fold>
 
           {dateView === null || dateView.rows.length === 0 ? null : (
             <section aria-labelledby="dates-heading">
@@ -1710,25 +2061,37 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             used={annexureUsed}
           />
 
-          <FactsAndDates
-            facts={matter.facts}
-            chronology={matter.chronology}
-            contradictions={matterContradictions}
-            onChange={(change) => {
-              const facts = change.facts ?? matter.facts;
-              const chronology = change.chronology ?? matter.chronology;
-              // A fact whose words moved, and a fact that is no longer in the list: a paragraph that rests on
-              // either is resting on text that is not there any more, so the sections that use it go out of date.
-              const changedIds = change.facts === undefined ? [] : [
-                ...facts
-                  .filter((fact) => !matter.facts.some((old) => old.id === fact.id && old.text === fact.text))
-                  .map((fact) => fact.id),
-                ...matter.facts.filter((old) => !facts.some((fact) => fact.id === old.id)).map((old) => old.id),
-              ];
-              const next = { ...matter, facts, chronology };
-              edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
-            }}
-          />
+          <Fold
+            title={t('design_w.entry.facts_title')}
+            summary={factsFilled
+              ? t('design_w.entry.facts_count', { facts: String(factsCount), dates: String(datesCount) })
+              : t('design_w.entry.facts_none')}
+            status={<><Icon name={factsFilled ? 'circle-check' : 'info'} size={16} />{' '}
+              {t(factsFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            id="entry-facts-fold"
+            open={factsFoldOpen}
+            onToggle={setFactsFoldOpen}
+          >
+            <FactsAndDates
+              facts={matter.facts}
+              chronology={matter.chronology}
+              contradictions={matterContradictions}
+              onChange={(change) => {
+                const facts = change.facts ?? matter.facts;
+                const chronology = change.chronology ?? matter.chronology;
+                // A fact whose words moved, and a fact that is no longer in the list: a paragraph that rests on
+                // either is resting on text that is not there any more, so the sections that use it go out of date.
+                const changedIds = change.facts === undefined ? [] : [
+                  ...facts
+                    .filter((fact) => !matter.facts.some((old) => old.id === fact.id && old.text === fact.text))
+                    .map((fact) => fact.id),
+                  ...matter.facts.filter((old) => !facts.some((fact) => fact.id === old.id)).map((old) => old.id),
+                ];
+                const next = { ...matter, facts, chronology };
+                edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
+              }}
+            />
+          </Fold>
 
           {/* The case diary of this draft: drawn only while the Entry tab is in front, so it is closed every time the
               advocate comes back to it, and the draft's own next date and note are drawn as the first row, never
@@ -1754,10 +2117,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               loadLatest={loadCalendarLatest}
             />
           ) : null}
+          <ContinueFoot current="entry" t={t} onContinue={setTab} />
         </div>
       </div>
 
-      <TabPanel id="preview" shown={tab === 'preview'}>
+      <TabPanel id="preview" shown={tab === 'preview'}
+        foot={<ContinueFoot current="preview" t={t} onContinue={setTab} />}>
         <MaskPreview
           preview={preview}
           suggestedNotInRegister={suggestedNotInRegister}
@@ -1776,7 +2141,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         />
       </TabPanel>
 
-      <TabPanel id="sections" shown={tab === 'sections'}>
+      <TabPanel id="sections" shown={tab === 'sections'}
+        foot={<ContinueFoot current="sections" t={t} onContinue={setTab} />}>
         <div>
           {/* The preview of the exact body that will be sent; nothing goes out before "Confirm and send". */}
           {drafting.preview !== null ? (
@@ -1827,6 +2193,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onUndoParagraphEdit={onUndoParagraphEdit}
             hasConfirmedFact={hasConfirmedFact}
             onOpenEntry={() => setTab('entry')}
+            focusParagraph={focusParagraph}
           />
           {/* One section beside the revision before it or beside a conflict copy of this draft (piece N3). */}
           <ComparePanel
@@ -1842,7 +2209,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         </div>
       </TabPanel>
 
-      <TabPanel id="questions" shown={tab === 'questions'}>
+      <TabPanel id="questions" shown={tab === 'questions'}
+        foot={<ContinueFoot current="questions" t={t} onContinue={setTab} />}>
         {/* A panel's own heading: the level under the draft's name is never skipped. */}
         <h2 style={titleStyle}>{t('workspace.questions_heading')}</h2>
         <QuestionsPanel
@@ -1853,10 +2221,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           limit={null}
           onAnswer={onAnswerQuestion}
           onDismiss={onDismissQuestion}
+          onOpenParagraph={onOpenContradictionParagraph}
         />
       </TabPanel>
 
-      <TabPanel id="authorities" shown={tab === 'authorities'}>
+      <TabPanel id="authorities" shown={tab === 'authorities'}
+        foot={<ContinueFoot current="authorities" t={t} onContinue={setTab} />}>
         <div style={sectionStyle}>
           {/* With no token Indian Kanoon cannot answer, so the tab says so in plain words above the list, and only what
               needs the service (the search box and its results) is taken away: the list, its open, retry and remove
@@ -1934,58 +2304,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       <TabPanel id="export" shown={tab === 'export'}>
         <div style={sectionStyle}>
-          {/* The page values this draft prints with, above the panel that builds the file: the set chosen when the
-              draft was made, the values changed here, and the ways back to the standard. */}
-          {pageStandard === null ? null : (
-            <div style={sectionStyle}>
-              <button type="button" style={pageToggleStyle} aria-expanded={pagePanelOpen}
-                onClick={() => setPagePanelChoice(!pagePanelOpen)}>
-                {t('pages_draft.summary')}
-              </button>
-              {pagePanelOpen ? (
-                <DraftPagePanel
-                  t={t}
-                  settings={draftPages}
-                  library={pageLibrary}
-                  standard={pageStandard}
-                  paperSize={paperSize}
-                  onChange={onDraftPageSettings}
-                />
-              ) : null}
-            </div>
-          )}
-          {/* One PDF for e-filing: closed by default, so this tab looks as it did until the advocate opens it. The
-              files live in that panel's own memory, and the settings it changes are stored on this draft through the
-              same edit as every other change, so a draft that never opens it is stored exactly as before. */}
-          <PdfJoinPanel
-            t={t}
-            annexures={matter.annexures}
-            settings={readFilingSettings(matter)}
-            onChange={(next) => edit(withFilingSettings(matter, next))}
-            draftTitle={initial.meta.title}
-            save={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
-          />
-          {/* A reminder of what to check before filing, above the checks that can hold the file back. The ticks belong
-              to the document chosen in Export: the petition keeps its own and the stay application of a petition draft
-              keeps its own, so a point ticked for one file is never shown on the other. It stores them through this
-              workspace's own edit, and it blocks nothing. */}
-          <FilingChecklistPanel
-            docTypeId={docType}
-            // Only a draft that prints two files has to say which one these ticks belong to.
-            documentName={docType === 'petition' && (document === 'petition' || document === 'stay')
-              ? t(`export_panel.document.${document}`) : undefined}
-            checked={(stayDocument ? matter.stayFilingChecks : matter.filingChecks) ?? []}
-            // How many citations the advocate checked himself, of those this file holds. A reminder only: it holds
-            // nothing back and ticks nothing. Handed over only when there is one, so a draft without a self-check reads
-            // as before.
-            selfCheckedCount={selfCheckedCount === 0 ? undefined : selfCheckedCount}
-            onChange={(next) => edit(stayDocument
-              ? { ...matter, stayFilingChecks: next }
-              : { ...matter, filingChecks: next })}
-          />
-          {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
-          {/* A version 1 document keeps the panel it always had. A draft of another type has no document switch: its
-              type is fixed, its gate names its own required sections, and its unconfirmed badge stays in sight. */}
+          {/* Decisions 3 and F-E: Export reads document and paper choice first, then the checks, then "Before filing",
+              then Download. A version 1 document keeps the panel it always had. A draft of another type has no
+              document switch: its type is fixed, its gate names its own required sections, and its unconfirmed badge
+              stays in sight. The checks name the workspace tab that fixes each blocked row. */}
           {document === 'petition' || document === 'stay' ? (
             <ExportPanel
               documentId={exporter.documentId}
@@ -2010,11 +2332,49 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               // The download checks say who checked a citation this file frees: the advocate, not the app. Read from
               // this file's own gate, so a self-check that only stands in another document adds no line here.
               selfChecked={freedBySelfCheck(exporter.gate)}
+              checklist={filingChecklist}
+              onRepair={onExportRepair}
             />
           ) : (
             <DocTypeExport t={t} definition={definition} exporter={exporter}
-              selfChecked={freedBySelfCheck(exporter.gate)} />
+              selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
           )}
+
+          {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
+
+          {/* Decision 19: the page settings and the e-filing PDF triggers sit in one row with a gap, wrapping on
+              phones. One PDF for e-filing is closed by default, so this tab looks as it did until the advocate opens
+              it. The files live in that panel's own memory, and the settings it changes are stored on this draft
+              through the same edit as every other change, so a draft that never opens it is stored exactly as
+              before. */}
+          <div style={exportToolsRowStyle}>
+            {pageStandard === null ? null : (
+              <div style={{ ...sectionStyle, flex: '0 1 auto' }}>
+                <button type="button" style={pageToggleStyle} aria-expanded={pagePanelOpen}
+                  onClick={() => setPagePanelChoice(!pagePanelOpen)}>
+                  {t('pages_draft.summary')}
+                </button>
+                {pagePanelOpen ? (
+                  <DraftPagePanel
+                    t={t}
+                    settings={draftPages}
+                    library={pageLibrary}
+                    standard={pageStandard}
+                    paperSize={paperSize}
+                    onChange={onDraftPageSettings}
+                  />
+                ) : null}
+              </div>
+            )}
+            <PdfJoinPanel
+              t={t}
+              annexures={matter.annexures}
+              settings={readFilingSettings(matter)}
+              onChange={(next) => edit(withFilingSettings(matter, next))}
+              draftTitle={initial.meta.title}
+              save={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
+            />
+          </div>
 
           {/* N13: the notes before the download, above the annexure warnings and quieter than the checks. Nothing
               here holds a file back and nothing here changes the text; a clean paper draws nothing at all. */}

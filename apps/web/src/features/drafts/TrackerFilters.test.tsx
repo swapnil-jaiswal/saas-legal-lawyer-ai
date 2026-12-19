@@ -2,7 +2,7 @@
 // keeps the room for the line whether a date is set or not, so no control moves under the finger while a date is
 // typed. Fails today: TrackerFilters shows no line of words.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { TrackerFilter, TrackerOptions } from '@arzi/core/signaturesNext';
 import type { DraftStatus } from '@arzi/core/types';
 import type { TrackerFiltersProps } from '../../contractNext';
@@ -56,7 +56,14 @@ describe('TrackerFilters, the dates in words', () => {
 
   it('keeps the room for the line when a date is empty, so no control moves when one is typed', () => {
     setup({});
+    // No filter is set, so the filters start folded behind "Filters (0)".
+    expect(screen.getByLabelText('[tracker.filter.due_from]')).not.toBeVisible();
+    const toggle = screen.getByRole('button', { name: '[design_e.filters]' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     for (const id of ['[tracker.filter.due_from]', '[tracker.filter.due_to]']) {
+      expect(screen.getByLabelText(id, { exact: true })).toBeVisible();
       expect(wordsUnder(screen.getByLabelText(id, { exact: true }))).toBeNull();
       expect(roomUnder(screen.getByLabelText(id, { exact: true }) as HTMLElement)).toHaveStyle({ minHeight: '20px' });
     }
@@ -65,6 +72,8 @@ describe('TrackerFilters, the dates in words', () => {
 
   it('holds the room at one height whether or not the box has a date', () => {
     setup({ dueFrom: '2026-10-13' });
+    // One filter is set at the first render: the fold starts open.
+    expect(screen.getByRole('button', { name: '[design_e.filters]' })).toHaveAttribute('aria-expanded', 'true');
     const filled = roomUnder(screen.getByLabelText('[tracker.filter.due_from]'));
     const empty = roomUnder(screen.getByLabelText('[tracker.filter.due_to]'));
     expect(filled).toHaveStyle({ minHeight: '20px' });

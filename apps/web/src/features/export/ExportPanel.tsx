@@ -4,7 +4,7 @@
 // paper control, the layout note and Download are the parts the document type panel draws as well: one file, one set of
 // words, so the two screens never disagree about the same file.
 import { useId } from 'react';
-import type { CSSProperties, FC } from 'react';
+import type { CSSProperties, FC, ReactNode } from 'react';
 import type { ExportPanelProps } from '../../contract45';
 import type { DocumentId } from '@arzi/core/matter';
 import { exportTimeText } from './exportTimeText';
@@ -60,6 +60,10 @@ export const ExportPanel: FC<ExportPanelProps & {
    * panel: the one screen where the file really opens says who checked the citation, the advocate or the app.
    */
   selfChecked?: boolean
+  /** Drawn after the checks and before Download: the before-filing checklist of the document type. */
+  checklist?: ReactNode
+  /** A repair link on a blocked check calls back with the workspace tab that fixes it. */
+  onRepair?(target: string): void
 }> = ({
   documentId,
   onDocument,
@@ -81,7 +85,13 @@ export const ExportPanel: FC<ExportPanelProps & {
   onExport,
   onBackup,
   selfChecked,
-}: ExportPanelProps & { selfChecked?: boolean }) => {
+  checklist,
+  onRepair,
+}: ExportPanelProps & {
+  selfChecked?: boolean
+  checklist?: ReactNode
+  onRepair?(target: string): void
+}) => {
   const ids = {
     document: useId(),
     paper: useId(),
@@ -137,11 +147,13 @@ export const ExportPanel: FC<ExportPanelProps & {
         <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
           {t('export_panel.checks_heading')}
         </h2>
-        <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} />
+        <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair} />
         {!gate.canExport ? (
           <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
         ) : null}
       </section>
+
+      {checklist}
 
       {unconfirmed.length > 0 ? (
         <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>

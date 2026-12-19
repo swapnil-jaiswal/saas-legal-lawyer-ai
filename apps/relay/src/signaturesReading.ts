@@ -30,7 +30,8 @@ export type DocClaimResult =
   | { ok: true; reservation: DocReservation; countsNew: boolean; followUpsUsed: number; record: UsageRecord }
   // document_used_up: the document's own calls are used up (its parts, the join and its attempts), which the words of
   // a spent month must not be used for. Its own words are beside its code in core reading/docUsedUp.ts.
-  | { ok: false; reason: 'quota_exceeded' | 'spend_ceiling_reached' | 'follow_up_limit' | 'document_used_up';
+  // service_paused (admin page v1, signaturesAdmin.ts): drafting is paused; checked first, nothing written.
+  | { ok: false; reason: 'quota_exceeded' | 'spend_ceiling_reached' | 'follow_up_limit' | 'document_used_up' | 'service_paused';
       followUpsUsed: number; record: UsageRecord }
 export type DocLedgerOp =
   | { op: 'claimDoc'; account: AccountId; month: MonthKey; need: DocNeed; limits: Limits; reservationId: string }

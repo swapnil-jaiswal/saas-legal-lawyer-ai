@@ -33,3 +33,16 @@ export function errorResponse(code: ErrorCode, message: string, cors: Record<str
     headers: { ...JSON_HEADERS, ...cors },
   })
 }
+
+/**
+ * The Origin header as trimmed text when it is present, non-empty and on the allowed list; otherwise null. The
+ * admin gate (admin/adminAuth.ts) uses this copy of the rule in routes/auth.ts: a missing or unlisted Origin is
+ * refused there as 404, never as 403.
+ */
+export function allowedOrigin(req: Request, allowedOrigins: string): string | null {
+  const raw = req.headers.get('origin')
+  if (raw === null) return null
+  const origin = raw.trim()
+  if (origin === '') return null
+  return corsHeaders(origin, allowedOrigins)['Access-Control-Allow-Origin'] === undefined ? null : origin
+}

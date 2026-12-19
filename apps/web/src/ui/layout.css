@@ -235,15 +235,29 @@
     outline-offset: -3px;
   }
 
+  /* On a phone the page stands before the bar in the code (so the keys reach the page first) and the bar is drawn at
+     the foot. A short window, where the bar does not stick, keeps the bar under the header as before. */
+  .app-layout .app-layout__nav {
+    order: 1;
+  }
+
+  .app-layout .app-layout__banner,
+  .app-layout .app-layout__main {
+    order: 2;
+  }
+
   .app-layout__nav button.app-layout__nav-item[aria-current='page'],
-  .app-layout__nav button.app-layout__nav-item[aria-current='page']:hover:not(:disabled) {
+  .app-layout__nav button.app-layout__nav-item[aria-current='true'],
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']:hover:not(:disabled),
+  .app-layout__nav button.app-layout__nav-item[aria-current='true']:hover:not(:disabled) {
     color: var(--accent);
     background: var(--tint);
     border-color: transparent;
     font-weight: 600;
   }
 
-  .app-layout__nav button.app-layout__nav-item[aria-current='page']::after {
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']::after,
+  .app-layout__nav button.app-layout__nav-item[aria-current='true']::after {
     content: '';
     position: absolute;
     left: 20%;
@@ -257,10 +271,11 @@
 /* The bar keeps its place while the page moves, only where the window has the room. In a very small window, such as a
    phone with the page zoomed to 200%, it stays at the top of the page and covers nothing. */
 @media (min-width: 300px) and (max-width: 639.98px) and (min-height: 480px) {
-  /* It stands after the page body and sticks to the foot of the window, so it covers no line of the page, however
-     tall large text makes it. Its place in the page's code, and so in the order of the keys, stays the same. */
+  /* On a phone the page body stands before the bar in the page's code, so the keys reach the page first; the bar is
+     drawn after it (order 3) and sticks to the foot of the window, so it covers no line of the page, however tall
+     large text makes it. */
   .app-layout .app-layout__nav {
-    order: 1;
+    order: 3;
     position: sticky;
     z-index: 5;
     bottom: 0;
@@ -308,14 +323,17 @@
   }
 
   .app-layout__nav button.app-layout__nav-item[aria-current='page'],
-  .app-layout__nav button.app-layout__nav-item[aria-current='page']:hover:not(:disabled) {
+  .app-layout__nav button.app-layout__nav-item[aria-current='true'],
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']:hover:not(:disabled),
+  .app-layout__nav button.app-layout__nav-item[aria-current='true']:hover:not(:disabled) {
     color: var(--accent);
     background: transparent;
     border-color: transparent;
     font-weight: 600;
   }
 
-  .app-layout__nav button.app-layout__nav-item[aria-current='page']::after {
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']::after,
+  .app-layout__nav button.app-layout__nav-item[aria-current='true']::after {
     content: '';
     position: absolute;
     left: 0;
@@ -393,11 +411,14 @@
   }
 
   .app-layout__nav button.app-layout__nav-item[aria-current='page'],
-  .app-layout__nav button.app-layout__nav-item[aria-current='page']:hover:not(:disabled) {
+  .app-layout__nav button.app-layout__nav-item[aria-current='true'],
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']:hover:not(:disabled),
+  .app-layout__nav button.app-layout__nav-item[aria-current='true']:hover:not(:disabled) {
     background: var(--tint);
   }
 
-  .app-layout__nav button.app-layout__nav-item[aria-current='page']::after {
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']::after,
+  .app-layout__nav button.app-layout__nav-item[aria-current='true']::after {
     top: 8px;
     bottom: 8px;
     right: auto;

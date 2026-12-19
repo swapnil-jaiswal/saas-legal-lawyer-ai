@@ -127,6 +127,8 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
   await openView('Drafts');
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
   await page.getByRole('button', { name: 'Create draft' }).click();
+  // The note lives inside the row's Edit dates fold (design stage 3), so the fold is opened first.
+  await page.locator('li.draft-row').filter({ hasText: title }).getByRole('button', { name: 'Edit dates' }).click();
   await page.getByLabel('Note').fill(note);
   await expect(page.getByLabel('Note')).toHaveValue(note);
   // Drafts is longer than the window: the page moves and the bar does not.
@@ -135,8 +137,9 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
   expect(await footOfBar()).toBe(812);
   await expectNoHorizontalScroll('Drafts');
 
-  // The open draft's own page for the same draft.
+  // The open draft's own page for the same draft. Deleting lives in the "Draft actions" menu of the header.
   await page.getByRole('button', { name: title }).click();
+  await page.getByRole('button', { name: 'Draft actions' }).click();
   await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeVisible();
   await expectNoHorizontalScroll('open draft');
 

@@ -45,7 +45,8 @@ describe('PartyRegister in Hindi', () => {
     const { container } = renderHindi(<PartyRegister parties={[]} onChange={onChange} />);
 
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'पक्षकार जोड़ें' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'पक्षकार रजिस्टर' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'पक्षकार जोड़ें' })).toHaveAttribute('id', 'party-register-add');
     expect(screen.getByText('अभी कोई पक्षकार नहीं है')).toBeInTheDocument();
     expect(englishLeft(container, DATA)).toEqual([]);
   });

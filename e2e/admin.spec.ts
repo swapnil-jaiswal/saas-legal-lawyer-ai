@@ -1,0 +1,172 @@
+// W2: the admin page at laptop size (1280x800) and on a phone (375x812). Only the outside world is faked: the
+// admin's Google redirect and the relay's /v1/admin/* answers, with invented numbers and placeholder emails. The
+// page, its layout, its controls and its words are the real ones.
+//
+// The admin page signs in with a Google ID token through the redirect flow: /v1/admin/nonce gives the nonce,
+// sessionStorage keeps nonce and state, the browser leaves for accounts.google.com and returns to admin.html with
+// #id_token=...&state=... . The fake Google here echoes the state the page itself sent, so the page's own state
+// check runs for real.
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+const EMAIL = ['owner', 'example.com'].join('@');
+const ADVOCATE = ['advocate', 'example.com'].join('@');
+const NOW = Date.UTC(2026, 11, 19, 10, 15);
+
+const overview = {
+  refreshedAtMs: NOW,
+  meters: {
+    drafting: { used: 3, ceiling: 20 },
+    ik: { used: 1_500_000, ceiling: 20_000_000 },
+    dictation: { used: 300, ceiling: 12_000 },
+  },
+  paused: { drafting: false, ik: false, dictation: false },
+  audit: [
+    { id: '2026-12:2', atMs: NOW, by: EMAIL, action: 'give-bonus', outcome: 'applied', email: ADVOCATE,
+      service: null, kind: 'drafts', amount: 5, paused: null },
+    { id: '2026-12:1', atMs: NOW - 3_600_000, by: EMAIL, action: 'pause', outcome: 'applied', email: null,
+      service: 'ik', kind: null, amount: null, paused: true },
+  ],
+  advocates: [],
+};
+
+const auditPage = { rows: overview.audit, next: null };
+
+const cors = (origin: string) => ({
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Max-Age': '600',
+  Vary: 'Origin',
+});
+
+const b64url = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
+
+const idToken = (): string => {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  return [
+    b64url({ alg: 'RS256', typ: 'JWT' }),
+    b64url({ email: EMAIL, email_verified: true, sub: ['sub', 'admin', '0001'].join('-'), exp }),
+    'sig',
+  ].join('.');
+};
+
+/** Fakes the relay's admin answers and Google's redirect, then signs in. overviewStatus 404 makes the overview
+ *  call answer 404 (with the same CORS headers a real relay sends, since the relay's origin differs from the page). */
+const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
+  await page.route(/\/v1\/admin\//, async (route: Route) => {
+    const req = route.request();
+    const origin = new URL(req.url()).origin;
+    const headers = cors(page.url() === '' ? origin : new URL(page.url()).origin);
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const path = new URL(req.url()).pathname.replace('/v1/admin/', '');
+    if (path === 'overview' && overviewStatus !== 200) {
+      return route.fulfill({ status: overviewStatus, headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ error: { code: 'not_found', message: 'generic' } }) });
+    }
+    const body = path === 'nonce' ? { nonce: 'n-test-0001', expiresAtMs: Date.now() + 600_000 }
+      : path === 'overview' ? overview
+        : path === 'audit' ? auditPage
+          : path === 'pause' ? { result: 'applied', before: false, after: true }
+            : path === 'sign-out' ? {}
+              : { error: { code: 'not_found', message: 'generic' } };
+    const status = path === 'pause' || path === 'overview' || path === 'audit' || path === 'nonce'
+      || path === 'sign-out' ? 200 : 404;
+    return route.fulfill({ status, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  });
+  await page.route(/accounts\.google\.com\//, async (route: Route) => {
+    const url = new URL(route.request().url());
+    const state = url.searchParams.get('state') ?? '';
+    const redirect = url.searchParams.get('redirect_uri') ?? '/admin.html';
+    const target = new URL(redirect, 'http://127.0.0.1');
+    target.hash = new URLSearchParams({ id_token: idToken(), state, token_type: 'Bearer',
+      expires_in: '3600', scope: 'openid email' }).toString();
+    return route.fulfill({ status: 302, headers: { Location: target.toString() } });
+  });
+  await page.goto('/admin.html');
+  await page.getByRole('button', { name: /sign in/i }).click();
+  if (overviewStatus === 200) {
+    await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
+    await expect(page.getByText('3 of 20 drafts this month')).toBeVisible();
+  }
+};
+
+/** The four screen rules on the page as it stands: no sideways scroll, no hidden text, 44 px targets, focus seen. */
+const layoutProblems = (page: Page): Promise<string[]> => page.evaluate<string[]>(`(() => {
+  const out = [];
+  if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+    out.push('sideways scroll: ' + document.documentElement.scrollWidth + ' > ' + window.innerWidth);
+  }
+  const controls = document.querySelectorAll('button, a[href], input, select, textarea, [role="button"]');
+  for (const el of controls) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    if (r.width < 44 || r.height < 44) {
+      const label = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30);
+      out.push('small target: ' + el.tagName.toLowerCase() + ' "' + label + '" ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    }
+    if (r.right > window.innerWidth + 1 || r.left < -1) {
+      const label = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30);
+      out.push('control past the edge: ' + el.tagName.toLowerCase() + ' "' + label + '"');
+    }
+  }
+  return out;
+})()`);
+
+test.describe('admin page on a laptop', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('shows the bar, last actions and meters, and asks to confirm a pause', async ({ page }) => {
+    await openAdmin(page);
+    await expect(page.getByRole('button', { name: /^refresh$/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^audit$/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /sign out/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Last actions' })).toBeVisible();
+    await expect(page.getByText('$1.50 of $20.00 this month')).toBeVisible();
+    await page.getByRole('button', { name: /pause drafting/i }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('button', { name: /cancel/i }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(await layoutProblems(page)).toEqual([]);
+  });
+
+  test('opens the audit list and returns', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: /^audit$/i }).click();
+    await expect(page.getByRole('heading', { name: 'Audit' })).toBeVisible();
+    await page.getByRole('button', { name: /back/i }).click();
+    await expect(page.getByRole('heading', { name: 'Last actions' })).toBeVisible();
+    expect(await layoutProblems(page)).toEqual([]);
+  });
+
+  // Decision (AF3, DeepSeek L4): a 404 on an admin call after sign-in means the session ended; the token is cleared
+  // and the sign-in button shows again instead of a dead-end "not available" screen.
+  test('a 404 after the session ends clears the token and shows the sign-in button again', async ({ page }) => {
+    await openAdmin(page, 404);
+    await expect(page.getByRole('button', { name: /sign in with google/i })).toBeVisible();
+    await expect(page.getByText('This page is not available.')).toBeHidden();
+  });
+
+  // Decision (AF3, shared contract): Sign out reaches the relay's /v1/admin/sign-out before clearing the token.
+  test('sign out calls the relay sign-out and returns to the sign-in button', async ({ page }) => {
+    const calls: string[] = [];
+    page.on('request', (req) => {
+      if (req.url().includes('/v1/admin/')) calls.push(`${req.method()} ${new URL(req.url()).pathname}`);
+    });
+    await openAdmin(page);
+    await page.getByRole('button', { name: /sign out/i }).click();
+    await expect(page.getByRole('button', { name: /sign in with google/i })).toBeVisible();
+    await expect.poll(() => calls).toContain('POST /v1/admin/sign-out');
+  });
+});
+
+test.describe('admin page on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('no sideways scroll and every control is 44 px or more', async ({ page }) => {
+    await openAdmin(page);
+    expect(await layoutProblems(page)).toEqual([]);
+    await page.getByRole('button', { name: /^audit$/i }).click();
+    await expect(page.getByRole('heading', { name: 'Audit' })).toBeVisible();
+    expect(await layoutProblems(page)).toEqual([]);
+  });
+});

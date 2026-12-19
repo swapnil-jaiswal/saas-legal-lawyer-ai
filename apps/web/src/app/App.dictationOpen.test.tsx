@@ -108,18 +108,17 @@ const approvalStore = () =>
     removeItem: () => undefined,
   })
 
-const renderApp = () => {
-  const store = fakeStore([
-    record({ id: 'd1', title: 'Invented first draft' }, {}),
-    record({ id: 'd2', title: 'Invented second draft' }, {}),
-  ])
+const renderApp = (fake = fakeStore([
+  record({ id: 'd1', title: 'Invented first draft' }, {}),
+  record({ id: 'd2', title: 'Invented second draft' }, {}),
+])) => {
   const sync = fakeStartSync()
   const auth = fakeAuth(sessionA)
   const view = render(
     <App
       auth={auth.auth}
       relay={fakeRelay({ ok: true, data: { ...meOk, dictation: { enabled: true, secondsLeftToday: 600 } } })}
-      openStore={async () => store.store}
+      openStore={async () => fake.store}
       deviceIdFor={() => DEVICE}
       startSync={sync.startSync}
       clientId="test-client-id"
@@ -135,7 +134,7 @@ const renderApp = () => {
       }}
     />,
   )
-  return { ...view, emit: auth.emit }
+  return { fake, ...view, emit: auth.emit }
 }
 
 /** Opens the first invented draft, dictates into it and keeps the words, then brings the drafts list in front. */
@@ -353,4 +352,157 @@ describe('opening another draft while dictation is pending', () => {
     )
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
   })
+
+  // Finding M1: the flush "Close anyway" waits on can answer after the account changed; its answer must not open
+  // the previous account's draft.
+  it('opens no draft of the previous account when the flush answers after another account takes over', async () => {
+    const { fake, emit } = renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented first draft' })
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate: Bare facts' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
+    // An unsaved edit makes the open draft's flush write through the store, which this test holds open.
+    fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: 'Invented facts typed by hand' } })
+    let release!: (stored: boolean) => void
+    const held = new Promise<boolean>((resolve) => {
+      release = resolve
+    })
+    fake.store.replaceIf.mockImplementationOnce(() => held)
+
+    // The other draft is asked for, the question is answered with Close anyway, and before the flush answers the
+    // session changes over the screen.
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+    act(() => {
+      emit(sessionB)
+    })
+    expect(await screen.findByRole('button', { name: 'Invented first draft' })).toBeTruthy()
+
+    // The write had landed: the flush answers true under the new account.
+    await act(async () => {
+      release(true)
+      await held
+    })
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Drafts' })).toBeVisible())
+    expect(screen.queryByRole('heading', { level: 1, name: 'Invented first draft' })).toBeNull()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Invented second draft' })).toBeNull()
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+  })
+
+  // Review 40b item 1: Back across drafts goes through the same guard as a press in the list.
+  it('asks first when Back crosses to another draft with dictated text waiting, and Close anyway opens it', async () => {
+    window.history.replaceState(null, '', '/')
+    renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented first draft' })
+
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented second draft' })
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate: Bare facts' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
+
+    // Back once lands on the Drafts view, the second draft still mounted behind it; Back again names the first draft.
+    await act(async () => {
+      window.history.back()
+    })
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'))
+    await act(async () => {
+      window.history.back()
+    })
+    expect(await screen.findByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    // Still on the second draft, open behind the list, with its dictated text kept; the address shows that place.
+    expect(screen.getByText('Still open: Invented second draft')).toBeTruthy()
+    expect(window.location.hash).toBe('#/drafts')
+
+    // Go back keeps the draft shown and its address.
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+    expect(screen.getByText('Still open: Invented second draft')).toBeTruthy()
+    expect(window.location.hash).toBe('#/drafts')
+
+    // Choose the first draft from the list and answer Close anyway: it opens on its entry tab.
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Invented first draft' })).toBeTruthy(),
+    )
+    expect(screen.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+  })
+
+  // Review 40c item 1: Back onto a ghost draft entry asks the dictation guard first, as any switch does.
+  const toGhostWithPending = async () => {
+    window.history.replaceState(null, '', '/');
+    const { fake } = renderApp();
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }));
+    await screen.findByRole('heading', { level: 1, name: 'Invented first draft' });
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/entry'));
+
+    // The first draft is deleted elsewhere; the list reads again.
+    fake.rows.set('d1', record({ id: 'd1', title: 'Invented first draft', deleted: true, versions: { [DEVICE]: 2 }, revision: 2 }, {}));
+    fireEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
+
+    // Open the second draft and dictate into it, leaving the words uninserted.
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }));
+    await screen.findByRole('heading', { level: 1, name: 'Invented second draft' });
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate: Bare facts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d2/entry'));
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
+
+    // Back past the started draft and the views between lands on the deleted draft's entry.
+    for (const expected of ['#/draft/d2/entry', '#/drafts', '#/settings']) {
+      await act(async () => {
+        window.history.back();
+      });
+      await waitFor(() => expect(window.location.hash).toBe(expected));
+    }
+    await act(async () => {
+      window.history.back();
+    });
+  };
+
+  it('asks first when Back lands on a ghost draft entry with dictated text waiting; Go back keeps the draft and its address', async () => {
+    await toGhostWithPending();
+    expect(await screen.findByText('Dictated text has not been put in the draft.')).toBeTruthy();
+    // Still on the second draft, open behind the list, with its text kept; the address shows the place shown
+    // (Settings, which the refused Back came from).
+    expect(screen.getByText('Still open: Invented second draft')).toBeTruthy();
+    expect(window.location.hash).toBe('#/settings');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull();
+    expect(screen.getByText('Still open: Invented second draft')).toBeTruthy();
+    expect(window.location.hash).toBe('#/settings');
+
+    // Back again leaves the replaced ghost entry rather than bouncing onto it.
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
+    expect(screen.getByText('Still open: Invented second draft')).toBeTruthy();
+  }, 20_000);
+
+  it('closes the draft and settles on Drafts when Close anyway answers a Back onto a ghost entry', async () => {
+    await toGhostWithPending();
+    expect(await screen.findByText('Dictated text has not been put in the draft.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Drafts' })).toBeVisible());
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
+    expect(screen.queryByText('Still open: Invented second draft')).toBeNull();
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull();
+  }, 20_000);
 })

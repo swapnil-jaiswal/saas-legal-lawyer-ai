@@ -8,6 +8,7 @@ import type {
 } from './signatures'
 import type { MonthKey, UsageRecord } from '@arzi/core/types'
 import { emptyUsage, evaluateQuota, ikSpendCheck, ikTotalSpendFits } from '@arzi/core/quota'
+import { PAUSE_KEY, bonusKey, effectiveLimits, pausedFor, readMonthBonus } from './ledgerBonus'
 
 /**
  * The pure half of the usage ledger: which keys an op reads, and the result and writes that follow from those
@@ -244,6 +245,14 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
   const before = readUsage(values, account, month)
   const spend = readSpend(values, month)
   const max = requireAmount(need.maxCostMicroUsd)
+  // Admin page v1 (P1): the month's bonus and the owner's pause. The pause is decided before every other refusal
+  // and writes nothing; the bonus raises the per-account limits only, never the month's model spend ceiling.
+  const bonus = readMonthBonus(values, account, month)
+  const paused = pausedFor(values, 'drafting')
+  if (paused) {
+    return { result: { ok: false, reason: 'service_paused', record: publicRecord(before) }, writes: new Map() }
+  }
+  const effLimits = effectiveLimits(limits, bonus)
 
   const decision = evaluateQuota({
     kind: need.kind,
@@ -251,7 +260,7 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
     // The tenth and the eleventh draft at once: a running call's place counts like a counted draft, so two calls
     // can never pass the allowance between them.
     record: withPlaces(before),
-    limits,
+    limits: effLimits,
   })
   if (!decision.ok) {
     // evaluateQuota only refuses for the quota; the ceiling is decided below, after the quota has passed.
@@ -259,7 +268,7 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
   }
   const total = spend + max
   // A total past the safe integer range is past any ceiling: refuse, never wrap around.
-  if (!Number.isSafeInteger(total) || total > limits.modelSpendCeilingMicroUsd) {
+  if (!Number.isSafeInteger(total) || total > effLimits.modelSpendCeilingMicroUsd) {
     return { result: { ok: false, reason: 'spend_ceiling_reached', record: publicRecord(before) }, writes: new Map() }
   }
 
@@ -307,11 +316,19 @@ function claimIk(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
   const { account, month, limits, reservationId } = op
   const before = readUsage(values, account, month)
   const microUsd = requireAmount(op.microUsd)
+  // Admin page v1 (P1): the month's bonus and the owner's pause, read with the other stored values.
+  const bonus = readMonthBonus(values, account, month)
+  const paused = pausedFor(values, 'ik')
   // The owner's amount is for all accounts together, so the month's total is read beside this account's record and
   // both caps are judged on the same values: one atomic step, or nothing at all.
   const totalBefore = ikTotalBefore(values, month, account, before.ikSpendMicroUsd)
+  if (paused) {
+    return { result: { ok: false, reason: 'service_paused', record: publicRecord(before) }, writes: new Map() }
+  }
+  // The bonus raises the account's own cap only; the owner's amount over all accounts never changes.
+  const effLimits = effectiveLimits(limits, bonus)
   // ikSpendCheck and ikTotalSpendFits also refuse a spent + amount total that would leave the safe integer range.
-  if (!ikSpendCheck(before, limits, microUsd).ok || !ikTotalSpendFits(totalBefore, limits, microUsd)) {
+  if (!ikSpendCheck(before, effLimits, microUsd).ok || !ikTotalSpendFits(totalBefore, effLimits, microUsd)) {
     return { result: { ok: false, reason: 'ik_cap_reached', record: publicRecord(before) }, writes: new Map() }
   }
   const after: LedgerRecord = { ...before, ikSpendMicroUsd: before.ikSpendMicroUsd + microUsd }
@@ -449,12 +466,16 @@ export const ledgerKeys: LedgerKeys = (op) => {
     case 'totalSpend':
       return [spendKey(op.month)]
     case 'claim':
-      return [usageKey(op.account, op.month), spendKey(op.month)]
+      // Admin page v1 (P1): the month's bonus and the owner's pause are read beside the account record and the
+      // month spend, so a paused claim refuses and a bonus raises the account's limits in the very same step.
+      return [usageKey(op.account, op.month), spendKey(op.month), bonusKey(op.month, op.account), PAUSE_KEY]
     case 'claimIk':
       // Indian Kanoon spend is capped per account and over all accounts together, and is never part of the month's
       // model spend. The account's own record, the month's total and the month's account records are read in the same
-      // step, so the amount the owner named is judged on all of them at once.
-      return [usageKey(op.account, op.month), ikSpendKey(op.month), ikAccountsKey(op.month)]
+      // step, so the amount the owner named is judged on all of them at once. The bonus raises the account's cap
+      // only; the pause and the bonus are read in the same step (P1).
+      return [usageKey(op.account, op.month), ikSpendKey(op.month), ikAccountsKey(op.month),
+        bonusKey(op.month, op.account), PAUSE_KEY]
     case 'settle':
     case 'release':
       return [

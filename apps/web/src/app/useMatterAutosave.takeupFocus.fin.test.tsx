@@ -12,6 +12,13 @@ import type { DraftRecord } from '@arzi/core/types';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 
+// The party register sits in a fold that opens closed on a draft that holds a party (decision 14).
+const openParties = async (): Promise<void> => {
+  const title = translate('en', 'design_w.entry.parties_title');
+  const button = await screen.findByRole('button', { name: new RegExp(title) });
+  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+};
+
 const OTHER = 'device-test-2';
 const tEn = (key: string): string => translate('en', key);
 
@@ -55,6 +62,7 @@ describe('a change taken up on another device while nothing is typed here', () =
   it('leaves the cursor in its field, the panel open and the tab where the advocate put it', async () => {
     const fake = fakeStore([mine()]);
     const { rerender } = render(view(fake.store, JSON.stringify({ [DEVICE]: 1 })));
+    await openParties();
     await screen.findAllByLabelText(tEn('parties.register.description'));
 
     // The Export tab, and the page values panel: this draft keeps page values of its own, so the panel stands open.

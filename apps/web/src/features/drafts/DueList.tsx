@@ -1,9 +1,11 @@
+import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { DraftMeta } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DueListProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { EmptyState } from '../../ui/EmptyState';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -14,6 +16,9 @@ const rowStyle: CSSProperties = {
   maxWidth: '100%',
   padding: 14,
 };
+
+const groupHeadingStyle: CSSProperties = { margin: '16px 0 8px', fontSize: '1rem' };
+const groupStyle: CSSProperties = { minWidth: 0 };
 
 // The title reads as a title and shows it is a control when pointed at, through the shared class.
 const titleButtonStyle: CSSProperties = {
@@ -54,52 +59,98 @@ const byDueDate = (a: DraftMeta, b: DraftMeta): number => {
   return a.dueDate < b.dueDate ? -1 : 1;
 };
 
+type GroupId = 'overdue' | 'today' | 'this_week' | 'later';
+
+// The group a draft falls in, by the given day: Overdue, Today, the next seven days, then Later.
+// A draft without a readable due date is not due soon, so it waits in Later.
+const groupOf = (dueDate: string | null, today: string): GroupId => {
+  if (dueDate === null) return 'later';
+  const days = daysBetween(today, dueDate);
+  if (days === null) return 'later';
+  if (days < 0) return 'overdue';
+  if (days === 0) return 'today';
+  if (days <= 7) return 'this_week';
+  return 'later';
+};
+
+const GROUP_ORDER: readonly GroupId[] = ['overdue', 'today', 'this_week', 'later'];
+
 // The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
 type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
 
 export const DueList = ({ items, today, onOpen }: Omit<DueListProps, 'onOpen'> & { onOpen: OpenDraft }) => {
   const t = useT();
+  const baseId = useId();
   const rows = items.filter((item) => !item.deleted).sort(byDueDate);
 
   if (rows.length === 0) {
     return (
-      <p className="empty-state" style={{ margin: 0 }}>
-        <Icon name="calendar-days" size={18} />
-        <span>{t('frame.due.nothing')}</span>
-      </p>
+      <div className="due-list">
+        <EmptyState icon="calendar-days" text={t('frame.due.nothing')} />
+      </div>
     );
   }
 
+  const groupTitle: Record<GroupId, string> = {
+    overdue: t('design_d.due.group_overdue'),
+    today: t('design_d.due.group_today'),
+    this_week: t('design_d.due.group_this_week'),
+    later: t('design_d.due.group_later'),
+  };
+
+  const groups = GROUP_ORDER.map((id) => ({
+    id,
+    title: groupTitle[id],
+    rows: rows.filter((item) => groupOf(item.dueDate, today) === id),
+  }));
+
   return (
-    <ul className="row-list" style={listStyle}>
-      {rows.map((item) => {
-        const label = item.dueDate ? dueLabel(item.dueDate, today, t) : null;
+    <div className="due-list">
+      {groups.map((group) => {
+        if (group.rows.length === 0) return null;
+        const headingId = `${baseId}-${group.id}`;
         return (
-          <li key={item.id} style={rowStyle}>
-            {/* The title is the advocate's own words: shown as they came. */}
-            <button type="button" className="title-link" style={titleButtonStyle} onClick={(event) => onOpen(item.id, event.currentTarget)}>
-              {item.title}
-            </button>
-            {label ? (
-              <div style={{ fontSize: 13, marginTop: 4 }}>
-                <span
-                  className={label.overdue ? 'badge badge--danger' : 'muted'}
-                  style={label.overdue ? { fontSize: 13 } : undefined}
-                >
-                  {label.overdue ? <Icon name="triangle-alert" size={18} /> : null}
-                  {label.text}
-                </span>
-                <span className="muted figures" style={{ fontSize: 13 }}> · {item.dueDate}</span>
-              </div>
-            ) : null}
-            {item.urgent ? (
-              <div className="badge badge--danger" style={{ fontSize: 13, marginTop: 4 }}>
-                {t('frame.due.urgent')}
-              </div>
-            ) : null}
-          </li>
+          <section key={group.id} aria-labelledby={headingId} style={groupStyle}>
+            <h2 id={headingId} className="section-title" style={groupHeadingStyle}>
+              {group.title}
+            </h2>
+            <ul className="row-list" style={listStyle}>
+              {group.rows.map((item) => {
+                const label = item.dueDate ? dueLabel(item.dueDate, today, t) : null;
+                return (
+                  <li key={item.id} style={rowStyle}>
+                    {/* The title is the advocate's own words: shown as they came. */}
+                    <button type="button" className="title-link" style={titleButtonStyle} onClick={(event) => onOpen(item.id, event.currentTarget)}>
+                      {item.title}
+                    </button>
+                    {label ? (
+                      <div style={{ fontSize: 13, marginTop: 4 }}>
+                        {label.overdue ? (
+                          // Overdue in red with the word, and the exact date beside it.
+                          <span className="badge badge--danger" style={{ fontSize: 13 }}>
+                            <Icon name="triangle-alert" size={18} />
+                            {`${label.text} · ${item.dueDate ?? ''}`}
+                          </span>
+                        ) : (
+                          <>
+                            <span className="muted">{label.text}</span>
+                            <span className="muted figures" style={{ fontSize: 13 }}> · {item.dueDate}</span>
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+                    {item.urgent ? (
+                      <div className="badge badge--danger" style={{ fontSize: 13, marginTop: 4 }}>
+                        {t('frame.due.urgent')}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         );
       })}
-    </ul>
+    </div>
   );
 };

@@ -114,6 +114,10 @@ for (const width of WIDTHS) {
     const row = page.getByRole('button', { name: `Invented a11y list writ ${width}` });
     await expect(row.locator('xpath=ancestor::li[1]')).toContainText(/In progress|Ready|Filed|Archived/);
 
+    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); open it for the next try.
+    if (!(await page.getByRole('textbox', { name: 'Title' }).isVisible())) {
+      await page.getByRole('button', { name: '+ New draft' }).click();
+    }
     // An empty title is refused with a message in role="alert".
     await page.getByRole('textbox', { name: 'Title' }).fill('');
     await page.getByRole('button', { name: 'Create draft' }).click();
@@ -183,15 +187,15 @@ for (const width of WIDTHS) {
     const panel = page.getByRole('tablist', { name: 'Workspace' }).locator('xpath=..');
     await expectNamedControls(page, 'Export', panel);
 
-    // Every check says its state in a word, and the word stands at the end of the row, apart from the reason
-    // text (the element boundary is what a screen reader reads; the raw text runs into the line before it).
-    // Only the rows of this list: the case-details item carries a nested list of labels of its own.
+    // Every check says its state in a word in its own status element, apart from the reason text, the places
+    // listed under it and its repair link. Only the rows of this list: the case-details item carries a nested
+    // list of labels of its own.
     const items = checks.locator(':scope > li');
     const n = await items.count();
     expect(n).toBeGreaterThan(0);
     for (let i = 0; i < n; i += 1) {
-      await expect(items.nth(i)).toHaveText(/(Pass|Warning|Blocked)$/);
-      await expect(items.nth(i).locator('span').last()).toHaveText(/^(Pass|Warning|Blocked)$/);
+      await expect(items.nth(i)).toContainText(/(Pass|Warning|Blocked)/);
+      await expect(items.nth(i).locator('.export-check-status')).toHaveText(/^(Pass|Warning|Blocked)$/);
     }
 
     // The gate summary comes before Download in reading and tab order, and Tab reaches Download.

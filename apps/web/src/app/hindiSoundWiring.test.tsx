@@ -86,6 +86,8 @@ describe('the Hindi by sound switch on the screens of the app', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.lang = 'en';
+    // The first load reads the address, so each test starts with a clean one.
+    window.history.replaceState(null, '', '/');
   });
 
   it('is off at first, and the settings screen holds one box that turns it on', async () => {
@@ -158,6 +160,8 @@ describe('the Hindi by sound switch on the screens of the app', () => {
     facts.setSelectionRange(pasted.length, pasted.length);
     fireEvent.input(facts, { inputType: 'insertFromPaste' });
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] aadesh ');
+    // The convert button folds behind "Typing options" (decision A-32).
+    await userEvent.click(screen.getByRole('button', { name: 'Typing options' }));
     await userEvent.click(screen.getByRole('button', { name: 'Convert the pasted text' }));
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] आदेश ');
 

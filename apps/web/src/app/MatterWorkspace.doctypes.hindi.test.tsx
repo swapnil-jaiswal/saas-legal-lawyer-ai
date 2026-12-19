@@ -1,7 +1,7 @@
 // The document tab and the "Document type:" line of a draft after version 1: Hindi on a Hindi screen, and the English
 // screen keeps the definition's own title.
 import { describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { translate } from '@arzi/core/i18n';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
@@ -30,8 +30,10 @@ describe('document type names in the workspace', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'खंड' }));
     expect(await screen.findByRole('tab', { name: hi(`doctype.title.${NOTICE}`) })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'निर्यात' }));
-    expect(await screen.findByText(hi(`doctype.title.${NOTICE}`))).toBeTruthy();
-    expect(screen.getByText(new RegExp(`^${hi('doctype.label')}:`))).toBeTruthy();
+    // The draft header names the type too, so the export panel is checked where the line lives.
+    const exportPanel = document.getElementById('panel-export') as HTMLElement;
+    expect(await within(exportPanel).findByText(hi(`doctype.title.${NOTICE}`))).toBeTruthy();
+    expect(within(exportPanel).getByText(new RegExp(`^${hi('doctype.label')}:`))).toBeTruthy();
     cleanup();
   });
 
@@ -41,8 +43,9 @@ describe('document type names in the workspace', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
     expect(await screen.findByRole('tab', { name: NOTICE_TITLE })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
-    expect(await screen.findByText(NOTICE_TITLE)).toBeTruthy();
-    expect(screen.getByText(/^Document type:/)).toBeTruthy();
+    const exportPanel = document.getElementById('panel-export') as HTMLElement;
+    expect(await within(exportPanel).findByText(NOTICE_TITLE)).toBeTruthy();
+    expect(within(exportPanel).getByText(/^Document type:/)).toBeTruthy();
     cleanup();
   });
 });

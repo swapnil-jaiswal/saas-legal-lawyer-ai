@@ -12,8 +12,10 @@ const body = () => ({ kind: 'matter', version: 1, entryMode: 'interview', partie
 const draftA = record({ id: 'a', title: 'Invented writ A', docType: 'petition' }, body());
 const draftB = record({ id: 'b', title: 'Invented appeal B', docType: 'first_appeal' }, body());
 const stored = () => fakeStore([draftA, draftB]);
+// Decision F-D: a row is opened by one button covering it, named with the draft's title. So the title a row is read
+// by is that button's name, the first button of the row (the Edit dates fold follows it).
 const titles = (): string[] =>
-  screen.queryAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.textContent ?? '');
+  screen.queryAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.getAttribute('aria-label') ?? '');
 
 const renderList = (lang: 'en' | 'hi') => {
   const fake = stored();
@@ -28,6 +30,8 @@ describe('DraftsSearch in Hindi', () => {
   it('shows the Hindi type names in the filter and finds a draft by both names', async () => {
     const t = renderList('hi');
     await waitFor(() => expect(titles()).toHaveLength(2));
+    // The filters are folded behind the Hindi heading until the advocate opens them.
+    fireEvent.click(screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) }));
     expect(screen.getByRole('option', { name: t('doctype.title.petition') })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: t('doctype.title.first_appeal') })).toBeInTheDocument();
 
@@ -44,8 +48,9 @@ describe('DraftsSearch in Hindi', () => {
   });
 
   it('leaves the English screen unchanged', async () => {
-    renderList('en');
+    const t = renderList('en');
     await waitFor(() => expect(titles()).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) }));
     expect(screen.getByRole('option', { name: 'Writ petition' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'First appeal' })).toBeInTheDocument();
   });
