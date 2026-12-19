@@ -300,7 +300,6 @@ export const ParagraphEditor = ({
           }}
           boxKey={boxKey}
           disabled={disabled}
-          placement="bar"
           label={dictationLabel}
           tab="draft"
         />

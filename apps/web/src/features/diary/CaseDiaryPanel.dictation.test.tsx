@@ -1,28 +1,29 @@
-// Dictate in the case diary: under the order note and the to-do with their character limits, and no Dictate for the
-// court or judge line. Each label names the entry by its date then the field, and numbers entries that share a date
-// or have none, so no two boxes on the screen carry the same label (DDEC 2). The boxes live on the Brief stage.
-import { createElement } from 'react';
+// Dictate targets in the case diary: one for the order note and the to-do with their character limits, and none for
+// the court or judge line. Each label names the entry by its date then the field, and numbers entries that share a
+// date or have none, so no two boxes on the screen carry the same label (DDEC 2). The boxes live on the Brief stage.
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DIARY_NOTE_MAX, DIARY_TEXT_MAX } from '@arzi/core/caseDiary';
 import type { DiaryEntry } from '@arzi/core/caseDiary';
 import { UiLangProvider } from '../../i18n/language';
 import { CaseDiaryPanel } from './CaseDiaryPanel';
 
+type BoxProps = { boxKey: string; label?: string; tab?: string; maxLength?: number; placement?: string };
+const boxes = vi.hoisted(() => new Map<string, BoxProps>());
+
 vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: { placement?: string; label?: string; tab?: string; maxLength?: number }) =>
-    createElement(
-      'div',
-      {
-        className: props.placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation',
-        'data-placement': props.placement ?? 'under',
-        'data-label': props.label ?? '',
-        'data-tab': props.tab ?? '',
-        'data-max': props.maxLength === undefined ? '' : String(props.maxLength),
-      },
-      createElement('button', { type: 'button' }, 'Dictate'),
-    ),
+  BoxDictation: (props: BoxProps) => {
+    boxes.set(props.boxKey, props);
+    return null;
+  },
 }));
+
+const boxList = (): BoxProps[] => [...boxes.values()];
+const labelsOnScreen = (): string[] => boxList().map((box) => box.label ?? '');
+
+beforeEach(() => {
+  boxes.clear();
+});
 
 const ENTRIES: DiaryEntry[] = [{
   id: 'e1', hearingDate: '2026-04-02', orderNote: 'Matter adjourned.', nextDate: '2026-05-20',
@@ -48,30 +49,25 @@ const openPanel = (lang: 'en' | 'hi' = 'en', entries: DiaryEntry[] = ENTRIES) =>
   fireEvent.click(screen.getByRole('button', { name: lang === 'hi' ? 'केस डायरी' : 'Case diary' }));
 };
 
-const labelsOnScreen = (): string[] =>
-  Array.from(document.querySelectorAll('.box-dictation')).map((el) => el.getAttribute('data-label') ?? '');
-
-describe('CaseDiaryPanel Dictate placement', () => {
-  it('keeps Dictate under the order note and to-do with their limits, and drops it from the court or judge line', () => {
+describe('CaseDiaryPanel Dictate targets', () => {
+  it('gives the order note and to-do a target with their limits, and none to the court or judge line', () => {
     openPanel();
-    const note = screen.getByRole('textbox', { name: 'Order in short' });
-    expect(note.nextElementSibling).toHaveClass('box-dictation');
-    expect(note.nextElementSibling).not.toHaveClass('box-dictation--bar');
-    expect(note.nextElementSibling).toHaveAttribute('data-placement', 'under');
-    expect(note.nextElementSibling).toHaveAttribute('data-label', '2026-04-02: Order in short');
-    expect(note.nextElementSibling).toHaveAttribute('data-tab', 'brief');
-    expect(note.nextElementSibling).toHaveAttribute('data-max', String(DIARY_NOTE_MAX));
-
-    const court = screen.getByRole('textbox', { name: 'Court or judge' });
-    expect(court.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false);
-    expect(court.parentElement!.querySelector('.box-dictation')).toBeNull();
-
-    const toDo = screen.getByRole('textbox', { name: 'What is to be done' });
-    expect(toDo.nextElementSibling).toHaveClass('box-dictation');
-    expect(toDo.nextElementSibling).toHaveAttribute('data-label', '2026-04-02: What is to be done');
-    expect(toDo.nextElementSibling).toHaveAttribute('data-tab', 'brief');
-    expect(toDo.nextElementSibling).toHaveAttribute('data-max', String(DIARY_TEXT_MAX));
-    expect(document.querySelectorAll('.box-dictation')).toHaveLength(2);
+    expect(boxList().map((box) => box.boxKey)).toEqual(['diary:e1:order_note', 'diary:e1:to_do']);
+    expect(boxList()[0]).toMatchObject({
+      boxKey: 'diary:e1:order_note',
+      label: '2026-04-02: Order in short',
+      tab: 'brief',
+      maxLength: DIARY_NOTE_MAX,
+    });
+    expect(boxList()[1]).toMatchObject({
+      boxKey: 'diary:e1:to_do',
+      label: '2026-04-02: What is to be done',
+      tab: 'brief',
+      maxLength: DIARY_TEXT_MAX,
+    });
+    for (const box of boxList()) expect(box.placement).toBeUndefined();
+    // No per-box Dictate strip is drawn any more; the single bar owns the button.
+    expect(document.querySelector('.box-dictation, .dictate__button')).toBeNull();
   });
 
   it('names the boxes in Hindi with the date, then the field', () => {
@@ -98,8 +94,6 @@ describe('CaseDiaryPanel Dictate placement', () => {
     ]);
     expect(new Set(labels).size).toBe(labels.length);
     for (const label of labels) expect(label.trim()).not.toBe('');
-    for (const el of Array.from(document.querySelectorAll('.box-dictation'))) {
-      expect(el).toHaveAttribute('data-tab', 'brief');
-    }
+    for (const box of boxList()) expect(box.tab).toBe('brief');
   });
 });

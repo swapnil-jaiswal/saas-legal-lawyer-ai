@@ -1,28 +1,31 @@
 // Piece Q2 (Opus M1 / DeepSeek M2): a paragraph's Dictate label names its section, so two editors open on one Draft
 // screen (Facts and Affidavit both number from 1) never carry the same label, and an unnumbered paragraph names its
 // section and its position (or closing paragraph) instead of a bare "Paragraph text".
-import { createElement } from 'react';
 import type { ReactElement } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import { UiLangProvider } from '../../i18n/language';
 import { SectionCard } from './SectionCard';
 
+type BoxProps = { boxKey: string; label?: string; tab?: string; placement?: string };
+const boxes = vi.hoisted(() => new Map<string, BoxProps>());
+
 vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: { placement?: string; label?: string; tab?: string }) =>
-    createElement(
-      'div',
-      {
-        className: props.placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation',
-        'data-placement': props.placement ?? 'under',
-        'data-label': props.label ?? '',
-        'data-tab': props.tab ?? '',
-      },
-      createElement('button', { type: 'button' }, 'Dictate'),
-    ),
+  BoxDictation: (props: BoxProps) => {
+    boxes.set(props.boxKey, props);
+    return null;
+  },
 }));
+
+const boxList = (): BoxProps[] => [...boxes.values()];
+const paragraphLabels = (): string[] =>
+  boxList().filter((box) => box.boxKey.startsWith('paragraph:')).map((box) => box.label ?? '');
+
+beforeEach(() => {
+  boxes.clear();
+});
 
 const noop = vi.fn();
 const asText = (text: string): string => text;
@@ -56,10 +59,6 @@ const openAllEditors = async (sectionId: string, count: number, editName = 'Edit
     await userEvent.click(within(card as HTMLElement).getAllByRole('button', { name: editName })[0]!);
   }
 };
-
-const dictationLabels = (sectionId: string): string[] =>
-  Array.from(document.getElementById(`section-${sectionId}`)!.querySelectorAll('.box-dictation--bar'))
-    .map((el) => el.getAttribute('data-label') ?? '');
 
 const card = (
   sectionSpec: SectionSpec,
@@ -101,14 +100,15 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
     await openAllEditors('affidavit', 1);
 
     expect(screen.getAllByRole('textbox', { name: 'Paragraph text' })).toHaveLength(3);
-    expect(dictationLabels('facts')).toEqual(expect.arrayContaining([
-      'Facts: paragraph 1', 'Facts: paragraph 2',
-    ]));
-    expect(dictationLabels('affidavit')).toEqual(expect.arrayContaining([
-      'Affidavit: paragraph 1',
-    ]));
-    const all = [...dictationLabels('facts'), ...dictationLabels('affidavit')];
+    const textboxLabels = new Map(boxList().map((box) => [box.boxKey, box.label ?? '']));
+    expect(textboxLabels.get('paragraph:f1:text')).toBe('Facts: paragraph 1');
+    expect(textboxLabels.get('paragraph:f2:text')).toBe('Facts: paragraph 2');
+    expect(textboxLabels.get('paragraph:a1:text')).toBe('Affidavit: paragraph 1');
+    const all = boxList().map((box) => box.label ?? '');
     expect(new Set(all).size).toBe(all.length);
+    for (const box of boxList()) expect(box.placement).toBeUndefined();
+    // No per-box Dictate strip is drawn any more; the single bar owns the button.
+    expect(document.querySelector('.box-dictation, .dictate__button')).toBeNull();
   });
 
   it('names the section in Hindi', async () => {
@@ -122,10 +122,8 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
     );
     await openAllEditors('facts', 1, 'संपादित करें');
     await openAllEditors('affidavit', 1, 'संपादित करें');
-    expect(dictationLabels('facts')).toEqual(expect.arrayContaining([
+    expect(paragraphLabels()).toEqual(expect.arrayContaining([
       'तथ्य: अनुच्छेद 1',
-    ]));
-    expect(dictationLabels('affidavit')).toEqual(expect.arrayContaining([
       'शपथपत्र: अनुच्छेद 1',
     ]));
   });
@@ -137,10 +135,10 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
       { id: 's2', text: 'Second synopsis paragraph.' },
     ]), labels));
     await openAllEditors('synopsis', 2);
-    expect(dictationLabels('synopsis')).toEqual(expect.arrayContaining([
+    expect(paragraphLabels()).toEqual(expect.arrayContaining([
       'Synopsis: paragraph 1', 'Synopsis: paragraph 2',
     ]));
-    expect(dictationLabels('synopsis')).not.toContain('Paragraph text');
+    expect(paragraphLabels()).not.toContain('Paragraph text');
   });
 
   it('calls the unnumbered last paragraph of a numbered section its closing paragraph', async () => {
@@ -150,7 +148,7 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
       { id: 's2', text: 'Closing prayer.' },
     ]), labels));
     await openAllEditors('stay_application', 2);
-    expect(dictationLabels('stay_application')).toEqual(expect.arrayContaining([
+    expect(paragraphLabels()).toEqual(expect.arrayContaining([
       'Application for stay: paragraph 1', 'Application for stay: closing paragraph',
     ]));
   });

@@ -1,27 +1,27 @@
-// Dictate in the questions panel: first in each question's own row, before Save answer, with the bar placement and
-// a label that numbers the question.
-import { createElement } from 'react';
+// Dictate targets in the questions panel: one per question, naming the question by number, with the Draft stage as
+// its tab (DDEC 2).
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
 import { UiLangProvider } from '../../i18n/language';
 import { QuestionsPanel } from './QuestionsPanel';
 
+type BoxProps = { boxKey: string; label?: string; tab?: string; placement?: string };
+const boxes = vi.hoisted(() => new Map<string, BoxProps>());
+
 vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: { placement?: string; label?: string; tab?: string; maxLength?: number }) =>
-    createElement(
-      'div',
-      {
-        className: props.placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation',
-        'data-placement': props.placement ?? 'under',
-        'data-label': props.label ?? '',
-        'data-tab': props.tab ?? '',
-        'data-max': props.maxLength === undefined ? '' : String(props.maxLength),
-      },
-      createElement('button', { type: 'button' }, 'Dictate'),
-    ),
+  BoxDictation: (props: BoxProps) => {
+    boxes.set(props.boxKey, props);
+    return null;
+  },
 }));
+
+const boxList = (): BoxProps[] => [...boxes.values()];
+
+beforeEach(() => {
+  boxes.clear();
+});
 
 const noop = vi.fn();
 const QUESTIONS: Question[] = [
@@ -41,34 +41,25 @@ const withLang = (lang: 'en' | 'hi' = 'en') =>
     </UiLangProvider>,
   );
 
-describe('QuestionsPanel Dictate placement', () => {
-  it('puts Dictate first in each question row, before Save answer, numbered and bar placed', () => {
+describe('QuestionsPanel Dictate targets', () => {
+  it('gives each question a numbered target on the Draft stage', () => {
     withLang();
-    const saves = screen.getAllByRole('button', { name: 'Save answer' });
-    expect(saves).toHaveLength(2);
-    const labels: string[] = [];
-    for (const save of saves) {
-      const row = save.parentElement!;
-      const dictation = row.firstElementChild!;
-      expect(dictation).toHaveClass('box-dictation', 'box-dictation--bar');
-      expect(dictation).toHaveAttribute('data-placement', 'bar');
-      expect(save.previousElementSibling).toBe(dictation);
-      labels.push(dictation.getAttribute('data-label')!);
+    expect(screen.getAllByRole('button', { name: 'Save answer' })).toHaveLength(2);
+    const all = boxList();
+    expect(all.map((box) => box.boxKey)).toEqual(['question:q1:answer', 'question:q2:answer']);
+    expect(all.map((box) => box.label)).toEqual(['Answer 1', 'Answer 2']);
+    for (const box of all) {
+      // DDEC 2: the bar shows a box only on the stage it lives on; QuestionsPanel is drawn on the Draft stage.
+      expect(box.tab).toBe('draft');
+      expect(box.placement).toBeUndefined();
     }
-    expect(labels).toEqual(['Answer 1', 'Answer 2']);
-    // DDEC 2: the bar shows a box only on the stage it lives on; QuestionsPanel is drawn on the Draft stage.
-    for (const dictation of Array.from(document.querySelectorAll('.box-dictation'))) {
-      expect(dictation).toHaveAttribute('data-tab', 'draft');
-    }
-    expect(new Set(labels).size).toBe(labels.length);
-    for (const box of screen.getAllByRole('textbox', { name: 'Answer' })) {
-      expect(box.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false);
-    }
+    expect(new Set(all.map((box) => box.label)).size).toBe(all.length);
+    // No per-box Dictate strip is drawn any more; the single bar owns the button.
+    expect(document.querySelector('.box-dictation, .dictate__button')).toBeNull();
   });
 
   it('numbers the questions in Hindi', () => {
     withLang('hi');
-    const labels = Array.from(document.querySelectorAll('.box-dictation')).map((el) => el.getAttribute('data-label'));
-    expect(labels).toEqual(['उत्तर 1', 'उत्तर 2']);
+    expect(boxList().map((box) => box.label)).toEqual(['उत्तर 1', 'उत्तर 2']);
   });
 });
