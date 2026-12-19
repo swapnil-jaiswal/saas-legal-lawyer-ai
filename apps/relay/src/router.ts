@@ -12,6 +12,7 @@ import type {
 } from './signatures'
 import type { Env } from './env'
 import type { Bonus, CreateAdminLedger, AdminLedger, AdminRouteDeps } from './signaturesAdmin'
+import type { AdminLaterLedger } from './signaturesAdminLater'
 import { JSON_HEADERS, corsHeaders, errorResponse } from './http'
 import { parseModelConfig } from './config'
 import { parseModelsConfig } from './modelsConfig'
@@ -41,6 +42,9 @@ import { effectiveLimits } from './ledgerBonus'
 import { handleAdminRoute, adminOperation } from './routes/admin'
 import { adminConfigured } from './admin/adminAuth'
 import { ADMIN_PREFIX } from '@arzi/core/apiAdmin'
+import { createAdminLaterLedger } from './ledgerAdminLater'
+import { noteOutcome } from './admin/tally'
+import { announcementText } from '@arzi/core/announcement'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
 const MESSAGES = {
@@ -91,7 +95,15 @@ const refuse = (code: ErrorCode, message: string, cors: Record<string, string>):
  * Sign-in, allow-list, need validation, then one ledger step. A refused draft or review counts nothing, and a
  * ledger that is missing or rejects means nothing is known to have changed, so no model call may follow.
  */
-export const authorize: Authorize = async (req, env, deps, need) => {
+export const authorize: Authorize = (req, env, deps, need) => authorizeFor(req, env, deps, need)
+
+/**
+ * The same gate. onAccount is told the account once the token has verified (before the allow-list and ledger checks),
+ * so the router's tally can record a refusal of a signed-in account while the admin is on. It is never called for a
+ * token that did not verify.
+ */
+const authorizeFor = async (req: Request, env: Env, deps: RouterDeps, need: UsageNeed | undefined,
+  onAccount?: (account: string) => void): Promise<AuthorizeResult> => {
   const cors = corsHeaders(req.headers.get('origin'), env.ALLOWED_ORIGINS)
 
   const verified = await deps.verify(bearerToken(req), {
@@ -107,6 +119,7 @@ export const authorize: Authorize = async (req, env, deps, need) => {
     return refuse('unauthenticated', MESSAGES.unauthenticated, cors)
   }
   const { email, sub: account } = verified.identity
+  onAccount?.(account)
 
   let allowed: boolean
   try {
@@ -207,30 +220,41 @@ const waitUntilOf = (deps: RouterDeps): WaitUntil => {
   }
 }
 
-/** Every route handler answers through respond, so one place adds the JSON and CORS headers of this request. */
-const routeBase = (deps: RouterDeps, cors: Record<string, string>): RouteDepsBase => ({
+/** One request's state for the router's own hooks (admin LATER items 9 and 15): who answered, whether the admin is
+ *  on, and the one later-ledger client of the request. Nothing in it is read while the admin is off. */
+interface RequestState {
+  account: string | null
+  adminOn: boolean
+  later: AdminLaterLedger | null
+}
+
+/** Every route handler answers through respond, so one place adds the JSON and CORS headers of this request. While
+ *  the admin is on, the authorize handed to a route also tells the request's state which account it signed in. */
+const routeBase = (deps: RouterDeps, cors: Record<string, string>, state: RequestState): RouteDepsBase => ({
   ...deps,
-  authorize,
+  authorize: state.adminOn
+    ? (req, env, routeDeps, need) => authorizeFor(req, env, routeDeps, need, (account) => { state.account = account })
+    : authorize,
   respond: (status, body) => new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...cors } }),
   waitUntil: waitUntilOf(deps),
 })
 
 /** The four lookups: one adapter over the configured base, paths, token and terms; null when any is missing. */
-const ikDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): IkRouteDeps => {
+const ikDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>, state: RequestState): IkRouteDeps => {
   const parsed = parseIkConfig(env.IK_CONFIG_JSON)
   const config = parsed !== null && isProviderAddress(parsed.baseUrl, IK_PROVIDER_HOST) ? parsed : null
   const token = env.INDIAN_KANOON_API_TOKEN
   const ik = config !== null && token !== undefined && token !== ''
     ? createIkApi({ token, config, fetchImpl: fetch })
     : null
-  return { ...routeBase(deps, cors), ik, config, prices: readPrices(env.PRICES_JSON), ikCost }
+  return { ...routeBase(deps, cors, state), ik, config, prices: readPrices(env.PRICES_JSON), ikCost }
 }
 
 /** The model route: prompts from KV, config and prices from the environment, the one Anthropic adapter. */
-const modelDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): ModelRouteDeps => {
+const modelDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>, state: RequestState): ModelRouteDeps => {
   const config = parseModelConfig(env.MODEL_CONFIG_JSON)
   return {
-    ...routeBase(deps, cors),
+    ...routeBase(deps, cors, state),
     prompts: createPromptStore(env.ARZI_PROMPTS),
     callAnthropic,
     toolFor,
@@ -263,10 +287,10 @@ export const ikIsConnected = (env: Env, limits: Limits): boolean => {
 }
 
 /** The reading route: the model deps plus the document ledger, over the same one Durable Object. */
-const readingDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): ReadingRouteDeps => {
+const readingDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>, state: RequestState): ReadingRouteDeps => {
   const config = parseModelConfig(env.MODEL_CONFIG_JSON)
   return {
-    ...routeBase(deps, cors),
+    ...routeBase(deps, cors, state),
     // Every call of one document carries the same docId, so the ledger counts it once whatever the parts.
     docLedger: env.USAGE_LEDGER === undefined ? null : ledgerDo.createDocLedger(env.USAGE_LEDGER),
     prompts: createPromptStore(env.ARZI_PROMPTS),
@@ -324,8 +348,8 @@ const dictationLedgerOf = (deps: RouterDeps, env: Env): DictationLedgerWithSettl
   return typeof factory === 'function' ? factory(env.USAGE_LEDGER) : null
 }
 
-const dictationDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): DictationRouteDeps => ({
-  ...routeBase(deps, cors),
+const dictationDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>, state: RequestState): DictationRouteDeps => ({
+  ...routeBase(deps, cors, state),
   ai: env.AI ?? null,
   config: dictationConfigOf(env.DICTATION_CONFIG_JSON),
   limits: dictationLimitsOf(env.LIMITS_JSON),
@@ -368,8 +392,8 @@ const adminLedgerOf = (env: Env): AdminLedger | null => {
 }
 
 /** Admin page v1: the gate's own deps (the verifier, Google's keys, KV and the clock) plus the DO client. */
-const adminDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): AdminRouteDeps => ({
-  ...routeBase(deps, cors),
+const adminDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>, state: RequestState): AdminRouteDeps => ({
+  ...routeBase(deps, cors, state),
   auth: {
     verify: deps.verify,
     fetchJwks: deps.fetchJwks,
@@ -378,9 +402,28 @@ const adminDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): Ad
     sha256Hex,
   },
   adminLedger: adminLedgerOf(env),
+  // Admin page LATER (AL-3): the later ops' client, read by routes/admin.ts as deps.laterLedger; absent while admin is off.
+  laterLedger: state.adminOn ? state.later : null,
   kv: env.ARZI_KV,
   // The nonce is issued statelessly by the route (admin/adminNonce.ts); the old randomNonce dep is gone.
 } as AdminRouteDeps)
+
+/** The admin LATER DO client (AL-3), created once per request only while the admin is on; null without the binding. */
+const laterLedgerOf = (env: Env): AdminLaterLedger | null => {
+  if (env.USAGE_LEDGER === undefined) return null
+  try {
+    return createAdminLaterLedger(env.USAGE_LEDGER)
+  } catch {
+    // A client that cannot be built records nothing and changes no answer.
+    return null
+  }
+}
+
+/** A bonus read as bonusOf reads it: an all-zero one is no bonus at all, so the base limits stand. */
+const bonusOrNull = (bonus: Bonus): Bonus | null => {
+  const zero = bonus.drafts === 0 && bonus.summaryReview === 0 && bonus.ikMicroUsd === 0 && bonus.dictationSeconds === 0
+  return zero ? null : bonus
+}
 
 /**
  * The account's bonus for /v1/me: null when the ledger has no getBonus, it reads as all zeros (no bonus at all,
@@ -391,8 +434,7 @@ const bonusOf = async (deps: RouterDeps, account: string, month: string, day: st
   if (ledger === null || ledger.getBonus === undefined) return null
   try {
     const bonus = await ledger.getBonus(account, month, day)
-    const zero = bonus.drafts === 0 && bonus.summaryReview === 0 && bonus.ikMicroUsd === 0 && bonus.dictationSeconds === 0
-    return zero ? null : bonus
+    return bonusOrNull(bonus)
   } catch {
     return null
   }
@@ -436,7 +478,7 @@ const authOperation = (pathname: string): AuthOperation | null => {
   }
 }
 
-const authDeps = async (deps: RouterDeps, env: Env, cors: Record<string, string>): Promise<AuthRouteDeps> => {
+const authDeps = async (deps: RouterDeps, env: Env, cors: Record<string, string>, state: RequestState): Promise<AuthRouteDeps> => {
   const secret = env.GOOGLE_CLIENT_SECRET
   const oauth = secret === undefined || secret === ''
     ? null
@@ -449,15 +491,37 @@ const authDeps = async (deps: RouterDeps, env: Env, cors: Record<string, string>
     cipher = null
   }
   return {
-    ...routeBase(deps, cors),
+    ...routeBase(deps, cors, state),
     oauth,
     cipher,
     grants: env.USAGE_LEDGER === undefined ? null : createGrantStore(env.USAGE_LEDGER),
   }
 }
 
-/** Routes are matched before methods, so an unknown path is 404 whatever the method. */
+/**
+ * Routes are matched before methods, so an unknown path is 404 whatever the method. Admin page LATER items (9) and
+ * (15): while the admin is on, every answer is also noted in the ledger's tally (error counts by code, refusal history
+ * per account), one DO call through waitUntil for an error answer, never blocking or failing the request. Off, none
+ * of it runs.
+ */
 export const handleRequest: HandleRequest = async (req, env, deps) => {
+  const adminOn = adminConfigured(env)
+  const state: RequestState = { account: null, adminOn, later: adminOn ? laterLedgerOf(env) : null }
+  const response = await route(req, env, deps, state)
+  if (adminOn) {
+    noteOutcome({
+      adminOn,
+      ledger: state.later,
+      response,
+      account: state.account,
+      nowMs: deps.now().getTime(),
+      waitUntil: waitUntilOf(deps),
+    })
+  }
+  return response
+}
+
+const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestState): Promise<Response> => {
   const origin = req.headers.get('origin')
   const cors = corsHeaders(origin, env.ALLOWED_ORIGINS)
 
@@ -482,7 +546,7 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
       return adminConfigured(env) ? preflight(cors) : errorResponse('not_found', MESSAGES.notFound, cors)
     }
     try {
-      return await handleAdminRoute(req, env, adminDeps(deps, env, cors), adminOp)
+      return await handleAdminRoute(req, env, adminDeps(deps, env, cors, state), adminOp)
     } catch {
       // Nothing of the admin route may answer with its own failure: fail closed, 404.
       return errorResponse('not_found', MESSAGES.notFound, cors)
@@ -509,13 +573,36 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
     }
     if (pathname === API_PREFIX + '/me') {
       if (req.method !== 'GET') return errorResponse('method_not_allowed', MESSAGES.methodNotAllowed, cors)
-      const result = await authorize(req, env, deps)
+      const result = state.adminOn
+        ? await authorizeFor(req, env, deps, undefined, (account) => { state.account = account })
+        : await authorize(req, env, deps)
       if (!result.ok) return result.response
       const now = deps.now()
+      const day = utcDayKey(now)
       const dictation = await dictationStatusFor(deps, env, result.account, now)
       // Admin page v1: a bonus raises the account's per-account limits only (ledgerBonus.effectiveLimits). It is
-      // applied when there is one, so the usage counters show the limits the account really has.
-      const bonus = await bonusOf(deps, result.account, result.month, utcDayKey(now))
+      // applied when there is one, so the usage counters show the limits the account really has. Admin page LATER:
+      // while the admin is on, the one getBonus call becomes getMeAdmin (bonus and announcement), no extra request;
+      // a failing getMeAdmin leaves today's answer without a bonus and without an announcement.
+      let bonus: Bonus | null = null
+      let announcement: MeResponse['announcement']
+      if (state.adminOn) {
+        if (state.later !== null) {
+          try {
+            const meAdmin = await state.later.getMeAdmin(result.account, result.month, day)
+            bonus = bonusOrNull(meAdmin.bonus)
+            if (meAdmin.announcement !== null) {
+              const text = announcementText(meAdmin.announcement.text)
+              if (text !== null && text !== '') announcement = { id: meAdmin.announcement.id, text }
+            }
+          } catch {
+            bonus = null
+            announcement = undefined
+          }
+        }
+      } else {
+        bonus = await bonusOf(deps, result.account, result.month, day)
+      }
       const effective = bonus === null ? result.limits : effectiveLimits(result.limits, bonus)
       const body: MeResponse = {
         email: result.email,
@@ -531,19 +618,21 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
         ikConnected: ikIsConnected(env, result.limits),
         // The dictation block: enabled false hides the site's button; seconds left is the account's UTC day.
         dictation,
+        // The admin's announcement line: present only while the admin is on, a text is set and it passes the check.
+        ...(announcement === undefined ? {} : { announcement }),
       }
       return json(body, cors)
     }
     // Stage 2 and 3: matched before methods, so a wrong method is the route's 405, not a 404.
-    if (pathname === API_PREFIX + '/model') return await handleModel(req, env, modelDeps(deps, env, cors))
+    if (pathname === API_PREFIX + '/model') return await handleModel(req, env, modelDeps(deps, env, cors, state))
     // Stream S1: reading documents, one unit of the month per document whatever the number of parts.
-    if (pathname === READING_PATH) return await handleReading(req, env, readingDeps(deps, env, cors))
-    if (pathname === DICTATE_PATH) return await handleDictate(req, env, dictationDeps(deps, env, cors))
+    if (pathname === READING_PATH) return await handleReading(req, env, readingDeps(deps, env, cors, state))
+    if (pathname === DICTATE_PATH) return await handleDictate(req, env, dictationDeps(deps, env, cors, state))
     const op = ikOperation(pathname)
-    if (op !== null) return await handleIk(req, env, ikDeps(deps, env, cors), op)
+    if (op !== null) return await handleIk(req, env, ikDeps(deps, env, cors, state), op)
     // One sign-in: the five exact paths, matched before methods so a wrong method is the route's 405.
     const authOp = authOperation(pathname)
-    if (authOp !== null) return await handleAuth(req, env, await authDeps(deps, env, cors), authOp)
+    if (authOp !== null) return await handleAuth(req, env, await authDeps(deps, env, cors, state), authOp)
     return errorResponse('not_found', MESSAGES.notFound, cors)
   } catch {
     // Anything unexpected (the allow-list store, a bad URL) is answered without showing its detail.

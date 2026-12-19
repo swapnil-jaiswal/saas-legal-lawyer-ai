@@ -28,6 +28,8 @@ import { SignInScreen } from '../auth/SignInScreen';
 import { AppLayout } from '../ui/AppLayout';
 import { SyncStatus } from '../ui/SyncStatus';
 import { UsageMeter } from '../ui/UsageMeter';
+import { AnnouncementLine } from '../ui/AnnouncementLine';
+import { safeStorage } from '../auth/safeStorage';
 import { isDictationUrl, secondsLeftFromDictationAnswer } from './dictationSeconds';
 import { clearStoredWords, trackPersonalWordsAccount } from '../features/dictation/personalWords';
 import { BackupPanel } from '../features/backup/BackupPanel';
@@ -416,6 +418,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [ikConnected, setIkConnected] = useState<boolean | null>(null);
   // /v1/me's dictation block. Missing in an older relay's answer: undefined, read as off.
   const [dictation, setDictation] = useState<DictationStatus | undefined>(undefined);
+  // /v1/me's announcement line (admin on and one set). Absent: undefined, and nothing is shown.
+  const [announcement, setAnnouncement] = useState<{ id: string; text: string } | undefined>(undefined);
   const [reloadToken, setReloadToken] = useState(0);
 
   // The dictation hook keeps the relay's seconds left to itself; each /v1/dictate answer carries it. The dictation
@@ -702,6 +706,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setGateState(null);
       setIkConnected(null);
       setDictation(undefined);
+      setAnnouncement(undefined);
       return;
     }
 
@@ -733,6 +738,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           // A field the relay does not send is "not known": nothing is decided from it, and the tab keeps its own way.
           setIkConnected(typeof result.data.ikConnected === 'boolean' ? result.data.ikConnected : null);
           setDictation(result.data.dictation);
+          setAnnouncement(result.data.announcement);
           return;
         }
         if (result.status === 401) {
@@ -2174,6 +2180,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       navInert={draftPanelOpen}
       {...layoutExtra}
     >
+      {/* The admin's one-line announcement, just under the top bar; absent unless /v1/me carried one. */}
+      <AnnouncementLine
+        announcement={announcement}
+        accountKey={session.email}
+        dismissLabel={t('interview.dismiss')}
+        storage={safeStorage('local')}
+      />
       {signInAgainBar}
       {stillOpenBar}
       {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}
