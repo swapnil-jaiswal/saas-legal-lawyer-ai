@@ -21,6 +21,47 @@ describe('announcementText', () => {
     }
   })
 
+  it('refuses links, markup and invisible tricks in Unicode form (AR-opus H2 probes)', () => {
+    const tricks = [
+      'https\u200B://evil.example/x', // zero-width space inside the scheme
+      'www\u2060.evil.example', // word joiner
+      'ht\u00ADtps://x.example', // soft hyphen
+      'ｈｔｔｐｓ：／／evil.example', // fullwidth link words
+      '＜script＞x', // fullwidth markup
+      'login at evil.example/arzi', // bare domain with a path
+      'tag \u{E0041}\u{E0042}', // tag characters
+      'Office \uFEFFclosed', // BOM inside the text
+      'a' + '\u0336'.repeat(150), // stacked combining marks
+      'h\u200Bttps://example.com',
+      '\u200B',
+    ]
+    for (const bad of tricks) {
+      expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
+  it('normalises with NFKC and returns the normalised text that was checked', () => {
+    expect(announcementText('  Ｆees １０％ off  ')).toBe('Fees 10% off')
+    expect(announcementText('\u3000Office closed.\u3000')).toBe('Office closed.')
+  })
+
+  it('keeps Hindi (Devanagari) with up to two combining marks in a row', () => {
+    for (const ok of ['क्षेत्र', 'हिंदी', 'सूचना', 'न्यायालय की अवकाश सूची।']) {
+      expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
+    }
+  })
+
+  it('keeps ordinary English, digits, dates, rupee amounts and punctuation', () => {
+    for (const ok of [
+      'Office closed on Monday.',
+      'Court closed 25 Dec; filings resume 26 Dec.',
+      'Fee: ₹500 from 1 Jan 2027 (No. 12).',
+      'Office 101, Sector 12; 9 am to 5 pm.',
+    ]) {
+      expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
+    }
+  })
+
   it('counts code points, not UTF-16 halves', () => {
     expect(announcementText('x'.repeat(ANNOUNCEMENT_MAX_CHARS))).toHaveLength(ANNOUNCEMENT_MAX_CHARS)
     expect(announcementText('x'.repeat(ANNOUNCEMENT_MAX_CHARS + 1))).toBeNull()
