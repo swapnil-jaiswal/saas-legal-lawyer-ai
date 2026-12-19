@@ -119,6 +119,10 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
 
   // 2. The switch lives beside the draft, on the settings screen, and it starts off.
   await page.getByRole('button', { name: 'Settings' }).click()
+  // The dead Legacy font option and its fold are gone; the working switches stay.
+  await expect(page.getByRole('checkbox', { name: 'Legacy font (Shusha)' })).toHaveCount(0)
+  await expect(page.getByText('Legacy font (Shusha)')).toHaveCount(0)
+  await expect(page.getByText('More typing options', { exact: true })).toHaveCount(0)
   const sound = page.getByRole('checkbox', { name: 'Type Hindi with English letters' })
   await expect(sound).not.toBeChecked()
   await sound.check()

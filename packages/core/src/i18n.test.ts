@@ -21,7 +21,7 @@ const REQUIRED_KEYS = [
   'doctype.label', 'doctype.unconfirmed', 'doctype.limitation_notice',
   'date.not_a_date', 'date.after_today', 'date.required',
   'settings.ui_language', 'settings.lang.en', 'settings.lang.hi', 'settings.draft_language',
-  'settings.devanagari_numerals', 'settings.legacy_font', 'settings.legacy_font_warning',
+  'settings.devanagari_numerals', 'settings.legacy_font_warning',
   'nav.drafts', 'nav.entry', 'nav.sections', 'nav.authorities', 'nav.export', 'nav.settings',
 ] as const
 
@@ -79,6 +79,12 @@ describe('UI_CATALOGUE', () => {
     expect(translate('hi', 'doctype.limitation_notice')).toMatch(DEVANAGARI)
     expect(translate('en', 'settings.legacy_font_warning'))
       .toBe('Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.')
+  })
+
+  it('no longer offers the legacy font option', () => {
+    // The dead "Legacy font (Shusha)" checkbox is gone, so its label is no longer a catalogue word.
+    expect('settings.legacy_font' in UI_CATALOGUE).toBe(false)
+    expect(translate('en', 'settings.legacy_font')).toBe('settings.legacy_font')
   })
 })
 

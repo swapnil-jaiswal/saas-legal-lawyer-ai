@@ -114,9 +114,9 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
     expect(screen.getAllByRole('textbox', { name: 'Paragraph text' })).toHaveLength(3);
     uniqueKeys();
     const textboxLabels = new Map(boxList().map((box) => [box.boxKey, box.label ?? '']));
-    expect(textboxLabels.get('paragraph:f1:text')).toBe('Facts: paragraph 1');
-    expect(textboxLabels.get('paragraph:f2:text')).toBe('Facts: paragraph 2');
-    expect(textboxLabels.get('paragraph:a1:text')).toBe('Affidavit: paragraph 1');
+    expect(textboxLabels.get('paragraph:facts:f1:text')).toBe('Facts: paragraph 1');
+    expect(textboxLabels.get('paragraph:facts:f2:text')).toBe('Facts: paragraph 2');
+    expect(textboxLabels.get('paragraph:affidavit:a1:text')).toBe('Affidavit: paragraph 1');
     const all = boxList().map((box) => box.label ?? '');
     expect(new Set(all).size).toBe(all.length);
     for (const box of boxList()) expect(box.placement).toBeUndefined();

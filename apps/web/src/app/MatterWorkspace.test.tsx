@@ -778,7 +778,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     }
   });
 
-  it('"Edit paragraph" on the paper opens that paragraph\'s editor in one press, and the paper gives the focus back', async () => {
+  it('"Edit paragraph" opens the editor in place on the paper, and Escape gives the focus back to that button', async () => {
     cleanup();
     const { store } = fakeStore([record({ id: 'd1' }, await authMatter('none'))]);
     mount({ store, fetchImpl: ikFetch().impl });
@@ -788,35 +788,108 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
-    const sheet = screen.getByRole('article', { name: 'Reading view' });
-    // The paper mounts no editor of its own.
-    expect(within(sheet).queryByRole('textbox')).toBeNull();
+    const sheet = () => screen.getByRole('article', { name: 'Reading view' });
+    // Nothing is open on the paper until the advocate asks.
+    expect(within(sheet()).queryByRole('textbox')).toBeNull();
     await act(async () => {
-      fireEvent.click(within(sheet).getByRole('button', { name: /^Edit paragraph/ }));
+      fireEvent.click(within(sheet()).getByRole('button', { name: /^Edit paragraph/ }));
       await new Promise((r) => setTimeout(r, 20));
     });
-    expect(screen.queryByRole('article', { name: 'Reading view' })).toBeNull();
-    const box = document.activeElement as HTMLTextAreaElement | null;
-    expect(box?.tagName).toBe('TEXTAREA');
-    expect(box?.value).toBe(PARA);
+    // The paper stays, and the editor stands in the paragraph's place on it, focused on the stored words.
+    const box = within(sheet()).getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe(PARA);
+    // One editor for the paragraph on the whole Draft screen: the hidden card holds none.
     expect(Array.from(document.querySelectorAll('textarea')).filter((el) => el.value === PARA)).toHaveLength(1);
+    expect(within(sheet()).queryByRole('button', { name: /^Edit paragraph/ })).toBeNull();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+      fireEvent.keyDown(box, { key: 'Escape' });
       await new Promise((r) => setTimeout(r, 20));
     });
-    const back = within(screen.getByRole('article', { name: 'Reading view' })).getByRole('button', { name: /^Edit paragraph/ });
+    expect(within(sheet()).queryByRole('textbox')).toBeNull();
+    const back = within(sheet()).getByRole('button', { name: /^Edit paragraph/ });
     expect(document.activeElement).toBe(back);
-    // Review 8: the paper used the request, so a later visit to the paper does not jump to that paragraph again.
+    // A later visit to the paper does not jump to that paragraph again.
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Edit sections' }));
       await new Promise((r) => setTimeout(r, 20));
     });
+    // Closed on the paper, it is closed on the card too.
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
       await new Promise((r) => setTimeout(r, 20));
     });
-    const later = within(screen.getByRole('article', { name: 'Reading view' })).getByRole('button', { name: /^Edit paragraph/ });
+    const later = within(sheet()).getByRole('button', { name: /^Edit paragraph/ });
     expect(document.activeElement).not.toBe(later);
+  });
+
+  it('carries an open editor and its typed words between the paper and the card, never mounting two', async () => {
+    cleanup();
+    const { store } = fakeStore([record({ id: 'd1' }, await authMatter('none'))]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const paragraphBoxes = () => screen.queryAllByRole('textbox', { name: 'Paragraph text' });
+    const TYPED = 'My own words, typed on the card.';
+    // Opened on the card in Edit sections, with words typed in it.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit sections' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('button', { name: 'Edit' }));
+    expect(paragraphBoxes()).toHaveLength(1);
+    fireEvent.change(paragraphBoxes()[0]!, { target: { value: TYPED } });
+    // The Reading view: the same editor, with the same words, now on the paper; the card's is closed.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(paragraphBoxes()).toHaveLength(1);
+    const onPaper = within(screen.getByRole('article', { name: 'Reading view' }))
+      .getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement;
+    expect(onPaper.value).toBe(TYPED);
+    expect(document.querySelectorAll('textarea[id]').length).toBe(new Set(Array.from(document.querySelectorAll('textarea'))
+      .map((el) => el.id)).size);
+    // The unsaved words are still known to the workspace after the hand-over: a change of stage asks about them.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Authorities' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
+    // And back to the cards: the words come with it, one editor still.
+    fireEvent.change(onPaper, { target: { value: `${TYPED} More.` } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit sections' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByRole('article', { name: 'Reading view' })).toBeNull();
+    expect(paragraphBoxes()).toHaveLength(1);
+    expect((paragraphBoxes()[0] as HTMLTextAreaElement).value).toBe(`${TYPED} More.`);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Authorities' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeTruthy();
+    // Discarded, the words and the editor go, on the card and on the paper, and the stage changes.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('tab', { name: 'Authorities' }).getAttribute('aria-selected')).toBe('true');
+    expect(paragraphBoxes()).toHaveLength(0);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+    expect(paragraphBoxes()).toHaveLength(0);
+    expect(within(screen.getByRole('article', { name: 'Reading view' })).getAllByText(/The order is void/).length).toBeGreaterThan(0);
   });
 
   it('opens the Authorities stage from "View citations" in the Draft stage', async () => {

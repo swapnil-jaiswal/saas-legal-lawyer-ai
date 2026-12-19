@@ -164,6 +164,30 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* A paragraph open for editing on the paper: the editor stands in its place, its words in the paper's own type. */
+.paper-sheet__para-row--editing {
+  padding: 4px 0;
+}
+
+.paper-sheet__para-row--editing textarea {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+/* Printed in place of an open editor (see @media print): the paragraph as stored. Never on screen. */
+.paper-sheet__print-only {
+  display: none;
+}
+
+/* "Edit paragraph" and, after a save, its "Undo", side by side. */
+.paper-sheet__para-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+}
+
 .paper-sheet__edit {
   flex: 0 0 auto;
   align-self: flex-start;
@@ -258,8 +282,19 @@
   .paper-sheet__outline,
   .paper-sheet-layout .fold,
   .paper-sheet__edit,
+  .paper-sheet__para-row--editing button,
   .draft-view-switch {
     display: none;
+  }
+
+  /* An editor left open prints as the paragraph it edits: every part of the editor (its label, box, notes, badge,
+     buttons and basis) is hidden, and the stored paragraph, hidden on screen, prints in its place. */
+  .paper-sheet__para-row--editing > :not(.paper-sheet__print-only) {
+    display: none;
+  }
+
+  .paper-sheet__para-row--editing > .paper-sheet__print-only {
+    display: grid;
   }
 
   .paper-sheet {

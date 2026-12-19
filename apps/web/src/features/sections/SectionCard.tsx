@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
@@ -6,7 +6,7 @@ import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { sectionAsksBasis, sectionRequiresFacts, swornTextsReading } from '@arzi/core/buildDocument';
-import { ParagraphEditor } from './ParagraphEditor';
+import { SectionParagraphEditor, paragraphOfBoxKey } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
@@ -124,10 +124,17 @@ export interface SectionCardProps {
   onEditParagraph?(paragraphId: string, text: string): ParagraphSnapshot | null | void;
   onUndoParagraphEdit?(paragraphId: string, before: ParagraphSnapshot): void;
   /**
-   * A paragraph to open in its editor, asked for from the paper's "Edit paragraph": a new nonce opens it again, so the
-   * same paragraph asked for twice opens twice. Absent: nothing is opened from outside but the Dictate bar's revealer.
+   * The paragraphs whose editor is open on this card, when the workspace holds that (one editor per paragraph,
+   * app-wide: a paragraph open on the paper is closed here). Absent: each editor keeps its own open state.
    */
-  openParagraph?: { paragraphId: string; nonce: number } | null;
+  openParagraphs?: readonly string[];
+  /** Told when an editor of this card is opened or closed, and when the Dictate bar's "Show" asks for one. */
+  onParagraphOpen?(paragraphId: string, open: boolean): void;
+  /**
+   * The one step of Undo of a paragraph, when the workspace holds it (a save on the paper or on this card offers it
+   * in both views). Absent: each editor keeps the snapshot of its own last save, as before.
+   */
+  undoOf?(paragraphId: string): ParagraphSnapshot | null;
 }
 
 // One section of the document. Controlled from the workspace: every action is a prop and nothing
@@ -150,7 +157,9 @@ export const SectionCard = ({
   onOpenEntry,
   onEditParagraph,
   onUndoParagraphEdit,
-  openParagraph = null,
+  openParagraphs,
+  onParagraphOpen,
+  undoOf,
 }: SectionCardProps) => {
   const fieldId = useId();
   const instructionRef = useRef<HTMLTextAreaElement | null>(null);
@@ -209,10 +218,16 @@ export const SectionCard = ({
   useDictationRevealer('paragraph:', (boxKey) => {
     // While this section is being drafted its paragraphs are locked, so "Show" does not open an editor either.
     if (busy || current === null || onEditParagraph === undefined) return false;
-    const match = /^paragraph:(.+):text$/.exec(boxKey);
-    if (match === null) return false;
-    const paragraphId = match[1] ?? '';
+    // The box key names the section as well as the paragraph (paragraph ids repeat across sections): only a box of
+    // this card's own section is opened here.
+    const paragraphId = paragraphOfBoxKey(boxKey, spec.id);
+    if (paragraphId === null) return false;
     if (!current.paragraphs.some((paragraph) => paragraph.id === paragraphId)) return false;
+    // Held by the workspace: it opens the editor where the advocate is, on the paper or on this card.
+    if (openParagraphs !== undefined && onParagraphOpen !== undefined) {
+      onParagraphOpen(paragraphId, true);
+      return true;
+    }
     setOpenSignals((previous) => ({ ...previous, [paragraphId]: (previous[paragraphId] ?? 0) + 1 }));
     return true;
   });
@@ -221,19 +236,6 @@ export const SectionCard = ({
     if (boxKey !== instructionBoxKey) return false;
     return canGenerate && draft !== undefined && revisions.length > 0;
   });
-
-  // The paper's "Edit paragraph" opens that paragraph's editor here in the same press: one editor per paragraph, the
-  // card's own, so the paper never mounts a second one. Each nonce is carried out once.
-  const openedNonce = useRef<number | null>(null);
-  const openParagraphId = openParagraph?.paragraphId ?? null;
-  const openNonce = openParagraph?.nonce ?? null;
-  const canOpen = current !== null && onEditParagraph !== undefined
-    && openParagraphId !== null && current.paragraphs.some((paragraph) => paragraph.id === openParagraphId);
-  useEffect(() => {
-    if (openParagraphId === null || openNonce === null || !canOpen || openedNonce.current === openNonce) return;
-    openedNonce.current = openNonce;
-    setOpenSignals((previous) => ({ ...previous, [openParagraphId]: (previous[openParagraphId] ?? 0) + 1 }));
-  }, [openParagraphId, openNonce, canOpen]);
 
   // The hint on why a basis is asked, and the set-all control, on every card that asks for a basis: every paragraph
   // the gate will check has a place here to state its basis. Read above the paragraphs, as on the facts card.
@@ -311,9 +313,10 @@ export const SectionCard = ({
                           <span className="sheet-text" style={paragraphBodyStyle}>{render(paragraph.text)}</span>
                         </div>
                       ) : (
-                        <ParagraphEditor
+                        <SectionParagraphEditor
                           paragraph={paragraph}
                           label={labels.get(paragraph.id)}
+                          sectionId={spec.id}
                           sectionTitle={sectionTitle}
                           position={index + 1}
                           closing={!labels.has(paragraph.id) && index === lastPrintedIndex && sectionHasLabels}
@@ -322,6 +325,11 @@ export const SectionCard = ({
                           disabled={busy}
                           onSave={onEditParagraph}
                           onUndo={onUndoParagraphEdit}
+                          {...(undoOf === undefined ? {} : { undoSnapshot: undoOf(paragraph.id) })}
+                          {...(openParagraphs === undefined || onParagraphOpen === undefined ? {} : {
+                            open: openParagraphs.includes(paragraph.id),
+                            onOpenChange: (next: boolean) => onParagraphOpen(paragraph.id, next),
+                          })}
                         />
                       )}
                       {asksBasis ? (

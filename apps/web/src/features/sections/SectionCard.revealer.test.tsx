@@ -122,7 +122,7 @@ describe('SectionCard dictation revealers', () => {
     const reveal = revealers.get('paragraph:')!;
     let opened = false;
     act(() => {
-      opened = reveal('paragraph:f2:text');
+      opened = reveal('paragraph:facts:f2:text');
     });
     expect(opened).toBe(true);
     const box = screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement;
@@ -135,7 +135,7 @@ describe('SectionCard dictation revealers', () => {
     const reveal = revealers.get('paragraph:')!;
     let opened = true;
     act(() => {
-      opened = reveal('paragraph:f2:text');
+      opened = reveal('paragraph:facts:f2:text');
     });
     expect(opened).toBe(false);
     expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
@@ -144,8 +144,14 @@ describe('SectionCard dictation revealers', () => {
   it('refuses another section paragraph or a malformed key', () => {
     mount();
     const reveal = revealers.get('paragraph:')!;
+    // Review 10 (X1, item 1): the key names the section too, as paragraph ids repeat across sections.
     expect(reveal('paragraph:z9:text')).toBe(false);
+    expect(reveal('paragraph:facts:z9:text')).toBe(false);
     expect(reveal('paragraph:f2:basis')).toBe(false);
+    expect(reveal('paragraph:facts:f2:basis')).toBe(false);
+    // The same paragraph id in another section, and the older key without a section, are not this card's.
+    expect(reveal('paragraph:grounds:f2:text')).toBe(false);
+    expect(reveal('paragraph:f2:text')).toBe(false);
     expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
   });
 
@@ -169,7 +175,7 @@ describe('SectionCard dictation revealers', () => {
       </DictationTargetContext.Provider>,
     );
     const reveal = revealers.get('paragraph:')!;
-    expect(reveal('paragraph:f1:text')).toBe(false);
+    expect(reveal('paragraph:facts:f1:text')).toBe(false);
     view.unmount();
   });
 

@@ -87,14 +87,19 @@ interface Asking {
   from: HTMLElement | null;
   /** Bumped for each further edit asked about, so the choice is read out and focused again. */
   turn: number;
+  /** Only the edits this names are asked about (a section's paragraphs before it is redrafted); absent: every one. */
+  only: ((id: string) => boolean) | undefined;
 }
+
+const ALL = (): boolean => true;
 
 /**
  * For the workspace: `guard(action)` runs the action, or first shows `choice` while any edit is unsaved. When
  * `handleRef` is given, the workspace exposes the guard through it while mounted.
  */
 export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>):
-  { edits: UnsavedEdits; guard(action: () => void, onKeep?: () => void): void; choice: ReactNode } {
+  { edits: UnsavedEdits; guard(action: () => void, onKeep?: () => void, only?: (id: string) => boolean): void;
+    choice: ReactNode } {
   const entries = useRef(new Map<string, UnsavedEntry>());
   const [asking, setAsking] = useState<Asking | null>(null);
   const askingRef = useRef<Asking | null>(asking);
@@ -109,15 +114,22 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     pending: () => [...entries.current.keys()],
   }), []);
 
-  const guard = useCallback((action: () => void, onKeep?: () => void): void => {
-    if (entries.current.size === 0) {
+  // The pending edits a question is about, in the order they were reported.
+  const asked = (only: ((id: string) => boolean) | undefined): [string, UnsavedEntry][] =>
+    [...entries.current.entries()].filter(([id]) => (only ?? ALL)(id));
+
+  // `only` narrows the question to some edits (a section's paragraphs before a redraft replaces them): the action
+  // runs at once when none of those is pending, whatever else is.
+  const guard = useCallback((action: () => void, onKeep?: () => void, only?: (id: string) => boolean): void => {
+    const first = [...entries.current.entries()].find(([id]) => (only ?? ALL)(id));
+    if (first === undefined) {
       action();
       return;
     }
     const active = typeof document === 'undefined' ? null : document.activeElement;
-    const next: Asking = { action, onKeep, from: active instanceof HTMLElement ? active : null, turn: 0 };
+    const next: Asking = { action, onKeep, from: active instanceof HTMLElement ? active : null, turn: 0, only };
     // The stage or step that holds the edit asked about comes in front first, so the advocate sees what is meant.
-    entries.current.values().next().value?.reveal?.();
+    first[1].reveal?.();
     askingRef.current = next;
     setAsking(next);
   }, []);
@@ -165,7 +177,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const finishAll = (kind: 'save' | 'discard'): void => {
     const ask = askingRef.current;
     if (ask === null) return;
-    for (const [id, entry] of [...entries.current.entries()]) {
+    for (const [id, entry] of asked(ask.only)) {
       if (kind === 'save') {
         if (entry.save() === false) {
           entry.reveal?.();
@@ -188,9 +200,9 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const finish = (kind: 'save' | 'discard'): void => {
     const ask = askingRef.current;
     if (ask === null) return;
-    const first = entries.current.entries().next();
-    if (first.done !== true) {
-      const [id, entry] = first.value;
+    const first = asked(ask.only)[0];
+    if (first !== undefined) {
+      const [id, entry] = first;
       if (kind === 'save') {
         if (entry.save() === false) {
           entry.reveal?.();
@@ -205,8 +217,9 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
       }
       entries.current.delete(id);
     }
-    if (entries.current.size > 0) {
-      entries.current.values().next().value?.reveal?.();
+    const left = asked(ask.only);
+    if (left.length > 0) {
+      left[0]?.[1].reveal?.();
       const again: Asking = { ...ask, turn: ask.turn + 1 };
       askingRef.current = again;
       setAsking(again);
@@ -217,13 +230,14 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     ask.action();
   };
 
-  const firstPending = asking === null ? undefined : [...entries.current.entries()][0];
+  const askedNow = asking === null ? [] : asked(asking.only);
+  const firstPending = askedNow[0];
   const choice = asking === null ? null : (
     <UnsavedChoice
       key={asking.turn}
       kind={firstPending === undefined ? 'edit' : kindOfUnsaved(firstPending[0])}
       label={firstPending?.[1].label}
-      count={entries.current.size}
+      count={askedNow.length}
       onSaveAll={() => finishAll('save')}
       onDiscardAll={() => finishAll('discard')}
       onSave={() => finish('save')}

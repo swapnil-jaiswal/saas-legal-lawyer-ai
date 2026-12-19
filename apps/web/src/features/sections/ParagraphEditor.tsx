@@ -15,14 +15,14 @@
 // Piece PB1 (the single Dictate bar): the box names itself by the paragraph's label ("Paragraph 4") and gives the
 // Draft stage as its tab, so the bar can bring it on screen. Escape asks first while the bar is dictating into this
 // box as well, because closing the box would take away the target the dictated text is waiting for.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { UnsavedChoice } from '../../ui/UnsavedChoice';
-import { useReportUnsaved } from '../../app/unsavedEdits';
+import { UnsavedEditsContext, useReportUnsaved } from '../../app/unsavedEdits';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { useDictationBar } from '../dictation/dictationBar';
 import type { DictationBarPhase } from '../dictation/dictationBar';
@@ -56,8 +56,9 @@ const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: 'v
 
 const choiceStyle: CSSProperties = { marginTop: 8 };
 
-// Unfinished words stay in the browser, keyed by the open draft and the paragraph, so a switch of tab (which unmounts
-// this card) does not lose them. They are never sent anywhere, and Save or Cancel clears them.
+// Unfinished words stay in the browser, keyed by the open draft, the section and the paragraph, so a switch of tab
+// (which unmounts this card) does not lose them. Paragraph ids repeat across sections (Facts and Grounds may both
+// hold a p1), so the section is part of every key. They are never sent anywhere, and Save or Cancel clears them.
 const pendingEdits = new Map<string, string>();
 
 // The open draft's random id from the address, never a title or any word of the draft. Empty when there is none.
@@ -67,11 +68,33 @@ const draftScope = (): string => {
   return match?.[1] ?? '';
 };
 
-const pendingKey = (paragraphId: string): string => `${draftScope()}\u0000${paragraphId}`;
+const pendingKey = (sectionId: string | undefined, paragraphId: string): string =>
+  `${draftScope()}\u0000${sectionId ?? ''}\u0000${paragraphId}`;
 
 /** Clears unfinished words held in the browser. For tests and for a fresh session of the same page. */
 export const resetPendingParagraphEdits = (): void => {
   pendingEdits.clear();
+};
+
+/** Whether unfinished words are held in the browser for this paragraph of this section in the open draft. */
+export const hasPendingParagraphEdit = (sectionId: string, paragraphId: string): boolean =>
+  pendingEdits.has(pendingKey(sectionId, paragraphId));
+
+/**
+ * The Dictate bar's key for a paragraph's box: 'paragraph:<sectionId>:<paragraphId>:text', so two sections' boxes
+ * for paragraphs that share an id are two targets. Without a section (an editor used on its own) the older
+ * 'paragraph:<paragraphId>:text'. The bar only matches it by the 'paragraph:' prefix; SectionCard's revealer reads it
+ * back with paragraphOfBoxKey.
+ */
+export const paragraphBoxKey = (sectionId: string | undefined, paragraphId: string): string =>
+  (sectionId === undefined ? `paragraph:${paragraphId}:text` : `paragraph:${sectionId}:${paragraphId}:text`);
+
+/** The paragraph id a box key names inside the given section, or null when it names a box of no paragraph there. */
+export const paragraphOfBoxKey = (boxKey: string, sectionId: string): string | null => {
+  const head = `paragraph:${sectionId}:`;
+  if (!boxKey.startsWith(head) || !boxKey.endsWith(':text')) return null;
+  const paragraphId = boxKey.slice(head.length, boxKey.length - ':text'.length);
+  return paragraphId === '' ? null : paragraphId;
 };
 
 export interface ParagraphEditorProps {
@@ -90,24 +113,100 @@ export interface ParagraphEditorProps {
   openSignal?: number;
   /** Turns stored text into text for the screen. Used for reading only, never for the box. */
   render(text: string): string;
-  /** A run of the section is in flight: nothing is changed meanwhile. */
+  /** A run of the section is in flight: nothing is changed meanwhile, and an open box is read-only. */
   disabled: boolean;
   /** The workspace writes the words and returns the snapshot core recorded for Undo. Absent: read only. */
   onSave?(paragraphId: string, text: string): ParagraphSnapshot | null | void;
   /** The workspace puts back the snapshot the save replaced. */
   onUndo?(paragraphId: string, before: ParagraphSnapshot): void;
+  /**
+   * Whether the box is open, when the workspace decides it (one editor per paragraph, app-wide: on the paper or on
+   * its card, never both). Absent: the box keeps its own open state, as before. Closed from outside (the editor moved
+   * to the other view), the unfinished words stay held in the browser for the editor that opens next.
+   */
+  open?: boolean;
+  /** Told when the advocate opens the box (Edit) or it closes (Save, Cancel, Discard). */
+  onOpenChange?(open: boolean): void;
+  /**
+   * The box was opened by the advocate somewhere else (the paper's "Edit paragraph"): it takes the focus once it is
+   * on screen, then onFocused is called. A box the workspace merely carries to the other view leaves the focus alone.
+   */
+  focusOnOpen?: boolean;
+  onFocused?(): void;
+  /**
+   * The one step of Undo, when the workspace holds it (it outlives this editor: a save on the paper closes the box
+   * and unmounts it). null: nothing to undo. Absent: the editor keeps the snapshot of its own last save, as before.
+   */
+  undoSnapshot?: ParagraphSnapshot | null;
 }
 
 export const ParagraphEditor = ({
   paragraph, label, sectionId, sectionTitle, position, closing, openSignal, render, disabled, onSave, onUndo,
+  open, onOpenChange, focusOnOpen = false, onFocused, undoSnapshot,
 }: ParagraphEditorProps) => {
   const t = useT();
   const fieldId = useId();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
-  const [typing, setTyping] = useState<string | null>(() => pendingEdits.get(pendingKey(paragraph.id)) ?? null);
+  const [held, setTyping] = useState<string | null>(() => {
+    const kept = pendingEdits.get(pendingKey(sectionId, paragraph.id)) ?? null;
+    if (open === false) return null;
+    return open === true ? kept ?? paragraph.text : kept;
+  });
+  // Another revision came into force under the same paragraph id (a redraft that kept the ids, an earlier revision
+  // chosen): a box that still holds just the words it opened with takes the new stored words, so it never shows the
+  // old ones and never reports them as the advocate's unsaved edit. Words the advocate typed stay as they are.
+  // Adjusted while rendering (React's way of following a prop), so no render ever shows the old words as pending.
+  const [openedWith, setOpenedWith] = useState(paragraph.text);
+  if (openedWith !== paragraph.text) {
+    setOpenedWith(paragraph.text);
+    if (held !== null && held.trim() === openedWith.trim()) setTyping(paragraph.text);
+  }
+  // The same for the copy held in the browser: words that only repeat the old stored text are no edit of the new.
+  const storedBefore = useRef(paragraph.text);
+  useEffect(() => {
+    const before = storedBefore.current;
+    storedBefore.current = paragraph.text;
+    if (before === paragraph.text) return;
+    const key = pendingKey(sectionId, paragraph.id);
+    if (pendingEdits.get(key)?.trim() === before.trim()) pendingEdits.delete(key);
+  }, [sectionId, paragraph.id, paragraph.text]);
+  // Closed by the workspace: nothing is open here in the same render, so the two views never hold one box at once.
+  const typing = open === false ? null : held;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  // Opened or closed by the workspace: an opened box takes the unfinished words held in the browser (typed in the
+  // other view), else the stored ones; a closed one forgets its copy, but never the words held in the browser.
+  useEffect(() => {
+    if (open === undefined) return;
+    if (open) setTyping((current) => current ?? pendingEdits.get(pendingKey(sectionId, paragraph.id)) ?? paragraph.text);
+    else setTyping(null);
+  }, [open, sectionId, paragraph.id, paragraph.text]);
+  // A closed box that finds unfinished words held for it (a draft opened again) asks the workspace to open it, once.
+  useEffect(() => {
+    if (open === false && pendingEdits.has(pendingKey(sectionId, paragraph.id))) onOpenChangeRef.current?.(true);
+    // Only when it first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [problem, setProblem] = useState(false);
-  // One step of undo: the words this box last replaced, held only until the next save or a reload of the card.
-  const [undo, setUndo] = useState<ParagraphSnapshot | null>(null);
+  // One step of undo: the words this box last replaced, held only until the next save or a reload of the card. When
+  // the workspace holds it (undoSnapshot given), that one is used and this one stays empty.
+  const [ownUndo, setUndo] = useState<ParagraphSnapshot | null>(null);
+  const undoHeld = undoSnapshot !== undefined;
+  const undo = undoHeld ? undoSnapshot : ownUndo;
+  // The box takes the focus only when the advocate opened it (Edit here, the revealer's Show, or the paper's Edit
+  // paragraph through focusOnOpen), never when a switch of view carries an open box across. It is focused in an
+  // effect, after the box has registered with the Dictate bar (a child's effect runs first), so the bar knows the
+  // focused box at once and Ctrl+Shift+Y dictates into it without a blur and a second focus.
+  const wantFocus = useRef(false);
+  const onFocusedRef = useRef(onFocused);
+  onFocusedRef.current = onFocused;
+  const boxOpen = open !== false && held !== null;
+  useEffect(() => {
+    if (!boxOpen || (!wantFocus.current && !focusOnOpen)) return;
+    wantFocus.current = false;
+    textRef.current?.focus();
+    if (focusOnOpen) onFocusedRef.current?.();
+  }, [boxOpen, focusOnOpen]);
   // True while Cancel has raised the inline choice for words that differ from the stored ones (decision 6.6).
   const [asking, setAsking] = useState(false);
   // True once a save was refused because Arzi is drafting the section: a short line says why, until the drafting ends.
@@ -121,12 +220,14 @@ export const ParagraphEditor = ({
     const signal = openSignal ?? 0;
     if (signal <= openedSignal.current) return;
     openedSignal.current = signal;
+    wantFocus.current = true;
     setProblem(false);
     setAsking(false);
     setTyping((current) => current ?? paragraph.text);
+    onOpenChangeRef.current?.(true);
   }, [openSignal, paragraph.text]);
-  const key = pendingKey(paragraph.id);
-  const boxKey = `paragraph:${paragraph.id}:text`;
+  const key = pendingKey(sectionId, paragraph.id);
+  const boxKey = paragraphBoxKey(sectionId, paragraph.id);
   // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed, as Save reads.
   const pending = typing !== null && typing.trim() !== paragraph.text;
   // The bar is dictating into this box (listening, writing, or holding text for Insert): closing the box now would
@@ -156,12 +257,19 @@ export const ParagraphEditor = ({
     if (!atRisk && asking) setAsking(false);
   }, [atRisk, asking]);
 
+  // The unsaved-edit report goes as soon as the box closes by Save, Cancel or Discard: on the paper the closed box
+  // leaves the screen in the same render, and an editor that leaves the screen keeps its report on purpose (a change
+  // of document), so it is taken away here rather than by the report's own effect.
+  const unsavedStore = useContext(UnsavedEditsContext);
+  const unsavedId = `paragraph:${sectionId ?? ''}:${paragraph.id}`;
   // Cancel and Discard: the stored words come back on the screen and the unfinished words in the browser are dropped.
   const discard = (): void => {
     setProblem(false);
+    unsavedStore?.report(unsavedId, null);
     pendingEdits.delete(key);
     setAsking(false);
     setTyping(null);
+    onOpenChangeRef.current?.(false);
   };
 
   // Stores the words as typed, keeping the box open: only the ends are trimmed, and blank words are refused here, so
@@ -193,7 +301,8 @@ export const ParagraphEditor = ({
     const before = returned === undefined
       ? { text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt }
       : returned;
-    setUndo(before);
+    // Held by the workspace: it keeps the snapshot its own write returned, for this view and the other.
+    if (!undoHeld) setUndo(before);
     setProblem(false);
     pendingEdits.delete(key);
     return true;
@@ -202,14 +311,16 @@ export const ParagraphEditor = ({
   // Save stores the words and closes the box.
   const save = (): boolean => {
     if (!store()) return false;
+    unsavedStore?.report(unsavedId, null);
     setAsking(false);
     setTyping(null);
+    onOpenChangeRef.current?.(false);
     return true;
   };
 
   // Report the unfinished words so the workspace can guard a change of stage or Close; nothing is reported once the
   // words match the stored ones again or the card leaves the screen.
-  useReportUnsaved(`paragraph:${sectionId ?? ''}:${paragraph.id}`, pending ? { save, discard } : null);
+  useReportUnsaved(unsavedId, pending ? { save, discard } : null);
 
   const edited = paragraph.editedBy === 'advocate';
   // The draft's own text as the card shows it, and the mark that says whose words these are.
@@ -232,13 +343,19 @@ export const ParagraphEditor = ({
         {shown}
         {onSave === undefined ? null : (
           <div style={rowStyle}>
-            <button type="button" onClick={() => { setProblem(false); setAsking(false); setTyping(paragraph.text); }} disabled={disabled}>
+            <button type="button" disabled={disabled} onClick={() => {
+              setProblem(false);
+              setAsking(false);
+              wantFocus.current = true;
+              setTyping(paragraph.text);
+              onOpenChangeRef.current?.(true);
+            }}>
               {t('paragraph_edit.edit')}
             </button>
             {undo !== null && onUndo !== undefined ? (
               <button type="button" disabled={disabled} onClick={() => {
                 onUndo(paragraph.id, undo);
-                setUndo(null);
+                if (!undoHeld) setUndo(null);
               }}>
                 {t('paragraph_edit.undo')}
               </button>
@@ -267,8 +384,12 @@ export const ParagraphEditor = ({
         style={boxStyle}
         rows={Math.min(12, Math.max(3, Math.ceil(typing.length / 60)))}
         value={typing}
-        autoFocus
+        // While the section is busy (its request in flight) an open box is read-only, not merely unsaveable: a reply
+        // that brings new paragraph ids would otherwise strand words typed now. Words typed before Confirm and send
+        // were asked about there. The Dictate bar holds its Insert for a disabled box in the same way.
+        readOnly={disabled}
         onChange={(event) => {
+          if (disabled) return;
           const value = event.target.value;
           setTyping(value);
           pendingEdits.set(key, value);
@@ -338,3 +459,14 @@ export const ParagraphEditor = ({
     </div>
   );
 };
+
+/** The props of a paragraph editor inside a section of the draft: the section is required. */
+export type SectionParagraphEditorProps = ParagraphEditorProps & { sectionId: string };
+
+/**
+ * The paragraph editor as the app's own screens use it (the paper and the section cards). The section is required, so
+ * no in-app caller can fall back to the section-less unsaved id 'paragraph::<id>' and the old box key, which the
+ * card's revealer and the redraft and send guards never match. ParagraphEditor itself keeps it optional for an
+ * editor used on its own.
+ */
+export const SectionParagraphEditor = (props: SectionParagraphEditorProps) => <ParagraphEditor {...props} />;

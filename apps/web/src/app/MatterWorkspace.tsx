@@ -31,7 +31,7 @@ import { SaveBadge } from '../ui/SaveBadge';
 import type { SaveState } from '../ui/SaveBadge';
 import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
-import type { Basis, Contradiction, DocumentId, MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
@@ -87,7 +87,8 @@ import { DetailGaps } from '../features/sections/DetailGaps';
 import { detailGaps, leftOutEntry } from '@arzi/core/factDetails';
 import type { DetailGap } from '@arzi/core/factDetails';
 import { ComparePanel } from '../features/compare/ComparePanel';
-import type { DocumentChoice } from '../features/sections/SectionsScreen';
+import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
+import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { docTypeName } from '../features/doctype/docTypeName';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
@@ -283,6 +284,12 @@ export interface MatterWorkspaceProps {
 }
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
+// The view that is not shown holds no open paragraph editor: one stable empty list for it.
+const NO_OPEN_EDITORS: readonly OpenParagraphEditor[] = [];
+// One paragraph of one section: paragraph ids repeat across sections, so both are in every per-paragraph key.
+const paragraphKey = (sectionId: string, paragraphId: string): string => `${sectionId}\u0000${paragraphId}`;
+// The unsaved paragraph edits of one section, as ParagraphEditor reports them (paragraph:<sectionId>:<paragraphId>).
+const sectionEdits = (sectionId: string) => (id: string): boolean => id.startsWith(`paragraph:${sectionId}:`);
 const noticeStyle: CSSProperties = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' };
 const statusStyle: CSSProperties = { margin: '0 0 12px', overflowWrap: 'anywhere' };
 const statusEmptyStyle: CSSProperties = { margin: 0, height: 0 };
@@ -712,7 +719,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // "Show <box>" in the single Dictate button's header: open the stage, and on the Brief the step, the target box
   // lives on; the provider then scrolls to and focuses the box once it is mounted. A box names its old tab id when
   // it gives one; its key says which Brief step holds it. A paragraph or section box lives in the Edit sections
-  // cards, which the Reading view hides, so Show returns the Draft stage to those cards (Opus M2).
+  // cards, which the Reading view hides, so Show returns the Draft stage to those cards (Opus M2). A paragraph's box
+  // opens where the advocate is: on the paper in the Reading view, on its card in Edit sections (the card's revealer
+  // asks the workspace, which keeps the view as it is).
   const showDictationTarget = useCallback((targetTab: string | undefined, boxKey: string): void => {
     const kind = boxKey.split(':')[0] ?? '';
     const briefStep: EntryStep | null = kind === 'paste' ? 'order'
@@ -724,7 +733,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       : kind === 'paragraph' || kind === 'section' || kind === 'question' ? 'draft' : null);
     if (next === null) return;
     setStage(next);
-    if (next === 'draft' && (kind === 'paragraph' || kind === 'section')) setDraftView('cards');
+    if (next === 'draft' && kind === 'section') setDraftView('cards');
     if (next === 'draft' && kind === 'question') setQuestionsOpen(true);
     if (next !== 'brief' || briefStep === null) return;
     setStep(briefStep);
@@ -1148,7 +1157,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A request made from the paper (`paper: true`) is kept after the cards carry it out, so the paper can focus that
   // paragraph again on the way back; the paper clears it once used, and the cards clear any other request once used.
   const [focusParagraph, setFocusParagraph] = useState<{ sectionId: string; paragraphId: string; nonce: number;
-    edit?: boolean; paper?: true } | null>(null);
+    paper?: true } | null>(null);
+  // One editor per paragraph, app-wide: the workspace holds which paragraphs are open, and where they are open is
+  // where the advocate is (the paper in the Reading view, the cards in Edit sections). A switch of view carries an
+  // open editor and its typed words across; the other view's editor for that paragraph stays closed.
+  const [openEditors, setOpenEditors] = useState<readonly OpenParagraphEditor[]>([]);
+  const editorPlace: 'paper' | 'cards' = draftView === 'sheet' ? 'paper' : 'cards';
+  const onEditorOpen = useCallback((sectionId: string, paragraphId: string, open: boolean): void => {
+    setOpenEditors((list) => {
+      const held = list.some((entry) => entry.sectionId === sectionId && entry.paragraphId === paragraphId);
+      if (open === held) return list;
+      return open ? [...list, { sectionId, paragraphId }]
+        : list.filter((entry) => entry.sectionId !== sectionId || entry.paragraphId !== paragraphId);
+    });
+  }, []);
   const onPaperReturnUsed = useCallback((): void => { setFocusParagraph(null); }, []);
   const onCardsFocusUsed = useCallback((): void => {
     setFocusParagraph((current) => (current === null || current.paper === true ? current : null));
@@ -1560,16 +1582,36 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     autosave.editWith((current) => dismissQuestionGroup(current, id));
   }, [autosave]);
 
+  // Choosing another revision, or taking a paragraph in as a new one, puts another revision in force under the
+  // section's open boxes. While a box of that section holds unsaved words the advocate is asked first, with the same
+  // choice as a redraft (Save changes, Keep editing, Discard changes), about that section's paragraphs only: Save
+  // stores the words in the revision in force and then switches, Discard drops them and then switches, Keep editing
+  // changes nothing. Without this the words would stay held for a paragraph no longer on screen, and Back to drafts
+  // would ask about them with no way to save them. The change is made on the newest matter, so a Save just made is
+  // kept in the revision it was typed in.
   const onSelectRevision = useCallback((sectionId: SectionId, rev: number): void => {
-    const draft = matter.sections[sectionId];
-    if (draft === undefined) return;
-    edit({ ...matter, sections: { ...matter.sections, [sectionId]: { ...draft, currentRev: rev, status: 'drafted' } } });
-  }, [edit, matter]);
+    guard(() => {
+      autosave.editWith((current) => {
+        const draft = current.sections[sectionId];
+        if (draft === undefined) return current;
+        return { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status: 'drafted' } } };
+      });
+    }, undefined, sectionEdits(sectionId));
+  }, [guard, autosave]);
 
   // A paragraph of a conflict copy, added to the section as a new revision: one more revision, nothing removed.
-  const onTakeParagraph = useCallback((sectionId: SectionId, paragraph: Paragraph): void => {
-    edit(takeParagraphIntoSection(matter, sectionId, paragraph, { at: now() }, newId));
-  }, [edit, matter, newId, now]);
+  // Asked about first in the same way. The panel is told when the paragraph is taken: at once (true), or later, after
+  // the choice, through `onTaken` (false), and never when the advocate keeps editing.
+  const onTakeParagraph = useCallback((sectionId: SectionId, paragraph: Paragraph, onTaken?: () => void): boolean => {
+    let asked = false;
+    let taken = false;
+    guard(() => {
+      taken = autosave.editWith((current) => takeParagraphIntoSection(current, sectionId, paragraph, { at: now() }, newId));
+      if (asked && taken) onTaken?.();
+    }, undefined, sectionEdits(sectionId));
+    asked = true;
+    return taken;
+  }, [guard, autosave, newId, now]);
 
   const onApproveSection = useCallback((sectionId: SectionId): void => {
     const draft = matter.sections[sectionId];
@@ -1582,21 +1624,160 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // the same words again) writes nothing, so nothing lapses. One step of undo puts the words back.
   // The edit is made on the newest matter, not on the one this render saw: Save all saves several paragraphs one after
   // another before the screen renders again, and each must find the one saved before it.
+  // The one step of Undo of each paragraph, by section and paragraph (ids repeat across sections), held here rather
+  // than in an editor: a save on the paper closes and unmounts its editor, and the Undo is still offered beside the
+  // paragraph's "Edit paragraph" on the paper and on its card. A later save of the paragraph replaces it, Undo uses
+  // it, and a redraft (a new revision in force) drops it.
+  const [undos, setUndos] = useState<ReadonlyMap<string, { before: ParagraphSnapshot; rev: number }>>(() => new Map());
   const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): ParagraphSnapshot | null => {
     let before: ParagraphSnapshot | null = null;
+    let rev = 0;
     const changed = autosave.editWith((current) => {
       const outcome = editParagraph(current, { sectionId, paragraphId, text, at: now() });
       if (!outcome.ok) return current;
       before = outcome.before;
+      rev = revisionInForce(current.sections[sectionId])?.rev ?? 0;
       return outcome.matter;
     });
-    return changed ? before : null;
+    const kept: ParagraphSnapshot | null = changed ? before : null;
+    if (kept !== null) {
+      setUndos((map) => new Map(map).set(paragraphKey(sectionId, paragraphId), { before: kept, rev }));
+    }
+    return kept;
   }, [autosave, now]);
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
     edit(undoEdit(matter, sectionId, paragraphId, before));
+    setUndos((map) => {
+      const next = new Map(map);
+      next.delete(paragraphKey(sectionId, paragraphId));
+      return next;
+    });
   }, [edit, matter]);
+
+  const undoOf = useCallback((sectionId: string, paragraphId: string): ParagraphSnapshot | null => {
+    const held = undos.get(paragraphKey(sectionId, paragraphId));
+    if (held === undefined) return null;
+    // Only while the revision the save went into is still in force and still holds the paragraph.
+    const current = revisionInForce(matter.sections[sectionId as SectionId]);
+    if (current === null || current.rev !== held.rev || !current.paragraphs.some((one) => one.id === paragraphId)) {
+      return null;
+    }
+    return held.before;
+  }, [undos, matter.sections]);
+
+  // A redraft (another revision in force) or a paragraph gone drops its Undo, so a later return to that revision does
+  // not bring back an Undo of words the advocate has since left behind.
+  useEffect(() => {
+    setUndos((map) => {
+      let next: Map<string, { before: ParagraphSnapshot; rev: number }> | null = null;
+      for (const [key, held] of map) {
+        const [sectionId = '', paragraphId = ''] = key.split('\u0000');
+        const current = revisionInForce(matter.sections[sectionId as SectionId]);
+        if (current !== null && current.rev === held.rev && current.paragraphs.some((one) => one.id === paragraphId)) continue;
+        next ??= new Map(map);
+        next.delete(key);
+      }
+      return next ?? map;
+    });
+  }, [matter.sections]);
+
+  // An open editor whose paragraph has left the revision in force (a redraft with new paragraphs, an earlier revision
+  // chosen) and that holds no unfinished words is forgotten, so it never reopens if a later revision reuses the id.
+  // One with unfinished words stays, so the words come back with their paragraph.
+  // The same when another revision comes into force under a paragraph id that stays (a redraft that kept the ids, an
+  // earlier revision chosen): an open box with no unfinished words closes, so it never shows the old words in place
+  // of the new ones nor offers to save them over the new ones later.
+  const revsInForce = useRef<ReadonlyMap<string, number | null>>(new Map());
+  useEffect(() => {
+    const before = revsInForce.current;
+    const now = new Map<string, number | null>();
+    for (const [sectionId, draft] of Object.entries(matter.sections)) now.set(sectionId, revisionInForce(draft)?.rev ?? null);
+    revsInForce.current = now;
+    setOpenEditors((list) => {
+      const kept = list.filter((entry) => {
+        if (hasPendingParagraphEdit(entry.sectionId, entry.paragraphId)) return true;
+        const current = revisionInForce(matter.sections[entry.sectionId as SectionId]);
+        if (current === null || !current.paragraphs.some((one) => one.id === entry.paragraphId)) return false;
+        return !before.has(entry.sectionId) || before.get(entry.sectionId) === current.rev;
+      });
+      return kept.length === list.length ? list : kept;
+    });
+  }, [matter.sections]);
+
+  // A section's draft or redraft replaces its revision in force, and with it the paragraph ids an open editor's words
+  // belong to. While that section holds unsaved paragraph words the advocate is asked first, with the same choice as a
+  // change of stage (Save changes, Keep editing, Discard changes), about that section's paragraphs only.
+  // With nothing to ask the draft starts at once, as before. After the choice it starts once the saved (or
+  // discarded) words have rendered, so the body it shows and sends is built from the draft as it now stands.
+  const { generate: generateSection, revise: reviseSection } = drafting;
+  const [queuedDraft, setQueuedDraft] = useState<{ sectionId: ModelSectionId; instruction: string | null } | null>(null);
+  // True while the preview on screen was made again because words were saved at Confirm and send (below).
+  const [previewRemade, setPreviewRemade] = useState(false);
+  const startDraft = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
+    setPreviewRemade(false);
+    let asked = false;
+    guard(() => {
+      if (asked) setQueuedDraft({ sectionId, instruction });
+      else if (instruction === null) generateSection(sectionId);
+      else reviseSection(sectionId, instruction);
+    }, undefined, sectionEdits(sectionId));
+    asked = true;
+  }, [guard, generateSection, reviseSection]);
+  useEffect(() => {
+    if (queuedDraft === null) return;
+    setQueuedDraft(null);
+    if (queuedDraft.instruction === null) generateSection(queuedDraft.sectionId);
+    else reviseSection(queuedDraft.sectionId, queuedDraft.instruction);
+  }, [queuedDraft, generateSection, reviseSection]);
+  // Confirm and send goes through the same guard, about the previewed section's paragraphs only: words typed in that
+  // section after the preview opened (on the paper or on a card) would otherwise be left in a box whose paragraph the
+  // answer replaces. Keep editing keeps the preview. Discard changes sends the previewed body as it is. Save changes
+  // changes the draft, so the body shown is no longer what would be sent: the preview is made again from the draft as
+  // it now stands, a line says so, and nothing goes out until Confirm and send is pressed again.
+  // The answer to the choice is bound to the very preview that was confirmed. While the choice is open the advocate may
+  // start another draft (a new preview in its place) or cancel this one: the answer then sends nothing and remakes
+  // nothing, so a preview is only ever sent by its own Confirm and send.
+  const { confirmSend, refreshPreview } = drafting;
+  const sendPreview = drafting.preview;
+  const [queuedSend, setQueuedSend] = useState<{ before: MatterBodyV1; preview: NonNullable<typeof sendPreview> } | null>(null);
+  const onConfirmSend = useCallback((): void => {
+    if (sendPreview === null) return;
+    setPreviewRemade(false);
+    const before = matter;
+    const confirmed = sendPreview;
+    let asked = false;
+    guard(() => {
+      if (asked) setQueuedSend({ before, preview: confirmed });
+      else void confirmSend();
+    }, undefined, sectionEdits(confirmed.sectionId));
+    asked = true;
+  }, [sendPreview, matter, guard, confirmSend]);
+  useEffect(() => {
+    if (queuedSend === null) return;
+    setQueuedSend(null);
+    // Replaced by another preview, or cancelled, since its Confirm: dropped.
+    if (sendPreview !== queuedSend.preview) return;
+    if (matter !== queuedSend.before) {
+      refreshPreview();
+      setPreviewRemade(true);
+    } else void confirmSend();
+  }, [queuedSend, sendPreview, matter, refreshPreview, confirmSend]);
+  // The line goes with the preview it was about.
+  useEffect(() => {
+    if (sendPreview === null) setPreviewRemade(false);
+  }, [sendPreview]);
+  const { cancelPreview } = drafting;
+  const onCancelSend = useCallback((): void => {
+    setPreviewRemade(false);
+    cancelPreview();
+  }, [cancelPreview]);
+  const onGenerateSection = useCallback((sectionId: ModelSectionId): void => { startDraft(sectionId, null); },
+    [startDraft]);
+  const onReviseSection = useCallback((sectionId: ModelSectionId, instruction: string): void => {
+    startDraft(sectionId, instruction);
+  }, [startDraft]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     const draft = matter.sections[sectionId];
@@ -2347,6 +2528,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               {t('polish_q.view_citations')}
             </button>
           ) : null}
+          {drafting.preview !== null && previewRemade ? (
+            <p role="status" className="muted" style={{ margin: '8px 0' }}>{t('design_y.preview_remade_after_save')}</p>
+          ) : null}
           {drafting.preview !== null ? (
             <SendPreview
               json={drafting.preview.json}
@@ -2358,8 +2542,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               maskMap={maskMap}
               parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}
-              onConfirm={() => void drafting.confirmSend()}
-              onCancel={drafting.cancelPreview}
+              onConfirm={onConfirmSend}
+              onCancel={onCancelSend}
               onRefresh={drafting.refreshPreview}
             />
           ) : null}
@@ -2369,6 +2553,42 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onLeaveOut={onLeaveOutDetail}
             onBringBack={onBringBackDetails}
           />
+          {/* The cards come first in the tree, though hidden in the Reading view: an editor handed from a card to the
+              paper closes on the card before the paper's editor reports its unsaved words under the same id. */}
+          <div hidden={draftView !== 'cards'}>
+            <SectionsScreen
+              catalogue={ALL_CATALOGUE}
+              documents={documentChoices}
+              document={document}
+              onDocument={setDocument}
+              sections={matter.sections}
+              labels={labels}
+              render={renderText}
+              baseParagraphs={baseParagraphs}
+              busy={drafting.busy}
+              error={drafting.error === null ? null : showInLang(t, drafting.error)}
+              instructions={drafting.instructions}
+              onGenerate={onGenerateSection}
+              onRevise={onReviseSection}
+              onInstruction={drafting.setInstruction}
+              onSelectRevision={onSelectRevision}
+              onApprove={onApproveSection}
+              onAnalyzeContradictions={onAnalyzeContradictions}
+              contradictionsFound={contradictionsAsked ? matterContradictions.length : null}
+              contradictionCoverage={contradictionCoverage}
+              onOpenQuestions={openQuestionsInDraft}
+              onSetBasis={onSetBasis}
+              onEditParagraph={onEditParagraph}
+              onUndoParagraphEdit={onUndoParagraphEdit}
+              undoOf={undoOf}
+              hasConfirmedFact={hasConfirmedFact}
+              onOpenEntry={openFacts}
+              focusParagraph={focusParagraph}
+              onFocusUsed={onCardsFocusUsed}
+              openEditors={editorPlace === 'cards' ? openEditors : NO_OPEN_EDITORS}
+              onEditorOpen={onEditorOpen}
+            />
+          </div>
           {draftView === 'sheet' ? (
             <PaperSheet
               catalogue={ALL_CATALOGUE}
@@ -2386,13 +2606,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onApprove={(sectionId) => onApproveSection(sectionId as Parameters<typeof onApproveSection>[0])}
               onSetBasis={(sectionId, paragraphId, basis) =>
                 onSetBasis(sectionId as Parameters<typeof onSetBasis>[0], paragraphId, basis)}
-              onOpenParagraph={(sectionId, paragraphId) => {
-                // One press: the cards open with that paragraph's editor open and its text box focused. The paper
-                // mounts no editor of its own; back on the paper, this paragraph takes the focus again (returnTo).
-                setDraftView('cards');
-                focusNonceRef.current += 1;
-                setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current, edit: true, paper: true });
-              }}
+              // One press: the paragraph's editor opens in its place on the paper, its text box focused; closed, it
+              // gives the focus back to its Edit button.
+              onOpenParagraph={(sectionId, paragraphId) => onEditorOpen(sectionId, paragraphId, true)}
+              editing={editorPlace === 'paper' ? openEditors : NO_OPEN_EDITORS}
+              onEditParagraph={(sectionId, paragraphId, text) =>
+                onEditParagraph(sectionId as SectionId, paragraphId, text)}
+              onUndoParagraphEdit={(sectionId, paragraphId, before) =>
+                onUndoParagraphEdit(sectionId as SectionId, paragraphId, before)}
+              onCloseParagraph={(sectionId, paragraphId) => onEditorOpen(sectionId, paragraphId, false)}
+              undoOf={undoOf}
               isListedAuthority={isListedAuthority}
               onOpenAuthority={onOpenCitedAuthority}
               onOpenSection={(sectionId) => {
@@ -2402,37 +2625,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               }}
             />
           ) : null}
-          <div hidden={draftView !== 'cards'}>
-            <SectionsScreen
-              catalogue={ALL_CATALOGUE}
-              documents={documentChoices}
-              document={document}
-              onDocument={setDocument}
-              sections={matter.sections}
-              labels={labels}
-              render={renderText}
-              baseParagraphs={baseParagraphs}
-              busy={drafting.busy}
-              error={drafting.error === null ? null : showInLang(t, drafting.error)}
-              instructions={drafting.instructions}
-              onGenerate={drafting.generate}
-              onRevise={drafting.revise}
-              onInstruction={drafting.setInstruction}
-              onSelectRevision={onSelectRevision}
-              onApprove={onApproveSection}
-              onAnalyzeContradictions={onAnalyzeContradictions}
-              contradictionsFound={contradictionsAsked ? matterContradictions.length : null}
-              contradictionCoverage={contradictionCoverage}
-              onOpenQuestions={openQuestionsInDraft}
-              onSetBasis={onSetBasis}
-              onEditParagraph={onEditParagraph}
-              onUndoParagraphEdit={onUndoParagraphEdit}
-              hasConfirmedFact={hasConfirmedFact}
-              onOpenEntry={openFacts}
-              focusParagraph={focusParagraph}
-              onFocusUsed={onCardsFocusUsed}
-            />
-          </div>
           <ComparePanel
             t={t}
             store={store}

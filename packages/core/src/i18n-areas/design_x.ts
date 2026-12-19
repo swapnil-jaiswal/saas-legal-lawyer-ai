@@ -10,4 +10,6 @@ export const designXWords: UiCatalogue = {
   'design_x.export.details_fold_many': {
     en: 'Show {count} empty case detail fields', hi: '{count} खाली मुकदमे की जानकारी फ़ील्ड दिखाएँ',
   },
+  // The paper: the one step of Undo beside a paragraph's "Edit paragraph" after a save, named by the paragraph.
+  'design_x.undo_paragraph_named': { en: 'Undo paragraph {label}', hi: 'अनुच्छेद {label} पूर्ववत करें' },
 }

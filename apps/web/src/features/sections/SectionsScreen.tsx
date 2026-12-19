@@ -56,6 +56,8 @@ export interface SectionsScreenInstructionProps {
 export interface SectionsScreenEditProps {
   onEditParagraph?(sectionId: SectionSpec['id'], paragraphId: string, text: string): ParagraphSnapshot | null | void;
   onUndoParagraphEdit?(sectionId: SectionSpec['id'], paragraphId: string, before: ParagraphSnapshot): void;
+  /** The one step of Undo of a paragraph, when the workspace holds it for the paper and the cards alike. */
+  undoOf?(sectionId: string, paragraphId: string): ParagraphSnapshot | null;
 }
 
 /**
@@ -77,9 +79,22 @@ export interface SectionsScreenFactProps {
  * asked for twice still moves the focus again. Optional so a screen without it reads exactly as before.
  */
 export interface SectionsScreenFocusProps {
-  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number; edit?: boolean } | null;
+  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number } | null;
   /** Called once the screen has carried out a `focusParagraph` request, so the workspace can clear it. */
   onFocusUsed?(): void;
+}
+
+/** One paragraph's editor, open on the paper or on the cards (the workspace holds which and where). */
+export interface OpenParagraphEditor { sectionId: string; paragraphId: string }
+
+/**
+ * The paragraph editors open on the cards, when the workspace holds them: one editor per paragraph app-wide, so a
+ * paragraph open on the paper is not in this list and its card editor stays closed. Both optional: without them
+ * each card editor keeps its own open state, as before.
+ */
+export interface SectionsScreenEditorProps {
+  openEditors?: readonly OpenParagraphEditor[];
+  onEditorOpen?(sectionId: string, paragraphId: string, open: boolean): void;
 }
 
 // The sections of one document. State and persistence belong to the workspace: this screen only
@@ -105,6 +120,7 @@ export const SectionsScreen = ({
   onSetBasis,
   onEditParagraph,
   onUndoParagraphEdit,
+  undoOf,
   hasConfirmedFact,
   onOpenEntry,
   contradictionsFound = null,
@@ -113,8 +129,11 @@ export const SectionsScreen = ({
   documents = V1_DOCUMENTS,
   focusParagraph = null,
   onFocusUsed,
+  openEditors,
+  onEditorOpen,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
-  & SectionsScreenFocusProps & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
+  & SectionsScreenFocusProps & SectionsScreenEditorProps
+  & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
   const t = useT();
   // A document choice the workspace sends carries its own label, which is data and is never translated.
   const labelOf = (entry: DocumentChoice | NamedDocumentChoice): string =>
@@ -195,8 +214,7 @@ export const SectionsScreen = ({
     }
     focusedNonce.current = focusParagraph.nonce;
     if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
-    // Asked to edit (the paper's "Edit paragraph"): the card opens the editor, whose text box takes the focus.
-    if (focusParagraph.edit !== true) target.focus();
+    target.focus();
     onFocusUsedRef.current?.();
   }, [focusParagraph, document]);
 
@@ -297,9 +315,11 @@ export const SectionsScreen = ({
                 : (paragraphId, text) => onEditParagraph(spec.id, paragraphId, text)}
               onUndoParagraphEdit={onUndoParagraphEdit === undefined ? undefined
                 : (paragraphId, before) => onUndoParagraphEdit(spec.id, paragraphId, before)}
-              openParagraph={focusParagraph !== null && focusParagraph.edit === true && focusParagraph.sectionId === spec.id
-                && focusParagraph.paragraphId !== ''
-                ? { paragraphId: focusParagraph.paragraphId, nonce: focusParagraph.nonce } : null}
+              {...(undoOf === undefined ? {} : { undoOf: (paragraphId: string) => undoOf(spec.id, paragraphId) })}
+              {...(openEditors === undefined || onEditorOpen === undefined ? {} : {
+                openParagraphs: openEditors.filter((open) => open.sectionId === spec.id).map((open) => open.paragraphId),
+                onParagraphOpen: (paragraphId: string, open: boolean) => onEditorOpen(spec.id, paragraphId, open),
+              })}
             />
           ))}
         </div>

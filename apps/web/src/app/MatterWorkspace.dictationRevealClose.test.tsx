@@ -1,6 +1,7 @@
 // Q4, two dictation-bar repairs in the workspace (Opus M2, DeepSeek M5):
-// 1. "Show <label>" for a paragraph box returns Draft to the Edit sections view, so a box hidden under the Reading
-//    view (the sheet) is brought back on screen and the advocate can see where the dictated words will go.
+// 1. "Show <label>" for a paragraph box brings the box on screen where the advocate is: on the paper in the Reading
+//    view (the open editor goes with the advocate between the views), on its card in Edit sections, never under
+//    [hidden], so the advocate can see where the dictated words will go.
 // 2. "Close without saving the last change" on the close-unsaved notice goes through the same dictation guard as
 //    Close: while speech is pending the microphone stops and the advocate is asked; nothing leaves until they say so.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -112,11 +113,12 @@ afterEach(() => {
   resetSpeech()
 })
 
-describe('MatterWorkspace: Show brings a paragraph box back from the Reading view', () => {
-  it('returns Draft to the Edit sections view when Show is pressed for a paragraph target', async () => {
+describe('MatterWorkspace: Show brings a paragraph box on screen where the advocate is', () => {
+  it('keeps the Reading view and shows the box on the paper when Show is pressed for a paragraph target', async () => {
     currentMatter = matterWithFacts()
     mount()
     fireEvent.click(screen.getByRole('tab', { name: 'Draft' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit sections' }))
 
     // Open the paragraph editor: its box is the dictation target.
     const facts = await screen.findByRole('region', { name: 'Facts' })
@@ -125,22 +127,47 @@ describe('MatterWorkspace: Show brings a paragraph box back from the Reading vie
     fireEvent.focus(box)
     expect(screen.getByText(/^Dictate into /)).toBeTruthy()
 
-    // The Reading view is chosen: the cards, with the open editor, stay mounted under a hidden div.
+    // The Reading view is chosen: the open editor goes with the advocate to the paper, and the card's is closed.
     fireEvent.click(screen.getByRole('button', { name: 'Reading view' }))
     expect(screen.getByRole('button', { name: 'Reading view' })).toHaveAttribute('aria-pressed', 'true')
+    const sheet = () => screen.getByRole('article', { name: 'Reading view' })
+    await waitFor(() => expect(within(sheet()).getByLabelText('Paragraph text')).toBeTruthy())
+    expect(screen.getAllByLabelText('Paragraph text')).toHaveLength(1)
 
     // Dictation locks the target, so leaving Draft keeps it and the header offers Show.
+    fireEvent.focus(within(sheet()).getByLabelText('Paragraph text'))
     fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy())
     fireEvent.click(screen.getByRole('tab', { name: 'Brief' }))
     const show = await screen.findByRole('button', { name: /^Show .*paragraph/i })
     fireEvent.click(show)
 
-    // Opus M2: Show must bring the cards back, so the paragraph box is on screen and not under [hidden].
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Edit sections' })).toHaveAttribute('aria-pressed', 'true'))
-    expect(screen.getByRole('button', { name: 'Reading view' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByLabelText('Paragraph text')).toBeVisible()
+    // Opus M2 still holds (the box is on screen and not under [hidden]), now where the advocate was: on the paper.
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true'))
+    expect(screen.getByRole('button', { name: 'Reading view' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Edit sections' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(sheet()).getByLabelText('Paragraph text')).toBeVisible()
+    expect(screen.getAllByLabelText('Paragraph text')).toHaveLength(1)
+  })
+
+  it('keeps Edit sections and shows the box on its card when the advocate was on the cards', async () => {
+    currentMatter = matterWithFacts()
+    mount()
+    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit sections' }))
+    const facts = await screen.findByRole('region', { name: 'Facts' })
+    fireEvent.click(within(facts).getByRole('button', { name: 'Edit' }))
+    const box = (await screen.findByLabelText('Paragraph text')) as HTMLTextAreaElement
+    fireEvent.focus(box)
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('tab', { name: 'Brief' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Show .*paragraph/i }))
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true'))
+    expect(screen.getByRole('button', { name: 'Edit sections' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('article', { name: 'Reading view' })).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Facts' })).getByLabelText('Paragraph text')).toBeVisible()
+    expect(screen.getAllByLabelText('Paragraph text')).toHaveLength(1)
   })
 })
 

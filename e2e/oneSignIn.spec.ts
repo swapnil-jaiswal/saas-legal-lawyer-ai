@@ -126,6 +126,10 @@ test('reload signs in again without a press', async ({ page }) => {
   // The restored session reached the usage API: the meter is read once in Settings.
   await openSettings(page);
   await expect(page.getByText(METER).first()).toBeVisible();
+  // The dead Legacy font option is gone from the language settings, not hidden.
+  await expect(page.getByRole('checkbox', { name: 'Legacy font (Shusha)' })).toHaveCount(0);
+  await expect(page.getByText('More typing options', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Write numbers in Devanagari' })).toBeVisible();
 
   // The one redirect this load made was silent, carrying the account id and never the email, and asked for Drive
   // because the stored record says Google granted it.

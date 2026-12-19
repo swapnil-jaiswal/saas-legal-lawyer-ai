@@ -2,7 +2,7 @@
 // removed word sits in <del> and an added one in <ins>. A copy is read from the store and one of its paragraphs is
 // taken into the draft with one press; nothing on the screen writes the copy.
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { MatterBodyV1, SectionDraft } from '@arzi/core/matter'
 import { translate } from '@arzi/core/i18n'
 import { CONFLICT_COPY_SUFFIX } from '@arzi/core/conflictCopies'
@@ -112,6 +112,21 @@ describe('ComparePanel', () => {
     expect(sectionId).toBe('grounds')
     expect(taken.text).toBe('The copy holds a further ground.')
     expect(await screen.findByText(/The paragraph was added to the draft as a new revision/)).toBeInTheDocument()
+  })
+
+  it('says a paragraph was taken only once the workspace has taken it, after it asked first', async () => {
+    let taken: (() => void) | undefined
+    const onTakeParagraph = vi.fn((_s: unknown, _p: unknown, onTaken?: () => void) => { taken = onTaken; return false })
+    render(<ComparePanel {...props({
+      store: store([record('d1', TITLE, draftMatter), record('c1', `${TITLE}${CONFLICT_COPY_SUFFIX}`, copyMatter)]),
+      onTakeParagraph,
+    })} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /A conflict copy of this draft/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Take this paragraph into the draft' }))
+    expect(onTakeParagraph).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/The paragraph was added to the draft as a new revision/)).toBeNull()
+    act(() => { taken?.() })
+    expect(screen.getByText(/The paragraph was added to the draft as a new revision/)).toBeInTheDocument()
   })
 
   it('never offers to take a paragraph the draft already holds', async () => {
