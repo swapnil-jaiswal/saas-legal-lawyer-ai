@@ -209,7 +209,7 @@ describe('the language choice and the allowance live in the bar', () => {
 })
 
 describe('one recorder owned by the bar', () => {
-  it('starts from the header with no per-box notice, locks the target, and frees it once stopped', async () => {
+  it('asks the first-use notice once from the header, then locks the target, and frees it once stopped', async () => {
     window.localStorage.clear()
     mount(
       <>
@@ -219,8 +219,10 @@ describe('one recorder owned by the bar', () => {
     )
     focusBox('One')
     await clickHeader('Dictate')
-    // Recording starts directly: no first-use notice is asked by the bar.
-    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+    // The first press on a device asks the first-use notice; no microphone before Continue.
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy()
+    expect(speech.startCount).toBe(0)
+    await clickHeader('Continue')
     expect(speech.startCount).toBe(1)
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
 
