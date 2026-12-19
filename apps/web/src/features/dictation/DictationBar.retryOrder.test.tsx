@@ -953,4 +953,65 @@ describe('retry keeps the order of the dictated pieces', () => {
     expect(barNow().text).toBe('one two three more')
     expect(barNow().gaps).toEqual([])
   })
+
+  /** 'one' / gap / 'three' in review, retry started, composition open with ' m' typed, reply 'two' held. */
+  const heldPieceWhileComposing = async (): Promise<HTMLTextAreaElement> => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await retryGap(2)
+    await act(async () => {
+      fireEvent.compositionStart(box)
+      await flush()
+    })
+    await act(async () => {
+      fireEvent.change(box, { target: { value: 'one three m', selectionStart: 11, selectionEnd: 11 } })
+      await flush()
+    })
+    await reply(3, ok('two'))
+    // Held while the composition is open: the provider text does not take the piece under the composition.
+    expect(barNow().text).toBe('one three')
+    return box
+  }
+
+  it('places a held piece when Insert runs before compositionend (H1)', async () => {
+    await heldPieceWhileComposing()
+    // Safari does not focus a button on click, and removing the textarea never fires compositionend.
+    await clickNamed('Insert into Order note')
+    expect(screen.getByLabelText('box-Order note')).toHaveValue('one two three')
+  })
+
+  it('places the next session reply after Insert ran before compositionend (H2)', async () => {
+    await heldPieceWhileComposing()
+    await clickNamed('Insert into Order note')
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await reply(4, ok('fresh'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('fresh')
+  })
+
+  it('shows the next session text, not a stale composition draft, in the review box', async () => {
+    await heldPieceWhileComposing()
+    await clickNamed('Insert into Order note')
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await reply(4, ok('fresh'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('fresh')
+    expect(reviewBox().value).toBe('fresh')
+  })
 })

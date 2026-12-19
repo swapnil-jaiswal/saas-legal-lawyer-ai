@@ -439,13 +439,6 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const beginComposition = useCallback((): void => {
     setComposing(true)
   }, [])
-  const endComposition = useCallback((): void => {
-    setComposing(false)
-  }, [])
-  const composition = useMemo<DictationComposition>(
-    () => ({ begin: beginComposition, end: endComposition }),
-    [beginComposition, endComposition],
-  )
   const [undo, setUndo] = useState<UndoRecord | null>(null)
   const undoRef = useRef(undo)
   undoRef.current = undo
@@ -846,10 +839,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   // are retried in and however many parts arrive in one update (N1, NEW). Pieces are numbered in spoken order
   // (part ids grow with every piece), so equal anchors are ordered by piece id.
   const prevPartsRef = useRef<readonly BarPart[]>([])
-  useEffect(() => {
-    // OP M3 (option B): while the bar's composition is open it holds only its own draft, so a retried piece is held
-    // here too and placed once the composition ends, after the composed text has been applied with its caret.
-    if (composing) return
+  // Places every piece that has arrived since its last run into textRef at its anchor, synchronously. The effect
+  // below runs it when no composition is open. end() and Insert also call it directly, so a piece held during a
+  // composition is never left out of the text Insert writes when compositionend never comes (Opus H1, H2).
+  const placeArrived = useCallback((): void => {
+    const parts = dictRef.current.parts
     const previous = prevPartsRef.current
     if (previous === parts) return
     prevPartsRef.current = parts
@@ -912,7 +906,25 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       setTextState(nextText)
       setNewest(outcome.range)
     }
-  }, [parts, composing])
+  }, [])
+
+  const endComposition = useCallback((): void => {
+    // Clear the flag first so the effect below does not place a second time, then place any held piece now.
+    setComposing(false)
+    placeArrived()
+  }, [placeArrived])
+
+  const composition = useMemo<DictationComposition>(
+    () => ({ begin: beginComposition, end: endComposition }),
+    [beginComposition, endComposition],
+  )
+
+  useEffect(() => {
+    // OP M3 (option B): while the bar's composition is open it holds only its own draft, so a retried piece is held
+    // here too and placed once the composition ends, after the composed text has been applied with its caret.
+    if (composing) return
+    placeArrived()
+  }, [parts, composing, placeArrived])
 
   // ---- the clock: runs while listening, freezes at Stop ---------------------------------------------------
   useEffect(() => {
@@ -969,6 +981,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setInsertUnavailable(false)
     startErrorRef.current = null
     setReviewing(false)
+    // A new run starts with no composition open: a flag left set by an earlier session would hold every piece.
+    setComposing(false)
     lockedRef.current = true
     startedAtRef.current = null
     setElapsedMs(0)
@@ -1102,6 +1116,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
 
   /** Writes the review text into the target box and clears the review. The caller has checked the target. */
   const commitInsert = useCallback((): void => {
+    // A piece held for a composition that never ended is placed now, so Insert never writes without it (H1).
+    placeArrived()
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
@@ -1130,6 +1146,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     pendingFocusRef.current = { boxKey: currentTarget.boxKey, expected: result.value, caret: result.caret }
     r.onChange(result.value)
     setReviewing(false)
+    // The review ends here whatever the bar's composition state was: a flag left set holds the next session's text.
+    setComposing(false)
     setNewest(null)
     setElapsedMs(0)
     startedAtRef.current = null
@@ -1140,10 +1158,12 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     clearPendingInsert()
     clearRevealPending()
     void dictRef.current.discard()
-  }, [clearPendingInsert, clearRevealPending])
+  }, [clearPendingInsert, clearRevealPending, placeArrived])
   commitInsertRef.current = commitInsert
 
   const insert = useCallback((): void => {
+    // A piece held for a composition that never ended is placed before anything is read or inserted (H1).
+    placeArrived()
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
@@ -1171,7 +1191,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       return
     }
     commitInsert()
-  }, [armInsertExpiry, commitInsert, revealTarget])
+  }, [armInsertExpiry, commitInsert, revealTarget, placeArrived])
 
   const undoInsert = useCallback((): void => {
     const record = undoRef.current

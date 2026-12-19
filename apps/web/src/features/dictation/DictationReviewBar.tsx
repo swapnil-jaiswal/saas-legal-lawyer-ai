@@ -212,21 +212,18 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
     box.scrollTop = box.scrollHeight
   }, [visible, newestKey, composing])
 
-  // The bar closed (hidden or unmounted) while a composition was open: release any piece the provider held for it.
+  // The bar closed (no longer visible, or unmounted) while a composition was open: release any piece the provider
+  // held for it and drop the bar's own draft, so a textarea removed mid-composition (Insert while composing) never
+  // leaves composing set into the next session (Opus H1, H2 and the LOW on the stale draft).
   useEffect(() => {
-    if (!shown) {
-      if (!compositionOpenRef.current) return undefined
-      compositionOpenRef.current = false
-      setComposing(false)
-      composition?.end()
-      return undefined
-    }
+    if (!visible) return undefined
     return () => {
       if (!compositionOpenRef.current) return
       compositionOpenRef.current = false
+      setComposing(false)
       composition?.end()
     }
-  }, [shown, composition])
+  }, [visible, composition])
 
   if (bar === null || !shown) return null
 
