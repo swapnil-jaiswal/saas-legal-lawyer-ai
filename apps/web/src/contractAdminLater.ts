@@ -39,10 +39,14 @@ export interface OverrideFormProps {
   onSaved(): void;
   newId?(): string;
 }
-/** (12) On the admin page: one text field (maxLength ANNOUNCEMENT_MAX_CHARS), Set and Clear. The text is checked with
- *  announcementText before sending; an invalid text shows "Plain text on one line, no links." and sends nothing. */
+/** (12) On the admin page: one text field (maxLength ANNOUNCEMENT_MAX_CHARS), an optional date field "Show until"
+ *  (type date, an IST calendar day; empty = shown until removed), Set and Clear. The text is checked with
+ *  announcementText before sending; an invalid text shows "Plain text on one line, no links." and sends nothing.
+ *  currentUntil: the stored end instant of the current announcement (epoch ms) shown beside it, or undefined for
+ *  "No end date". */
 export interface AnnouncementFormProps {
   current: string;
+  currentUntil?: number;
   onAnnounce(req: AdminAnnounceRequest): Promise<AdminCall<AdminAnnounceResponse>>;
   newId?(): string;
 }

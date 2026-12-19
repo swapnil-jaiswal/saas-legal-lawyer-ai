@@ -62,18 +62,21 @@ const OUTCOMES = ['applied', 'started', 'ok', 'kv_failed'] as const
 
 // ---- stored announcement ----------------------------------------------------------------------------------------
 
-interface Announcement { id: string; text: string }
+interface Announcement { id: string; text: string; until?: number }
 
-/** Reads `admin:announcement`. Missing: null. Unreadable: throws. Pure. */
+/** Reads `admin:announcement`. Missing: null. Unreadable: throws. An old stored value without `until` reads as an
+ *  announcement with no end date (shown until removed). Pure. */
 function readAnnouncement(values: ReadonlyMap<string, unknown>): Announcement | null {
   const raw = values.get(ANNOUNCEMENT_KEY)
   if (raw === undefined) return null
   if (!isRecord(raw)) throw unreadable(ANNOUNCEMENT_KEY)
-  const { id, text } = raw
+  const { id, text, until } = raw
   if (typeof id !== 'string' || id.length === 0 || typeof text !== 'string' || text.length === 0) {
     throw unreadable(ANNOUNCEMENT_KEY)
   }
-  return { id, text }
+  if (until === undefined) return { id, text }
+  if (!isAmount(until) || until === 0) throw unreadable(ANNOUNCEMENT_KEY)
+  return { id, text, until }
 }
 
 // ---- overrideAccounts: the accounts that hold an override --------------------------------------------------------
@@ -141,6 +144,9 @@ interface LaterAuditRow {
   action: 'set-override' | 'announce'
   outcome: 'applied'
   email: string | null
+  /** announce: the end instant (epoch ms) when an end date was set, else null; set-override: null. Stored in the
+   *  row's `amount`: the row records that an end date was set and the date, never the text. */
+  until?: number | null
 }
 
 /** Appends one audit row exactly as ledgerAdminGate.appendAudit stores it (same auditSeq and audit:<month>:<seq>
@@ -159,7 +165,7 @@ function appendLaterAudit(values: ReadonlyMap<string, unknown>, writes: Map<stri
   writes.set(AUDIT_SEQ, next)
   writes.set(key, {
     id, atMs: row.atMs, by: row.by, action: row.action, outcome: row.outcome,
-    email: row.email, service: null, kind: null, amount: null, paused: null,
+    email: row.email, service: null, kind: null, amount: row.until ?? null, paused: null,
   })
 }
 
@@ -256,14 +262,20 @@ function applySetOverride(values: ReadonlyMap<string, unknown>, act: Extract<Adm
 function applyAnnounce(values: ReadonlyMap<string, unknown>, act: Extract<AdminLaterAct, { act: 'announce' }>,
   op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>, writes: Map<string, unknown>): Applied {
   if (typeof act.text !== 'string') throw new RangeError('text must be a string')
+  const until = act.until
+  if (until !== undefined && (!isAmount(until) || until === 0)) {
+    throw new RangeError('until must be a positive safe integer')
+  }
   const stored = readAnnouncement(values)
   const before = stored === null ? '' : stored.text
   const after = act.text
   if (after === '') writes.set(ANNOUNCEMENT_KEY, null)
-  else writes.set(ANNOUNCEMENT_KEY, { text: after, id: announcementId(after) })
-  // The announcement text is never copied into the audit row.
+  else if (until === undefined) writes.set(ANNOUNCEMENT_KEY, { text: after, id: announcementId(after) })
+  else writes.set(ANNOUNCEMENT_KEY, { text: after, id: announcementId(after), until })
+  // The announcement text is never copied into the audit row; the end date alone is recorded (as `amount`).
   appendLaterAudit(values, writes, {
     atMs: op.nowMs, by: op.session.email, action: 'announce', outcome: 'applied', email: null,
+    until: after === '' ? null : until ?? null,
   })
   const response: AdminActResponse<string> = { result: 'applied', before, after }
   writes.set(adminDoneKey(op.idempotencyId), {

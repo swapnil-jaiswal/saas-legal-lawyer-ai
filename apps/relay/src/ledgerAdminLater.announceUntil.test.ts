@@ -1,0 +1,79 @@
+// Announcement end date in the ledger (CF-2): stored with the announcement as an absolute end instant, carried by
+// getMeAdmin, read from old stored values without the field, and recorded in the audit row (date only, never text).
+import { describe, expect, it } from 'vitest'
+import type { AdminSessionClaim } from './signaturesAdmin'
+import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
+import { ANNOUNCEMENT_KEY, adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
+
+const NOW = Date.UTC(2030, 0, 15, 10, 0, 0)
+const MONTH = '2030-01'
+const DAY = '2030-01-15'
+const ACC = 'sub-1001'
+const ADMIN_EMAIL = ('admin' + '@' + 'example.com')
+const UNTIL = Date.UTC(2030, 0, 16, 18, 29, 59, 999)
+const ID = (n: number) => `0f0e0d0c-0b0a-4908-8706-0504030201${String(n).padStart(2, '0')}`
+const session: AdminSessionClaim = {
+  email: ADMIN_EMAIL, sub: 'sub-admin', nonceHash: 'hash-1', tokenHash: 'token-1',
+  iatSec: Math.floor(NOW / 1000), expMs: NOW + 3_600_000, issuedAtMs: NOW, pinSub: false,
+}
+
+function store(initial: Record<string, unknown> = {}) {
+  const data = new Map<string, unknown>(Object.entries(initial))
+  const run = <O extends AdminLaterOp>(op: O): AdminLaterResults[O['op']] => {
+    const first = new Map<string, unknown>()
+    for (const key of adminLaterKeys(op)) if (data.has(key)) first.set(key, data.get(key))
+    const values = new Map(first)
+    for (const key of adminLaterKeys(op, first)) if (data.has(key)) values.set(key, data.get(key))
+    const applied = applyAdminLaterOp(values, op)
+    for (const [key, value] of applied.writes) if (value === null) data.delete(key); else data.set(key, value)
+    return applied.result
+  }
+  const auditRows = () => [...data].filter(([key]) => key.startsWith('audit:')).map(([, value]) => value)
+  return { data, run, auditRows }
+}
+
+const act = (idempotencyId: string, a: Extract<AdminLaterOp, { op: 'adminLaterAct' }>['act']) =>
+  ({ op: 'adminLaterAct', session, nowMs: NOW, idempotencyId, bodyHash: 'h-' + idempotencyId, act: a }) as const
+
+describe('announcement end date in the ledger', () => {
+  it('stores until with the announcement and getMeAdmin answers it beside the text', () => {
+    const s = store()
+    const res = s.run(act(ID(1), { act: 'announce', text: 'Office closed on Monday.', until: UNTIL }))
+    expect(res).toMatchObject({ ok: true, value: { result: 'applied', before: '', after: 'Office closed on Monday.' } })
+    expect(s.data.get(ANNOUNCEMENT_KEY)).toEqual({
+      text: 'Office closed on Monday.', id: expect.stringMatching(/^[0-9a-f]{8}$/), until: UNTIL,
+    })
+    const me = s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY })
+    expect(me.announcement).toEqual({
+      id: expect.stringMatching(/^[0-9a-f]{8}$/), text: 'Office closed on Monday.', until: UNTIL,
+    })
+    // The audit row records that an end date was set and its instant, never the text.
+    const rows = s.auditRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ action: 'announce', email: null, amount: UNTIL })
+    expect(JSON.stringify(rows)).not.toContain('Office closed')
+  })
+
+  it('a set without until stores no until field and the audit row carries no end date (today\'s shape)', () => {
+    const s = store()
+    s.run(act(ID(2), { act: 'announce', text: 'Short notice.' }))
+    const stored = s.data.get(ANNOUNCEMENT_KEY) as Record<string, unknown>
+    expect(stored).toEqual({ text: 'Short notice.', id: expect.stringMatching(/^[0-9a-f]{8}$/) })
+    expect('until' in stored).toBe(false)
+    expect(s.auditRows()[0]).toMatchObject({ action: 'announce', amount: null })
+    expect(s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY }).announcement)
+      .toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}$/), text: 'Short notice.' })
+  })
+
+  it('reads an old stored value without the until field, and clearing removes the whole value', () => {
+    const s = store({ [ANNOUNCEMENT_KEY]: { id: '1a2b3c4d', text: 'Old notice.' } })
+    expect(s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY }).announcement)
+      .toEqual({ id: '1a2b3c4d', text: 'Old notice.' })
+    // Setting again without until also drops an earlier until (empty field means shown until removed).
+    s.run(act(ID(3), { act: 'announce', text: 'New notice.', until: UNTIL }))
+    s.run(act(ID(4), { act: 'announce', text: 'New notice.' }))
+    expect('until' in (s.data.get(ANNOUNCEMENT_KEY) as Record<string, unknown>)).toBe(false)
+    s.run(act(ID(5), { act: 'announce', text: '' }))
+    expect(s.data.has(ANNOUNCEMENT_KEY)).toBe(false)
+  })
+})

@@ -8,6 +8,7 @@
 
 import type { AdminIdempotent, AdminActResponse } from './apiAdmin'
 import type { ErrorCode } from './api'
+import { INDIA_OFFSET_MS, indiaDayOf } from './indiaTime'
 
 /** The new paths after ADMIN_PREFIX, POST JSON like v1. AL-4 adds them to the route's list. */
 export type AdminLaterPath = 'refusals' | 'errors' | 'set-override' | 'announce'
@@ -78,13 +79,60 @@ export interface AdminErrorsResponse { days: ErrorDay[] }
 
 /** At most this many characters (code points) after trimming. */
 export const ANNOUNCEMENT_MAX_CHARS = 200 as const
-/** POST /v1/admin/announce. text '' clears it. The text must pass announcementText (announcement.ts): plain text on one
- *  line, no link, no markup; anything else is 400 bad_request. */
-export interface AdminAnnounceRequest extends AdminIdempotent { text: string }
-/** before / after: the stored text ('' for none). */
+/** How far ahead (in IST calendar days, today counts as 0) an announcement's end date may be. */
+export const ANNOUNCEMENT_UNTIL_MAX_DAYS_AHEAD = 366 as const
+const DAY_MS = 86_400_000
+
+/** The epoch ms of the last millisecond of IST calendar day `day` (YYYY-MM-DD): 23:59:59.999 IST (UTC+05:30), or null
+ *  when `day` is not a real calendar day. An announcement's optional `until` is always such an instant. */
+export function announcementUntilOfDay(day: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (match === null) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const date = Number(match[3])
+  if (month < 1 || month > 12 || date < 1 || date > 31) return null
+  const start = Date.UTC(year, month - 1, date)
+  const check = new Date(start)
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== date) return null
+  return start + DAY_MS - INDIA_OFFSET_MS - 1
+}
+
+/** The IST calendar day (YYYY-MM-DD) of a day's number since the epoch; 'YYYY-MM-DD' days only. */
+function istDayNumber(day: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (match === null) return null
+  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return Number.isFinite(ms) ? ms / DAY_MS : null
+}
+
+/** True when `until` is the last millisecond of an IST calendar day from today (its day in IST, which counts as
+ *  allowed) through ANNOUNCEMENT_UNTIL_MAX_DAYS_AHEAD days ahead. A past day, a day further ahead, or any instant
+ *  that is not 23:59:59.999 IST of a real day is refused. Pure. */
+export function announcementUntilAllowed(until: number, nowMs: number): boolean {
+  if (!Number.isSafeInteger(until) || until <= 0) return false
+  const untilDay = indiaDayOf(until)
+  const today = indiaDayOf(nowMs)
+  if (untilDay === null || today === null) return false
+  if (announcementUntilOfDay(untilDay) !== until) return false
+  const a = istDayNumber(untilDay)
+  const b = istDayNumber(today)
+  if (a === null || b === null) return false
+  const days = a - b
+  return days >= 0 && days <= ANNOUNCEMENT_UNTIL_MAX_DAYS_AHEAD
+}
+
+/** POST /v1/admin/announce. text '' clears it (until, if sent, is ignored). The text must pass announcementText
+ *  (announcement.ts): plain text on one line, no link, no markup; anything else is 400 bad_request. until is
+ *  optional: the last millisecond of an IST calendar day (23:59:59.999 IST), epoch ms, from today through 366 days
+ *  ahead; a past day, a day further ahead or any other value is 400 bad_request. Absent: shown until removed. */
+export interface AdminAnnounceRequest extends AdminIdempotent { text: string; until?: number }
+/** before / after: the stored text ('' for none) as today; until is stored beside the text and is not repeated here.
+ *  The audit row records that an end date was set and its instant (never the text). */
 export type AdminAnnounceResponse = AdminActResponse<string>
-// /v1/me carries `announcement?: { id: string; text: string }` (api.ts MeResponse) only when one is set and the admin
-// is on; id is a short hash of the text, so a dismissal (kept per account in localStorage) ends when the text changes.
+// /v1/me carries `announcement?: { id: string; text: string }` (api.ts MeResponse) only when one is set, the admin
+// is on, and the request time is before `until` (or no end date was set); id is a short hash of the text, so a
+// dismissal (kept per account in localStorage) ends when the text changes.
 
 export interface AdminLaterRequests {
   'refusals': AdminRefusalsRequest; 'errors': AdminErrorsRequest; 'set-override': AdminSetOverrideRequest

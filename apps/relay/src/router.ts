@@ -600,7 +600,11 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
             override = meAdmin.override ?? {}
             if (meAdmin.announcement !== null) {
               const text = announcementText(meAdmin.announcement.text)
-              if (text !== null && text !== '') announcement = { id: meAdmin.announcement.id, text }
+              const until = meAdmin.announcement.until
+              // The request's clock: at or after the stored end instant the announcement is left out; no until
+              // (an old stored value or a set without an end date) behaves exactly as today.
+              const ended = until !== undefined && now.getTime() >= until
+              if (text !== null && text !== '' && !ended) announcement = { id: meAdmin.announcement.id, text }
             }
           } catch {
             bonus = null

@@ -7,7 +7,7 @@
 // `overrideAccounts`          AccountId[], at most OVERRIDE_ACCOUNTS_MAX                        (ledgerOverride.ts, AL-1)
 // `refusals:<day>:<account>`  Partial<Record<RefusalCode, number>>, swept after REFUSAL_KEEP_DAYS (admin/tally.ts, AL-2)
 // `errors:<day>`              Partial<Record<ErrorCode, number>>, swept after ERROR_KEEP_DAYS     (admin/tally.ts, AL-2)
-// `admin:announcement`        {text, id}; missing = none                                         (ledgerAdminLater.ts, AL-3)
+// `admin:announcement`        {text, id, until?}; missing = none                                (ledgerAdminLater.ts, AL-3)
 // A stored value of the wrong shape makes a claim or an admin op throw and write nothing (as ledgerBonus.ts); the
 // tally op instead overwrites an unreadable counter with a fresh one (a lost count never blocks a request).
 import type { Limits, MonthKey } from '@arzi/core/types'
@@ -74,9 +74,11 @@ export type AdminLaterRead =
   | { view: 'errors' }
 export type AdminLaterAct =
   | ({ act: 'setOverride'; advocate: AdvocateRef & { account: AccountId }; override: LimitOverride } & AdminLimits)
-  | { act: 'announce'; text: string }
+  /** until: the end instant of the announcement (epoch ms, 23:59:59.999 IST of an allowed day); absent: until removed. */
+  | { act: 'announce'; text: string; until?: number }
 /** Audit rows for the two new acts use AuditRow with action 'set-override' (email set, amount null) or 'announce'
- *  (every optional field null: the text itself is not copied into the audit). */
+ *  (email, service, kind and paused null: the text itself is not copied into the audit; amount holds the end instant
+ *  when an end date was set, else null). */
 export type AdminLaterAuditAction = 'set-override' | 'announce'
 export type AdminLaterOp =
   | { op: 'adminLaterRead'; session: AdminSessionClaim; nowMs: number; read: AdminLaterRead }
@@ -94,8 +96,9 @@ export interface AdminLaterResults {
   } | AdminRefused
   noteOutcome: null
   /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). Optional
-   *  on the type so a fake written before the field still typechecks; the real op always returns it. */
-  getMeAdmin: { bonus: Bonus; announcement: { id: string; text: string } | null; override?: LimitOverride }
+   *  on the type so a fake written before the field still typechecks; the real op always returns it. until: present
+   *  only when an end date was stored with the announcement; the router hides it from /v1/me at or after it. */
+  getMeAdmin: { bonus: Bonus; announcement: { id: string; text: string; until?: number } | null; override?: LimitOverride }
 }
 export type AdminLaterKeys = (op: AdminLaterOp, first?: ReadonlyMap<string, unknown>) => string[]
 /** Pure, like applyAdminOp: the session gate, rate check, done lookup and audit of v1 apply to adminLaterAct; reads

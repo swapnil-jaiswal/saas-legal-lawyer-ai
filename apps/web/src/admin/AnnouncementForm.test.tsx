@@ -31,4 +31,37 @@ describe('AnnouncementForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     await waitFor(() => expect(onAnnounce).toHaveBeenCalledWith({ text: '', idempotencyId: ID }));
   });
+
+  it('sends the end of the chosen IST day as until and shows that date', async () => {
+    const onAnnounce = vi.fn(async () => ({
+      ok: true as const, value: { result: 'applied' as const, before: '', after: 'Office closed on Monday.' },
+    }));
+    render(<AnnouncementForm current="" onAnnounce={onAnnounce} newId={() => ID} />);
+    fireEvent.change(screen.getByLabelText('Announcement'), { target: { value: 'Office closed on Monday.' } });
+    const date = screen.getByLabelText('Show until');
+    expect(date).toHaveAttribute('type', 'date');
+    fireEvent.change(date, { target: { value: '2030-01-16' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    await waitFor(() => expect(onAnnounce).toHaveBeenCalledTimes(1));
+    expect(onAnnounce).toHaveBeenCalledWith({
+      text: 'Office closed on Monday.', until: Date.UTC(2030, 0, 16, 18, 29, 59, 999), idempotencyId: ID,
+    });
+    expect(await screen.findByText(/Shown until 16 Jan 2030/)).toBeInTheDocument();
+    expect(screen.queryByText('No end date')).toBeNull();
+  });
+
+  it('shows the end date beside the current announcement, or No end date', () => {
+    const onAnnounce = vi.fn();
+    const UNTIL = Date.UTC(2030, 0, 16, 18, 29, 59, 999);
+    const view = render(
+      <AnnouncementForm current="Office closed on Monday." currentUntil={UNTIL} onAnnounce={onAnnounce}
+        newId={() => ID} />,
+    );
+    expect(screen.getByText(/Office closed on Monday\./)).toBeInTheDocument();
+    expect(screen.getByText(/Shown until 16 Jan 2030/)).toBeInTheDocument();
+    expect(screen.queryByText('No end date')).toBeNull();
+    view.unmount();
+    render(<AnnouncementForm current="Office closed on Monday." onAnnounce={onAnnounce} newId={() => ID} />);
+    expect(screen.getByText('No end date')).toBeInTheDocument();
+  });
 });
