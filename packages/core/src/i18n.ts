@@ -77,7 +77,7 @@ const BASE_WORDS: UiCatalogue = {
     en: 'The draft language and the numerals apply to new drafts. A draft keeps the language and the numerals it was made with, so changing these never alters a draft you already have.',
     hi: 'मसौदे की भाषा और अंक नए मसौदों पर लागू होते हैं। हर मसौदा उसी भाषा और उन्हीं अंकों के साथ रहता है जिनके साथ वह बना था, इसलिए इन्हें बदलने से आपके मौजूदा मसौदे नहीं बदलते।',
   },
-  'settings.legacy_font': { en: 'Legacy font (Shusha)', hi: 'पुराना फ़ॉन्ट (Shusha)' },
+  // Kept for the language-settings data contract: legacyFont.warningKey names this entry, though no screen shows it.
   'settings.legacy_font_warning': {
     en: 'Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.',
     hi: 'Shusha जैसे पुराने फ़ॉन्ट समर्थित नहीं हैं। मसौदे Unicode में लिखे जाते हैं, जिन्हें Word और ई-फाइलिंग पोर्टल पढ़ते हैं।',

@@ -90,8 +90,12 @@ export interface ComparePanelProps {
    * rows with that key. Without this list the picker offers each of them and two children share one key.
    */
   documentIds?: readonly string[]
-  /** Handed one paragraph of a copy: the workspace adds it to the section as a new revision. */
-  onTakeParagraph(sectionId: SectionId, paragraph: Paragraph): void
+  /**
+   * Handed one paragraph of a copy: the workspace adds it to the section as a new revision. It may first ask about
+   * unsaved words in that section; it then answers false and calls `onTaken` once the paragraph is in (never, if the
+   * advocate keeps editing).
+   */
+  onTakeParagraph(sectionId: SectionId, paragraph: Paragraph, onTaken?: () => void): boolean | void
 }
 
 export const ComparePanel = ({
@@ -184,8 +188,7 @@ export const ComparePanel = ({
 
   const take = (paragraph: Paragraph): void => {
     if (section === undefined) return
-    onTakeParagraph(section.id, paragraph)
-    setTaken(true)
+    if (onTakeParagraph(section.id, paragraph, () => setTaken(true)) !== false) setTaken(true)
   }
 
   return (

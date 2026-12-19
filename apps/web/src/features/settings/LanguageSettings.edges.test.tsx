@@ -40,19 +40,19 @@ describe('LanguageSettings side by side', () => {
     expect(first).not.toHaveBeenCalled();
   });
 
-  it('keeps the legacy font off even when the numerals option is on', () => {
+  it('keeps the numerals option when the legacy font option is gone', () => {
     render(<LanguageSettings {...base} draftLanguage="hi" devanagariNumerals />);
     expect(screen.getByLabelText('[settings.devanagari_numerals]')).toBeChecked();
-    const legacy = screen.getByLabelText('[settings.legacy_font]');
-    expect(legacy).not.toBeChecked();
-    expect(legacy).toBeDisabled();
+    expect(screen.queryByLabelText('[settings.legacy_font]')).toBeNull();
+    expect(screen.queryByText('[settings.legacy_font_warning]')).toBeNull();
   });
 
-  it('says nothing about variants when the draft is in English', () => {
+  it('says nothing about a legacy font when the draft is in English', () => {
     render(<LanguageSettings {...base} />);
-    // The numerals option is there but off limits; the warning about the old font is always said.
+    // The numerals option is there but off limits; no legacy font control or warning is drawn.
     expect(screen.getByLabelText('[settings.devanagari_numerals]')).toBeDisabled();
-    expect(screen.getByText('[settings.legacy_font_warning]')).toBeInTheDocument();
+    expect(screen.queryByText('[settings.legacy_font_warning]')).toBeNull();
+    expect(screen.queryByText('[polish_q.more_typing_options]')).toBeNull();
   });
 });
 

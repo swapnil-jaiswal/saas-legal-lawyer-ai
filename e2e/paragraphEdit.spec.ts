@@ -1,7 +1,9 @@
 // The main path of piece N1 in a real browser at port 5510: a drafted paragraph is changed by hand, the change is
 // marked as the advocate's own, the section's approval lapses, one step of undo puts the model's words back, a new
 // draft by the model asks before it replaces the advocate's words, and the mark is still there after the draft is
-// closed and opened again. Only the outside world is faked (Google and the relay, see fixtures/flow.ts).
+// closed and opened again. On the paper (Reading view) the same editor opens in place of the paragraph, carries its
+// typed words between the paper and the cards, and is never open twice for one paragraph.
+// Only the outside world is faked (Google and the relay, see fixtures/flow.ts).
 import { expect, test, type Page } from '@playwright/test';
 import {
   BARE_FACTS, NAME_A, expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab, showDrafts, signIn,
@@ -80,8 +82,8 @@ test('a drafted paragraph is edited by hand, and the model asks before it replac
   const drafted = (await card.getByRole('listitem').first().innerText()).trim();
 
   // Stage 6 reading view: the paragraph is selectable text, with a visible Edit paragraph button named for it; the
-  // button opens the section cards with that paragraph's editor open and the focus in its text box, in one press
-  // (review 7); the paper mounts no editor of its own.
+  // button opens the paragraph editor in place of that paragraph on the paper, with the focus in its text box, in one
+  // press (the owner's decision, cut 2). One editor per paragraph on the whole Draft screen: the card's stays closed.
   await page.getByRole('button', { name: 'Reading view' }).click();
   const sheet = page.getByRole('article', { name: 'Reading view' });
   await expect(sheet).toContainText(NAME_A);
@@ -90,15 +92,46 @@ test('a drafted paragraph is edited by hand, and the model asks before it replac
   const editParagraph = sheet.getByRole('button', { name: 'Edit paragraph 1' });
   await expect(editParagraph).toBeVisible();
   await editParagraph.click();
-  const opened = card.getByRole('textbox', { name: 'Paragraph text' });
+  const opened = sheet.getByRole('textbox', { name: 'Paragraph text' });
   await expect(opened).toBeFocused();
   await expect(opened).toHaveValue(new RegExp(NAME_A.replace(' ', '\\s')));
-  await expect.poll(() => page.evaluate<string>('document.activeElement?.closest("li")?.id ?? ""')).toMatch(/^paragraph-/);
-  // Back on the paper, the same paragraph takes the focus again; the cards then hold the closed paragraph.
+  await expect.poll(() => page.evaluate<boolean>('document.activeElement?.closest("article") !== null')).toBe(true);
+  // Every paragraph editor box on the page, shown or hidden: the box the Paragraph text label names.
+  const paragraphBoxes = (): Promise<number> => page.evaluate<number>(
+    'Array.from(document.querySelectorAll("textarea")).filter((el) => Array.from(el.labels ?? []).some((l) => l.textContent === "Paragraph text")).length');
+  expect(await paragraphBoxes()).toBe(1);
+  await expectNoHorizontalScroll(page, WIDTH, 'the paper with a paragraph open');
+  // Review 10: printed with the editor open, the paper prints the stored paragraph, never the box or its notes.
+  await page.emulateMedia({ media: 'print' });
+  const printed = sheet.locator('[data-print-only]');
+  await expect(opened).toBeHidden();
+  await expect(sheet.getByText('Paragraph text', { exact: true })).toBeHidden();
+  await expect(sheet.getByRole('button', { name: 'Save' })).toBeHidden();
+  await expect(printed).toBeVisible();
+  await expect(printed).toContainText(NAME_A);
+  await page.emulateMedia({ media: 'screen' });
+  await expect(printed).toBeHidden();
+  await expect(opened).toBeVisible();
+  // Escape with nothing changed closes it, and the focus goes back to that Edit paragraph button.
   await opened.press('Escape');
-  await page.getByRole('button', { name: 'Reading view' }).click();
-  await expect(page.getByRole('article', { name: 'Reading view' }).getByRole('button', { name: 'Edit paragraph 1' })).toBeFocused();
+  await expect(sheet.getByRole('textbox')).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Edit paragraph 1' })).toBeFocused();
+  // Typed words go with the open editor between the paper and the cards, and Escape asks before dropping them.
+  await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
+  await opened.fill('Words typed on the paper.');
   await page.getByRole('button', { name: 'Edit sections' }).click();
+  await expect(card.getByRole('textbox', { name: 'Paragraph text' })).toHaveValue('Words typed on the paper.');
+  expect(await paragraphBoxes()).toBe(1);
+  await page.getByRole('button', { name: 'Reading view' }).click();
+  await expect(opened).toHaveValue('Words typed on the paper.');
+  expect(await paragraphBoxes()).toBe(1);
+  await opened.press('Escape');
+  await sheet.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(sheet.getByRole('textbox')).toHaveCount(0);
+  await expect(sheet).toContainText(NAME_A);
+  await expect(sheet.getByRole('button', { name: 'Edit paragraph 1' })).toBeFocused();
+  await page.getByRole('button', { name: 'Edit sections' }).click();
+  await expect(card.getByRole('textbox', { name: 'Paragraph text' })).toHaveCount(0);
 
   // An approved section. The approval is what the edit must take away.
   await card.getByRole('button', { name: 'Approve' }).click();
@@ -122,6 +155,22 @@ test('a drafted paragraph is edited by hand, and the model asks before it replac
   await expect(card).not.toContainText(MINE);
   await expect(card).toContainText(drafted.split('\n').slice(-1)[0] ?? '');
   await expect(card.getByText('Edited by you')).toHaveCount(0);
+
+  // Saved on the paper, in place: the paper reads the new words, the focus is back on its Edit button, and the card
+  // reads them too, marked as the advocate's own.
+  await page.getByRole('button', { name: 'Reading view' }).click();
+  await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
+  await sheet.getByRole('textbox', { name: 'Paragraph text' }).fill('Words saved on the paper.');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet.getByRole('textbox')).toHaveCount(0);
+  await expect(sheet).toContainText('Words saved on the paper.');
+  await expect(sheet.getByRole('button', { name: 'Edit paragraph 1' })).toBeFocused();
+  // Review 10: the one step of Undo outlives the editor the save closed, beside Edit paragraph and on the card.
+  await expect(sheet.getByRole('button', { name: 'Undo paragraph 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit sections' }).click();
+  await expect(card).toContainText('Words saved on the paper.');
+  await expect(card.getByText('Edited by you')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Undo' })).toBeVisible();
 
   // The mark is stored: close the draft, open it again, and it is still there.
   await editAndSave(page, MINE);

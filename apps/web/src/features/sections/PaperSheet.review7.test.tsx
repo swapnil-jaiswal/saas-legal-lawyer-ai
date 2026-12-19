@@ -1,7 +1,8 @@
 // Review 7 on the paper sheet: the List of dates reads as the Word file prints it (the template's heading, columns and
 // inclusion; rows waiting for a check are counted, never called "no dates"); Approve waits while its section is being
-// drafted and the sheet holds one navy primary; the paper's way to a section is "Change this section"; the paper mounts
-// no paragraph editor and gives the focus back to the paragraph it was left from; a citation carries its offset.
+// drafted and the sheet holds one navy primary; the paper's way to a section is "Change this section"; the paper draws
+// a paragraph editor only where the workspace holds one open (PaperSheet.inPlace.test.tsx) and gives the focus back to
+// the paragraph it was left from; a citation carries its offset.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -148,7 +149,7 @@ describe('PaperSheet: approval and the one primary', () => {
 });
 
 describe('PaperSheet: editing a paragraph', () => {
-  it('mounts no editor on the paper: "Edit paragraph" asks the workspace to open it', async () => {
+  it('"Edit paragraph" asks the workspace to open it: the paper draws no editor the workspace does not hold open', async () => {
     const { props } = setup({ sections: { grounds: drafted('grounds', ['First.', 'Second.']) } });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Edit paragraph 2' }));

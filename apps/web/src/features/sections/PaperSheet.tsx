@@ -1,10 +1,14 @@
 // Sections read as the petition on paper (decision 6.3, cut 1). The paragraphs are text the advocate can select and
-// copy; a visible "Edit paragraph" button beside each one opens today's editor for it. The readings are the
+// copy; a visible "Edit paragraph" button beside each one opens the paragraph editor in place of that paragraph, on
+// the paper (cut 2, the owner's decision): the same editor the cards use, with its Save, Cancel and Escape, its
+// unsaved-edit report and its drafting lock. The workspace holds which editors are open, so a paragraph is never
+// open on the paper and on its card at once. The readings are the
 // document's sections in catalogue order, with every paragraph text passed through `render` and its label from
 // `labels`, as the section cards draw them. Only a model-built section offers "Draft this section": the sections
 // put together by code say where they come from instead.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { Basis, MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { CourtTemplateV1, IndexColumnKey } from '@arzi/core/courtFormat';
@@ -19,6 +23,8 @@ import { useT } from '../../i18n/language';
 import { Fold } from '../../ui/Fold';
 import { paperCitationStyle, paperCitationText } from '../authorities/paperCitation';
 import type { PaperCitationLinkProps } from '../authorities/paperCitation';
+import { SectionParagraphEditor } from './ParagraphEditor';
+import type { OpenParagraphEditor } from './SectionsScreen';
 import './paperSheet.css';
 
 /**
@@ -89,6 +95,21 @@ export interface PaperSheetProps extends PaperCitationLinkProps {
   listOfDates?: PaperListOfDates;
   /** The section being drafted now: its Approve waits, as on the card. */
   busy?: string | null;
+  /**
+   * The paragraphs whose editor is open on the paper (the workspace holds them). Each draws the paragraph editor in
+   * place of its paragraph; without `onEditParagraph` the paper edits nothing and draws none.
+   */
+  editing?: readonly OpenParagraphEditor[];
+  /** Stores the advocate's words in a paragraph, as the cards do; absent: the paper offers no editor in place. */
+  onEditParagraph?(sectionId: string, paragraphId: string, text: string): ParagraphSnapshot | null | void;
+  onUndoParagraphEdit?(sectionId: string, paragraphId: string, before: ParagraphSnapshot): void;
+  /**
+   * The one step of Undo of a paragraph, held by the workspace so a save on the paper (which closes and unmounts the
+   * editor) still offers it: an Undo button stands beside that paragraph's "Edit paragraph", here and on its card.
+   */
+  undoOf?(sectionId: string, paragraphId: string): ParagraphSnapshot | null;
+  /** The editor on the paper closed (Save, Cancel, Escape, Discard): the workspace forgets it. */
+  onCloseParagraph?(sectionId: string, paragraphId: string): void;
   /** The paragraph (or, with an empty paragraph id, the section) the paper was left from: focused when it opens. */
   returnTo?: { sectionId: string; paragraphId: string } | null;
   /** Called once the paper has read a `returnTo` on opening, so the workspace can clear it: a later visit to the
@@ -158,6 +179,33 @@ const BASIS_OPTIONS: readonly { value: Basis; labelKey: string }[] = [
   { value: 'legal_advice', labelKey: 'sections.basis.legal_advice' },
 ];
 
+/**
+ * The focus back on the paper for `key` (section:paragraph): the text box of that paragraph's editor when it is open
+ * on the paper (for a whole section, the first editor open in it), else its Edit button when it can take the focus,
+ * else the paragraph itself, else its section's heading (tabIndex -1, out of the Tab order), so the focus never falls
+ * to the page.
+ */
+const focusOnPaper = (root: HTMLElement, key: string, sectionId: string): void => {
+  const editing = Array.from(root.querySelectorAll<HTMLElement>('[data-editing]')).find((el) =>
+    (key === `${sectionId}:` ? el.dataset.editing?.startsWith(key) === true : el.dataset.editing === key));
+  const box = editing?.querySelector<HTMLTextAreaElement>('textarea:not([disabled])') ?? null;
+  if (box !== null) {
+    if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ block: 'center' });
+    box.focus();
+    return;
+  }
+  const button = Array.from(root.querySelectorAll<HTMLElement>('[data-return]')).find((el) => el.dataset.return === key);
+  const usable = button !== undefined && !(button instanceof HTMLButtonElement && button.disabled);
+  const target: HTMLElement | undefined = usable ? button
+    : Array.from(root.querySelectorAll<HTMLElement>('[data-return-para]')).find((el) => el.dataset.returnPara === key)
+      ?? Array.from(root.querySelectorAll<HTMLElement>('[data-return-section]'))
+        .find((el) => el.dataset.returnSection === sectionId);
+  if (target === undefined) return;
+  if (!usable && !target.hasAttribute('tabindex')) target.tabIndex = -1;
+  if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
+  target.focus();
+};
+
 const statusKey = (draft: SectionDraft | undefined, hasText: boolean): string => {
   if (!hasText) return 'stagesix_paper.status_not_drafted';
   if (draft?.status === 'approved') return 'sections.approved';
@@ -167,7 +215,7 @@ const statusKey = (draft: SectionDraft | undefined, hasText: boolean): string =>
 export function PaperSheet({
   catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, chronology, listOfDates, onAddDates,
   onApprove, onSetBasis, onOpenAuthority, isListedAuthority, busy = null, returnTo = null,
-  onReturnUsed,
+  onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf,
 }: PaperSheetProps) {
   const t = useT();
   // Catalogue order is the order on the page: filter, never sort.
@@ -196,21 +244,34 @@ export function PaperSheet({
     if (back === null || root === null) return;
     // Used once: the workspace clears it, whether or not the paragraph is still on the paper.
     returnUsedRef.current?.();
-    const key = `${back.sectionId}:${back.paragraphId}`;
-    const button = Array.from(root.querySelectorAll<HTMLElement>('[data-return]')).find((el) => el.dataset.return === key);
     // The Edit button when it can take the focus. While its section is being drafted the button is disabled, and a
-    // paragraph may be gone after a redraft: then the paragraph itself, else its section's heading, takes the focus
-    // (tabIndex -1, out of the Tab order), so the focus never falls to the page.
-    const usable = button !== undefined && !(button instanceof HTMLButtonElement && button.disabled);
-    const target: HTMLElement | undefined = usable ? button
-      : Array.from(root.querySelectorAll<HTMLElement>('[data-return-para]')).find((el) => el.dataset.returnPara === key)
-        ?? Array.from(root.querySelectorAll<HTMLElement>('[data-return-section]'))
-          .find((el) => el.dataset.returnSection === back.sectionId);
-    if (target === undefined) return;
-    if (!usable && !target.hasAttribute('tabindex')) target.tabIndex = -1;
-    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
-    target.focus();
+    // paragraph may be gone after a redraft: then the paragraph itself, else its section's heading, takes the focus.
+    focusOnPaper(root, `${back.sectionId}:${back.paragraphId}`, back.sectionId);
   }, []);
+
+  const isEditing = (sectionId: string, paragraphId: string): boolean => onEditParagraph !== undefined
+    && editing.some((open) => open.sectionId === sectionId && open.paragraphId === paragraphId);
+  // An editor on the paper that closed (Save, Cancel, Escape, Discard) gives the focus back to its Edit button once
+  // the paragraph is drawn again, unless the focus has already gone somewhere else on purpose (a change of stage).
+  const [refocus, setRefocus] = useState<{ sectionId: string; paragraphId: string } | null>(null);
+  // The editor the advocate opened here with "Edit paragraph" (section:paragraph): it takes the focus once it is on
+  // the paper. An editor carried here from the cards by a switch of view is not in it and leaves the focus alone.
+  const [focusEditor, setFocusEditor] = useState<string | null>(null);
+  // An open request that never put its editor on the paper (the workspace kept it closed) leaves no armed focus
+  // behind: a later arrival of that editor (carried from the cards) would otherwise take the focus unasked.
+  const focusEditorShown = focusEditor !== null && editing.some((open) => `${open.sectionId}:${open.paragraphId}` === focusEditor)
+    && onEditParagraph !== undefined;
+  useEffect(() => {
+    if (focusEditor !== null && !focusEditorShown) setFocusEditor(null);
+  }, [focusEditor, focusEditorShown]);
+  useEffect(() => {
+    const root = sheetRef.current;
+    if (refocus === null || root === null) return;
+    setRefocus(null);
+    const active = globalThis.document.activeElement;
+    if (active !== null && active !== globalThis.document.body && !root.contains(active)) return;
+    focusOnPaper(root, `${refocus.sectionId}:${refocus.paragraphId}`, refocus.sectionId);
+  }, [refocus]);
 
   const outline = (
     <nav className="paper-sheet__outline" aria-label={t('stagesix_paper.outline')}>
@@ -247,7 +308,9 @@ export function PaperSheet({
         {shown.map((spec) => {
           const draft = sections[spec.id];
           const current = revisionInForce(draft);
-          const paragraphs = current === null ? [] : current.paragraphs.filter((p) => p.text.trim() !== '');
+          // A paragraph whose editor is open stays on the paper even while its words are empty.
+          const paragraphs = current === null ? []
+            : current.paragraphs.filter((p) => p.text.trim() !== '' || isEditing(spec.id, p.id));
           const title = titleInLang(t, spec.title);
           // An empty model-built section is one 56 px row: its name and state on the left, the way to draft it on
           // the right. No heading and no short rule, so drafted prose keeps the weight on the page.
@@ -319,6 +382,12 @@ export function PaperSheet({
             );
           }
           const asksBasis = onSetBasis !== undefined && sectionAsksBasis(spec.document, spec.id);
+          // The editor's name for the Dictate bar is the card's, worked out the same way: the label, else the
+          // paragraph's place in its section, or the closing paragraph of a numbered section.
+          const all = current === null ? [] : current.paragraphs;
+          let lastPrinted = -1;
+          all.forEach((p, at) => { if (p.text.trim() !== '') lastPrinted = at; });
+          const sectionHasLabels = all.some((p) => labels.has(p.id));
           return (
             <section key={spec.id} className="paper-sheet__section" aria-label={title}>
               <h2 className="paper-sheet__heading" data-return-section={spec.id}>{title}</h2>
@@ -326,10 +395,89 @@ export function PaperSheet({
                 <p className="paper-sheet__empty">{t('stagesix_paper.code_section_note')}</p>
               ) : paragraphs.map((paragraph) => {
                 const label = labels.get(paragraph.id);
+                const basis = asksBasis ? (
+                  <div className="paper-sheet__basis">
+                    <label htmlFor={`paper-basis-${spec.id}-${paragraph.id}`}>
+                      {t('polish_paper.basis_of_verification')}
+                    </label>
+                    <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 44 }}
+                      value={paragraph.basis ?? ''} disabled={busy === spec.id}
+                      onChange={(event) => onSetBasis?.(spec.id, paragraph.id,
+                        event.target.value === '' ? null : event.target.value as Basis)}>
+                      <option value="">{t('polish_paper.choose_basis')}</option>
+                      {BASIS_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null;
+                const rowKey = `${spec.id}:${paragraph.id}`;
+                const paraClass = label === undefined ? 'paper-sheet__para paper-sheet__para--nolabel' : 'paper-sheet__para';
+                if (isEditing(spec.id, paragraph.id)) {
+                  const at = all.findIndex((p) => p.id === paragraph.id);
+                  return (
+                    <div key={paragraph.id} className="paper-sheet__para-row paper-sheet__para-row--editing"
+                      data-editing={rowKey}>
+                      {/* Printed in place of the editor: the paragraph as stored, never the box, its notes or the
+                          unsaved words. The screen hides it (paperSheet.css), and so do screen readers. */}
+                      <p className={`${paraClass} paper-sheet__print-only`} data-print-only="" aria-hidden="true">
+                        {label === undefined ? null : (
+                          <>
+                            <span className="paper-sheet__para-label">{label}</span>{' '}
+                          </>
+                        )}
+                        {/* Plain text: the citation links are buttons, and the print hides this row's buttons. */}
+                        <span className="paper-sheet__para-text">{render(paragraph.text)}</span>
+                      </p>
+                      <SectionParagraphEditor
+                        paragraph={paragraph}
+                        label={label}
+                        sectionId={spec.id}
+                        sectionTitle={title}
+                        position={at + 1}
+                        closing={label === undefined && at === lastPrinted && sectionHasLabels}
+                        render={render}
+                        disabled={busy === spec.id}
+                        onSave={(paragraphId, text) => onEditParagraph?.(spec.id, paragraphId, text)}
+                        onUndo={onUndoParagraphEdit === undefined ? undefined
+                          : (paragraphId, before) => onUndoParagraphEdit(spec.id, paragraphId, before)}
+                        {...(undoOf === undefined ? {} : { undoSnapshot: undoOf(spec.id, paragraph.id) })}
+                        open
+                        focusOnOpen={focusEditor === rowKey}
+                        onFocused={() => setFocusEditor((current) => (current === rowKey ? null : current))}
+                        onOpenChange={(open) => {
+                          if (open) return;
+                          setFocusEditor((current) => (current === rowKey ? null : current));
+                          setRefocus({ sectionId: spec.id, paragraphId: paragraph.id });
+                          onCloseParagraph?.(spec.id, paragraph.id);
+                        }}
+                      />
+                      {basis}
+                    </div>
+                  );
+                }
+                const undo = onUndoParagraphEdit === undefined || undoOf === undefined ? null
+                  : undoOf(spec.id, paragraph.id);
+                const editButton = (
+                  <button
+                    type="button"
+                    className="paper-sheet__edit"
+                    data-return={rowKey}
+                    disabled={busy === spec.id}
+                    aria-label={label === undefined
+                      ? t('stagesix_paper.edit_paragraph')
+                      : t('stagesix_paper.edit_paragraph_named', { label })}
+                    onClick={() => {
+                      setFocusEditor(rowKey);
+                      onOpenParagraph(spec.id, paragraph.id);
+                    }}
+                  >
+                    {t('stagesix_paper.edit_paragraph')}
+                  </button>
+                );
                 return (
                   <div key={paragraph.id} className="paper-sheet__para-row">
-                    <p className={label === undefined ? 'paper-sheet__para paper-sheet__para--nolabel' : 'paper-sheet__para'}
-                      data-return-para={`${spec.id}:${paragraph.id}`}>
+                    <p className={paraClass} data-return-para={rowKey}>
                       {label === undefined ? null : (
                         <>
                           <span className="paper-sheet__para-label">{label}</span>{' '}
@@ -339,34 +487,28 @@ export function PaperSheet({
                         {paragraphWords(paragraph.text, paragraph.id, render, onOpenAuthority, isListedAuthority)}
                       </span>
                     </p>
-                    <button
-                      type="button"
-                      className="paper-sheet__edit"
-                      data-return={`${spec.id}:${paragraph.id}`}
-                      disabled={busy === spec.id}
-                      aria-label={label === undefined
-                        ? t('stagesix_paper.edit_paragraph')
-                        : t('stagesix_paper.edit_paragraph_named', { label })}
-                      onClick={() => onOpenParagraph(spec.id, paragraph.id)}
-                    >
-                      {t('stagesix_paper.edit_paragraph')}
-                    </button>
-                    {asksBasis ? (
-                      <div className="paper-sheet__basis">
-                        <label htmlFor={`paper-basis-${spec.id}-${paragraph.id}`}>
-                          {t('polish_paper.basis_of_verification')}
-                        </label>
-                        <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 44 }}
-                          value={paragraph.basis ?? ''} disabled={busy === spec.id}
-                          onChange={(event) => onSetBasis?.(spec.id, paragraph.id,
-                            event.target.value === '' ? null : event.target.value as Basis)}>
-                          <option value="">{t('polish_paper.choose_basis')}</option>
-                          {BASIS_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
-                          ))}
-                        </select>
+                    {undo === null ? editButton : (
+                      // The one step of Undo after a save, on the paper as on the card, beside "Edit paragraph": the
+                      // words the save replaced go back into the draft, and the focus goes to the Edit button.
+                      <div className="paper-sheet__para-actions">
+                        {editButton}
+                        <button
+                          type="button"
+                          className="paper-sheet__edit"
+                          disabled={busy === spec.id}
+                          aria-label={label === undefined
+                            ? t('paragraph_edit.undo')
+                            : t('design_x.undo_paragraph_named', { label })}
+                          onClick={() => {
+                            onUndoParagraphEdit?.(spec.id, paragraph.id, undo);
+                            setRefocus({ sectionId: spec.id, paragraphId: paragraph.id });
+                          }}
+                        >
+                          {t('paragraph_edit.undo')}
+                        </button>
                       </div>
-                    ) : null}
+                    )}
+                    {basis}
                   </div>
                 );
               })}

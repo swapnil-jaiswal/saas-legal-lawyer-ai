@@ -5,6 +5,7 @@ import { LanguageSettings } from './LanguageSettings'
 import { DocTypePicker } from '../doctype/DocTypePicker'
 import { applyDocumentLang, createUiLanguageStore } from '../../lib/uiLanguage'
 import { UI_LANG_STORAGE_KEY } from '../../contractNext'
+import { translate } from '@arzi/core/i18n'
 
 const t = (key: string): string => `[${key}]`
 const base = { t, uiLang: 'en' as const, onUiLang: () => undefined, draftLanguage: 'en' as const,
@@ -31,6 +32,18 @@ describe('LanguageSettings', () => {
     expect(onDraftLanguage).toHaveBeenCalledWith('hi')
   })
 
+  it('leaves out the legacy font option and its words in Hindi, keeping the working typing options', () => {
+    const th = (key: string): string => translate('hi', key)
+    render(
+      <LanguageSettings {...base} t={th} draftLanguage="hi" onHindiSound={() => undefined} />,
+    )
+    expect(screen.queryByRole('checkbox', { name: /Legacy font|Shusha|पुराना फ़ॉन्ट/ })).toBeNull()
+    expect(screen.queryByText(/Shusha|पुराना फ़ॉन्ट/)).toBeNull()
+    expect(screen.queryByText('टाइपिंग के और विकल्प')).toBeNull()
+    expect(screen.getByRole('checkbox', { name: 'अंक देवनागरी में लिखें' })).toBeEnabled()
+    expect(screen.getByRole('checkbox', { name: 'अंग्रेज़ी अक्षरों से हिन्दी लिखें' })).toBeInTheDocument()
+  })
+
   it('offers Devanagari numerals only for a Hindi draft', () => {
     const onDevanagariNumerals = vi.fn()
     const { rerender } = render(<LanguageSettings {...base} onDevanagariNumerals={onDevanagariNumerals} />)
@@ -42,22 +55,22 @@ describe('LanguageSettings', () => {
     expect(onDevanagariNumerals).toHaveBeenCalledWith(true)
   })
 
-  it('shows the legacy font as a disabled, unchecked setting with its warning tied to it', () => {
+  it('no longer offers the legacy font option, and keeps the working numerals box', () => {
     render(<LanguageSettings {...base} draftLanguage="hi" />)
-    const legacy = screen.getByLabelText('[settings.legacy_font]')
-    expect(legacy).toBeDisabled()
-    expect(legacy).not.toBeChecked()
-    expect(legacy).toHaveAccessibleDescription('[settings.legacy_font_warning]')
+    expect(screen.queryByRole('checkbox', { name: '[settings.legacy_font]' })).toBeNull()
+    expect(screen.queryByText('[settings.legacy_font]')).toBeNull()
+    expect(screen.queryByText('[settings.legacy_font_warning]')).toBeNull()
+    expect(screen.getByRole('checkbox', { name: '[settings.devanagari_numerals]' })).toBeEnabled()
   })
 
-  it('keeps the legacy font collapsed under More typing options, with a plain grey warning', () => {
-    render(<LanguageSettings {...base} draftLanguage="hi" />)
-    const details = screen.getByText('[polish_q.more_typing_options]').closest('details')
-    expect(details).not.toBeNull()
-    expect(details).not.toHaveAttribute('open')
-    const warning = screen.getByText('[settings.legacy_font_warning]')
-    expect(warning.className).toContain('muted')
-    expect(warning.className).not.toContain('callout--warn')
+  it('has no More typing options fold of its own and draws the working options in sight', () => {
+    const { container } = render(<LanguageSettings {...base} draftLanguage="hi" />)
+    expect(screen.queryByText('[polish_q.more_typing_options]')).toBeNull()
+    expect(container.querySelector('details')).toBeNull()
+    expect(screen.getByLabelText('[settings.devanagari_numerals]')).toBeVisible()
+    // The Hindi by sound switch and its own Typing options fold are not part of the language settings card here.
+    expect(screen.getByRole('radiogroup', { name: '[settings.ui_language]' })).toBeInTheDocument()
+    expect(screen.getByRole('radiogroup', { name: '[settings.draft_language]' })).toBeInTheDocument()
   })
 })
 

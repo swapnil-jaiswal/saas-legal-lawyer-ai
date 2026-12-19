@@ -1,8 +1,10 @@
-// Review 7 on the section cards: "Earlier versions" only once there is an earlier one; the paper's "Edit paragraph"
-// opens that paragraph's editor in the card, focus in its text box, in one press; and the basis field reads
+// Review 7 on the section cards: "Earlier versions" only once there is an earlier one; a paragraph editor the workspace
+// holds open on the cards opens with the focus in its text box (one editor per paragraph: one open on the paper stays
+// closed here); and the basis field reads
 // "Basis of verification" with "Choose…" and a hint that says who swears to the paragraphs.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import { SectionsScreen } from './SectionsScreen';
 
@@ -45,19 +47,39 @@ describe('SectionCard: Earlier versions', () => {
   });
 });
 
-describe('SectionsScreen: Edit paragraph from the paper', () => {
-  it('opens that paragraph\'s editor with the focus in its text box, in the one request', () => {
+describe('SectionsScreen: the paragraph editors the workspace holds open', () => {
+  // Review 10 (X1, item 6): an editor the workspace carries onto the cards (a switch of view) opens without taking the
+  // focus; only the advocate's own Edit (or Show) moves the focus into the box. Before, a carried box took it.
+  it('opens the editor of a paragraph held open on the cards, leaving the focus alone, and no other', () => {
     setup({ onEditParagraph, onUndoParagraphEdit, labels: new Map([['p1', '1'], ['p2', '2']]),
-      focusParagraph: { sectionId: 'grounds', paragraphId: 'p2', nonce: 1, edit: true } });
+      openEditors: [{ sectionId: 'grounds', paragraphId: 'p2' }], onEditorOpen: vi.fn() });
     const boxes = screen.getAllByRole('textbox').filter((box) => box.tagName === 'TEXTAREA'
       && (box as HTMLTextAreaElement).value === 'Second ground.');
     expect(boxes).toHaveLength(1);
-    expect(document.activeElement).toBe(boxes[0]);
+    expect(document.activeElement).not.toBe(boxes[0]);
+    expect(document.activeElement).toBe(document.body);
     // Only the asked paragraph opens.
     expect(screen.getAllByRole('textbox').some((box) => (box as HTMLTextAreaElement).value === 'First ground.')).toBe(false);
   });
 
-  it('still only focuses the paragraph, with no editor opened, when the request is not an edit', () => {
+  it('keeps every card editor closed while the paragraph is open on the paper (not in the list)', () => {
+    setup({ onEditParagraph, onUndoParagraphEdit, openEditors: [], onEditorOpen: vi.fn() });
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+  });
+
+  it('tells the workspace when a card editor is opened and closed, under its own section', async () => {
+    const onEditorOpen = vi.fn();
+    const { props, rerender } = setup({ onEditParagraph, onUndoParagraphEdit, openEditors: [], onEditorOpen });
+    await userEvent.click(card('Grounds').getAllByRole('button', { name: 'Edit' })[1]!);
+    expect(onEditorOpen).toHaveBeenLastCalledWith('grounds', 'p2', true);
+    rerender(<SectionsScreen {...props} openEditors={[{ sectionId: 'grounds', paragraphId: 'p2' }]} />);
+    // Opened by the advocate's own Edit: the box takes the focus.
+    expect(document.activeElement).toBe(card('Grounds').getByRole('textbox', { name: 'Paragraph text' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    expect(onEditorOpen).toHaveBeenLastCalledWith('grounds', 'p2', false);
+  });
+
+  it('still only focuses the paragraph, with no editor opened, for a focus request', () => {
     setup({ onEditParagraph, onUndoParagraphEdit,
       focusParagraph: { sectionId: 'grounds', paragraphId: 'p2', nonce: 1 } });
     expect(screen.getAllByRole('textbox').some((box) => (box as HTMLTextAreaElement).value === 'Second ground.')).toBe(false);

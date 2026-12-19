@@ -19,7 +19,4 @@ export const polishQWords: UiCatalogue = {
     en: 'Names are masked before anything leaves this computer.',
     hi: 'इस कंप्यूटर से कुछ भी जाने से पहले नाम छिपाए जाते हैं।',
   },
-
-  // Settings: the legacy font sits collapsed under this heading.
-  'polish_q.more_typing_options': { en: 'More typing options', hi: 'टाइपिंग के और विकल्प' },
 }

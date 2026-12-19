@@ -176,6 +176,27 @@ for (const width of WIDTHS) {
   });
 }
 
+// ---- settings screen --------------------------------------------------------------------------------------------
+
+for (const width of WIDTHS) {
+  test(`settings screen is named and no longer offers the legacy font option (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await fakeWorld(page);
+    await page.goto('/');
+    await signIn(page);
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await expectNamedControls(page, 'Settings');
+    // The dead Legacy font checkbox and its More typing options fold are gone; the working options stay.
+    await expect(page.getByRole('checkbox', { name: 'Legacy font (Shusha)' })).toHaveCount(0);
+    await expect(page.getByText('Legacy font (Shusha)')).toHaveCount(0);
+    await expect(page.getByText('More typing options', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('checkbox', { name: 'Write numbers in Devanagari' })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeVisible();
+    if (width === 375) await expectReflowAt200(page, 'Settings');
+  });
+}
+
 // ---- export screen (P4-WEB-WIRING) ------------------------------------------------------------------------------
 
 for (const width of WIDTHS) {

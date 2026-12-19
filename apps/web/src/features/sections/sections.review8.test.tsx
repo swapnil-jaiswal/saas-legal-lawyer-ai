@@ -54,18 +54,24 @@ describe('PaperSheet: Edit paragraph follows the drafting lock', () => {
 });
 
 // The workspace in small: a redraft whose reply waits until the test lets it go, and an edit that is written into the
-// revision in force at the moment it is saved, as the workspace's edit does.
+// revision in force at the moment it is saved, as the workspace's edit does. The paper's "Edit paragraph" opens the
+// editor in place on the paper (the workspace's list of open editors); the card, mounted as the workspace mounts it,
+// keeps its own editor for that paragraph closed.
 let releaseRedraft: (() => void) | null = null;
 const edits: { rev: number; text: string }[] = [];
 function DelayedRedraft() {
   const [grounds, setGrounds] = useState<SectionDraft>(() => draftOf('grounds', ['The ground as drafted.']));
   const [busy, setBusy] = useState<string | null>(null);
-  const [focus, setFocus] = useState<{ sectionId: string; paragraphId: string; nonce: number; edit?: boolean } | null>(null);
+  const [open, setOpen] = useState<readonly { sectionId: string; paragraphId: string }[]>([]);
+  const onEdit = (_sectionId: string, paragraphId: string, text: string): void => {
+    setGrounds((current) => {
+      edits.push({ rev: current.currentRev, text });
+      return { ...current, revisions: current.revisions.map((rev) => rev.rev !== current.currentRev ? rev
+        : { ...rev, paragraphs: rev.paragraphs.map((p) => (p.id === paragraphId ? { ...p, text } : p)) }) };
+    });
+  };
   return (
     <>
-      <button type="button" onClick={() => setFocus({ sectionId: 'grounds', paragraphId: 'p1', nonce: 1, edit: true })}>
-        Open from the paper
-      </button>
       <SectionsScreen
         catalogue={catalogue} document="petition" onDocument={noop} sections={{ grounds }} labels={new Map()}
         render={renderText} baseParagraphs={baseParagraphs} busy={busy} error={null} onGenerate={noop}
@@ -73,50 +79,65 @@ function DelayedRedraft() {
         onRevise={() => {
           setBusy('grounds');
           releaseRedraft = () => {
-            setGrounds((current) => ({ ...current, currentRev: 2,
-              revisions: [...current.revisions, revision(2, ['The ground as redrafted.'])] }));
+            setGrounds((current) => ({ ...current, currentRev: current.revisions.length + 1,
+              revisions: [...current.revisions, revision(current.revisions.length + 1, ['The ground as redrafted.'])] }));
             setBusy(null);
           };
         }}
-        onEditParagraph={(_sectionId, paragraphId, text) => {
-          setGrounds((current) => {
-            edits.push({ rev: current.currentRev, text });
-            return { ...current, revisions: current.revisions.map((rev) => rev.rev !== current.currentRev ? rev
-              : { ...rev, paragraphs: rev.paragraphs.map((p) => (p.id === paragraphId ? { ...p, text } : p)) }) };
-          });
-        }}
-        focusParagraph={focus}
+        onEditParagraph={onEdit}
+        openEditors={[]}
+        onEditorOpen={noop}
+      />
+      <PaperSheet
+        catalogue={catalogue} document="petition" sections={{ grounds }} labels={new Map()} render={renderText}
+        wide busy={busy} onOpenSection={noop} editing={open} onEditParagraph={onEdit}
+        onOpenParagraph={(sectionId, paragraphId) => setOpen([{ sectionId, paragraphId }])}
+        onCloseParagraph={() => setOpen([])}
       />
     </>
   );
 }
 
-describe('SectionsScreen: a delayed redraft and an edit opened from the paper', () => {
+describe('PaperSheet: a delayed redraft and an edit opened on the paper', () => {
   it('saves no edit into the older revision while the redraft is on its way', async () => {
     edits.length = 0;
     releaseRedraft = null;
     render(<DelayedRedraft />);
-    const card = within(screen.getByRole('region', { name: 'Grounds' }));
+    const card = within(screen.getByRole('tabpanel'));
+    const paper = within(screen.getByRole('article', { name: 'Reading view' }));
     await userEvent.type(card.getByLabelText(/what to change/i), 'Shorter');
     await userEvent.click(card.getByRole('button', { name: 'Redraft' }));
     expect(releaseRedraft).not.toBeNull();
-    // The paper's way in, while the section is still being drafted: the editor opens with the stored words.
-    await userEvent.click(screen.getByRole('button', { name: 'Open from the paper' }));
-    const box = card.getByRole('textbox', { name: 'Paragraph text' });
+    // The paper's way in while the section is still being drafted is locked, as the drafting lock says.
+    expect(paper.getByRole('button', { name: 'Edit paragraph' })).toBeDisabled();
+    act(() => { releaseRedraft?.(); });
+    // Opened on the paper, then a second redraft starts while the box holds the advocate's words.
+    await userEvent.click(paper.getByRole('button', { name: 'Edit paragraph' }));
+    const box = paper.getByRole('textbox', { name: 'Paragraph text' });
+    expect(card.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
     await userEvent.clear(box);
     await userEvent.type(box, 'My own words.');
-    expect(card.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.type(card.getByLabelText(/what to change/i), ' again');
+    await userEvent.click(card.getByRole('button', { name: 'Redraft' }));
+    expect(paper.getByRole('button', { name: 'Save' })).toBeDisabled();
+    box.focus();
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
     expect(edits).toEqual([]);
-    // The words stay in the box: nothing was stored and nothing was thrown away.
-    expect(card.getByRole('textbox', { name: 'Paragraph text' })).toHaveValue('My own words.');
+    // The words stay in the box: nothing was stored and nothing was thrown away; the paper says why.
+    expect(paper.getByRole('textbox', { name: 'Paragraph text' })).toHaveValue('My own words.');
+    // Review 10 (X1, item 6): the exact sentence, as the card's test below asserts it.
+    expect(paper.getByRole('status')).toHaveTextContent('Arzi is drafting this section. Save when it finishes.');
     act(() => { releaseRedraft?.(); });
     expect(edits).toEqual([]);
-    // The reply is in force (an earlier version now exists) and the advocate's words are still in the open box,
-    // to be saved, now into the new revision, or discarded.
+    // The reply is in force and the advocate's words are still in the open box, to be saved, now into the new
+    // revision, or discarded.
     expect(card.getByRole('button', { name: 'Earlier versions' })).toBeInTheDocument();
-    expect(card.getByRole('textbox', { name: 'Paragraph text' })).toHaveValue('My own words.');
-    expect(card.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(paper.getByRole('textbox', { name: 'Paragraph text' })).toHaveValue('My own words.');
+    expect(paper.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await userEvent.click(paper.getByRole('button', { name: 'Save' }));
+    expect(edits).toEqual([{ rev: 3, text: 'My own words.' }]);
+    expect(paper.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+    expect(paper.getByText('My own words.')).toBeInTheDocument();
   });
 });
 

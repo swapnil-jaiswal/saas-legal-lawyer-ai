@@ -32,13 +32,11 @@ Treat a Hindi label as unfinished until that check is done. Every quoted word in
 
 ## The old font
 
-"Legacy font (Shusha)" is a box that is always empty and cannot be ticked. It is not a choice the app offers, and it stays off.
-
-The line beside it says why: "Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read."
+The app does not offer a legacy font such as Shusha. There is no box for it in "Settings", and no draft is set in one.
 
 A Windows computer may not have the Mangal font the Hindi text asks for. Word then prints the Hindi in Nirmala UI, which recent Windows computers carry. The file needs no change for that.
 
-So a draft is written in Unicode from the start. There is nothing to switch on later, and no draft is held back for a font.
+Drafts are written in Unicode from the start, which Word and the e-filing portal read. There is nothing to switch on later, and no draft is held back for a font.
 
 ## What a language does not change
 

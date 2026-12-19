@@ -413,8 +413,6 @@ export const PAGES: readonly PageSpec[] = [
       'हिन्दी',
       'Write numbers in Devanagari',
       'The draft language and the numerals apply to new drafts. A draft keeps the language and the numerals it was made with, so changing these never alters a draft you already have.',
-      'Legacy font (Shusha)',
-      'Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.',
       'What will be sent',
       'This request asks for the text in Hindi.',
     ],
