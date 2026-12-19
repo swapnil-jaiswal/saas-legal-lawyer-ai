@@ -41,6 +41,8 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
   const firstUse = useDictationFirstUseNotice()
   const t = useT()
   const noticeOpen = firstUse !== null && firstUse.open
+  const noticeOpenRef = useRef(false)
+  noticeOpenRef.current = noticeOpen
   const touch = useTouchScreen()
   // Below the laptop width the mic stands at the foot of the screen instead of the header button.
   const narrow = useFootMic()
@@ -91,6 +93,8 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
       if (!visibleRef.current) return
       // Nothing starts or stops while dictation is switched off.
       if (!enabledRef.current) return
+      // SB M4: the shortcut ignores the open first-use notice; only Continue there starts the microphone.
+      if (noticeOpenRef.current) return
       if (event.defaultPrevented) return
       // Escape never stops or discards (decision 8); only the fixed shortcut acts.
       if (event.key.toLowerCase() !== DICTATION_SHORTCUT.key) return

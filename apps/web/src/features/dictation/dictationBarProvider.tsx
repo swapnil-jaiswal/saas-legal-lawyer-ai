@@ -353,6 +353,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const entriesRef = useRef(new Map<string, RegisteredBox>())
   const caretRef = useRef(new Map<string, CaretSnapshot>())
   const pendingFocusRef = useRef<{ boxKey: string; expected: string; caret: number } | null>(null)
+  /** The target box an Insert is waiting to write into until it is shown and focused (SB M3). */
+  const pendingInsertRef = useRef<string | null>(null)
+  const commitInsertRef = useRef<() => void>(() => undefined)
+  /** Where each failed part's text belongs: the review-text offset when its gap was made, and the text before it (SB M2). */
+  const gapAnchorsRef = useRef(new Map<number, { anchor: number; before: string }>())
   const tabRef = useRef(tab)
   tabRef.current = tab
   const enabledRef = useRef(enabled)
@@ -365,6 +370,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const revealPendingRef = useRef<{ boxKey: string; timer: ReturnType<typeof setTimeout> } | null>(null)
   const noticeAcceptedRef = useRef(false)
   const [noticeOpen, setNoticeOpen] = useState(false)
+  const noticeOpenRef = useRef(false)
+  noticeOpenRef.current = noticeOpen
 
   // Late bar text kept by the outer provider under this bar key is appended when it arrives: once on mount and also
   // when a late reply lands while the bar is already mounted (OP M2). Then the kept copy is cleared. The effect
@@ -443,6 +450,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       const onFocus = (): void => {
         recordSelection(boxKey)
         focusBox(boxKey)
+        // A deferred Insert writes only once the revealed box has focus (SB M3).
+        if (pendingInsertRef.current === boxKey) {
+          pendingInsertRef.current = null
+          commitInsertRef.current()
+        }
       }
       const onSelect = (): void => {
         recordSelection(boxKey)
@@ -546,6 +558,60 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     globalThis.clearTimeout(pending.timer)
   }, [])
 
+  const focusRevealedTarget = useCallback((el: BoxElement, boxKey: string): void => {
+    scrollAndFocusBox(el)
+    // A pending Insert waits until the box is shown and focused, then writes and clears the review (SB M3).
+    if (pendingInsertRef.current === boxKey && document.activeElement === el) {
+      pendingInsertRef.current = null
+      commitInsertRef.current()
+    }
+  }, [])
+
+  // Reveals the target the way the header's Show does: tells the workspace, asks the matching revealers in turn
+  // (longest prefix first) and waits a bounded time for the box to be shown and focused (OP M2, QR N1). Returns
+  // false when nothing can reveal it.
+  const revealTarget = useCallback((): boolean => {
+    const currentTarget = targetRef.current
+    if (currentTarget === null) return false
+    const boxKey = currentTarget.boxKey
+    onShowTargetRef.current?.(currentTarget.tab, boxKey)
+    const entry = entriesRef.current.get(boxKey)
+    const el = entry?.registration.ref.current ?? entry?.element ?? null
+    if (entry !== undefined && isBoxShown(el)) {
+      clearRevealPending()
+      focusRevealedTarget(el, boxKey)
+      return true
+    }
+    // Not mounted, inside [hidden] or without a box: the matching revealers are asked until one says it will open it.
+    clearRevealPending()
+    const willReveal = matchingRevealers(revealersRef.current, boxKey).some((reveal) => {
+      try {
+        return reveal(boxKey)
+      } catch {
+        return false
+      }
+    })
+    // A box that was mounted all along (inside [hidden]) may be visible already; otherwise wait for it.
+    const shownEntry = entriesRef.current.get(boxKey)
+    const shownEl = shownEntry?.registration.ref.current ?? shownEntry?.element ?? null
+    if (shownEntry !== undefined && isBoxShown(shownEl)) {
+      focusRevealedTarget(shownEl, boxKey)
+      return true
+    }
+    // The workspace callback may show the box on its next render, so the bounded focus request is armed for it as
+    // well as for a matching revealer (SB M3).
+    if (!willReveal && onShowTargetRef.current === undefined) return false
+    const timer = globalThis.setTimeout(() => {
+      if (revealPendingRef.current?.timer === timer) {
+        revealPendingRef.current = null
+        pendingInsertRef.current = null
+      }
+    }, REVEAL_WAIT_MS)
+    revealPendingRef.current = { boxKey, timer }
+    bump()
+    return true
+  }, [bump, clearRevealPending, focusRevealedTarget])
+
   // A tab change while idle clears the target; while a session is on it stays, with Show.
   const lastTabRef = useRef(tab)
   useEffect(() => {
@@ -555,6 +621,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       targetRef.current = null
       setTarget(null)
       clearRevealPending()
+      pendingInsertRef.current = null
     }
   }, [tab, clearRevealPending])
 
@@ -567,14 +634,17 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     const el = entry.registration.ref.current ?? entry.element
     if (!isBoxShown(el)) return
     clearRevealPending()
-    scrollAndFocusBox(el)
-  }, [tick, target, clearRevealPending])
+    focusRevealedTarget(el, pending.boxKey)
+  }, [tick, target, clearRevealPending, focusRevealedTarget])
 
   useEffect(() => clearRevealPending, [clearRevealPending])
 
   // The notice never stays open while dictation is switched off.
   useEffect(() => {
-    if (!enabled) setNoticeOpen(false)
+    if (!enabled) {
+      noticeOpenRef.current = false
+      setNoticeOpen(false)
+    }
   }, [enabled])
 
   // ---- phases ---------------------------------------------------------------------------------------------
@@ -638,23 +708,63 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   gapsRef.current = gaps
 
   // ---- arriving text: append after the advocate's edits, never over them -----------------------------------
+  // A gap remembers where its piece belonged: the review-text offset when the gap was made, and the text before
+  // it. A recovered piece goes back there when that text is unchanged; otherwise it is added at the end (SB M2).
   const prevPartsRef = useRef<readonly BarPart[]>([])
   useEffect(() => {
     const previous = prevPartsRef.current
     if (previous === parts) return
     prevPartsRef.current = parts
     const doneBefore = new Set<number>()
-    for (const part of previous) if (part.state === 'done') doneBefore.add(part.id)
+    const failedBefore = new Set<number>()
+    for (const part of previous) {
+      if (part.state === 'done') doneBefore.add(part.id)
+      if (part.state === 'failed') failedBefore.add(part.id)
+    }
+    const liveIds = new Set<number>()
+    for (const part of parts) {
+      liveIds.add(part.id)
+      if (part.state === 'failed' && !failedBefore.has(part.id) && !gapAnchorsRef.current.has(part.id)) {
+        const anchor = textRef.current.length
+        gapAnchorsRef.current.set(part.id, { anchor, before: textRef.current.slice(0, anchor) })
+      }
+    }
+    for (const id of [...gapAnchorsRef.current.keys()]) {
+      if (!liveIds.has(id)) gapAnchorsRef.current.delete(id)
+    }
     let nextText = textRef.current
     let lastRange: { start: number; end: number } | null = null
     for (const part of parts) {
       if (part.state !== 'done' || doneBefore.has(part.id)) continue
       const phrase = part.text.trim()
+      const saved = gapAnchorsRef.current.get(part.id)
+      if (saved !== undefined) gapAnchorsRef.current.delete(part.id)
       if (phrase === '') continue
-      const separator = nextText === '' ? '' : /\s$/.test(nextText) ? '' : ' '
-      const start = nextText.length + separator.length
-      nextText = nextText + separator + phrase
-      lastRange = { start, end: start + phrase.length }
+      const anchored =
+        saved !== undefined && saved.anchor <= nextText.length && nextText.slice(0, saved.anchor) === saved.before
+      if (anchored && saved !== undefined) {
+        const anchor = saved.anchor
+        const prefix = nextText.slice(0, anchor)
+        const suffix = nextText.slice(anchor)
+        const sepBefore = prefix === '' || /\s$/.test(prefix) ? '' : ' '
+        const sepAfter = suffix === '' || /^\s/.test(suffix) ? '' : ' '
+        const start = prefix.length + sepBefore.length
+        const inserted = sepBefore + phrase + sepAfter
+        nextText = prefix + inserted + suffix
+        lastRange = { start, end: start + phrase.length }
+        // Later gaps that sit at or after this spot move along with the text.
+        for (const [otherId, other] of [...gapAnchorsRef.current]) {
+          if (other.anchor >= anchor) {
+            const moved = other.anchor + inserted.length
+            gapAnchorsRef.current.set(otherId, { anchor: moved, before: nextText.slice(0, moved) })
+          }
+        }
+      } else {
+        const separator = nextText === '' ? '' : /\s$/.test(nextText) ? '' : ' '
+        const start = nextText.length + separator.length
+        nextText = nextText + separator + phrase
+        lastRange = { start, end: start + phrase.length }
+      }
     }
     if (lastRange !== null) {
       textRef.current = nextText
@@ -730,12 +840,15 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [recordSelection])
 
   // H1: the first start on a device asks the shared first-use notice first; no microphone before Continue.
+  // SB M4: an ordinary start is refused while the notice is open, whatever the stored seen flag now says.
   const start = useCallback((): void => {
     if (!enabledRef.current) return
     if (targetRef.current === null) return
+    if (noticeOpenRef.current) return
     const state = dictRef.current.state
     if (state === 'asking' || state === 'recording' || state === 'finishing') return
     if (!noticeAcceptedRef.current && !noticeSeenOnDevice()) {
+      noticeOpenRef.current = true
       setNoticeOpen(true)
       return
     }
@@ -745,11 +858,13 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const acceptNotice = useCallback((): void => {
     noticeAcceptedRef.current = true
     rememberNoticeOnDevice()
+    noticeOpenRef.current = false
     setNoticeOpen(false)
     beginStart()
   }, [beginStart])
 
   const cancelNotice = useCallback((): void => {
+    noticeOpenRef.current = false
     setNoticeOpen(false)
   }, [])
 
@@ -768,6 +883,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setTextState('')
     lockedRef.current = false
     accountAtStartRef.current = undefined
+    pendingInsertRef.current = null
+    gapAnchorsRef.current.clear()
     void dictRef.current.discard()
   }, [])
 
@@ -839,7 +956,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setUndo(null)
   }, [undo])
 
-  const insert = useCallback((): void => {
+  /** Writes the review text into the target box and clears the review. The caller has checked the target. */
+  const commitInsert = useCallback((): void => {
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
@@ -874,8 +992,34 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setTextState('')
     lockedRef.current = false
     accountAtStartRef.current = undefined
+    pendingInsertRef.current = null
+    clearRevealPending()
     void dictRef.current.discard()
-  }, [])
+  }, [clearRevealPending])
+  commitInsertRef.current = commitInsert
+
+  const insert = useCallback((): void => {
+    const currentTarget = targetRef.current
+    if (currentTarget === null) return
+    if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
+    const entry = entriesRef.current.get(currentTarget.boxKey)
+    if (entry === undefined) return
+    const r = entry.registration
+    if (r.disabled === true) return
+    if (tabRef.current !== undefined && currentTarget.tab !== undefined && currentTarget.tab !== tabRef.current) return
+    const toInsert = textToInsert(textRef.current)
+    if (toInsert.trim() === '') return
+    const el = r.ref.current ?? entry.element
+    // Read the DOM now, never the cached header answer: a child-only fold has not rendered the provider (SB M3).
+    if (el === null || !isBoxShown(el)) {
+      // Hidden: reveal it as Show does and write nothing, nor clear the review, until it is shown and focused.
+      const previous = pendingInsertRef.current
+      pendingInsertRef.current = currentTarget.boxKey
+      if (!revealTarget()) pendingInsertRef.current = previous
+      return
+    }
+    commitInsert()
+  }, [commitInsert, revealTarget])
 
   const undoInsert = useCallback((): void => {
     const record = undoRef.current
@@ -904,41 +1048,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [])
 
   const showTarget = useCallback((): void => {
-    const currentTarget = targetRef.current
-    if (currentTarget === null) return
-    const boxKey = currentTarget.boxKey
-    onShowTargetRef.current?.(currentTarget.tab, boxKey)
-    const entry = entriesRef.current.get(boxKey)
-    const el = entry?.registration.ref.current ?? entry?.element ?? null
-    if (entry !== undefined && isBoxShown(el)) {
-      clearRevealPending()
-      scrollAndFocusBox(el)
-      return
-    }
-    // Not mounted, inside [hidden] or without a box: the matching revealers, longest prefix first, are asked in turn
-    // until one says it will open the box (OP M2, QR N1).
-    clearRevealPending()
-    const willReveal = matchingRevealers(revealersRef.current, boxKey).some((reveal) => {
-      try {
-        return reveal(boxKey)
-      } catch {
-        return false
-      }
-    })
-    if (!willReveal) return
-    // A box that was mounted all along (inside [hidden]) may be visible already; otherwise wait for it.
-    const shownEntry = entriesRef.current.get(boxKey)
-    const shownEl = shownEntry?.registration.ref.current ?? shownEntry?.element ?? null
-    if (shownEntry !== undefined && isBoxShown(shownEl)) {
-      scrollAndFocusBox(shownEl)
-      return
-    }
-    const timer = globalThis.setTimeout(() => {
-      if (revealPendingRef.current?.timer === timer) revealPendingRef.current = null
-    }, REVEAL_WAIT_MS)
-    revealPendingRef.current = { boxKey, timer }
-    bump()
-  }, [bump, clearRevealPending])
+    revealTarget()
+  }, [revealTarget])
 
   const setText = useCallback((next: string): void => {
     textRef.current = next

@@ -328,4 +328,157 @@ describe('showTarget and the revealer', () => {
     const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
     expect(document.activeElement).toBe(box)
   })
+
+  it('checks the target is on screen at Insert time: a child-only fold is revealed first and the review waits until the box is shown and focused', async () => {
+    const hiddenAtWrite: boolean[] = []
+    let revealed = 0
+    const FoldedBox = () => {
+      const [value, setValue] = useState('')
+      const [folded, setFolded] = useState(false)
+      const ref = useRef<HTMLTextAreaElement | null>(null)
+      const onChange = (next: string): void => {
+        hiddenAtWrite.push(ref.current === null ? true : ref.current.closest('[hidden]') !== null)
+        setValue(next)
+      }
+      useDictationRevealer('diary:1:', () => {
+        revealed += 1
+        setFolded(false)
+        return true
+      })
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setFolded(true)
+            }}
+          >
+            Fold box
+          </button>
+          <div hidden={folded}>
+            <textarea
+              aria-label="box-Order note"
+              ref={ref}
+              value={value}
+              onChange={(event) => onChange(event.target.value)}
+            />
+          </div>
+          <BoxDictation boxRef={ref} value={value} onChange={onChange} boxKey={BOX_KEY} label={LABEL} />
+        </>
+      )
+    }
+    render(harnessTree({ children: <FoldedBox /> }))
+    await dictateKept()
+    expect(screen.getByRole('button', { name: 'Insert into Order note' })).not.toBeDisabled()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Fold box' }))
+      await flush()
+    })
+    // Only the child rendered: the provider's cached answer still says the box is visible.
+    expect(screen.getByLabelText('box-Order note').closest('[hidden]')).not.toBeNull()
+    expect(barNow().target?.visible).toBe(true)
+
+    await act(async () => {
+      barNow().insert()
+      await flush()
+    })
+    expect(revealed).toBe(1)
+    expect(screen.getByLabelText('box-Order note').closest('[hidden]')).toBeNull()
+    // Written only after the box was shown and focused, never into the folded box.
+    expect(hiddenAtWrite).toEqual([false])
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    expect(box.value).toBe('kept words')
+    expect(document.activeElement).toBe(box)
+    expect(barNow().text).toBe('')
+    expect(barNow().phase).toBe('idle')
+  })
+
+  it('focuses the box from Show when the workspace callback reveals it and no revealer opens it', async () => {
+    const onShowTarget = vi.fn()
+    let showBox: ((next: boolean) => void) | null = null
+    const Workspace = () => {
+      const [shown, setShown] = useState(true)
+      showBox = setShown
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setShown(false)
+            }}
+          >
+            Fold away
+          </button>
+          {shown ? <DiaryBox /> : null}
+        </>
+      )
+    }
+    const navigate = (tab: string | undefined, boxKey: string): void => {
+      onShowTarget(tab, boxKey)
+      showBox?.(true)
+    }
+    render(harnessTree({ onShowTarget: navigate, children: <Workspace /> }))
+    await dictateKept()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Fold away' }))
+      await flush()
+    })
+    expect(screen.queryByLabelText('box-Order note')).toBeNull()
+
+    scrolls.length = 0
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show Order note' }))
+      await flush()
+    })
+    expect(onShowTarget).toHaveBeenCalledWith(undefined, BOX_KEY)
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    expect(document.activeElement).toBe(box)
+    expect(scrolls).toContain(box)
+  })
+
+  it('falls through a revealer that declines first and opens the box in both registration orders', async () => {
+    const Decline = () => {
+      useDictationRevealer('diary:1:', (key) => {
+        calls.push(`decline:${key}`)
+        return false
+      })
+      return null
+    }
+    for (const decliningFirst of [true, false]) {
+      calls.length = 0
+      scrolls.length = 0
+      const view = render(
+        harnessTree({
+          onShowTarget,
+          children: decliningFirst ? (
+            <>
+              <Decline />
+              <Panel />
+            </>
+          ) : (
+            <>
+              <Panel />
+              <Decline />
+            </>
+          ),
+        }),
+      )
+      await dictateKept()
+      await clickInAct('Fold panel')
+      expect(screen.queryByLabelText('box-Order note')).toBeNull()
+      await clickInAct('Show Order note')
+      expect(calls).toContain(`long:${BOX_KEY}`)
+      if (decliningFirst) {
+        // The first revealer for the longest prefix declined; the later one for the same prefix opened it.
+        expect(calls).toContain(`decline:${BOX_KEY}`)
+        expect(calls.indexOf(`decline:${BOX_KEY}`)).toBeLessThan(calls.indexOf(`long:${BOX_KEY}`))
+      }
+      const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+      expect(document.activeElement).toBe(box)
+      expect(scrolls).toContain(box)
+      view.unmount()
+    }
+  })
 })
