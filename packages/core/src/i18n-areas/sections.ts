@@ -12,7 +12,7 @@ export const sectionsWords: UiCatalogue = {
   // this table only says how the heading reads on the screen. A title the table does not know is shown as it is.
   'sections.title.cause_title': { en: 'Cause title', hi: 'पक्षों का शीर्ष' },
   'sections.title.synopsis': { en: 'Synopsis', hi: 'संक्षेप' },
-  'sections.title.list_of_dates': { en: 'List of dates', hi: 'तिथियों की सूची' },
+  'sections.title.list_of_dates': { en: 'List of dates', hi: 'तारीखों की सूची' },
   'sections.title.facts': { en: 'Facts', hi: 'तथ्य' },
   'sections.title.grounds': { en: 'Grounds', hi: 'आधार' },
   'sections.title.prayer': { en: 'Prayer', hi: 'प्रार्थना' },

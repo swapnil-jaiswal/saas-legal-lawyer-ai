@@ -191,6 +191,16 @@ describe('SectionCard: the one next step', () => {
     expect(region.getAllByRole('combobox', { name: 'Basis of verification' })).toHaveLength(2);
   });
 
+  it('disables the basis controls of a section while Arzi drafts it, and only of that section', () => {
+    const facts = { ...grounds, sectionId: 'facts' as const, currentRev: 1, revisions: [{ ...rev(1, 'One.'),
+      paragraphs: [{ id: 'f1', text: 'One.', factIds: ['x'], basis: null }, { id: 'f2', text: 'Two.', factIds: ['x'], basis: null }] }] };
+    setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit }, busy: 'facts' });
+    const region = card('Facts');
+    expect(region.getByRole('combobox', { name: /every paragraph that has no basis/ })).toBeDisabled();
+    for (const select of region.getAllByRole('combobox', { name: 'Basis of verification' })) expect(select).toBeDisabled();
+    expect(card('Affidavit').getByRole('combobox', { name: 'Basis of verification' })).toBeEnabled();
+  });
+
   it('reads the label of a field at fourteen pixels', () => {
     setup();
     expect((card('Affidavit').getByText('Basis of verification', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');

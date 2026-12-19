@@ -37,6 +37,7 @@ import type { OneSignIn, OneSignInScreenProps } from '../contractAuth';
 import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
+import { useDraftPanelOpen } from '../features/drafts/draftPanel';
 import { TrackerFilters } from '../features/drafts/TrackerFilters';
 import { TrackerTable } from '../features/drafts/TrackerTable';
 import { WeekView } from '../features/drafts/WeekView';
@@ -1457,10 +1458,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const sorted = rows.filter((row) => !row.deleted)
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
     const last = sorted[0];
-    // Its dates travel with it, so the card says its next event and Due need not repeat the draft under Later.
+    // Its dates and Urgent mark travel with it, so the card says what its row says and Due need not repeat it under Later.
     return last === undefined
       ? null
-      : { id: last.id, title: last.title, dueDate: last.dueDate ?? null, nextDate: last.nextDate ?? null };
+      : {
+        id: last.id,
+        title: last.title,
+        dueDate: last.dueDate ?? null,
+        nextDate: last.nextDate ?? null,
+        urgent: last.urgent === true,
+      };
   }, [rows]);
   const continueDated = lastDraft !== null && (lastDraft.dueDate !== null || lastDraft.nextDate !== null);
   // The list is null while the account's store is read, and after a read that failed.
@@ -1725,6 +1732,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           },
         },
       };
+  // The New draft panel's open state: the frame keeps its bar inert while it is open, whichever bar it draws.
+  const draftPanelOpen = useDraftPanelOpen();
   // The small line of SyncStatus is shown in the quiet status row of Due and Drafts; the settings screen carries the
   // full card.
 
@@ -2162,6 +2171,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       onSignOut={signOut}
       banner={banner}
       railCompact={draftShown}
+      navInert={draftPanelOpen}
       {...layoutExtra}
     >
       {signInAgainBar}

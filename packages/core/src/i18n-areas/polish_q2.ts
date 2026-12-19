@@ -26,10 +26,5 @@ export const polishQ2Words: UiCatalogue = {
     en: 'Saved in this browser only',
     hi: 'केवल इसी ब्राउज़र में सहेजा है',
   },
-  // A Drive-synced account is told so; the button beside the line stays "Back up".
-  'polish_q2.backup_line_drive': {
-    en: 'Saved to Google Drive',
-    hi: 'Google Drive में सहेजा गया',
-  },
   'polish_q2.backup_action': { en: 'Back up', hi: 'बैकअप लें' },
 }

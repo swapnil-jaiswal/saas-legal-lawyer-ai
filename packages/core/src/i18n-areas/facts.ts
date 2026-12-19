@@ -11,7 +11,7 @@ export const factsWords: UiCatalogue = {
   'facts.delete': { en: 'Delete', hi: 'हटाएँ' },
   'facts.no_facts': { en: 'No facts yet', hi: 'अभी कोई तथ्य नहीं है।' },
   'facts.add_fact': { en: 'Add fact', hi: 'तथ्य जोड़ें' },
-  'facts.dates_heading': { en: 'List of dates', hi: 'तिथियों की सूची' },
+  'facts.dates_heading': { en: 'List of dates', hi: 'तारीखों की सूची' },
   'facts.date_as_written': { en: 'Date as written', hi: 'तिथि जैसी लिखी है' },
   'facts.date_label': { en: 'Date', hi: 'तिथि' },
   'facts.event_label': { en: 'Event', hi: 'घटना' },
