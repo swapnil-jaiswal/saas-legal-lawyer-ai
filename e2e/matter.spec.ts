@@ -155,7 +155,9 @@ test('typed text survives a reload once the workspace has saved it', async ({ pa
   await page.getByLabel('Bare facts').blur();
   await page.waitForTimeout(300);
   await page.reload();
-  await signIn(page);
+  // The address names the open draft, so the reload opens it again (design stage 3) and the meter of the lists is not
+  // drawn: sign in, then reach the draft from the list as before.
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
