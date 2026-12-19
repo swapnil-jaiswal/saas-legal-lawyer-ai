@@ -263,8 +263,8 @@ async function mirrorPinOnce(answer: { pinnedNow?: boolean }, kv: KVNamespace, s
 
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The latest completed allow-list change a DO conflict refusal carries (SFR N1). */
-type ConflictLatest = { idempotencyId: string; change: 'add' | 'remove'; atMs: number }
+/** The latest completed allow-list change a DO conflict refusal carries (SFR N1); seq is its order (SG6). */
+type ConflictLatest = { idempotencyId: string; change: 'add' | 'remove'; atMs: number; seq: number }
 type ActAnswer = Awaited<ReturnType<AdminLedger['act']>>
 /** A conflict refusal may carry the latest completed change; the shared AdminRefused type does not name it, so it is
  *  checked field by field here. Anything else (or an older DO client) reads null. */
@@ -272,9 +272,34 @@ function conflictLatest(answer: ActAnswer): ConflictLatest | null {
   if (answer.ok) return null
   const raw = answer as unknown as { reason?: unknown; latest?: unknown }
   if (raw.reason !== 'conflict' || typeof raw.latest !== 'object' || raw.latest === null) return null
-  const { idempotencyId, change, atMs } = raw.latest as Record<string, unknown>
+  const { idempotencyId, change, atMs, seq } = raw.latest as Record<string, unknown>
   if (typeof idempotencyId !== 'string' || (change !== 'add' && change !== 'remove') || typeof atMs !== 'number') return null
-  return { idempotencyId, change, atMs }
+  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) return null
+  return { idempotencyId, change, atMs, seq }
+}
+
+/**
+ * Fix SG5 (repair fence): asks the DO again for the latest completed allow-list change of this email after a repair
+ * write. The DO reads adminAllowLatest:<email> with the "allowLatest" read view (ledgerAdmin.ts); a refused or
+ * malformed answer throws so the route answers 503 and the older change's KV step stays outstanding for a retry.
+ */
+async function latestCompletedFor(
+  ledger: AdminLedger, session: AdminSessionClaim, nowMs: number, email: string,
+): Promise<ConflictLatest | null> {
+  const read = { view: 'allowLatest', email } as unknown as AdminRead
+  const answer = await ledger.read(session, nowMs, read)
+  if (!answer.ok) throw new Error('allowLatest read refused')
+  const value = (answer as unknown as { value?: unknown }).value
+  if (!isRecord(value) || !('latest' in value)) throw new Error('allowLatest read malformed')
+  const latest = value.latest
+  if (latest === null) return null
+  if (!isRecord(latest)) throw new Error('allowLatest read malformed')
+  const { idempotencyId, change, atMs, seq } = latest
+  if (typeof idempotencyId !== 'string' || (change !== 'add' && change !== 'remove') || typeof atMs !== 'number') {
+    throw new Error('allowLatest read malformed')
+  }
+  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) throw new Error('allowLatest read malformed')
+  return { idempotencyId, change, atMs, seq }
 }
 
 export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteDeps, op: AdminRouteOp): Promise<Response> {
@@ -454,21 +479,49 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
   /**
    * Fix SFR N1 (fail-open race): the superseded check runs inside the DO, after this request's own KV write may
    * already have landed. A conflict refusal therefore names the latest completed change for this email, and the
-   * route re-applies that change's KV step (put for an add, delete for a remove) BEFORE answering 409, so an older
-   * add retry can never leave allow:<email> present after a completed remove (or an older remove leave it absent
-   * after a completed add). If the repair write fails, answer 503: the DO kept the older change unfinished with its
-   * KV step still outstanding, so retrying the same request runs the repair again.
+   * route re-applies that change's KV step BEFORE answering 409, so an older add retry can never leave
+   * allow:<email> present after a completed remove (or an older remove leave it absent after a completed add).
+   * If the repair write fails, answer 503: the DO kept the older change unfinished with its KV step still
+   * outstanding, so retrying the same request runs the repair again.
+   * Fix SG5 (NEW MEDIUM 1): a repair for a completed add puts 'approved' only when allow:<email> is absent. An
+   * existing record (which may carry a pinned sub) is left as it is; a repair for a remove deletes.
+   * Fix SG5 (NEW MEDIUM 2): the repair is fenced. After each repair write the route asks the DO again for the
+   * latest completed change of the email. If a newer change completed in the gap, its repair is applied once; if
+   * the latest changed once more, the answer is 503 (the outstanding step stays, so a retry repairs). At most two
+   * repairs, never a loop.
    */
-  const conflictAnswer = async (answer: ActAnswer): Promise<Response> => {
-    const latest = conflictLatest(answer)
-    if (latest === null) return refused(answer.ok ? 'conflict' : (answer.reason as RefusalReason))
+  const applyRepair = async (latest: ConflictLatest): Promise<boolean> => {
     try {
-      if (latest.change === 'add') await deps.kv.put('allow:' + parsed.email, ALLOW_VALUE)
-      else await deps.kv.delete('allow:' + parsed.email)
+      if (latest.change === 'add') {
+        if (await deps.kv.get('allow:' + parsed.email) === null) await deps.kv.put('allow:' + parsed.email, ALLOW_VALUE)
+      } else {
+        await deps.kv.delete('allow:' + parsed.email)
+      }
+      return true
     } catch {
-      return fail('upstream_unavailable', MESSAGES.upstream)
+      return false
     }
-    return refused('conflict')
+  }
+  const conflictAnswer = async (answer: ActAnswer): Promise<Response> => {
+    let latest = conflictLatest(answer)
+    if (latest === null) return refused(answer.ok ? 'conflict' : (answer.reason as RefusalReason))
+    for (let pass = 0; pass < 2; pass += 1) {
+      if (!(await applyRepair(latest))) return fail('upstream_unavailable', MESSAGES.upstream)
+      let current: ConflictLatest | null
+      try {
+        current = await latestCompletedFor(ledger, session, nowMs, parsed.email)
+      } catch {
+        return fail('upstream_unavailable', MESSAGES.upstream)
+      }
+      if (current === null) return fail('upstream_unavailable', MESSAGES.upstream)
+      if (current.idempotencyId === latest.idempotencyId && current.change === latest.change
+        && current.seq === latest.seq) {
+        return refused('conflict')
+      }
+      if (pass === 1) return fail('upstream_unavailable', MESSAGES.upstream)
+      latest = current
+    }
+    return fail('upstream_unavailable', MESSAGES.upstream)
   }
 
   let started: Awaited<ReturnType<AdminLedger['act']>>

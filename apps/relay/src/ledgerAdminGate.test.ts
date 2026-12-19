@@ -440,20 +440,40 @@ describe('the latest completed allow-list change per email (SOLC PR 46 MEDIUM)',
     const data = new Map<string, unknown>()
     expect(findLatestAllowChange(data, EMAIL)).toBeNull()
     expect(adminAllowLatestKey(EMAIL)).toBe(`adminAllowLatest:${EMAIL}`)
-    data.set(adminAllowLatestKey(EMAIL), { idempotencyId: 'id-2', change: 'remove', atMs: AT })
-    expect(findLatestAllowChange(data, EMAIL)).toEqual({ idempotencyId: 'id-2', change: 'remove', atMs: AT })
+    data.set(adminAllowLatestKey(EMAIL), { idempotencyId: 'id-2', change: 'remove', atMs: AT, seq: 1 })
+    expect(findLatestAllowChange(data, EMAIL)).toEqual({ idempotencyId: 'id-2', change: 'remove', atMs: AT, seq: 1 })
     // Another email has its own record; this one's change never answers for it.
     expect(findLatestAllowChange(data, OTHER_EMAIL)).toBeNull()
   })
 
   it('a damaged latest-change record throws instead of guessing', () => {
     for (const bad of [
-      'not a record', { idempotencyId: '', change: 'add', atMs: AT },
-      { idempotencyId: 'id-1', change: 'pause', atMs: AT }, { idempotencyId: 'id-1', change: 'add', atMs: -1 },
+      'not a record', { idempotencyId: '', change: 'add', atMs: AT, seq: 1 },
+      { idempotencyId: 'id-1', change: 'pause', atMs: AT, seq: 1 }, { idempotencyId: 'id-1', change: 'add', atMs: -1, seq: 1 },
       { idempotencyId: 'id-1', change: 'add' },
+      // SG6: a missing or invalid order number is damaged state, never read as order 0.
+      { idempotencyId: 'id-1', change: 'add', atMs: AT }, { idempotencyId: 'id-1', change: 'add', atMs: AT, seq: 0 },
+      { idempotencyId: 'id-1', change: 'add', atMs: AT, seq: -1 }, { idempotencyId: 'id-1', change: 'add', atMs: AT, seq: '1' },
+      { idempotencyId: 'id-1', change: 'add', atMs: AT, seq: 1.5 },
     ]) {
       const data = new Map<string, unknown>([[adminAllowLatestKey(EMAIL), bad]])
       expect(() => findLatestAllowChange(data, EMAIL)).toThrow()
+    }
+  })
+})
+
+describe('findDone carries the allow-list order number (SG6)', () => {
+  it('keeps seq on a stored allow-list done record and throws on a damaged seq', () => {
+    const allow: DoneRecord & { seq?: number } = {
+      response: { result: 'applied', before: false, after: true }, kvStep: 'put', outcome: 'started', atMs: AT,
+      bodyHash: BODY_HASH, seq: 3,
+    }
+    const data = new Map<string, unknown>()
+    data.set(adminDoneKey('id-seq'), storedDoneRecord(allow, AT))
+    expect(findDone(data, 'id-seq')).toEqual(allow)
+    for (const bad of [0, -1, 1.5, '2']) {
+      const broken = new Map<string, unknown>([[adminDoneKey('id-seq'), { ...storedDoneRecord(allow, AT), seq: bad }]])
+      expect(() => findDone(broken, 'id-seq')).toThrow()
     }
   })
 })

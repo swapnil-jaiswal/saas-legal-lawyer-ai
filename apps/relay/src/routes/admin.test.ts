@@ -687,7 +687,7 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     baseEntries({ ['bind:' + NEW_ADVOCATE]: JSON.stringify({ sub: NEW_SUB }) })
 
   /** A DO client that runs the real ledgerAdmin ops over a Map, as the durable object does. */
-  function pureLedger(): { ledger: AdminLedger; removed: string[] } {
+  function pureLedger(): { ledger: AdminLedger; removed: string[]; values: Map<string, unknown> } {
     const values = new Map<string, unknown>()
     const removed: string[] = []
     const act: AdminLedger['act'] = async (session, nowMs, idempotencyId, a, bodyHash) => {
@@ -698,14 +698,22 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
       }
       return outcome.result
     }
+    const read: AdminLedger['read'] = async (session, nowMs, r) => {
+      const outcome = applyAdminOp(values, { op: 'adminRead', session, nowMs, read: r })
+      for (const [key, value] of outcome.writes) {
+        if (value === null) values.delete(key)
+        else values.set(key, value)
+      }
+      return outcome.result
+    }
     const ledger = {
       act,
       removeAccess: async (account: string) => { removed.push(account) },
-      read: async () => ({ ok: true, value: { rows: [], next: null } }),
+      read,
       signOut: async () => ({ ok: true }),
       getBonus: async () => ({ drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }),
     } as unknown as AdminLedger
-    return { ledger, removed }
+    return { ledger, removed, values }
   }
 
   it('add started with its KV write lost, remove completes, the add retried: 409 and nothing restored', async () => {
@@ -751,10 +759,18 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
       await gate
     }
     let failDeleteOnce = false
+    let beforeNext: { kind: 'put' | 'delete'; run: () => Promise<void> } | null = null
+    const intercept = async (kind: 'put' | 'delete'): Promise<void> => {
+      if (beforeNext === null || beforeNext.kind !== kind) return
+      const { run } = beforeNext
+      beforeNext = null
+      await run()
+    }
     const kv = {
       get: (key: string) => inner.get(key),
-      put: async (key: string, value: string) => { await held('put'); await inner.put(key, value) },
+      put: async (key: string, value: string) => { await intercept('put'); await held('put'); await inner.put(key, value) },
       delete: async (key: string) => {
+        await intercept('delete')
         await held('delete')
         if (failDeleteOnce) {
           failDeleteOnce = false
@@ -773,6 +789,7 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
         return { reached, release: () => release() }
       },
       failNextDelete: () => { failDeleteOnce = true },
+      beforeNext: (kind: 'put' | 'delete', run: () => Promise<void>) => { beforeNext = { kind, run } },
     }
   }
 
@@ -867,6 +884,47 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
   })
 
+  it('add A completes, remove B then starts and finishes 200 with KV absent, then add C 200 with KV present (SG6)', async () => {
+    const mem = memoryKv(entries())
+    const { ledger } = pureLedger()
+    const THIRD = 'c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f'
+    const addA = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(addA.status).toBe(200)
+    expect(mem.store.get('allow:' + NEW_ADVOCATE)).toBe('approved')
+    // A brand-new change started AFTER the add completed used to answer 409 at finish; it must complete.
+    const removeB = await handleAdminRoute(
+      post('allow-remove', { email: NEW_ADVOCATE, idempotencyId: OTHER_ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(removeB.status).toBe(200)
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    const addC = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: THIRD }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(addC.status).toBe(200)
+    expect(mem.store.get('allow:' + NEW_ADVOCATE)).toBe('approved')
+  })
+
+  it('an older change retried after a newer one completed still answers 409 with the repair (SG6)', async () => {
+    const mem = memoryKv(entries())
+    const { ledger } = pureLedger()
+    // Older add loses its KV write: kv_failed, put step owed.
+    mem.failWrites()
+    const add = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(add.status).toBe(503)
+    mem.allowWrites()
+    // Newer remove completes: KV absent, latest is the remove.
+    const remove = await handleAdminRoute(
+      post('allow-remove', { email: NEW_ADVOCATE, idempotencyId: OTHER_ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(remove.status).toBe(200)
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    // Retrying the older add: 409 conflict naming the newer remove, and KV stays absent after the repair.
+    const retry = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(retry.status).toBe(409)
+    expect(await errorCode(retry)).toBe('conflict')
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+  })
+
   it('the plain retry of the latest change (KV write lost, nothing later) still completes', async () => {
     const mem = memoryKv(entries())
     const { ledger } = pureLedger()
@@ -889,6 +947,107 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     expect(again.status).toBe(200)
     expect(await again.json()).toEqual({ result: 'repeat', before: false, after: true })
     expect(mem.puts()).toBe(putsAfterDone)
+  })
+
+  it('a repair for a completed add never overwrites an existing pinned allow record (NEW MEDIUM 1)', async () => {
+    const PINNED = ('pinned-advocate' + '@' + 'example.com')
+    const PINNED_SUB = 'sub-pinned-1'
+    const mem = memoryKv(baseEntries({
+      ['allow:' + PINNED]: JSON.stringify({ sub: PINNED_SUB }),
+      ['bind:' + PINNED]: JSON.stringify({ sub: PINNED_SUB }),
+    }))
+    const { ledger } = pureLedger()
+    // 1. An older remove starts and its KV delete fails: the DO keeps the delete step owed, the pinned record stays.
+    mem.failWrites()
+    const remove = await handleAdminRoute(
+      post('allow-remove', { email: PINNED, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(remove.status).toBe(503)
+    expect(mem.store.get('allow:' + PINNED)).toBe(JSON.stringify({ sub: PINNED_SUB }))
+    mem.allowWrites()
+    // 2. A later add sees the address already allowed: it writes nothing and finishes ok, becoming the latest.
+    const add = await handleAdminRoute(
+      post('allow-add', { email: PINNED, idempotencyId: OTHER_ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(add.status).toBe(200)
+    expect(mem.store.get('allow:' + PINNED)).toBe(JSON.stringify({ sub: PINNED_SUB }))
+    // 3. The older remove is retried: conflict naming that add. The repair must not overwrite the pinned record.
+    const putsBefore = mem.puts()
+    const retry = await handleAdminRoute(
+      post('allow-remove', { email: PINNED, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(retry.status).toBe(409)
+    expect(await errorCode(retry)).toBe('conflict')
+    expect(mem.store.get('allow:' + PINNED)).toBe(JSON.stringify({ sub: PINNED_SUB }))
+    expect(mem.puts()).toBe(putsBefore)
+  })
+
+  it('a change completing in the gap is re-applied once and KV ends matching the latest completed change (NEW MEDIUM 2)', async () => {
+    const GAP = ('gap-advocate' + '@' + 'example.com')
+    const GAP_SUB = 'sub-gap-1'
+    const THIRD_ID = 'b1c2d3e4-5f6a-4b7c-8d9e-0f1a2b3c4d5e'
+    const mem = memoryKv(baseEntries({ ['bind:' + GAP]: JSON.stringify({ sub: GAP_SUB }) }))
+    const ckv = controlledKv(mem.kv)
+    const { ledger, values } = pureLedger()
+    // 1. An older add starts with its KV put lost: the put step stays owed.
+    mem.failWrites()
+    const add = await handleAdminRoute(
+      post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    expect(add.status).toBe(503)
+    mem.allowWrites()
+    // 2. A later remove completes: it is the latest completed change and its repair is a delete.
+    const remove = await handleAdminRoute(
+      post('allow-remove', { email: GAP, idempotencyId: OTHER_ID }), env, depsFor(ckv.kv, ledger), 'allow-remove')
+    expect(remove.status).toBe(200)
+    expect(mem.store.has('allow:' + GAP)).toBe(false)
+    // 3. In the gap before the repair delete lands, a third change (an add) completes: the DO records it as the
+    //    latest completed change and its KV put lands.
+    ckv.beforeNext('delete', async () => {
+      values.set('adminAllowLatest:' + GAP, { idempotencyId: THIRD_ID, change: 'add', atMs: NOW_MS + 1, seq: 3 })
+      await mem.kv.put('allow:' + GAP, 'approved')
+    })
+    // 4. The older add is retried: conflict names the remove, the repair delete runs (dropping the third change's
+    //    approval), the fence sees the newer add, re-applies its put once, and answers 409 with KV matching it.
+    const retry = await handleAdminRoute(
+      post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    expect(retry.status).toBe(409)
+    expect(await errorCode(retry)).toBe('conflict')
+    expect(mem.store.get('allow:' + GAP)).toBe('approved')
+  })
+
+  it('two changes completing while the repair is fenced answer 503, and a retry repairs (NEW MEDIUM 2)', async () => {
+    const GAP = ('gap-double' + '@' + 'example.com')
+    const GAP_SUB = 'sub-gap-2'
+    const THIRD_ID = 'b1c2d3e4-5f6a-4b7c-8d9e-0f1a2b3c4d5e'
+    const FOURTH_ID = 'c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f'
+    const mem = memoryKv(baseEntries({ ['bind:' + GAP]: JSON.stringify({ sub: GAP_SUB }) }))
+    const ckv = controlledKv(mem.kv)
+    const { ledger, values } = pureLedger()
+    mem.failWrites()
+    const add = await handleAdminRoute(
+      post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    expect(add.status).toBe(503)
+    mem.allowWrites()
+    const remove = await handleAdminRoute(
+      post('allow-remove', { email: GAP, idempotencyId: OTHER_ID }), env, depsFor(ckv.kv, ledger), 'allow-remove')
+    expect(remove.status).toBe(200)
+    // First gap: a later add completes before the repair delete.
+    ckv.beforeNext('delete', async () => {
+      values.set('adminAllowLatest:' + GAP, { idempotencyId: THIRD_ID, change: 'add', atMs: NOW_MS + 1, seq: 3 })
+      await mem.kv.put('allow:' + GAP, 'approved')
+      // Second gap: while the newer add's repair put is in flight, another remove completes.
+      ckv.beforeNext('put', async () => {
+        values.set('adminAllowLatest:' + GAP, { idempotencyId: FOURTH_ID, change: 'remove', atMs: NOW_MS + 2, seq: 4 })
+        await mem.kv.delete('allow:' + GAP)
+      })
+    })
+    const retry = await handleAdminRoute(
+      post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    expect(retry.status).toBe(503)
+    expect(await errorCode(retry)).toBe('upstream_unavailable')
+    // The outstanding step stays: retrying the older add repairs KV to the latest remove and answers 409.
+    const retryAgain = await handleAdminRoute(
+      post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    expect(retryAgain.status).toBe(409)
+    expect(await errorCode(retryAgain)).toBe('conflict')
+    expect(mem.store.has('allow:' + GAP)).toBe(false)
   })
 })
 

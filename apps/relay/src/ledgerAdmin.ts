@@ -29,8 +29,8 @@ import {
   PAUSE_KEY, bonusAccountsKey, bonusKey, dictationBonusKey, effectiveLimits, pausedFor, readBonus,
 } from './ledgerBonus'
 import {
-  AUDIT_SEQ, adminAddsKey, adminAllowLatestKey, adminDoneKey, adminNonceKey, adminOwnerKey, adminRateKey, appendAudit,
-  auditKey, DONE_BODY_HASH_UNKNOWN, findDone, findLatestAllowChange, gateCheck, rateCheck,
+  AUDIT_SEQ, adminAddsKey, adminAllowLatestKey, adminAllowSeqKey, adminDoneKey, adminNonceKey, adminOwnerKey,
+  adminRateKey, appendAudit, auditKey, DONE_BODY_HASH_UNKNOWN, findDone, findLatestAllowChange, gateCheck, rateCheck,
 } from './ledgerAdminGate'
 import { grantKey, sessionKey } from './grantOps'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
@@ -225,7 +225,22 @@ function countsFor(values: ReadonlyMap<string, unknown>, account: string | null,
 
 type ReadResult = AdminResults['adminRead']
 /** The latest completed allow-list change a conflict refusal carries (SFR N1): the route re-applies its KV step. */
-type LatestAllow = { idempotencyId: string; change: 'add' | 'remove'; atMs: number }
+type LatestAllow = { idempotencyId: string; change: 'add' | 'remove'; atMs: number; seq: number }
+/**
+ * SG5 fence read: the route asks the DO again for the latest completed change of one email after its repair write,
+ * so a change that completed in the gap is re-applied once and KV ends matching the latest completed change. The
+ * shared AdminRead union does not name this view; the route casts it and this file handles it.
+ */
+type AllowLatestRead = { view: 'allowLatest'; email: string }
+function asAllowLatestRead(read: AdminRead): AllowLatestRead | null {
+  const raw = read as unknown as { view?: unknown; email?: unknown }
+  if (raw.view !== 'allowLatest') return null
+  return { view: 'allowLatest', email: typeof raw.email === 'string' ? raw.email : '' }
+}
+function readAllowLatest(values: ReadonlyMap<string, unknown>, read: AllowLatestRead): ReadResult {
+  const latest = findLatestAllowChange(values, read.email)
+  return { ok: true, value: { latest } } as unknown as ReadResult
+}
 type Refusal = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' | 'conflict'; latest?: LatestAllow }
 const refused = (reason: Refusal['reason'], latest?: LatestAllow): { result: Refusal; writes: Map<string, unknown> } =>
   ({ result: latest === undefined ? { ok: false, reason } : { ok: false, reason, latest }, writes: new Map() })
@@ -237,10 +252,18 @@ const refused = (reason: Refusal['reason'], latest?: LatestAllow): { result: Ref
  * change itself, and a change for another email, are never refused this way.
  * Decision (SFR N1): the conflict refusal names the latest completed change, so the route can re-apply that change's
  * KV step after an in-flight older request has already written its own stale step.
+ * Decision (SG6): order comes from the per-email seq assigned at allowStart (adminAllowSeq:<email>). A change is
+ * superseded ONLY when the latest completed change has a greater seq, so a new change started after an earlier one
+ * completed is never refused by it.
  */
-function supersedingChange(values: ReadonlyMap<string, unknown>, email: string, idempotencyId: string): LatestAllow | null {
+function supersedingChange(values: ReadonlyMap<string, unknown>, email: string, ownSeq: number): LatestAllow | null {
   const latest = findLatestAllowChange(values, email)
-  return latest !== null && latest.idempotencyId !== idempotencyId ? latest : null
+  return latest !== null && latest.seq > ownSeq ? latest : null
+}
+
+/** SG6: the order number stored in an allow-list done record; missing reads 0 (older records, other actions). */
+function doneSeq(done: { seq?: unknown }): number {
+  return typeof done.seq === 'number' ? done.seq : 0
 }
 
 /**
@@ -413,6 +436,10 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   const after = act.change === 'add'
   const kvStep = kvStepOf(act.change)
   const writes = new Map(gateWrites)
+  // SG6: every first allowStart takes the next per-email order number; the change carries it in its done record.
+  const seq = readCounter(values, adminAllowSeqKey(act.email)) + 1
+  if (!Number.isSafeInteger(seq)) throw unreadable(adminAllowSeqKey(act.email))
+  writes.set(adminAllowSeqKey(act.email), seq)
   // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: 'started',
@@ -420,7 +447,7 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   })
   for (const [key, value] of auditWrites.writes) writes.set(key, value)
   const response: AdminActResponse<boolean> = { result: 'applied', before, after }
-  writes.set(adminDoneKey(idempotencyId), { response, kvStep, outcome: 'started', atMs: nowMs, bodyHash })
+  writes.set(adminDoneKey(idempotencyId), { response, kvStep, outcome: 'started', atMs: nowMs, bodyHash, seq })
   return okAct(response, kvStep, writes)
 }
 
@@ -430,8 +457,9 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   if (act.outcome !== 'ok' && act.outcome !== 'kv_failed') throw new RangeError('bad outcome')
   const done = findDone(values, idempotencyId)
   if (done === null) return refused('bad_request')
+  const ownSeq = doneSeq(done as { seq?: unknown })
   if (done.outcome !== 'ok') {
-    const latest = supersedingChange(values, act.email, idempotencyId)
+    const latest = supersedingChange(values, act.email, ownSeq)
     if (latest !== null) return refused('conflict', latest)
   }
   const response = done.response
@@ -449,7 +477,7 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   writes.set(adminDoneKey(idempotencyId), { ...done, outcome: act.outcome, kvStep, atMs: nowMs })
   // The change is completed: this email's latest completed change is now this one, superseding any older KV step.
   if (act.outcome === 'ok') {
-    writes.set(adminAllowLatestKey(act.email), { idempotencyId, change: act.change, atMs: nowMs })
+    writes.set(adminAllowLatestKey(act.email), { idempotencyId, change: act.change, atMs: nowMs, seq: ownSeq })
   }
   return okAct({ ...response, result: 'applied' }, kvStep, writes)
 }
@@ -479,7 +507,7 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
     // A retry of an older allow-list change whose KV step is still outstanding is superseded by a later completed
     // change for the same email: conflict, nothing written (SOLC PR 46 MEDIUM). The route writes nothing to KV then.
     if (act.act === 'allowStart' && done.outcome !== 'ok') {
-      const latest = supersedingChange(values, act.email, op.idempotencyId)
+      const latest = supersedingChange(values, act.email, doneSeq(done as { seq?: unknown }))
       if (latest !== null) return refused('conflict', latest)
     }
     const kvStep: KvStep = done.outcome === 'ok' ? null : done.kvStep
@@ -540,6 +568,11 @@ function apply(values: ReadonlyMap<string, unknown>, op: AdminOp): { result: unk
       const result = readPreview(values, read, month, day)
       return stampPinned({ result, writes: result.ok ? gate.writes : new Map() }, gate.writes, op.session.email)
     }
+    const latestView = asAllowLatestRead(read)
+    if (latestView !== null) {
+      const result = readAllowLatest(values, latestView)
+      return stampPinned({ result, writes: gate.writes }, gate.writes, op.session.email)
+    }
     const result = readAudit(values, read)
     return stampPinned({ result, writes: result.ok ? gate.writes : new Map() }, gate.writes, op.session.email)
   }
@@ -594,6 +627,11 @@ export const adminKeys: AdminKeys = (op, first) => {
       if (read.advocate.account !== null) keys.push(...advocateKeys(read.advocate.account, month, day))
       return dedupe(keys)
     }
+    const latestView = asAllowLatestRead(read)
+    if (latestView !== null) {
+      keys.push(adminAllowLatestKey(latestView.email))
+      return dedupe(keys)
+    }
     keys.push(AUDIT_SEQ)
     if (first !== undefined) {
       const from = read.cursor === undefined || read.cursor === null
@@ -615,5 +653,6 @@ export const adminKeys: AdminKeys = (op, first) => {
   }
   if (act.act === 'pause') keys.push(PAUSE_KEY)
   if (act.act === 'allowStart' || act.act === 'allowFinish') keys.push(adminAllowLatestKey(act.email))
+  if (act.act === 'allowStart') keys.push(adminAllowSeqKey(act.email))
   return dedupe(keys)
 }
