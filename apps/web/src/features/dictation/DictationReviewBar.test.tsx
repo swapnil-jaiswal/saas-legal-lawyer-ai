@@ -89,6 +89,20 @@ describe('DictationReviewBar', () => {
     expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toHaveValue('The plaintiff')
   })
 
+  it('keeps the words\' box once shown in a listening run, even when the advocate clears it', () => {
+    const bar = makeBar({ phase: 'listening', text: 'The' })
+    const view = renderBar(bar, { force: true })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' })
+    box.focus()
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'listening', text: '' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toHaveFocus()
+    expect(box.closest('[hidden]')).toBeNull()
+  })
+
   it('shows five sound bars that sit down at level 0 and Listening with a hidden timer', () => {
     const view = renderBar(makeBar({ level: 0 }), { force: true })
     const container = view.container.querySelector('.dictation-bar__bars')

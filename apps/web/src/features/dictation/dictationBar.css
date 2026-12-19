@@ -351,7 +351,8 @@
 /* The mic at the foot of a phone or tablet screen: a round button in the middle with its word under it. */
 .dictation-mic {
   position: fixed;
-  z-index: 35;
+  /* Under the side sheet (30) and the listening bar (40), over the page and its sticky navigation (5). */
+  z-index: 25;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -399,6 +400,58 @@ body[data-dictation-bar="open"] .dictation-mic {
   outline-offset: 3px;
 }
 
+/* The word sits inside the circle; a long word (Hindi, large text) wraps rather than spilling out of it. */
+.dictation-mic__label {
+  max-width: 64px;
+  line-height: 1.1;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* With the keyboard open, or on a short landscape screen, a smaller mic stands at the side so it does not hide the
+   line being typed; its word stays for screen readers only. */
+.dictation-mic--compact {
+  left: auto;
+  right: 12px;
+  transform: none;
+}
+
+.dictation-mic--compact .dictation-mic__button {
+  width: 48px;
+  height: 48px;
+}
+
+.dictation-mic--compact .dictation-mic__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-height: 479.98px) {
+  .dictation-mic {
+    left: auto;
+    right: 12px;
+    transform: none;
+  }
+
+  .dictation-mic__button {
+    width: 48px;
+    height: 48px;
+  }
+
+  .dictation-mic__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
 .dictation-mic__icon {
   width: 26px;
   height: 26px;
@@ -425,13 +478,24 @@ body[data-dictation-bar="open"] .dictation-mic {
 }
 
 /* The page keeps room at its foot so the mic never sits over its last lines. */
-body[data-dictation-mic="on"] .app-layout__main {
+body[data-dictation-mic="on"]:not([data-dictation-bar="open"]) .app-layout__main {
   padding-bottom: 112px;
 }
 
 /* Stop, where the mic was: a wide red button at the foot of the listening bar on a phone or tablet. */
+/* Stop stays in view at the foot of the bar even when the bar scrolls inside itself (a short landscape screen). */
 .dictation-bar__actions--stop {
+  position: sticky;
+  bottom: 0;
   justify-content: center;
+  padding-top: 4px;
+  background: #fff;
+}
+
+.dictation-bar .dictation-bar__dictate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .dictation-bar .dictation-bar__stop {
@@ -457,7 +521,7 @@ body[data-dictation-mic="on"] .app-layout__main {
   background: currentColor;
 }
 
-@media (max-width: 639px) {
+@media (max-width: 639.98px) {
   /* The bar never takes more than about half of a phone screen; what is longer scrolls inside it. */
   .dictation-bar {
     max-height: 55dvh;

@@ -27,6 +27,7 @@ const NOTICE_KEY = 'arzi.dictation.notice';
 const VIEWPORTS = [
   { name: 'laptop', width: 1366, height: 768 },
   { name: 'phone', width: 390, height: 844 },
+  { name: 'tablet', width: 820, height: 1180 },
 ] as const;
 
 interface DictateCall {
@@ -192,7 +193,12 @@ for (const viewport of VIEWPORTS) {
           .toBeLessThanOrEqual(2);
         expect(buttonBox.y + buttonBox.height, 'the mic ends inside the window').toBeLessThanOrEqual(viewport.height);
         const nav = (await page.locator('.app-layout__nav').boundingBox())!;
-        expect(buttonBox.y + buttonBox.height, 'the mic stands above the bottom navigation').toBeLessThanOrEqual(nav.y + 1);
+        if (viewport.width < 640) {
+          expect(nav.y, 'a phone has its navigation at the foot').toBeGreaterThan(viewport.height / 2);
+          expect(buttonBox.y + buttonBox.height, 'the mic stands above the bottom navigation').toBeLessThanOrEqual(nav.y + 1);
+        } else {
+          expect(nav.y, 'a tablet has its navigation at the top').toBeLessThan(viewport.height / 2);
+        }
       } else {
         const headerBox = (await header.boundingBox())!;
         expect(buttonBox.y, 'the button starts inside the draft header').toBeGreaterThanOrEqual(headerBox.y - 1);
@@ -280,6 +286,12 @@ for (const viewport of VIEWPORTS) {
       await expect(bar).toHaveCount(0);
       await expect(facts).toBeFocused();
       await expect(dictateFor(page, phone)).toBeVisible();
+      if (viewport.width < 640) {
+        // The mic comes back above the bottom navigation, not on top of it.
+        const nav = (await page.locator('.app-layout__nav').boundingBox())!;
+        const mic = (await footMic(page).boundingBox())!;
+        expect(mic.y + mic.height, 'after Insert the mic stands above the navigation').toBeLessThanOrEqual(nav.y + 1);
+      }
       await expectNoHorizontalScroll(page, viewport.width, `Dictate after Insert on ${viewport.name}`);
     });
   });
@@ -349,7 +361,7 @@ test.describe('touch phone 390x844: notice card and touch wording', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.getByRole('textbox', { name: FIELD_LABEL, exact: true }).tap();
-    await expect(page.locator('.dictation-mic').getByRole('status')).toHaveCount(0);
+    await expect(page.locator('.dictation-mic').getByRole('status')).toHaveText('');
     await footMic(page).tap();
 
     const dialog = page.getByRole('dialog', { name: 'Before you start' });
@@ -384,5 +396,66 @@ test.describe('touch phone 390x844: notice card and touch wording', () => {
     await cont.tap();
     await expect(dialog).toHaveCount(0);
     await expect(stopFor(page, true)).toBeVisible({ timeout: 10_000 });
+  });
+});
+
+// A touch phone that has seen the notice: a tap on the mic keeps the caret in the box, and after Stop the phone can
+// dictate again from the bar before Insert (PH H2).
+test.describe('touch phone 390x844: focus and dictating again', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the box keeps focus across a mic tap, and Dictate in the bar adds more words', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
+    const world = await fakeDictationRelay(page);
+    await openFactsStep(page, 'Invented touch again');
+    const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+    const bar = page.locator('.dictation-bar');
+    await facts.tap();
+    await footMic(page).tap();
+    await expect(stopFor(page, true)).toBeVisible({ timeout: 10_000 });
+    await expect(facts, 'the tap on the mic keeps the caret in the box').toBeFocused();
+    await expect(bar.locator('.dictation-bar__timer')).toHaveText('0:01', { timeout: 10_000 });
+    await page.waitForTimeout(400);
+    await stopFor(page, true).tap();
+    await expect(bar.getByLabel('Dictated text to check')).toHaveValue(DICTATED, { timeout: 15_000 });
+
+    const again = bar.getByRole('button', { name: DICTATE, exact: true });
+    await expect(again).toBeVisible();
+    await again.tap();
+    await expect(stopFor(page, true)).toBeVisible({ timeout: 10_000 });
+    await expect(bar.locator('.dictation-bar__timer')).toHaveText('0:01', { timeout: 10_000 });
+    await page.waitForTimeout(400);
+    await stopFor(page, true).tap();
+    await expect(bar.getByLabel('Dictated text to check')).toHaveValue(new RegExp(`${DICTATED}.*${DICTATED}`), { timeout: 15_000 });
+    expect(world.dictateCalls).toHaveLength(2);
+  });
+});
+
+// A phone turned on its side (844x390): the navigation is at the top, the mic is small and at the side, and Stop
+// stays inside the window (PH M4).
+test.describe('landscape phone 844x390', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  test('the mic stands small at the side, and Stop stays on screen', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
+    await fakeDictationRelay(page);
+    await openFactsStep(page, 'Invented landscape');
+    const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+    await facts.tap();
+    const mic = footMic(page);
+    await expect(mic).toBeVisible();
+    const box = (await mic.boundingBox())!;
+    expect(box.width).toBeLessThanOrEqual(49);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width, 'the mic stands at the right edge').toBeGreaterThan(844 - 80);
+    expect(box.y + box.height, 'the mic ends inside the window').toBeLessThanOrEqual(390);
+    await mic.tap();
+    const stop = stopFor(page, true);
+    await expect(stop).toBeVisible({ timeout: 10_000 });
+    const stopBox = (await stop.boundingBox())!;
+    expect(stopBox.y + stopBox.height, 'Stop ends inside the window').toBeLessThanOrEqual(390);
+    await expectNoHorizontalScroll(page, 844, 'Dictate on a landscape phone');
   });
 });

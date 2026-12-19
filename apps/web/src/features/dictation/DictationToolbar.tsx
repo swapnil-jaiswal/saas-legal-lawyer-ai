@@ -5,7 +5,7 @@
 // - "Dictate into <label>", "Click where you want the words to go." or "Show <label>" as a button;
 // - the shortcut is fixed Ctrl+Shift+Y (Cmd+Shift+Y on a Mac) with aria-keyshortcuts, and Escape never acts;
 // - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FC } from 'react'
 import { DictationMicButton } from './DictationMicButton'
 import { DictationNoticeSheet } from './DictationNoticeSheet'
@@ -57,6 +57,18 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
   useEffect(() => {
     if (hasTarget) setNudge(false)
   }, [hasTarget])
+  const showNudge = useCallback((): void => {
+    setNudge(true)
+    if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
+    nudgeTimer.current = setTimeout(() => {
+      setNudge(false)
+    }, NUDGE_MS)
+  }, [])
+  const showNudgeRef = useRef(showNudge)
+  showNudgeRef.current = showNudge
+  const hasTargetRef = useRef(hasTarget)
+  hasTargetRef.current = hasTarget
+  const targetId = useId()
 
   // The document shortcut reads the newest phase and actions without re-binding on every render.
   const phaseRef = useRef<DictationBarPhase>('idle')
@@ -86,7 +98,10 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
       event.preventDefault()
       const phase = phaseRef.current
       if (phase === 'listening' || phase === 'asking') stopRef.current?.()
-      else if (phase !== 'writing') startRef.current?.()
+      else if (phase === 'writing') return
+      // The shortcut with no box chosen says what to do, as the button does.
+      else if (!hasTargetRef.current) showNudgeRef.current()
+      else startRef.current?.()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => {
@@ -144,11 +159,7 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
               }
               if (writing) return
               if (bar.target === null) {
-                setNudge(true)
-                if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
-                nudgeTimer.current = setTimeout(() => {
-                  setNudge(false)
-                }, NUDGE_MS)
+                showNudge()
                 return
               }
               bar.start()
@@ -166,6 +177,7 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
 
         {target !== null && target.visible && dictateInto !== null ? (
           <span
+            id={targetId}
             className="dictation-toolbar__target"
             title={dictateInto}
             aria-label={dictateInto}
@@ -195,11 +207,12 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
             {t(touch ? 'dictation.bar.choose_target_touch' : 'dictation.bar.choose_target')}
           </span>
         ) : null}
-        {nudge && target === null ? (
-          <span className="visually-hidden" role="status">
-            {t('dictation.mic.no_box')}
-          </span>
-        ) : null}
+        {/* Always there and empty until a nudge, so screen readers hear the words when they come. */}
+        <span className="visually-hidden" role="status">
+          {nudge && target === null && !narrow
+            ? t(touch ? 'dictation.mic.no_box_header_touch' : 'dictation.mic.no_box')
+            : ''}
+        </span>
 
         {bar.canUndo ? (
           <button
@@ -226,7 +239,9 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
 
       <p className="dictation-toolbar__minutes">{minutesLine}</p>
 
-      {narrow && !switchedOff ? <DictationMicButton /> : null}
+      {narrow && !switchedOff ? (
+        <DictationMicButton describedBy={target !== null && target.visible ? targetId : undefined} />
+      ) : null}
 
       {/* H1: the first-use notice before the first start on a device, as a modal card over a dimmed page. */}
       {noticeOpen && firstUse !== null ? (

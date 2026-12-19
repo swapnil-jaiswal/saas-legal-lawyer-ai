@@ -40,7 +40,11 @@ export const dictationWords: UiCatalogue = {
   },
   'dictation.mic.no_box': {
     en: 'Click in a box in the draft first, then press Dictate.',
-    hi: 'पहले ड्राफ़्ट के किसी बॉक्स में क्लिक करें, फिर बोलकर लिखें दबाएँ।',
+    hi: 'पहले ड्राफ़्ट के किसी बॉक्स में क्लिक करें, फिर “बोलकर लिखें” दबाएँ।',
+  },
+  'dictation.mic.no_box_header_touch': {
+    en: 'Tap a box in the draft first, then tap Dictate.',
+    hi: 'पहले ड्राफ़्ट के किसी बॉक्स पर टैप करें, फिर “बोलकर लिखें” पर टैप करें।',
   },
   'dictation.mic.no_box_touch': {
     en: 'Tap a box in the draft first, then tap the mic.',
