@@ -1,0 +1,565 @@
+// Admin page v1, piece P4: counts, bonus, pause and removeAccess as ops of the one ledger object (pure, like
+// ledger.ts: no clock, no I/O, no mutation of the values given; the Durable Object supplies the values and stores
+// the writes).
+//
+// Stored shapes this file reads and writes, beside the keys of ledgerBonus.ts and ledgerAdminGate.ts:
+//   bonus:<month>:<account>          {drafts, summaryReview, ikMicroUsd}   (written here, read by P1's readBonus)
+//   dictation:<day>:bonus:<account>  seconds                                (written here, read by P1's readBonus)
+//   bonusAccounts:<month>            AccountId[], at most BONUS_ACCOUNTS_MAX; dictation bonuses are not listed
+//   admin:pause                      PauseFlags                             (written here, read by P1's pausedFor)
+//   audit:<month>:<seq>              AuditRow; seq is the global audit number, month is the month of row.atMs
+//   auditSeq                         the last seq written (a number; {seq} is accepted too)
+//   adminDone:<idempotencyId>        {response, kvStep, outcome, atMs}
+// A stored value of the wrong shape, negative or not a safe integer makes the op throw and write nothing.
+// Every answer carries counts and emails only: never a matter id, a document id or a grant.
+import type { Limits, MonthKey } from '@arzi/core/types'
+import type { DictationLimits } from '@arzi/core/apiDictation'
+import {
+  AUDIT_KEEP_MONTHS, AUDIT_PAGE_ROWS, BONUS_ACCOUNTS_MAX, OVERVIEW_AUDIT_ROWS,
+  type AdminActResponse, type AdminService, type AdvocateCounts, type AuditAction, type AuditOutcome, type AuditRow,
+  type BonusKind, type PauseFlags, type RefusedBy,
+} from '@arzi/core/apiAdmin'
+import { monthKey } from '@arzi/core/quota'
+import {
+  ikAccountsKey, ikSpendKey, isAmount, readIkAccounts, readIkSpend, readSpend, readUsage, spendKey, unreadable, usageKey,
+} from './ledger'
+import { dictationAccountKey, dictationDayOf, dictationTotalKey } from './ledgerDictation'
+import {
+  PAUSE_KEY, bonusAccountsKey, bonusKey, dictationBonusKey, effectiveLimits, pausedFor, readBonus,
+} from './ledgerBonus'
+import {
+  AUDIT_SEQ, adminAddsKey, adminDoneKey, adminNonceKey, adminOwnerKey, adminRateKey, appendAudit, auditKey,
+  DONE_BODY_HASH_UNKNOWN, findDone, gateCheck, rateCheck,
+} from './ledgerAdminGate'
+import { grantKey, sessionKey } from './grantOps'
+import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
+import type {
+  AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
+} from './signaturesAdmin'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
+const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
+const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove']
+const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isKind = (value: unknown): value is BonusKind => typeof value === 'string' && (KINDS as readonly string[]).includes(value)
+const isService = (value: unknown): value is AdminService =>
+  typeof value === 'string' && (SERVICES as readonly string[]).includes(value)
+const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
+  typeof value === 'string' && (list as readonly string[]).includes(value)
+
+const monthOf = (nowMs: number): MonthKey => monthKey(new Date(nowMs))
+const dayOf = (nowMs: number): string => dictationDayOf(nowMs)
+/** hour: UTC 'YYYY-MM-DDTHH', the key adminRateKey names. */
+const hourOf = (nowMs: number): string =>
+  `${dictationDayOf(nowMs)}T${String(new Date(nowMs).getUTCHours()).padStart(2, '0')}`
+
+function addMonths(month: MonthKey, delta: number): MonthKey {
+  const year = Number(month.slice(0, 4))
+  const index = Number(month.slice(5, 7)) - 1
+  return monthKey(new Date(Date.UTC(year, index + delta, 1)))
+}
+/** The first moment after the UTC month, ms since epoch. */
+function monthEndMs(month: MonthKey): number {
+  return Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)
+}
+/** The first moment after the UTC day, ms since epoch. */
+function dayEndMs(day: string): number {
+  return Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))) + DAY_MS
+}
+
+const zeroBonus = (): Bonus => ({ drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 })
+
+function requirePositiveAmount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    throw new RangeError('amount must be a positive safe integer')
+  }
+  return value
+}
+
+/** A stored counter: missing reads 0, anything but a non-negative safe integer is unreadable. */
+function readCounter(values: ReadonlyMap<string, unknown>, key: string): number {
+  const raw = values.get(key)
+  if (raw === undefined) return 0
+  if (!isAmount(raw)) throw unreadable(key)
+  return raw
+}
+
+function readBonusAccounts(values: ReadonlyMap<string, unknown>, month: MonthKey): string[] {
+  const key = bonusAccountsKey(month)
+  const raw = values.get(key)
+  if (raw === undefined) return []
+  if (!Array.isArray(raw) || !raw.every((one) => typeof one === 'string')) throw unreadable(key)
+  return [...(raw as string[])]
+}
+
+/** The base (plan) limit a bonus of this kind is measured against; null: this relay has no dictation limits. */
+function baseLimit(limits: Limits, dictationLimits: DictationLimits | null, kind: BonusKind): number | null {
+  if (kind === 'drafts') return limits.draftsPerMonth
+  if (kind === 'summaryReview') return limits.summaryReviewPerMonth
+  if (kind === 'ikMicroUsd') return limits.ikSpendCapMicroUsdPerAccount
+  return dictationLimits === null ? null : dictationLimits.secondsPerDayPerAccount
+}
+
+// ---- audit rows -------------------------------------------------------------------------------------------------
+
+/** The last audit seq written. A number, or {seq} if a writer stored it so; missing is 0. */
+function readAuditSeq(values: ReadonlyMap<string, unknown>): number {
+  const raw = values.get(AUDIT_SEQ)
+  if (raw === undefined) return 0
+  if (isAmount(raw)) return raw
+  if (isRecord(raw) && isAmount(raw.seq)) return raw.seq
+  throw unreadable(AUDIT_SEQ)
+}
+
+function readAuditRow(raw: unknown, key: string): AuditRow {
+  if (!isRecord(raw)) throw unreadable(key)
+  const { id, atMs, by, action, outcome, email, service, kind, amount, paused } = raw
+  if (typeof id !== 'string' || !isAmount(atMs) || typeof by !== 'string') throw unreadable(key)
+  if (!isOneOf(ACTIONS, action) || !isOneOf(OUTCOMES, outcome)) throw unreadable(key)
+  if (email !== null && typeof email !== 'string') throw unreadable(key)
+  if (service !== null && !isService(service)) throw unreadable(key)
+  if (kind !== null && !isKind(kind)) throw unreadable(key)
+  if (amount !== null && !isAmount(amount)) throw unreadable(key)
+  if (paused !== null && typeof paused !== 'boolean') throw unreadable(key)
+  return { id, atMs, by, action, outcome, email, service, kind, amount, paused }
+}
+
+/** Every audit row the op was given, newest first (by seq). */
+function auditRows(values: ReadonlyMap<string, unknown>): { seq: number; row: AuditRow }[] {
+  const rows: { seq: number; row: AuditRow }[] = []
+  for (const [key, raw] of values) {
+    const match = /^audit:(\d{4}-\d{2}):(\d+)$/.exec(key)
+    if (match === null) continue
+    const seq = Number(match[2])
+    if (!Number.isSafeInteger(seq)) throw unreadable(key)
+    rows.push({ seq, row: readAuditRow(raw, key) })
+  }
+  rows.sort((a, b) => b.seq - a.seq)
+  return rows
+}
+
+/** The 12 UTC months the audit keeps, the current one first. */
+function auditMonths(nowMs: number): MonthKey[] {
+  const current = monthOf(nowMs)
+  const months: MonthKey[] = []
+  for (let back = 0; back < AUDIT_KEEP_MONTHS; back++) months.push(addMonths(current, -back))
+  return months
+}
+
+/** The audit row keys that may hold seqs fromSeq down to fromSeq - count + 1 in the kept months. */
+function auditCandidateKeys(nowMs: number, fromSeq: number, count: number): string[] {
+  const keys: string[] = []
+  const months = auditMonths(nowMs)
+  const first = Math.max(1, fromSeq - count + 1)
+  for (let seq = first; seq <= fromSeq; seq += 1) {
+    for (const month of months) keys.push(auditKey(month, seq))
+  }
+  return keys
+}
+
+const CURSOR = /^[1-9]\d*$/
+function parseCursor(cursor: unknown): number | null {
+  if (typeof cursor !== 'string' || !CURSOR.test(cursor)) return null
+  const seq = Number(cursor)
+  return Number.isSafeInteger(seq) ? seq : null
+}
+
+// ---- counts and totals ------------------------------------------------------------------------------------------
+
+function pausedFlags(values: ReadonlyMap<string, unknown>): PauseFlags {
+  return {
+    drafting: pausedFor(values, 'drafting'),
+    ik: pausedFor(values, 'ik'),
+    dictation: pausedFor(values, 'dictation'),
+  }
+}
+
+function totalsFor(values: ReadonlyMap<string, unknown>, month: MonthKey, day: string) {
+  const modelSpendMicroUsd = readSpend(values, month)
+  const stored = readIkSpend(values, month)
+  let ikSpendMicroUsd = stored
+  if (ikSpendMicroUsd === undefined) {
+    ikSpendMicroUsd = 0
+    for (const spend of Object.values(readIkAccounts(values, month))) ikSpendMicroUsd += spend
+  }
+  const dictationSeconds = readCounter(values, dictationTotalKey(day))
+  return { modelSpendMicroUsd, ikSpendMicroUsd, dictationSeconds }
+}
+
+/** The counts of one advocate. account null: allowed but never signed in, so every count reads 0 (bonus 0). */
+function countsFor(values: ReadonlyMap<string, unknown>, account: string | null, month: MonthKey, day: string,
+  limits: Limits, dictationLimits: DictationLimits | null, bonusGiven?: Bonus): AdvocateCounts {
+  const zero = zeroBonus()
+  const baseDictation = dictationLimits === null ? null : effectiveLimits(dictationLimits, zero)
+  if (account === null) {
+    const base = effectiveLimits(limits, zero)
+    return {
+      drafts: { used: 0, limit: base.draftsPerMonth, bonus: 0 },
+      summaryReview: { used: 0, limit: base.summaryReviewPerMonth, bonus: 0 },
+      ikMicroUsd: { used: 0, limit: base.ikSpendCapMicroUsdPerAccount, bonus: 0 },
+      dictationSeconds: { used: 0, limit: baseDictation === null ? 0 : baseDictation.secondsPerDayPerAccount, bonus: 0 },
+    }
+  }
+  const bonus = bonusGiven ?? readBonus(values, account, month, day)
+  const effective = effectiveLimits(limits, bonus)
+  const effectiveDictation = dictationLimits === null ? null : effectiveLimits(dictationLimits, bonus)
+  const record = readUsage(values, account, month)
+  return {
+    drafts: { used: record.draftMatterIds.length, limit: effective.draftsPerMonth, bonus: bonus.drafts },
+    summaryReview: { used: record.summaryReview, limit: effective.summaryReviewPerMonth, bonus: bonus.summaryReview },
+    ikMicroUsd: { used: record.ikSpendMicroUsd, limit: effective.ikSpendCapMicroUsdPerAccount, bonus: bonus.ikMicroUsd },
+    dictationSeconds: {
+      used: readCounter(values, dictationAccountKey(day, account)),
+      limit: effectiveDictation === null ? 0 : effectiveDictation.secondsPerDayPerAccount,
+      bonus: bonus.dictationSeconds,
+    },
+  }
+}
+
+// ---- reads -------------------------------------------------------------------------------------------------------
+
+type ReadResult = AdminResults['adminRead']
+type Refusal = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' }
+const refused = (reason: Refusal['reason']): { result: Refusal; writes: Map<string, unknown> } =>
+  ({ result: { ok: false, reason }, writes: new Map() })
+
+function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead, { view: 'overview' }>,
+  month: MonthKey, day: string) {
+  const totals = totalsFor(values, month, day)
+  const paused = pausedFlags(values)
+  const meters = {
+    drafting: { used: totals.modelSpendMicroUsd, ceiling: read.limits.modelSpendCeilingMicroUsd },
+    ik: { used: totals.ikSpendMicroUsd, ceiling: read.limits.ikSpendCapMicroUsdTotal ?? 0 },
+    dictation: {
+      used: totals.dictationSeconds,
+      ceiling: read.dictationLimits === null ? 0 : read.dictationLimits.secondsPerDayTotal,
+    },
+  }
+  const advocates = read.advocates.map((ref) => {
+    const counts = countsFor(values, ref.account, month, day, read.limits, read.dictationLimits)
+    const refusedBy: Readonly<Record<AdminService, RefusedBy>> = wouldRefuse({
+      allowed: ref.allowed, paused, counts, totals, limits: read.limits, dictationLimits: read.dictationLimits,
+    })
+    return { email: ref.email, bound: ref.bound, counts, refusedBy }
+  })
+  const audit = auditRows(values).slice(0, OVERVIEW_AUDIT_ROWS).map((entry) => entry.row)
+  return { meters, paused, audit, advocates }
+}
+
+function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead, { view: 'preview' }>,
+  month: MonthKey, day: string): ReadResult {
+  const amount = requirePositiveAmount(read.amount)
+  if (!isKind(read.kind)) throw new RangeError('bad bonus kind')
+  const advocate = read.advocate
+  // Decision (fix round AF2, DeepSeek M2 / Fable L3): a bonus hangs on the account, so an advocate who has not signed
+  // in yet is refused here exactly as give-bonus refuses them, never promised a bonus that cannot be given.
+  if (advocate.account === null) return { ok: false, reason: 'bad_request' }
+  const base = baseLimit(read.limits, read.dictationLimits, read.kind)
+  // No dictation limits configured: there is no dictation limit to raise.
+  if (base === null) return { ok: false, reason: 'bonus_cap_reached' }
+  const bonus = readBonus(values, advocate.account, month, day)
+  const current = bonus[read.kind]
+  if (current + amount > base) return { ok: false, reason: 'bonus_cap_reached' }
+  // The month's cap on accounts counts monthly bonuses only; a dictation bonus is swept with its day.
+  if (read.kind !== 'dictationSeconds') {
+    const accounts = readBonusAccounts(values, month)
+    if (!accounts.includes(advocate.account) && accounts.length >= BONUS_ACCOUNTS_MAX) {
+      return { ok: false, reason: 'bonus_cap_reached' }
+    }
+  }
+  const bonusAfter: Bonus = { ...bonus, [read.kind]: current + amount }
+  const counts = countsFor(values, advocate.account, month, day, read.limits, read.dictationLimits, bonusAfter)
+  const totals = totalsFor(values, month, day)
+  const paused = pausedFlags(values)
+  // Decision (fix round AF2, Fable M5 / Opus M7): the preview judges only the kind being given, because the relay's
+  // claims are per kind: a drafts bonus is never blocked by a spent summary-review limit and the reverse.
+  const refusedByAfter = wouldRefuseKind({
+    allowed: advocate.allowed, paused, counts, totals, limits: read.limits, dictationLimits: read.dictationLimits,
+  }, read.kind)
+  const endsAt = read.kind === 'dictationSeconds' ? dayEndMs(day) : monthEndMs(month)
+  return { ok: true, value: { before: base + current, after: base + current + amount, cap: base, refusedByAfter, endsAt } }
+}
+
+function readAudit(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead, { view: 'audit' }>): ReadResult {
+  let from: number
+  if (read.cursor === undefined || read.cursor === null) {
+    from = readAuditSeq(values)
+  } else {
+    const parsed = parseCursor(read.cursor)
+    if (parsed === null) return { ok: false, reason: 'bad_request' }
+    from = parsed
+  }
+  const rows = auditRows(values).filter((entry) => entry.seq <= from).slice(0, AUDIT_PAGE_ROWS)
+  const last = rows.length === AUDIT_PAGE_ROWS ? rows[rows.length - 1]?.seq ?? 0 : 0
+  const next = last > 1 ? String(last - 1) : null
+  return { ok: true, value: { rows: rows.map((entry) => entry.row), next } }
+}
+
+// ---- acts --------------------------------------------------------------------------------------------------------
+
+const actUse = (act: AdminAct): GateUse => {
+  if (act.act === 'allowStart') return act.change === 'add' ? 'add' : 'act'
+  if (act.act === 'allowFinish') return 'read'
+  return 'act'
+}
+
+const auditActionOf = (change: 'add' | 'remove'): AuditAction => change === 'add' ? 'allow-add' : 'allow-remove'
+const kvStepOf = (change: 'add' | 'remove'): KvStep => change === 'add' ? 'put' : 'delete'
+
+function okAct(value: AdminActResponse<number | boolean>, kvStep: KvStep, writes: Map<string, unknown>) {
+  return { result: { ok: true as const, value, kvStep }, writes }
+}
+
+function applyGiveBonus(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'giveBonus' }>,
+  session: AdminSessionClaim, nowMs: number, idempotencyId: string, bodyHash: string,
+  gateWrites: Map<string, unknown>) {
+  const month = monthOf(nowMs)
+  const day = dayOf(nowMs)
+  const amount = requirePositiveAmount(act.amount)
+  if (!isKind(act.kind)) throw new RangeError('bad bonus kind')
+  const account = act.advocate.account
+  const base = baseLimit(act.limits, act.dictationLimits, act.kind)
+  if (base === null) return refused('bonus_cap_reached')
+  const bonus = readBonus(values, account, month, day)
+  const current = bonus[act.kind]
+  // A bonus only adds, never above one month's worth (one day's for dictation) of the base limit.
+  if (current + amount > base) return refused('bonus_cap_reached')
+  const monthKind = act.kind !== 'dictationSeconds'
+  const accounts = monthKind ? readBonusAccounts(values, month) : []
+  if (monthKind && !accounts.includes(account) && accounts.length >= BONUS_ACCOUNTS_MAX) {
+    return refused('bonus_cap_reached')
+  }
+  const before = base + current
+  const after = before + amount
+  const writes = new Map(gateWrites)
+  if (monthKind) {
+    writes.set(bonusKey(month, account), {
+      drafts: bonus.drafts,
+      summaryReview: bonus.summaryReview,
+      ikMicroUsd: bonus.ikMicroUsd,
+      [act.kind]: current + amount,
+    })
+    if (!accounts.includes(account)) writes.set(bonusAccountsKey(month), [...accounts, account])
+  } else {
+    writes.set(dictationBonusKey(day, account), current + amount)
+  }
+  const auditWrites = appendAudit(values, {
+    atMs: nowMs, by: session.email, action: 'give-bonus', outcome: 'applied',
+    email: act.advocate.email, service: null, kind: act.kind, amount, paused: null,
+  })
+  for (const [key, value] of auditWrites.writes) writes.set(key, value)
+  const response: AdminActResponse<number> = { result: 'applied', before, after }
+  writes.set(adminDoneKey(idempotencyId), { response, kvStep: null, outcome: 'applied', atMs: nowMs, bodyHash })
+  return okAct(response, null, writes)
+}
+
+function applyPause(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'pause' }>,
+  session: AdminSessionClaim, nowMs: number, idempotencyId: string, bodyHash: string,
+  gateWrites: Map<string, unknown>) {
+  if (!isService(act.service)) throw new RangeError('bad service')
+  if (typeof act.paused !== 'boolean') throw new RangeError('bad paused flag')
+  const flags = pausedFlags(values)
+  const before = flags[act.service]
+  const after = act.paused
+  const writes = new Map(gateWrites)
+  writes.set(PAUSE_KEY, { drafting: flags.drafting, ik: flags.ik, dictation: flags.dictation, [act.service]: after })
+  const auditWrites = appendAudit(values, {
+    atMs: nowMs, by: session.email, action: 'pause', outcome: 'applied',
+    email: null, service: act.service, kind: null, amount: null, paused: after,
+  })
+  for (const [key, value] of auditWrites.writes) writes.set(key, value)
+  const response: AdminActResponse<boolean> = { result: 'applied', before, after }
+  writes.set(adminDoneKey(idempotencyId), { response, kvStep: null, outcome: 'applied', atMs: nowMs, bodyHash })
+  return okAct(response, null, writes)
+}
+
+function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'allowStart' }>,
+  session: AdminSessionClaim, nowMs: number, idempotencyId: string, bodyHash: string,
+  gateWrites: Map<string, unknown>) {
+  if (act.change !== 'add' && act.change !== 'remove') throw new RangeError('bad change')
+  const before = act.change === 'remove'
+  const after = act.change === 'add'
+  const kvStep = kvStepOf(act.change)
+  const writes = new Map(gateWrites)
+  // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
+  const auditWrites = appendAudit(values, {
+    atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: 'started',
+    email: act.email, service: null, kind: null, amount: null, paused: null,
+  })
+  for (const [key, value] of auditWrites.writes) writes.set(key, value)
+  const response: AdminActResponse<boolean> = { result: 'applied', before, after }
+  writes.set(adminDoneKey(idempotencyId), { response, kvStep, outcome: 'started', atMs: nowMs, bodyHash })
+  return okAct(response, kvStep, writes)
+}
+
+function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'allowFinish' }>,
+  session: AdminSessionClaim, nowMs: number, idempotencyId: string, gateWrites: Map<string, unknown>) {
+  if (act.change !== 'add' && act.change !== 'remove') throw new RangeError('bad change')
+  if (act.outcome !== 'ok' && act.outcome !== 'kv_failed') throw new RangeError('bad outcome')
+  const done = findDone(values, idempotencyId)
+  if (done === null) return refused('bad_request')
+  const response = done.response
+  if (done.outcome === 'ok') {
+    // Already finished: a repeat of the finish answers what the first one did.
+    return okAct({ ...response, result: 'repeat' }, null, new Map(gateWrites))
+  }
+  const kvStep: KvStep = act.outcome === 'ok' ? null : (done.kvStep ?? kvStepOf(act.change))
+  const writes = new Map(gateWrites)
+  const auditWrites = appendAudit(values, {
+    atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: act.outcome,
+    email: act.email, service: null, kind: null, amount: null, paused: null,
+  })
+  for (const [key, value] of auditWrites.writes) writes.set(key, value)
+  writes.set(adminDoneKey(idempotencyId), { ...done, outcome: act.outcome, kvStep, atMs: nowMs })
+  return okAct({ ...response, result: 'applied' }, kvStep, writes)
+}
+
+function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { op: 'adminAct' }>) {
+  const act = op.act
+  if (typeof op.bodyHash !== 'string' || op.bodyHash.length === 0) {
+    throw new RangeError('bodyHash must be a non-empty string')
+  }
+  // 1. The session check (and the first-use bind and owner pin).
+  const gate = gateCheck(values, { session: op.session, nowMs: op.nowMs })
+  if (!gate.result.ok) return refused(gate.result.reason)
+  // 2. The done lookup right after the session check and BEFORE the rate counters (fix round AF2, Opus M6 / Fable L2):
+  //    a repeat never counts a rate slot and never answers 429. A repeat with another body hash is bad_request and
+  //    writes nothing (Fable M3).
+  const done = findDone(values, op.idempotencyId)
+  if (act.act === 'allowFinish') {
+    if (done === null) return refused('bad_request')
+    if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
+    return applyAllowFinish(values, act, op.session, op.nowMs, op.idempotencyId, gate.writes)
+  }
+  if (done !== null) {
+    if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
+    const kvStep: KvStep = done.outcome === 'ok' ? null : done.kvStep
+    return okAct({ ...done.response, result: 'repeat' }, kvStep, new Map(gate.writes))
+  }
+  // 3. The rate counters, only for a first call.
+  const rate = rateCheck(values, { sub: op.session.sub, nowMs: op.nowMs, use: actUse(act) })
+  if (!rate.result.ok) return refused(rate.result.reason)
+  const gateWrites = new Map(gate.writes)
+  for (const [key, value] of rate.writes) gateWrites.set(key, value)
+  const args = [op.session, op.nowMs, op.idempotencyId, op.bodyHash, gateWrites] as const
+  if (act.act === 'giveBonus') return applyGiveBonus(values, act, ...args)
+  if (act.act === 'pause') return applyPause(values, act, ...args)
+  return applyAllowStart(values, act, ...args)
+}
+
+// ---- the op table ------------------------------------------------------------------------------------------------
+
+function apply(values: ReadonlyMap<string, unknown>, op: AdminOp): { result: unknown; writes: Map<string, unknown> } {
+  if (op.op === 'adminSignOut') {
+    // Decision (fix round AF2, Opus L2 / Fable L1): sign-out marks the bound nonce record ended inside the DO, so a
+    // token copied before Sign out is refused (no_session, 404) at once instead of living until its exp.
+    const gate = gateCheck(values, { session: op.session, nowMs: op.nowMs })
+    if (!gate.result.ok) return refused(gate.result.reason)
+    const writes = new Map(gate.writes)
+    writes.set(adminNonceKey(op.session.nonceHash), {
+      issuedAtMs: op.session.issuedAtMs, sub: op.session.sub, tokenHash: op.session.tokenHash,
+      expMs: op.session.expMs, ended: true,
+    })
+    return { result: { ok: true }, writes }
+  }
+  if (op.op === 'getBonus') {
+    return { result: readBonus(values, op.account, op.month, op.day), writes: new Map() }
+  }
+  if (op.op === 'removeAccess') {
+    // Every session and the stored grant go in one step; the grant is never read to remove it.
+    const writes = new Map<string, unknown>()
+    writes.set(sessionKey(op.account), null)
+    writes.set(grantKey(op.account), null)
+    return { result: null, writes }
+  }
+  if (op.op === 'adminRead') {
+    const month = monthOf(op.nowMs)
+    const day = dayOf(op.nowMs)
+    const gate = gateCheck(values, { session: op.session, nowMs: op.nowMs })
+    if (!gate.result.ok) return refused(gate.result.reason)
+    const read = op.read
+    if (read.view === 'overview') return { result: { ok: true, value: readOverview(values, read, month, day) }, writes: gate.writes }
+    if (read.view === 'preview') {
+      const result = readPreview(values, read, month, day)
+      return { result, writes: result.ok ? gate.writes : new Map() }
+    }
+    const result = readAudit(values, read)
+    return { result, writes: result.ok ? gate.writes : new Map() }
+  }
+  return applyAct(values, op)
+}
+
+export const applyAdminOp: ApplyAdminOp = apply as unknown as ApplyAdminOp
+
+// ---- the keys each op reads --------------------------------------------------------------------------------------
+
+const dedupe = (keys: string[]): string[] => [...new Set(keys)]
+
+function sessionKeys(session: AdminSessionClaim): string[] {
+  const keys = [adminNonceKey(session.nonceHash)]
+  if (session.pinSub) keys.push(adminOwnerKey(session.email))
+  return keys
+}
+
+function gateKeys(session: AdminSessionClaim, nowMs: number, use: GateUse): string[] {
+  const keys = sessionKeys(session)
+  if (use === 'act' || use === 'add') keys.push(adminRateKey(session.sub, hourOf(nowMs)))
+  if (use === 'add') keys.push(adminAddsKey(session.sub, dayOf(nowMs)))
+  return keys
+}
+
+const totalsKeys = (month: MonthKey, day: string): string[] =>
+  [spendKey(month), ikSpendKey(month), ikAccountsKey(month), dictationTotalKey(day), PAUSE_KEY]
+
+const advocateKeys = (account: string, month: MonthKey, day: string): string[] =>
+  [usageKey(account, month), bonusKey(month, account), dictationBonusKey(day, account), dictationAccountKey(day, account)]
+
+export const adminKeys: AdminKeys = (op, first) => {
+  if (op.op === 'adminSignOut') return sessionKeys(op.session)
+  if (op.op === 'getBonus') return [bonusKey(op.month, op.account), dictationBonusKey(op.day, op.account)]
+  if (op.op === 'removeAccess') return [sessionKey(op.account), grantKey(op.account)]
+  if (op.op === 'adminRead') {
+    const month = monthOf(op.nowMs)
+    const day = dayOf(op.nowMs)
+    const keys = gateKeys(op.session, op.nowMs, 'read')
+    const read = op.read
+    if (read.view === 'overview') {
+      keys.push(...totalsKeys(month, day), AUDIT_SEQ)
+      for (const advocate of read.advocates) {
+        if (advocate.account !== null) keys.push(...advocateKeys(advocate.account, month, day))
+      }
+      // A second pass, once auditSeq is known: the last rows may sit in any of the kept months.
+      if (first !== undefined) keys.push(...auditCandidateKeys(op.nowMs, readAuditSeq(first), OVERVIEW_AUDIT_ROWS))
+      return dedupe(keys)
+    }
+    if (read.view === 'preview') {
+      keys.push(...totalsKeys(month, day), bonusAccountsKey(month))
+      if (read.advocate.account !== null) keys.push(...advocateKeys(read.advocate.account, month, day))
+      return dedupe(keys)
+    }
+    keys.push(AUDIT_SEQ)
+    if (first !== undefined) {
+      const from = read.cursor === undefined || read.cursor === null
+        ? readAuditSeq(first)
+        : (parseCursor(read.cursor) ?? readAuditSeq(first))
+      keys.push(...auditCandidateKeys(op.nowMs, from, AUDIT_PAGE_ROWS))
+    }
+    return dedupe(keys)
+  }
+  const month = monthOf(op.nowMs)
+  const day = dayOf(op.nowMs)
+  const act = op.act
+  const keys = gateKeys(op.session, op.nowMs, actUse(act))
+  // Decision (fix round AF2, DeepSeek H1): the act reads auditSeq so appendAudit numbers a NEW row under the DO
+  // instead of writing seq 1 over the month's earlier row.
+  keys.push(adminDoneKey(op.idempotencyId), AUDIT_SEQ)
+  if (act.act === 'giveBonus') {
+    keys.push(bonusKey(month, act.advocate.account), dictationBonusKey(day, act.advocate.account), bonusAccountsKey(month))
+  }
+  if (act.act === 'pause') keys.push(PAUSE_KEY)
+  return dedupe(keys)
+}

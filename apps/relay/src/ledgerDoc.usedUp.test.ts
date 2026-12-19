@@ -20,7 +20,9 @@ const limits: Limits = { draftsPerMonth: 10, summaryReviewPerMonth: 15, pagesPer
   followUpsPerDocument: 15, followUpWarnRemaining: 3, modelSpendCeilingMicroUsd: 20_000_000,
   ikSpendCapMicroUsdPerAccount: 0 }
 
-/** One store, both op families: exactly the read/apply/write loop the Durable Object runs. */
+/** One store, both op families: exactly the read/apply/write loop the Durable Object runs. Admin page v1 (P1): claim
+ *  and claimDoc now name the month's bonus key and admin:pause in their key lists, and settle and release do not
+ *  (decision: a bonus only adds to per-account limits and a paused claim refuses first, writing nothing). */
 function store() {
   const data = new Map<string, unknown>()
   let n = 0

@@ -1,0 +1,450 @@
+// Admin page v1, piece P5 with fix round AF1: POST /v1/admin/{nonce, overview, preview-bonus, give-bonus, pause,
+// allow-add, allow-remove, audit, sign-out}. The gate (admin/adminAuth.ts) runs first and every failure there is 404.
+// After the gate a bad body is 400 bad_request, a DO rule refusal is its own code (404 no_session, 429 rate_limited,
+// 409 bonus_cap_reached), and a DO client that is missing or rejects is 503 upstream_unavailable with nothing changed.
+// Answers carry counts, emails and flags only: never a matter id, a document id, a grant or a token.
+//
+// Fix AF1 (shared contract): /nonce answers a stateless signed nonce and writes nothing anywhere; sign-out asks the DO
+// to end the bound session; allow-add on an address already allowed writes nothing and answers before true/after
+// true; preview-bonus refuses an unbound advocate with the same 400 give-bonus uses; every act carries a hash of
+// (path + canonical JSON body without idempotencyId) so a repeat with another body is 400 bad_request.
+import { ERROR_STATUS } from '@arzi/core/api'
+import type { ErrorCode } from '@arzi/core/api'
+import { ADMIN_PREFIX } from '@arzi/core/apiAdmin'
+import type {
+  AdminActResponse, AdminAllowResponse, AdminAuditResponse, AdminOverviewResponse, AdminPath,
+  AdminPreviewBonusResponse, AdminService, BonusKind,
+} from '@arzi/core/apiAdmin'
+import { parseDictationLimits } from '@arzi/core/dictationConfig'
+import { monthKey, parseLimits } from '@arzi/core/quota'
+import type { Env } from '../env'
+import type {
+  AdminAct, AdminLedger, AdminLimits, AdminRead, AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef,
+  HandleAdmin,
+} from '../signaturesAdmin'
+import { checkAdmin } from '../admin/adminAuth'
+import { issueAdminNonce } from '../admin/adminNonce'
+import { utcDayKey } from './dictate'
+
+/** Fixed texts only: no token, email or request body ever reaches an answer. */
+const MESSAGES = {
+  notFound: 'No such route.',
+  badRequest: 'The request is missing a valid field.',
+  rateLimited: 'Too many changes in a short time. Wait a while, then try again.',
+  bonusCap: 'That is more extra allowance than can be given. Choose a smaller amount.',
+  upstream: 'A service the relay needs could not be reached.',
+  internal: 'The relay could not answer this request.',
+} as const satisfies Record<string, string>
+
+/** Where a refused DO answer goes. no_session is the expired or bound-elsewhere session: 404 like every gate failure. */
+const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCode, string]>> = {
+  no_session: ['not_found', MESSAGES.notFound],
+  rate_limited: ['rate_limited', MESSAGES.rateLimited],
+  bonus_cap_reached: ['bonus_cap_reached', MESSAGES.bonusCap],
+  bad_request: ['bad_request', MESSAGES.badRequest],
+}
+
+const ADMIN_PATHS: readonly AdminPath[] = [
+  'nonce', 'overview', 'preview-bonus', 'give-bonus', 'pause', 'allow-add', 'allow-remove', 'audit', 'sign-out',
+]
+const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
+const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** The word docs/SETUP_RELAY.md writes under an `allow:` key; any non-empty word is an approval. */
+const ALLOW_VALUE = 'approved'
+const MAX_CURSOR_CHARS = 512
+
+/** The last path of the contract adds sign-out (fix AF1); the core AdminPath union names the other eight. */
+export type AdminRouteOp = AdminPath
+
+type Json = Record<string, unknown>
+
+const isRecord = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const hasExactKeys = (body: Json, keys: readonly string[]): boolean => {
+  const actual = Object.keys(body)
+  return actual.length === keys.length && keys.every((key) => key in body)
+}
+
+const emailOf = (value: unknown): string | null =>
+  typeof value === 'string' && value.length <= 254 && !/\s/.test(value) && EMAIL.test(value) ? value.toLowerCase() : null
+const kindOf = (value: unknown): BonusKind | null =>
+  typeof value === 'string' && (KINDS as readonly string[]).includes(value) ? (value as BonusKind) : null
+const serviceOf = (value: unknown): AdminService | null =>
+  typeof value === 'string' && (SERVICES as readonly string[]).includes(value) ? (value as AdminService) : null
+const amountOf = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null
+const idOf = (value: unknown): string | null =>
+  typeof value === 'string' && UUID.test(value) ? value : null
+
+/** '/v1/admin/<path>' → its operation; anything else null (the router answers 404). */
+export const adminOperation = (pathname: string): AdminRouteOp | null => {
+  const prefix = ADMIN_PREFIX + '/'
+  if (!pathname.startsWith(prefix)) return null
+  const tail = pathname.slice(prefix.length)
+  return (ADMIN_PATHS as readonly string[]).includes(tail) ? (tail as AdminRouteOp) : null
+}
+
+/** A canonical JSON text: object keys sorted at every level, no whitespace. Used for the done-record body hash. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
+  if (isRecord(value)) {
+    const keys = Object.keys(value).sort()
+    return '{' + keys.map((key) => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}'
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
+/**
+ * The hash stored in adminDone:<idempotencyId>: SHA-256 hex of the path and the canonical JSON body without the
+ * idempotencyId (shared contract, AF1). A repeat with another body has another hash and is refused by the DO.
+ */
+async function bodyHashOf(deps: { auth: { sha256Hex(text: string): Promise<string> } }, op: AdminRouteOp, body: Json): Promise<string> {
+  const rest: Json = {}
+  for (const [key, value] of Object.entries(body)) if (key !== 'idempotencyId') rest[key] = value
+  return deps.auth.sha256Hex(op + '\n' + canonicalJson(rest))
+}
+
+/** The DO client as fix round AF2 widens it: signOut, and act carrying the body hash. */
+interface AdminLedgerFix {
+  signOut(session: AdminSessionClaim, nowMs: number): Promise<{ ok: true } | AdminRefused>
+  act(
+    session: AdminSessionClaim, nowMs: number, idempotencyId: string, act: AdminAct, bodyHash: string,
+  ): Promise<Awaited<ReturnType<AdminLedger['act']>>>
+}
+const actOf = (ledger: AdminLedger): AdminLedgerFix['act'] => (ledger as unknown as AdminLedgerFix).act.bind(ledger)
+
+// ---------------------------------------------------------------------------------------------------------------
+// The allow-list as KV holds it (allowList.ts): `allow:<email>` exists means approved and its JSON `sub`, when it
+// has one, wins; otherwise `bind:<email>` names the bound Google account. Only `allow:` is written here, and only
+// deleted for a removal: `bind:` is kept.
+
+/** A stored allow: or bind: value as fields, the way allowList.ts reads it: a JSON object as it stands, else text. */
+function readRecord(raw: string): Json {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (isRecord(parsed)) return parsed
+  } catch {
+    // A plain word, the way approvals are first written.
+  }
+  return { value: raw }
+}
+
+function subOf(record: Json | null): string | null {
+  if (record === null) return null
+  const sub = record.sub
+  return typeof sub === 'string' && sub !== '' ? sub : null
+}
+
+/** One advocate from the allow: and bind: values read for the email. */
+function refFromValues(email: string, allowRaw: string | null, bindRaw: string | null): AdvocateRef {
+  const allowed = allowRaw !== null
+  const allowRecord = allowRaw === null ? null : readRecord(allowRaw)
+  // A `sub` in the approval record wins over the binding, and a malformed one binds nobody (as in allowList.ts).
+  const sub = allowRecord !== null && 'sub' in allowRecord
+    ? subOf(allowRecord)
+    : subOf(bindRaw === null ? null : readRecord(bindRaw))
+  return { email, account: sub, allowed, bound: sub !== null }
+}
+
+async function advocateRef(kv: KVNamespace, email: string): Promise<AdvocateRef> {
+  const [allowRaw, bindRaw] = await Promise.all([kv.get('allow:' + email), kv.get('bind:' + email)])
+  return refFromValues(email, allowRaw, bindRaw)
+}
+
+/** Every address with an `allow:` or `bind:` key, lowercased and sorted. */
+async function listAdvocateEmails(kv: KVNamespace): Promise<string[]> {
+  const emails = new Set<string>()
+  for (const prefix of ['allow:', 'bind:'] as const) {
+    let cursor: string | undefined
+    for (;;) {
+      const page = cursor === undefined ? await kv.list({ prefix }) : await kv.list({ prefix, cursor })
+      for (const key of page.keys) {
+        const email = key.name.slice(prefix.length).trim().toLowerCase()
+        if (email !== '') emails.add(email)
+      }
+      if (page.list_complete) break
+      cursor = page.cursor
+    }
+  }
+  return [...emails].sort()
+}
+
+async function advocateRefs(kv: KVNamespace): Promise<AdvocateRef[]> {
+  const emails = await listAdvocateEmails(kv)
+  const refs: AdvocateRef[] = []
+  for (const email of emails) refs.push(await advocateRef(kv, email))
+  return refs
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Body checks: a small fixed shape per path, unknown fields refused so the wrong request cannot look right.
+
+function parsePreview(body: Json): { email: string; kind: BonusKind; amount: number } | null {
+  if (!hasExactKeys(body, ['email', 'kind', 'amount'])) return null
+  const email = emailOf(body.email)
+  const kind = kindOf(body.kind)
+  const amount = amountOf(body.amount)
+  return email === null || kind === null || amount === null ? null : { email, kind, amount }
+}
+
+function parseGive(body: Json): { email: string; kind: BonusKind; amount: number; idempotencyId: string } | null {
+  if (!hasExactKeys(body, ['email', 'kind', 'amount', 'idempotencyId'])) return null
+  const preview = parsePreview({ email: body.email, kind: body.kind, amount: body.amount })
+  const idempotencyId = idOf(body.idempotencyId)
+  return preview === null || idempotencyId === null ? null : { ...preview, idempotencyId }
+}
+
+function parsePause(body: Json): { service: AdminService; paused: boolean; idempotencyId: string } | null {
+  if (!hasExactKeys(body, ['service', 'paused', 'idempotencyId'])) return null
+  const service = serviceOf(body.service)
+  const paused = body.paused
+  const idempotencyId = idOf(body.idempotencyId)
+  if (service === null || typeof paused !== 'boolean' || idempotencyId === null) return null
+  return { service, paused, idempotencyId }
+}
+
+function parseAllow(body: Json): { email: string; idempotencyId: string } | null {
+  if (!hasExactKeys(body, ['email', 'idempotencyId'])) return null
+  const email = emailOf(body.email)
+  const idempotencyId = idOf(body.idempotencyId)
+  return email === null || idempotencyId === null ? null : { email, idempotencyId }
+}
+
+/** {} for the newest rows, or {cursor: text} for an older page. */
+function parseAudit(body: Json): { cursor: string | null } | null {
+  if (Object.keys(body).length === 0) return { cursor: null }
+  if (!hasExactKeys(body, ['cursor'])) return null
+  const cursor = body.cursor
+  if (typeof cursor !== 'string' || cursor === '' || cursor.length > MAX_CURSOR_CHARS) return null
+  return { cursor }
+}
+
+/** The month, day and limits of the request's clock; null when LIMITS_JSON is broken (500 internal). */
+function limitsAt(env: Env, now: Date): AdminLimits | null {
+  let limits
+  try {
+    limits = parseLimits(env.LIMITS_JSON)
+  } catch {
+    return null
+  }
+  // Missing or invalid dictation limits read as null: the other limits still work (as in the dictation routes).
+  return { month: monthKey(now), day: utcDayKey(now), limits, dictationLimits: parseDictationLimits(env.LIMITS_JSON) }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteDeps, op: AdminRouteOp): Promise<Response> {
+  const fail = (code: ErrorCode, message: string): Response =>
+    deps.respond(ERROR_STATUS[code], { error: { code, message } })
+  const refused = (reason: AdminRefused['reason']): Response => {
+    const [code, message] = REFUSAL[reason]
+    return fail(code, message)
+  }
+
+  const gate = await checkAdmin(req, env, deps.auth, op as Parameters<typeof checkAdmin>[3])
+  if (!gate.ok) return gate.response
+  const body = gate.body as Json
+  const ledger = deps.adminLedger
+  const nowMs = deps.auth.nowMs()
+
+  if (op === 'nonce') {
+    if (Object.keys(body).length !== 0) return fail('bad_request', MESSAGES.badRequest)
+    const secret = env.ADMIN_NONCE_SECRET
+    if (secret === undefined || secret === '') return fail('not_found', MESSAGES.notFound)
+    // Stateless nonce (shared contract, AF1): signed with ADMIN_NONCE_SECRET for 10 minutes, written nowhere.
+    const issued = await issueAdminNonce(secret, nowMs)
+    return deps.respond(200, { nonce: issued.nonce, expiresAtMs: issued.expiresAtMs })
+  }
+
+  const session = gate.admin
+  if (session === null) return fail('not_found', MESSAGES.notFound)
+  if (ledger === null) return fail('upstream_unavailable', MESSAGES.upstream)
+
+  if (op === 'sign-out') {
+    if (Object.keys(body).length !== 0) return fail('bad_request', MESSAGES.badRequest)
+    // The DO marks the bound adminNonce record ended: later calls with this token answer no_session (404).
+    const signOut = (ledger as unknown as AdminLedgerFix).signOut
+    if (typeof signOut !== 'function') return fail('upstream_unavailable', MESSAGES.upstream)
+    try {
+      const answer = await signOut.call(ledger, session, nowMs)
+      if (!answer.ok) return refused(answer.reason)
+      return deps.respond(200, answer)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  if (op === 'overview') {
+    if (Object.keys(body).length !== 0) return fail('bad_request', MESSAGES.badRequest)
+    const limits = limitsAt(env, new Date(nowMs))
+    if (limits === null) return fail('internal', MESSAGES.internal)
+    let advocates: AdvocateRef[]
+    try {
+      advocates = await advocateRefs(deps.kv)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    const read: AdminRead = { view: 'overview', advocates, ...limits }
+    try {
+      const answer = await ledger.read(session, nowMs, read)
+      if (!answer.ok) return refused(answer.reason)
+      const value = answer.value as Omit<AdminOverviewResponse, 'refreshedAtMs'>
+      const overview: AdminOverviewResponse = { ...value, refreshedAtMs: nowMs }
+      return deps.respond(200, overview)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  if (op === 'audit') {
+    const parsed = parseAudit(body)
+    if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
+    try {
+      const answer = await ledger.read(session, nowMs, { view: 'audit', cursor: parsed.cursor })
+      if (!answer.ok) return refused(answer.reason)
+      return deps.respond(200, answer.value as AdminAuditResponse)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  if (op === 'preview-bonus') {
+    const parsed = parsePreview(body)
+    if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
+    const limits = limitsAt(env, new Date(nowMs))
+    if (limits === null) return fail('internal', MESSAGES.internal)
+    let advocate: AdvocateRef
+    try {
+      advocate = await advocateRef(deps.kv, parsed.email)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    // Fix AF1 (DeepSeek M2, Fable L3): the preview refuses an unbound advocate with the same 400 as give-bonus, so
+    // the drawer never promises a bonus the grant would refuse.
+    if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
+    const read: AdminRead = { view: 'preview', advocate, kind: parsed.kind, amount: parsed.amount, ...limits }
+    try {
+      const answer = await ledger.read(session, nowMs, read)
+      if (!answer.ok) return refused(answer.reason)
+      return deps.respond(200, answer.value as AdminPreviewBonusResponse)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  if (op === 'give-bonus') {
+    const parsed = parseGive(body)
+    if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
+    const limits = limitsAt(env, new Date(nowMs))
+    if (limits === null) return fail('internal', MESSAGES.internal)
+    let advocate: AdvocateRef
+    try {
+      advocate = await advocateRef(deps.kv, parsed.email)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    // A bonus hangs on the account (the bonus:<month>:<account> key): an address with no bound Google account has
+    // nothing to raise yet. Decision (P5): that is a bad request, not a silent zero.
+    if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
+    const act: AdminAct = {
+      act: 'giveBonus', advocate: { ...advocate, account: advocate.account },
+      kind: parsed.kind, amount: parsed.amount, ...limits,
+    }
+    try {
+      const answer = await actOf(ledger)(session, nowMs, parsed.idempotencyId, act, await bodyHashOf(deps, op, body))
+      if (!answer.ok) return refused(answer.reason)
+      return deps.respond(200, answer.value as AdminActResponse<number>)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  if (op === 'pause') {
+    const parsed = parsePause(body)
+    if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
+    try {
+      const answer = await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
+        act: 'pause', service: parsed.service, paused: parsed.paused,
+      }, await bodyHashOf(deps, op, body))
+      if (!answer.ok) return refused(answer.reason)
+      return deps.respond(200, answer.value as AdminActResponse<boolean>)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  // allow-add and allow-remove. The DO audits `started`, a remove also ends the account's sessions and grant
+  // (removeAccess on the grants instance), then this route writes or deletes KV `allow:<email>` (`bind:` kept),
+  // then the DO appends `ok` or `kv_failed`. A retry with the same idempotencyId has kvStep again and repeats
+  // only the KV step.
+  const parsed = parseAllow(body)
+  if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
+  const change: 'add' | 'remove' = op === 'allow-add' ? 'add' : 'remove'
+  let advocate: AdvocateRef
+  try {
+    advocate = await advocateRef(deps.kv, parsed.email)
+  } catch {
+    return fail('upstream_unavailable', MESSAGES.upstream)
+  }
+  // Fix AF1 (Opus M4, Fable M6): an address already allowed (allow:<email> exists, maybe carrying a pinned sub) is
+  // not rewritten. The DO still checks the session and records the act; the answer says before true, after true.
+  const alreadyAllowed = change === 'add' && advocate.allowed
+  // Only a first application is rewritten to before true/after true; a repeat keeps its stored first answer
+  // (fix AF1: Opus M4, Fable M6).
+  const withBeforeAfter = (value: AdminActResponse<boolean>): AdminActResponse<boolean> =>
+    alreadyAllowed && value.result === 'applied' ? { ...value, before: true, after: true } : value
+  const hash = await bodyHashOf(deps, op, body)
+
+  let started: Awaited<ReturnType<AdminLedger['act']>>
+  try {
+    started = await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
+      act: 'allowStart', change, email: parsed.email, account: advocate.account,
+    }, hash)
+  } catch {
+    return fail('upstream_unavailable', MESSAGES.upstream)
+  }
+  if (!started.ok) return refused(started.reason)
+  if (started.kvStep === null) {
+    return deps.respond(200, withBeforeAfter(started.value as AdminAllowResponse))
+  }
+
+  if (change === 'remove' && advocate.account !== null) {
+    // Access ends first: the sessions and the grant are removed before the approval itself goes.
+    try {
+      await ledger.removeAccess(advocate.account)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  let kvOk = true
+  if (alreadyAllowed && started.kvStep === 'put') {
+    // Nothing is written: the existing allow: record (with its sub, when it has one) stays as it is.
+  } else {
+    try {
+      if (started.kvStep === 'put') await deps.kv.put('allow:' + parsed.email, ALLOW_VALUE)
+      else await deps.kv.delete('allow:' + parsed.email)
+    } catch {
+      kvOk = false
+    }
+  }
+
+  let finished: Awaited<ReturnType<AdminLedger['act']>> | null
+  try {
+    finished = await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
+      act: 'allowFinish', change, email: parsed.email, outcome: kvOk ? 'ok' : 'kv_failed',
+    }, hash)
+  } catch {
+    finished = null
+  }
+  if (!kvOk) return fail('upstream_unavailable', MESSAGES.upstream)
+  if (finished === null) return fail('upstream_unavailable', MESSAGES.upstream)
+  if (!finished.ok) return refused(finished.reason)
+  return deps.respond(200, withBeforeAfter(finished.value as AdminActResponse<boolean>))
+}
+
+/** The HandleAdmin entry point (its AdminOperation union names the eight core paths); router uses handleAdminRoute. */
+export const handleAdmin: HandleAdmin = (req, env, deps, op) => handleAdminRoute(req, env, deps, op as AdminRouteOp)

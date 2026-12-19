@@ -1250,7 +1250,10 @@ describe('UsageLedgerDO daily sweep alarm', () => {
     expect(data.size).toBe(0)
   })
 
-  it('alarm() sweeps only grant: and sessions: keys, leaves ledger keys alone and sets the next alarm while anything is left', async () => {
+  // Decision (admin page v1, P3/P4; fix round AF2): the daily alarm also lists `audit:` rows and `adminDone:` records
+  // (swept after 12 months) and the admin session keys `adminNonce:`, `adminRate:` and `adminAdds:` (swept with
+  // sweepAdmin). The ledger's usage keys (usage:, spend:, reservation:) are still never listed or deleted.
+  it('alarm() sweeps only grant:, sessions:, dictation:, and the admin keys (audit:, adminDone:, adminNonce:, adminRate:, adminAdds:), leaves ledger keys alone and sets the next alarm while anything is left', async () => {
     const calls: string[] = []
     const alarms = { at: null as number | null, sets: [] as number[] }
     const data = new Map<string, string>()
@@ -1272,13 +1275,15 @@ describe('UsageLedgerDO daily sweep alarm', () => {
     await inst.alarm()
     const after = Date.now()
 
-    // The sweep touched only the two grant prefixes and never even listed the ledger keys.
+    // The sweep touched only the grant, session, dictation and admin prefixes and never even listed a ledger key.
     expect(calls.filter((one) => one.startsWith('list:')).sort()).toEqual([
+      'list:adminAdds:', 'list:adminDone:', 'list:adminNonce:', 'list:adminRate:', 'list:audit:',
       'list:' + DICTATION_KEY_PREFIX, 'list:' + GRANT_KEY_PREFIX, 'list:' + SESSIONS_KEY_PREFIX,
     ])
     for (const key of keysInCalls(calls)) {
       expect(key.startsWith(GRANT_KEY_PREFIX) || key.startsWith(SESSIONS_KEY_PREFIX)
-        || key.startsWith(DICTATION_KEY_PREFIX)).toBe(true)
+        || key.startsWith(DICTATION_KEY_PREFIX) || key.startsWith('audit:') || key.startsWith('adminDone:')
+        || key.startsWith('adminNonce:') || key.startsWith('adminRate:') || key.startsWith('adminAdds:')).toBe(true)
     }
     for (const ledgerKey of ['usage:A', 'spend:2030-01', 'reservation:r1']) {
       expect(calls.some((one) => one.includes(ledgerKey))).toBe(false)

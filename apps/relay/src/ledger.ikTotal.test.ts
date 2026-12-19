@@ -16,7 +16,9 @@ const limits = (perAccount: number, total: number): Limits => ({
   ikSpendCapMicroUsdPerAccount: perAccount, ikSpendCapMicroUsdTotal: total,
 })
 
-/** The Durable Object's loop: read the keys the op names, apply, write. Values pass through JSON. */
+/** The Durable Object's loop: read the keys the op names, apply, write. Values pass through JSON. Admin page v1 (P1):
+ *  claim and claimIk now name the month's bonus key and admin:pause in their key list, and settle and release do not
+ *  (decision: a bonus only adds to per-account limits and a paused claim refuses first, writing nothing). */
 function memoryLedger() {
   const data = new Map<string, string>()
   let n = 0

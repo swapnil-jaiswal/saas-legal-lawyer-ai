@@ -1,0 +1,21 @@
+# Cloudflare Pages headers for the admin page (piece W1, repeated for /admin and /admin/ by AF3). admin.html is
+# its own page with its own Google client: no inline script or style, the relay is the only origin it may reach, and
+# Pages serves the document at /admin (it drops .html), so all three request paths carry the same block.
+
+/admin
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://arzi-relay.arzisupport.workers.dev; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Cross-Origin-Opener-Policy: same-origin
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
+/admin.html
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://arzi-relay.arzisupport.workers.dev; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Cross-Origin-Opener-Policy: same-origin
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
+/admin/
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://arzi-relay.arzisupport.workers.dev; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Cross-Origin-Opener-Policy: same-origin
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store

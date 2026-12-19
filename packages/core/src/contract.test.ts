@@ -26,6 +26,8 @@ describe('shared contract', () => {
     expect(ERROR_STATUS.spend_ceiling_reached).toBe(429)
     expect(ERROR_STATUS.upstream_unavailable).toBe(503)
     expect(ERROR_STATUS).toMatchObject({ payload_too_large: 413, not_configured: 503, upstream_error: 502, upstream_timeout: 504 })
+    // Admin page v1 (apiAdmin.ts): a paused service, the admin's own rate limit and a bonus over its cap.
+    expect(ERROR_STATUS).toMatchObject({ service_paused: 503, rate_limited: 429, bonus_cap_reached: 409 })
   })
 
   it('citation confirmation shape', () => {
