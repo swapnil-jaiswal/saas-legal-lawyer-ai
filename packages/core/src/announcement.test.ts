@@ -52,6 +52,9 @@ describe('announcementText', () => {
       'pay at upi.link', 'evil.shop', 'evil.ai', 'evil.top', 'visit evil.com.', 'pay at evil.com, today', '(evil.com)',
       'evil.com!', 'pay at bank.in.', 'evil.com.au', 'evil\u3002com/x', 'evil\uFF61com/x', 'evil.भारत', 'evil.рф',
       'evil.xn--p1ai', 'evil.com', 'x.co.in/a', 'pay at bank.in', 'evil.top?q=1', 'evil.example:8080',
+      'rb.gy/x', 'is.gd/x', 'youtu.be/x', 'forms.gle/x', 'evil.win/x', 'evil.win?x', 'evil.win#x', 'evil.win:443',
+      'evil.win\\pay', 'visit 203.0.113.5/pay', 'pay at 203.0.113.5:8080', 'pay at 203.0.113.5', 't.co/x',
+      'evil.org.uk', 'M/s.ABC.com',
     ]) {
       expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
     }
@@ -59,6 +62,32 @@ describe('announcementText', () => {
 
   it('keeps Indian-English abbreviations with no space after the dot (LW-1 N2)', () => {
     for (const ok of [
+      'Mob.No:9000000000 for queries.',
+      'Ct.No:5 from Monday.',
+      'Ph.No:011-20000000 is the office line.',
+      'Mr.Sharma/Ms.Verma will take questions.',
+      'Dr.Sharma/Dr.Gupta on leave.',
+      'File No.Admin/12/2026 is closed.',
+      'Ref.No.Estt/45/2026 dated 01.01.2027.',
+      'Crl.Rev/12/2026 is listed.',
+      'P.S.Saket/New Delhi.',
+      'Is Mr.Sharma?',
+      'Who appears for Mr.Sharma?',
+      'डॉ.शर्मा/श्री वर्मा उपलब्ध रहेंगे।',
+      'Crl.App. No.12/2026 is listed.',
+      'Crl.App.No.12/2026 is listed.',
+      'Misc.App. 4/2026 is listed.',
+      'Rev.Fr.Thomas will attend.',
+      'Mr.De Souza will attend.',
+      'Punjab Natl.Bank matter.',
+      'The Delhi Co-op.Bank Ltd. matter.',
+      'Adv.Pro bono panel.',
+      'From 10.30 a.m.to 1 p.m.',
+      'आदेश जारी हुआ है.भारत सरकार की अधिसूचना देखें।',
+      'Sec.302 IPC, i.e. murder; viz. the charge.',
+      "Hon'ble Court, O.A.No.12/2026 and W.P.(C) 123/2026 on 01.01.2027.",
+      'Sec.to be read with Art.14.',
+      'M/s.ABC/123 is the file.',
       'Mr.Sharma will take questions on Monday.',
       'Please read the S.No column carefully.',
       'No.of drafts per month is now 40.',

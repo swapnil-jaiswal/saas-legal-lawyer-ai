@@ -11,21 +11,52 @@ const MARKS_RUN = /\p{M}{4}/u
 const MARKUP = /[<>‹›〈〉]/
 /** Dots a browser treats as the dot in a host name (ideographic and halfwidth forms; NFKC keeps U+3002). */
 const HOST_DOTS = /[\u3002\uFF0E\uFF61]/g
-/** A domain with a path, a port, a query or a fragment, whatever its TLD (bit.ly/x, evil.ru/x, x.co.in/a, evil.top?q).
- *  Indian-English abbreviations (Mr.Sharma, S.No, No.of, w.e.f., Rs.500) are never followed by one of those. */
-const PATH_DOMAIN = /[\p{L}\p{M}\p{N}-]+\.[\p{L}\p{M}]{2,}(?:[/?#]|:\d)/iu
-/** A bare domain: labels joined by dots ending in a known TLD, with no letter, mark, digit or hyphen after it, so
- *  "visit evil.com.", "(evil.com)", "evil.com!" and evil.co.uk are caught. The list leaves out word-like endings that
- *  abbreviations use (no, of, it, is), so Mr.Sharma, S.No, No.of, w.e.f. and Rs.500 pass (LW-1 N2, LR reviews). */
-const BARE_DOMAIN = new RegExp(
-  '[\\p{L}\\p{M}\\p{N}-]+(?:\\.[\\p{L}\\p{M}\\p{N}-]+)*\\.(?:'
-    + ['com', 'net', 'org', 'in', 'co', 'io', 'app', 'dev', 'gov', 'nic', 'edu', 'info', 'biz', 'me', 'xyz', 'online',
-      'site', 'example', 'uk', 'us', 'au', 'ca', 'de', 'fr', 'eu', 'ai', 'tv', 'ru', 'ly', 'gl', 'shop', 'top', 'link',
-      'click', 'bank', 'cc', 'to', 'tk', 'gg', 'live', 'store', 'pro', 'cloud', 'travel', 'xn--[a-z0-9-]+', 'भारत',
-      'рф'].join('|')
-    + ')(?![\\p{L}\\p{M}\\p{N}-])',
-  'iu',
-)
+/** Words written before a dot in ordinary legal text: a domain-looking match whose label is one of these is not a
+ *  link (Mr.Sharma/Ms.Verma, Mob.No:9000000000, File No.Admin/12/2026, Crl.App. No.12/2026, Natl.Bank; LC-opus M1/M2). */
+const ABBREVIATIONS: ReadonlySet<string> = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'sh', 'shri', 'smt', 'adv', 'ld', 'no', 'nos', 'ref', 'file', 'crl', 'civ', 'misc', 'mob', 'ph',
+  'tel', 'ct', 'rev', 'natl', 'co-op', 'sec', 'art', 'ex', 'para', 'rs', 'st', 'govt', 'dept', 'estt', 'vs', 'viz', 's',
+  'डॉ', 'श्री', 'श्रीमती',
+])
+/** A domain with a path, a port, a query or a fragment, whatever its TLD (bit.ly/x, evil.ru/x, x.co.in/a, evil.top?q=1,
+ *  evil.win:443, evil.win\pay). A '?' counts only with text after it, so "Is Mr.Sharma?" passes. */
+const PATH_DOMAIN = /([\p{L}\p{M}\p{N}-]+)\.[\p{L}\p{M}]{2,}(?:[/\\#]|\?(?=\S)|:\d{2,5}(?![\d-]))/giu
+/** The TLDs refused for a bare domain (no path). Endings that ordinary text uses after a dot (no, of, it, is, to, pro,
+ *  app, de, fr) are left out: their path forms are still refused above. */
+const BARE_TLDS = [
+  'com', 'net', 'org', 'in', 'co', 'io', 'dev', 'gov', 'nic', 'edu', 'info', 'biz', 'me', 'xyz', 'online', 'site',
+  'example', 'uk', 'us', 'au', 'ca', 'eu', 'ai', 'tv', 'ru', 'ly', 'gl', 'shop', 'top', 'link', 'click', 'bank', 'cc',
+  'tk', 'gg', 'live', 'store', 'cloud', 'travel', 'xn--[a-z0-9-]+', 'भारत', 'рф',
+]
+/** A bare domain: a label, a dot and a listed TLD, with no letter, mark, digit or hyphen after it, so "visit evil.com.",
+ *  "(evil.com)", "evil.com!" and evil.co.uk are caught. */
+const BARE_DOMAIN = new RegExp(`([\\p{L}\\p{M}\\p{N}-]+)\\.(${BARE_TLDS.join('|')})(?![\\p{L}\\p{M}\\p{N}-])`, 'giu')
+/** A numeric host: four dotted numbers (dates such as 01.01.2027 have three parts). */
+const IPV4 = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/u
+const ASCII_LABEL = /^[a-z0-9-]+$/i
+
+/** True when a domain-looking match is ordinary text: its label is a known abbreviation, a single letter that follows a
+ *  dot (initials such as P.S.Saket), or a non-Latin word before a non-Latin TLD (a Hindi sentence ending in '.'). */
+const isOrdinary = (text: string, index: number, label: string, tld: string | undefined): boolean => {
+  const lower = label.toLowerCase()
+  if (ABBREVIATIONS.has(lower)) return true
+  if ([...label].length === 1 && text[index - 1] === '.') return true
+  if (tld !== undefined && !ASCII_LABEL.test(tld) && !tld.toLowerCase().startsWith('xn--') && !ASCII_LABEL.test(label)) return true
+  return false
+}
+
+/** True when the text holds a link-shaped host: a domain with a path, port, query or fragment, a bare domain with a
+ *  listed TLD, or a numeric host. */
+const hasHost = (text: string): boolean => {
+  if (IPV4.test(text)) return true
+  for (const match of text.matchAll(PATH_DOMAIN)) {
+    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', undefined)) return true
+  }
+  for (const match of text.matchAll(BARE_DOMAIN)) {
+    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2])) return true
+  }
+  return false
+}
 /** The link words refused in any case. */
 const LINK_WORDS: readonly string[] = ['http:', 'https:', 'javascript:', 'data:', 'mailto:', 'www.']
 
@@ -48,7 +79,7 @@ export function announcementText(raw: string): string | null {
     if (lower.includes(word)) return null
   }
   const hosts = text.replace(HOST_DOTS, '.')
-  if (PATH_DOMAIN.test(hosts) || BARE_DOMAIN.test(hosts)) return null
+  if (hasHost(hosts)) return null
   return text
 }
 
