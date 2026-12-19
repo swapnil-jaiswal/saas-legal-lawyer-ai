@@ -31,9 +31,11 @@ const limits: Limits = {
   draftsPerMonth: 10, summaryReviewPerMonth: 15, pagesPerDocument: 40, followUpsPerDocument: 10,
   followUpWarnRemaining: 2, modelSpendCeilingMicroUsd: 20_000_000, ikSpendCapMicroUsdPerAccount: 2_000_000,
   ikSpendCapMicroUsdTotal: 10_000_000,
+  // The override settings parseLimits fills in when LIMITS_JSON leaves them out.
+  overrideMaxFactor: 4, overrideAccountsMax: 25,
 }
 const limitsJson = JSON.stringify({ ...limits, dictationSecondsPerDayPerAccount: 120, dictationSecondsPerDayTotal: 1200 })
-const dictationLimits = { secondsPerDayPerAccount: 120, secondsPerDayTotal: 1200 }
+const dictationLimits = { secondsPerDayPerAccount: 120, secondsPerDayTotal: 1200, overrideMaxFactor: 4 }
 
 const env: Env = {
   ARZI_KV: {} as KVNamespace,
