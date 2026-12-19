@@ -47,7 +47,7 @@ const Field = ({ saved, draw = 0 }: { saved: Saved; draw?: number }): ReactEleme
     <>
       <input
         type="checkbox"
-        aria-label="Type Hindi by sound"
+        aria-label="Type Hindi with English letters"
         checked={hindi.on}
         onChange={(event) => hindi.setOn(event.target.checked)}
       />
@@ -84,7 +84,7 @@ const workspace = (rows: string[] = ['']): {
   return { saved, field, drawAgain }
 }
 
-const switchBox = (): HTMLElement => screen.getByRole('checkbox', { name: 'Type Hindi by sound' })
+const switchBox = (): HTMLElement => screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })
 
 const switchOn = async (): Promise<void> => {
   await userEvent.click(switchBox())

@@ -71,7 +71,7 @@ const storedRecord = (store: DraftStore) => {
 
 const create = async (title: string): Promise<void> => {
   await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), title);
-  await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 };
 
 beforeEach(() => {
@@ -114,7 +114,7 @@ describe('the new draft form and the paper of the default set', () => {
     await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented writ on A4');
     await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     await vi.waitFor(() => expect(store.put).toHaveBeenCalled());
 
     const stored = storedRecord(store);
@@ -134,7 +134,8 @@ describe('the new draft form and the paper of the default set', () => {
     await goToDrafts();
 
     expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
-    await userEvent.selectOptions(screen.getByLabelText('Document type'), 'stay');
+    // The stay application is one of the named rows of the new-draft form.
+    await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
 
     await create('Invented stay on A4');

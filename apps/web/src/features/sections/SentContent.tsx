@@ -1,0 +1,249 @@
+// The outgoing body in readable form (decision 6.10). The text is read from the json string alone, never from the
+// matter: it is the same masked text that is sent, so nothing unmasked can appear here. Parts the body does not carry
+// are left out; every part with words that it does carry is shown, under its own heading or under "Also sent". The
+// exact body stays behind a fold as a cross-check; a body that cannot be read shows only that fold, open.
+import { useMemo } from 'react';
+import type { CSSProperties } from 'react';
+import { useT } from '../../i18n/language';
+import { Fold } from '../../ui/Fold';
+
+export interface SentContentProps {
+  /** The masked body, as it will be sent. */
+  json: string;
+}
+
+const partStyle: CSSProperties = { margin: '0 0 12px', minWidth: 0, maxWidth: '100%' };
+const headingStyle: CSSProperties = { margin: '0 0 4px', fontSize: 15, fontWeight: 600, color: 'var(--ink-soft)' };
+const textStyle: CSSProperties = {
+  margin: 0, fontSize: 17, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%',
+};
+const listStyle: CSSProperties = { margin: 0, paddingLeft: 22, maxWidth: '100%' };
+const itemStyle: CSSProperties = { ...textStyle, margin: '0 0 6px' };
+const sourceStyle: CSSProperties = {
+  display: 'block', margin: '2px 0 0', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere',
+};
+// The exact body, in the box the preview has always shown: 13px, a small scroll area, wrapping inside the sheet.
+const technicalStyle: CSSProperties = {
+  margin: 0, padding: 8, maxHeight: 240, overflow: 'auto', maxWidth: '100%',
+  overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', fontSize: 13, background: 'var(--neutral-bg)',
+};
+
+type Rec = Record<string, unknown>;
+const isRec = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
+const textIn = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+const listIn = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** One quoted passage of the body: its masked text and the line naming where it came from, when the body has one. */
+interface QuotedPassage { text: string; source: string }
+
+/** One group of text under a heading of its own; lines are shown in the order the body sends them. */
+interface Group { heading: string; lines: string[] }
+
+interface OutgoingParts {
+  /** The section the body asks for, by its id; null when the body carries none. */
+  sectionId: string | null;
+  /** Confirmed facts and dates, in the order the body sends them. */
+  facts: string[];
+  /** The advocate's instruction for a revision; null on a fresh draft. */
+  instruction: string | null;
+  passages: QuotedPassage[];
+  /** Every other part with a heading of its own (parties, answers, order, relief, annexures, paragraphs). */
+  groups: Group[];
+  /** Text the body carries that has no heading of its own, so that nothing sent is left off the screen. */
+  also: string[];
+}
+
+// Keys whose values name a record, a task or a choice rather than carry words of the matter. They are shown only in
+// the exact text; every other string in the body appears in the readable view.
+export const TECHNICAL_KEYS: ReadonlySet<string> = new Set([
+  'matterId', 'requestId', 'task', 'sectionId', 'id', 'factIds', 'role', 'key', 'language', 'basis', 'annexure',
+]);
+
+/** Every string in the body with its path, so the parts shown can be ticked off and the rest put under "Also sent". */
+const stringsIn = (value: unknown, path: string, key: string, out: { path: string; key: string; text: string }[]): void => {
+  if (typeof value === 'string') {
+    out.push({ path, key, text: value });
+  } else if (Array.isArray(value)) {
+    value.forEach((item, index) => stringsIn(item, `${path}/${index}`, key, out));
+  } else if (isRec(value)) {
+    for (const [name, item] of Object.entries(value)) stringsIn(item, `${path}/${name}`, name, out);
+  }
+};
+
+const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string): OutgoingParts | null => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!isRec(parsed)) return null;
+
+  // The paths whose text a heading above already shows.
+  const shown = new Set<string>();
+  const take = (value: unknown, path: string): string => {
+    const text = textIn(value);
+    if (typeof value === 'string') shown.add(path);
+    return text;
+  };
+  const groups: Group[] = [];
+  const addGroup = (heading: string, lines: string[]): void => {
+    const kept = lines.filter((line) => line !== '');
+    if (kept.length > 0) groups.push({ heading, lines: kept });
+  };
+  const joined = (...parts: string[]): string => parts.filter((part) => part !== '').join(' — ');
+
+  const sectionId = textIn(parsed.sectionId);
+  const facts: string[] = [];
+  if (isRec(parsed.matter)) {
+    const m = parsed.matter;
+    for (const [index, fact] of listIn(m.facts).entries()) {
+      if (!isRec(fact)) continue;
+      const text = take(fact.text, `/matter/facts/${index}/text`);
+      if (text !== '') facts.push(text);
+    }
+    for (const [index, entry] of listIn(m.chronology).entries()) {
+      if (!isRec(entry)) continue;
+      const date = take(entry.dateText, `/matter/chronology/${index}/dateText`);
+      const event = take(entry.event, `/matter/chronology/${index}/event`);
+      const line = date === '' ? event : event === '' ? date : `${date} — ${event}`;
+      if (line !== '') facts.push(line);
+    }
+    addGroup(label('parties'), listIn(m.parties).map((party, index) => (isRec(party)
+      ? joined(take(party.name, `/matter/parties/${index}/name`), take(party.description, `/matter/parties/${index}/description`))
+      : '')));
+    addGroup(label('interview'), listIn(m.interview).map((item, index) => (isRec(item)
+      ? take(item.answer, `/matter/interview/${index}/answer`) : '')));
+    addGroup(label('answers'), listIn(m.answers).map((item, index) => (isRec(item)
+      ? joined(take(item.question, `/matter/answers/${index}/question`), take(item.answer, `/matter/answers/${index}/answer`))
+      : '')));
+    if (isRec(m.impugnedOrder)) {
+      const order = m.impugnedOrder;
+      addGroup(label('order'), [
+        joined(take(order.authority, '/matter/impugnedOrder/authority'), take(order.dateText, '/matter/impugnedOrder/dateText')),
+        take(order.text, '/matter/impugnedOrder/text'),
+      ]);
+    }
+    addGroup(label('relief'), [take(m.reliefSought, '/matter/reliefSought')]);
+    if (isRec(m.stay)) addGroup(label('interim'), [take(m.stay.interimRelief, '/matter/stay/interimRelief')]);
+    addGroup(label('annexures'), listIn(m.annexures).map((item, index) => (isRec(item)
+      ? joined(take(item.label, `/matter/annexures/${index}/label`), take(item.description, `/matter/annexures/${index}/description`))
+      : '')));
+  }
+
+  const paragraphLines = (section: Rec, path: string): string[] => listIn(section.paragraphs).map((item, index) => (isRec(item)
+    ? take(item.text, `${path}/paragraphs/${index}/text`) : ''));
+  if (isRec(parsed.current)) addGroup(label('current'), paragraphLines(parsed.current, '/current'));
+  for (const [index, section] of listIn(parsed.context).entries()) {
+    if (!isRec(section)) continue;
+    const name = textIn(section.sectionId);
+    addGroup(name === '' ? label('context') : `${label('context')}: ${sectionName(name)}`,
+      paragraphLines(section, `/context/${index}`));
+  }
+
+  const instruction = take(parsed.instruction, '/instruction');
+
+  const passages: QuotedPassage[] = [];
+  for (const [index, entry] of listIn(parsed.authorities).entries()) {
+    if (!isRec(entry)) continue;
+    const title = take(entry.title, `/authorities/${index}/title`);
+    const citation = take(entry.citation, `/authorities/${index}/citation`);
+    const source = [title, citation].filter((part) => part !== '').join(', ');
+    for (const [at, passage] of listIn(entry.passages).entries()) {
+      if (!isRec(passage)) continue;
+      const text = take(passage.text, `/authorities/${index}/passages/${at}/text`);
+      if (text !== '') passages.push({ text, source });
+    }
+  }
+
+  // Whatever the headings above leave out, apart from record ids and the like, is still shown.
+  const all: { path: string; key: string; text: string }[] = [];
+  stringsIn(parsed, '', '', all);
+  const also = all
+    .filter((item) => !shown.has(item.path) && !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
+    .map((item) => item.text.trim());
+
+  return {
+    sectionId: sectionId === '' ? null : sectionId, facts, instruction: instruction === '' ? null : instruction, passages,
+    groups, also,
+  };
+};
+
+export function SentContent({ json }: SentContentProps) {
+  const t = useT();
+  // The section's own name in the interface language, from the catalogue key that names it; a key the catalogue does
+  // not know is shown as the body holds it.
+  const sectionName = (id: string): string => {
+    const key = `sections.title.${id}`;
+    const word = t(key);
+    return word === key ? id : word;
+  };
+  // The words change with the language, so the parts are read again when it changes.
+  const parts = useMemo(() => parseOutgoing(json, (id) => {
+    const word = t(`sections.title.${id}`);
+    return word === `sections.title.${id}` ? id : word;
+  }, (key) => t(`stagesix_sheet.${key}`)), [json, t]);
+
+  const exact = (
+    <Fold title={t('stagesix_sheet.exact_body')} defaultOpen={parts === null}>
+      <pre style={technicalStyle} tabIndex={0} aria-label={t('sections.preview.body')}>{json}</pre>
+    </Fold>
+  );
+
+  if (parts === null) return <div className="sent-content">{exact}</div>;
+
+  return (
+    <div className="sent-content">
+      {parts.sectionId === null ? null : (
+        <section className="sent-content__part" style={partStyle}>
+          <h3 style={headingStyle}>{t('stagesix_sheet.section')}</h3>
+          <p style={textStyle}>{sectionName(parts.sectionId)}</p>
+        </section>
+      )}
+      {parts.facts.length === 0 ? null : (
+        <section className="sent-content__part" style={partStyle}>
+          <h3 style={headingStyle}>{t('stagesix_sheet.facts')}</h3>
+          <ul style={listStyle}>
+            {parts.facts.map((fact, index) => <li key={`${index}-${fact}`} style={itemStyle}>{fact}</li>)}
+          </ul>
+        </section>
+      )}
+      {parts.groups.map((group, index) => (
+        <section key={`${index}-${group.heading}`} className="sent-content__part" style={partStyle}>
+          <h3 style={headingStyle}>{group.heading}</h3>
+          <ul style={listStyle}>
+            {group.lines.map((line, at) => <li key={`${at}-${line}`} style={itemStyle}>{line}</li>)}
+          </ul>
+        </section>
+      ))}
+      {parts.instruction === null ? null : (
+        <section className="sent-content__part" style={partStyle}>
+          <h3 style={headingStyle}>{t('stagesix_sheet.instructions')}</h3>
+          <p style={textStyle}>{parts.instruction}</p>
+        </section>
+      )}
+      {parts.passages.length === 0 ? null : (
+        <section className="sent-content__part" style={partStyle}>
+          <h3 style={headingStyle}>{t('stagesix_sheet.passages')}</h3>
+          <ul style={listStyle}>
+            {parts.passages.map((passage, index) => (
+              <li key={`${index}-${passage.text}`} style={itemStyle}>
+                {passage.text}
+                {passage.source === '' ? null : <span style={sourceStyle}>{passage.source}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {parts.also.length === 0 ? null : (
+        <section className="sent-content__part" style={partStyle}>
+          <h3 style={headingStyle}>{t('stagesix_sheet.also')}</h3>
+          <ul style={listStyle}>
+            {parts.also.map((line, index) => <li key={`${index}-${line}`} style={itemStyle}>{line}</li>)}
+          </ul>
+        </section>
+      )}
+      {exact}
+    </div>
+  );
+}

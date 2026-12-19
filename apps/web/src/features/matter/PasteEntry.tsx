@@ -1,21 +1,24 @@
-import { useId, useRef } from 'react';
-import type { CSSProperties, ChangeEvent } from 'react';
+import { useId, useRef, useState } from 'react';
+import type { CSSProperties, ChangeEvent, KeyboardEvent, ReactNode } from 'react';
 import type { PasteEntryProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { ImportEmbeddedContext } from './ImportPanel';
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 };
+// Design stage 6, decision 6.4: labels 15px at weight 600, body 17px, helper 14px, fields 44 px high.
+const labelStyle: CSSProperties = { display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'block',
   width: '100%',
   minWidth: 0,
-  padding: '8px 10px',
-  fontSize: 16,
+  minHeight: 44,
+  padding: '10px 12px',
+  fontSize: 17,
   lineHeight: 1.4,
   resize: 'vertical',
   overflowWrap: 'anywhere',
@@ -24,22 +27,76 @@ const controlStyle: CSSProperties = {
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 };
 
-const infoStyle: CSSProperties = { margin: '0 0 12px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 };
+const infoStyle: CSSProperties = { margin: '0 0 12px', fontSize: 17, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 };
 
-const staleStyle: CSSProperties = { margin: '0 0 12px', fontSize: 13, color: 'var(--danger)' };
+const staleStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 'var(--danger)' };
 
-const linkButtonStyle: CSSProperties = { minHeight: 44, padding: '6px 8px', fontSize: 14, display: 'inline-flex', alignItems: 'center' };
+const linkButtonStyle: CSSProperties = { minHeight: 44, padding: '6px 8px', fontSize: 15, display: 'inline-flex', alignItems: 'center' };
 
-const noteStyle: CSSProperties = { margin: '8px 0 0', fontSize: 13 };
+const noteStyle: CSSProperties = { margin: '8px 0 0', fontSize: 14 };
 
 const namesStyle: CSSProperties = { margin: '0 0 12px', padding: 0, border: 'none' };
 
 const nameButtonStyle: CSSProperties = { display: 'block', width: '100%', marginBottom: 6, textAlign: 'left' };
 
+// The two choices above the order box are radio-style buttons: a radiogroup of two 44 px targets, the checked one
+// marked by a ring and a dot as well as aria-checked, so colour never carries the state alone.
+const choicesStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px' };
+
+const choiceBaseStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 8,
+  minHeight: 44,
+  padding: '8px 14px',
+  fontSize: 15,
+  fontWeight: 600,
+  borderRadius: 8,
+  border: '1px solid var(--line)',
+  background: 'var(--card)',
+  color: 'inherit',
+  cursor: 'pointer',
+  textAlign: 'left',
+};
+
+const choiceCheckedStyle: CSSProperties = { ...choiceBaseStyle, border: '1px solid var(--accent)', background: 'var(--tint)' };
+
+const markStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 16,
+  height: 16,
+  flex: '0 0 auto',
+  borderRadius: 8,
+  border: '1px solid var(--accent)',
+};
+
+const markDotStyle: CSSProperties = { display: 'block', width: 8, height: 8, borderRadius: 4, background: 'var(--accent)' };
+
+const orderFileStyle: CSSProperties = { margin: '0 0 12px' };
+
+type OrderChoice = 'type' | 'file';
+
+const CHOICES: readonly { id: OrderChoice; labelKey: string }[] = [
+  { id: 'type', labelKey: 'stagesix_entry.choice_type' },
+  { id: 'file', labelKey: 'stagesix_entry.choice_file' },
+];
+
+// Arrow keys move between the two choices, as in any radio group. Left/Up go back, Right/Down go forward; nothing
+// else moves. The list has two entries, so the step is a plain arithmetic move with wraparound.
+const choiceAfterKey = (key: string, at: number, count: number): number | null => {
+  if (key === 'ArrowRight' || key === 'ArrowDown') return (at + 1) % count;
+  if (key === 'ArrowLeft' || key === 'ArrowUp') return (at - 1 + count) % count;
+  return null;
+};
+
 // The paste screen. Every value arrives as a prop and every action leaves as a prop, so the
 // workspace alone decides what a review means. The review button is offered only when there is a
 // party to name and the preview in hand still matches the text.
-type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void };
+type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode };
 
 // A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
 // named yet counts for nothing, so the review stays closed and the same reason shows as for an empty register.
@@ -47,9 +104,13 @@ export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
   parties.some((party) => party.name.trim() !== '');
 
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
-  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty }: PasteEntryOwnProps) => {
+  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile }: PasteEntryOwnProps) => {
   const fieldId = useId();
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
+  const choiceRefs = useRef<Partial<Record<OrderChoice, HTMLButtonElement | null>>>({});
+  // The choice only says how the order arrives; the order box below stays mounted under both, so nothing typed is
+  // lost by switching between them.
+  const [choice, setChoice] = useState<OrderChoice>('type');
   const orderId = `${fieldId}-order`;
   const factsId = `${fieldId}-facts`;
   const hintId = `${fieldId}-hint`;
@@ -59,13 +120,22 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   const canSend = registerHasParty && !busy && !stalePreview;
   const describedBy = [registerHasParty ? null : hintId, stalePreview ? staleId : null].filter(Boolean).join(' ');
 
+  const onChoiceKey = (event: KeyboardEvent<HTMLButtonElement>, at: number): void => {
+    const next = choiceAfterKey(event.key, at, CHOICES.length);
+    const target = next === null ? undefined : CHOICES[next];
+    if (target === undefined) return;
+    event.preventDefault();
+    setChoice(target.id);
+    choiceRefs.current[target.id]?.focus();
+  };
+
   return (
     <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="copy" size={18} />
-        {t('facts.paste_heading')}
+        {t('stagesix_entry.heading')}
       </h2>
-      <p className="muted" style={{ margin: '0 0 12px' }}>{t('facts.paste_intro')}</p>
+      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t('facts.paste_intro')}</p>
 
       {!registerHasParty ? (
         <div id={hintId} role="status" className="callout callout--info" style={infoStyle}>
@@ -80,6 +150,36 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         <p id={staleId} role="status" style={staleStyle}>
           {t('facts.stale_preview')}
         </p>
+      ) : null}
+
+      <div role="radiogroup" aria-label={t('stagesix_entry.source_group')} style={choicesStyle}>
+        {CHOICES.map((entry, index) => {
+          const checked = choice === entry.id;
+          return (
+            <button
+              key={entry.id}
+              ref={(element) => {
+                choiceRefs.current[entry.id] = element;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              tabIndex={checked ? 0 : -1}
+              style={checked ? choiceCheckedStyle : choiceBaseStyle}
+              onClick={() => setChoice(entry.id)}
+              onKeyDown={(event) => onChoiceKey(event, index)}
+            >
+              <span aria-hidden="true" style={markStyle}>{checked ? <span style={markDotStyle} /> : null}</span>
+              {t(entry.labelKey)}
+            </button>
+          );
+        })}
+      </div>
+
+      {choice === 'file' && orderFile !== undefined ? (
+        <div style={orderFileStyle}>
+          <ImportEmbeddedContext.Provider value={true}>{orderFile}</ImportEmbeddedContext.Provider>
+        </div>
       ) : null}
 
       <div style={fieldStyle}>

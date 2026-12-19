@@ -93,7 +93,7 @@ test('self-check: one id twice in one section, the copy nobody checked still sto
   // The draft on its own: a stale copy may sit beside it, so the title is matched exactly.
   await showDrafts(page);
   await page.getByRole('button', { name: title, exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   // The workspace settles the draft it just opened (its own save runs once behind the open), so the tabs are clicked
   // after that pass rather than while the screen is still being rebuilt.
   await page.waitForLoadState('networkidle');
@@ -116,7 +116,7 @@ test('self-check: one id twice in one section, the copy nobody checked still sto
   await openTab(page, 'Export');
   await expect(page.getByRole('list', { name: 'Export checks' })).toContainText('Blocked');
   await expect(page.getByText('Grounds, paragraph 2').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
   await expectNoHorizontalScroll(page, 375, 'Export held at the second copy');
 
   // Nothing of the check, and no name, reached the relay.

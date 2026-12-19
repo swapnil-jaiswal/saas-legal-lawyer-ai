@@ -1,6 +1,6 @@
 # The authorities and the four checks
 
-The "Authorities" tab holds the judgments the draft relies on, and it checks each citation it finds in the text.
+The "Authorities" stage holds the judgments the draft relies on, and it checks each citation it finds in the text.
 
 ## Adding a judgment
 
@@ -32,7 +32,7 @@ The passage joins the list under "Marked passages", where each one has a "Remove
 
 While the text is being fetched you see "Loading judgment". A judgment that cannot be shown says "Lookup failed", "Not found" or "The terms do not permit showing this text". Those three are kept apart on purpose: an error is never shown as a judgment that does not exist.
 
-The text of a judgment is kept only while the tab is open. It is never stored with the matter and never kept in a backup.
+The text of a judgment is kept only while the browser tab is open. It is never stored with the matter and never kept in a backup.
 
 ## The four checks
 
@@ -54,13 +54,13 @@ Two things are deliberately not done, and the screen says so.
 
 ## The download gate
 
-Under the checks is a panel headed "Citation checks". It reads "Citation checks passed" or "Download blocked". When the drafted sections cite nothing, it reads "No citations to check in the drafted sections". Under it a line says that the Export tab also checks citations elsewhere in the file.
+Under the checks is a panel headed "Citation checks". It reads "Citation checks passed" or "Download blocked". When the drafted sections cite nothing, it reads "No citations to check in the drafted sections". Under it a line says that the "Check and download" stage also checks citations elsewhere in the file.
 
 Every citation in the drafted sections must be on the authorities list and confirmed against a marked passage. While one is not, the panel says "Download stays blocked until each citation is confirmed against a passage from the identified judgment.".
 
-A citation that you type yourself and that is on no list appears as an unlisted citation, with the advice to remove it or to cite a marked passage of a listed judgment instead. Nothing is quietly stripped from your draft. When the app itself drafts such a citation, it is taken out, the section says so and a question waits on the "Questions" tab.
+A citation that you type yourself and that is on no list appears as an unlisted citation, with the advice to remove it or to cite a marked passage of a listed judgment instead. Nothing is quietly stripped from your draft. When the app itself drafts such a citation, it is taken out, the section says so and a question waits in the "Questions" panel of the "Draft" stage.
 
-This panel reads the drafted sections. The Export tab reads every text the file prints, and that is more than the sections: the list of dates, the annexure list, the case details, the names in the cause title and the written answers. Each of those is checked for a citation the list does not back. So a citation left in a dated event can read "Citation checks passed" here and still block there. The Export panel then says "Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.". Read both before you file, and take the stricter answer.
+This panel reads the drafted sections. The "Check and download" stage reads every text the file prints, and that is more than the sections: the list of dates, the annexure list, the case details, the names in the cause title and the written answers. Each of those is checked for a citation the list does not back. So a citation left in a dated event can read "Citation checks passed" here and still block there. That stage then says "Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.". Read both before you file, and take the stricter answer.
 
 Clearing the block is the work of a minute per citation, and it is the check that matters most before a filing.
 

@@ -100,18 +100,66 @@ describe('editing a paragraph by hand', () => {
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
     expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Kept as I say.');
 
+    // Stage 6 review: Escape is Cancel, so typed words raise the same choice instead of vanishing; Discard changes
+    // is the answer that leaves, changing nothing.
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     await userEvent.type(box(), 'And this is dropped.');
     await userEvent.keyboard('{Escape}');
+    expect(card('Grounds').getByRole('group', { name: 'You have an unfinished edit.' })).toBeInTheDocument();
+    expect(box().value).toContain('And this is dropped.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Discard changes' }));
     expect(p.onEditParagraph).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+  });
+
+  it('closes at once on Escape when nothing was changed', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'You have an unfinished edit.' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+  });
+
+  // Review 6b: while an input method is composing (Hindi typing), Escape and Ctrl+Enter belong to it. Neither raises
+  // the choice, closes the box nor saves; once composing ends, Escape acts as before.
+  it('leaves Escape and Ctrl+Enter to an input method that is composing', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    fireEvent.keyDown(box(), { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(box(), { key: 'Escape', keyCode: 229 });
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).toBeInTheDocument();
+
+    await userEvent.type(box(), ' Typed words.');
+    fireEvent.keyDown(box(), { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(box(), { key: 'Escape', keyCode: 229 });
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true, isComposing: true });
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true, keyCode: 229 });
+    expect(screen.queryByRole('group', { name: 'You have an unfinished edit.' })).not.toBeInTheDocument();
+    expect(box().value).toContain('Typed words.');
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    expect(card('Grounds').getByRole('group', { name: 'You have an unfinished edit.' })).toBeInTheDocument();
+  });
+
+  it('keeps the box and its words open when the core refuses the save', async () => {
+    const p = setup({ onEditParagraph: vi.fn(() => null) });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.type(box(), ' Refused words.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    expect(p.onEditParagraph).toHaveBeenCalledTimes(1);
+    expect(box().value).toContain('Refused words.');
   });
 
   it('Cancel changes nothing, even with words typed', async () => {
     const p = setup();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     await userEvent.type(box(), 'Words that are abandoned.');
+    // Decision 6.6: Cancel with unfinished words asks first; Discard changes is the answer that changes nothing.
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    expect(card('Grounds').getByRole('group', { name: 'You have an unfinished edit.' })).toBeInTheDocument();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Discard changes' }));
     expect(p.onEditParagraph).not.toHaveBeenCalled();
     expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
   });
@@ -134,7 +182,9 @@ describe('editing a paragraph by hand', () => {
     const first = setup();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     fireEvent.change(box(), { target: { value: 'Abandoned words' } });
+    // Decision 6.6: Cancel with unfinished words asks first; Discard changes drops them for good.
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Discard changes' }));
     first.unmount();
     setup();
     expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
@@ -198,6 +248,61 @@ describe('editing a paragraph by hand', () => {
   });
 });
 
+describe('an unfinished edit and Cancel (decision 6.6)', () => {
+  it('shows the inline choice on Cancel with changes, and keeps the words on Keep editing', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Words not yet saved.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    const choice = card('Grounds').getByRole('group', { name: 'You have an unfinished edit.' });
+    expect(choice).toBeInTheDocument();
+    // The box stays open with the words until an answer is given.
+    expect(box().value).toBe('Words not yet saved.');
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+    expect(card('Grounds').getByRole('button', { name: 'Keep editing' })).toHaveFocus();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Keep editing' }));
+    expect(card('Grounds').queryByRole('group', { name: 'You have an unfinished edit.' })).not.toBeInTheDocument();
+    expect(box().value).toBe('Words not yet saved.');
+    expect(box()).toHaveFocus();
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+  });
+
+  it('Discard changes restores the stored words and closes the box without saving', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Words thrown away.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Discard changes' }));
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+    expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
+  });
+
+  it('Save changes on the inline choice saves the words and closes the box', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Words I keep.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save changes' }));
+    expect(p.onEditParagraph).toHaveBeenCalledTimes(1);
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Words I keep.');
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+    expect(card('Grounds').queryByRole('group', { name: 'You have an unfinished edit.' })).not.toBeInTheDocument();
+  });
+
+  it('closes at once on Cancel when the words are the ones already stored', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    expect(card('Grounds').queryByRole('group', { name: 'You have an unfinished edit.' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+  });
+});
+
 describe('the mark on the advocate\'s own words', () => {
   it('is shown on the paragraph it belongs to, and on no other', () => {
     setup({
@@ -223,16 +328,16 @@ describe('a new draft by the model', () => {
       paragraphs: [{ id: 'g1', text: 'My own words.', factIds: [], basis: null, editedBy: 'advocate', editedAt: at }] }],
   });
 
-  it('asks before Generate replaces the advocate\'s words, and sends nothing until it is answered', async () => {
+  it('asks before Draft this section replaces the advocate\'s words, and sends nothing until it is answered', async () => {
     const p = setup({ sections: { grounds: mine(), affidavit } });
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Generate' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Draft this section' }));
     expect(p.onGenerate).not.toHaveBeenCalled();
     const ask = within(card('Grounds').getByRole('group', { name: 'This section holds your own words' }));
     expect(ask.getByText(/will replace the paragraphs you wrote/)).toBeInTheDocument();
     await userEvent.click(ask.getByRole('button', { name: 'Keep my words' }));
     expect(p.onGenerate).not.toHaveBeenCalled();
     expect(card('Grounds').queryByText(/will replace the paragraphs you wrote/)).not.toBeInTheDocument();
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Generate' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Draft this section' }));
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Go ahead' }));
     expect(p.onGenerate).toHaveBeenCalledTimes(1);
   });
@@ -248,7 +353,7 @@ describe('a new draft by the model', () => {
 
   it('never asks when the words are the model\'s own, as before', async () => {
     const p = setup();
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Generate' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Draft this section' }));
     expect(p.onGenerate).toHaveBeenCalledTimes(1);
     expect(card('Grounds').queryByRole('group', { name: 'This section holds your own words' })).not.toBeInTheDocument();
   });

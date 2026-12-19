@@ -46,8 +46,7 @@ html:lang(hi) body,
 }
 
 /* The filled next step stays filled under the pointer; global.css tints every other button there. */
-button.btn-primary:hover:not(:disabled),
-button[type='submit']:hover:not(:disabled) {
+button.btn-primary:hover:not(:disabled) {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
 }
@@ -331,7 +330,11 @@ a {
 }
 
 .fold__status {
-  white-space: nowrap;
+  white-space: normal;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 
 @keyframes fold-reveal {
@@ -429,8 +432,7 @@ a {
   border-radius: var(--radius);
 }
 
-/* The six parts of an open draft: one connected strip, with the current tab filled and underlined, not by colour alone.
-   On a phone the same six tabs make three columns and two rows, so none is cut off or scrolled out of sight. */
+/* The six old tabs stay defined until the wiring piece removes their last use. No background band behind them. */
 .tab-strip {
   display: grid;
   grid-auto-flow: column;
@@ -438,8 +440,8 @@ a {
   gap: 1px;
   max-width: 100%;
   padding: 0;
-  background: var(--field-line);
-  border: 1px solid var(--field-line);
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius);
 }
 
@@ -453,7 +455,7 @@ a {
   padding: 0.5rem 0.6rem;
   font-weight: 500;
   color: var(--ink);
-  background: var(--card);
+  background: transparent;
   border: 0;
   border-radius: 0;
   text-align: center;
@@ -512,9 +514,11 @@ a {
   }
 }
 
-/* The header of an open draft: it stays at the top only on laptops, and on paper it is not sticky. */
+/* The header of an open draft: one 64 px band with a hairline at its foot. It stays at the top only on laptops. */
 .draft-header {
+  box-sizing: border-box;
   max-width: 100%;
+  min-height: 64px;
   padding: 0.75rem 1rem;
   overflow-wrap: anywhere;
   background: var(--card);
@@ -527,6 +531,18 @@ a {
     top: 0;
     z-index: 5;
   }
+}
+
+/* The line that says a draft is only a first draft: quieter than the screen above it, printed with the sheet. */
+.first-draft-note {
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+/* A form pane keeps a readable measure on a wide screen. */
+.form-pane {
+  max-width: 720px;
 }
 
 /* One quiet line of status, never the loudest thing on the page. */
@@ -579,6 +595,10 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  button,
+  .stage-stepper__tab,
+  .card,
+  .row-list > *,
   .file-button__label,
   .fold__body,
   .skeleton,
@@ -591,11 +611,13 @@ a {
 /* No transition outside this block, so a person who asked for less motion gets none at all. */
 @media (prefers-reduced-motion: no-preference) {
   button,
+  .stage-stepper__tab,
   .card,
   .row-list > * {
     transition:
       background-color 140ms ease-out,
-      border-color 140ms ease-out;
+      border-color 140ms ease-out,
+      color 140ms ease-out;
   }
 }
 
@@ -629,6 +651,11 @@ button.btn-quiet:hover:not(:disabled) {
 
   .draft-header {
     position: static;
+  }
+
+  .stage-stepper,
+  .draft-header__menu {
+    display: none;
   }
 
   /* Decision 21: Due, Tracker and Week print as a clean list without the frame. */

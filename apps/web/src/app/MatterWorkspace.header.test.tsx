@@ -10,7 +10,7 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
-import type { WorkspaceTab } from './MatterWorkspace';
+import type { Stage } from './stages';
 
 const TITLE = 'Invented header writ';
 const COURT = 'Invented District Court';
@@ -28,8 +28,8 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scr
 
 interface MountOptions {
   store: ReturnType<typeof fakeStore>['store'];
-  tab?: WorkspaceTab;
-  onTab?: (tab: WorkspaceTab) => void;
+  stage?: Stage;
+  onStage?: (stage: Stage) => void;
   headerActions?: ReactNode;
   onClose?: () => void;
   onMenuClosed?: () => void;
@@ -51,8 +51,8 @@ const mount = (o: MountOptions) => render(
     onRelayCall={noRelayCall}
     onClose={o.onClose ?? (() => undefined)}
     {...(o.onMenuClosed === undefined ? {} : { onMenuClosed: o.onMenuClosed })}
-    {...(o.tab === undefined ? {} : { tab: o.tab })}
-    {...(o.onTab === undefined ? {} : { onTab: o.onTab })}
+    {...(o.stage === undefined ? {} : { stage: o.stage })}
+    {...(o.onStage === undefined ? {} : { onStage: o.onStage })}
     {...(o.headerActions === undefined ? {} : { headerActions: o.headerActions })}
     {...(o.uiLang === undefined ? {} : { uiLang: o.uiLang })}
   />,
@@ -75,8 +75,10 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     const tablist = screen.getByRole('tablist', { name: 'Workspace' });
     const header = heading.closest('.draft-header');
     expect(header).not.toBeNull();
-    expect(tablist.className).toContain('tab-strip');
-    expect((header as Element).compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The stage strip replaced the old tab strip and now sits in the header, under the title.
+    expect(tablist.className).toContain('stage-stepper');
+    expect((header as Element).contains(tablist)).toBe(true);
+    expect(heading.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect((header as Element).textContent).toContain('Writ petition');
     expect((header as Element).textContent).toContain(COURT);
     expect(within(header as HTMLElement).getByRole('button', { name: 'Draft actions' })).toBeTruthy();
@@ -131,24 +133,26 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('offers Continue to the next tab at the foot of every tab except Export', async () => {
+  it('offers Continue to the next stage at the foot of Draft and Authorities only', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     mount({ store });
     await screen.findByRole('heading', { level: 1, name: TITLE });
+    // Brief has no Continue foot: its steps end with "Next: Draft".
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
     const sequence: readonly (readonly [string, string, string])[] = [
-      ['Entry', 'Continue to Preview', 'Preview'],
-      ['Preview', 'Continue to Sections', 'Sections'],
-      ['Sections', 'Continue to Questions', 'Questions'],
-      ['Questions', 'Continue to Authorities', 'Authorities'],
-      ['Authorities', 'Continue to Export', 'Export'],
+      ['Draft', 'Continue to Authorities', 'Authorities'],
+      ['Authorities', 'Continue to Check and download', 'Check and download'],
     ];
     for (const [from, label, to] of sequence) {
+      fireEvent.click(screen.getByRole('tab', { name: from }));
       expect(screen.getByRole('tab', { name: from }).getAttribute('aria-selected')).toBe('true');
       const button = screen.getByRole('button', { name: label });
       expect(button.className).toContain('btn-quiet');
       fireEvent.click(button);
       expect(screen.getByRole('tab', { name: to }).getAttribute('aria-selected')).toBe('true');
     }
+    // Check is the last stage; it has no next stage to continue to.
     expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
   });
 
@@ -161,9 +165,9 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
       const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
       mount({ store });
       await screen.findByRole('heading', { level: 1, name: TITLE });
-      const preview = screen.getByRole('tab', { name: 'Preview' });
-      fireEvent.click(preview);
-      await waitFor(() => expect(region.textContent).toBe('Preview'));
+      const draft = screen.getByRole('tab', { name: 'Draft' });
+      fireEvent.click(draft);
+      await waitFor(() => expect(region.textContent).toBe('Draft'));
     } finally {
       region.remove();
     }
@@ -171,27 +175,26 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
 
   it('follows the tab the app controls and reports each choice', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
-    const onTab = vi.fn();
+    const onStage = vi.fn();
     const props = {
       draftId: 'd1', store, deviceId: DEVICE, templates, relayBaseUrl: 'https://relay.example.com', getIdToken,
       accountKey: 'sub-0001', fetchImpl: noFetch, now, newId, onRelayCall: noRelayCall, onClose: (): void => undefined,
-      onTab,
+      onStage,
     };
-    const view = render(<MatterWorkspace {...props} tab="sections" />);
+    const view = render(<MatterWorkspace {...props} stage="draft" />);
     await screen.findByRole('heading', { level: 1, name: TITLE });
-    expect(screen.getByRole('tab', { name: 'Sections' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('false');
-    expect((document.getElementById('panel-sections') as HTMLElement).hidden).toBe(false);
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('false');
+    expect((document.getElementById('panel-draft') as HTMLElement).hidden).toBe(false);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
-    expect(onTab).toHaveBeenCalledWith('questions');
-    // The app has not moved yet, so Sections stays in front.
-    expect(screen.getByRole('tab', { name: 'Sections' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Authorities' }));
+    expect(onStage).toHaveBeenCalledWith('authorities');
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
 
-    view.rerender(<MatterWorkspace {...props} tab="questions" />);
-    expect(screen.getByRole('tab', { name: 'Questions' }).getAttribute('aria-selected')).toBe('true');
-    expect((document.getElementById('panel-questions') as HTMLElement).hidden).toBe(false);
-    expect((document.getElementById('panel-sections') as HTMLElement).hidden).toBe(true);
+    view.rerender(<MatterWorkspace {...props} stage="authorities" />);
+    expect(screen.getByRole('tab', { name: 'Authorities' }).getAttribute('aria-selected')).toBe('true');
+    expect((document.getElementById('panel-authorities') as HTMLElement).hidden).toBe(false);
+    expect((document.getElementById('panel-draft') as HTMLElement).hidden).toBe(true);
   });
 
   it('opens a tab other than Entry at its top and leaves Entry where it is', async () => {
@@ -202,13 +205,13 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     const heading = await screen.findByRole('heading', { level: 1, name: TITLE });
     const header = heading.closest('.draft-header');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll.mock.instances[0]).toBe(header);
     expect(scroll).toHaveBeenCalledWith({ block: 'start' });
 
     scroll.mockClear();
-    fireEvent.click(screen.getByRole('tab', { name: 'Entry' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Brief' }));
     expect(scroll).not.toHaveBeenCalled();
   });
 
@@ -217,6 +220,6 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     mount({ store, uiLang: 'hi' });
     await screen.findByRole('heading', { level: 1, name: TITLE });
     expect(screen.getByRole('button', { name: 'मसौदे की कार्रवाइयाँ' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'पूर्वावलोकन पर जाएँ' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'मसौदा' })).toBeTruthy();
   });
 });

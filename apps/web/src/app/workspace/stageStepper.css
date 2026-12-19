@@ -1,0 +1,65 @@
+/* Stage 6: owned by piece S; nobody else edits this file. */
+/* The four stages as one unnumbered stepper (decision 6.7): no numbers, no completion ticks. The current stage is
+   underlined on --tint. On a phone the stages wrap inside the stepper only, so the page never scrolls sideways. */
+.stage-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.25rem;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.stage-stepper__tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 1 auto;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-weight: 500;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.stage-stepper .stage-stepper__tab:hover:not(:disabled) {
+  background: var(--card-hover);
+  border-color: transparent;
+}
+
+/* The current stage: a 2 px --accent underline on --tint, not by colour alone. */
+.stage-stepper .stage-stepper__tab[aria-selected='true'] {
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--tint);
+  border-color: transparent;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.35em;
+}
+
+.stage-stepper__tab:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.stage-stepper__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* At 375 px the four stages wrap inside the stepper; they never widen the page. */
+@media (max-width: 639px) {
+  .stage-stepper__tab {
+    padding: 0.5rem;
+  }
+}

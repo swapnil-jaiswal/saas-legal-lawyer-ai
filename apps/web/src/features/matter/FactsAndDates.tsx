@@ -3,15 +3,28 @@
 // nothing of its own. A proposed row needs confirming before it travels further,
 // each fact keeps the quote it was extracted from, and a contradiction is shown
 // on the row it names, matched by section id and paragraph id.
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
-import type { FactsAndDatesProps } from '../../contract';
+import type { FactsAndDatesProps as FactsAndDatesBaseProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
 import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 import { BoxDictation } from '../dictation/BoxDictation';
+
+/** A request to bring one fact into sight and focus (decision 6.8): the fact and the nonce of the request. */
+export interface FocusFact { factId: string; nonce: number }
+
+export interface FactsAndDatesProps extends FactsAndDatesBaseProps {
+  /** When its nonce changes, the named fact's row is scrolled into view, focused and marked with a brass rule. */
+  focusFact?: FocusFact | null;
+  /** Given: after the focused fact is confirmed, a "Go to drafting" button calls this. */
+  onGoToDrafting?(): void;
+}
+
+/** The brass rule of the focused fact row: a 4 px inline-start rule, with words and the Confirm button beside it. */
+const focusRule: CSSProperties = { borderInlineStart: '4px solid var(--brass)', paddingInlineStart: '0.5rem' };
 
 /** Ids for rows the advocate adds here; the workspace may replace them on save. */
 let added = 0;
@@ -71,10 +84,38 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   chronology,
   contradictions,
   onChange,
+  focusFact,
+  onGoToDrafting,
 }: FactsAndDatesProps) => {
   const factsLabelId = useId();
   const datesLabelId = useId();
   const t = useT();
+
+  // The focused fact, kept apart from the props so a second request with a new nonce moves focus again.
+  const [focusMark, setFocusMark] = useState<{ id: string; nonce: number } | null>(null);
+  const lastNonce = useRef<number | null>(null);
+  const factRowRefs = useRef(new Map<string, HTMLLIElement>());
+  const focusId = focusFact?.factId;
+  const focusNonce = focusFact?.nonce;
+  // Never confirms a fact on its own: only the advocate's press confirms, and the row is only marked and focused.
+  useEffect(() => {
+    if (focusId === undefined || focusNonce === undefined) {
+      lastNonce.current = null;
+      setFocusMark((current) => (current === null ? current : null));
+      return;
+    }
+    if (lastNonce.current === focusNonce) return;
+    if (!factRowRefs.current.has(focusId)) return;
+    lastNonce.current = focusNonce;
+    setFocusMark({ id: focusId, nonce: focusNonce });
+  }, [focusId, focusNonce]);
+  useEffect(() => {
+    if (focusMark === null) return;
+    const row = factRowRefs.current.get(focusMark.id);
+    if (row === undefined) return;
+    if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' });
+    row.focus();
+  }, [focusMark]);
 
   // The count of facts confirmed, in one line above the list. One fact is said in words, not counted; a screen with
   // no fact at all has nothing to count, and the words that say the list is empty stand there already.
@@ -120,8 +161,13 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
         <ul aria-labelledby={factsLabelId} style={list}>
           {facts.map((fact, index) => {
             const textId = `${factsLabelId}-fact-${index}`;
+            const focused = focusMark?.id === fact.id;
             return (
-              <li key={fact.id} style={row}>
+              <li key={fact.id} ref={(element) => {
+                if (element === null) factRowRefs.current.delete(fact.id);
+                else factRowRefs.current.set(fact.id, element);
+              }} style={focused ? { ...row, ...focusRule } : row} className={focused ? 'fact-row--focus' : undefined}
+                tabIndex={focused ? -1 : undefined}>
                 <label style={fieldLabel} htmlFor={textId}>{t('facts.fact_label')}</label>
                 <DictatedTextarea id={textId} rows={3} value={fact.text}
                   label={`${t('facts.fact_label')} ${index + 1}`}
@@ -143,7 +189,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                       {fact.status === 'proposed' ? (
                         <button type="button" style={actionButton} onClick={() => editFact(fact.id, { status: 'confirmed' })}>
                           <Icon name="check" size={16} />
-                          {t('facts.confirm')}
+                          {focused ? t('stagesix_brief.confirm_this_fact') : t('facts.confirm')}
                         </button>
                       ) : (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok)' }}>
@@ -151,6 +197,11 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                           {t('facts.confirmed')}
                         </span>
                       )}
+                      {focused && fact.status === 'confirmed' && onGoToDrafting !== undefined ? (
+                        <button type="button" style={actionButton} onClick={onGoToDrafting}>
+                          {t('stagesix_brief.go_to_drafting')}
+                        </button>
+                      ) : null}
                       <button type="button" style={actionButton} onClick={() => onChange({ facts: facts.filter((f) => f.id !== fact.id) })}>
                         <Icon name="trash-2" size={16} />
                         {t('facts.delete')}

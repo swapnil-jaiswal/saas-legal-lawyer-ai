@@ -91,8 +91,8 @@ const goTo = async (page: Page, view: string) => {
 };
 
 const download = async (page: Page): Promise<{ doc: string; styles: string }> => {
-  await page.getByRole('tab', { name: 'Export' }).click();
-  const button = page.getByRole('button', { name: 'Download' });
+  await page.getByRole('tab', { name: 'Check and download', exact: true }).click();
+  const button = page.getByRole('button', { name: 'Download Word file' });
   await expect(button).toBeEnabled();
   const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
   const zip = new Uint8Array(await readFile(await file.path()));
@@ -134,13 +134,24 @@ for (const width of [375, 1280]) {
       await goTo(page, 'Drafts');
       const title = `Invented pages writ ${width}`;
       await page.getByRole('textbox', { name: 'Title' }).fill(title);
-      await page.getByRole('button', { name: 'Create draft' }).click();
-      await page.getByRole('button', { name: title }).click();
+      await page.getByRole('button', { name: 'Create and open draft' }).click();
+      // The new draft opens itself on its Brief; the bare facts sit in its order step.
+      await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+      const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
+      if (await rail.isVisible()) {
+        await rail.getByRole('button', { name: /^The order and the facts/ }).click();
+      } else {
+        const fold = page.getByRole('button', { name: /^The order and the facts/ }).first();
+        if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+      }
       await page.getByLabel('Bare facts').fill('An invented fact for the page test.');
       await page.getByLabel('Bare facts').blur();
       const first = await download(page);
       expect(first.doc).toMatch(/<w:pgMar[^>]*w:top="1134"/);
       expect(first.styles).toContain('<w:sz w:val="24"/>');
+      // The draft's page values sit behind the "Page settings of this draft" toggle on the check stage.
+      const pageSettings = page.getByRole('button', { name: 'Page settings of this draft' });
+      if ((await pageSettings.getAttribute('aria-expanded')) !== 'true') await pageSettings.click();
       await expect(page.getByLabel('Set of page values')).toHaveValue(/.+/);
 
       // Back to the standard values: the shipped template prints again.

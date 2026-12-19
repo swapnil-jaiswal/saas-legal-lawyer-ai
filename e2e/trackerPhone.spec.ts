@@ -17,8 +17,15 @@ test('the tracker is cards on a phone and document types read in Hindi', async (
     const titleBox = page.getByRole('textbox', { name: 'Title' });
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await titleBox.fill(title);
-    if (docType !== undefined) await page.getByLabel('Document type').selectOption(docType);
-    await page.getByRole('button', { name: 'Create draft' }).click();
+    // Stage 6: the form offers Writ petition, Stay application only, and Other document types, which opens the picker.
+    if (docType !== undefined) {
+      await page.getByRole('radio', { name: 'Other document types' }).check();
+      await page.getByRole('combobox', { name: 'Document type' }).selectOption(docType);
+    }
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    // Stage 6: the new draft opens itself on the Brief; go back to the list and see its row there.
+    await expect(page.getByRole('heading', { name: title, exact: true }).first()).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Back to drafts' }).click();
     await expect(page.getByRole('button', { name: title, exact: true }).first()).toBeVisible();
   }
 

@@ -6,7 +6,7 @@ The "Drafts" view holds three ways to see the same drafts: "List", "Tracker" and
 
 "Tracker" shows one row per open draft, under seven columns: "Draft", "Document type", "Court", "Status", "Due", "Next date" and "Order note".
 
-The title in the first column is a button. Press it to open the draft.
+The title in the first column is a button. Press it to open the draft, which opens on "Overview" with the four stages "Brief", "Draft", "Authorities" and "Check and download" across the top.
 
 The filters above the table are: "Document type", "Court", "Status", "Due from", "Due to" and the tick "Urgent only". Each select starts on "Any", which filters nothing. "Clear" puts every filter back.
 

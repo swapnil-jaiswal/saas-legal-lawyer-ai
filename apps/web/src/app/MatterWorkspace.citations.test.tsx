@@ -58,11 +58,11 @@ const tick = async (ms = 0) => {
 
 // The one control that says which file the Export screen is about.
 const chooseDocument = async (label: string) => {
-  fireEvent.change(screen.getByLabelText('Document'), { target: { value: label } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Document' }), { target: { value: label } });
   await tick(10);
 };
 
-const download = () => screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement;
+const download = () => screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement;
 const citationsText = () => screen.queryAllByText(/Citations need work/).map((node) => node.textContent ?? '').join(' ');
 
 afterEach(() => {
@@ -81,7 +81,7 @@ describe('the export gate reads the citations of the file it is about', () => {
       stay_affidavit: section('stay_affidavit', [para('sa-1', 'An invented affidavit.', 'personal_knowledge')]),
     } }));
     await tick(10);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
     expect(download()).toBeEnabled();
@@ -99,7 +99,7 @@ describe('the export gate reads the citations of the file it is about', () => {
       stay_affidavit: section('stay_affidavit', [para('sa-1', 'An invented affidavit.', 'personal_knowledge')]),
     } }));
     await tick(10);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
     // The petition is the file this screen starts on, and its own text holds the citation.
@@ -121,7 +121,7 @@ describe('the export gate reads the citations of the file it is about', () => {
       },
     }));
     await tick(10);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
     expect(download()).toBeDisabled();
@@ -142,7 +142,7 @@ describe('the export gate reads the citations of the file it is about', () => {
       },
     }));
     await tick(10);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
     const places = () => screen.getAllByRole('region', { name: 'Before the file is written' })

@@ -160,7 +160,7 @@ const wordText = (xml: string): string =>
   [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1] ?? '').join('');
 const clickDownload = async () => {
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
   });
   await settle();
 };
@@ -169,10 +169,13 @@ const flushEdits = async () => {
   await tick(300);
 };
 
-/** One party in the register: without a name the mask map is empty and no request can be built. */
-const addParty = (name: string) => {
+/** One party in the register, with its role chosen: a party left without a role holds the export gate. */
+const addParty = (name: string, role: 'petitioner' | 'respondent' = 'petitioner') => {
   fireEvent.click(screen.getByRole('button', { name: 'Add party' }));
+  // Add party opens the party's sheet with its Name box focused; choose the role and close the sheet after typing.
   fireEvent.change(screen.getByLabelText('Name', { exact: true }), { target: { value: name } });
+  fireEvent.change(screen.getByLabelText('Choose the role'), { target: { value: role } });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
 };
 
 describe('a new draft of another type, from empty to a downloaded file', () => {
@@ -183,7 +186,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     await opened();
 
     // The Document tab list is the definition's own: one tab, named by it, and already chosen.
-    await goTab('Sections');
+    await goTab('Draft');
     const docTabs = screen.getByRole('tablist', { name: 'Document' });
     expect(docTabs.querySelectorAll('[role="tab"]')).toHaveLength(1);
     expect(screen.getByRole('tab', { name: NOTICE_TITLE }).getAttribute('aria-selected')).toBe('true');
@@ -194,8 +197,8 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(screen.getByRole('region', { name: 'Body of the notice' })).toBeTruthy();
 
     // The Entry tab shows the dates this type asks for, and nothing works out a period from them.
-    await goTab('Entry');
-    addParty(NAME_A);
+    await goTab('Brief');
+    addParty(NAME_A, 'petitioner');
     expect(screen.getByText('Dates this document type asks for')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Date of the notice'), { target: { value: '2026-03-03' } });
     fireEvent.change(screen.getByLabelText('Date the tenancy began'), { target: { value: '2024-01-01' } });
@@ -210,9 +213,9 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(rows.get('d1')?.meta.court).toBe('Invented Court Line');
 
     // Generate shows the exact masked body; it carries the type and the section key the relay expects.
-    await goTab('Sections');
+    await goTab('Draft');
     const card = screen.getByRole('region', { name: 'Subject of the notice' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Generate' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     const shown = panel.querySelector('pre')?.textContent ?? '';
     expect(modelCalls(f.calls)).toHaveLength(0);
@@ -231,16 +234,18 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(screen.getByRole('region', { name: 'Subject of the notice' })).toHaveTextContent('invented tenancy');
 
     // The export panel names this type and keeps its unconfirmed badge in sight.
-    await goTab('Export');
-    expect(screen.getByText(NOTICE_TITLE)).toBeTruthy();
+    await goTab('Check and download');
+    const checkPanel = document.getElementById('panel-check') as HTMLElement;
+    expect(within(checkPanel).getByText(NOTICE_TITLE)).toBeTruthy();
     expect(screen.getAllByText(/Not yet confirmed/).length).toBeGreaterThan(1);
     const checks = screen.getByRole('list', { name: 'Export checks' });
     expect(checks.textContent).toContain('Warning');
     // Every check that passed is counted rather than given a row of its own.
-    expect(screen.getByRole('button', { name: / checks? passed$/ })).toBeTruthy();
+    // Every check that passed is counted rather than given a row of its own.
+    expect(screen.getByRole('button', { name: /^Show \d+ passed checks$/ })).toBeTruthy();
     // The layout note is the one the version 1 panel draws, in the same words.
     expect(screen.getByText(/has not been confirmed by an advocate yet/)).toBeTruthy();
-    const download = screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement;
+    const download = screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement;
     expect(download.disabled).toBe(false);
     await clickDownload();
 
@@ -262,16 +267,16 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     mount({ store, fetchImpl: f.impl });
     await opened();
 
-    addParty(NAME_A);
+    addParty(NAME_A, 'petitioner');
     await flushEdits();
-    await goTab('Sections');
+    await goTab('Draft');
     expect(screen.getByRole('tab', { name: APPEAL_TITLE }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('tab', { name: 'Petition' })).toBeNull();
     const order = screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'));
     expect(order).toEqual(['Facts', 'Questions of law', 'Grounds of appeal', 'Prayer']);
 
     const card = screen.getByRole('region', { name: 'Questions of law' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Generate' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -283,9 +288,9 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     // The label of the paragraph comes from the definition's own numbering rule: the first of its group.
     expect(screen.getByRole('region', { name: 'Questions of law' })).toHaveTextContent('1');
 
-    await goTab('Export');
+    await goTab('Check and download');
     // The draft header names the type on every tab; the Export panel itself names it too.
-    expect(within(document.getElementById('panel-export') as HTMLElement).getByText(APPEAL_TITLE)).toBeTruthy();
+    expect(within(document.getElementById('panel-check') as HTMLElement).getByText(APPEAL_TITLE)).toBeTruthy();
     await clickDownload();
     expect(saved).toHaveLength(1);
     const text = wordText(await documentXml(saved[0]!.blob));
@@ -304,12 +309,12 @@ describe('a version 1 draft', () => {
     mount({ store, fetchImpl: f.impl });
     await opened();
 
-    await goTab('Sections');
+    await goTab('Draft');
     expect(screen.getByRole('tab', { name: 'Petition' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Stay application' })).toBeTruthy();
 
     const card = screen.getByRole('region', { name: /^Facts$/ });
-    fireEvent.click(within(card).getByRole('button', { name: 'Generate' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     const shown = panel.querySelector('pre')?.textContent ?? '';
     // A version 1 request carries no docType at all, exactly as it did before document types existed.
@@ -327,10 +332,10 @@ describe('a version 1 draft', () => {
     expect(rows.get('d1')?.meta).not.toHaveProperty('docType');
     expect(rows.get('d1')?.meta).not.toHaveProperty('court');
 
-    await goTab('Export');
+    await goTab('Check and download');
     // The version 1 panel is the one it always was, with its own document switch.
-    expect(screen.getByLabelText('Document')).toBeTruthy();
-    expect((screen.getByLabelText('Document') as HTMLSelectElement).value).toBe('petition');
+    expect(screen.getByRole('combobox', { name: 'Document' })).toBeTruthy();
+    expect((screen.getByRole('combobox', { name: 'Document' }) as HTMLSelectElement).value).toBe('petition');
     await clickDownload();
     expect(saved).toHaveLength(1);
     expect(clicks[0]?.download).toBe(exportFileName('Invented writ', 'petition', NOW.slice(0, 10)));
@@ -365,8 +370,8 @@ describe('a model that has no prompt for the type', () => {
     await opened();
     addParty(NAME_A);
     await flushEdits();
-    await goTab('Sections');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: 'Generate' }));
+    await goTab('Draft');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: 'Draft this section' }));
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -392,8 +397,8 @@ describe('the account the draft was opened with', () => {
     const before = structuredClone(rows.get('d1'));
     mount({ store, fetchImpl: f.impl, token: tokenFor('sub-0002'), accountKey: 'sub-0001' });
     await opened();
-    await goTab('Sections');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: 'Generate' }));
+    await goTab('Draft');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: 'Draft this section' }));
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -499,7 +504,7 @@ describe('the file of a draft written in Hindi', () => {
       matter({ bareFacts: 'An invented tenancy.', draftLanguage: 'hi', draftNumerals: 'devanagari' }))]);
     mount({ store: hindi.store, fetchImpl: modelFetch('unused').impl });
     await opened();
-    await goTab('Export');
+    await goTab('Check and download');
     await clickDownload();
     expect(saved).toHaveLength(1);
     const styles = await partOf(saved[0]!.blob, 'word/styles.xml');
@@ -512,7 +517,7 @@ describe('the file of a draft written in Hindi', () => {
       matter({ bareFacts: 'An invented tenancy.' }))]);
     mount({ store: english.store, fetchImpl: modelFetch('unused').impl });
     await opened();
-    await goTab('Export');
+    await goTab('Check and download');
     await clickDownload();
     expect(saved).toHaveLength(2);
     const plain = await partOf(saved[1]!.blob, 'word/styles.xml');

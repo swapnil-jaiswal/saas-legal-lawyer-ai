@@ -2,6 +2,8 @@
 
 Some paragraphs are on oath. Each of those needs a basis before the file can be downloaded.
 
+An open draft has four stages: "Brief", "Draft", "Authorities" and "Check and download". The basis is chosen in the "Draft" stage, and the block it causes is shown in "Check and download".
+
 ## Which sections are sworn
 
 - The affidavit.
@@ -26,7 +28,7 @@ Choose the one that is true for that paragraph. The app does not choose for you,
 
 A sworn paragraph that rests on nothing is a risk for you and for the deponent. The app treats it as one.
 
-While any sworn paragraph has no basis, the "Export" tab holds the file back. The line under "Before the file is written" reads "A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set" in the sections named here.".
+While any sworn paragraph has no basis, the "Check and download" stage holds the file back. Under "Before the file is written" a row is headed "Basis of sworn paragraphs" and marked "Blocked". Its line reads "A paragraph that is sworn to has no basis. Open the Draft stage and choose one for every paragraph that says "Not set" in the sections named here.". The basis boxes are in the "Draft" stage, on the section cards under "Edit sections".
 
 That is a block, not a warning. Nothing is written while it stands.
 
@@ -38,7 +40,7 @@ That is deliberate. A paragraph rewritten with different words may no longer res
 
 ## When the deponent is not the petitioner
 
-The deponent is a party in the register, with the role "Deponent". The "Case details" area on the "Entry" tab has a "Deponent" field for the name as it should be printed.
+The deponent is a party in the register, with the role "Deponent". The "Case details" area in the Brief step "Court and counsel" has a "Deponent" field for the name as it should be printed.
 
 Write the name there exactly as it stands in the register. The opening line of the affidavit then prints the age, the parentage and the address from that entry. A particular you did not enter prints as a line to fill in by hand.
 

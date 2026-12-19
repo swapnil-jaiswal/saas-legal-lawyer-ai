@@ -59,9 +59,12 @@ import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
-import type { WorkspaceTab } from './MatterWorkspace';
+import { ADDRESS_TABS, stageOfTab, type Stage } from './stages';
+import { ContinueCard } from '../features/drafts/ContinueCard';
 import { useNavHistory } from './navHistory';
 import type { NavHistoryHandle } from './navHistory';
+import type { UnsavedGuardHandle } from './unsavedEdits';
+import { shownControl } from './unsavedEdits';
 import { forgetWaitingImport } from './useImport';
 import { forgetPastedImport } from '../features/matter/ImportPanel';
 import type { NavPlace } from './navHistory';
@@ -113,21 +116,16 @@ const NAV: { id: View; labelKey: string }[] = [
 
 // Every view the address may name, and every tab of an open draft, in the order they are shown.
 const VIEW_IDS: readonly View[] = ['due', 'drafts', 'backup', 'settings', 'credits'];
-const WORKSPACE_TABS: readonly WorkspaceTab[] = ['entry', 'preview', 'sections', 'questions', 'authorities', 'export'];
+const STAGE_LABEL_KEYS: Record<Stage, string> = {
+  brief: 'stagesix_header.stage.brief',
+  draft: 'stagesix_header.stage.draft',
+  authorities: 'stagesix_header.stage.authorities',
+  check: 'stagesix_header.stage.check',
+};
 
 // The name of a view, in the interface language: the page title and the announcer say it, never a draft's name.
 const viewLabelKey = (view: View): string => NAV.find((item) => item.id === view)?.labelKey
   ?? (view === 'credits' ? 's2cite.ik.credits_heading' : 'nav.due');
-
-// The catalogue keys of the workspace tabs, so the announcer can name a tab Back or Forward landed on.
-const TAB_LABEL_KEYS: Record<WorkspaceTab, string> = {
-  entry: 'workspace.tab.entry',
-  preview: 'workspace.tab.preview',
-  sections: 'workspace.tab.sections',
-  questions: 'workspace.tab.questions',
-  authorities: 'workspace.tab.authorities',
-  export: 'workspace.tab.export',
-};
 
 // The three ways the drafts view shows the same drafts: the version 1 list, the tracker table and the week.
 type DraftView = 'list' | 'tracker' | 'week';
@@ -352,6 +350,27 @@ const AccountGate = ({ gate, onRetry }: { gate: 'checking' | 'unreachable'; onRe
   );
 };
 
+
+/** Closes every full-width (modal) side sheet, so a question the app raises is neither covered nor made inert. */
+const closeModalSheets = (): void => {
+  if (typeof document === 'undefined') return;
+  const closes = document.querySelectorAll<HTMLButtonElement>('.side-sheet[aria-modal="true"] .side-sheet__close');
+  for (const close of Array.from(closes)) close.click();
+};
+
+/** After Keep editing on a list press: a keyboard left on a hidden control or on the page goes to the draft's heading. */
+const focusWorkspaceIfLost = (): void => {
+  if (typeof document === 'undefined') return;
+  const active = document.activeElement;
+  // The choice's own buttons go away with the answer, so a keyboard still on them is lost too.
+  if (active instanceof HTMLElement && active !== document.body && shownControl(active)
+    && active.closest('.unsaved-choice') === null) return;
+  const heading = document.getElementById('workspace-heading');
+  if (heading === null) return;
+  if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+  heading.focus();
+};
+
 export function App(p: AppProps) {
   // The interface language is a display choice this browser keeps; loading and saving it are the store's own job.
   const [uiLang, setUiLang] = useState<UiLang>(() => uiLanguageStore().load());
@@ -418,8 +437,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   );
 
   const [view, setView] = useState<View>('due');
-  // The tab of the open draft, held here so the address and Back can name it.
-  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('entry');
+  // The stage of the open draft, held here so the address and Back can name it.
+  const [workspaceStage, setWorkspaceStage] = useState<Stage>('brief');
+  // Bumped on every explicit open from a list or the Continue card, the draft already open included: the workspace
+  // then starts on its Overview step even though it never unmounted. Back, Forward and "Back to the draft" leave it.
+  const [openNonce, setOpenNonce] = useState(0);
   // The new-draft form is closed once drafts exist; it opens on the button beside the heading.
   const [newDraftOpen, setNewDraftOpen] = useState(false);
   const [persistence, setPersistence] = useState<PersistState>('unknown');
@@ -435,6 +457,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [deleteAsking, setDeleteAsking] = useState(false);
   // A draft place read from the address on first load waits here until the list is in and the draft exists.
   const [pendingPlace, setPendingPlace] = useState<NavPlace | null>(null);
+  // While the unfinished-edit choice answers a Back or Forward, the address keeps the place that was shown: the draft
+  // comes in front only so the choice can be seen, and no history entry is written for it (review 6b N1). The front
+  // state before the question is kept to put back on Keep editing.
+  const [heldPlace, setHeldPlace] = useState<NavPlace | null>(null);
+  const heldRef = useRef<{ place: NavPlace; front: boolean } | null>(null);
+  const placeNowRef = useRef<NavPlace | null>(null);
   // Bumped when a delete the store refuses leaves the draft open: the focus goes back to "Delete this draft" or the notice.
   const [deleteFailedTick, setDeleteFailedTick] = useState(0);
 
@@ -884,8 +912,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
-  // The tab asked for with that draft: a list press asks for Entry, Back or Forward for its own place's tab.
-  const pendingOpenTabRef = useRef<WorkspaceTab>('entry');
+  // The stage asked for with that draft: a list press asks for Brief, Back or Forward for its own place's stage.
+  const pendingOpenStageRef = useRef<Stage>('brief');
   // Back or Forward asked for a ghost (deleted or unknown) draft entry while dictation was pending: "Close anyway"
   // runs this fallback after the flush instead of opening a draft.
   const pendingGhostRef = useRef<(() => void) | null>(null);
@@ -916,6 +944,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     pendingOpenerRef.current = null;
     pendingGhostRef.current = null;
     pendingOpenByRef.current = 'list';
+    // A held address never outlives the draft it was held for.
+    heldRef.current = null;
+    setHeldPlace(null);
   }, [drafts.openId, sessionSub]);
 
   // An account change cancels an awaited "Close anyway" or switch: the flush it waits on can answer under the
@@ -925,63 +956,131 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     switchSeq.current += 1;
   }, [sessionSub]);
 
+  // The open draft's unsaved-edits guard, filled by MatterWorkspace while it is mounted, and whether an old address
+  // waiting on the dictation question is to be replaced once the advocate answers Close anyway.
+  const unsavedGuard = useRef<UnsavedGuardHandle | null>(null);
+  const pendingReplaceRef = useRef(false);
+  const frontNowRef = useRef(draftInFront);
+  frontNowRef.current = draftInFront;
+  // One guard before anything that abandons the open workspace: with an unfinished edit, the workspace's own choice
+  // asks first (the draft comes in front so the choice can be seen); Keep editing runs refuse, anything else proceed.
+  // A press in a list that was refused because the open draft's last change could not be written: the list says why
+  // (review 6 m8), in the words the draft's own Close uses, until the next switch is asked for.
+  const [listPressRefused, setListPressRefused] = useState(false);
+  //
+  // For a Back or Forward (by 'place') the committed history does not move while the question is open: the browser
+  // goes back to the entry of the place still shown first, the address is held on that place while the draft comes
+  // in front to show the choice, Keep editing puts back what was in front, and Save or Discard first moves the
+  // browser to the entry asked for again (awaited) and only then runs the move. Either way the Forward trail stays.
+  // A list press keeps editing in the draft that asked: the keyboard goes back to the pressed control when it can
+  // still be seen, otherwise to the workspace heading.
+  const endHold = useCallback((restoreFront: boolean): void => {
+    const held = heldRef.current;
+    if (held === null) return;
+    heldRef.current = null;
+    setHeldPlace(null);
+    if (restoreFront) setDraftInFront(held.front);
+  }, []);
+  const askUnsaved = useCallback((proceed: () => void, refuse: () => void, by: 'list' | 'place' = 'list'): void => {
+    const handle = unsavedGuard.current;
+    if (handle === null || handle.pending().length === 0) {
+      proceed();
+      return;
+    }
+    // A phone's full-width sheet would cover the question and make everything behind it inert: it closes first.
+    closeModalSheets();
+    if (by === 'place') {
+      const shown = placeNowRef.current;
+      if (shown !== null && heldRef.current === null) {
+        heldRef.current = { place: shown, front: frontNowRef.current };
+        setHeldPlace(shown);
+      }
+      navHandleRef.current?.returnToShown();
+      if (!frontNowRef.current) setDraftInFront(true);
+      handle.guard(() => {
+        void (navHandleRef.current?.goAgain() ?? Promise.resolve()).then(() => { proceed(); });
+      }, () => { endHold(true); });
+      return;
+    }
+    if (!frontNowRef.current) setDraftInFront(true);
+    handle.guard(proceed, () => {
+      refuse();
+      focusWorkspaceIfLost();
+    });
+  }, [endHold]);
+
   // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
   // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
   // if dictation is still waiting, the microphone stops and the page asks first, remembering the target draft and its
   // tab; otherwise the open draft's newest words are flushed first, and a refused write keeps the current draft and
   // place instead of leaving words behind.
   const switchToDraft = useCallback(
-    (id: string, tab: WorkspaceTab, opener: HTMLElement | null, by: 'list' | 'place'): void => {
+    (id: string, stage: Stage, opener: HTMLElement | null, by: 'list' | 'place', replaceAddress = false): void => {
       const from = drafts.openId;
-      const seq = ++switchSeq.current;
-      if (id !== from) {
+      const run = (): void => {
+        const seq = ++switchSeq.current;
+        setListPressRefused(false);
+        const show = (): void => {
+          if (seq !== switchSeq.current) return;
+          endHold(false);
+          setPendingOpenId(null);
+          if (by === 'list') {
+            openerRef.current = opener;
+            pendingOpenerRef.current = null;
+            setOpenNonce((nonce) => nonce + 1);
+          }
+          returnFocusToOpener.current = false;
+          if (id !== from) openById(id);
+          // The Drafts view is set only once the switch succeeds, so a refused switch keeps the view it was on. An old
+          // tab id in the address is replaced by the stage's own name in the same write.
+          if (by === 'place') setView('drafts');
+          if (replaceAddress) navHandleRef.current?.replaceNext();
+          setWorkspaceStage(stage);
+          bringDraftToFront();
+          if (by === 'place') announce(t(STAGE_LABEL_KEYS[stage]));
+        };
+        if (id === from) {
+          show();
+          return;
+        }
         const guard = dictationGuard.current;
         if (guard !== null && guard.hasPending()) {
           guard.stopRecording();
+          endHold(true);
+          closeModalSheets();
           pendingOpenerRef.current = opener;
-          pendingOpenTabRef.current = tab;
+          pendingOpenStageRef.current = stage;
           pendingOpenByRef.current = by;
           pendingGhostRef.current = null;
+          pendingReplaceRef.current = replaceAddress;
           setPendingOpenId(id);
-          // The popstate has already moved the address to the refused entry: put back the place still shown.
-          if (by === 'place') navHandleRef.current?.syncAddress();
+          // The popstate has already moved the browser to the entry asked for: it goes back to the entry of the place
+          // still shown without rewriting either, so Forward and Back keep their trail whatever the answer.
+          if (by === 'place') navHandleRef.current?.returnToShown();
           return;
         }
-      }
-      const show = (): void => {
-        if (seq !== switchSeq.current) return;
-        setPendingOpenId(null);
-        if (by === 'list') {
-          openerRef.current = opener;
-          pendingOpenerRef.current = null;
-        }
-        returnFocusToOpener.current = false;
-        if (id !== from) openById(id);
-        // The Drafts view is set only once the switch succeeds, so a refused switch keeps the view it was on.
-        if (by === 'place') setView('drafts');
-        setWorkspaceTab(tab);
-        bringDraftToFront();
-        if (by === 'place') announce(t(TAB_LABEL_KEYS[tab]));
+        void flushOpenDraft().then((stored) => {
+          if (seq !== switchSeq.current) return;
+          if (!stored) {
+            // The current draft and place stay; the browser goes back to the entry of the place still shown. A press
+            // in a list says on screen why nothing opened.
+            endHold(true);
+            if (by === 'place') navHandleRef.current?.returnToShown();
+            else setListPressRefused(true);
+            return;
+          }
+          show();
+        });
       };
-      if (id === from) {
-        show();
-        return;
-      }
-      void flushOpenDraft().then((stored) => {
-        if (seq !== switchSeq.current) return;
-        if (!stored) {
-          // The current draft and place stay; the address is put back on the place that is still shown.
-          if (by === 'place') navHandleRef.current?.syncAddress();
-          return;
-        }
-        show();
-      });
+      // Another draft abandons the open one: unfinished edits are answered first, then dictation, then the flush. The
+      // same draft pressed again in a list (or its Continue) starts it over on its first step, so it asks too.
+      askUnsaved(run, () => undefined, by);
     },
-    [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t],
+    [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t, askUnsaved, endHold],
   );
 
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. It starts on
-  // the Entry tab, as a draft always has.
+  // the Brief stage.
   const openDraft = useCallback(
     (id: string, clicked?: HTMLElement | null): void => {
       // A question asked about one draft is never left open on another.
@@ -990,7 +1089,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // previous control), so a list passes the row that was pressed. Without one, the focused control opened it.
       const active = document.activeElement;
       const opener = clicked ?? (active instanceof HTMLElement ? active : null);
-      switchToDraft(id, 'entry', opener, 'list');
+      switchToDraft(id, 'brief', opener, 'list');
     },
     [switchToDraft],
   );
@@ -1000,19 +1099,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const openPendingDraft = useCallback((): void => {
     if (pendingOpenId === null) return;
     const id = pendingOpenId;
-    const tab = pendingOpenTabRef.current;
+    const stage = pendingOpenStageRef.current;
     const ghost = pendingGhostRef.current;
     const by = pendingOpenByRef.current;
     const opener = pendingOpenerRef.current;
+    const replace = pendingReplaceRef.current;
     const seq = ++switchSeq.current;
     setPendingOpenId(null);
     pendingGhostRef.current = null;
     pendingOpenByRef.current = 'list';
-    void flushOpenDraft().then((stored) => {
+    pendingReplaceRef.current = false;
+    // A Back or Forward the question held: the browser goes to the entry that was asked for (no entry is rewritten),
+    // so the place opens on its own entry and the trail on both sides of it stays.
+    const there = by === 'place' && ghost === null ? navHandleRef.current?.goAgain() : undefined;
+    void Promise.all([flushOpenDraft(), there]).then(([stored]) => {
       if (seq !== switchSeq.current) return;
       if (!stored) {
-        // The current draft and place stay; the address is put back on the place that is still shown.
-        if (by === 'place') navHandleRef.current?.syncAddress();
+        // The current draft and place stay; the browser goes back to the entry of the place still shown.
+        if (by === 'place') navHandleRef.current?.returnToShown();
         return;
       }
       if (ghost !== null) {
@@ -1022,8 +1126,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       openerRef.current = opener;
       pendingOpenerRef.current = null;
       returnFocusToOpener.current = false;
+      // An old tab id in the address the question held is replaced by the stage's own name, as an unasked move does.
+      if (replace) navHandleRef.current?.replaceNext();
       openById(id);
-      setWorkspaceTab(tab);
+      setWorkspaceStage(stage);
+      if (by === 'list') setOpenNonce((nonce) => nonce + 1);
       bringDraftToFront();
     });
   }, [pendingOpenId, flushOpenDraft, openById, bringDraftToFront]);
@@ -1035,10 +1142,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const goBackFromPendingOpen = useCallback((): void => {
     setPendingOpenId(null);
     pendingGhostRef.current = null;
-    const by = pendingOpenByRef.current;
     pendingOpenByRef.current = 'list';
-    // The popstate has already moved the address to the refused entry: put back the place still shown.
-    if (by === 'place') navHandleRef.current?.syncAddress();
+    pendingReplaceRef.current = false;
+    // The address already names the place still shown: a refused draft's entry was left by returnToShown, untouched,
+    // and a ghost entry was replaced when the question was asked.
     const opener = pendingOpenerRef.current;
     pendingOpenerRef.current = null;
     if (opener !== null && opener.isConnected) {
@@ -1064,7 +1171,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setPendingOpenId(null);
     pendingGhostRef.current = null;
     openById(null);
-    setWorkspaceTab('entry');
+    setWorkspaceStage('brief');
     void reload();
     setView('drafts');
     returnFocusToOpener.current = true;
@@ -1317,6 +1424,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The list and the open draft. They stay above the sign-in returns with the hooks that read them: the place the
   // address keeps, and the page title, are asked every render, signed in or not.
   const rows: DraftMeta[] = useMemo(() => drafts.drafts ?? [], [drafts.drafts]);
+  // A new draft created from the form opens itself on its Overview once the list holds it: exactly the id the write
+  // returned, never a row guessed from the list (a draft that syncs in meanwhile is not opened in its place). A failed
+  // write returns no id, so nothing stays armed to open the next draft that arrives.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (createdId === null) return;
+    if (!rows.some((row) => row.id === createdId && !row.deleted)) return;
+    setCreatedId(null);
+    openDraft(createdId);
+  }, [rows, createdId, openDraft]);
+
+  // The most recently edited draft: the one the Home continue card offers.
+  const lastDraft = useMemo(() => {
+    const sorted = rows.filter((row) => !row.deleted)
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+    const last = sorted[0];
+    return last === undefined ? null : { id: last.id, title: last.title };
+  }, [rows]);
   // The list is null while the account's store is read, and after a read that failed.
   const loading = drafts.drafts === null && drafts.notice === null;
   const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
@@ -1333,9 +1458,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // title, a name or any word of the draft. A draft place read on first load keeps its address while it waits.
   const draftInPlace = draftInFront && drafts.openId !== null ? drafts.openId : null;
   const place: NavPlace = useMemo(
-    () => pendingPlace ?? { view, draft: draftInPlace, tab: draftInPlace === null ? null : workspaceTab },
-    [pendingPlace, view, draftInPlace, workspaceTab],
+    () => heldPlace ?? pendingPlace ?? { view, draft: draftInPlace, tab: draftInPlace === null ? null : workspaceStage },
+    [heldPlace, pendingPlace, view, draftInPlace, workspaceStage],
   );
+  placeNowRef.current = place;
+  const stageNowRef = useRef(workspaceStage);
+  stageNowRef.current = workspaceStage;
   // Back or Forward brings the place of that history entry in front, opening its draft when it has to. It says the
   // new view or tab in the announcer, and starts reading where a press would: the view's heading when no draft shows,
   // the draft's own heading and top when one does. A draft that is deleted or not in the list leaves no ghost: it is
@@ -1355,11 +1483,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       announce(t(viewLabelKey(nextView)));
       return;
     }
-    const nextTab = WORKSPACE_TABS.find((id) => id === next.tab) ?? 'entry';
+    const nextStage: Stage = stageOfTab(next.tab ?? '') ?? 'brief';
     if (drafts.drafts === null && drafts.notice === null) {
-      // The list has not loaded yet: the place waits for it, and is opened once the list is in and the draft exists.
+      // The list has not loaded yet: the place waits for it, kept as the address named it (an old tab id is mapped
+      // only when the draft opens), and is opened once the list is in and the draft exists.
       setView('drafts');
-      setPendingPlace({ view: 'drafts', draft: next.draft, tab: nextTab });
+      setPendingPlace({ view: 'drafts', draft: next.draft, tab: next.tab ?? nextStage });
       return;
     }
     setPendingPlace(null);
@@ -1371,60 +1500,77 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // shown until the flush has answered, so a refused write keeps the page the advocate is on. If dictation is
       // still waiting, the guard is asked first, as for any other draft switch.
       const run = (): void => {
+        endHold(false);
         navHandleRef.current?.replaceNext();
         setView('drafts');
         openById(null);
-        setWorkspaceTab('entry');
+        setWorkspaceStage('brief');
         setDraftInFront(false);
         focusViewHeadingNext.current = true;
         setTopSignal((count) => count + 1);
         announce(t(viewLabelKey('drafts')));
       };
-      const seq = ++switchSeq.current;
-      const finish = (): void => {
-        if (seq !== switchSeq.current) return;
+      if (drafts.openId === null) {
+        switchSeq.current += 1;
         run();
-      };
-      if (drafts.openId !== null) {
+        return;
+      }
+      // Closing the open draft abandons its workspace: unfinished edits first, then dictation, then the flush. The
+      // ghost entry is a confirmed ghost, so a refusal replaces it with the place still shown.
+      const leave = (): void => {
+        const seq = ++switchSeq.current;
         const guard = dictationGuard.current;
         if (guard !== null && guard.hasPending()) {
           guard.stopRecording();
+          endHold(true);
+          closeModalSheets();
           pendingOpenerRef.current = null;
-          pendingOpenTabRef.current = nextTab;
+          pendingOpenStageRef.current = nextStage;
           pendingOpenByRef.current = 'place';
           pendingGhostRef.current = run;
+          pendingReplaceRef.current = false;
           setPendingOpenId(targetId);
           navHandleRef.current?.syncAddress();
           return;
         }
-      }
-      if (drafts.openId === null) {
-        finish();
-        return;
-      }
-      void flushOpenDraft().then((stored) => {
-        if (seq !== switchSeq.current) return;
-        if (!stored) {
-          navHandleRef.current?.syncAddress();
-          return;
-        }
-        finish();
-      });
+        void flushOpenDraft().then((stored) => {
+          if (seq !== switchSeq.current) return;
+          if (!stored) {
+            endHold(true);
+            navHandleRef.current?.syncAddress();
+            return;
+          }
+          run();
+        });
+      };
+      askUnsaved(leave, () => undefined, 'place');
       return;
     }
+    // An old tab id in the address (#/draft/<id>/sections) lands on its stage and the address is put on the stage's
+    // own name, replacing the old one so Back leaves it.
+    const oldTabId = (next.tab ?? '') !== nextStage;
     // Another draft replaces the open one through the same path as a list press: the dictation guard first, then the
     // awaited flush; a refused write keeps the current draft and place (the address is put back on them). The Drafts
     // view is set only once the switch succeeds, so a refused switch keeps the view it was on.
     if (drafts.openId !== targetId) {
-      switchToDraft(targetId, nextTab, null, 'place');
+      switchToDraft(targetId, nextStage, null, 'place', oldTabId);
       return;
     }
-    setView('drafts');
-    setWorkspaceTab(nextTab);
-    bringDraftToFront();
-    announce(t(TAB_LABEL_KEYS[nextTab]));
-  }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft]);
-  const navHandle = useNavHistory(place, applyPlace, VIEW_IDS, WORKSPACE_TABS);
+    // The same draft on another stage: a change of stage asks about unfinished work first (decision 6.6), and Keep
+    // editing leaves the browser on the entry of the stage still shown.
+    const sameDraft = (): void => {
+      endHold(false);
+      if (oldTabId) navHandleRef.current?.replaceNext();
+      setView('drafts');
+      setWorkspaceStage(nextStage);
+      bringDraftToFront();
+      announce(t(STAGE_LABEL_KEYS[nextStage]));
+    };
+    if (nextStage !== stageNowRef.current) askUnsaved(sameDraft, () => undefined, 'place');
+    else sameDraft();
+  }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
+    endHold]);
+  const navHandle = useNavHistory(place, applyPlace, VIEW_IDS, ADDRESS_TABS);
   navHandleRef.current = navHandle;
 
   // A draft place read from the address on first load: once the list is in, the draft is opened on its tab through the
@@ -1434,7 +1580,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (pendingPlace === null || pendingPlace.draft === null) return;
     if (drafts.drafts === null && drafts.notice === null) return;
     const id = pendingPlace.draft;
-    const nextTab = WORKSPACE_TABS.find((item) => item === pendingPlace.tab) ?? 'entry';
+    const nextStage: Stage = stageOfTab(pendingPlace.tab ?? '') ?? 'brief';
     const known = drafts.drafts !== null && rows.some((draft) => draft.id === id && !draft.deleted);
     setPendingPlace(null);
     if (!known) {
@@ -1442,47 +1588,48 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         navHandleRef.current?.replaceNext();
         setView('drafts');
         openById(null);
-        setWorkspaceTab('entry');
+        setWorkspaceStage('brief');
         setDraftInFront(false);
         focusViewHeadingNext.current = true;
         setTopSignal((count) => count + 1);
         announce(t(viewLabelKey('drafts')));
       };
-      const seq = ++switchSeq.current;
-      const finish = (): void => {
-        if (seq !== switchSeq.current) return;
+      if (drafts.openId === null) {
+        switchSeq.current += 1;
         run();
-      };
-      if (drafts.openId !== null) {
+        return;
+      }
+      // Closing the open draft abandons its workspace: unfinished edits first, then dictation, then the flush. The
+      // ghost entry is a confirmed ghost, so a refusal replaces it with the place still shown.
+      const leave = (): void => {
+        const seq = ++switchSeq.current;
         const guard = dictationGuard.current;
         if (guard !== null && guard.hasPending()) {
           guard.stopRecording();
           pendingOpenerRef.current = null;
-          pendingOpenTabRef.current = nextTab;
+          pendingOpenStageRef.current = nextStage;
           pendingOpenByRef.current = 'place';
           pendingGhostRef.current = run;
+          pendingReplaceRef.current = false;
           setPendingOpenId(id);
           navHandleRef.current?.syncAddress();
           return;
         }
-      }
-      if (drafts.openId === null) {
-        finish();
-        return;
-      }
-      void flushOpenDraft().then((stored) => {
-        if (seq !== switchSeq.current) return;
-        if (!stored) {
-          navHandleRef.current?.syncAddress();
-          return;
-        }
-        finish();
-      });
+        void flushOpenDraft().then((stored) => {
+          if (seq !== switchSeq.current) return;
+          if (!stored) {
+            navHandleRef.current?.syncAddress();
+            return;
+          }
+          run();
+        });
+      };
+      askUnsaved(leave, () => { navHandleRef.current?.syncAddress(); });
       return;
     }
     setView('drafts');
-    switchToDraft(id, nextTab, null, 'place');
-  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft]);
+    switchToDraft(id, nextStage, null, 'place', (pendingPlace.tab ?? '') !== nextStage);
+  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved]);
 
   // With no draft the new-draft form is open; once drafts exist it opens from the button beside the heading. The form
   // stays mounted, hidden while closed, so a half-typed title is kept; opening it puts the focus on the title field.
@@ -1637,8 +1784,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The controlled tab and the header actions are the shared contract of the workspace header; the spread keeps this
   // file building against the base before that piece lands too.
   const workspaceExtras = {
-    tab: workspaceTab,
-    onTab: setWorkspaceTab,
+    stage: workspaceStage,
+    onStage: setWorkspaceStage,
     ...(deleteActions === undefined ? {} : { headerActions: deleteActions }),
     // When the "Draft actions" menu closes (a press outside, Escape, the menu button), the delete question it held is
     // cleared too. The workspace calls this optional prop; it is passed through this spread until the workspace has it.
@@ -1660,6 +1807,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         getIdToken={workspace.getIdToken}
         accountKey={session.sub}
         dictationGuardRef={dictationGuard}
+        unsavedGuardRef={unsavedGuard}
+        openNonce={openNonce}
         pageLibrary={pageLibrary}
         fetchImpl={fetchForWorkspace}
         now={now}
@@ -1806,6 +1955,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             It stays mounted, hidden while closed, so a half-typed title is kept. */}
         <div id="new-draft-form" ref={newDraftFormRef} hidden={!newDraftFormOpen}>
             <NewDraftForm
+              defaultDraftLanguage={draftLanguage}
               // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
               // starts with a copy of the default set of page values of its document type, when one is named.
               onCreate={(input) => {
@@ -1818,14 +1968,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
                   ? copy
                   : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
                 setNewDraftOpen(false);
+                setCreatedId(null);
                 return drafts.createDraft({
                   title: input.title,
                   paperSize: input.paperSize,
                   ...(input.docType === undefined ? {} : { docType: input.docType }),
-                  draftLanguage,
+                  draftLanguage: input.draftLanguage ?? draftLanguage,
                   draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
                   ...(settings === undefined ? {} : { pageSettings: settings }),
-                });
+                }).then((id) => { setCreatedId(id); });
               }}
               // The paper control starts on the paper of the type's default set, and moves with the type until the
               // advocate picks one; a set that prints on its own size is named in the form, with that size.
@@ -1867,6 +2018,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     ) : (
       <section aria-labelledby="due-heading">
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
+        <ContinueCard
+          last={lastDraft}
+          onContinue={openDraft}
+          onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
+        />
         {loading ? loadingDrafts : <DueList items={rows} today={day} onOpen={openDraft} />}
       </section>
     );
@@ -1924,6 +2080,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     >
       {signInAgainBar}
       {stillOpenBar}
+      {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}
       {/* Opening another draft while the open one still holds dictation asks here, as the draft's Close does. */}
       {pendingOpenId === null ? null : (
         <div role="alert" style={dictationNoticeStyle}>
@@ -1944,7 +2101,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {body}
       </div>
       {draftPage}
-      <p className="app-note">{t('workspace.app.first_draft_note')}</p>
       {/* The foot of every signed-in screen: the one way to the Credits view, and only while their data is really used:
           the relay says the service is set up, or a draft on this device already holds an authority from it. */}
       {ikConnected === true || storedIkData ? (

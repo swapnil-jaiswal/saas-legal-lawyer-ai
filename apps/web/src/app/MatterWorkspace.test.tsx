@@ -26,7 +26,7 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { contextText, propositionFor, sha256Hex } from '@arzi/core/checks';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
-import type { Fact, Paragraph, SectionId } from '@arzi/core/matter';
+import type { Fact, Paragraph, Question, SectionId } from '@arzi/core/matter';
 import { messageFor } from '@arzi/core/messages';
 import { crc32, readZipEntry } from '../export/zip';
 import { exportFileName } from '../export/download';
@@ -121,8 +121,8 @@ describe('MatterWorkspace: opening and autosave', () => {
     const { store } = fakeStore([record({ id: 'd1' }, {})]);
     mount({ store });
     await tick(10);
-    for (const t of ['Entry', 'Preview', 'Sections', 'Questions', 'Authorities']) expect(screen.getByRole('tab', { name: t })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('true');
+    for (const t of ['Brief', 'Draft', 'Authorities', 'Check and download']) expect(screen.getByRole('tab', { name: t })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
     expect(bareFacts().value).toBe('');
     expect(store.replaceIf).not.toHaveBeenCalled();
   });
@@ -303,7 +303,9 @@ describe('MatterWorkspace: sending to the model', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     });
-    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    // The sheet's heading uses the same words as the button that opened it.
+    expect(screen.getByRole('dialog').querySelector('h2')?.textContent).toBe('Review masked text');
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(0);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -337,21 +339,21 @@ describe('MatterWorkspace: sending to the model', () => {
     mount({ store, fetchImpl: f.impl });
     await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Review masked text' })); });
-    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('dialog')).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Entry' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Brief' }));
     const phone = ['98765', '43210'].join(' ');
     const aadhaar = ['2345', '6789', '0123'].join(' ');
     fireEvent.change(bareFacts(), {
       target: { value: `The plot was sold in March. Client mobile ${phone}, Aadhaar ${aadhaar}.` },
     });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
-    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('dialog')).toBeTruthy();
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(1);
     expect(screen.getByText(/Phone number/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
@@ -427,12 +429,14 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
       await new Promise((r) => setTimeout(r, 50));
     });
-    expect(screen.getByText(/fact was added\. Open the Entry tab to check it\./)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open the Entry tab' })).toBeTruthy();
+    expect(screen.getByText(/fact was added\. Open Facts and dates to check it\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Facts and dates' })).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Entry' }));
+      // The Entry tab it names is the facts step of Brief now; the button opens it.
+      fireEvent.click(screen.getByRole('button', { name: 'Open Facts and dates' }));
       await new Promise((r) => setTimeout(r, 20));
     });
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByText(/fact was added/)).toBeNull();
   });
 });
@@ -648,7 +652,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     mount({ store, fetchImpl: f.impl });
     await openAuthorities();
     await act(async () => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
       await new Promise((r) => setTimeout(r, 20));
       fireEvent.click(screen.getByRole('tab', { name: 'Authorities' }));
       await new Promise((r) => setTimeout(r, 200));
@@ -667,10 +671,10 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     mount({ store, fetchImpl: ikFetch().impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await act(async () => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
       await new Promise((r) => setTimeout(r, 20));
     });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     // The Authorities tab was never opened, so this session holds no text for the marked passage.
     expect(panel.textContent).toContain('1 marked passage is not included because it has not been read in this session');
@@ -691,10 +695,10 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
       await new Promise((r) => setTimeout(r, 20));
     });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     expect(panel.textContent).toContain('The facts are being read out of the order');
     expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(true);
@@ -763,7 +767,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   const settle = async (rounds = 10) => {
     for (let n = 0; n < rounds; n++) await tick(50);
   };
-  const downloadButton = () => screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement;
+  const downloadButton = () => screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement;
   const clickDownload = async () => {
     await act(async () => {
       fireEvent.click(downloadButton());
@@ -801,16 +805,18 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await tick(2000);
   };
 
-  it('offers an Export tab next to the five, and the Import panel on the Entry tab', async () => {
+  it('offers the four stages, and the Import panel under the Choose a file choice of the order step', async () => {
     await open(exportable());
-    for (const t of ['Entry', 'Preview', 'Sections', 'Questions', 'Authorities', 'Export']) expect(screen.getByRole('tab', { name: t })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Import text' })).toBeTruthy();
+    for (const t of ['Brief', 'Draft', 'Authorities', 'Check and download']) expect(screen.getByRole('tab', { name: t })).toBeTruthy();
+    // The Import panel sits under the "Choose a file" choice of the order step: pressing the choice reveals it.
+    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    expect(screen.getByRole('region', { name: 'Import text' })).toBeTruthy();
     expect(screen.getByLabelText('Paste text')).toBeTruthy();
   });
 
   it('exports a .docx from the draft template: labels and cross references agree, the file name stays local, no relay call', async () => {
     const { f } = await open(exportable());
-    await goTab('Export');
+    await goTab('Check and download');
     // the template shown is the draft's own (made-up) one, with its revision, in the one sentence on the layout
     expect(pageText()).toContain('The layout "Zeta format (made up)" (revision 7) has not been confirmed by an advocate yet.');
     const fileName = exportFileName('Invented writ', 'petition', NOW.slice(0, 10));
@@ -841,14 +847,14 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
 
   it('keeps the paper choice in DraftMeta, across tabs, and the file uses it', async () => {
     const { rows } = await open(exportable(), { paperSize: 'A4' });
-    await goTab('Export');
+    await goTab('Check and download');
     fireEvent.change(screen.getByLabelText('Paper size'), { target: { value: 'legal' } });
     await tick(20);
     await flushEdits();
     expect(rows.get('d1')?.meta.paperSize).toBe('legal');
     expect(rows.size).toBe(1);
-    await goTab('Entry');
-    await goTab('Export');
+    await goTab('Brief');
+    await goTab('Check and download');
     expect((screen.getByLabelText('Paper size') as HTMLSelectElement).value).toBe('legal');
     await clickDownload();
     expect(saved).toHaveLength(1);
@@ -870,7 +876,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
       },
     });
     const { f } = await open(body);
-    await goTab('Export');
+    await goTab('Check and download');
     expect(pageText()).toContain(messageFor('citations'));
     expect(downloadButton().disabled).toBe(true);
     await clickDownload();
@@ -882,7 +888,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   it('an unknown templateId opens with the default template and a fallback warning, never a blocked draft', async () => {
     await open(exportable({ templateId: 'tpl-gone', bareFacts: 'Restored from an invented backup.' }));
     expect(bareFacts().value).toBe('Restored from an invented backup.');
-    await goTab('Export');
+    await goTab('Check and download');
     expect(pageText()).toContain(messageFor('template_fallback'));
     expect(pageText()).not.toContain('Zeta format (made up)');
     expect(downloadButton().disabled).toBe(false);
@@ -892,6 +898,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
 
   it('pasted text stays pending (not stored, export blocked) until kept; kept text is stored, locally only', async () => {
     const { rows, f } = await open(exportable());
+    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
     fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: IMPORTED } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Import pasted text' }));
@@ -902,12 +909,12 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await flushEdits();
     expect(storedText(rows)).not.toContain('invented order of 3 March 2026');
 
-    await goTab('Export');
+    await goTab('Check and download');
     expect(pageText()).toContain('Press "Keep imported text"');
     expect(pageText()).not.toContain(messageFor('import_pending'));
     expect(downloadButton().disabled).toBe(true);
 
-    await goTab('Entry');   // nothing lost between tabs: the question is still open
+    await goTab('Brief');   // nothing lost between tabs: the question is still open
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Keep imported text' }));
     });
@@ -916,13 +923,14 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(storedText(rows)).toContain('invented order of 3 March 2026');
     expect(screen.queryByRole('button', { name: 'Keep imported text' })).toBeNull();
 
-    await goTab('Export');
+    await goTab('Check and download');
     expect(downloadButton().disabled).toBe(false);
     expect(relayCalls(f)).toHaveLength(0);
   });
 
   it('discarding pending text leaves the draft as it was and clears the block', async () => {
     const { rows } = await open(exportable({ bareFacts: 'Typed before the import.' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
     fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: IMPORTED } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Import pasted text' }));
@@ -936,7 +944,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(storedText(rows)).not.toContain('invented order of 3 March 2026');
     expect(bareFacts().value).toBe('Typed before the import.');
     expect(screen.queryByRole('button', { name: 'Keep imported text' })).toBeNull();
-    await goTab('Export');
+    await goTab('Check and download');
     expect(pageText()).not.toContain(messageFor('import_pending'));
     expect(pageText()).not.toContain('Press "Keep imported text"');
     expect(downloadButton().disabled).toBe(false);
@@ -971,6 +979,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
       { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 
     const { rows, f } = await open(exportable());
+    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
     await act(async () => {
       fireEvent.change(screen.getByLabelText('Choose a file'), { target: { files: [file] } });
     });
@@ -993,9 +1002,10 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   it('typed text survives a visit to the Export tab, in the facts and in the paste box', async () => {
     await open(exportable());
     fireEvent.change(bareFacts(), { target: { value: 'Typed, not yet saved.' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
     fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: 'Pasted, not yet imported.' } });
-    await goTab('Export');
-    await goTab('Entry');
+    await goTab('Check and download');
+    await goTab('Brief');
     expect(bareFacts().value).toBe('Typed, not yet saved.');
     expect((screen.getByLabelText('Paste text') as HTMLTextAreaElement).value).toBe('Pasted, not yet imported.');
   });
@@ -1068,23 +1078,23 @@ describe('MatterWorkspace: the tab list follows the keyboard rules', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     const list = screen.getByRole('tablist', { name: 'Workspace' });
-    const entry = screen.getByRole('tab', { name: 'Entry' });
-    expect(entry.getAttribute('tabindex')).toBe('0');
-    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('tabindex')).toBe('-1');
+    const brief = screen.getByRole('tab', { name: 'Brief' });
+    expect(brief.getAttribute('tabindex')).toBe('0');
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('tabindex')).toBe('-1');
 
     fireEvent.keyDown(list, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('tabindex')).toBe('0');
-    expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('tabindex')).toBe('-1');
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('tabindex')).toBe('0');
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('tabindex')).toBe('-1');
 
     fireEvent.keyDown(list, { key: 'End' });
-    expect(screen.getByRole('tab', { name: 'Export' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Check and download' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(list, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(list, { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: 'Export' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Check and download' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(list, { key: 'Home' });
-    expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
   });
 });
 
@@ -1106,7 +1116,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
       await new Promise((r) => setTimeout(r, 20));
     });
   };
@@ -1117,7 +1127,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
     mount({ store, fetchImpl: f.impl });
     await openSections();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     const shown = panel.querySelector('pre')?.textContent ?? '';
     expect(shown.length).toBeGreaterThan(0);
@@ -1138,7 +1148,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
     const f = sectionFetch();
     mount({ store, fetchImpl: f.impl });
     await openSections();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -1153,11 +1163,11 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
     const f = sectionFetch();
     mount({ store, fetchImpl: f.impl });
     await openSections();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Entry' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Brief' }));
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
@@ -1165,7 +1175,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.getByText(/changed after this preview/)).toBeTruthy();
@@ -1201,7 +1211,7 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
     });
 
     // Typing in Entry while the extraction is open.
-    fireEvent.click(screen.getByRole('tab', { name: 'Entry' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Brief' }));
     const typed = `${NAME_A} was dismissed. ${NAME_B} signed the order.`;
     await act(async () => {
       fireEvent.change(bareFacts(), { target: { value: typed } });
@@ -1237,7 +1247,7 @@ describe('MatterWorkspace: the basis can be cleared back to not set', () => {
     const { store, rows } = fakeStore([record({ id: 'd1' }, matter({ sections: { affidavit } }))]);
     mount({ store });
     await tick(20);
-    fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
     await tick(20);
     const card = within(screen.getByRole('region', { name: 'Affidavit' }));
     fireEvent.change(card.getByRole('combobox', { name: 'Basis' }), { target: { value: '' } });
@@ -1273,15 +1283,16 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
 
   it('deleting the only fact behind an approved section marks it stale, with the reason', async () => {
     await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
-    await goTab('Sections');
+    await goTab('Draft');
     expect(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('button', { name: 'Approved' })).toBeTruthy();
 
-    await goTab('Entry');
-    fireEvent.click(screen.getByRole('button', { name: /^Facts and dates/ }));
+    await goTab('Brief');
+    // On the narrow layout (jsdom) the steps are stacked, all open at first: the facts step is already shown.
+    expect(screen.getByRole('button', { name: /^Facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
     await tick(20);
 
-    await goTab('Sections');
+    await goTab('Draft');
     const card = within(screen.getByRole('region', { name: 'Grounds' }));
     expect(card.getByText('Stale')).toBeTruthy();
     expect(card.getByText('a fact changed')).toBeTruthy();
@@ -1289,38 +1300,41 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
 
   it('changing the text of that fact also marks it stale', async () => {
     await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
-    await goTab('Sections');
+    await goTab('Draft');
     expect(screen.queryByText('Stale')).toBeNull();
 
-    await goTab('Entry');
-    fireEvent.click(screen.getByRole('button', { name: /^Facts and dates/ }));
+    await goTab('Brief');
+    // On the narrow layout (jsdom) the steps are stacked, all open at first: the facts step is already shown.
+    expect(screen.getByRole('button', { name: /^Facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
     const box = within(screen.getByRole('region', { name: 'Facts' })).getByLabelText('Fact') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'The notice was delivered by hand.' } });
     await tick(20);
 
-    await goTab('Sections');
+    await goTab('Draft');
     expect(within(screen.getByRole('region', { name: 'Grounds' })).getByText('Stale')).toBeTruthy();
   });
 
   it('deleting a fact no section rests on leaves the approved section approved', async () => {
     await open(matter({ facts: [fact('fa1', 'A fact in the grounds.'), fact('fa2', 'A fact nothing rests on.')],
       sections: { grounds } }));
-    await goTab('Entry');
-    fireEvent.click(screen.getByRole('button', { name: /^Facts and dates/ }));
+    await goTab('Brief');
+    // On the narrow layout (jsdom) the steps are stacked, all open at first: the facts step is already shown.
+    expect(screen.getByRole('button', { name: /^Facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
     const rows = within(screen.getByRole('region', { name: 'Facts' })).getAllByLabelText('Fact') as HTMLTextAreaElement[];
     expect(rows).toHaveLength(2);
     fireEvent.click(within(rows[1]!.closest('li') as HTMLElement).getByRole('button', { name: 'Delete' }));
     await tick(20);
 
-    await goTab('Sections');
+    await goTab('Draft');
     expect(screen.queryByText('Stale')).toBeNull();
     expect(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('button', { name: 'Approved' })).toBeTruthy();
   });
 
   it('writes the empty fact list and the stale mark to the store', async () => {
     const { rows } = await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
-    await goTab('Entry');
-    fireEvent.click(screen.getByRole('button', { name: /^Facts and dates/ }));
+    await goTab('Brief');
+    // On the narrow layout (jsdom) the steps are stacked, all open at first: the facts step is already shown.
+    expect(screen.getByRole('button', { name: /^Facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
     await tick(1200);
     expect(bodyOf(rows)?.facts).toEqual([]);
@@ -1361,9 +1375,14 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
     return fake;
   };
-  // The register's own rows: the name box of each party, never the hidden words.
-  const nameInputs = (): HTMLInputElement[] =>
-    screen.queryAllByLabelText('Name', { exact: true }) as HTMLInputElement[];
+  // The register's own panel: the rows of named parties, never the hidden words.
+  const register = (): HTMLElement => {
+    const found = document.getElementById('party-register');
+    if (found === null) throw new Error('no party register on the screen');
+    return found;
+  };
+  const registerNames = (): string[] =>
+    [...register().querySelectorAll('.party-row__name')].map((node) => node.textContent ?? '');
   const saved = async (rows: Map<string, DraftRecord>) => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
     return bodyOf(rows)?.parties ?? [];
@@ -1380,17 +1399,22 @@ describe('MatterWorkspace: a word the advocate hides', () => {
 
   it('never draws a hidden word in the party register', async () => {
     await hidePlace();
-    goTab('Entry');
-    fireEvent.click(screen.getByRole('button', { name: /^Parties/ }));
-    expect(nameInputs().map((input) => input.value)).toEqual([NAME_A, NAME_B]);
-    expect(screen.queryByDisplayValue(ZENT)).toBeNull();
+    goTab('Brief');
+    // On the narrow layout (jsdom) the steps are stacked, all open at first: the parties step is already shown.
+    expect(screen.getByRole('button', { name: /^Parties/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(registerNames()).toEqual([NAME_A, NAME_B]);
+    expect(within(register()).queryByText(ZENT)).toBeNull();
   });
 
   it('keeps the hidden words when the register is edited', async () => {
     const { rows } = await hidePlace();
-    goTab('Entry');
-    fireEvent.click(screen.getByRole('button', { name: /^Parties/ }));
-    const first = nameInputs()[0]!;
+    goTab('Brief');
+    // On the narrow layout (jsdom) the steps are stacked, all open at first: the parties step is already shown.
+    expect(screen.getByRole('button', { name: /^Parties/ }).getAttribute('aria-expanded')).toBe('true');
+    // Each row's Edit opens the sheet that holds the party's one Name box.
+    fireEvent.click(within(register()).getAllByRole('button', { name: 'Edit' })[0]!);
+    const first = screen.getByLabelText('Name', { exact: true }) as HTMLInputElement;
+    expect(first.value).toBe(NAME_A);
     fireEvent.change(first, { target: { value: 'Zorvan Quillfeather Rao' } });
     fireEvent.blur(first);
     const parties2 = await saved(rows);
@@ -1401,11 +1425,12 @@ describe('MatterWorkspace: a word the advocate hides', () => {
 
   it('keeps them when every party is removed from the register', async () => {
     const { rows } = await hidePlace();
-    goTab('Entry');
-    fireEvent.click(screen.getByRole('button', { name: /^Parties/ }));
-    fireEvent.click(within(nameInputs()[0]!.closest('li') as HTMLElement).getByRole('button', { name: 'Remove' }));
-    fireEvent.click(within(nameInputs()[0]!.closest('li') as HTMLElement).getByRole('button', { name: 'Remove' }));
-    expect(nameInputs()).toHaveLength(0);
+    goTab('Brief');
+    // On the narrow layout (jsdom) the steps are stacked, all open at first: the parties step is already shown.
+    expect(screen.getByRole('button', { name: /^Parties/ }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(within(register()).getAllByRole('button', { name: 'Remove' })[0]!);
+    fireEvent.click(within(register()).getAllByRole('button', { name: 'Remove' })[0]!);
+    expect(registerNames()).toEqual([]);
     const parties2 = await saved(rows);
     expect(parties2.map((party) => party.name)).toEqual([ZENT]);
     expect(parties2[0]?.hidden).toBe(true);
@@ -1447,14 +1472,18 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     expect(sent).toBe(0);
     // N5: the refusal is told in the advocate's words, never in a message built for the owner.
     expect(await screen.findByText('A real name could still be read in the text, so nothing was sent.')).toBeTruthy();
-    // The stored register is on the screen now, so the next press sends the word hidden.
+    // Confirm closes the sheet; the stored register is on the screen now, so the preview opened again shows the word
+    // hidden and the next press sends it hidden.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
     await waitFor(() => expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain(ZENT));
   });
 
   it('gives a name added from the text an order number of its own', async () => {
     // One party is registered: the name the text holds is offered, and it must not take a number a party has.
     const { rows } = await hidePlace(matter({ parties: [parties[1]!], bareFacts: text }));
-    fireEvent.click(screen.getByRole('button', { name: `Add ${NAME_A} to register` }));
+    // The sheet holds the preview's own list of names; the order step behind it offers the same name too.
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: `Add ${NAME_A} to register` }));
     const parties2 = await saved(rows);
     expect(parties2.map((party) => party.name)).toEqual([NAME_B, NAME_A, ZENT]);
     expect(new Set(parties2.map((party) => party.order)).size).toBe(3);
@@ -1470,7 +1499,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
       bareFacts: `${NAME_A} signed the order.`,
     }));
     fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
-    fireEvent.click(screen.getByRole('button', { name: `Add ${NAME_A} to register` }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: `Add ${NAME_A} to register` }));
     const parties2 = await saved(rows);
     expect(parties2.map((party) => party.order)).toEqual([1, 3, 4]);
     expect(parties2.map((party) => party.name)).toEqual(['Rovan Tandakar', NAME_B, NAME_A]);
@@ -1505,20 +1534,20 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     });
   };
 
-  it('shows the line and an Entry tab button instead of a preview when no fact is confirmed', async () => {
+  it('shows the line and a "Check the facts" button instead of a preview when no fact is confirmed', async () => {
     const { store } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = modelFetch({ paragraphs: [], questions: [] });
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    await openTab('Sections');
+    await openTab('Draft');
     const factsCard = screen.getByRole('region', { name: 'Facts' });
-    expect(factsCard.textContent).toContain('Confirm at least one fact on the Entry tab first.');
-    expect(within(factsCard).getByRole('button', { name: 'Generate' })).toBeDisabled();
+    expect(factsCard.textContent).toContain('Confirm at least one fact in the Brief step Facts and dates first.');
+    expect(within(factsCard).getByRole('button', { name: 'Draft this section' })).toBeDisabled();
     await act(async () => {
-      fireEvent.click(within(factsCard).getByRole('button', { name: 'Open the Entry tab' }));
+      fireEvent.click(within(factsCard).getByRole('button', { name: 'Check the facts' }));
       await new Promise((r) => setTimeout(r, 20));
     });
-    expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
     expect(f.calls).toHaveLength(0);
   });
 
@@ -1527,11 +1556,11 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     const f = modelFetch({ paragraphs: [], questions: [] });
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    await openTab('Sections');
+    await openTab('Draft');
     const verification = screen.getByRole('region', { name: 'Verification' });
-    expect(within(verification).getByRole('button', { name: 'Generate' })).not.toBeDisabled();
+    expect(within(verification).getByRole('button', { name: 'Draft this section' })).not.toBeDisabled();
     await act(async () => {
-      fireEvent.click(within(verification).getByRole('button', { name: 'Generate' }));
+      fireEvent.click(within(verification).getByRole('button', { name: 'Draft this section' }));
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.getByRole('region', { name: 'What will be sent' })).toBeTruthy();
@@ -1544,22 +1573,22 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
       factIds: ['f1'] }], questions: [] });
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    await openTab('Sections');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    await openTab('Draft');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
       await new Promise((r) => setTimeout(r, 50));
     });
-    const reason = 'A paragraph was left out because it gave an amount that your facts do not hold. See the Questions tab.';
+    const reason = 'A paragraph was left out because it gave an amount that your facts do not hold. See the questions in the Draft stage.';
     expect(screen.getByText(reason)).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Open the Questions tab' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open the questions' }));
       await new Promise((r) => setTimeout(r, 20));
     });
-    expect(screen.getByRole('tab', { name: 'Questions' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByText(reason)).toBeNull();
-    await openTab('Export');
+    await openTab('Check and download');
     expect(screen.queryByText(reason)).toBeNull();
   });
 
@@ -1569,34 +1598,38 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
       factIds: ['f1'] }], questions: [] });
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    await openTab('Sections');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    await openTab('Draft');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
       await new Promise((r) => setTimeout(r, 50));
     });
-    expect(screen.getByText(/1 citation was taken out and the question waits on the Questions tab/)).toBeTruthy();
-    await openTab('Export');
-    expect(screen.getByText(/A citation was taken out and its question is still open on the Questions tab/)).toBeTruthy();
+    expect(screen.getByText(/1 citation was taken out and the question waits in the Draft stage/)).toBeTruthy();
+    await openTab('Check and download');
+    expect(screen.getByText(/A citation was taken out and its question is still open in the Draft stage/)).toBeTruthy();
   });
 
-  it('does not leave "Nothing new came back" standing on the Questions and Export tabs', async () => {
-    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
+  it('does not leave "Nothing new came back" standing on the Questions panel and on Check', async () => {
+    const openQuestion: Question = { id: 'q1', origin: 'extraction', sectionId: null, text: 'Was the notice served?',
+      factKey: null, status: 'open', answer: null, createdAt: NOW, answeredAt: null };
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()], questions: [openQuestion] }))]);
     const f = modelFetch({ paragraphs: [], questions: [] });
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    await openTab('Sections');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    await openTab('Draft');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(screen.getByText(/Nothing new came back/)).toBeTruthy();
-    await openTab('Questions');
+    // The Questions tab is the Questions panel of Draft now: opening it hides the section line.
+    fireEvent.click(screen.getByRole('button', { name: 'Questions (1)' }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByText(/Nothing new came back/)).toBeNull();
-    await openTab('Export');
+    await openTab('Check and download');
     expect(screen.queryByText(/Nothing new came back/)).toBeNull();
   });
 
@@ -1606,8 +1639,8 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
       questions: [] });
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    await openTab('Sections');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    await openTab('Draft');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));

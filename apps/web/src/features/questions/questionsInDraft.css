@@ -1,0 +1,48 @@
+/* Stage 6: owned by piece Q; nobody else edits this file. */
+
+.questions-in-draft {
+  margin: 0 0 16px;
+}
+
+.questions-in-draft__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.questions-in-draft__head .icon {
+  flex: 0 0 auto;
+  color: var(--ink-soft);
+}
+
+.questions-in-draft__body {
+  padding: 4px 0 0;
+}
+
+/* The questions panel inside the Draft pane: 720 px at most, calm headings with room around them. */
+.questions-panel {
+  box-sizing: border-box;
+  max-width: 720px;
+  margin: 0;
+}
+
+.questions-panel__heading {
+  margin: 0 0 12px;
+  font-size: 1.25rem;
+}
+
+.questions-panel h3.section-title {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+
+.questions-panel > p {
+  margin-bottom: 8px;
+}

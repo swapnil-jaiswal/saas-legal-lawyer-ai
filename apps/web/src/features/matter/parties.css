@@ -1,0 +1,25 @@
+/* Stage 6: owned by piece M; nobody else edits this file. */
+.party-row {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.party-row__main {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.party-row__role {
+  white-space: normal;
+}
+
+.party-row__name {
+  min-width: 0;
+}
+
+.party-sheet {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

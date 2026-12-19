@@ -56,6 +56,6 @@ Three habits that save trouble on a phone.
 
 ## The same file on both
 
-The Word file is built in the browser you press "Download" in. It is not stored on Drive and not kept by the app, so download it on the device you will print from.
+The Word file is built in the browser you press "Download Word file" in. It is not stored on Drive and not kept by the app, so download it on the device you will print from.
 
 Next: [the backup and the restore](13-backup-and-restore.md).

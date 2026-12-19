@@ -4,6 +4,7 @@
 // Try again makes the preview again without sending, so the paid call still waits for Confirm and send. The notice in
 // Hindi is read after the interface is switched in Settings.
 import { expect, test, type Page } from '@playwright/test';
+import { openStep, openTab } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -78,18 +79,27 @@ const signInAndOpenDraft = async (page: Page): Promise<void> => {
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented fault words writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented fault words writ' }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the new draft opens itself on the Brief stage, at its Overview step.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
   // One party, so the mask map has a name to hide and the request can be built.
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
   await page.getByLabel('Name', { exact: true }).last().fill('Varun Mistwold');
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
 };
 
-/** On the Sections tab, generate the first section that needs no confirmed fact and send it, so the fake relay refuses it. */
+/** On the Draft stage, generate the first section that needs no confirmed fact and send it, so the fake relay refuses it. */
 const sendSection = async (page: Page): Promise<void> => {
-  await page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab', { name: 'Sections', exact: true }).click();
-  await page.getByRole('button', { name: 'Generate', disabled: false }).first().click();
+  await openTab(page, 'Draft');
+  // Stage 6: the Draft stage opens on the paper sheet; the section cards sit behind "Edit sections".
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
+  await page.getByRole('button', { name: 'Draft this section', disabled: false }).first().click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
 };
 

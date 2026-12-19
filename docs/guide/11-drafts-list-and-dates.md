@@ -6,7 +6,7 @@ The app keeps every draft in two views: "Due" for what is coming, "Drafts" for a
 
 "Due" lists every draft in four groups, by the day it is read: "Overdue", "Today", "This week" and "Later", with the soonest due date first in each group. The next seven days from today are "This week". A draft with no due date goes last, under "Later".
 
-Each row is a title you press to open the draft, and a label under it. The exact date stays beside the label.
+Each row is a title you press to open the draft, with its type and court, when it was last edited, and its dates written in words, never as numbers alone.
 
 - "Overdue" when the due date has passed, in red with the word and the date.
 - "Due today".
@@ -20,7 +20,7 @@ An empty list says "Nothing due". The app opens on this view, so it is also the 
 
 "Drafts" carries the form for a new draft and then every draft, newest first.
 
-The form has two fields. "Title" is the name you will recognise later. "Paper size" is the paper the file is written for. Press "Create draft". An empty title gives "Enter a title before creating the draft.".
+The form asks for "Title" (the name you will recognise later), a "Document type" (three choices: "Writ petition", "Stay application only" and "Other document types"), a "Draft language" ("English" or "हिन्दी") and "Paper size" (the paper the file is written for). Press "Create and open draft"; the new draft opens itself on its "Overview". An empty title gives "Enter a title before creating the draft.".
 
 ## The five fields on a draft
 
@@ -40,7 +40,7 @@ None of these is read by the draft. They are for you and for the calendar in you
 
 ## Opening and closing
 
-Press anywhere on a row of the list to open the draft. The open draft then has the page to itself, starting on the "Entry" tab. The title sits above the tabs, and "Back to drafts" stands at the top beside the save badge.
+Press anywhere on a row of the list to open the draft. The open draft then has the page to itself, starting on its "Overview" in the "Brief" stage. The title sits above the "Brief", "Draft", "Authorities" and "Check and download" stages, and "Back to drafts" stands at the top beside the save badge.
 
 You can look at another view without closing the draft. A bar at the top then names the draft that is still open, and "Back to the draft" returns you to it. Nothing you typed is lost.
 

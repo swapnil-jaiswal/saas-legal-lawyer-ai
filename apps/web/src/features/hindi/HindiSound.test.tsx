@@ -9,6 +9,7 @@ import { useHindiSound } from '../../app/useHindiSound'
 import { HindiSoundToggle } from './HindiSoundToggle'
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound'
 import { hindiSoundWords } from '@arzi/core/i18n-areas/hindi_sound'
+import { translate } from '@arzi/core/i18n'
 
 const t = (key: string): string => `[${key}]`
 
@@ -54,7 +55,7 @@ describe('the switch and its help panel', () => {
   it('is one labelled checkbox that is closed until it is ticked', () => {
     const onToggle = vi.fn()
     render(<HindiSoundToggle t={t} on={false} onToggle={onToggle} scheme={HINDI_SOUND_SCHEME} />)
-    const box = screen.getByRole('checkbox', { name: '[hindi.switch.label]' })
+    const box = screen.getByRole('checkbox', { name: '[stagesix_entry.hindi_switch_label]' })
     expect(box).not.toBeChecked()
     expect(screen.getByText('[hindi.switch.off]')).toBeDefined()
     expect(screen.getByText('[hindi.switch.hint]')).toBeDefined()
@@ -266,7 +267,7 @@ describe('the keys the shortcut is not', () => {
 describe('the screen, at its edges', () => {
   it('shows the switch as on when the choice is on, and never ticks the box itself', () => {
     render(<HindiSoundToggle t={t} on scheme={HINDI_SOUND_SCHEME} onToggle={() => undefined} />)
-    expect(screen.getByRole('checkbox', { name: '[hindi.switch.label]' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '[stagesix_entry.hindi_switch_label]' })).toBeChecked()
     expect(screen.getByText('[hindi.switch.on]')).toBeDefined()
     expect(screen.queryByText('[hindi.switch.off]')).toBeNull()
     expect(screen.getByText('[hindi.switch.hint]')).toBeDefined()
@@ -295,5 +296,31 @@ describe('the screen, at its edges', () => {
     expect(screen.getByText('[hindi.help.rule.consonants]')).toBeDefined()
     expect(screen.getByText('[hindi.help.rule.danda]')).toBeDefined()
     expect(screen.queryByText('[hindi.help.rule.end]')).toBeNull()
+  })
+})
+
+// Design stage 6, item 15: the switch no longer says "by sound" (it read as dictation). It says "Type Hindi with
+// English letters", with the example nyayalaya → न्यायालय, in both interface languages.
+describe('the switch words of stage 6', () => {
+  const words = (lang: 'en' | 'hi') => (key: string, params?: Readonly<Record<string, string | number>>): string =>
+    translate(lang, key, params)
+
+  it('names the switch "Type Hindi with English letters" and shows the example, in English and in Hindi', () => {
+    const english = render(
+      <HindiSoundToggle t={words('en')} on={false} onToggle={() => undefined} scheme={HINDI_SOUND_SCHEME} />,
+    )
+    const boxEn = screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })
+    expect(boxEn).toBeDefined()
+    expect(screen.queryByRole('checkbox', { name: 'Type Hindi by sound' })).toBeNull()
+    expect(screen.getByText('Example: nyayalaya → न्यायालय')).toBeDefined()
+    const described = boxEn.getAttribute('aria-describedby') ?? ''
+    expect(screen.getByText('Example: nyayalaya → न्यायालय').id).toBeTruthy()
+    expect(described.split(' ')).toContain(screen.getByText('Example: nyayalaya → न्यायालय').id)
+    english.unmount()
+
+    render(<HindiSoundToggle t={words('hi')} on={false} onToggle={() => undefined} scheme={HINDI_SOUND_SCHEME} />)
+    expect(screen.getByRole('checkbox', { name: 'अंग्रेज़ी अक्षरों से हिन्दी लिखें' })).toBeDefined()
+    expect(screen.getByText('उदाहरण: nyayalaya → न्यायालय')).toBeDefined()
+    expect(screen.queryByRole('checkbox', { name: 'Type Hindi by sound' })).toBeNull()
   })
 })

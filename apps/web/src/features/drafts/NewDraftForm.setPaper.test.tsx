@@ -44,11 +44,11 @@ describe('NewDraftForm and the paper of the default set', () => {
     expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
 
-    await userEvent.selectOptions(screen.getByLabelText('Document type'), 'stay');
+    await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Legal' })).not.toBeChecked();
 
-    await userEvent.selectOptions(screen.getByLabelText('Document type'), 'petition');
+    await userEvent.click(screen.getByRole('radio', { name: 'Writ petition' }));
     expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
   });
 
@@ -62,9 +62,9 @@ describe('NewDraftForm and the paper of the default set', () => {
       />,
     );
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented legal writ');
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented legal writ', paperSize: 'legal', docType: 'petition' });
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented legal writ', paperSize: 'legal', docType: 'petition', draftLanguage: 'en' });
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('ownPaper');
   });
 
@@ -80,13 +80,14 @@ describe('NewDraftForm and the paper of the default set', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented writ on A4');
     await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     expect(onCreate).toHaveBeenCalledWith({
       title: 'Invented writ on A4',
       paperSize: 'A4',
       ownPaper: 'A4',
       docType: 'petition',
+      draftLanguage: 'en',
     });
   });
 
@@ -99,7 +100,7 @@ describe('NewDraftForm and the paper of the default set', () => {
       />,
     );
     await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
-    await userEvent.selectOptions(screen.getByLabelText('Document type'), 'stay');
+    await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
 
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Legal' })).not.toBeChecked();
@@ -121,10 +122,10 @@ describe('NewDraftForm and the paper of the default set', () => {
     expect(screen.getByRole('radio', { name: 'Legal' })).not.toBeChecked();
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented custom writ');
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     // Nothing was picked: the draft keeps the set's own paper, and the form names no paper of its own.
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented custom writ', paperSize: 'A4', docType: 'petition' });
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented custom writ', paperSize: 'A4', docType: 'petition', draftLanguage: 'en' });
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('ownPaper');
   });
 
@@ -139,13 +140,14 @@ describe('NewDraftForm and the paper of the default set', () => {
     );
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented custom writ on legal');
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     expect(onCreate).toHaveBeenCalledWith({
       title: 'Invented custom writ on legal',
       paperSize: 'legal',
       ownPaper: 'legal',
       docType: 'petition',
+      draftLanguage: 'en',
     });
   });
 

@@ -1,7 +1,9 @@
 // Labels chosen for this test (not in the table): the controls of a draft row are labelled
 // "Status", "Due date", "Urgent", "Next date" and "Note" inside the "Edit dates" fold; the row itself is
 // opened by one button named with the draft title that covers the whole row; the read-only line of the row
-// shows the same five facts as words.
+// shows the same five facts as words. Decision 6.13 (item 13): the row is at least 64 px tall, the title is in the
+// serif face at 17px, and after the title come the type, the court and "Edited 2 days ago"; the dates on the row
+// are words, never YYYY-MM-DD.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -63,17 +65,46 @@ describe('DraftsList', () => {
     }
   };
 
-  it('shows status, due date, urgent, next date and note as read-only words in the row', () => {
-    renderList([meta({ urgent: true })]);
+  it('shows title, type, court, edited words, status, dates, urgent and note as read-only words in the row', () => {
+    renderList([meta({ urgent: true, court: 'Invented High Court' })]);
     // The row's own words, not the controls the closed Edit dates fold keeps mounted and hidden.
     const shown = { ignore: '[hidden], [hidden] *, script, style' };
+    expect(screen.getByText('Invented writ petition', shown)).toBeInTheDocument();
+    expect(screen.getByText('Writ', shown)).toBeInTheDocument();
+    expect(screen.getByText('Invented High Court', shown)).toBeInTheDocument();
+    expect(screen.getByText('Edited 11 days ago', shown)).toBeInTheDocument();
     expect(screen.getByText('In progress', shown)).toBeInTheDocument();
-    expect(screen.getByText('2026-12-20', shown)).toBeInTheDocument();
     expect(screen.getByText('20 December 2026', shown)).toBeInTheDocument();
-    expect(screen.getByText('2027-01-05', shown)).toBeInTheDocument();
     expect(screen.getByText('5 January 2027', shown)).toBeInTheDocument();
     expect(screen.getAllByText('Urgent', shown).length).toBeGreaterThan(0);
     expect(screen.getByText('Invented note', shown)).toBeInTheDocument();
+    // Item 13: never YYYY-MM-DD on the row; the dates are words.
+    expect(screen.getByRole('listitem').textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
+  it('gives the row a 64 px minimum height and its title in the serif face at 17px', () => {
+    renderList([meta()]);
+    const row = screen.getByRole('listitem');
+    expect(row.style.minHeight).toBe('64px');
+    // A minimum, never a fixed height that would cut a long title or a long court short (owner default).
+    expect(row.style.height).toBe('');
+    const title = screen.getByText('Invented writ petition');
+    expect(title.style.fontFamily).toBe('var(--font-serif)');
+    expect(title.style.fontSize).toBe('17px');
+  });
+
+  it('says Edited today, Edited yesterday and Edited 2 days ago from the record\'s updated time', () => {
+    renderList([
+      meta({ id: 'd1', title: 'Invented today writ', updatedAt: '2026-12-12T00:05:00.000Z' }),
+      meta({ id: 'd2', title: 'Invented yesterday writ', updatedAt: '2026-12-11T23:59:00.000Z' }),
+      meta({ id: 'd3', title: 'Invented old writ', updatedAt: '2026-12-10T18:45:00.000Z', court: '' }),
+    ]);
+    const shown = { ignore: '[hidden], [hidden] *, script, style' };
+    expect(screen.getByText('Edited today', shown)).toBeInTheDocument();
+    expect(screen.getByText('Edited yesterday', shown)).toBeInTheDocument();
+    expect(screen.getByText('Edited 2 days ago', shown)).toBeInTheDocument();
+    // No court stored: no court words, and no empty gap in their place.
+    expect(screen.getAllByText(/^Edited /, shown)).toHaveLength(3);
   });
 
   it('keeps the five editing controls behind the Edit dates fold', async () => {

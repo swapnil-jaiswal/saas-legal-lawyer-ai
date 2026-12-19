@@ -4,12 +4,12 @@ This page is about the register of parties, and about what the app hides before 
 
 ## The register
 
-The register sits on the "Entry" tab. It carries one line of its own: "Every name and alias here is always masked in anything sent out.".
+The register sits on the Brief step "Parties". It carries one line of its own: "Every name and alias here is always masked in anything sent out.".
 
 Each party has seven fields.
 
 - "Name": the name as the cause title should print it.
-- "Aliases": every other way that party is written in the order or the facts.
+- "Other spellings of this name": every other way that party is written in the order or the facts, behind "Address and other details" in the party's sheet.
 - "Role": "Petitioner", "Respondent", "Proforma respondent", "Deponent" or "Other person".
 - "Description": a short note for you, such as the office the person holds.
 - "Age", "Parentage (for example son of ...)" and "Address": fill these in for the deponent. They print in the opening line of the affidavit and nowhere else, and they never leave your browser for a draft.
@@ -22,7 +22,7 @@ Every name and every alias in the register is replaced by a token before the tex
 
 A name is hidden in the form it has in the register, wherever it stands in the text. Another form, such as the surname alone, the surname first or a nickname, is hidden only when you add it under "Aliases". Read the masked text before you send it: that is the check that counts.
 
-You can see the exact result on the "Preview" tab. The heading is "Masked text", and the line under it reads: "This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.".
+You can see the exact result on the "Preview" sheet, opened by "Review masked text". The heading is "Masked text", and the line under it reads: "This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.".
 
 ## What is not hidden
 
@@ -40,10 +40,10 @@ An address, an amount or a case number is also sent as you typed it, unless you 
 
 ## How to add another name
 
-There are three ways, and all of them end in the same place: the party's "Aliases".
+There are three ways, and all of them end in the same place: the party's "Other spellings of this name".
 
-1. Type it in "Aliases" yourself. A surname on its own, a spelling from the order, a name in capitals all belong here.
-2. Use the list under "Names found in the text" on the "Preview" tab. The app offers the names it noticed and did not find in the register. Each one has a button of its own, for example "Add Rovan Selk to register". One press adds it as a party.
+1. Type it under "Other spellings of this name" yourself, with "Add another spelling". A surname on its own, a spelling from the order, a name in capitals all belong here.
+2. Use the list under "Possible names, please check" on the "Preview" sheet. The app offers the names it noticed and did not find in the register. Each one has a button of its own, for example "Add Rovan Selk to register". One press adds it as a party.
 3. Press "Hide" where a part of a name is still visible. This is the quickest way.
 
 ## The Hide button
@@ -59,7 +59,7 @@ Hiding a word adds it to that party's aliases, and an alias is hidden everywhere
 
 ## Hiding any other word
 
-A school, an office or a village can point to your client too, though it is not a party. On the "Preview" tab, type the word under "Hide another word" and press "Hide it". You can also select it in the masked text first, which fills the box for you.
+A school, an office or a village can point to your client too, though it is not a party. On the "Preview" sheet, type the word under "Hide another word" and press "Hide it". You can also select it in the masked text first, which fills the box for you.
 
 Under "Places and offices found in the text" the app offers the places it noticed, each with a button that hides it. It offers none for Hindi text, so type those yourself.
 

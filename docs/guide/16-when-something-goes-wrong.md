@@ -36,14 +36,14 @@ Two harder cases.
 
 ## When the download is blocked
 
-The "Export" tab will not write a file while a line under "Before the file is written" is blocked. Read the lines and take them in order.
+The "Check and download" stage will not write a file while a line under "Before the file is written" is blocked. Read the lines and take them in order.
 
-- A citation: confirm it in "Citations" on the "Authorities" tab.
+- A citation: confirm it under "Citations" in the "Authorities" stage.
 - A sworn paragraph: set its "Basis".
 - An import: wait for the text to finish being read.
 - The format: the office has to fix it.
 
-Nothing on the tab is lost while you go and fix it.
+Nothing on the screen is lost while you go and fix it.
 
 ## When a draft will not close
 

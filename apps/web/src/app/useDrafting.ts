@@ -18,7 +18,7 @@
 // the other one the editor had gone over to. editLine says where the answer landed: on screen
 // ('here'), in a conflict 'copy', or nowhere ('gone'), and the status says the same in the
 // advocate's words.
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
 import type { LeftOutReason, MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
 import type { ModelRequest, PromptAuthority } from '@arzi/core/api';
@@ -31,6 +31,8 @@ import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
 import type { T } from '../contractNext';
+import type { UnsavedEdits } from './unsavedEdits';
+import type { KeptInstructionStore } from '../storage/keptInstructions';
 import type {
   DraftingCore,
   DraftingDeps,
@@ -229,7 +231,30 @@ export interface DraftingOptions {
   refreshMe?(): void;
   /** The workspace's own signal: aborted on close and on an account change. */
   signal?: AbortSignal;
+  /**
+   * The workspace's unsaved-edits store (decision 6.6). A typed revision instruction that is not yet sent or kept is
+   * reported to it, so a change of stage, Close, a switch of draft and closing the tab ask first. Absent: nothing is
+   * reported.
+   */
+  unsaved?: UnsavedEdits | null;
+  /**
+   * Where Save changes keeps a typed instruction with this draft, in this browser only (never synced, backed up or
+   * sent until the advocate asks for the revision). Absent: the words are kept in this page's memory alone.
+   */
+  keptStore?: KeptInstructionStore | null;
 }
+
+type Instructions = Readonly<Partial<Record<ModelSectionId, string>>>;
+
+// Instructions the advocate chose to keep (Save changes in the unsaved choice), by draft id: they come back when the
+// same draft is opened again in this page. With a keptStore the stored words come first and outlive a reload; this
+// map is the page's own copy, and the only one when no store is handed over. Neither is ever sent.
+const keptInstructions = new Map<string, Instructions>();
+
+/** Forgets every kept instruction. For tests and for a fresh session of the same page. */
+export const resetKeptInstructions = (): void => {
+  keptInstructions.clear();
+};
 
 export interface Drafting {
   /** The section being drafted or revised, else null. */
@@ -363,7 +388,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // Every answer this hook gives is a catalogue line, read in the interface language the workspace is showing.
   const t = useT();
   const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
-    currentLine, editLine, refreshMe, signal, docType: chosenDocType } = o;
+    currentLine, editLine, refreshMe, signal, docType: chosenDocType, unsaved = null, keptStore = null } = o;
+  // Read through a ref: a store made anew by a caller on every render never restarts an effect.
+  const keptStoreRef = useRef(keptStore);
+  keptStoreRef.current = keptStore;
 
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
@@ -387,7 +415,67 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [previewStale, setPreviewStale] = useState(false);
   // The instruction the advocate is writing towards each section, kept here and not in a card: a card is unmounted
   // by a change of document or tab, and the words would go with it.
-  const [instructions, setInstructions] = useState<Readonly<Partial<Record<ModelSectionId, string>>>>({});
+  // Read once when the draft opens: the words kept with it in this browser, else this page's own copy.
+  const [keptAtOpen] = useState<Instructions>(() => {
+    const stored = keptStore?.load(matterId) ?? {};
+    return Object.keys(stored).length > 0 ? stored as Instructions : keptInstructions.get(matterId) ?? {};
+  });
+  const [instructions, setInstructions] = useState<Instructions>(keptAtOpen);
+  // The words of each section the advocate kept through the unsaved choice: the same words are not asked about again.
+  const [kept, setKept] = useState<Instructions>(keptAtOpen);
+  const instructionsRef = useRef(instructions);
+  instructionsRef.current = instructions;
+  const keptRef = useRef(kept);
+  keptRef.current = kept;
+  // An instruction is unfinished while its box holds words that are neither sent nor kept.
+  const unfinished = (Object.keys(instructions) as ModelSectionId[])
+    .filter((sectionId) => {
+      const text = instructions[sectionId] ?? '';
+      return text.trim() !== '' && kept[sectionId] !== text;
+    })
+    .sort()
+    .join('\u0000');
+  useEffect(() => {
+    if (unsaved === null || unfinished === '') return undefined;
+    const ids = unfinished.split('\u0000') as ModelSectionId[];
+    for (const sectionId of ids) {
+      unsaved.report(`instruction:${sectionId}`, {
+        // Save changes keeps the words with this draft in the browser; they come back when it is opened again, after
+        // a reload too. It answers saved only once the store holds them; a refusal keeps the edit open.
+        save: () => {
+          const text = instructionsRef.current[sectionId] ?? '';
+          const next = { ...keptRef.current, [sectionId]: text };
+          const store = keptStoreRef.current;
+          if (store !== null && !store.save(matterId, next)) return false;
+          keptRef.current = next;
+          setKept(next);
+          keptInstructions.set(matterId, { ...(keptInstructions.get(matterId) ?? {}), [sectionId]: text });
+          return true;
+        },
+        // Discard changes puts back the words last kept, or empties the box.
+        discard: () => {
+          const back = keptRef.current[sectionId] ?? '';
+          setInstructions((held) => ({ ...held, [sectionId]: back }));
+        },
+      });
+    }
+    return () => {
+      for (const sectionId of ids) unsaved.report(`instruction:${sectionId}`, null);
+    };
+  }, [unsaved, unfinished, matterId]);
+  // What is kept for this draft follows the boxes: an instruction sent (its box emptied) is kept no longer.
+  useEffect(() => {
+    const still: Partial<Record<ModelSectionId, string>> = {};
+    for (const sectionId of Object.keys(kept) as ModelSectionId[]) {
+      const words = kept[sectionId] ?? '';
+      if (words.trim() !== '' && (instructions[sectionId] ?? '').trim() !== '') still[sectionId] = words;
+    }
+    if (Object.keys(still).length === 0) keptInstructions.delete(matterId);
+    else keptInstructions.set(matterId, still);
+    // The stored words follow too, written only when they differ, so typing in a box never rewrites the store.
+    const store = keptStoreRef.current;
+    if (store !== null && JSON.stringify(store.load(matterId)) !== JSON.stringify(still)) store.save(matterId, still);
+  }, [kept, instructions, matterId]);
   const running = useRef(false);
   // Which call holds `running`: the extraction, or a section. Read by the press that has to wait.
   const extractingRef = useRef(false);
@@ -623,6 +711,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       // advocate's next instruction and are never cleared from under them.
       if (added && where !== 'gone' && sending.instruction !== null) {
         setInstructions((held) => ((held[sending.sectionId] ?? '').trim() === sending.instruction
+          ? { ...held, [sending.sectionId]: '' } : held));
+        setKept((held) => ((held[sending.sectionId] ?? '').trim() === sending.instruction
           ? { ...held, [sending.sectionId]: '' } : held));
       }
     } else if (!stopped()) {

@@ -42,7 +42,7 @@ describe('CitationCheckPanel', () => {
     const panel = within(screen.getByRole('region', { name: 'Citation checks' }));
     expect(panel.getByText('No citations to check in the drafted sections')).toBeInTheDocument();
     expect(panel.queryByText(/Citation checks passed|Download allowed|Every citation/)).not.toBeInTheDocument();
-    expect(panel.getByText(/The Export tab also checks citations elsewhere in the file/)).toBeInTheDocument();
+    expect(panel.getByText(/The Check and download stage also checks citations elsewhere in the file/)).toBeInTheDocument();
   });
 
   it('shows the proposition beside the passage', () => {

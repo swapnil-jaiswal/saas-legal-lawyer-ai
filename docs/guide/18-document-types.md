@@ -4,11 +4,11 @@ Version 1 of the app made two kinds of document. It now offers sixteen, and the 
 
 ## Where the type is chosen
 
-The new-draft form has three fields, in this order: "Title", "Document type" and "Paper size".
+The new-draft form asks for "Title", then a "Document type" as three radio choices: "Writ petition", "Stay application only" and "Other document types"; then a "Draft language" and "Paper size".
 
-The select is labelled "Document type". Each choice prints the name of a type, and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the select for the type you have chosen.
+Choosing "Other document types" opens the full list under "Document type", where each choice prints the name of a type, and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the list for the type you have chosen.
 
-The type is fixed for the life of the draft. No screen changes it afterwards, so choose it with care before you press "Create draft".
+The type is fixed for the life of the draft. No screen changes it afterwards, so choose it with care before you press "Create and open draft".
 
 ## The sixteen types
 
@@ -49,19 +49,19 @@ A confirmed type has a layout that an advocate has read and accepted. Every othe
 
 So the layout of fourteen types is a placeholder, and the app says so rather than letting you assume the arrangement is right.
 
-The badge stays on every screen of that draft. It is also on the "Export" tab, beside the document type name and above the "Download" button. The screen you download from therefore carries the words "Not yet confirmed" as well.
+The badge stays on every screen of that draft. It is also on the "Check and download" stage, beside the document type name and above the "Download Word file" button. The screen you download from therefore carries the words "Not yet confirmed" as well.
 
 The badge is about the layout, not about the text. It does not say the draft in your hand is wrong. It says nobody has confirmed where the parts go.
 
 ## A second note about the layout values
 
-The "Export" tab carries a note of its own when the layout your court uses has not been confirmed by an advocate. It names that layout. A button under it lists the values that are not settled, such as the heading of a court. The file prints them as they stand.
+The "Check and download" stage carries a note of its own when the layout your court uses has not been confirmed by an advocate. It names that layout. A button under it lists the values that are not settled, such as the heading of a court. The file prints them as they stand.
 
 That note is not the badge. The badge is about the arrangement of the document type. The note is about values inside the format.
 
 ## The dates a type asks for
 
-Some types ask for dates. They appear on the "Entry" tab under the heading "Dates this document type asks for".
+Some types ask for dates. They appear on the "Brief" stage in the step "Court and counsel" under the heading "Dates this document type asks for".
 
 A date is typed as a year, a month and a day, into a field with a calendar. The app stores the date and prints it.
 

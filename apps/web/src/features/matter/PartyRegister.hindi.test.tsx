@@ -1,5 +1,6 @@
-// Hindi: the party register reads in Devanagari, its controls are found by their Hindi names, what it sends back is
-// the same in either language, and a change of the interface language while the form is open keeps what was typed.
+// Hindi: the party register and its side sheet read in Devanagari, their controls are found by their Hindi names,
+// what they send back is the same in either language, and a change of the interface language while the form is open
+// keeps what was typed.
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
@@ -13,9 +14,9 @@ import { PartyRegister } from './PartyRegister';
 const zorvan: Party = { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: ['Z. Quillfeather'], description: 'teacher' };
 const mirel: Party = { id: 'p2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' };
 
-// The mask label code gives each party is a fixed sign, not a word, and the aliases are what the advocate typed:
-// neither is translated, so the test lets both through.
-const DATA = ['[[PARTY_1]]', '[[PARTY_2]]', 'Z. Quillfeather'] as const;
+// The mask label code gives each party is a fixed sign, not a word, and the names and aliases are what the advocate
+// typed: none is translated, so the test lets them through.
+const DATA = ['[[PARTY_1]]', '[[PARTY_2]]', 'Z. Quillfeather', 'Zorvan Quillfeather', 'Mirel Tandakar'] as const;
 
 const inLang = (lang: UiLang, parties: Party[], onChange: (p: Party[]) => void) =>
   render(
@@ -25,6 +26,11 @@ const inLang = (lang: UiLang, parties: Party[], onChange: (p: Party[]) => void) 
   );
 
 const items = (): HTMLElement[] => screen.getAllByRole('listitem');
+
+const openEdit = async (item: HTMLElement, label = 'Edit'): Promise<HTMLElement> => {
+  await userEvent.click(within(item).getByRole('button', { name: label }));
+  return screen.getByRole('dialog');
+};
 
 // What one click of the main action sends, with the id (made fresh each time) kept apart from the rest.
 const addedParties = async (lang: UiLang, label: string): Promise<{ idsAreFresh: boolean; rest: unknown[] }> => {
@@ -51,21 +57,32 @@ describe('PartyRegister in Hindi', () => {
     expect(englishLeft(container, DATA)).toEqual([]);
   });
 
-  it('names every field, button and role of a filled register in Hindi, and leaves no English', async () => {
+  it('names every row, field, button and role of a filled register and its sheet in Hindi, and leaves no English', async () => {
     const onChange = vi.fn();
     const { container } = renderHindi(<PartyRegister parties={[zorvan, mirel]} onChange={onChange} />);
 
     const first = within(items()[0]!);
-    expect(first.getByRole('textbox', { name: 'नाम' })).toHaveValue('Zorvan Quillfeather');
-    expect(first.getByRole('textbox', { name: 'अन्य नाम' })).toHaveValue('Z. Quillfeather');
-    expect(first.getByRole('textbox', { name: 'विवरण' })).toHaveValue('teacher');
-    expect(first.getByRole('combobox', { name: 'भूमिका' })).toHaveValue('petitioner');
+    expect(first.getByText('याचिकाकर्ता 1')).toBeInTheDocument();
+    expect(first.getByText('Zorvan Quillfeather')).toBeInTheDocument();
+    expect(first.getByRole('button', { name: 'संपादित करें' })).toBeEnabled();
     expect(first.getByRole('button', { name: 'ऊपर ले जाएँ' })).toBeDisabled();
     expect(first.getByRole('button', { name: 'नीचे ले जाएँ' })).toBeEnabled();
     expect(first.getByRole('button', { name: 'हटाएँ' })).toBeEnabled();
 
+    const box = await openEdit(items()[0]!, 'संपादित करें');
+    expect(within(box).getByRole('heading', { level: 2, name: 'Zorvan Quillfeather' })).toBeInTheDocument();
+    expect(within(box).getByRole('textbox', { name: 'नाम' })).toHaveValue('Zorvan Quillfeather');
+    expect(within(box).getByRole('combobox', { name: 'भूमिका चुनें' })).toHaveValue('petitioner');
+    expect(within(box).getByRole('button', { name: 'पता और अन्य विवरण' })).toBeInTheDocument();
+    await userEvent.click(within(box).getByRole('button', { name: 'पता और अन्य विवरण' }));
+    expect(within(box).getByRole('textbox', { name: 'विवरण' })).toHaveValue('teacher');
+    expect(within(box).getByRole('textbox', { name: 'इस नाम की दूसरी वर्तनियाँ' })).toHaveValue('Z. Quillfeather');
+    expect(within(box).getByRole('button', { name: 'यह वर्तनी हटाएँ' })).toBeEnabled();
+    expect(within(box).getByRole('button', { name: 'एक और वर्तनी जोड़ें' })).toBeEnabled();
+    expect(within(box).getByRole('button', { name: 'बंद करें' })).toBeEnabled();
+
     // The stored role is still the code's own value: only the words shown change.
-    const options = within(items()[1]!).getAllByRole('option') as HTMLOptionElement[];
+    const options = within(box).getAllByRole('option') as HTMLOptionElement[];
     expect(options.map((option) => option.value)).toEqual([
       'petitioner',
       'respondent',
@@ -92,23 +109,23 @@ describe('PartyRegister in Hindi', () => {
     expect(hindi.rest).toEqual([
       { role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: ['Z. Quillfeather'], description: 'teacher' },
       { role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
-      { role: 'other_person', order: 3, name: '', aliases: [], description: '' },
+      { role: 'other_person', order: 3, name: '', aliases: [], description: '', roleChosen: false },
     ]);
   });
 
   it('changes a role in Hindi with the same values it sends in English', async () => {
-    const changeRole = async (lang: UiLang, roleLabel: string): Promise<Party[]> => {
+    const changeRole = async (lang: UiLang, editLabel: string, roleLabel: string, choice: string): Promise<Party[]> => {
       const onChange = vi.fn<(p: Party[]) => void>();
       const view = inLang(lang, [zorvan, mirel], onChange);
-      const role = lang === 'hi' ? 'भूमिका' : 'Role';
-      await userEvent.selectOptions(within(items()[1]!).getByRole('combobox', { name: role }), roleLabel);
+      const box = await openEdit(items()[1]!, editLabel);
+      await userEvent.selectOptions(within(box).getByRole('combobox', { name: roleLabel }), choice);
       const sent = onChange.mock.calls.at(-1)![0];
       view.unmount();
       return sent;
     };
 
-    const hindi = await changeRole('hi', 'प्रपत्र प्रतिवादी');
-    const english = await changeRole('en', 'Proforma respondent');
+    const hindi = await changeRole('hi', 'संपादित करें', 'भूमिका चुनें', 'प्रपत्र प्रतिवादी');
+    const english = await changeRole('en', 'Edit', 'Choose the role', 'Proforma respondent');
     expect(hindi).toEqual(english);
     expect(hindi.find((party) => party.id === 'p2')?.role).toBe('proforma_respondent');
   });
@@ -137,15 +154,17 @@ describe('PartyRegister in Hindi', () => {
     expect(onChange.mock.calls.at(-1)![0].map((party) => party.id)).toEqual(['p2']);
   });
 
-  it('keeps every field full width and the button row wrapping, so longer Hindi words cannot overflow at 375 px', () => {
+  it('keeps every field full width and the button rows wrapping, so longer Hindi words cannot overflow at 375 px', async () => {
     renderHindi(<PartyRegister parties={[zorvan, mirel]} onChange={vi.fn()} />);
     const first = within(items()[0]!);
-    expect(first.getByRole('textbox', { name: 'नाम' }).style.width).toBe('100%');
-    expect(first.getByRole('textbox', { name: 'अन्य नाम' }).style.width).toBe('100%');
     for (const button of first.getAllByRole('button')) expect(button.parentElement!.style.flexWrap).toBe('wrap');
+    const box = await openEdit(items()[0]!, 'संपादित करें');
+    expect(within(box).getByRole('textbox', { name: 'नाम' }).style.width).toBe('100%');
+    await userEvent.click(within(box).getByRole('button', { name: 'पता और अन्य विवरण' }));
+    expect(within(box).getByRole('textbox', { name: 'इस नाम की दूसरी वर्तनियाँ' }).style.width).toBe('100%');
   });
 
-  it('keeps the name and the aliases typed when the language changes while the form is open', async () => {
+  it('keeps the name and the spellings typed when the language changes while the sheet is open', async () => {
     const Harness = () => {
       const [lang, setLang] = useState<UiLang>('en');
       const [parties, setParties] = useState<Party[]>([{ ...zorvan, name: '', aliases: [] }]);
@@ -160,13 +179,20 @@ describe('PartyRegister in Hindi', () => {
     };
 
     render(<Harness />);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Zorvan Quillfeather' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Aliases' }), { target: { value: 'Z. Quillfeather\nZorvan Q.' } });
-    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Zorvan Quillfeather');
+    const box = await openEdit(items()[0]!);
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Name' }), { target: { value: 'Zorvan Quillfeather' } });
+    await userEvent.click(within(box).getByRole('button', { name: 'Address and other details' }));
+    await userEvent.click(within(box).getByRole('button', { name: 'Add another spelling' }));
+    const firstBox = within(box).getByRole('textbox', { name: 'Other spellings of this name' });
+    fireEvent.change(firstBox, { target: { value: 'Z. Quillfeather' } });
+    await userEvent.click(within(box).getByRole('button', { name: 'Add another spelling' }));
+    const boxes = within(box).getAllByRole('textbox', { name: 'Other spellings of this name' });
+    fireEvent.change(boxes[1]!, { target: { value: 'Zorvan Q.' } });
 
     await userEvent.click(screen.getByRole('button', { name: 'भाषा' }));
 
-    expect(screen.getByRole('textbox', { name: 'नाम' })).toHaveValue('Zorvan Quillfeather');
-    expect(screen.getByRole('textbox', { name: 'अन्य नाम' })).toHaveValue('Z. Quillfeather\nZorvan Q.');
+    expect(within(box).getByRole('textbox', { name: 'नाम' })).toHaveValue('Zorvan Quillfeather');
+    const hindiBoxes = within(box).getAllByRole('textbox', { name: 'इस नाम की दूसरी वर्तनियाँ' }) as HTMLInputElement[];
+    expect(hindiBoxes.map((one) => one.value)).toEqual(['Z. Quillfeather', 'Zorvan Q.']);
   });
 });

@@ -2,7 +2,7 @@
 // and the relay's /v1/me, so no real Google account or relay is used. The fake ID token is
 // built at runtime inside the page. The fake sign-in button is labelled "Sign in with Google (test)".
 // Labels shared with the unit tests: navigation "Main", button "Menu", nav item "Drafts",
-// text box "Title", button "Create draft".
+// text box "Title", button "Create and open draft".
 import { expect, test, type Page } from '@playwright/test';
 
 const fakeGisScript = `
@@ -126,7 +126,9 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
 
   await openView('Drafts');
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6 opens the new draft at once; the row and its dates live on the drafts list.
+  await page.getByRole('button', { name: 'Back to drafts' }).click();
   // The note lives inside the row's Edit dates fold (design stage 3), so the fold is opened first.
   await page.locator('li.draft-row').filter({ hasText: title }).getByRole('button', { name: 'Edit dates' }).click();
   await page.getByLabel('Note').fill(note);
@@ -145,7 +147,7 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
 
   // Due, with the long title in the list. The bar at the top names the draft that is still open.
   await openView('Due');
-  await expect(page.getByRole('button', { name: title })).toBeVisible();
+  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
   await expectNoHorizontalScroll('Due');
 
   // Backup, with the export and import forms.
@@ -184,12 +186,14 @@ test('a created draft is still listed after reload', async ({ page }) => {
   if (await menu.isVisible()) await menu.click();
   await nav.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented e2e petition');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await expect(page.getByText('Invented e2e petition')).toBeVisible();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6 opens the new draft at once, under its title.
+  await expect(page.getByRole('heading', { name: 'Invented e2e petition', level: 1 })).toBeVisible();
 
   await page.reload();
-  await signIn(page);
+  // The address reopens the draft, so the meter of the lists is not drawn: sign in without waiting for it.
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
   if (await menu.isVisible()) await menu.click();
   await nav.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await expect(page.getByText('Invented e2e petition')).toBeVisible();
+  await expect(page.locator('li.draft-row').filter({ hasText: 'Invented e2e petition' })).toBeVisible();
 });

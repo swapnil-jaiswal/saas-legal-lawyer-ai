@@ -1,7 +1,9 @@
 // The case-details form on the Entry tab: heading "Case details", one labelled text box per detail, a short hint
 // bound to each box, nothing prefilled and nothing suggested as a court fact. Every change leaves through onChange.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { CaseDetails } from './CaseDetails';
 import type { CaseDetails as CaseDetailsValue } from '@arzi/core/matter';
 
@@ -49,10 +51,14 @@ describe('CaseDetails', () => {
     expect(document.querySelectorAll('datalist, option')).toHaveLength(0);
   });
 
+  // Design stage 6, item 14: a value already given is a read-only line "Label: value" with Change, not a box.
   it('keeps the values it was given, and only those', () => {
     setup({ court: 'Made-up Court Line', place: 'Invented Town' });
-    expect(screen.getByRole('textbox', { name: 'Court' })).toHaveValue('Made-up Court Line');
-    expect(screen.getByRole('textbox', { name: 'Place' })).toHaveValue('Invented Town');
+    expect(screen.getByText('Court: Made-up Court Line')).toBeInTheDocument();
+    expect(screen.getByText('Place: Invented Town')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Court' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Place' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Change' })).toHaveLength(2);
     expect(screen.getByRole('textbox', { name: 'Bench' })).toHaveValue('');
   });
 
@@ -62,10 +68,124 @@ describe('CaseDetails', () => {
     expect(last()).toEqual({ court: 'Made-up Court Line', advocateName: 'Zq Invented Advocate' });
   });
 
-  it('sends an empty string back when a field is cleared, so the file prints a line to fill in', () => {
+  it('sends an empty string back when a field is cleared, so the file prints a line to fill in', async () => {
     const { last } = setup({ court: 'Made-up Court Line', advocateName: 'Zq Invented Advocate' });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Advocate name' }), { target: { value: '' } });
+    const line = screen.getByText('Advocate name: Zq Invented Advocate').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'Change' }));
+    const box = screen.getByRole('textbox', { name: 'Advocate name' });
+    expect(box).toHaveValue('Zq Invented Advocate');
+    fireEvent.change(box, { target: { value: '' } });
     expect(last()).toEqual({ court: 'Made-up Court Line', advocateName: '' });
+  });
+});
+
+// Design stage 6, item 14: filled details as read-only lines with Change, empty fields under the two headings.
+describe('CaseDetails stage 6: read-only lines, Change and the two headings', () => {
+  it('shows a filled detail as "Label: value" and not as a box', () => {
+    setup({ court: 'Made-up Court Line', bench: 'Invented Bench' });
+    expect(screen.getByText('Court: Made-up Court Line')).toBeInTheDocument();
+    expect(screen.getByText('Bench: Invented Bench')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Court' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('textbox').map((box) => box.getAttribute('aria-describedby'))).toHaveLength(8);
+  });
+
+  it('turns one line back into its field on Change and puts the focus in it', async () => {
+    setup({ court: 'Made-up Court Line', bench: 'Invented Bench' });
+    const line = screen.getByText('Court: Made-up Court Line').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'Change' }));
+    const box = screen.getByRole('textbox', { name: 'Court' });
+    expect(box).toHaveValue('Made-up Court Line');
+    expect(box).toHaveFocus();
+    // Only the one line opened: the other filled detail is still a line.
+    expect(screen.getByText('Bench: Invented Bench')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Bench' })).not.toBeInTheDocument();
+  });
+
+  it('sends the whole object back with the new value when the opened field is typed into', async () => {
+    const { last } = setup({ court: 'Made-up Court Line', place: 'Invented Town' });
+    const line = screen.getByText('Court: Made-up Court Line').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'Change' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Court' }), { target: { value: 'Other Made-up Court' } });
+    expect(last()).toEqual({ court: 'Other Made-up Court', place: 'Invented Town' });
+  });
+
+  it('returns to a line when the opened field loses focus with a value, never dropping the value', async () => {
+    const Harness = () => {
+      const [details, setDetails] = useState<CaseDetailsValue>({ court: 'Made-up Court Line' });
+      return (
+        <div>
+          <CaseDetails details={details} onChange={setDetails} />
+          <button type="button">Elsewhere</button>
+        </div>
+      );
+    };
+    render(<Harness />);
+    const line = screen.getByText('Court: Made-up Court Line').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'Change' }));
+    const box = screen.getByRole('textbox', { name: 'Court' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Changed Made-up Court');
+    await userEvent.click(screen.getByRole('button', { name: 'Elsewhere' }));
+    expect(screen.getByText('Court: Changed Made-up Court')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Court' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the opened field in place while another control is pressed, and closes it after the release', async () => {
+    setup({ court: 'Made-up Court Line' });
+    const line = screen.getByText('Court: Made-up Court Line').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'Change' }));
+    const box = screen.getByRole('textbox', { name: 'Court' });
+    // A press elsewhere blurs the field before the pointer is released: the field must still hold its height so the
+    // pressed control does not slide out from under the pointer before its click.
+    fireEvent.pointerDown(document.body);
+    box.blur();
+    expect(screen.getByRole('textbox', { name: 'Court' })).toBeInTheDocument();
+    fireEvent.pointerUp(document.body);
+    expect(screen.getByText('Court: Made-up Court Line')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Court' })).not.toBeInTheDocument();
+  });
+
+  it('puts the blank fields under "Needed for the file" and "Will appear blank in Word", each once', () => {
+    setup();
+    const needed = screen.getByRole('group', { name: 'Needed for the file' });
+    const later = screen.getByRole('group', { name: 'Will appear blank in Word' });
+    expect(within(needed).getByRole('heading', { name: 'Needed for the file' })).toBeInTheDocument();
+    expect(within(later).getByRole('heading', { name: 'Will appear blank in Word' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Can be filled by hand later' })).not.toBeInTheDocument();
+    for (const label of ['Court', 'Bench', 'Advocate name']) {
+      expect(within(needed).getByRole('textbox', { name: label }), label).toBeInTheDocument();
+    }
+    for (const label of ['Case number', 'Stay application number', 'Advocate enrolment', 'Counsel for', 'Deponent', 'Place', 'Date']) {
+      expect(within(later).getByRole('textbox', { name: label }), label).toBeInTheDocument();
+    }
+    expect(within(needed).getAllByRole('textbox')).toHaveLength(3);
+    expect(within(later).getAllByRole('textbox')).toHaveLength(7);
+  });
+
+  it('keeps an empty field under its heading while it is typed into and shows a filled one as a line after it', async () => {
+    const Harness = () => {
+      const [details, setDetails] = useState<CaseDetailsValue>({});
+      return <CaseDetails details={details} onChange={setDetails} />;
+    };
+    render(<Harness />);
+    const needed = screen.getByRole('group', { name: 'Needed for the file' });
+    const box = within(needed).getByRole('textbox', { name: 'Court' });
+    fireEvent.change(box, { target: { value: 'Made-up Court Line' } });
+    const kept = screen.getByRole('textbox', { name: 'Court' });
+    expect(kept).toHaveValue('Made-up Court Line');
+    kept.focus();
+    await userEvent.tab();
+    expect(screen.getByText('Court: Made-up Court Line')).toBeInTheDocument();
+  });
+
+  it('closes the opened field back to its line on Escape, keeping the value', async () => {
+    setup({ court: 'Made-up Court Line' });
+    const line = screen.getByText('Court: Made-up Court Line').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'Change' }));
+    const box = screen.getByRole('textbox', { name: 'Court' });
+    box.focus();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.getByText('Court: Made-up Court Line')).toBeInTheDocument();
   });
 });
 

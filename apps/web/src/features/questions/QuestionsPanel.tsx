@@ -10,6 +10,8 @@ import { groupQuestions, sectionName } from './questionGroups';
 import type { QuestionGroup } from './questionGroups';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { useReportUnsaved } from '../../app/unsavedEdits';
+import './questionsInDraft.css';
 
 // The amount check's question beside a KEPT paragraph is built by grounding.ts in the words of the catalogue
 // (sections.doubtful_amount_one and sections.doubtful_amount_many), with the advocate's own figures placed in. Read
@@ -180,6 +182,24 @@ const OpenQuestion = ({
   };
   const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId)).join(', ');
 
+  // Save answer: the words go into every question of the group and the box empties. Blank words are never saved.
+  const save = (): boolean => {
+    const text = answer.trim();
+    if (text === '') return true;
+    for (const question of group.questions) onAnswer(question.id, text);
+    pendingAnswers.delete(key);
+    setAnswer('');
+    return true;
+  };
+  // Discard changes empties the box only: the question stays open, unlike Dismiss.
+  const discard = (): void => {
+    pendingAnswers.delete(key);
+    setAnswer('');
+  };
+  // An unfinished answer is reported to the workspace's guard (decision 6.6), so a change of stage, Close, a switch
+  // of draft or closing the tab asks first; answering, dismissing or emptying the box reports it no longer.
+  useReportUnsaved(`question:${group.question.id}`, answer.trim() === '' ? null : { save, discard });
+
   return (
     <li style={cardStyle}>
       <p style={textStyle}>{questionWords(t, group.question.text)}</p>
@@ -209,13 +229,7 @@ const OpenQuestion = ({
         <button
           type="button"
           style={primaryButtonStyle}
-          onClick={() => {
-            const text = answer.trim();
-            if (text === '') return;
-            for (const question of group.questions) onAnswer(question.id, text);
-            pendingAnswers.delete(key);
-            setAnswer('');
-          }}
+          onClick={() => { save(); }}
         >
           <Icon name="check" size={18} />
           {t('interview.save_answer')}
@@ -244,13 +258,15 @@ const AnsweredItem = ({ question }: { question: Question }) => {
   );
 };
 
-export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full', onOpenParagraph }: QuestionsPanelProps & {
+export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full', onOpenParagraph, showHeading = false }: QuestionsPanelProps & {
   /** The section and paragraph a contradiction stands in, in words; absent shows the finding alone. */
   placeOf?(contradiction: Contradiction): string;
   /** How much of the draft the check reads. */
   contradictionCoverage?: ContradictionCoverage;
   /** Opens Sections at that paragraph and focuses it (decision 5); absent shows the finding without the button. */
   onOpenParagraph?(sectionId: string, paragraphId: string): void;
+  /** The Draft stage draws the panel's own h2 "Questions" inside the panel when this is true. */
+  showHeading?: boolean;
 }) => {
   const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);
@@ -265,7 +281,8 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
   const leftKey = Math.max(0, left) === 1 ? 'interview.questions_left_one' : 'interview.questions_left_many';
 
   return (
-    <section aria-label={t('interview.questions_label')}>
+    <section aria-label={t('interview.questions_label')} className="questions-panel">
+      {showHeading ? <h2 className="questions-panel__heading">{t('workspace.questions_heading')}</h2> : null}
       <h3 className="section-title" style={panelHeadingStyle}>
         <Icon name="list" size={18} />
         {t('interview.questions_label')}

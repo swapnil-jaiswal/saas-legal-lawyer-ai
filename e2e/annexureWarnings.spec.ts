@@ -74,9 +74,33 @@ const openNewDraft = async (page: Page, title: string) => {
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // The new draft opens itself on its Brief overview; at 375 px the fold heading carries the status word.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+};
+
+/** Opens one step of the Brief: the rail row on a laptop, the fold on a phone (only if it is closed). */
+const openStep = async (page: Page, name: string): Promise<void> => {
+  const prefix = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+  const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
+  if (await rail.isVisible()) {
+    await rail.getByRole('button', { name: prefix }).click();
+    await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
+    return;
+  }
+  const fold = page.getByRole('button', { name: prefix }).first();
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
+};
+
+/** The party sheet stays open after the name is typed; it closes with its own Close button. */
+const closePartySheet = async (page: Page): Promise<void> => {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
 };
 
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
@@ -90,16 +114,20 @@ for (const width of [375, 1280]) {
     await signIn(page);
     const title = `Invented warning writ ${width}`;
     await openNewDraft(page, title);
+    await openStep(page, 'Parties');
     await page.getByRole('button', { name: 'Add party' }).click();
-    await page.getByLabel('Role', { exact: true }).last().selectOption({ label: 'Petitioner' });
+    await page.getByLabel('Choose the role').last().selectOption({ label: 'Petitioner' });
     await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+    await closePartySheet(page);
     await page.getByRole('button', { name: 'Add party' }).click();
-    await page.getByLabel('Role', { exact: true }).last().selectOption({ label: 'Respondent' });
+    await page.getByLabel('Choose the role').last().selectOption({ label: 'Respondent' });
     await page.getByLabel('Name', { exact: true }).last().fill(NAME_B);
+    await closePartySheet(page);
+    await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} (invented).`);
     await page.getByLabel('Bare facts').blur();
 
-    await page.getByRole('tab', { name: 'Export' }).click();
+    await page.getByRole('tab', { name: 'Check and download' }).click();
     const toggle = page.getByRole('button', { name: 'Show annexure warnings' });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await toggle.click();
@@ -110,7 +138,7 @@ for (const width of [375, 1280]) {
     await expect(page.getByRole('heading', { name: 'Annexure warnings' })).toBeVisible();
 
     // A warning is never a stop: the download stays offered.
-    await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
 
     const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
     expect(scrollWidth, `${width}px`).toBeLessThanOrEqual(width);

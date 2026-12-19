@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { dateInWords } from '@arzi/core/dateWords';
 import { translate } from '@arzi/core/i18n';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
@@ -37,7 +38,7 @@ const meta = (over: Partial<DraftMeta> = {}): DraftMeta => ({
   ...over,
 });
 
-const hi = (key: string) => translate('hi', key);
+const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params);
 
 // The words the test itself puts on the screen: the draft's title and its note. The short type label shows the usual
 // Hindi word with the English term in brackets, so the English word inside the brackets is allowed.
@@ -145,5 +146,27 @@ describe('DraftsList language change', () => {
 
     rerender(<Harness lang="hi" />);
     expect(screen.getByLabelText(hi('drafts.field.note'))).toHaveValue(TYPED);
+  });
+});
+
+// Decision 6.13 (item 13): the dates of a row and the relative edit words read in Hindi, never as YYYY-MM-DD.
+describe('DraftsList dates in Hindi', () => {
+  it('writes both dates and "Edited 2 days ago" in Hindi words, never YYYY-MM-DD', () => {
+    const { container } = renderHindi(
+      <DraftsList
+        drafts={[meta({ updatedAt: '2026-12-10T09:00:00.000Z', court: 'Invented High Court', nextDate: '2027-01-05' })]}
+        today="2026-12-12"
+        onOpen={vi.fn()}
+        onUpdateMeta={vi.fn()}
+        statuses={statuses}
+      />,
+    );
+    const shown = { ignore: '[hidden], [hidden] *, script, style' };
+    expect(screen.getByText(hi('stagesix_home.edited.days_ago', { days: 2 }), shown)).toBeInTheDocument();
+    expect(screen.getByText(dateInWords('2026-12-20', 'hi') ?? '', shown)).toBeInTheDocument();
+    expect(screen.getByText(dateInWords('2027-01-05', 'hi') ?? '', shown)).toBeInTheDocument();
+    expect(container.querySelector('li')?.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    // The court is the advocate's own words: shown as they came.
+    expect(screen.getByText('Invented High Court')).toBeInTheDocument();
   });
 });

@@ -1,0 +1,42 @@
+// The Overview read in Hindi: every word from the catalogue is Hindi, the advocate's own title, names, court
+// and date come through as they were given.
+import { describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import { englishLeft, renderHindi } from '../../i18n/testing';
+import { DraftOverview } from './DraftOverview';
+import type { DraftOverviewProps } from './DraftOverview';
+
+const filled: DraftOverviewProps = {
+  title: 'Invented land matter',
+  typeName: 'Writ petition',
+  court: 'Allahabad High Court',
+  partiesLine: 'Zorvan Quillfeather versus Mirel Tandakar',
+  nextDate: '10 February 2027',
+  sectionsDrafted: 3,
+  sectionsTotal: 7,
+  empty: false,
+  continueTo: { kind: 'step', step: 'parties' },
+  onContinue: vi.fn(),
+};
+const DATA = ['Invented land matter', 'Writ petition', 'Allahabad High Court',
+  'Zorvan Quillfeather versus Mirel Tandakar', '10 February 2027', 'Arzi', 'Word'];
+
+describe('DraftOverview in Hindi', () => {
+  it('reads the figures, the next date and the continue button in Hindi', () => {
+    const view = renderHindi(<DraftOverview {...filled} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Invented land matter' })).toBeInTheDocument();
+    expect(screen.getByText('7 में से 3 खंड तैयार')).toBeInTheDocument();
+    expect(screen.getByText('अगली पेशी: 10 February 2027')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'आगे बढ़ें: पक्षकार' })).toBeInTheDocument();
+    expect(englishLeft(view.container, DATA)).toEqual([]);
+  });
+
+  it('reads the three start lines of an empty draft in Hindi', () => {
+    const view = renderHindi(<DraftOverview {...filled} empty sectionsDrafted={0} />);
+    expect(screen.getByRole('list').querySelectorAll('li')).toHaveLength(3);
+    expect(screen.getByText('आदेश और तथ्य दीजिए।')).toBeInTheDocument();
+    expect(screen.getByText('Arzi हर खंड तैयार करता है; आप सुधारते हैं।')).toBeInTheDocument();
+    expect(screen.getByText('Word फ़ाइल डाउनलोड करें।')).toBeInTheDocument();
+    expect(englishLeft(view.container, DATA)).toEqual([]);
+  });
+});

@@ -57,7 +57,7 @@ const renderApp = () => {
 const settingsBox = async (): Promise<HTMLElement> => {
   const nav = await screen.findByRole('navigation', { name: 'Main' });
   await userEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
-  return screen.getByRole('checkbox', { name: 'Type Hindi by sound' });
+  return screen.getByRole('checkbox', { name: 'Type Hindi with English letters' });
 };
 
 const openDraft = async (): Promise<void> => {
@@ -93,7 +93,7 @@ describe('the Hindi by sound switch on the screens of the app', () => {
   it('is off at first, and the settings screen holds one box that turns it on', async () => {
     renderApp();
     const box = await settingsBox();
-    expect(screen.getAllByRole('checkbox', { name: 'Type Hindi by sound' })).toHaveLength(1);
+    expect(screen.getAllByRole('checkbox', { name: 'Type Hindi with English letters' })).toHaveLength(1);
     expect(box).not.toBeChecked();
     expect(screen.getByText('Off', { exact: true })).toBeInTheDocument();
     await userEvent.click(box);
@@ -168,7 +168,7 @@ describe('the Hindi by sound switch on the screens of the app', () => {
     // The settings screen reads the same switch, not a copy of it.
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     await userEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
-    expect(screen.getByRole('checkbox', { name: 'Type Hindi by sound' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeChecked();
   });
 
   it('keeps the choice when the page is opened again', async () => {

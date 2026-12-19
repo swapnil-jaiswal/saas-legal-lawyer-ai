@@ -1,0 +1,36 @@
+/* Stage 6: owned by piece K; nobody else edits this file. */
+/* The inline choice when an unfinished edit would be lost (decision 6.6): the sentence on its own line, then the
+   three buttons, wrapping on a phone and at 200% text. Every button keeps a 44 px target and the global focus ring. */
+.unsaved-choice {
+  margin: 0;
+}
+
+.unsaved-choice__text {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.unsaved-choice__about {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.unsaved-choice__all {
+  margin-top: 8px;
+}
+
+.unsaved-choice__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.unsaved-choice__buttons > button {
+  min-height: 44px;
+}
+
+/* Discard is said in --danger words; the word itself carries the meaning, never the colour alone. */
+.unsaved-choice__discard,
+.unsaved-choice__discard:hover:not(:disabled) {
+  color: var(--danger);
+}

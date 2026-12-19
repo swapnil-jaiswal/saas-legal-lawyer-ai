@@ -1,0 +1,46 @@
+/* Stage 6: owned by piece R; nobody else edits this file. */
+/* The Overview, the first screen of every open draft (decision 6.2). */
+
+.draft-overview {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  max-width: 720px;
+  padding: 16px 0;
+}
+
+.draft-overview__title {
+  margin: 0 0 4px;
+  max-width: 100%;
+  font-family: var(--font-serif);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.draft-overview__line {
+  margin: 0;
+  max-width: 60ch;
+  overflow-wrap: anywhere;
+}
+
+.draft-overview__start {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding-inline-start: 1.25rem;
+  max-width: 60ch;
+}
+
+.draft-overview__start li {
+  overflow-wrap: anywhere;
+}
+
+.draft-overview .btn-primary {
+  margin-top: 12px;
+}

@@ -1,0 +1,187 @@
+// The status of each Brief step, read from the matter alone (decision 6.1 rail). One table of cases per rule:
+// the rail says done, started, not started or needs attention in words, and the facts step names the check.
+import { describe, expect, it } from 'vitest';
+import type { Annexure, CaseDetails, Fact, InterviewAnswer, MatterBodyV1, Party } from '@arzi/core/matter';
+import type { EntryStep, StepStatus } from '../../app/stages';
+import { stepStatusOf } from './stepStatus';
+
+const at = '2026-01-05T09:00:00.000Z';
+
+const baseMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  kind: 'matter',
+  version: 1,
+  entryMode: 'full_form',
+  impugnedOrder: null,
+  bareFacts: '',
+  reliefSought: '',
+  stay: { sought: false, interimRelief: '' },
+  parties: [],
+  facts: [],
+  chronology: [],
+  annexures: [],
+  interview: [],
+  sections: {},
+  questions: [],
+  earlierProceedingRefs: [],
+  authorities: [],
+  confirmations: [],
+  ...over,
+});
+
+const party = (name: string): Party => ({
+  id: `p-${name}`, role: 'petitioner', order: 1, name, aliases: [], description: '',
+});
+const fact = (id: string, status: Fact['status']): Fact => ({
+  id, text: `Fact ${id}`, source: 'bare_facts', status, quote: null, createdAt: at,
+});
+const answer = (key: InterviewAnswer['key'], text: string, notApplicable = false): InterviewAnswer =>
+  ({ key, answer: text, notApplicable, answeredAt: at });
+const annexure: Annexure = { id: 'a1', label: 'A1', description: 'Order', date: null, attached: true, scanned: false };
+
+// The nine fields the court file prints, every one filled.
+const allDetails: CaseDetails = {
+  court: 'Allahabad High Court', bench: 'Lucknow Bench', caseNumber: 'W.P. 1 of 2026',
+  advocateName: 'Advocate Example', advocateEnrolment: 'UP/1234/2020', counselFor: 'Petitioner',
+  deponent: 'Petitioner', place: 'Lucknow', date: '10 February 2027',
+};
+
+describe('stepStatusOf', () => {
+  it('overview is always done, whatever the matter holds', () => {
+    expect(stepStatusOf('overview', baseMatter(), { diaryCount: 0 })).toEqual({ kind: 'done' });
+    expect(stepStatusOf('overview', baseMatter({ bareFacts: 'Something' }), { diaryCount: 3 })).toEqual({ kind: 'done' });
+  });
+
+  it('order is done when the order text or the bare facts hold words', () => {
+    const cases: readonly { name: string; matter: MatterBodyV1; expected: StepStatus }[] = [
+      { name: 'nothing at all', matter: baseMatter(), expected: { kind: 'not_started' } },
+      { name: 'blank bare facts', matter: baseMatter({ bareFacts: '   \n\t ' }), expected: { kind: 'not_started' } },
+      {
+        name: 'bare facts',
+        matter: baseMatter({ bareFacts: 'The petitioner was transferred.' }),
+        expected: { kind: 'done' },
+      },
+      {
+        name: 'order text',
+        matter: baseMatter({ impugnedOrder: { text: 'The petition is dismissed.', date: null, authority: '', reference: '' } }),
+        expected: { kind: 'done' },
+      },
+      {
+        name: 'blank order text and no bare facts',
+        matter: baseMatter({ impugnedOrder: { text: '  ', date: null, authority: '', reference: '' } }),
+        expected: { kind: 'not_started' },
+      },
+    ];
+    for (const c of cases) expect(stepStatusOf('order', c.matter, { diaryCount: 0 }), c.name).toEqual(c.expected);
+  });
+
+  it('parties is done only once one party has a name', () => {
+    const cases: readonly { name: string; parties: Party[]; expected: StepStatus }[] = [
+      { name: 'no party', parties: [], expected: { kind: 'not_started' } },
+      { name: 'a blank party', parties: [party(''), party('   ')], expected: { kind: 'not_started' } },
+      { name: 'one named party among blanks', parties: [party(''), party('Mirel Tandakar')], expected: { kind: 'done' } },
+    ];
+    for (const c of cases) expect(stepStatusOf('parties', baseMatter({ parties: c.parties }), { diaryCount: 0 }), c.name)
+      .toEqual(c.expected);
+  });
+
+  it('parties is not done while a named party still has no role chosen', () => {
+    const waiting = (name: string): Party => ({ ...party(name), role: 'other_person', roleChosen: false });
+    const cases: readonly { name: string; parties: Party[]; expected: StepStatus }[] = [
+      { name: 'a named party without a role', parties: [waiting('Mirel Tandakar')],
+        expected: { kind: 'attention', messageKey: 'design_k3.status.parties_need_role' } },
+      { name: 'a chosen party and a named party without a role',
+        parties: [party('Zorvan Quillfeather'), waiting('Mirel Tandakar')],
+        expected: { kind: 'attention', messageKey: 'design_k3.status.parties_need_role' } },
+      { name: 'a blank new row without a role does not name a party yet', parties: [party(''), waiting('   ')],
+        expected: { kind: 'not_started' } },
+      { name: 'blank row and one named party whose role is chosen', parties: [party(''), party('Mirel Tandakar')],
+        expected: { kind: 'done' } },
+    ];
+    for (const c of cases) expect(stepStatusOf('parties', baseMatter({ parties: c.parties }), { diaryCount: 0 }), c.name)
+      .toEqual(c.expected);
+  });
+
+  it('questions is done when every answer is answered or not applicable, started when some are', () => {
+    const cases: readonly { name: string; interview: InterviewAnswer[]; expected: StepStatus }[] = [
+      { name: 'no question answered', interview: [], expected: { kind: 'not_started' } },
+      {
+        name: 'a stored row with a blank answer',
+        interview: [answer('delay', '  ')],
+        expected: { kind: 'not_started' },
+      },
+      {
+        name: 'one of two answered',
+        interview: [answer('delay', 'No delay.'), answer('urgency', '')],
+        expected: { kind: 'started' },
+      },
+      {
+        name: 'one answered and one not applicable',
+        interview: [answer('delay', 'No delay.'), answer('urgency', '', true)],
+        expected: { kind: 'done' },
+      },
+      {
+        name: 'not applicable alone',
+        interview: [answer('delay', '', true)],
+        expected: { kind: 'done' },
+      },
+    ];
+    for (const c of cases) expect(stepStatusOf('questions', baseMatter({ interview: c.interview }), { diaryCount: 0 }), c.name)
+      .toEqual(c.expected);
+  });
+
+  it('court is started when any case detail is filled and done when all nine are', () => {
+    const cases: readonly { name: string; details: CaseDetails | undefined; expected: StepStatus }[] = [
+      { name: 'no case details', details: undefined, expected: { kind: 'not_started' } },
+      { name: 'empty details', details: {}, expected: { kind: 'not_started' } },
+      { name: 'only a blank court', details: { court: '  ' }, expected: { kind: 'not_started' } },
+      { name: 'the stay application number alone is not one of the nine', details: { applicationNumber: '1 of 2026' },
+        expected: { kind: 'not_started' } },
+      { name: 'the court alone', details: { court: 'Allahabad High Court' }, expected: { kind: 'started' } },
+      { name: 'eight of nine', details: { ...allDetails, date: '' }, expected: { kind: 'started' } },
+      { name: 'all nine', details: allDetails, expected: { kind: 'done' } },
+    ];
+    for (const c of cases) {
+      expect(stepStatusOf('court', baseMatter({ caseDetails: c.details }), { diaryCount: 0 }), c.name).toEqual(c.expected);
+    }
+  });
+
+  it('annexures is started when there is one and never done', () => {
+    expect(stepStatusOf('annexures', baseMatter(), { diaryCount: 0 })).toEqual({ kind: 'not_started' });
+    expect(stepStatusOf('annexures', baseMatter({ annexures: [annexure] }), { diaryCount: 0 })).toEqual({ kind: 'started' });
+  });
+
+  it('facts needs attention while any fact is unconfirmed, and is done when all are confirmed', () => {
+    const cases: readonly { name: string; facts: Fact[]; expected: StepStatus }[] = [
+      { name: 'no fact', facts: [], expected: { kind: 'not_started' } },
+      {
+        name: 'one proposed',
+        facts: [fact('f1', 'proposed')],
+        expected: { kind: 'attention', messageKey: 'stagesix_brief.status.facts_need_check' },
+      },
+      {
+        name: 'one confirmed and one proposed',
+        facts: [fact('f1', 'confirmed'), fact('f2', 'proposed')],
+        expected: { kind: 'attention', messageKey: 'stagesix_brief.status.facts_need_check' },
+      },
+      {
+        name: 'all confirmed',
+        facts: [fact('f1', 'confirmed'), fact('f2', 'confirmed')],
+        expected: { kind: 'done' },
+      },
+    ];
+    for (const c of cases) expect(stepStatusOf('facts', baseMatter({ facts: c.facts }), { diaryCount: 0 }), c.name)
+      .toEqual(c.expected);
+  });
+
+  it('diary is started when it holds a hearing and never done', () => {
+    expect(stepStatusOf('diary', baseMatter(), { diaryCount: 0 })).toEqual({ kind: 'not_started' });
+    expect(stepStatusOf('diary', baseMatter(), { diaryCount: 2 })).toEqual({ kind: 'started' });
+  });
+
+  it('covers every step of the Brief with one of the four kinds', () => {
+    const steps: readonly EntryStep[] = ['overview', 'order', 'parties', 'questions', 'court', 'annexures', 'facts', 'diary'];
+    for (const step of steps) {
+      expect(['done', 'started', 'not_started', 'attention']).toContain(stepStatusOf(step, baseMatter(), { diaryCount: 0 }).kind);
+    }
+  });
+});

@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry } from '../apps/web/src/export/zip';
+import { openStep, openTab } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -85,18 +86,25 @@ const openNewDraft = async (page: Page, title: string) => {
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the new draft opens itself on the Brief stage, at its Overview step.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
 };
 
 const addParty = async (page: Page, name: string, role?: 'Petitioner' | 'Respondent') => {
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
   // The role goes first and the name last: the register rebuilds the row on every change, so the value typed last
   // is the one that stays.
-  if (role !== undefined) await page.getByLabel('Role', { exact: true }).last().selectOption({ label: role });
+  if (role !== undefined) await page.getByLabel('Choose the role').last().selectOption({ label: role });
   // exact: true, so the form's own "Advocate name" box is never a match for "Name".
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  // The party sheet stays open after filling the name; close it with its own Close button.
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
 };
 
 // Invented values only. They are typed into the real "Case details" form on the Entry tab.
@@ -113,6 +121,8 @@ const CASE_DETAILS: readonly { label: string; value: string }[] = [
 ];
 
 const fillCaseDetails = async (page: Page) => {
+  // Stage 6: the case details form is the "Court and counsel" step of the Brief.
+  await openStep(page, 'Court and counsel');
   const form = page.getByRole('region', { name: 'Case details' });
   for (const { label, value } of CASE_DETAILS) await form.getByLabel(label, { exact: true }).fill(value);
 };
@@ -142,15 +152,17 @@ for (const width of [375, 1280]) {
     await openNewDraft(page, title);
     await addParty(page, NAME_A, 'Petitioner');
     await addParty(page, NAME_B, 'Respondent');
+    await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} (invented).`);
     await page.getByLabel('Bare facts').blur();
     await fillCaseDetails(page);
 
-    await page.getByRole('tab', { name: 'Export' }).click();
-    await expect(page.getByRole('tab', { name: 'Export' })).toHaveAttribute('aria-selected', 'true');
+    await openTab(page, 'Export');
+    await expect(page.getByRole('tab', { name: 'Check and download', exact: true }))
+      .toHaveAttribute('aria-selected', 'true');
     await expect(page.getByLabel('Paper size')).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Export');
-    const download = page.getByRole('button', { name: 'Download' });
+    const download = page.getByRole('button', { name: 'Download Word file' });
     await expect(download).toBeEnabled();
 
     const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
@@ -200,29 +212,64 @@ for (const width of [375, 1280]) {
     }
 
     // Nothing lost between tabs.
-    await page.getByRole('tab', { name: 'Entry' }).click();
+    await openTab(page, 'Entry');
+    await openStep(page, 'The order and the facts');
     await expect(page.getByLabel('Bare facts')).toHaveValue(`${NAME_A} was dismissed by ${NAME_B} (invented).`);
   });
 }
+
+test('a named party with no role blocks the download until a role is chosen, with a repair to the Party register', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const relay = await fakeGoogleAndRelay(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented role writ');
+  // The party is named but no role is chosen: the mark is stored on the party, so it survives the tab change.
+  await addParty(page, NAME_A);
+  await openTab(page, 'Export');
+  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeDisabled();
+  const checks = page.getByRole('list', { name: 'Export checks' });
+  await expect(checks).toContainText('Party roles');
+  await expect(checks).toContainText(`Choose a role for ${NAME_A}`);
+  // The repair opens the Brief stage at the Parties step, where the role is chosen.
+  await checks.getByRole('button', { name: 'Fix this in Brief' }).click();
+  await expect(page.getByRole('heading', { name: 'Party register', level: 3 })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit' }).last().click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('combobox', { name: 'Choose the role' }).selectOption({ label: 'Petitioner' });
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText('Role not chosen')).toHaveCount(0);
+  await expect(page.getByText('Petitioner 1')).toBeVisible();
+  await openTab(page, 'Export');
+  await expect(checks.getByText('Party roles')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
+  expect(relay.sent).toHaveLength(0);
+});
 
 test('pasted text blocks the download until it is kept', async ({ page }) => {
   const relay = await fakeGoogleAndRelay(page);
   await page.goto('/');
   await signIn(page);
   await openNewDraft(page, 'Invented import writ');
-  await addParty(page, NAME_A);
+  await addParty(page, NAME_A, 'Petitioner');
+  await openStep(page, 'The order and the facts');
+  // Stage 6: the order is typed or pasted, or a file is chosen; the paste box sits in the file choice.
+  await page.getByRole('radiogroup', { name: 'How to give the order' }).getByRole('radio', { name: 'Choose a file' }).click();
   await page.getByLabel('Paste text').fill(`${NAME_A} was dismissed by an invented order.`);
   await page.getByRole('button', { name: 'Import pasted text' }).click();
   await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Export' }).click();
-  await expect(page.getByRole('button', { name: 'Download' })).toBeDisabled();
+  await openTab(page, 'Export');
+  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeDisabled();
 
-  await page.getByRole('tab', { name: 'Entry' }).click();
+  await openTab(page, 'Entry');
+  await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Keep imported text' }).click();
   await expect(page.getByRole('button', { name: 'Keep imported text' })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Export' }).click();
-  const download = page.getByRole('button', { name: 'Download' });
+  await openTab(page, 'Export');
+  const download = page.getByRole('button', { name: 'Download Word file' });
   await expect(download).toBeEnabled();
   const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
   const zip = new Uint8Array(await readFile(await file.path()));

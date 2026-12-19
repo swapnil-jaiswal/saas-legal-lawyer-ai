@@ -11,7 +11,7 @@
 //
 // Run it on port 5520:   ARZI_WEB_PORT=5520 npx playwright test e2e/calendar.spec.ts --trace off --workers=1
 import { expect, test } from '@playwright/test';
-import { addParty, expectNoNameSent, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openNewDraft, openTab, signIn } from './fixtures/flow';
+import { addParty, expectNoNameSent, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
 
 const CASE_NUMBER = 'W.P. 12 of 2026';
 const HEARING = '2026-12-24';
@@ -47,12 +47,14 @@ test('a diary entry saves as a calendar file, without the party names until they
   const title = 'Invented calendar writ';
   await openNewDraft(page, title);
 
-  // The case number and the two invented parties of the matter, typed on the Entry tab.
+  // The case number and the two invented parties of the matter, typed in the Brief steps.
+  await openStep(page, 'Court and counsel');
   await page.getByRole('region', { name: 'Case details' }).getByLabel('Case number').fill(CASE_NUMBER);
   await addParty(page, NAME_A);
   await addParty(page, NAME_B);
 
   // One hearing in the case diary, with the next date the court gave.
+  await openStep(page, 'Hearing diary');
   await page.getByRole('button', { name: 'Case diary' }).click();
   await page.getByRole('button', { name: 'Add an entry' }).click();
   const listening = page.getByRole('list', { name: 'Case diary entries' }).getByRole('listitem').first();

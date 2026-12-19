@@ -209,7 +209,7 @@ export const SelfCheckForm = ({ citation, place, today, onRecord, onCancel }: Se
       </div>
 
       <div style={buttonsStyle}>
-        <button type="submit" style={primaryStyle}>
+        <button type="submit" className="btn-primary" style={primaryStyle}>
           <Icon name="check" size={18} />
           {t('s2cite.form.save')}
         </button>

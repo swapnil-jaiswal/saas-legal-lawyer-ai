@@ -1,0 +1,224 @@
+// The outgoing body in readable form (decision 6.10). The body is built by the core builder from an invented matter
+// that holds a real-looking name, then masked exactly as the app masks it before sending. The screen must show the
+// masked tokens, never the name, and the exact json must sit behind its fold.
+import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { buildSectionRequest } from '@arzi/core/sections';
+import type { MatterBodyV1, Paragraph, SectionDraft } from '@arzi/core/matter';
+import type { AuthorityEntry } from '@arzi/core/citations';
+import { buildMaskMapFromParties, maskDeep } from '@arzi/core/masking';
+import type { MaskMap } from '@arzi/core/masking';
+import { englishLeft, renderHindi } from '../../i18n/testing';
+import { SentContent, TECHNICAL_KEYS } from './SentContent';
+
+const NOW = '2030-02-01T10:00:00Z';
+const NAME = 'Zorvan Quillfeather';
+const PASSAGE = 'The Board held that notice must be given before dismissal.';
+const cite = (year: number, volume: number, reporter: string, page: number): string =>
+  `(${year}) ${volume} ${reporter} ${page}`;
+const entry: AuthorityEntry = {
+  source: 'search', addedAt: NOW, identity: 'found',
+  authority: { id: 'a1', ikDocId: '101', title: 'Invented Board v. Invented Clerk', citation: cite(2031, 4, 'ZQX', 912),
+    court: 'SC', date: null, fetchedAt: NOW },
+  passages: [{ id: 's1', start: 0, end: 5, sha256: 'a'.repeat(64) }],
+};
+const para: Paragraph = { id: 'p1', text: 'Earlier drafted words.', factIds: ['f1'], basis: null };
+const drafted: SectionDraft = {
+  sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: NOW, paragraphs: [para], instruction: null, model: null, promptVersion: null }],
+};
+const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: 'quash the order',
+  stay: { sought: false, interimRelief: '' },
+  parties: [{ id: 'pa', role: 'petitioner', order: 1, name: NAME, aliases: [], description: 'teacher' }],
+  facts: [{ id: 'f1', text: `${NAME} paid the fee on 3 March 2030.`, source: 'advocate', status: 'confirmed', quote: null,
+    createdAt: NOW }],
+  chronology: [{ id: 'c1', date: '2030-03-03', dateText: '03.03.2030', event: `Fee paid by ${NAME}`, factIds: ['f1'],
+    annexureId: null, quote: null, status: 'confirmed' }],
+  annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [entry], confirmations: [],
+  ...over,
+});
+const passageText = (authorityId: string, passageId: string): string | null =>
+  (authorityId === 'a1' && passageId === 's1' ? PASSAGE : null);
+const mapOf = (m: MatterBodyV1): MaskMap => buildMaskMapFromParties(m.parties);
+
+/** The masked body as the app sends it for a fresh draft of the facts. */
+const maskedDraft = (m: MatterBodyV1 = matter()): string => {
+  const request = buildSectionRequest({ m, matterId: 'mat-1', sectionId: 'facts', instruction: null, requestId: 'req-1', passageText });
+  return JSON.stringify(maskDeep(request, mapOf(m)));
+};
+/** The masked body of a revision, with the advocate's instruction. */
+const maskedRevise = (instruction = 'Make it shorter.', m: MatterBodyV1 = matter({ sections: { facts: drafted } })): string => {
+  const request = buildSectionRequest({ m, matterId: 'mat-1', sectionId: 'facts', instruction, requestId: 'req-2', passageText });
+  return JSON.stringify(maskDeep(request, mapOf(m)));
+};
+
+describe('SentContent', () => {
+  it('shows the masked facts under their heading and never the real name', () => {
+    const json = maskedDraft();
+    const { container } = render(<SentContent json={json} />);
+    expect(screen.getByRole('heading', { level: 3, name: 'Section to prepare' })).toBeInTheDocument();
+    expect(screen.getByText('Facts')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Facts being sent' })).toBeInTheDocument();
+    expect(screen.getByText('[[PARTY_1]] paid the fee on 3 March 2030.')).toBeInTheDocument();
+    expect(screen.getByText('03.03.2030 — Fee paid by [[PARTY_1]]')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Quoted passages' })).toBeInTheDocument();
+    expect(screen.getByText(PASSAGE)).toBeInTheDocument();
+    expect(screen.getByText('Invented Board v. Invented Clerk, (2031) 4 ZQX 912')).toBeInTheDocument();
+    // A fresh draft carries no instruction: that heading is left out.
+    expect(screen.queryByRole('heading', { name: 'Your instructions' })).toBeNull();
+    // Nothing unmasked: neither in what is read nor in the json handed in.
+    expect(container.textContent).not.toContain('Zorvan');
+    expect(container.textContent).not.toContain('Quillfeather');
+    expect(json).not.toContain('Zorvan');
+  });
+
+  it('shows the instruction of a revision in its own part', () => {
+    const json = maskedRevise('Make it shorter.');
+    render(<SentContent json={json} />);
+    expect(screen.getByRole('heading', { level: 3, name: 'Your instructions' })).toBeInTheDocument();
+    expect(screen.getByText('Make it shorter.')).toBeInTheDocument();
+  });
+
+  it('leaves out every heading whose part the body does not carry', () => {
+    const bare = matter({ facts: [], chronology: [], authorities: [] });
+    const json = maskedDraft(bare);
+    render(<SentContent json={json} />);
+    expect(screen.getByRole('heading', { name: 'Section to prepare' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Facts being sent' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Your instructions' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Quoted passages' })).toBeNull();
+  });
+
+  it('keeps the exact body behind its fold and opens it on a press', () => {
+    const json = maskedRevise();
+    render(<SentContent json={json} />);
+    const toggle = screen.getByRole('button', { name: 'View exact technical text' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const pre = screen.getByLabelText('Body to be sent');
+    expect(pre.tagName).toBe('PRE');
+    expect(pre.textContent).toBe(json);
+    expect(pre).toHaveStyle({ fontSize: '13px', maxHeight: '240px', overflow: 'auto' });
+    // A second press closes it again.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('shows only the open technical fold for a body that cannot be read', () => {
+    const bad = '{not json at all';
+    render(<SentContent json={bad} />);
+    expect(screen.getAllByRole('heading')).toHaveLength(1);
+    const toggle = screen.getByRole('button', { name: 'View exact technical text' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Body to be sent').textContent).toBe(bad);
+  });
+
+  it('reads its headings in Hindi and keeps the masked data unchanged', () => {
+    const json = maskedRevise();
+    const { container } = renderHindi(<SentContent json={json} />);
+    expect(screen.getByRole('heading', { name: 'तैयार किया जाने वाला खंड' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'भेजे जाने वाले तथ्य' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'आपके निर्देश' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'उद्धृत अंश' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'पूरा तकनीकी पाठ देखें' })).toBeInTheDocument();
+    expect(screen.getByText('[[PARTY_1]] paid the fee on 3 March 2030.')).toBeInTheDocument();
+    const body = JSON.parse(json) as {
+      matter: { facts: { text: string }[]; chronology: { dateText: string; event: string }[];
+        parties: { name: string; description: string }[]; reliefSought: string };
+      current: { paragraphs: { text: string }[] };
+      instruction: string;
+      authorities: { title: string; citation: string; passages: { text: string }[] }[];
+    };
+    const data = [
+      json,
+      ...body.matter.facts.map((fact) => fact.text),
+      ...body.matter.chronology.map((one) => `${one.dateText} — ${one.event}`),
+      body.instruction,
+      ...body.matter.parties.map((one) => `${one.name} — ${one.description}`),
+      body.matter.reliefSought,
+      ...body.current.paragraphs.map((one) => one.text),
+      ...body.authorities.flatMap((one) => [`${one.title}, ${one.citation}`, ...one.passages.map((p) => p.text)]),
+    ];
+    expect(englishLeft(container, data)).toEqual([]);
+  });
+
+  it('shows every word of a full revision body in the readable view, under human headings', () => {
+    const grounds: SectionDraft = {
+      sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'g1', text: `Because ${NAME} was never heard.`, factIds: ['f1'], basis: null }] }],
+    };
+    const full = matter({
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: NAME, aliases: [], description: 'teacher at the village school' },
+        { id: 'pb', role: 'respondent', order: 2, name: 'Invented Board', aliases: [], description: 'the school board' },
+      ],
+      interview: [{ key: 'urgency', answer: 'A witness, Corvel Ashbury, saw the notice torn.', notApplicable: false,
+        answeredAt: NOW }],
+      impugnedOrder: { text: 'The services of the teacher are ended.', date: '2030-01-05', authority: 'District officer',
+        reference: 'ref 9' },
+      reliefSought: 'quash the order of dismissal',
+      stay: { sought: true, interimRelief: 'stay the dismissal till the hearing' },
+      questions: [{ id: 'q1', origin: 'model', sectionId: 'grounds', text: 'Was a notice given?', factKey: null,
+        status: 'answered', answer: 'No notice was ever given.', createdAt: NOW, answeredAt: NOW }],
+      annexures: [{ id: 'an1', label: 'P-1', description: 'Copy of the dismissal order', date: null, attached: true,
+        scanned: false }],
+      sections: { facts: drafted, grounds },
+    });
+    const request = buildSectionRequest({ m: full, matterId: 'mat-3', sectionId: 'grounds', instruction: 'Add the witness.',
+      requestId: 'req-3', passageText });
+    const json = JSON.stringify(maskDeep(request, mapOf(full)));
+    const { container } = render(<SentContent json={json} />);
+    // The readable view is every part above the technical fold; the fold stays closed.
+    const readable = [...container.querySelectorAll('.sent-content__part')].map((part) => part.textContent ?? '').join('\n');
+    const strings: { key: string; text: string }[] = [];
+    const walk = (value: unknown, key: string): void => {
+      if (typeof value === 'string') strings.push({ key, text: value });
+      else if (Array.isArray(value)) value.forEach((item) => walk(item, key));
+      else if (typeof value === 'object' && value !== null) {
+        for (const [name, item] of Object.entries(value)) walk(item, name);
+      }
+    };
+    walk(JSON.parse(json), '');
+    // Every kind of part is there to be walked.
+    for (const key of ['description', 'answer', 'question', 'text', 'reliefSought', 'interimRelief', 'instruction',
+      'event', 'dateText', 'label', 'authority', 'title', 'citation']) {
+      expect(strings.some((item) => item.key === key && item.text.trim() !== '')).toBe(true);
+    }
+    const missing = strings
+      .filter((item) => !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
+      .filter((item) => !readable.includes(item.text.trim()))
+      .map((item) => `${item.key}: ${item.text}`);
+    expect(missing).toEqual([]);
+    // The keys left to the technical text name records and choices only, and that text still holds them.
+    for (const item of strings.filter((one) => TECHNICAL_KEYS.has(one.key))) expect(json).toContain(item.text);
+    for (const heading of ['Parties as described', 'Your interview answers', 'Answers to questions', 'Order under challenge',
+      'Relief sought', 'Interim relief', 'Annexures', 'Current text of this section', 'Other section, for context: Facts',
+      'Your instructions', 'Facts being sent', 'Quoted passages']) {
+      expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument();
+    }
+    expect(screen.getByText('A witness, Corvel Ashbury, saw the notice torn.')).toBeInTheDocument();
+    expect(screen.getByText('Because [[PARTY_1]] was never heard.')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('Zorvan');
+    expect(screen.getByRole('button', { name: 'View exact technical text' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('puts words the body carries without a heading of their own under "Also sent"', () => {
+    const json = JSON.stringify({ sectionId: 'facts', id: 'x1', note: { words: 'An odd line the body carries.' } });
+    render(<SentContent json={json} />);
+    const heading = screen.getByRole('heading', { level: 3, name: 'Also sent' });
+    expect(heading.parentElement?.textContent).toContain('An odd line the body carries.');
+    expect(heading.parentElement?.textContent).not.toContain('x1');
+  });
+
+  it('reads the new headings in Hindi', () => {
+    const json = JSON.stringify({ matter: { reliefSought: 'quash', stay: { sought: true, interimRelief: 'stay' } },
+      extra: 'more' });
+    renderHindi(<SentContent json={json} />);
+    expect(screen.getByRole('heading', { name: 'माँगी गई राहत' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'अंतरिम राहत' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'यह भी भेजा जाएगा' })).toBeInTheDocument();
+  });
+});

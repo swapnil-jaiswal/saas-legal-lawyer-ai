@@ -14,7 +14,7 @@
 // Every name is made up and the only email is advocate@example.com in the fixtures.
 // Run it on port 5342:   ARZI_WEB_PORT=5342 npx playwright test e2e/hindi-sound.spec.ts --trace off --workers=1
 import { expect, test } from '@playwright/test'
-import { fakeWorld, openTab, signIn, showDrafts } from './fixtures/flow'
+import { fakeWorld, openStep, openTab, signIn, showDrafts } from './fixtures/flow'
 
 const TITLE = 'Invented sound switch draft'
 
@@ -108,8 +108,9 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
 
   await showDrafts(page)
   await page.getByRole('textbox', { name: 'Title' }).fill(TITLE)
-  await page.getByRole('button', { name: 'Create draft' }).click()
-  await page.getByRole('button', { name: TITLE }).click()
+  await page.getByRole('button', { name: 'Create and open draft' }).click()
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await openStep(page, 'The order and the facts')
 
   // 1. Off at first: the same letters stay as they were typed.
   const facts = page.getByLabel('Bare facts')
@@ -118,7 +119,7 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
 
   // 2. The switch lives beside the draft, on the settings screen, and it starts off.
   await page.getByRole('button', { name: 'Settings' }).click()
-  const sound = page.getByRole('checkbox', { name: 'Type Hindi by sound' })
+  const sound = page.getByRole('checkbox', { name: 'Type Hindi with English letters' })
   await expect(sound).not.toBeChecked()
   await sound.check()
   await expect(sound).toBeChecked()
@@ -137,6 +138,7 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   // 4. Back to the draft: the settings screen stands in front of it, and the draft is where the fields are.
   await page.getByRole('button', { name: 'Back to the draft' }).click()
   await openTab(page, 'Entry')
+  await openStep(page, 'The order and the facts')
   await facts.fill('')
   await facts.click()
   // Typed letter by letter: the word stays as it is typed, and the space is what finishes it.
@@ -184,7 +186,7 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   const nav = page.getByRole('navigation', { name: 'Main' })
   await expect(nav).toBeVisible({ timeout: 20_000 })
   await nav.getByRole('button', { name: 'Settings' }).click()
-  await expect(page.getByRole('checkbox', { name: 'Type Hindi by sound' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeChecked()
 })
 
 test('the words of court Hindi, typed letter by letter through the real field', async ({ page }) => {
@@ -196,11 +198,12 @@ test('the words of court Hindi, typed letter by letter through the real field', 
 
   await showDrafts(page)
   await page.getByRole('textbox', { name: 'Title' }).fill(TITLE)
-  await page.getByRole('button', { name: 'Create draft' }).click()
-  await page.getByRole('button', { name: TITLE }).click()
+  await page.getByRole('button', { name: 'Create and open draft' }).click()
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await openStep(page, 'The order and the facts')
 
   // The switch is turned on beside the fields of the draft.
-  await page.getByRole('checkbox', { name: 'Type Hindi by sound' }).check()
+  await page.getByRole('checkbox', { name: 'Type Hindi with English letters' }).check()
   const facts = page.getByLabel('Bare facts')
   await facts.click()
 

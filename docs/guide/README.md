@@ -47,7 +47,7 @@ Where an example fills a name or a count into a message the app builds, the page
 
 Two things are not settled, and the guide says so where they come up rather than talking around them.
 
-- The values of the court format that the office has not confirmed yet. The "Export" tab lists them behind a button under "Not confirmed", and the file prints them as they are.
+- The values of the court format that the office has not confirmed yet. The "Check and download" stage lists them behind a button under "Not confirmed", and the file prints them as they are.
 - How a judgment's later treatment should be handled. The app shows the row and says "Not checked by the app". Whether that check should come later, and from where, is open.
 
 Neither blocks your work today. Both are the office's to close.

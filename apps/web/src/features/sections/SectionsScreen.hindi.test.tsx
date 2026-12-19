@@ -58,12 +58,12 @@ describe('SectionsScreen in Hindi', () => {
     renderHindi(<SectionsScreen {...p} />);
     const groundsCard = card(GROUNDS);
     expect(groundsCard.getByText('The order was not complied with.')).toBeInTheDocument();
-    expect(groundsCard.getByRole('button', { name: 'तैयार करें' })).toBeInTheDocument();
+    expect(groundsCard.getByRole('button', { name: 'यह खंड तैयार करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('combobox', { name: 'संस्करण' })).toBeInTheDocument();
     expect(groundsCard.getByRole('textbox', { name: 'संस्करण के लिए निर्देश' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'संशोधित करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'स्वीकृत करें' })).toBeInTheDocument();
-    expect(card(CAUSE_TITLE).getByText('ऐप इसे फ़ाइल बनाते समय प्रविष्टि टैब से भर देता है।')).toBeInTheDocument();
+    expect(card(CAUSE_TITLE).getByText('ऐप इसे फ़ाइल बनाते समय सार से भर देता है।')).toBeInTheDocument();
     expect(englishLeft(document.body, [...TITLES, 'The order was not complied with.'])).toEqual([]);
   });
 
@@ -73,22 +73,22 @@ describe('SectionsScreen in Hindi', () => {
     expect(englishLeft(document.body, [...TITLES, 'The model did not answer'])).toEqual([]);
   });
 
-  it('keeps Generate disabled in Hindi while that section is busy', () => {
+  it('keeps Draft this section disabled in Hindi while that section is busy', () => {
     renderHindi(<SectionsScreen {...props({ busy: 'synopsis' })} />);
-    expect(card(SYNOPSIS).getByRole('button', { name: 'तैयार करें' })).toBeDisabled();
-    expect(card(GROUNDS).getByRole('button', { name: 'तैयार करें' })).not.toBeDisabled();
+    expect(card(SYNOPSIS).getByRole('button', { name: 'यह खंड तैयार करें' })).toBeDisabled();
+    expect(card(GROUNDS).getByRole('button', { name: 'यह खंड तैयार करें' })).not.toBeDisabled();
     expect(englishLeft(document.body, TITLES)).toEqual([]);
   });
 
   it('sends the same section id from Hindi as from English', async () => {
     const hindi = props({ sections: { grounds } });
     renderHindi(<SectionsScreen {...hindi} />);
-    await userEvent.click(card(GROUNDS).getByRole('button', { name: 'तैयार करें' }));
+    await userEvent.click(card(GROUNDS).getByRole('button', { name: 'यह खंड तैयार करें' }));
     cleanup();
 
     const english = props({ sections: { grounds } });
     render(<SectionsScreen {...english} />);
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Generate' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Draft this section' }));
     expect(hindi.onGenerate).toHaveBeenCalledWith('grounds');
     expect(english.onGenerate).toHaveBeenCalledWith('grounds');
   });

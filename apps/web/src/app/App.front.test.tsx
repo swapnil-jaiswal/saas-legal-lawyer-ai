@@ -143,7 +143,7 @@ describe('a draft that is open is the only thing on the page', () => {
     await screen.findByRole('button', { name: 'Connect Google Drive' });
     await openDraft();
 
-    expect(screen.getByRole('heading', { name: TITLE })).toBeVisible();
+    expect(workspaceHeading()).toBeVisible();
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
 
     // Nothing of the drafts view: no meter, no Drive box, no new-draft form, no list, no due list.
@@ -212,7 +212,7 @@ describe('a draft that is open is the only thing on the page', () => {
     await userEvent.click(within(screen.getByRole('region', { name: 'Thu 2026-12-10' })).getByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
-    expect(screen.getByRole('heading', { name: TITLE })).toBeVisible();
+    expect(workspaceHeading()).toBeVisible();
   });
 
   it('puts the keyboard on the draft heading the moment a draft opened from the week is drawn', async () => {
@@ -402,7 +402,7 @@ describe('closing the draft', () => {
     await goTo('मसौदे');
     await userEvent.click(await screen.findByRole('button', { name: TITLE }));
     // The draft's own name is the same in both languages; the words around it are the catalogue's.
-    await screen.findByRole('heading', { name: TITLE });
+    await waitFor(() => expect(workspaceHeading()).toBeVisible());
 
     // The other new words of the piece sit in the same menu, from the same catalogue.
     await openDraftActions('मसौदे की कार्रवाइयाँ');
@@ -562,7 +562,9 @@ describe('what another draft or another device does to the open draft', () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE }, body([person]))]);
     const { sync } = renderApp({ fake });
     await openDraft();
-    await userEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    // The preview is the sheet opened by "Review masked text" in the order step now.
+    await userEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(school);
     fake.rows.set('d1', record({ id: 'd1', title: TITLE, versions: { [DEVICE]: 1, other: 1 }, revision: 2 },
       body([person, { ...person, id: 'h1', role: 'other_person', order: 2, name: school, hidden: true }])));

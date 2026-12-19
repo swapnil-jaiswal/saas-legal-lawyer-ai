@@ -2,7 +2,7 @@
 // import produced. Everything here is told to the panel by props: the accepted types, the
 // words shown for a result and the decision about text that is waiting. The panel never
 // shows a file name, and never keeps the imported text itself.
-import { useId, useState } from 'react';
+import { createContext, useContext, useId, useState } from 'react';
 import type { ChangeEvent, CSSProperties, FC } from 'react';
 import type { ImportPanelProps } from '../../contract45';
 import { useT } from '../../i18n/language';
@@ -45,6 +45,11 @@ const buttonStyle: CSSProperties = {
 };
 
 const questionStyle: CSSProperties = { ...sectionStyle, padding: 0, marginTop: 16 };
+
+// Inside the "Choose a file" choice of the order step (PasteEntry), the panel sits flush in the card above it and
+// drops its own heading and intro heading line: the choice already names the area, so no heading repeats it. On its
+// own (the annexures step) the panel renders exactly as before.
+export const ImportEmbeddedContext = createContext(false);
 
 // The pasted words stay in the browser, keyed by the draft's own random id from the address, so a tab switch or
 // another draft replacing this one does not lose a long paste. Keep or Discard clears them, and a deleted draft's entry
@@ -105,6 +110,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
     questionHint: useId(),
   };
   const t = useT();
+  const embedded = useContext(ImportEmbeddedContext);
   const scope = draftScope();
   const [pasted, setPastedState] = useState(() => (scope === '' ? '' : pastedByDraft.get(scope) ?? ''));
   const setPasted = (value: string): void => {
@@ -134,11 +140,18 @@ export const ImportPanel: FC<ImportPanelProps> = ({
   };
 
   return (
-    <section className="card" style={sectionStyle} aria-labelledby={ids.heading}>
-      <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }} id={ids.heading}>
-        <Icon name="upload" size={18} />
-        {t('annexures.import.heading')}
-      </h2>
+    <section
+      className={embedded ? undefined : 'card'}
+      style={embedded ? { ...sectionStyle, padding: 0 } : sectionStyle}
+      aria-label={embedded ? t('annexures.import.heading') : undefined}
+      aria-labelledby={embedded ? undefined : ids.heading}
+    >
+      {embedded ? null : (
+        <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }} id={ids.heading}>
+          <Icon name="upload" size={18} />
+          {t('annexures.import.heading')}
+        </h2>
+      )}
       <p className="muted">{t('annexures.import.intro')}</p>
 
       <div style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16 }}>

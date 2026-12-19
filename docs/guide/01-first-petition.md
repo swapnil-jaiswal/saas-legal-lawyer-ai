@@ -14,31 +14,31 @@ The full account rules are on [signing in and the approved list](02-sign-in.md).
 
 ## Minutes 2 to 4: start the draft
 
-The app opens on "Due". Choose "Drafts" and fill in "Title" and "Paper size". The paper sizes come from the court format.
+The app opens on "Due". Choose "Drafts", fill in "Title", pick a "Document type" (the choices are "Writ petition", "Stay application only" and "Other document types") and a "Draft language", then choose "Paper size".
 
-Press "Create draft". The new draft then appears in the list. Open it by its title.
+Press "Create and open draft". The new draft opens itself on its "Overview".
 
-The draft opens on the "Entry" tab. The other tabs are "Preview", "Sections", "Questions", "Authorities" and "Export".
+The draft has four stages: "Brief", "Draft", "Authorities" and "Check and download". "Brief" is cut into steps under "Steps of the brief": "Overview", "The order and the facts", "Parties", "Questions about the case", "Court and counsel", "Annexures", "Facts and dates" and "Hearing diary". On a laptop the steps stand in a rail on the left, one step at a time; the foot button reads "Next:" and the name of the next step. On a phone every step is a fold you open.
 
 ## Minutes 4 to 8: paste the order and the facts
 
-The "Entry" tab opens on "Paste the matter". Paste the text of the order under "Impugned order". Type the facts you are willing to swear to under "Bare facts", one event per line.
+The "Brief" stage opens on "Overview". Open the step "The order and the facts". The order box has two choices, "Type or paste" and "Choose a file". Paste the text of the order under "Impugned order". Type the facts you are willing to swear to under "Bare facts", one event per line.
 
-Then add the parties. Press "Add party", type the name in "Name" and pick the "Role". If a party is written in two ways, put the other spellings in "Aliases".
+Then open the step "Parties" and add the parties. Press "Add party"; a side sheet opens with "Name as it should appear in court" (the field is "Name") and "Choose the role". If a party is written in two ways, open "Address and other details" and put the other spellings under "Other spellings of this name" with "Add another spelling". Press "Close" when the party is done.
 
-The app then asks its questions. Answer what you can and leave the rest for later. The page [the questions the app asks](05-questions.md) explains them.
+Open the step "Questions about the case". The app asks its questions; on a laptop one topic at a time with "Not applicable", "Answer later" and "Next topic". Answer what you can and leave the rest for later. The page [the questions the app asks](05-questions.md) explains them.
 
 ## Minutes 8 to 10: read the masked text
 
-Open "Preview". The page shows "Masked text", which is the exact text that leaves your browser.
+On the step "The order and the facts" press "Review masked text". A sheet headed "Preview" opens and shows "Masked text", which is the exact text that leaves your browser.
 
 Read it. Check that no name is still in plain view. If a heading says "Names not masked", add those names to the register, then press "Refresh preview".
 
-When the text looks right, press "Confirm and send".
+When the text looks right, press "Confirm and send" on the sheet.
 
 ## Minutes 10 to 14: draft the sections
 
-Open "Sections". Each section that the drafting step writes has a "Generate" button. The parts the app builds itself, such as the cause title, have none.
+Open the stage "Draft". It opens as "Reading view", the petition on paper; press "Edit sections" for the cards. Each section that the drafting step writes has a "Draft this section" button. The parts the app builds itself, such as the cause title, have none.
 
 Read every paragraph. To change one, type an instruction in "Revision instruction" and press "Revise". A new revision is made and the old one is kept.
 
@@ -54,9 +54,9 @@ The four checks are explained on [the authorities and the four checks](08-author
 
 ## Minutes 17 to 19: the Word file
 
-Open "Export". Read the list under "Before the file is written". The lines that need you say "Blocked" or "Warning". The checks that passed are only counted, behind one button.
+Open "Check and download". The verdict line comes first, then the list under "Before the file is written". The lines that need you say "Blocked" or "Warning". The checks that passed are only counted, behind one button.
 
-Press "Download" when no line is blocked. Your browser writes the file and saves it to your downloads folder.
+Press "Download Word file" when no line is blocked. Your browser writes the file and saves it to your downloads folder.
 
 What to look at in Word is on [the Word file and what to check in Word](10-the-word-file.md).
 
@@ -66,4 +66,4 @@ Open "Backup". Type a password twice and press "Export backup", then "Download b
 
 ## After the first one
 
-Read [the list to read before you sign](17-before-you-sign.md) before your first filing. Every output of the app is a first draft, and the last read is yours.
+Read [the list to read before you sign](17-before-you-sign.md) before your first filing. Every stage ends with the same line, "Every output is a first draft. Read it through and check it before you rely on it.", and the last read is yours.

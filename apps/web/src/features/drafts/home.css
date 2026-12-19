@@ -1,0 +1,64 @@
+/* Stage 6: owned by piece H; nobody else edits this file. */
+
+/* The top of Due (item 13): one filled button and one outline button beside it; both wrap on a phone. */
+.continue-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 16px;
+}
+
+.continue-card > button {
+  flex: 0 1 auto;
+}
+
+/* New draft (item 11): three document-type choices as 56 px rows, a radio one per row. */
+.draft-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.draft-choice-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  cursor: pointer;
+}
+
+.draft-choice-row:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.draft-choice-row input {
+  flex: 0 0 auto;
+}
+
+.draft-choice-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .draft-choice-row {
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+}

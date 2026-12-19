@@ -1,6 +1,6 @@
 // Expects export SectionsScreen: React component taking SectionsScreenProps (apps/web/src/contract.ts) from './SectionsScreen'.
 // Labels: tabs "Petition" and "Stay application" (document switch); one region per section of the current document,
-// named by SectionSpec.title and holding a heading with that title, in catalogue order; a "Generate" button only on
+// named by SectionSpec.title and holding a heading with that title, in catalogue order; a "Draft this section" button only on
 // model-built sections (disabled while busy is that section); a "Check for contradictions" button; error text in an
 // element with role alert. Per-section card labels are listed in SectionCard.test.tsx.
 import { describe, expect, it, vi } from 'vitest';
@@ -40,7 +40,7 @@ describe('SectionsScreen', () => {
     const more = { contradictionsFound: 2, onOpenQuestions } as Partial<ScreenProps>;
     setup(more);
     expect(screen.getByText('2 contradictions found')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'See them in Questions' }));
+    await userEvent.click(screen.getByRole('button', { name: 'See them in the questions in the Draft stage' }));
     expect(onOpenQuestions).toHaveBeenCalledTimes(1);
   });
 
@@ -78,7 +78,7 @@ describe('SectionsScreen', () => {
     setup({ contradictionsFound: 2, contradictionCoverage: 'partial', onOpenQuestions: () => {} } as Partial<ScreenProps>);
     expect(screen.getByText(/2 contradictions found/)).toBeInTheDocument();
     expect(screen.getByText(/reads only some sections/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'See them in Questions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'See them in the questions in the Draft stage' })).toBeInTheDocument();
   });
 
   it('says nothing about contradictions before the check is pressed', () => {
@@ -121,21 +121,21 @@ describe('SectionsScreen', () => {
     expect(p.onDocument).toHaveBeenLastCalledWith('petition');
   });
 
-  it('code-built sections have no Generate', () => {
+  it('code-built sections have no Draft this section', () => {
     setup();
-    expect(within(region('Cause title')).queryByRole('button', { name: 'Generate' })).not.toBeInTheDocument();
-    expect(within(region('List of dates')).queryByRole('button', { name: 'Generate' })).not.toBeInTheDocument();
+    expect(within(region('Cause title')).queryByRole('button', { name: 'Draft this section' })).not.toBeInTheDocument();
+    expect(within(region('List of dates')).queryByRole('button', { name: 'Draft this section' })).not.toBeInTheDocument();
   });
 
-  it('Generate on a model section calls onGenerate with its id', async () => {
+  it('Draft this section on a model section calls onGenerate with its id', async () => {
     const p = setup();
-    await userEvent.click(within(region('Grounds')).getByRole('button', { name: 'Generate' }));
+    await userEvent.click(within(region('Grounds')).getByRole('button', { name: 'Draft this section' }));
     expect(p.onGenerate).toHaveBeenCalledWith('grounds');
   });
 
-  it('Generate is disabled while that section is busy', () => {
+  it('Draft this section is disabled while that section is busy', () => {
     setup({ busy: 'synopsis' });
-    expect(within(region('Synopsis')).getByRole('button', { name: 'Generate' })).toBeDisabled();
+    expect(within(region('Synopsis')).getByRole('button', { name: 'Draft this section' })).toBeDisabled();
   });
 
   it('shows the error', () => {
@@ -223,6 +223,25 @@ describe('SectionsScreen: opening a paragraph', () => {
       rerender(<SectionsScreen {...p}
         focusParagraph={{ sectionId: 'grounds', paragraphId: 'g1', nonce: 2 }} />);
       expect(document.activeElement).toBe(second);
+    } finally {
+      if (had) HTMLElement.prototype.scrollIntoView = original;
+      else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    }
+  });
+
+  it('scrolls the section card into view and focuses its heading when the paragraph id is empty', () => {
+    const scrolled: Element[] = [];
+    const original = HTMLElement.prototype.scrollIntoView;
+    const had = Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'scrollIntoView');
+    const spy = vi.fn(function (this: HTMLElement) { scrolled.push(this); });
+    HTMLElement.prototype.scrollIntoView = spy as unknown as typeof original;
+    try {
+      const p = props();
+      render(<SectionsScreen {...p} focusParagraph={{ sectionId: 'grounds', paragraphId: '', nonce: 4 }} />);
+      const heading = document.querySelector('#section-grounds h2');
+      expect(heading).not.toBeNull();
+      expect(document.activeElement).toBe(heading);
+      expect(scrolled).toEqual([heading]);
     } finally {
       if (had) HTMLElement.prototype.scrollIntoView = original;
       else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;

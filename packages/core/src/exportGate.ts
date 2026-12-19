@@ -23,7 +23,8 @@ import { realParties } from './hiddenWords';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
+  'details_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed',
+  'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
 const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraph.text.trim() !== '';
@@ -321,10 +322,11 @@ function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] 
 
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
 // parties have a role the cause title does not print. The count is a number; no name is ever listed. A hidden word is
-// no party and is never counted (hiddenWords.ts).
+// no party and is never counted (hiddenWords.ts). A party whose role the advocate has not chosen yet is not counted
+// as a party of the placeholder role: it is reported by partyRoleRepairs below.
 function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   const typed = m.caseDetails ?? {};
-  const real = realParties(m.parties);
+  const real = realParties(m.parties).filter((party) => party.roleChosen !== false);
   const detail: string[] = [];
   for (const { field, label } of DETAIL_LABELS) {
     const value = typed[field];
@@ -343,6 +345,17 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   return detail;
 }
 
+// Named parties added in the register whose role the advocate has not chosen yet. Each is named so the check screen
+// can list the repair ("Choose a role for <party>") and link to the Party register; a blank new row is not named and
+// is the register's own business. Hidden words are no party and never have the flag.
+function partyRoleRepairs(m: MatterBodyV1): string[] {
+  return realParties(m.parties)
+    .filter((party) => party.roleChosen === false && party.name.trim() !== '')
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((party) => `Choose a role for ${party.name.trim()}`);
+}
+
 export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => {
   const document = input.documentId ?? 'petition';
   // A document type this build has no definition for cannot be laid out at all: no filing order, no sections, no
@@ -358,6 +371,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   const citations = citationReport(input.matter, document, input.template, input.selfCheckedCitations ?? []);
   const annexures = annexureGaps(input.annexures);
   const details = detailGaps(input.matter, document, input.template);
+  const partyRoles = partyRoleRepairs(input.matter);
   const refs = missingReferences(input.matter, document, input.template);
   const tokens = tokenPlaces(input.matter, document, input.template);
   const placeholders = placeholderPlaces(input.matter, document, input.template);
@@ -380,6 +394,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     annexures: { status: annexures.gap ? 'warn' : 'pass', detail: annexures.detail },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
     details_missing: { status: details.length > 0 ? 'warn' : 'pass', detail: details },
+    // A named party without a role is held back before the file is written: the cause title could not print it
+    // under a role the advocate never picked. Each line names the party and the repair.
+    party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
     // What is missing is said before the download: the file can still be written, it just says so.
     sections_missing: { status: unstored.length > 0 ? 'warn' : 'pass', detail: unstored },
     // Rows of the list of dates the advocate has not confirmed are left out of the file, so they are named here, with

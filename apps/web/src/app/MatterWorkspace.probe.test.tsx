@@ -60,7 +60,7 @@ describe('MatterWorkspace: no Indian Kanoon request to learn whether the service
     const relay = fakeFetch();
     mount({ body: matter(), fetchImpl: relay.impl });
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Authorities' })).toBeInTheDocument());
-    for (const tab of ['Entry', 'Preview', 'Sections', 'Questions', 'Authorities', 'Export']) {
+    for (const tab of ['Brief', 'Draft', 'Authorities', 'Check and download']) {
       openTab(tab);
       await waitFor(() => expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true'));
     }

@@ -172,7 +172,7 @@ describe('S3B-6: the panel on the Export tab of a draft', () => {
     await tick(1500);
     expect((rows.get('d1')?.body as Record<string, unknown>)['pdf-filing']).toEqual(damaged);
     // The Word export of the same draft still goes to the advocate's own machine.
-    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
     await tick(200);
     expect(clicks).toHaveLength(1);
     expect(clicks[0]!.download).toMatch(/\.docx$/);

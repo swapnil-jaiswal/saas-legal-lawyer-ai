@@ -37,7 +37,7 @@ const renderPanel = (over: Partial<Parameters<typeof ExportPanel>[0]> = {}) => {
 const rowOf = (id: ExportGateItemId): HTMLElement => screen.getByText(nameOf(id)).closest('li') as HTMLElement
 /** Presses the quiet button that unfolds the rows that passed. */
 const unfoldPassed = async (): Promise<void> => {
-  await userEvent.click(screen.getByRole('button', { name: / checks? passed$/ }))
+  await userEvent.click(screen.getByRole('button', { name: /^Show \d+ passed checks?$/ }))
 }
 
 describe('ExportPanel', () => {
@@ -53,7 +53,7 @@ describe('ExportPanel', () => {
     expect(within(item).getByText('bench')).toBeInTheDocument()
     expect(within(item).getByText('2 parties whose role is not printed')).toBeInTheDocument()
     expect(within(item).getByText('Warning')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Download Word file' })).toBeEnabled()
   })
 
   it('names the places a citation, a reference or a missing name stands at', () => {
@@ -66,12 +66,12 @@ describe('ExportPanel', () => {
     expect(within(rowOf('refs_missing')).getByText('Grounds: 2 references')).toBeInTheDocument()
     expect(within(rowOf('token_unknown')).getByText('Grounds, paragraph 2')).toBeInTheDocument()
     // A warning never stops the download; the blocking token does.
-    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download Word file' })).toBeDisabled()
   })
 
   it('Download is enabled when the gate allows and calls onExport once', async () => {
     const props = renderPanel()
-    const button = screen.getByRole('button', { name: 'Download' })
+    const button = screen.getByRole('button', { name: 'Download Word file' })
     expect(button).toBeEnabled()
     await userEvent.click(button)
     expect(props.onExport).toHaveBeenCalledTimes(1)
@@ -79,7 +79,7 @@ describe('ExportPanel', () => {
 
   it('Download is disabled when the gate blocks', async () => {
     const props = renderPanel({ gate: mixedGate })
-    const button = screen.getByRole('button', { name: 'Download' })
+    const button = screen.getByRole('button', { name: 'Download Word file' })
     expect(button).toBeDisabled()
     await userEvent.click(button)
     expect(props.onExport).not.toHaveBeenCalled()
@@ -87,13 +87,13 @@ describe('ExportPanel', () => {
 
   it('Download is disabled while busy', () => {
     renderPanel({ busy: true })
-    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download Word file' })).toBeDisabled()
   })
 
   // Point 3: Download is the one primary button, and while it is off the reason stands directly under it.
   it('puts the reason for a closed Download directly under it, in a line the button points at', () => {
     renderPanel({ gate: mixedGate })
-    const button = screen.getByRole('button', { name: 'Download' })
+    const button = screen.getByRole('button', { name: 'Download Word file' })
     expect(button).toHaveClass('btn-primary')
     const reason = screen.getByText('Download is off until the blocked points above are cleared.')
     expect(button.nextElementSibling).toBe(reason)
@@ -102,14 +102,14 @@ describe('ExportPanel', () => {
 
   it('says the file is being made while it is busy, under the button', () => {
     renderPanel({ busy: true })
-    const button = screen.getByRole('button', { name: 'Download' })
+    const button = screen.getByRole('button', { name: 'Download Word file' })
     const reason = screen.getByText('The file is being made. Download is off until it is ready.')
     expect(button).toHaveAttribute('aria-describedby', reason.id)
   })
 
   it('says nothing under Download when it is on', () => {
     renderPanel()
-    expect(screen.getByRole('button', { name: 'Download' })).not.toHaveAttribute('aria-describedby')
+    expect(screen.getByRole('button', { name: 'Download Word file' })).not.toHaveAttribute('aria-describedby')
     expect(screen.queryByText(/Download is off/)).not.toBeInTheDocument()
   })
 
@@ -140,10 +140,10 @@ describe('ExportPanel', () => {
     expect(within(rowOf('annexures')).getByText('Warning')).toBeInTheDocument()
     // Every other check passed, and none of them takes a row of its own until the quiet button is pressed.
     const passed = ids.length - 2
-    expect(screen.queryByText(nameOf('import_pending'))).not.toBeInTheDocument()
+    expect(screen.getByText(nameOf('import_pending'))).not.toBeVisible()
     await unfoldPassed()
     expect(within(rowOf('import_pending')).getByText('Pass')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: `${String(passed)} checks passed` })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `Show ${String(passed)} passed checks` })).toBeInTheDocument()
   })
 
   it('a blocked item names the step to take through gateText', () => {
@@ -259,7 +259,7 @@ describe('ExportPanel', () => {
     const documentAndPaper = screen.getByRole('region', { name: 'Export' })
     const checks = screen.getByRole('region', { name: 'Before the file is written' })
     const checklist = screen.getByRole('region', { name: 'Before filing' })
-    const download = screen.getByRole('button', { name: 'Download' })
+    const download = screen.getByRole('button', { name: 'Download Word file' })
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
     expect(before(documentAndPaper, checks)).toBe(true)
@@ -273,5 +273,48 @@ describe('ExportPanel', () => {
     await userEvent.click(within(rowOf('citations')).getByRole('button', { name: 'Fix this in Authorities' }))
     expect(onRepair).toHaveBeenCalledTimes(1)
     expect(onRepair).toHaveBeenCalledWith('authorities')
+  })
+})
+
+describe('the check and download layout (decision 6.9)', () => {
+  const PANEL: Parameters<typeof ExportPanel>[0] = {
+    documentId: 'petition', onDocument: vi.fn(),
+    paperOptions: [{ value: 'A4', label: 'Sheet Alpha' }, { value: 'legal', label: 'Sheet Beta' }],
+    paperSize: 'A4', onPaperSize: vi.fn(), gate: passGate, gateText: vi.fn(gateText), unconfirmed: [],
+    templateName: 'Made-up Bench Format', templateRevision: 7, indexNote: 'Made-up index note.',
+    fileNamePreview: 'zorvan-quillfeather-petition.docx', busy: false, error: null, lastExportAt: null,
+    exportWarnings: [], onExport: vi.fn(), onBackup: vi.fn(),
+  }
+
+  it('puts one 720 px form-pane column, then a foot bar with the one filled primary button', () => {
+    const view = render(<ExportPanel {...PANEL} />)
+    const button = screen.getByRole('button', { name: 'Download Word file' })
+    expect(button).toHaveClass('btn-primary')
+    // The one filled button of the panel.
+    expect(view.container.querySelectorAll('button.btn-primary')).toHaveLength(1)
+    const pane = view.container.querySelector('.form-pane')
+    expect(pane).not.toBeNull()
+    expect(pane).toContainElement(screen.getByRole('region', { name: 'Export' }))
+    expect(pane).not.toContainElement(button)
+    expect(view.container.querySelector('.check-foot')).toContainElement(button)
+    // The verdict is said before the button is reached.
+    expect(screen.getByText('Ready to download')).toHaveClass('check-verdict', 'callout--ok')
+  })
+
+  it('shows the receipt after a download, with the file name, and not before', () => {
+    const view = render(<ExportPanel {...PANEL} />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    view.rerender(<ExportPanel {...PANEL} lastExportAt="2026-12-12T10:00:00.000Z" />)
+    const receipt = screen.getByRole('status')
+    expect(receipt).toHaveClass('download-receipt')
+    expect(receipt).toHaveTextContent('zorvan-quillfeather-petition.docx')
+    expect(receipt).toHaveTextContent('Download started. Look in Downloads.')
+    expect(receipt).toHaveTextContent('This document has not been filed in court.')
+  })
+
+  it('shows no receipt for a download made in an earlier visit', () => {
+    render(<ExportPanel {...PANEL} lastExportAt="2026-12-12T10:00:00.000Z" />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByText(/Last export/)).toBeInTheDocument()
   })
 })

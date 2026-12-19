@@ -3,12 +3,14 @@ import type * as M from '@arzi/core/matter';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { toPromptMatter } from '@arzi/core/sections';
+import { translate } from '@arzi/core/i18n';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
-const NO_CONFIRMED_FACT = 'Confirm at least one fact on the Entry tab first';
+// The stage 6 words, read from the catalogue: the facts live in the Brief step Facts and dates, not an Entry tab.
+const NO_CONFIRMED_FACT = translate('en', 'workspace.msg.confirm_fact_first');
 const CUT_OFF = 'The answer stopped before its end, so it was not used. Your section is as it was. Draft it again, or ask for a shorter section';
 const INVALID_OUTPUT = 'The model answer is not a section this app can read';
 

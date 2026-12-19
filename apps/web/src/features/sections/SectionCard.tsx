@@ -296,13 +296,13 @@ export const SectionCard = ({
             style={iconButtonStyle}
             onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
-            {t('sections.generate')}
+            {t('stagesix_paper.draft_section')}
           </button>
           {needsFact ? (
             <>
               <span className="muted" style={emptyStyle}>{t('workspace.msg.confirm_fact_first')}</span>
               {onOpenEntry === undefined ? null : (
-                <button type="button" onClick={onOpenEntry}>{t('workspace.msg.open_entry_tab')}</button>
+                <button type="button" onClick={onOpenEntry}>{t('stagesix_paper.check_facts')}</button>
               )}
             </>
           ) : null}

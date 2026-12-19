@@ -13,7 +13,7 @@ import type { Question } from '@arzi/core/matter';
 
 const modPath = './QuestionsPanel';
 const { QuestionsPanel, resetPendingAnswers } = (await import(/* @vite-ignore */ modPath)) as {
-  QuestionsPanel: ComponentType<QuestionsPanelProps>; resetPendingAnswers(): void;
+  QuestionsPanel: ComponentType<QuestionsPanelProps & { showHeading?: boolean }>; resetPendingAnswers(): void;
 };
 
 beforeEach(() => {
@@ -125,5 +125,14 @@ describe('QuestionsPanel', () => {
     expect(screen.getByText('2 questions left before the limit')).toBeInTheDocument();
     for (const b of openList().getAllByRole('button', { name: 'Dismiss' })) expect(b).toBeEnabled();
     for (const t of openList().getAllByRole('textbox', { name: 'Answer' })) expect(t).toBeEnabled();
+  });
+
+  it('draws its h2 Questions inside the panel only when showHeading is true', () => {
+    const base: QuestionsPanelProps = { questions: [open1], contradictions: [], limit: null,
+      onAnswer: vi.fn(), onDismiss: vi.fn() };
+    const { rerender } = render(<QuestionsPanel {...base} />);
+    expect(screen.queryByRole('heading', { level: 2, name: 'Questions' })).not.toBeInTheDocument();
+    rerender(<QuestionsPanel {...base} showHeading />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Questions' })).toBeInTheDocument();
   });
 });

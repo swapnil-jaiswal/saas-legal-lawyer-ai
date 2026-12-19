@@ -125,20 +125,20 @@ describe('SectionCard', () => {
 // state names the one button that carries it, and a card never carries it twice.
 const hasPrimary = (element: HTMLElement): boolean => element.className.includes('btn-primary');
 const primaryIn = (region: ReturnType<typeof card>) => region.queryAllByRole('button').filter(hasPrimary);
-const FILLED_BY_THE_APP = 'The app fills this in from the Entry tab when the file is made.';
+const FILLED_BY_THE_APP = 'The app fills this in from the Brief when the file is made.';
 
 describe('SectionCard: the one next step', () => {
-  it('marks Generate while the section has no draft, and nothing else', () => {
+  it('marks Draft this section while the section has no draft, and nothing else', () => {
     setup({ catalogue: [spec('grounds', 'Grounds'), spec('affidavit', 'Affidavit')], sections: {} });
-    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Generate' }) as HTMLElement)).toBe(true);
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Draft this section' }) as HTMLElement)).toBe(true);
     expect(primaryIn(card('Grounds'))).toHaveLength(1);
     expect(primaryIn(card('Affidavit'))).toHaveLength(1);
   });
 
-  it('marks Approve while the draft is not approved, and leaves Generate and Revise plain', () => {
+  it('marks Approve while the draft is not approved, and leaves Draft this section and Revise plain', () => {
     setup();
     expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Approve' }) as HTMLElement)).toBe(true);
-    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Generate' }) as HTMLElement)).toBe(false);
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Draft this section' }) as HTMLElement)).toBe(false);
     expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Revise' }) as HTMLElement)).toBe(false);
     expect(primaryIn(card('Grounds'))).toHaveLength(1);
   });

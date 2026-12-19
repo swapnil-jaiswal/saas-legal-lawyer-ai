@@ -15,6 +15,7 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
 import { useS2T } from '../authorities/s2Words';
+import './checkDownload.css';
 
 /**
  * The items whose detail is a list of places in the advocate's own file, with the name the list is read out as. Each
@@ -23,6 +24,7 @@ import { useS2T } from '../authorities/s2Words';
 export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   citations: 'export_panel.places.citations',
   details_missing: 'export_panel.places.details_missing',
+  party_role_missing: 'design_k3.party_roles_places',
   refs_missing: 'export_panel.places.refs_missing',
   token_unknown: 'export_panel.places.token_unknown',
   placeholder_left: 'export_panel.places.placeholder_left',
@@ -35,7 +37,7 @@ const sectionTitleKey = (title: string): string =>
   `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
 
 /**
- * The words the Entry tab names each case detail by, keyed by the field whose label the gate reports when it is blank.
+ * The words the Brief stage names each case detail by, keyed by the field whose label the gate reports when it is blank.
  * The label itself is read from printedTexts, so the two lists cannot drift: the gate keeps its own value and only the
  * screen reads it in the words of the field an advocate fills in.
  */
@@ -76,6 +78,9 @@ const DATE_WORD_KEY: ReadonlyMap<string, string> = new Map(
 /** A party whose role is not printed on the file: the gate reports the count, the screen counts it in its own words. */
 const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whose role is not printed)$/;
 
+/** A named party still without a role: the gate names the party, the screen speaks its own words around it. */
+const PARTY_ROLE_REPAIR = /^Choose a role for (.+)$/;
+
 /**
  * One label of the gate, in the words of the screen. The English screen shows the label exactly as the check reports it
  * (the check's own value, never rewritten), and a Hindi screen names the case details in the words of the Entry form,
@@ -88,6 +93,8 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
     return t(Number(count[1]) === 1 ? 'export_panel.detail.role_not_printed_one' : 'export_panel.detail.role_not_printed_many',
       { count: count[1] ?? '' });
   }
+  const repair = PARTY_ROLE_REPAIR.exec(label);
+  if (repair !== null) return t('design_k3.choose_role_for', { party: repair[1] ?? '' });
   const key = DETAIL_WORD.get(label);
   if (key !== undefined) return t(key);
   const dateKey = DATE_WORD_KEY.get(label);
@@ -149,8 +156,8 @@ const needRowStyle: CSSProperties = { padding: '10px 12px', margin: '0 0 8px' };
 const nameStyle: CSSProperties = { ...pageStyle, flex: '1 1 auto', fontWeight: 600, overflowWrap: 'anywhere' };
 
 /**
- * The workspace tab that fixes each blocked check whose screen is known. A blocked check with no tab here shows no
- * repair link. The tab name is read from the workspace words, so it reads in the same words as the tab strip.
+ * The stage that fixes each blocked check whose screen is known. A blocked check with no stage here shows no
+ * repair link. The stage name is read from the workspace words, so it reads in the same words as the stage strip.
  */
 const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   citations: 'authorities',
@@ -163,17 +170,19 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   token_unknown: 'entry',
   dates_unconfirmed: 'entry',
   annexures: 'export',
+  party_role_missing: 'entry',
 };
 
 /**
- * The Entry fold that holds the fix of each check repaired on Entry: case details, the import box, the parties or the
- * facts and dates. A check with no fold of its own only opens Entry.
+ * The Brief step that holds the fix of each check repaired on Brief: case details, the import box, the parties or the
+ * facts and dates. A check with no fold of its own only opens Brief.
  */
 const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
   details_missing: 'case',
   import_pending: 'import',
   token_unknown: 'parties',
   dates_unconfirmed: 'facts',
+  party_role_missing: 'parties',
 };
 
 /** More empty case-detail fields than this fold behind their count, so a long list never fills the panel. */
@@ -299,8 +308,6 @@ export const ExportChecks: FC<{
 }) => {
   const t = useT();
   const t2 = useS2T();
-  const [open, setOpen] = useState(false);
-  const passedId = useId();
   const of = (status: ExportGateItem['status']): readonly ExportGateItem[] =>
     gate.items.filter((item) => item.status === status);
   const blocked = of('block');
@@ -311,8 +318,17 @@ export const ExportChecks: FC<{
   const citationsWarns = gate.items.some((item) => item.id === 'citations' && item.status === 'warn');
   const selfCheckNote = selfChecked === true && citationsWarns ? t2('s2cite.export.self_checked') : undefined;
 
+  const ready = blocked.length === 0;
+  const verdict = ready
+    ? t('stagesix_check.verdict.ready')
+    : blocked.length === 1
+      ? t('stagesix_check.verdict.fix_one')
+      : t('stagesix_check.verdict.fix_many', { count: String(blocked.length) });
+
   return (
     <>
+      {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
+      <p className={`check-verdict callout ${ready ? 'callout--ok' : 'callout--danger'}`}>{verdict}</p>
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
@@ -322,26 +338,17 @@ export const ExportChecks: FC<{
         </ul>
       )}
       {passed.length === 0 ? null : (
-        <>
-          <button
-            type="button"
-            className="btn-quiet"
-            style={buttonStyle}
-            aria-expanded={open}
-            aria-controls={open ? passedId : undefined}
-            onClick={() => { setOpen(!open); }}
-          >
-            {t(passed.length === 1 ? 'export_panel.check_passed' : 'export_panel.checks_passed',
-              { count: String(passed.length) })}
-          </button>
-          {open ? (
-            <ul id={passedId} style={{ ...listStyle, marginTop: 4 }} aria-label={t('export_panel.passed_label')}>
-              {passed.map((item) => (
-                <CheckRow key={item.id} item={item} sentence="" />
-              ))}
-            </ul>
-          ) : null}
-        </>
+        <Fold
+          title={t(passed.length === 1 ? 'stagesix_check.passed_fold_one' : 'stagesix_check.passed_fold_many',
+            { count: String(passed.length) })}
+          defaultOpen={false}
+        >
+          <ul style={listStyle} aria-label={t('export_panel.passed_label')}>
+            {passed.map((item) => (
+              <CheckRow key={item.id} item={item} sentence="" />
+            ))}
+          </ul>
+        </Fold>
       )}
     </>
   );
@@ -467,7 +474,7 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
         onClick={onExport}
       >
         <Icon name="file-down" size={18} />
-        {t('export_panel.download_button')}
+        {t('stagesix_check.download_button')}
       </button>
       {reason === null ? null : <p id={reasonId} style={{ ...lineStyle, marginTop: 6 }}>{reason}</p>}
     </>

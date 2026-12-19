@@ -8,6 +8,7 @@ import { useMatterAutosave } from './useMatterAutosave';
 import { bodyOf, readMatter } from './matterBody';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { translate } from '@arzi/core/i18n';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -80,12 +81,14 @@ const goTab = async (name: string) => { fireEvent.click(screen.getByRole('tab', 
 // The register already holds one party, so its own Name box is the one written into. Under a loaded worker the
 // workspace takes a moment to open, so the box is waited for rather than assumed.
 const writeName = async (name: string) => {
-  // The draft already holds one party, so the parties fold opens closed; open it to reach the register's Name box.
-  const opener = await screen.findByRole('button', { name: /^Parties/ }, { timeout: 10_000 });
-  fireEvent.click(opener);
+  // The register row shows the party; its one Name box is in the sheet that its Edit button opens.
+  const edit = await screen.findByRole('button', { name: translate('en', 'stagesix_parties.edit') }, { timeout: 10_000 });
+  fireEvent.click(edit);
   const box = await screen.findByLabelText('Name', { exact: true }, { timeout: 10_000 });
   await act(async () => { fireEvent.change(box, { target: { value: name } }); });
   await settle(2);
+  // Close the sheet again so the draft's own screens are what the rest of the test reads.
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: translate('en', 'stagesix_parties.close') }));
 };
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -104,12 +107,12 @@ describe.each(ASKED.map((id) => [id, definitionFor(id)!] as const))('a request o
     render(view(store, f.impl));
     await tick(50);
     await writeName(variant.name);
-    await goTab('Sections');
+    await goTab('Draft');
 
     const leaked: string[] = [];
     for (const key of modelKeys) {
       const card = screen.getByRole('region', { name: definition.sections.find((s) => s.key === key)!.title });
-      fireEvent.click(within(card).getByRole('button', { name: 'Generate' }));
+      fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
       // Either the body is shown, or the guard refused to build one. Both mean nothing left.
       const panel = screen.queryByRole('region', { name: 'What will be sent' });
       const body = panel?.querySelector('pre')?.textContent ?? '';
@@ -129,10 +132,10 @@ describe.each(ASKED.map((id) => [id, definitionFor(id)!] as const))('a request o
     render(view(store, f.impl));
     await tick(50);
     await writeName(NAME_SPLIT);
-    await goTab('Sections');
+    await goTab('Draft');
     const key = modelKeys[0]!;
     const card = screen.getByRole('region', { name: definition.sections.find((s) => s.key === key)!.title });
-    fireEvent.click(within(card).getByRole('button', { name: 'Generate' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     const shown = panel.querySelector('pre')?.textContent ?? '';
     // The panel is real and the register name was masked before it was shown: no name, one token.

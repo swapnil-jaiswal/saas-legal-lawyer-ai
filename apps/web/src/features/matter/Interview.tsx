@@ -5,18 +5,20 @@ import type { InterviewProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { useWide } from '../../ui/useWide';
 
 // The seven topics of the plan, in plan order. The name is the interview's own wording, held as a key so it is read in
-// the interface language; the topic is the contract's key, so an answer is stored against the right topic.
+// the interface language; the topic is the contract's key, so an answer is stored against the right topic. Each topic
+// also asks its real question on the wide one-topic screen (item 12).
 const TOPICS = [
-  { topic: 'territorial_jurisdiction', titleKey: 'interview.topic.territorial_jurisdiction' },
-  { topic: 'maintainability_alternative_remedy', titleKey: 'interview.topic.maintainability_alternative_remedy' },
-  { topic: 'delay', titleKey: 'interview.topic.delay' },
-  { topic: 'earlier_proceedings', titleKey: 'interview.topic.earlier_proceedings' },
-  { topic: 'necessary_parties', titleKey: 'interview.topic.necessary_parties' },
-  { topic: 'urgency', titleKey: 'interview.topic.urgency' },
-  { topic: 'deponent_authority', titleKey: 'interview.topic.deponent_authority' },
-] as const satisfies readonly { topic: InterviewKey; titleKey: string }[];
+  { topic: 'territorial_jurisdiction', titleKey: 'interview.topic.territorial_jurisdiction', questionKey: 'stagesix_questions.question.territorial_jurisdiction' },
+  { topic: 'maintainability_alternative_remedy', titleKey: 'interview.topic.maintainability_alternative_remedy', questionKey: 'stagesix_questions.question.maintainability_alternative_remedy' },
+  { topic: 'delay', titleKey: 'interview.topic.delay', questionKey: 'stagesix_questions.question.delay' },
+  { topic: 'earlier_proceedings', titleKey: 'interview.topic.earlier_proceedings', questionKey: 'stagesix_questions.question.earlier_proceedings' },
+  { topic: 'necessary_parties', titleKey: 'interview.topic.necessary_parties', questionKey: 'stagesix_questions.question.necessary_parties' },
+  { topic: 'urgency', titleKey: 'interview.topic.urgency', questionKey: 'stagesix_questions.question.urgency' },
+  { topic: 'deponent_authority', titleKey: 'interview.topic.deponent_authority', questionKey: 'stagesix_questions.question.deponent_authority' },
+] as const satisfies readonly { topic: InterviewKey; titleKey: string; questionKey: string }[];
 
 type Topic = (typeof TOPICS)[number];
 
@@ -69,6 +71,15 @@ const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', align
 
 const progressStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 };
 
+// Item 12: one topic per screen on a wide screen. Topic as a quiet heading, the real question at 18px semibold, the
+// topic names as a short row above it and the two ways out under the answer box.
+const topicRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px' };
+const currentTopicButtonStyle: CSSProperties = { fontWeight: 600, borderColor: 'var(--accent)', background: 'var(--tint)' };
+const wideTopicStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', padding: 0, minWidth: 0 };
+const topicHeadingStyle: CSSProperties = { margin: '0 0 6px', fontSize: 15, fontWeight: 600, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
+const questionStyle: CSSProperties = { display: 'block', margin: '0 0 10px', fontSize: 18, fontWeight: 600, lineHeight: 1.4, overflowWrap: 'anywhere', wordBreak: 'break-word' };
+const wideControlStyle: CSSProperties = { ...controlStyle, marginBottom: 8 };
+
 const now = (): string => new Date().toISOString();
 
 const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
@@ -113,6 +124,45 @@ const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
   );
 };
 
+// Item 12: one topic on a wide screen, asked as a real question with its two ways out under the answer box.
+const WideTopicAsk = ({ title, question, boxId, boxKey, stored, onAnswer, onLater, onNotApplicable }: {
+  title: string;
+  question: string;
+  boxId: string;
+  boxKey: string;
+  stored: InterviewAnswer | undefined;
+  onAnswer(patch: Partial<Pick<InterviewAnswer, 'answer' | 'notApplicable'>>): void;
+  onLater(): void;
+  onNotApplicable(): void;
+}) => {
+  const t = useT();
+  const boxRef = useRef<HTMLTextAreaElement | null>(null);
+  return (
+    <div style={wideTopicStyle}>
+      <h3 style={topicHeadingStyle}>{title}</h3>
+      <label style={questionStyle} htmlFor={boxId}>{question}</label>
+      <textarea
+        id={boxId}
+        ref={boxRef}
+        style={wideControlStyle}
+        rows={4}
+        value={stored?.answer ?? ''}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onAnswer({ answer: event.target.value })}
+      />
+      <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
+        boxKey={boxKey} label={question} />
+      <div style={buttonRowStyle}>
+        <button type="button" onClick={onLater}>
+          {t('stagesix_questions.answer_later')}
+        </button>
+        <button type="button" aria-pressed={stored?.notApplicable ?? false} onClick={onNotApplicable}>
+          {t('interview.not_applicable')}
+        </button>
+      </div>
+    </div>
+  );
+};
+
 // The seven-topic interview with a full-form switch. Answers and stay choices are controlled by
 // the workspace: the component only reports what the advocate typed or ticked, with the topic key.
 export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange }: InterviewProps) => {
@@ -120,6 +170,8 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
   const fieldId = useId();
   const reliefRef = useRef<HTMLTextAreaElement | null>(null);
   const [index, setIndex] = useState(0);
+  const wide = useWide();
+  const oneAtATime = wide && mode === 'interview';
 
   const current = TOPICS[index] ?? TOPICS[0];
 
@@ -154,6 +206,31 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
     );
   };
 
+  const goTo = (next: number): void => {
+    setIndex(Math.max(0, Math.min(TOPICS.length - 1, next)));
+  };
+
+  // Item 12, on a wide screen: one topic per screen as a real question.
+  const renderWideTopic = (topic: Topic) => {
+    const title = t(topic.titleKey);
+    const question = t(topic.questionKey);
+    const stored = answerFor(topic.topic);
+    const boxId = `${fieldId}-${topic.topic}`;
+    return (
+      <WideTopicAsk
+        key={topic.topic}
+        title={title}
+        question={question}
+        boxId={boxId}
+        boxKey={`interview:${topic.topic}:answer`}
+        stored={stored}
+        onAnswer={(patch) => reportAnswer(topic.topic, patch)}
+        onLater={() => goTo(index + 1)}
+        onNotApplicable={() => reportAnswer(topic.topic, { notApplicable: true })}
+      />
+    );
+  };
+
   const stayFieldId = `${fieldId}-stay`;
   const reliefId = `${fieldId}-relief`;
 
@@ -177,24 +254,51 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
       </div>
 
       {mode === 'interview' ? (
-        <div style={{ marginTop: 12 }}>
-          <p className="muted" style={progressStyle}>
-            {t('interview.topic_of', { current: index + 1, total: TOPICS.length })}
-          </p>
-          {renderTopic(current)}
-          <div style={buttonRowStyle}>
-            <button type="button" onClick={() => setIndex((n) => Math.max(0, n - 1))} disabled={index === 0}>
-              {t('interview.previous')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIndex((n) => Math.min(TOPICS.length - 1, n + 1))}
-              disabled={index === TOPICS.length - 1}
-            >
-              {t('interview.next')}
-            </button>
+        oneAtATime ? (
+          <div style={{ marginTop: 12 }}>
+            <nav aria-label={t('stagesix_questions.topics_label')} style={topicRowStyle}>
+              {TOPICS.map((entry, at) => (
+                <button
+                  key={entry.topic}
+                  type="button"
+                  aria-current={at === index ? 'true' : undefined}
+                  style={at === index ? currentTopicButtonStyle : undefined}
+                  onClick={() => goTo(at)}
+                >
+                  {t(entry.titleKey)}
+                </button>
+              ))}
+            </nav>
+            {renderWideTopic(current)}
+            <div style={buttonRowStyle}>
+              <button type="button" onClick={() => goTo(index - 1)} disabled={index === 0}>
+                {t('stagesix_questions.previous_topic')}
+              </button>
+              <button type="button" onClick={() => goTo(index + 1)} disabled={index === TOPICS.length - 1}>
+                {t('stagesix_questions.next_topic')}
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div style={{ marginTop: 12 }}>
+            <p className="muted" style={progressStyle}>
+              {t('interview.topic_of', { current: index + 1, total: TOPICS.length })}
+            </p>
+            {renderTopic(current)}
+            <div style={buttonRowStyle}>
+              <button type="button" onClick={() => setIndex((n) => Math.max(0, n - 1))} disabled={index === 0}>
+                {t('interview.previous')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIndex((n) => Math.min(TOPICS.length - 1, n + 1))}
+                disabled={index === TOPICS.length - 1}
+              >
+                {t('interview.next')}
+              </button>
+            </div>
+          </div>
+        )
       ) : (
         <div style={{ marginTop: 12 }}>{TOPICS.map(renderTopic)}</div>
       )}

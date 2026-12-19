@@ -470,7 +470,7 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
   it('counts the facts and the dates the answer brought, and names the tab to check them on', async () => {
     const t = await afterExtract(sent({ facts: [fact('f1'), fact('f2'), fact('f3')],
       chronology: [date('c1'), date('c2')] }));
-    expect(t.result.current.status).toBe('3 facts and 2 dates were added. Open the Entry tab to check them.');
+    expect(t.result.current.status).toBe('3 facts and 2 dates were added. Open Facts and dates to check them.');
   });
 
   it('counts only what is new when the matter holds facts and dates already', async () => {
@@ -479,7 +479,7 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
     await act(async () => { void t.result.current.extract(); });
     await act(async () => { t.extractCall.resolve({ ok: true, usage, addedQuestions: 0,
       matter: { ...before, facts: [...before.facts, fact('f3')], chronology: [...before.chronology, date('c2')] } }); });
-    expect(t.result.current.status).toBe('1 fact and 1 date were added. Open the Entry tab to check them.');
+    expect(t.result.current.status).toBe('1 fact and 1 date were added. Open Facts and dates to check them.');
   });
 
   it('does not say drafted when the same words come back, and says so when the facts moved', async () => {
@@ -503,21 +503,21 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
 
   it('says one fact in the singular', async () => {
     const t = await afterExtract(sent({ facts: [fact('f1')] }));
-    expect(t.result.current.status).toBe('1 fact was added. Open the Entry tab to check it.');
+    expect(t.result.current.status).toBe('1 fact was added. Open Facts and dates to check it.');
   });
 
   it('says dates alone, and dates with no facts, in words that fit', async () => {
     expect((await afterExtract(sent({ chronology: [date('c1')] }))).result.current.status)
-      .toBe('1 date was added. Open the Entry tab to check it.');
+      .toBe('1 date was added. Open Facts and dates to check it.');
     expect((await afterExtract(sent({ chronology: [date('c1'), date('c2'), date('c3')] }))).result.current.status)
-      .toBe('3 dates were added. Open the Entry tab to check them.');
+      .toBe('3 dates were added. Open Facts and dates to check them.');
     expect((await afterExtract(sent({ facts: [fact('f1'), fact('f2')], chronology: [date('c1')] }))).result.current.status)
-      .toBe('2 facts and 1 date were added. Open the Entry tab to check them.');
+      .toBe('2 facts and 1 date were added. Open Facts and dates to check them.');
   });
 
   it('says so when nothing new came, rather than staying silent', async () => {
     const t = await afterExtract(sent());
-    expect(t.result.current.status).toBe('No new facts or dates were added. Open the Entry tab to check the text.');
+    expect(t.result.current.status).toBe('No new facts or dates were added. Open Facts and dates to check the text.');
   });
 
   it('says a drafted section was drafted and is to be read before it is approved', async () => {

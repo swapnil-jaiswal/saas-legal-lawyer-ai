@@ -12,13 +12,13 @@
 //   download stopped, "I checked this citation myself", the form, download allowed, the mark "checked by you, not by
 //   the app", the text changed by a revision, the check lapsed, download stopped again.
 // Labels: tabs "Entry", "Authorities", "Export", "Sections"; "Search Indian Kanoon", "Search", "Add", "Open",
-// "Mark passage", "Generate", "Confirm and send", "Check citations", "Download"; S2 words from
+// "Mark passage", "Draft this section", "Confirm and send", "Check citations", "Download"; S2 words from
 // packages/core/src/i18n-areas/s2cite.ts.
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import {
   BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta, expectNoHorizontalScroll, expectNoNameSent, modelAnswer,
-  ikAnswer, openNewDraft, openTab, readDocxPart, selectInJudgment, signIn, wordText, type Sent,
+  ikAnswer, openNewDraft, openStep, openTab, readDocxPart, selectInJudgment, signIn, wordText, type Sent,
 } from './fixtures/flow';
 
 const EMAIL = ['advocate', 'example.com'].join('@');
@@ -126,18 +126,36 @@ const fakeWorld = async (page: Page, start: IkMode) => {
 };
 
 /** Entry: two parties, bare facts, the interview answered once, the extraction confirmed fact by fact. */
-const enterMatter = async (page: Page) => {
+const enterMatter = async (page: Page, width: number) => {
+  await openStep(page, 'Parties');
   for (const name of [NAME_A, NAME_B]) {
     await page.getByRole('button', { name: 'Add party' }).click();
+    // Stage 6: a new party's role starts unchosen and holds the Word export until one is picked.
+    await page.getByLabel('Choose the role').last().selectOption({ label: 'Petitioner' });
     await page.getByLabel('Name', { exact: true }).last().fill(name);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
   }
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
-  await page.getByLabel('Not applicable').first().check();
-  await page.getByRole('button', { name: 'Next' }).click();
+  if (width >= 1024) {
+    await page.getByRole('button', { name: 'Not applicable' }).click();
+    await page.getByRole('button', { name: 'Next topic' }).click();
+  } else {
+    await page.getByLabel('Not applicable').first().check();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+  }
+  await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Review masked text' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(sheet).toBeHidden();
   await openTab(page, 'Entry');
+  await openStep(page, 'Facts and dates');
   const facts = page.getByRole('list', { name: 'Facts' });
   await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
   while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
@@ -166,8 +184,10 @@ const addAuthority = async (page: Page, width: number) => {
 /** A section drafted from the confirmed fact and the marked passage: it cites the authority on the advocate's list. */
 const draftFacts = async (page: Page) => {
   await openTab(page, 'Sections');
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
-  await card.getByRole('button', { name: 'Generate' }).click();
+  await card.getByRole('button', { name: 'Draft this section' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   // The card shows the real names again; the paragraph the model wrote cites the marked passage.
   await expect(card).toContainText(NAME_A);
@@ -176,6 +196,8 @@ const draftFacts = async (page: Page) => {
 /** The section's text moves on: a revision of the same section, through the same card. */
 const reviseFacts = async (page: Page) => {
   await openTab(page, 'Sections');
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByLabel('Revision instruction').fill('Repeat the point plainly.');
   await card.getByRole('button', { name: 'Revise' }).click();
@@ -184,7 +206,7 @@ const reviseFacts = async (page: Page) => {
 };
 
 const downloadText = async (page: Page): Promise<string> => {
-  const download = page.getByRole('button', { name: 'Download', exact: true });
+  const download = page.getByRole('button', { name: 'Download Word file', exact: true });
   await expect(download).toBeEnabled();
   const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
   const bytes = new Uint8Array(await readFile(await file.path()));
@@ -204,7 +226,7 @@ for (const width of [375, 1280]) {
       await page.goto('/');
     await signIn(page);
     await openNewDraft(page, `Invented self check writ ${width}`);
-    await enterMatter(page);
+    await enterMatter(page, width);
     await addAuthority(page, width);
     await draftFacts(page);
 
@@ -213,8 +235,8 @@ for (const width of [375, 1280]) {
     world.ik('down');
     await openTab(page, 'Export');
     await expect(page.getByRole('list', { name: 'Export checks' })).toContainText('Blocked');
-    await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeDisabled();
-    await page.getByRole('button', { name: 'Download', exact: true }).click({ force: true }).catch(() => undefined);
+    await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Download Word file', exact: true }).click({ force: true }).catch(() => undefined);
     await page.waitForTimeout(300);
     expect(downloads, 'no download while the gate blocks').toBe(0);
     await expectNoHorizontalScroll(page, width, 'Export blocked');
@@ -241,7 +263,7 @@ for (const width of [375, 1280]) {
 
     // The download checks say who checked it; the court paper says nothing of it.
     await openTab(page, 'Export');
-    await expect(page.getByText(/checked by you, not by the app/i).first()).toBeVisible();
+    await expect(page.locator('#panel-check').getByText(/checked by you, not by the app/i).first()).toBeVisible();
     const text = await downloadText(page);
     expect(downloads, 'one download').toBe(1);
     expect(text).toContain(docMeta.citations[0]);
@@ -258,9 +280,9 @@ for (const width of [375, 1280]) {
     await expect(page.getByText('Checked by you, not by the app')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'I checked this citation myself' }).first()).toBeVisible();
     await openTab(page, 'Export');
-    await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
     await expect(page.getByRole('list', { name: 'Export checks' })).toContainText('Blocked');
-    await page.getByRole('button', { name: 'Download', exact: true }).click({ force: true }).catch(() => undefined);
+    await page.getByRole('button', { name: 'Download Word file', exact: true }).click({ force: true }).catch(() => undefined);
     await page.waitForTimeout(300);
     expect(downloads, 'still one download after the check lapsed').toBe(1);
 
@@ -295,7 +317,7 @@ for (const width of [375, 1280]) {
     // The export screen is still there, with its own checks and its one Download.
     await openTab(page, 'Export');
     await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Export not connected');
     // No lookup of any kind reached the relay: the field of /v1/me answered the question for free.
     expect(world.sent.map((s) => s.path)).toEqual([]);

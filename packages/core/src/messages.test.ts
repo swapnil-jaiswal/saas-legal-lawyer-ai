@@ -13,7 +13,7 @@ const KEYS: Record<MessageKey, true> = {
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
   placeholder_missing: true, section_missing: true, section_not_printed: true, annexures_not_listed: true, revision_missing: true,
   earlier_petition_unset: true, earlier_petition_conflict: true, verification_empty: true, dates_not_confirmed: true,
-  citations: true, sworn_basis: true, annexures: true, details_missing: true, format_unconfirmed: true,
+  citations: true, sworn_basis: true, annexures: true, details_missing: true, party_role_missing: true, format_unconfirmed: true,
   import_pending: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
   dates_unconfirmed: true, dates_not_printed: true,
   refs_missing: true, token_unknown: true, placeholder_left: true,
@@ -23,13 +23,14 @@ const KEYS: Record<MessageKey, true> = {
 }
 const ALL = Object.keys(KEYS) as MessageKey[]
 const GATE: MessageKey[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
+  'party_role_missing',
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', 'upstream_timeout', 'network', 'internal']
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(66) // 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts)
+    expect(ALL.length).toBe(67) // 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')

@@ -5,16 +5,16 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const workspaceWords: UiCatalogue = {
-  // The tab bar of an open draft, and the names it goes by to a screen reader.
+  // The stage names of an open draft, and the names its links and headings go by.
   'workspace.label': { en: 'Workspace', hi: 'कार्यस्थान' },
-  'workspace.tab.entry': { en: 'Entry', hi: 'प्रविष्टि' },
-  'workspace.tab.preview': { en: 'Preview', hi: 'पूर्वावलोकन' },
-  'workspace.tab.sections': { en: 'Sections', hi: 'खंड' },
-  'workspace.tab.questions': { en: 'Questions', hi: 'प्रश्न' },
-  'workspace.tab.authorities': { en: 'Authorities', hi: 'प्राधिकार' },
-  'workspace.tab.export': { en: 'Export', hi: 'निर्यात' },
+  'workspace.tab.entry': { en: 'Brief', hi: 'सार' },
+  'workspace.tab.preview': { en: 'Review masked text', hi: 'छिपाया गया पाठ देखें' },
+  'workspace.tab.sections': { en: 'Draft', hi: 'मसौदा' },
+  'workspace.tab.questions': { en: 'Draft', hi: 'मसौदा' },
+  'workspace.tab.authorities': { en: 'Authorities', hi: 'नज़ीरें' },
+  'workspace.tab.export': { en: 'Check and download', hi: 'जाँच और डाउनलोड' },
 
-  // The bar above the tab list. Closing a draft puts the drafts view back in front of the advocate, so the button
+  // Closing a draft puts the drafts view back in front of the advocate, so the button
   // says where the press goes rather than what it does.
   'workspace.close': { en: 'Back to drafts', hi: 'मसौदों पर वापस' },
   'workspace.saving': { en: 'Saving…', hi: 'सहेजा जा रहा है…' },
@@ -53,7 +53,7 @@ export const workspaceWords: UiCatalogue = {
   'workspace.document.petition': { en: 'Petition', hi: 'याचिका' },
   'workspace.document.stay': { en: 'Stay application', hi: 'स्थगन आवेदन' },
 
-  // The Questions tab and the Authorities tab.
+  // The questions panel of the Draft stage and the Authorities stage.
   'workspace.questions_heading': { en: 'Questions', hi: 'प्रश्न' },
   'workspace.check_citations': { en: 'Check citations', hi: 'हवाले जाँचें' },
 
@@ -125,64 +125,64 @@ export const workspaceWords: UiCatalogue = {
     hi: 'कुछ नया नहीं आया, इसलिए खंड जैसा था वैसा ही है।',
   },
   'workspace.msg.confirm_fact_first': {
-    en: 'Confirm at least one fact on the Entry tab first.',
-    hi: 'पहले प्रविष्टि टैब पर कम से कम एक तथ्य की पुष्टि करें।',
+    en: 'Confirm at least one fact in the Brief step Facts and dates first.',
+    hi: 'पहले सार के तथ्य और तिथियाँ चरण में कम से कम एक तथ्य की पुष्टि करें।',
   },
-  'workspace.msg.open_entry_tab': { en: 'Open the Entry tab', hi: 'प्रविष्टि टैब खोलें' },
-  'workspace.msg.open_questions_tab': { en: 'Open the Questions tab', hi: 'प्रश्न टैब खोलें' },
+  'workspace.msg.open_entry_tab': { en: 'Open Facts and dates', hi: 'तथ्य और तिथियाँ खोलें' },
+  'workspace.msg.open_questions_tab': { en: 'Open the questions', hi: 'प्रश्न खोलें' },
   // Why every drafted paragraph was left out, on the Sections screen; each line sends the advocate to the question
-  // that says the same on the Questions tab.
+  // that says the same in the questions panel of the Draft stage.
   'workspace.msg.left_out.no_fact': {
-    en: 'A paragraph was left out because it gave no fact to stand on. See the Questions tab.',
-    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसने कोई ऐसा तथ्य नहीं दिया जिस पर वह टिक सके। प्रश्न टैब देखें।',
+    en: 'A paragraph was left out because it gave no fact to stand on. See the questions in the Draft stage.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसने कोई ऐसा तथ्य नहीं दिया जिस पर वह टिक सके। मसौदा चरण के प्रश्न देखें।',
   },
   'workspace.msg.left_out.unknown_fact': {
-    en: 'A paragraph was left out because it relied on a fact that is not confirmed in this matter. See the Questions tab.',
-    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि वह किसी ऐसे तथ्य पर आधारित था जिसकी इस मामले में पुष्टि नहीं है। प्रश्न टैब देखें।',
+    en: 'A paragraph was left out because it relied on a fact that is not confirmed in this matter. See the questions in the Draft stage.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि वह किसी ऐसे तथ्य पर आधारित था जिसकी इस मामले में पुष्टि नहीं है। मसौदा चरण के प्रश्न देखें।',
   },
   'workspace.msg.left_out.unsupported_date': {
-    en: 'A paragraph was left out because it gave a date that your facts do not hold. See the Questions tab.',
-    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसी तिथि दी गई थी जो आपके तथ्यों में नहीं है। प्रश्न टैब देखें।',
+    en: 'A paragraph was left out because it gave a date that your facts do not hold. See the questions in the Draft stage.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसी तिथि दी गई थी जो आपके तथ्यों में नहीं है। मसौदा चरण के प्रश्न देखें।',
   },
   'workspace.msg.left_out.unsupported_amount': {
-    en: 'A paragraph was left out because it gave an amount that your facts do not hold. See the Questions tab.',
-    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसी राशि दी गई थी जो आपके तथ्यों में नहीं है। प्रश्न टैब देखें।',
+    en: 'A paragraph was left out because it gave an amount that your facts do not hold. See the questions in the Draft stage.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसी राशि दी गई थी जो आपके तथ्यों में नहीं है। मसौदा चरण के प्रश्न देखें।',
   },
   'workspace.msg.left_out.unknown_token': {
-    en: 'A paragraph was left out because it used a placeholder that this matter does not define. See the Questions tab.',
-    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसा प्लेसहोल्डर था जिसे यह मामला परिभाषित नहीं करता। प्रश्न टैब देखें।',
+    en: 'A paragraph was left out because it used a placeholder that this matter does not define. See the questions in the Draft stage.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसा प्लेसहोल्डर था जिसे यह मामला परिभाषित नहीं करता। मसौदा चरण के प्रश्न देखें।',
   },
   'workspace.msg.left_out.citation_not_listed': {
-    en: 'A paragraph was left out because its citation is not on the authorities list. See the Questions tab.',
-    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसका हवाला प्राधिकार सूची में नहीं है। प्रश्न टैब देखें।',
+    en: 'A paragraph was left out because its citation is not on the authorities list. See the questions in the Draft stage.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसका हवाला प्राधिकार सूची में नहीं है। मसौदा चरण के प्रश्न देखें।',
   },
   'workspace.msg.left_out.citation_marker': {
-    en: 'A paragraph was left out because its citation could not be checked. See the Questions tab.',
-    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसके हवाले की जाँच नहीं हो सकी। प्रश्न टैब देखें।',
+    en: 'A paragraph was left out because its citation could not be checked. See the questions in the Draft stage.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसके हवाले की जाँच नहीं हो सकी। मसौदा चरण के प्रश्न देखें।',
   },
   'workspace.msg.section_drafted_citation_one': {
-    en: 'The section was drafted. 1 citation was taken out and the question waits on the Questions tab. Read it before you approve it.',
-    hi: 'खंड तैयार हो गया। 1 हवाला हटाया गया और वह प्रश्न प्रश्न टैब पर है। स्वीकृति देने से पहले उसे पढ़ लें।',
+    en: 'The section was drafted. 1 citation was taken out and the question waits in the Draft stage. Read it before you approve it.',
+    hi: 'खंड तैयार हो गया। 1 हवाला हटाया गया और वह प्रश्न मसौदा चरण में है। स्वीकृति देने से पहले उसे पढ़ लें।',
   },
   'workspace.msg.section_drafted_citation_many': {
-    en: 'The section was drafted. {count} citations were taken out and the questions wait on the Questions tab. Read it before you approve it.',
-    hi: 'खंड तैयार हो गया। {count} हवाले हटाए गए और वे प्रश्न प्रश्न टैब पर हैं। स्वीकृति देने से पहले उसे पढ़ लें।',
+    en: 'The section was drafted. {count} citations were taken out and the questions wait in the Draft stage. Read it before you approve it.',
+    hi: 'खंड तैयार हो गया। {count} हवाले हटाए गए और वे प्रश्न मसौदा चरण में हैं। स्वीकृति देने से पहले उसे पढ़ लें।',
   },
   'workspace.msg.section_drafted_stale_citation_one': {
-    en: 'The section was drafted, but what it was drafted from changed meanwhile. 1 citation was taken out and the question waits on the Questions tab. Check it, or draft it again.',
-    hi: 'खंड तैयार हुआ, पर इस बीच वह सामग्री बदल गई जिससे वह बना था। 1 हवाला हटाया गया और वह प्रश्न प्रश्न टैब पर है। उसे जाँच लें, या फिर से तैयार करें।',
+    en: 'The section was drafted, but what it was drafted from changed meanwhile. 1 citation was taken out and the question waits in the Draft stage. Check it, or draft it again.',
+    hi: 'खंड तैयार हुआ, पर इस बीच वह सामग्री बदल गई जिससे वह बना था। 1 हवाला हटाया गया और वह प्रश्न मसौदा चरण में है। उसे जाँच लें, या फिर से तैयार करें।',
   },
   'workspace.msg.section_drafted_stale_citation_many': {
-    en: 'The section was drafted, but what it was drafted from changed meanwhile. {count} citations were taken out and the questions wait on the Questions tab. Check it, or draft it again.',
-    hi: 'खंड तैयार हुआ, पर इस बीच वह सामग्री बदल गई जिससे वह बना था। {count} हवाले हटाए गए और वे प्रश्न प्रश्न टैब पर हैं। उसे जाँच लें, या फिर से तैयार करें।',
+    en: 'The section was drafted, but what it was drafted from changed meanwhile. {count} citations were taken out and the questions wait in the Draft stage. Check it, or draft it again.',
+    hi: 'खंड तैयार हुआ, पर इस बीच वह सामग्री बदल गई जिससे वह बना था। {count} हवाले हटाए गए और वे प्रश्न मसौदा चरण में हैं। उसे जाँच लें, या फिर से तैयार करें।',
   },
   'workspace.export.citation_question_one': {
-    en: 'A citation was taken out and its question is still open on the Questions tab. Add the judgment to the authorities list or take the reference out.',
-    hi: 'एक हवाला हटाया गया और उसका प्रश्न अब भी प्रश्न टैब पर खुला है। निर्णय को प्राधिकार सूची में जोड़ें या उसका उल्लेख हटाएँ।',
+    en: 'A citation was taken out and its question is still open in the Draft stage. Add the judgment to the authorities list or take the reference out.',
+    hi: 'एक हवाला हटाया गया और उसका प्रश्न अब भी मसौदा चरण में खुला है। निर्णय को प्राधिकार सूची में जोड़ें या उसका उल्लेख हटाएँ।',
   },
   'workspace.export.citation_question_many': {
-    en: '{count} citations were taken out and their questions are still open on the Questions tab. Add each judgment to the authorities list or take the reference out.',
-    hi: '{count} हवाले हटाए गए और उनके प्रश्न अब भी प्रश्न टैब पर खुले हैं। हर निर्णय को प्राधिकार सूची में जोड़ें या उसका उल्लेख हटाएँ।',
+    en: '{count} citations were taken out and their questions are still open in the Draft stage. Add each judgment to the authorities list or take the reference out.',
+    hi: '{count} हवाले हटाए गए और उनके प्रश्न अब भी मसौदा चरण में खुले हैं। हर निर्णय को प्राधिकार सूची में जोड़ें या उसका उल्लेख हटाएँ।',
   },
   // The two ways to ask for another try, and the line that says the questions came back with no new draft. Each one is
   // a whole sentence, so they join under a line without being cut into words a language cannot follow.
@@ -197,22 +197,22 @@ export const workspaceWords: UiCatalogue = {
   'workspace.msg.added_one_dates': { en: '{what} was added', hi: '{what} जोड़ी गई' },
   'workspace.msg.added_many_dates': { en: '{what} were added', hi: '{what} जोड़ी गईं' },
   'workspace.msg.check_one': {
-    en: '{what}. Open the Entry tab to check it.',
-    hi: '{what}। पाठ जाँचने के लिए प्रविष्टि टैब खोलें।',
+    en: '{what}. Open Facts and dates to check it.',
+    hi: '{what}। जाँचने के लिए तथ्य और तिथियाँ खोलें।',
   },
   'workspace.msg.check_many': {
-    en: '{what}. Open the Entry tab to check them.',
-    hi: '{what}। पाठ जाँचने के लिए प्रविष्टि टैब खोलें।',
+    en: '{what}. Open Facts and dates to check them.',
+    hi: '{what}। जाँचने के लिए तथ्य और तिथियाँ खोलें।',
   },
   'workspace.msg.try_again': { en: 'Try again.', hi: 'फिर से कोशिश करें।' },
   'workspace.msg.try_generate': { en: 'Try Generate again.', hi: 'फिर से बनाएँ दबाएँ।' },
   'workspace.msg.question_added_one': {
-    en: '1 question was added to the Questions tab.',
-    hi: 'प्रश्न टैब में 1 प्रश्न जोड़ा गया।',
+    en: '1 question was added to the questions in the Draft stage.',
+    hi: 'मसौदा चरण के प्रश्नों में 1 प्रश्न जोड़ा गया।',
   },
   'workspace.msg.question_added_many': {
-    en: '{count} questions were added to the Questions tab.',
-    hi: 'प्रश्न टैब में {count} प्रश्न जोड़े गए।',
+    en: '{count} questions were added to the questions in the Draft stage.',
+    hi: 'मसौदा चरण के प्रश्नों में {count} प्रश्न जोड़े गए।',
   },
   'workspace.msg.answer_to_copy': {
     en: 'The answer was added to your conflict copy, because this draft now shows the other version.',
@@ -227,8 +227,8 @@ export const workspaceWords: UiCatalogue = {
     hi: 'यह उत्तर इस मसौदे में नहीं जोड़ा जा सका, जो जैसा था वैसा ही है। फिर से कोशिश करें।',
   },
   'workspace.msg.extract_nothing_new': {
-    en: 'No new facts or dates were added. Open the Entry tab to check the text.',
-    hi: 'कोई नया तथ्य या तिथि नहीं जोड़ी गई। पाठ जाँचने के लिए प्रविष्टि टैब खोलें।',
+    en: 'No new facts or dates were added. Open Facts and dates to check the text.',
+    hi: 'कोई नया तथ्य या तिथि नहीं जोड़ी गई। पाठ जाँचने के लिए तथ्य और तिथियाँ खोलें।',
   },
 
   // The authorities screen's own refusals.

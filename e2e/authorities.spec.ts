@@ -88,14 +88,32 @@ const openNewDraft = async (page: Page, title: string) => {
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+};
+
+const openStep = async (page: Page, name: string) => {
+  const prefix = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}`);
+  const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
+  if (await rail.isVisible()) {
+    await rail.getByRole('button', { name: prefix }).click();
+    await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
+    return;
+  }
+  const fold = page.getByRole('button', { name: prefix }).first();
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
 };
 
 const addParty = async (page: Page, name: string) => {
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
 };
 
 const expectNoHorizontalScroll = async (page: Page, width: number, view: string) => {

@@ -10,6 +10,11 @@ export interface Party { id: string; role: PartyRole; order: number; name: strin
   // Typed by the advocate in the register, printed only in the deponent's affidavit line; absent or blank prints the
   // blank rule, never a guessed value. A draft saved before these fields opens unchanged.
   age?: string; parentage?: string; address?: string;
+  // Set to false on a party added in the register whose role the advocate has not chosen yet. The role above is then
+  // only a placeholder: the party is never counted or printed under it, the row shows "Role not chosen" and the
+  // export gate blocks with a repair until a role is picked. Absent (or true) means the role is the advocate's own:
+  // a draft saved before this field opens unchanged, and choosing a role removes the key.
+  roleChosen?: false;
   // Set only on a word the advocate hid that is not a party (hiddenWords.ts): masked like a name, never printed.
   hidden?: true }
 export type FactSource = 'bare_facts' | 'impugned_order' | 'interview' | 'answer' | 'advocate';

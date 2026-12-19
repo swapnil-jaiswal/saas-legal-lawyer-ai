@@ -2,9 +2,9 @@
 
 An annexure is a paper you attach to the petition. The app numbers them and checks them, and it never keeps the files.
 
-## The list on the Entry tab
+## The list in the Annexures step
 
-Each annexure is a row with five parts.
+Each annexure is a row with five parts. The list sits in the "Brief" stage, on the step "Annexures", and the check on it is in the "Check and download" stage.
 
 - Its number, given by the court format. It is not typed by you.
 - "Description": what the paper is, in your words.
@@ -34,7 +34,7 @@ The same holds for a PDF you import: a line is added to the list, and the file s
 
 ## The annexure check
 
-The "Export" tab has a panel headed "Annexure check". It reads the text of the draft and the annexure list against each other.
+The "Check and download" stage has a panel headed "Annexure check". It reads the text of the draft and the annexure list against each other.
 
 Each row has an "Annexure", a "Status" and a "Query". The advice you may read is one of these.
 
@@ -44,7 +44,7 @@ Each row has an "Annexure", a "Status" and a "Query". The advice you may read is
 - "The text mentions this annexure but the list does not have it. Add it to the list.": a mention with no row.
 - "The list has this annexure but the text never mentions it. Add a mention or remove it.": a row with no mention.
 
-"Open annexures" takes you back to the list on the "Entry" tab. With no annexure at all the panel says "No annexures to check.".
+"Open annexures" takes you to the annexure list in the "Brief" step "Annexures". With no annexure at all the panel says "No annexures to check.".
 
 ## Registry defects
 

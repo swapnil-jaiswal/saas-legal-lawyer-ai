@@ -7,7 +7,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ImportPanelProps } from '../../contract45'
 import type { ImportResult } from '@arzi/core/export'
-import { forgetPastedImport, ImportPanel } from './ImportPanel'
+import { forgetPastedImport, ImportEmbeddedContext, ImportPanel } from './ImportPanel'
 
 const resultText = (k: ImportResult['messageKey']) => `Made-up result ${k.replace(/_/g, ' ')}.`
 const RESULT_KEYS = ['imported', 'pdf_attached_not_read'] as const
@@ -101,6 +101,27 @@ describe('ImportPanel', () => {
   it('shows an error in an alert', () => {
     renderPanel({ error: 'Made-up failure text.' })
     expect(screen.getByRole('alert')).toHaveTextContent('Made-up failure text.')
+  })
+
+  // Design stage 6, item 2: inside PasteEntry's "Choose a file" choice the panel keeps its controls and its words,
+  // drops the nested card frame and its own heading, so nothing repeats the choice above it. On its own it is unchanged.
+  it('drops its card frame and own heading when drawn inside the Choose a file choice, and keeps its controls', () => {
+    const props: ImportPanelProps = { accept: ['.made'], busy: false, error: null, lastResult: null,
+      resultText: vi.fn(resultText), onPick: vi.fn(), onPaste: vi.fn(), pending: false, onResolvePending: vi.fn() }
+    const { container } = render(
+      <ImportEmbeddedContext.Provider value={true}><ImportPanel {...props} /></ImportEmbeddedContext.Provider>,
+    )
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+    expect(container.querySelector('.card')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Import pasted text' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Choose a file')).toBeInTheDocument()
+  })
+
+  it('keeps its own heading and card when rendered on its own', () => {
+    renderPanel()
+    const heading = screen.getByRole('heading', { name: 'Import text' })
+    expect(heading).toBeInTheDocument()
+    expect(heading.closest('.card')).not.toBeNull()
   })
 
   // Review 40b item 1: the pasted words stay in the browser by draft id, so a panel that mounts again for the same

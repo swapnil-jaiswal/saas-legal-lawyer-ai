@@ -104,8 +104,8 @@ describe('Back and Forward announce and start reading at the right place', () =>
   it('says the view or tab it lands on, focuses the view heading when no draft shows, and brings a draft back with its heading focused', async () => {
     renderApp();
     await openDraft();
-    await userEvent.click(screen.getByRole('tab', { name: 'Sections' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/sections'));
+    await userEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/draft'));
     await goTo('Settings');
     await waitFor(() => expect(window.location.hash).toBe('#/settings'));
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeVisible();
@@ -115,17 +115,17 @@ describe('Back and Forward announce and start reading at the right place', () =>
     scrollTo.mockClear();
     await historyGo('back');
     await waitFor(() => expect(workspaceHeading()).toBeVisible());
-    expect(window.location.hash).toBe('#/draft/d1/sections');
-    expect(screen.getByRole('tab', { name: 'Sections' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#/draft/d1/draft');
+    expect(screen.getByRole('tab', { name: 'Draft' })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(workspaceHeading()).toHaveFocus());
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
-    await waitFor(() => expect(announcerText()).toBe('Sections'));
+    await waitFor(() => expect(announcerText()).toBe('Draft'));
 
-    // Back across the tabs of the same draft: the Entry tab is back and its tab name is announced.
+    // Back across the stages of the same draft: the Brief stage is back and its stage name is announced.
     await historyGo('back');
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/entry'));
-    expect(screen.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
-    await waitFor(() => expect(announcerText()).toBe('Entry'));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
+    expect(screen.getByRole('tab', { name: 'Brief' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(announcerText()).toBe('Brief'));
 
     // Back to the Drafts view: no draft shows, the Drafts heading takes the focus, and the view is announced.
     await historyGo('back');
@@ -201,8 +201,9 @@ describe('a first load reads the address', () => {
     renderApp();
     await screen.findByLabelText('Bare facts');
     expect(screen.getByRole('heading', { name: TITLE })).toBeVisible();
-    expect(screen.getByRole('tab', { name: 'Sections' })).toHaveAttribute('aria-selected', 'true');
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/sections'));
+    expect(screen.getByRole('tab', { name: 'Draft' })).toHaveAttribute('aria-selected', 'true');
+    // The old tab id lands on its stage and the address takes the stage's own name.
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/draft'));
     expect(document.title).toBe('Drafts');
   });
 
@@ -232,8 +233,8 @@ describe('the delete question', () => {
     expect(screen.getByText(question())).toBeVisible();
 
     // The focus moves out of the question (to a tab): its Escape must be left to that place.
-    screen.getByRole('tab', { name: 'Sections' }).focus();
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Sections' }), { key: 'Escape' });
+    screen.getByRole('tab', { name: 'Draft' }).focus();
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Draft' }), { key: 'Escape' });
     expect(screen.getByText(question())).toBeVisible();
 
     // Back inside the question, Escape is the same answer as "Keep it".

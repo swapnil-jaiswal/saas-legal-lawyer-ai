@@ -24,6 +24,7 @@ const styles = {
   label: { minWidth: 0, fontWeight: 600, overflowWrap: 'anywhere' },
   state: { minWidth: 0, fontSize: 14, overflowWrap: 'anywhere' },
   note: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, overflowWrap: 'anywhere' },
+  example: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, overflowWrap: 'anywhere' },
   open: { margin: '4px 8px 10px 0', minHeight: 44, padding: '8px 12px' },
   boxed: {
     maxWidth: '100%',
@@ -43,24 +44,25 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
   const boxId = `${id}-box`
   const stateId = `${id}-state`
   const hintId = `${id}-hint`
+  const exampleId = `${id}-example`
   const tableId = `${id}-table`
   const [open, setOpen] = useState(false)
 
   return (
-    <section style={styles.panel} aria-label={t('hindi.switch.label')}>
+    <section style={styles.panel} aria-label={t('stagesix_entry.hindi_switch_label')}>
       <div style={styles.row}>
         <input
           id={boxId}
           type="checkbox"
           checked={on === true}
-          aria-describedby={`${stateId} ${hintId}`}
+          aria-describedby={`${stateId} ${hintId} ${exampleId}`}
           onChange={(event) => {
             onToggle(event.currentTarget.checked)
           }}
           style={styles.box}
         />
         <label htmlFor={boxId} style={styles.label}>
-          {t('hindi.switch.label')}
+          {t('stagesix_entry.hindi_switch_label')}
         </label>
         {/* The state in words follows the saved choice, not the click: the box stays as the setting is. */}
         <span id={stateId} className="muted" style={styles.state}>
@@ -70,6 +72,12 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
 
       <p id={hintId} className="muted" style={styles.note}>
         {t('hindi.switch.hint')}
+      </p>
+
+      {/* Item 15: the old words read as dictation. The example shows the typing in English letters and the Hindi
+          it gives, so what the switch does is plain before it is turned on. */}
+      <p id={exampleId} className="muted" style={styles.example}>
+        {t('stagesix_entry.hindi_switch_example', { typed: 'nyayalaya', result: 'न्यायालय' })}
       </p>
 
       {/* The switch, its state word and its hint stay in sight; the shortcut, the convert button and the help table

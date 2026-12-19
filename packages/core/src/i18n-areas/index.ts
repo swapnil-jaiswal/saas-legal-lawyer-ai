@@ -44,6 +44,19 @@ import { designHWords } from './design_h'
 import { dictationWords } from './dictation'
 import { dictationBoxesWords } from './dictationBoxes'
 import { dictationWordsBoxWords } from './dictationWordsBox'
+import { design6SWords } from './stagesix_header'
+import { design6RWords } from './stagesix_brief'
+import { design6EWords } from './stagesix_entry'
+import { design6MWords } from './stagesix_parties'
+import { design6PWords } from './stagesix_paper'
+import { design6QWords } from './stagesix_questions'
+import { design6KWords } from './stagesix_unsaved'
+import { design6XWords } from './stagesix_sheet'
+import { design6CWords } from './stagesix_check'
+import { design6HWords } from './stagesix_home'
+import { design6WWords } from './stagesix_wiring'
+import { designFFWords } from './design_ff'
+import { designK3Words } from './design_k3'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -90,4 +103,17 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   dictation: dictationWords,
   dictation_box: dictationBoxesWords,
   dictation_words_box: dictationWordsBoxWords,
+  stagesix_header: design6SWords,
+  stagesix_brief: design6RWords,
+  stagesix_entry: design6EWords,
+  stagesix_parties: design6MWords,
+  stagesix_paper: design6PWords,
+  stagesix_questions: design6QWords,
+  stagesix_unsaved: design6KWords,
+  stagesix_sheet: design6XWords,
+  stagesix_check: design6CWords,
+  stagesix_home: design6HWords,
+  stagesix_wiring: design6WWords,
+  design_ff: designFFWords,
+  design_k3: designK3Words,
 }

@@ -36,7 +36,7 @@ The drafting step works from the matter in front of it and does not look anythin
 
 The names and aliases in the register are masked in your browser before any text leaves it. The tokens are put back here. A person who is not in the register, or a form of a name that is not there, is not hidden.
 
-That is not a promise on trust. The "Preview" tab shows the exact text that would go, and you can read it word for word.
+That is not a promise on trust. The sheet opened by "Review masked text" shows the exact text that would go, and you can read it word for word.
 
 If a name from the register is still visible the app refuses the send, with "A real name is still in the text. Mask every name before you send this.".
 
@@ -50,7 +50,7 @@ A search result is shown to you and is not sent to the drafting step, which is w
 
 The court heading, the cause title and the signature block come from the format and from the case details you typed.
 
-A field you left empty prints a line to write on. The app says so first: "Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.".
+A field you left empty prints a line to write on. The app says so first: "Some case details are empty. Fill them in under Brief, or the file will show a line to write on.".
 
 It never guesses a court, a bench, an enrolment number or a date.
 
