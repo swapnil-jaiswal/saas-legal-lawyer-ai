@@ -257,7 +257,7 @@ describe('where the mic stands', () => {
   })
   afterEach(() => {
     Object.defineProperty(window, 'visualViewport', { configurable: true, value: realViewport })
-    document.querySelectorAll('.app-layout__nav').forEach((n) => n.remove())
+    document.querySelectorAll('.app-layout__nav, .entry-steps__foot, .app-layout__main').forEach((n) => n.remove())
     delete document.body.dataset.dictationBar
   })
 
@@ -290,13 +290,67 @@ describe('where the mic stands', () => {
     addNav(60, 56)
     const foot = document.createElement('div')
     foot.className = 'entry-steps__foot'
+    foot.style.position = 'sticky'
     foot.getBoundingClientRect = () => ({ top: 780, height: 64, bottom: 844, left: 0, right: 820, width: 820, x: 0, y: 780, toJSON: () => ({}) }) as DOMRect
     document.body.appendChild(foot)
     expect(readFootOffset()).toEqual({ px: 64, keyboard: false })
     // The same footer further down the page, not yet at the window's foot, does not lift the mic.
     foot.getBoundingClientRect = () => ({ top: 900, height: 64, bottom: 964, left: 0, right: 820, width: 820, x: 0, y: 900, toJSON: () => ({}) }) as DOMRect
     expect(readFootOffset()).toEqual({ px: 0, keyboard: false })
+    // A footer in the page flow (a phone) does not count even where it reaches the foot.
+    foot.style.position = 'static'
+    foot.getBoundingClientRect = () => ({ top: 780, height: 64, bottom: 844, left: 0, right: 820, width: 820, x: 0, y: 780, toJSON: () => ({}) }) as DOMRect
+    expect(readFootOffset()).toEqual({ px: 0, keyboard: false })
     foot.remove()
+  })
+
+  it('measures again when the page grows and a step footer starts sticking, with no scroll', async () => {
+    setViewport(844)
+    const callbacks: { cb: () => void; targets: Element[] }[] = []
+    const RealRO = (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+    ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+      private entry: { cb: () => void; targets: Element[] }
+      constructor(cb: () => void) {
+        this.entry = { cb, targets: [] }
+        callbacks.push(this.entry)
+      }
+      observe(el: Element) {
+        this.entry.targets.push(el)
+      }
+      disconnect() {
+        this.entry.targets = []
+      }
+    }
+    // jsdom's frames do not run here; a frame runs as soon as the test yields.
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      queueMicrotask(() => cb(0))
+      return 1
+    })
+    const main = document.createElement('main')
+    main.className = 'app-layout__main'
+    document.body.appendChild(main)
+    stubScreen(false, true)
+    render(tree(makeBar()))
+    const mic = document.querySelector('.dictation-mic') as HTMLElement
+    expect(mic.style.bottom).toContain('12px')
+    const foot = document.createElement('div')
+    foot.className = 'entry-steps__foot'
+    foot.style.position = 'sticky'
+    foot.getBoundingClientRect = () => ({ top: 780, height: 64, bottom: 844, left: 0, right: 820, width: 820, x: 0, y: 780, toJSON: () => ({}) }) as DOMRect
+    main.appendChild(foot)
+    try {
+      expect(readFootOffset(), 'the stuck footer is seen').toEqual({ px: 64, keyboard: false })
+      const watcher = callbacks.find((c) => c.targets.includes(main))
+      expect(watcher, 'the page column is watched').toBeDefined()
+      await act(async () => {
+        watcher!.cb()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(mic.style.bottom).toBe('76px')
+    } finally {
+      ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = RealRO
+      vi.unstubAllGlobals()
+    }
   })
 
   it('keeps its place while the listening bar hides the navigation', () => {

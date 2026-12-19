@@ -81,6 +81,11 @@ export const readFootOffset = (last: FootOffset = { px: 0, keyboard: false }): F
   for (const bar of Array.from(document.querySelectorAll(FOOT_BARS))) {
     const rect = bar.getBoundingClientRect()
     if (rect.height === 0) continue
+    // A footer in the page flow (a phone's step footer) never counts; only one that sticks or is fixed does.
+    if (bar !== nav) {
+      const position = window.getComputedStyle(bar).position
+      if (position !== 'sticky' && position !== 'fixed') continue
+    }
     // Only a bar standing in the lower half and reaching the window's foot counts: the phone's navigation, or a
     // draft's sticky step footer on a wide screen (its Back button sits where the mic would). On a tablet the
     // navigation stands at the top; a footer still in the page flow, below the window, does not count.

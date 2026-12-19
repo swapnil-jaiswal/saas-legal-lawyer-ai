@@ -471,13 +471,24 @@ test.describe(`wide touch tablet ${size.width}x${size.height}`, () => {
     await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
     await fakeDictationRelay(page);
     await openFactsStep(page, 'Invented wide touch');
-    await page.getByRole('textbox', { name: FIELD_LABEL, exact: true }).tap();
+    const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+    // A long facts box makes the step taller than the window, so its footer sticks to the window's foot.
+    await facts.fill(Array.from({ length: 60 }, (_, i) => `Invented line ${i + 1}.`).join('\n'));
+    await facts.tap();
     await expect(headerDictate(page)).toBeHidden();
     const mic = footMic(page);
     await expect(mic).toBeVisible();
-    await page.mouse.wheel(0, 1500);
+    await page.waitForTimeout(400);
     await expect(mic).toBeInViewport();
-    await page.waitForTimeout(300);
+    // The footer really is stuck at the window's foot, where its Back button would sit under a centred mic.
+    expect(
+      await page.evaluate<boolean>(`(() => {
+        const foot = document.querySelector('.entry-steps__foot');
+        return foot !== null && getComputedStyle(foot).position === 'sticky'
+          && Math.abs(foot.getBoundingClientRect().bottom - innerHeight) <= 1;
+      })()`),
+      'the step footer sticks to the foot of the window',
+    ).toBe(true);
     const box = (await mic.boundingBox())!;
     expect(box.y + box.height, 'the mic ends inside the window').toBeLessThanOrEqual(size.height);
     // Nothing the advocate presses in the step footer lies under the mic (Back stands at bottom left).

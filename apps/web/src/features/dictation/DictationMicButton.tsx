@@ -54,6 +54,9 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     bodyWatch?.observe(document.body, { attributes: true, attributeFilter: ['data-dictation-bar'] })
     const navWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null
     for (const footBar of Array.from(document.querySelectorAll(FOOT_BARS))) navWatch?.observe(footBar)
+    // A step footer comes and goes with each step, and starts sticking when the page grows without a scroll; the
+    // page's main column changes size in every such case, and measure() looks for the footers afresh (TN N1).
+    navWatch?.observe(document.querySelector('.app-layout__main') ?? document.body)
     return () => {
       if (frame !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
       viewport?.removeEventListener('resize', update)
