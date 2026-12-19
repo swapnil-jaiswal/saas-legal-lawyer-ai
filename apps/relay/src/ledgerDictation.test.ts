@@ -1149,3 +1149,44 @@ describe('UsageLedgerDO writes run inside storage.transaction when the storage o
     expect(JSON.parse(o.data.get(`dictation:${DAY}:total`) ?? 'null')).toBe(0)
   })
 })
+
+describe('dictation claims carry the parsed override cap factor (AF-1)', () => {
+  const withFactor = (factor?: number, perAccount = 1800, total = 100_000): DictationLimits => ({
+    secondsPerDayPerAccount: perAccount, secondsPerDayTotal: total,
+    ...(factor === undefined ? {} : { overrideMaxFactor: factor }),
+  })
+
+  it('a stored 7200 override with base 1800 and factor 2 caps at 3600 in claimDictation and dictationLeft', () => {
+    const s = pureStore()
+    s.data.set(overrideKey(A), { secondsPerDayPerAccount: 7200 })
+    const l = withFactor(2)
+    expect(s.left(A, DAY, l)).toBe(3600)
+    expect(s.claim(A, DAY, 3601, l)).toEqual({ ok: false, secondsLeft: 3600 })
+    expect(okClaim(s.claim(A, DAY, 3600, l)).secondsLeft).toBe(0)
+    expect(s.left(A, DAY, l)).toBe(0)
+  })
+
+  it('with factor 6 a stored 10800 override is honoured', () => {
+    const s = pureStore()
+    s.data.set(overrideKey(A), { secondsPerDayPerAccount: 10800 })
+    const l = withFactor(6)
+    expect(s.left(A, DAY, l)).toBe(10800)
+    expect(okClaim(s.claim(A, DAY, 10800, l)).secondsLeft).toBe(0)
+  })
+
+  it('without the factor the default 4x cap stands: a 7200 override on base 1800 is honoured', () => {
+    const s = pureStore()
+    s.data.set(overrideKey(A), { secondsPerDayPerAccount: 7200 })
+    expect(s.left(A, DAY, withFactor(undefined))).toBe(7200)
+  })
+
+  it('a present overrideMaxFactor that is not a whole number 1-20 is refused with RangeError', () => {
+    const s = pureStore()
+    const bad: unknown[] = [0, 21, 1.5, -1, '2', null]
+    for (const value of bad) {
+      const l = { secondsPerDayPerAccount: 1800, secondsPerDayTotal: 100_000, overrideMaxFactor: value } as DictationLimits
+      expect(() => s.left(A, DAY, l), JSON.stringify(value)).toThrow(RangeError)
+      expect(() => s.claim(A, DAY, 1, l), JSON.stringify(value)).toThrow(RangeError)
+    }
+  })
+})

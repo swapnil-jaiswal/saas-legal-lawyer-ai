@@ -10,7 +10,7 @@ import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
 import { applyDictationLedgerOp, dictationLedgerKeys } from './ledgerDictation'
 import type { DictationLedgerOp, DictationLedgerResults } from './ledgerDictation'
 import { bonusKey, dictationBonusKey } from './ledgerBonus'
-import { OVERRIDE_ACCOUNTS, applyOverride, checkOverride, overrideKey, readOverride } from './ledgerOverride'
+import { OVERRIDE_ACCOUNTS, applyOverride, checkOverride, overrideKey, readOverride, withAdminSwitch } from './ledgerOverride'
 
 const A = 'sub-0001'
 const B = 'sub-0002'
@@ -50,10 +50,10 @@ function store() {
     snapshot: () => JSON.stringify([...data].sort(([x], [y]) => (x < y ? -1 : 1))),
     claim: (account: string, month: string, need: UsageNeed, atLimits: Limits = limits) =>
       run({ op: 'claim', account, month, need, limits: atLimits, reservationId: `m${++n}` }) as LedgerResults['claim'],
-    claimIk: (account: string, month: string, microUsd: number) =>
-      run({ op: 'claimIk', account, month, microUsd, limits, reservationId: `k${++n}` }) as LedgerResults['claimIk'],
-    claimDoc: (account: string, month: string, docId: string) =>
-      run({ op: 'claimDoc', account, month, need: { docId, purpose: 'read', maxCostMicroUsd: 100 }, limits,
+    claimIk: (account: string, month: string, microUsd: number, atLimits: Limits = limits) =>
+      run({ op: 'claimIk', account, month, microUsd, limits: atLimits, reservationId: `k${++n}` }) as LedgerResults['claimIk'],
+    claimDoc: (account: string, month: string, docId: string, atLimits: Limits = limits) =>
+      run({ op: 'claimDoc', account, month, need: { docId, purpose: 'read', maxCostMicroUsd: 100 }, limits: atLimits,
         reservationId: `d${++n}` }) as DocClaimResult,
   }
 }
@@ -250,5 +250,74 @@ describe('dictation reads the override: secondsPerDayPerAccount, the day total s
     s.data.set(overrideKey(B), 'garbage')
     expect(() => s.left(B)).toThrow(/unreadable/)
     expect(() => s.claim(B, 1)).toThrow(/unreadable/)
+  })
+})
+
+
+describe('admin off: stored overrides are inert on every claim path (AF-1)', () => {
+  const off = withAdminSwitch(limits, false)
+  const on = withAdminSwitch(limits, true)
+  const dictLimits: DictationLimits = { secondsPerDayPerAccount: 60, secondsPerDayTotal: 300 }
+  const dictOff = withAdminSwitch(dictLimits, false)
+
+  function dictationStore(atLimits: DictationLimits) {
+    const data = new Map<string, unknown>()
+    let n = 0
+    const run = <O extends DictationLedgerOp>(op: O): DictationLedgerResults[O['op']] => {
+      const values = new Map<string, unknown>()
+      for (const key of dictationLedgerKeys(op)) if (data.has(key)) values.set(key, data.get(key))
+      const applied = applyDictationLedgerOp(values, op)
+      for (const [key, value] of applied.writes) if (value === null) data.delete(key); else data.set(key, value)
+      return applied.result
+    }
+    return {
+      data,
+      claim: (seconds: number): DictationLedgerResults['claimDictation'] =>
+        run({ op: 'claimDictation', account: A, day: JAN + '-15', seconds, limits: atLimits, claimId: `c${++n}`, nowMs: 1_000_000 }),
+      left: (): DictationLedgerResults['dictationLeft'] =>
+        run({ op: 'dictationLeft', account: A, day: JAN + '-15', limits: atLimits, nowMs: 1_000_000 }),
+    }
+  }
+
+  it('with admin off a stored {draftsPerMonth: 0} does not refuse a claim; the plan base stands', () => {
+    const s = store()
+    s.data.set(overrideKey(A), { draftsPerMonth: 0 })
+    expect(s.claim(A, JAN, draft(M(1)), off).ok).toBe(true)
+    expect(s.claim(A, JAN, draft(M(2)), off).ok).toBe(true)
+    expect(s.claim(A, JAN, draft(M(3)), off).ok).toBe(false)
+    // Admin on, or no switch at all (the default on the admin screen), still applies the stored override.
+    expect(s.claim(A, JAN, draft(M(4)), on).ok).toBe(false)
+    expect(s.claim(A, JAN, draft(M(5)), on).ok).toBe(false)
+  })
+
+  it('claimIk, claimDoc and the dictation claim and left ignore stored overrides with admin off', () => {
+    const s = store()
+    s.data.set(overrideKey(A), { ikSpendCapMicroUsdPerAccount: 0, summaryReviewPerMonth: 0 })
+    expect(s.claimIk(A, JAN, 100, off).ok).toBe(true)
+    expect(s.claimIk(A, JAN, 100, on).ok).toBe(false)
+    expect(s.claimDoc(A, JAN, DOC(1), off).ok).toBe(true)
+    expect(s.claimDoc(A, JAN, DOC(2), on).ok).toBe(false)
+
+    const dOn = dictationStore(dictLimits)
+    dOn.data.set(overrideKey(A), { secondsPerDayPerAccount: 0 })
+    expect(dOn.left()).toBe(0)
+    expect(dOn.claim(1).ok).toBe(false)
+
+    const dOff = dictationStore(dictOff)
+    dOff.data.set(overrideKey(A), { secondsPerDayPerAccount: 0 })
+    expect(dOff.left()).toBe(60)
+    expect(dOff.claim(60).ok).toBe(true)
+  })
+
+  it('an unreadable stored override is ignored while the admin is off', () => {
+    const s = store()
+    s.data.set(overrideKey(A), 'garbage')
+    expect(s.claim(A, JAN, draft(M(1)), off).ok).toBe(true)
+    expect(s.claimIk(A, JAN, 100, off).ok).toBe(true)
+    expect(() => s.claim(A, JAN, draft(M(2)), on)).toThrow(/unreadable/)
+    const d = dictationStore(dictOff)
+    d.data.set(overrideKey(A), 'garbage')
+    expect(d.left()).toBe(60)
+    expect(d.claim(1).ok).toBe(true)
   })
 })

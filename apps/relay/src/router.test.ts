@@ -356,7 +356,9 @@ describe('authorize', () => {
     const ledger = fakeLedger()
     await authorize(req('/v1/me', { token: GOOD_TOKEN }), env, deps(ledger), draftNeed(MATTER_1))
     expect(ledger.claim).toHaveBeenCalledTimes(1)
-    expect(ledger.claim).toHaveBeenCalledWith(SUB, '2030-01', draftNeed(MATTER_1), limits)
+    // Parsed limits carry the override settings (factor 4, accounts 25); with the admin off the claim asks for no overrides.
+    expect(ledger.claim).toHaveBeenCalledWith(SUB, '2030-01', draftNeed(MATTER_1),
+      { ...limits, overrideMaxFactor: 4, overrideAccountsMax: 25, overridesOff: true })
     expect(ledger.settle).not.toHaveBeenCalled()
     expect(ledger.release).not.toHaveBeenCalled()
   })

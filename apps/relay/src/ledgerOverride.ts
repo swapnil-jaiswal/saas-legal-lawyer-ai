@@ -49,10 +49,39 @@ export const readOverride: ReadOverride = (values, account) => {
 const maxFactorOf = (limits: Limits | DictationLimits): number =>
   typeof limits.overrideMaxFactor === 'number' ? limits.overrideMaxFactor : OVERRIDE_MAX_FACTOR
 
+/**
+ * The admin switch carried on a request's parsed limits. The router adds `overridesOff: true` to the limits it hands
+ * on while the admin is off (ADMIN_GOOGLE_CLIENT_ID or ADMIN_NONCE_SECRET unset), so every claim path that reaches
+ * applyOverride (draft, document, Indian Kanoon, dictation) ignores any stored override. The flag rides the existing
+ * op JSON to the Durable Object: no extra request and no extra write. Absent (admin on, the admin screen's previews,
+ * unit callers): overrides apply as before.
+ */
+export interface AdminSwitch {
+  overridesOff?: boolean
+}
+
+/** True when these limits were parsed while the admin is off: no stored override applies. */
+export const overridesIgnored = (limits: Limits | DictationLimits): boolean =>
+  (limits as (Limits | DictationLimits) & AdminSwitch).overridesOff === true
+
+/** The limits with the admin switch set: unchanged while the admin is on, flagged `overridesOff` while it is off. */
+export function withAdminSwitch(limits: Limits, adminOn: boolean): Limits
+export function withAdminSwitch(limits: DictationLimits, adminOn: boolean): DictationLimits
+export function withAdminSwitch(limits: Limits | DictationLimits, adminOn: boolean): Limits | DictationLimits {
+  if (adminOn || overridesIgnored(limits)) return limits
+  return { ...limits, overridesOff: true } as unknown as Limits | DictationLimits
+}
+
 /** signaturesAdminLater.ts ApplyOverride. */
 export function applyOverride(limits: Limits, override: LimitOverride): Limits
 export function applyOverride(limits: DictationLimits, override: LimitOverride): DictationLimits
 export function applyOverride(limits: Limits | DictationLimits, override: LimitOverride): Limits | DictationLimits {
+  // Admin off (AF-1): every claim path reaches the stored override through here, so the admin switch wins over it.
+  if (overridesIgnored(limits)) {
+    const plain = { ...limits } as (Limits | DictationLimits) & AdminSwitch
+    delete plain.overridesOff
+    return plain as Limits | DictationLimits
+  }
   // Fix round AF-3 (Opus M3): the cap is also enforced here, at read time, so an override stored under an older,
   // higher base limit never exceeds factor x the base the claim (or the screen) sees now. The factor is the
   // request's parsed LIMITS_JSON setting (overrideMaxFactor, default 4): lowering it never deletes a stored
