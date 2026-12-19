@@ -43,6 +43,8 @@ export interface DictationBarState {
   phase: DictationBarPhase;
   target: DictationBarTarget | null;
   elapsedMs: number;
+  /** True while the microphone is being asked for or opened: the bar says so instead of Listening at 0:00. */
+  micStarting?: boolean;
   // 0..1 for the sound bars; 0 when the microphone is off or the audio context is not running (bars down).
   level: number;
   secondsLeftToday: number;

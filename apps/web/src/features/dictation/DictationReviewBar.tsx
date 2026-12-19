@@ -219,12 +219,17 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
             ))}
           </span>
         ) : null}
-        {listening ? (
+        {listening && bar.micStarting === true ? (
+          <span className="dictation-bar__listening">{t('dictation.bar.mic_starting')}</span>
+        ) : null}
+        {listening && bar.micStarting !== true ? (
           <span className="dictation-bar__listening">{t('dictation.bar.listening')}…</span>
         ) : null}
-        <span className="dictation-bar__timer" aria-hidden="true">
-          {clock}
-        </span>
+        {listening && bar.micStarting === true ? null : (
+          <span className="dictation-bar__timer" aria-hidden="true">
+            {clock}
+          </span>
+        )}
         <select
           className="dictation-bar__language"
           aria-label={t('dictation.language.label')}
