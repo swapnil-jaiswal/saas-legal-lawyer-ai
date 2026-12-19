@@ -71,7 +71,7 @@ describe('MatterWorkspace: a late reading answer and a saved edit', () => {
         onClose={() => undefined}
       />,
     );
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Entry' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Brief' })).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole('button', { name: 'Read a document' }));
     const file = new File([PAGE_TEXT], 'notice.txt', { type: 'text/plain' });

@@ -3,13 +3,14 @@
 // Controlled: every action is a prop and nothing here knows a court, a paper size or a format value. The checks, the
 // paper control, the layout note and Download are the parts the document type panel draws as well: one file, one set of
 // words, so the two screens never disagree about the same file.
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { ExportPanelProps } from '../../contract45';
 import type { DocumentId } from '@arzi/core/matter';
 import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks';
+import { DownloadReceipt } from './DownloadReceipt';
 
 /** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
 const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
@@ -103,9 +104,19 @@ export const ExportPanel: FC<ExportPanelProps & {
 
   const t = useT();
   const lang = useUiLang();
+  // The receipt belongs to the download that was just made: a last export from an earlier visit shows its date alone.
+  const [receipt, setReceipt] = useState<{ fileName: string; at: string } | null>(null);
+  const previousExport = useRef(lastExportAt);
+  useEffect(() => {
+    if (lastExportAt !== null && lastExportAt !== previousExport.current) {
+      setReceipt({ fileName: fileNamePreview, at: lastExportAt });
+    }
+    previousExport.current = lastExportAt;
+  }, [lastExportAt, fileNamePreview]);
 
   return (
-    <div style={pageStyle}>
+    <>
+    <div className="form-pane" style={pageStyle}>
       <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.document}-heading`}>
         <h2 className="section-title" style={headingStyle} id={`${ids.document}-heading`}>
           {t('export_panel.heading')}
@@ -189,29 +200,33 @@ export const ExportPanel: FC<ExportPanelProps & {
           {t('export_panel.file_name_label')}{' '}
           <span className="figures" style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
         </p>
-        <div style={fieldStyle}>
-          <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} />
-        </div>
-        {lastExportAt !== null ? (
-          <p style={lineStyle}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
-        ) : null}
-        {/* What the file still needs, beside the last export. One line per kind with the count, and the message
-            never carries a name, a path or paragraph text, so it can be read aloud. role="status" is polite. */}
-        {exportWarnings.length > 0 ? (
-          <div role="status">
-            <p style={lineStyle}>{t('export_panel.warnings_heading')}</p>
-            <ul style={{ ...listStyle, margin: 0 }} aria-label={t('export_panel.warnings_label')}>
-              {exportWarnings.map((warning) => (
-                <li style={pathStyle} key={warning.code}>
-                  {t(warning.count === 1 ? 'export_panel.warning_once' : 'export_panel.warning_many',
-                    { text: warning.text, count: warning.count })}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        {error !== null ? <p style={lineStyle} role="alert">{error}</p> : null}
       </section>
     </div>
+
+    {/* The foot bar: the one filled button of the screen, then the receipt of the download just made. */}
+    <div className="check-foot" style={pageStyle}>
+      <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} />
+      {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} />}
+      {lastExportAt !== null ? (
+        <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
+      ) : null}
+      {/* What the file still needs, beside the last export. One line per kind with the count, and the message
+          never carries a name, a path or paragraph text, so it can be read aloud. role="status" is polite. */}
+      {exportWarnings.length > 0 ? (
+        <div role="status">
+          <p style={lineStyle}>{t('export_panel.warnings_heading')}</p>
+          <ul style={{ ...listStyle, margin: 0 }} aria-label={t('export_panel.warnings_label')}>
+            {exportWarnings.map((warning) => (
+              <li style={pathStyle} key={warning.code}>
+                {t(warning.count === 1 ? 'export_panel.warning_once' : 'export_panel.warning_many',
+                  { text: warning.text, count: warning.count })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {error !== null ? <p style={lineStyle} role="alert">{error}</p> : null}
+    </div>
+    </>
   );
 };

@@ -80,7 +80,12 @@ describe('MatterWorkspace dictation wiring', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'Invented bail plea' })
     const bar = heading.parentElement as HTMLElement
     expect(bar.contains(select)).toBe(true)
-    expect(bar.lastElementChild?.contains(select)).toBe(true)
+    // Design stage 6: the stage strip closes the header, so the language is the last of the header's own controls,
+    // directly above the strip.
+    const strip = screen.getByRole('tablist', { name: 'Workspace' })
+    expect(bar.lastElementChild).toBe(strip)
+    expect(strip.previousElementSibling?.contains(select)).toBe(true)
+    expect(screen.getAllByLabelText('Dictation language')).toHaveLength(1)
     view.unmount()
 
     mount({ token: tokenFor('sub-0001'), accountKey: 'sub-0001', dictation: { enabled: false, secondsLeftToday: 0 } })

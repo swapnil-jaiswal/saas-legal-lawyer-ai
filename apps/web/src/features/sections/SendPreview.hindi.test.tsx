@@ -12,7 +12,9 @@ const REASON = 'The facts are being read out of the order. Wait for that to fini
 const OMITTED = '1 marked passage is not included because its text changed after it was marked.';
 // The masked body, the reason and the omitted note are made elsewhere and are data. The notice about a visible part
 // of a name belongs to the masking area's own screen and is not this screen's words.
-const DATA = [JSON_BODY, NAMED_BODY, REASON, OMITTED, /\[\[PARTY_\d+\]\]/,
+// The masked text of each body is data: the readable view now shows it under "Also sent", as the body holds it.
+const DATA = [JSON_BODY, NAMED_BODY, '[[PARTY_1]] was dismissed.', '[[PARTY_1]] replied; Tandakar signed.', REASON, OMITTED,
+  /\[\[PARTY_\d+\]\]/,
   /Part of a party's name is still visible:[\s\S]*/, 'Hide', 'Tandakar'];
 
 function setup(over: Partial<Parameters<typeof SendPreview>[0]> = {}, hindi = true) {
@@ -29,7 +31,11 @@ describe('SendPreview in Hindi', () => {
     expect(screen.getByRole('region', { name: 'क्या भेजा जाएगा' })).toBeInTheDocument();
     expect(screen.getByText('पक्षकारों के नाम छिपे हुए हैं। जब तक आप पुष्टि करके भेजें न दबाएँ, कुछ नहीं भेजा जाता।'))
       .toBeInTheDocument();
-    expect(screen.getByLabelText('भेजा जाने वाला पाठ').textContent).toContain('[[PARTY_1]]');
+    // Decision 6.10: the exact body sits behind its fold; a press opens it and it reads as sent.
+    const fold = screen.getByRole('button', { name: 'पूरा तकनीकी पाठ देखें' });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(fold);
+    expect(screen.getByLabelText('भेजा जाने वाला पाठ').textContent).toBe(p.json);
     expect(screen.getByRole('button', { name: 'पुष्टि करके भेजें' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'रद्द करें' })).toBeInTheDocument();
     expect(p.onConfirm).not.toHaveBeenCalled();

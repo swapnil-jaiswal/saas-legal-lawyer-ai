@@ -113,8 +113,8 @@ export const citationsWords: UiCatalogue = {
   // Nothing is cited, so nothing was passed either: the panel must not read like a clearance.
   'citations.gate_nothing': { en: 'No citations to check in the drafted sections', hi: 'तैयार किए गए खंडों में जाँचने के लिए कोई हवाला नहीं' },
   'citations.gate_export_note': {
-    en: 'This covers the citations in the drafted sections only. The Export tab also checks citations elsewhere in the file and shows the other checks.',
-    hi: 'यह केवल तैयार किए गए खंडों के हवालों के बारे में है। निर्यात टैब फ़ाइल में अन्य जगहों के हवालों की भी जाँच करता है और बाकी जाँचें दिखाता है।',
+    en: 'This covers the citations in the drafted sections only. The Check and download stage also checks citations elsewhere in the file and shows the other checks.',
+    hi: 'यह केवल तैयार किए गए खंडों के हवालों के बारे में है। जाँच और डाउनलोड चरण फ़ाइल में अन्य जगहों के हवालों की भी जाँच करता है और बाकी जाँचें दिखाता है।',
   },
   'citations.gate_blocked': { en: 'Download blocked', hi: 'डाउनलोड रुका हुआ है' },
   'citations.attention.none': { en: 'No citation needs attention', hi: 'किसी हवाले पर ध्यान देने की ज़रूरत नहीं' },

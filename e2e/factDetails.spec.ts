@@ -16,9 +16,15 @@
 //   ARZI_WEB_PORT=5580 npx playwright test e2e/factDetails.spec.ts --trace off --workers=1
 import { expect, test, type Page } from '@playwright/test';
 import {
-  ACCOUNT_SUB, addParty, BARE_FACTS, expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B, openNewDraft, openTab,
-  reopenDraft, signIn,
+  ACCOUNT_SUB, addParty, BARE_FACTS, expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B, openNewDraft, openStep,
+  openTab, reopenDraft, signIn,
 } from './fixtures/flow';
+
+/** The Draft stage opens on the paper sheet on a laptop; the section cards are behind "Edit sections". */
+const openCards = async (page: Page): Promise<void> => {
+  const edit = page.getByRole('button', { name: 'Edit sections' });
+  if (await edit.isVisible()) await edit.click();
+};
 
 const VILLAGE = 'Exampur';
 const VILLAGE_GROWN = 'Exampurpur';
@@ -84,12 +90,14 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
   await openNewDraft(page, title);
   await addParty(page, NAME_A);
   await addParty(page, NAME_B);
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(DETAILS_NOTE);
   await page.getByRole('button', { name: 'Review masked text' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => world.sent.filter((sent) => sent.path === '/v1/model' && sent.body.includes('"task":"extract"')).length)
     .toBe(1);
   await openTab(page, 'Entry');
+  await openStep(page, 'Facts and dates');
   const facts = page.getByRole('list', { name: 'Facts' });
   await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
   while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
@@ -98,8 +106,9 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
 
   // The draft repeats the fact whole, so there is nothing to report and the panel is not drawn.
   await openTab(page, 'Sections');
+  await openCards(page);
   const card = page.getByRole('region', { name: 'Facts', exact: true });
-  await card.getByRole('button', { name: 'Generate' }).click();
+  await card.getByRole('button', { name: 'Draft this section' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(card).toContainText(VILLAGE);
   await expect(page.getByRole('region', { name: HEADING })).toHaveCount(0);
@@ -110,6 +119,7 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
   await reloadSignedIn(page);
   await reopenDraft(page, title);
   await openTab(page, 'Sections');
+  await openCards(page);
 
   const panel = page.getByRole('region', { name: HEADING });
   await expect(panel).toBeVisible();
@@ -134,6 +144,7 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
   await reloadSignedIn(page);
   await reopenDraft(page, title);
   await openTab(page, 'Sections');
+  await openCards(page);
   const again = page.getByRole('region', { name: HEADING });
   await expect(again).not.toContainText(`${VILLAGE} and`);
   await expect(again).toContainText('One detail is left out of this draft.');

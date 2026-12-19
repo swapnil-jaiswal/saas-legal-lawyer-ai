@@ -9,6 +9,7 @@ import { VisibleNameNotice, warningKeys, type HideNamePartProps } from '../matte
 import { textOfBody } from '../../drafting/bodyText';
 import { IkCreditMark } from '../authorities/IkNotice';
 import { Icon } from '../../ui/Icon';
+import { SentContent } from './SentContent';
 
 // The preview of one outgoing request: the exact masked body that "Confirm and send" sends, byte for byte.
 // Nothing leaves the browser before the advocate has seen this. When the matter changes the panel says the
@@ -19,11 +20,6 @@ const boxStyle: CSSProperties = {
 };
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 };
-
-const bodyStyle: CSSProperties = {
-  margin: 0, padding: 8, maxHeight: 240, overflow: 'auto', maxWidth: '100%',
-  overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', fontSize: 13, background: 'var(--neutral-bg)',
-};
 
 const warnStyle: CSSProperties = { margin: '0 0 8px', color: 'var(--warn)' };
 const noteStyle: CSSProperties = { margin: '0 0 8px', color: 'var(--warn)' };
@@ -157,7 +153,10 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
         </p>
       ) : null}
       {kanoonPassage ? <IkCreditMark /> : null}
-      <pre style={bodyStyle} tabIndex={0} aria-label={t('sections.preview.body')}>{json}</pre>
+      {/* Decision 6.10: the same masked body in readable form; the exact text stays behind its own fold. */}
+      <div style={{ marginBottom: 16, minWidth: 0, maxWidth: '100%' }}>
+        <SentContent json={json} />
+      </div>
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>
         <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}

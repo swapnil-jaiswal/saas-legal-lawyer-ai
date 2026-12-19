@@ -15,7 +15,7 @@
 // widen the page or cut text off.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  addParty, BARE_FACTS, docMeta, fakeWorld, NAME_A, NAME_B, expectNoHorizontalScroll, openNewDraft, openTab,
+  addParty, BARE_FACTS, docMeta, fakeWorld, NAME_A, NAME_B, expectNoHorizontalScroll, openNewDraft, openStep, openTab,
   PASSAGE, selectInJudgment, showDrafts, signIn,
 } from './fixtures/flow';
 
@@ -46,8 +46,9 @@ interface Audit {
  * The four rules, except the focus rule, measured on the page as it stands. Browser code is a string: the e2e
  * programme has no DOM types (tsconfig.json), as in the other specs.
  */
-const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
+const audit = (page: Page, scope = 'body'): Promise<Audit> => page.evaluate<Audit>(`((scope) => {
   const MIN = ${MIN_TARGET};
+  const root = document.querySelector(scope) || document.body;
   const CONTROLS = 'button, a[href], input, select, textarea, [role="button"], [role="tab"]';
   const squeeze = (text) => text.replace(/\\s+/g, ' ').trim().slice(0, 40);
   const desc = (el) => {
@@ -72,7 +73,7 @@ const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
 
   // 2a. A clip box that hides text. A scroll box (auto or scroll) is not a clip: the text is reachable. A text
   // field is not either: a typed value longer than the box scrolls inside it, which is how every text box works.
-  for (const el of document.querySelectorAll('body *')) {
+  for (const el of root.querySelectorAll('*')) {
     const kind = el.tagName.toLowerCase();
     if (kind === 'input' || kind === 'textarea' || kind === 'select') continue;
     if (!shown(el)) continue;
@@ -84,7 +85,7 @@ const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
     }
   }
 
-  const controls = Array.from(document.querySelectorAll(CONTROLS)).filter(shown);
+  const controls = Array.from(root.querySelectorAll(CONTROLS)).filter(shown);
 
   // 2b. No control covered: at its centre the page answers with that control, not with something laid over it.
   // Each one is brought into view first, so a control far down the page is measured where a finger would reach it.
@@ -154,12 +155,14 @@ const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
   }
 
   return { cut, covered, small };
-})()`);
+})(${JSON.stringify(scope)})`);
 
 /** Rules 1 and 2: no sideways scroll, nothing cut off, nothing covered on this screen. */
-const expectPhoneScreen = async (page: Page, width: number, view: string): Promise<Audit> => {
+const expectPhoneScreen = async (page: Page, width: number, view: string, scope = 'body'): Promise<Audit> => {
+  // A side sheet slides in for 140 ms; measure it once it has come to rest.
+  if (scope !== 'body') await page.waitForTimeout(250);
   await expectNoHorizontalScroll(page, width, view);
-  const found = await audit(page);
+  const found = await audit(page, scope);
   expect(found.cut, `${view}: text a clip box hides`).toEqual([]);
   expect(found.covered, `${view}: controls another element covers`).toEqual([]);
   return found;
@@ -195,21 +198,42 @@ const expectFocusReachable = async (page: Page, field: ReturnType<Page['getByLab
 
 // ---- the screens, driven the way an advocate drives them ------------------------------------------------
 
-/** Signs in, opens a new draft on the Entry tab and puts one party in the register. */
+/** Signs in, opens a new draft on the Brief stage and puts one party in the register. */
 const openMatter = async (page: Page, title: string): Promise<void> => {
   await signIn(page);
   await openNewDraft(page, title);
   await addParty(page, NAME_A);
 };
 
+/**
+ * The stage 6 register row is compact: the aliases and the description are edited in the party's own sheet,
+ * behind its "Address and other details" fold. Opens the first party's sheet, fills them and closes it.
+ */
+const editFirstParty = async (page: Page, spellings: string[], description?: string): Promise<void> => {
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Address and other details' }).click();
+  if (description !== undefined) await sheet.getByLabel('Description').first().fill(description);
+  const addSpelling = sheet.getByRole('button', { name: 'Add another spelling' });
+  for (const [index, spelling] of spellings.entries()) {
+    await addSpelling.click();
+    await sheet.getByLabel('Other spellings of this name').nth(index).fill(spelling);
+  }
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+};
+
 /** Entry, interview and preview, then the extraction; the answer makes one fact, which is confirmed. */
 const sendMatter = async (page: Page): Promise<void> => {
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Review masked text' }).click();
-  await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
-  // The facts live on the Entry tab, which a hidden panel keeps out of the page's own tree.
+  // The facts live in the Facts and dates step, which a hidden panel keeps out of the page's own tree.
   await openTab(page, 'Entry');
+  await openStep(page, 'Facts and dates');
   await expect.poll(async () => page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).count(),
     { message: 'the extract answer lands and the facts can be confirmed' }).toBeGreaterThan(0);
   for (;;) {
@@ -239,7 +263,7 @@ const addAuthority = async (page: Page): Promise<void> => {
 const draftFacts = async (page: Page): Promise<void> => {
   await openTab(page, 'Sections');
   const card = page.getByRole('region', { name: 'Facts', exact: true });
-  await card.getByRole('button', { name: 'Generate' }).click();
+  await card.getByRole('button', { name: 'Draft this section' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(card).toContainText(NAME_A);
 };
@@ -282,7 +306,9 @@ for (const size of SIZES) {
       const titleBox = page.getByRole('textbox', { name: 'Title' });
       if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
       await titleBox.fill(title);
-      await page.getByRole('button', { name: 'Create draft' }).click();
+      await page.getByRole('button', { name: 'Create and open draft' }).click();
+      // The new draft opens at once; go back to the list to see it there.
+      await page.getByRole('button', { name: 'Back to drafts' }).click();
       await expect(page.getByRole('button', { name: title })).toBeVisible();
     }
     const row = page.locator('li.draft-row').filter({ hasText: `Invented urgent writ ${size.width}` });
@@ -390,21 +416,24 @@ for (const size of SIZES) {
     await page.goto('/');
     await openMatter(page, `Invented entry writ ${size.width}`);
 
-    // Party register: a name, an alias and a description, the three fields a row has.
-    await page.getByLabel('Aliases').first().fill(['Zorv', 'Quill F'].join('\n'));
-    await page.getByLabel('Description').first().fill('Invented description for a phone test');
+    // Party register: the row's sheet holds the aliases and the description.
+    await editFirstParty(page, ['Zorv', 'Quill F'], 'Invented description for a phone test');
+    await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
     // Case details.
+    await openStep(page, 'Court and counsel');
     await page.getByRole('region', { name: 'Case details' }).getByLabel('Court', { exact: true })
       .fill('Invented Court Line');
     // An annexure, attached and dated.
+    await openStep(page, 'Annexures');
     await page.getByRole('button', { name: 'Add annexure' }).click();
     await page.getByLabel('Description', { exact: true }).last().fill('Invented annexure');
     await page.getByLabel('Date', { exact: true }).last().fill('2026-03-03');
     await page.getByLabel('Attached', { exact: true }).last().check();
 
-    // The import panel with pasted text and the question it asks before the text is kept.
+    // The import panel sits behind the "Choose a file" choice of the order step; it asks a question before keeping text.
+    await page.getByRole('radio', { name: 'Choose a file' }).click();
     await page.getByLabel('Paste text').fill(`${NAME_B} signed the invented order.`);
     await page.getByRole('button', { name: 'Import pasted text' }).click();
     await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
@@ -424,11 +453,13 @@ for (const size of SIZES) {
     await page.goto('/');
     await openMatter(page, `Invented preview writ ${size.width}`);
     await addParty(page, NAME_B);
+    await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
     await page.getByRole('button', { name: 'Review masked text' }).click();
-    await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Masked text' })).toContainText('[[PARTY_1]]');
-    await expectPhoneScreen(page, size.width, `Preview ${size.label}`);
+    // The preview is the review sheet now, drawn over the page: the sheet's own content is the screen measured.
+    await expectPhoneScreen(page, size.width, `Preview ${size.label}`, '[role="dialog"]');
     await expectFocusReachable(page, page.getByRole('button', { name: 'Confirm and send' }), `Preview ${size.label}`);
   });
 }
@@ -463,8 +494,9 @@ for (const size of SIZES) {
     await fakeWorld(page);
     await page.goto('/');
     await openMatter(page, `Invented questions writ ${size.width}`);
-    await openTab(page, 'Questions');
-    await expect(page.getByRole('tab', { name: 'Questions' })).toHaveAttribute('aria-selected', 'true');
+    // The stage 6 questions fold lives in the Draft stage; with nothing asked it says so and stays closed.
+    await openTab(page, 'Draft');
+    await expect(page.getByRole('button', { name: /^Questions \(\d+\)$|^No open questions$/ })).toBeVisible();
     await expectPhoneScreen(page, size.width, `Questions ${size.label}`);
   });
 }
@@ -563,11 +595,12 @@ for (const size of SIZES) {
     // The title in the list, on the open draft's own page and as the workspace heading.
     await openView(page, 'Drafts');
     await page.getByRole('textbox', { name: 'Title' }).fill(LONG_TITLE);
-    await page.getByRole('button', { name: 'Create draft' }).click();
-    await expect(page.getByRole('button', { name: LONG_TITLE })).toBeVisible();
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    await page.getByRole('button', { name: 'Back to drafts' }).click();
+    await expect(page.getByRole('button', { name: LONG_TITLE, exact: true })).toBeVisible();
     await expectPhoneScreen(page, size.width, `Drafts with a 120-character title ${size.label}`);
 
-    await page.getByRole('button', { name: LONG_TITLE }).click();
+    await page.getByRole('button', { name: LONG_TITLE, exact: true }).click();
     // Delete sits in the "Draft actions" menu (design stage 3): the menu is opened first when it is closed.
     const actions = page.getByRole('button', { name: 'Draft actions' });
     if ((await actions.getAttribute('aria-expanded')) !== 'true') await actions.click();
@@ -576,23 +609,28 @@ for (const size of SIZES) {
     await expectPhoneScreen(page, size.width, `Open draft with a 120-character title ${size.label}`);
 
     // The same title as the workspace heading, with a party whose name is long and in Devanagari.
-    await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
     await addParty(page, HINDI_NAME);
     // One long Hindi word with no space to break at, and a run of Latin letters in the facts: neither may widen
     // the page or cut a name off.
-    await page.getByLabel('Aliases').first().fill(`${HINDI_NAME}\n${HINDI_UNBROKEN}`);
+    await editFirstParty(page, [HINDI_NAME, HINDI_UNBROKEN]);
+    await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(`${HINDI_NAME} was dismissed on 3 March 2026 after ${'Y'.repeat(60)}.`);
-    await expect(page.getByRole('heading', { name: LONG_TITLE })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: LONG_TITLE })).toBeVisible();
     await expectPhoneScreen(page, size.width, `Entry with a 120-character title and a Hindi name ${size.label}`);
 
     // The preview carries the same name, masked.
     await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('region', { name: 'Masked text' })).toContainText('[[PARTY_1]]');
-    await expectPhoneScreen(page, size.width, `Preview with a Hindi name ${size.label}`);
+    await expectPhoneScreen(page, size.width, `Preview with a Hindi name ${size.label}`, '[role="dialog"]');
+    // The review sheet is full-screen on a phone: it is closed before the nav bar can be reached.
+    const previewSheet = page.getByRole('dialog');
+    await previewSheet.getByRole('button', { name: 'Close' }).click();
+    await expect(previewSheet).toBeHidden();
 
     // The due list holds the same long title.
     await openView(page, 'Due');
-    await expect(page.getByRole('button', { name: LONG_TITLE })).toBeVisible();
+    await expect(page.getByRole('button', { name: LONG_TITLE, exact: true })).toBeVisible();
     await expectPhoneScreen(page, size.width, `Due with a 120-character title ${size.label}`);
   });
 }
@@ -601,24 +639,15 @@ for (const size of SIZES) {
 // A control smaller than 44 x 44 px with no free space around it is a mistap on a phone. This walks the same
 // screens as the cases above, in the same order, and names every such control with the screen it sits on.
 //
-// DEFECT: three controls are under the 44 px rule on a phone.
-//  1. The paper-size radio rows (apps/web/src/features/drafts/NewDraftForm.tsx:59) are 20 px tall with 4 px above
-//     and below, so the "Legal" choice is a 28 px target. The rows sit on every screen, because the drafts list
-//     stays beside the workspace.
-//  2. The annexure check rows (apps/web/src/features/matter/AnnexureList.tsx:36, used at :99 and :111) are 20 px
-//     with 8 px above and below, so "Attached" and "Scanned" are 36 px targets.
-//  3. The Indian Kanoon attribution link (apps/web/src/features/authorities/AuthoritiesPanel.tsx:76) is a 15 px
-//     tall line of its own, 28 px with the space above and below it.
-// A finger can land on the wrong choice: the paper size decides the whole document. Smallest fix: give each of
-// those rows a min height of 44 px, and make the attribution link an inline-block with min height 44 px.
-// The case is kept as it fails today, so fixing these turns it green and this mark must then come off.
+// Stage 6 gave the paper-size rows, the annexure check rows and the attribution link a 44 px target each, so
+// this walk now passes; any control under the rule is named in the failure message.
 
 for (const size of SIZES) {
   test(`every button, field and link is a 44 px target on every screen (${size.label})`, async ({ page }) => {
     test.setTimeout(180_000);
     const small: string[] = [];
-    const walk = async (view: string): Promise<void> => {
-      const found = await expectPhoneScreen(page, size.width, `${view} ${size.label}`);
+    const walk = async (view: string, scope = 'body'): Promise<void> => {
+      const found = await expectPhoneScreen(page, size.width, `${view} ${size.label}`, scope);
       for (const item of found.small) small.push(`${view} ${size.label}: ${item}`);
     };
 
@@ -643,13 +672,15 @@ for (const size of SIZES) {
     // A draft with a party, an annexure and an import waiting, so the Entry tab holds every shape of control.
     await openView(page, 'Drafts');
     await page.getByRole('textbox', { name: 'Title' }).fill(`Invented targets writ ${size.width}`);
-    await page.getByRole('button', { name: 'Create draft' }).click();
-    await page.getByRole('button', { name: `Invented targets writ ${size.width}` }).click();
-    await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
     await addParty(page, NAME_A);
     await addParty(page, NAME_B);
+    await openStep(page, 'Annexures');
     await page.getByRole('button', { name: 'Add annexure' }).click();
+    await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
+    await page.getByRole('radio', { name: 'Choose a file' }).click();
     await page.getByLabel('Paste text').fill(`${NAME_B} signed the invented order.`);
     await page.getByRole('button', { name: 'Import pasted text' }).click();
     await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
@@ -660,9 +691,10 @@ for (const size of SIZES) {
 
     await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
-    await walk('Preview');
+    await walk('Preview', '[role="dialog"]');
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await openTab(page, 'Entry');
+    await openStep(page, 'Facts and dates');
     await expect.poll(async () => page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).count(),
       { message: 'the extract answer lands' }).toBeGreaterThan(0);
     for (;;) {
@@ -678,7 +710,6 @@ for (const size of SIZES) {
     await draftFacts(page);
     await walk('Sections');
 
-    await openTab(page, 'Questions');
     await walk('Questions');
 
     await openTab(page, 'Export');

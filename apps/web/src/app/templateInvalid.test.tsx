@@ -54,11 +54,11 @@ describe('a broken shipped template', () => {
   it('opens the workspace, keeps the typed facts and blocks Download with the template message', async () => {
     mount({ ...emptyMatter(), bareFacts: TYPED });
     // The workspace rendered at all: the tabs are there, and the typed text survived.
-    await waitFor(() => { expect(screen.getByRole('tab', { name: 'Export' })).toBeTruthy(); });
+    await waitFor(() => { expect(screen.getByRole('tab', { name: 'Check and download' })).toBeTruthy(); });
     expect((screen.getByLabelText('Bare facts') as HTMLTextAreaElement).value).toBe(TYPED);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
-    const download = await screen.findByRole('button', { name: 'Download' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
+    const download = await screen.findByRole('button', { name: 'Download Word file' });
     expect((download as HTMLButtonElement).disabled).toBe(true);
     await waitFor(() => { expect(document.body.textContent).toContain(messageFor('template_invalid')); });
     // Nothing is guessed in place of the court values: no template name or revision is shown as if it loaded.

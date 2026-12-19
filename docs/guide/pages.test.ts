@@ -91,8 +91,8 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '01-first-petition.md',
     subject: 'the first petition in 20 minutes',
-    mustSay: ['20 minutes', 'Entry', 'Preview', 'Sections', 'Authorities', 'Export'],
-    mustQuote: ['Sign in to Arzi', 'Drafts', 'Create draft', 'Paste the matter', 'Confirm and send', 'Download'],
+    mustSay: ['20 minutes', 'Brief', 'Draft', 'Authorities', 'Check and download'],
+    mustQuote: ['Sign in to Arzi', 'Drafts', 'Create and open draft', 'The order and the facts', 'Review masked text', 'Confirm and send', 'Download Word file', 'Draft this section'],
   },
   {
     file: '02-sign-in.md',
@@ -124,12 +124,12 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '04-parties-and-hidden-names.md',
     subject: 'the parties and the hidden names',
-    mustSay: ['Aliases', 'tokens', 'phone'],
+    mustSay: ['Other spellings of this name', 'tokens', 'phone'],
     mustQuote: [
       'Every name and alias here is always masked in anything sent out.',
       'Masked text',
       'Names not masked',
-      'Names found in the text',
+      'Possible names, please check',
       'Refresh preview',
       'Phone number',
       'Aadhaar-like number',
@@ -143,15 +143,16 @@ export const PAGES: readonly PageSpec[] = [
     file: '05-questions.md',
     subject: 'the questions the app asks',
     mustSay: ['Open questions', 'Answered questions', 'Contradictions'],
-    mustQuote: ['Questions', 'Answer', 'Save answer', 'Dismiss', 'No open questions', 'Check for contradictions'],
+    mustQuote: ['Questions', 'Answer', 'Save answer', 'Dismiss', 'No open questions', 'Check for contradictions', 'Answer later', 'Next topic', 'Previous topic'],
   },
   {
     file: '06-sections-and-revising.md',
     subject: 'the sections and revising them',
     mustSay: ['Petition', 'Stay application', 'revision'],
     mustQuote: [
-      'Sections',
-      'Generate',
+      'Reading view',
+      'Edit sections',
+      'Draft this section',
       'Revision instruction',
       'Revise',
       'Approve',
@@ -159,6 +160,7 @@ export const PAGES: readonly PageSpec[] = [
       'Stale',
       'What will be sent',
       'Make the preview again',
+      'The app fills this in from the Brief when the file is made.',
     ],
   },
   {
@@ -173,8 +175,14 @@ export const PAGES: readonly PageSpec[] = [
       'Legal advice',
       'Sworn on these paragraphs:',
       'Choose a basis for each before you generate it.',
+      'Check and download',
+      'Before the file is written',
+      'Basis of sworn paragraphs',
+      'Blocked',
+      'Edit sections',
+      'Court and counsel',
       'Set every paragraph that has no basis to',
-      'A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set" in the sections named here.',
+      'A paragraph that is sworn to has no basis. Open the Draft stage and choose one for every paragraph that says "Not set" in the sections named here.',
     ],
   },
   {
@@ -195,6 +203,8 @@ export const PAGES: readonly PageSpec[] = [
       'Citation checks passed',
       'Download blocked',
       'Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.',
+      'Authorities',
+      'Check and download',
     ],
   },
   {
@@ -214,6 +224,9 @@ export const PAGES: readonly PageSpec[] = [
       'The text refers to these places. Correct those sentences yourself first.',
       'These places must be checked: their number now belongs to another annexure.',
       'The draft still prints the old wording. Read each sentence and correct it before the draft is downloaded.',
+      'Annexures',
+      'Brief',
+      'Check and download',
     ],
   },
   {
@@ -233,7 +246,7 @@ export const PAGES: readonly PageSpec[] = [
     file: '11-drafts-list-and-dates.md',
     subject: 'the drafts list and the dates',
     mustSay: ['Due', 'Due date', 'Next date'],
-    mustQuote: ['Due', 'Drafts', 'Status', 'Due date', 'Urgent', 'Next date', 'Note', 'Due today', 'Overdue', 'Nothing due'],
+    mustQuote: ['Due', 'Drafts', 'Status', 'Due date', 'Urgent', 'Next date', 'Note', 'Due today', 'Overdue', 'Nothing due', 'Create and open draft', 'Draft language'],
   },
   {
     file: '12-phone-and-laptop.md',
@@ -248,6 +261,7 @@ export const PAGES: readonly PageSpec[] = [
       'Not synced yet',
       'Offline. Drafts will sync when the connection returns.',
       'Google Drive is not connected. Drafts stay on this device until you connect.',
+      'Download Word file',
     ],
   },
   {
@@ -291,7 +305,7 @@ export const PAGES: readonly PageSpec[] = [
       'Every output is a first draft. Read it through and check it before you rely on it.',
       'Not checked by the app',
       'Text may not be sent to the model',
-      'Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.',
+      'Some case details are empty. Fill them in under Brief, or the file will show a line to write on.',
     ],
   },
   {
@@ -305,13 +319,15 @@ export const PAGES: readonly PageSpec[] = [
       'Your change was not saved. Your draft is as it was before. Try again.',
       'Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.',
       'Close without saving the last change',
+      'Check and download',
+      'Authorities',
     ],
   },
   {
     file: '17-before-you-sign.md',
     subject: 'the list to read before you sign',
     mustSay: ['before you sign', 'Basis', 'annexure'],
-    mustQuote: ['Basis', 'Annexure check', 'Download blocked', 'Try again'],
+    mustQuote: ['Basis', 'Annexure check', 'Download blocked', 'Try again', 'Check and download'],
   },
   {
     file: '18-document-types.md',
@@ -321,7 +337,7 @@ export const PAGES: readonly PageSpec[] = [
       'Title',
       'Document type',
       'Paper size',
-      'Create draft',
+      'Create and open draft',
       'Not yet confirmed',
       'Writ petition',
       'Stay application',
@@ -339,9 +355,10 @@ export const PAGES: readonly PageSpec[] = [
       'Second appeal',
       'First appeal from order',
       'Special appeal',
-      'Export',
-      'Download',
-      'Entry',
+      'Check and download',
+      'Download Word file',
+      'Brief',
+      'Court and counsel',
       'Dates this document type asks for',
       'The app does not work out limitation. Check the limitation period and any delay yourself before you file.',
     ],
@@ -377,6 +394,10 @@ export const PAGES: readonly PageSpec[] = [
       'No drafts yet.',
       'Filed',
       'Archived',
+      'Overview',
+      'Brief',
+      'Authorities',
+      'Check and download',
     ],
   },
   {
@@ -393,6 +414,8 @@ export const PAGES: readonly PageSpec[] = [
       'The draft language and the numerals apply to new drafts. A draft keeps the language and the numerals it was made with, so changing these never alters a draft you already have.',
       'Legacy font (Shusha)',
       'Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.',
+      'What will be sent',
+      'This request asks for the text in Hindi.',
     ],
   },
   {
@@ -611,5 +634,15 @@ describe('the quote check, attacked', () => {
   it('holds the example budget, so no page can excuse its way out', () => {
     const excused = PAGES.reduce((total, page) => total + (page.examples?.length ?? 0), 0);
     expect(excused).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('the old tab names', () => {
+  it('sends the advocate to no tab of stages 3 to 5, in English or Hindi', () => {
+    const OLD = /\b(Entry|Questions|Sections|Preview|Export|Authorities) tab\b|(प्रविष्टि|प्रश्न|खंड|निर्यात|पूर्वावलोकन|प्राधिकार) टैब/;
+    for (const file of ['05-questions.md', '06-sections-and-revising.md', '07-basis-of-a-sworn-paragraph.md',
+      '10-the-word-file.md', '15-what-the-app-never-does.md', 'README.md']) {
+      expect(read(file), file).not.toMatch(OLD);
+    }
   });
 });

@@ -7,7 +7,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { addParty, fakeWorld, NAME_A, openNewDraft, openTab, showDrafts, signIn } from './fixtures/flow';
 
 const WIDTHS = [375, 1280] as const;
-const WORKSPACE_TABS = ['Entry', 'Preview', 'Sections', 'Questions', 'Authorities', 'Export'] as const;
+const WORKSPACE_TABS = ['Brief', 'Draft', 'Authorities', 'Check and download'] as const;
 const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"]';
 
 /** Every visible control on the page (or inside `scope`) has a non-empty accessible name, computed by Playwright. */
@@ -106,7 +106,10 @@ for (const width of WIDTHS) {
     await signIn(page);
     await showDrafts(page);
     await page.getByRole('textbox', { name: 'Title' }).fill(`Invented a11y list writ ${width}`);
-    await page.getByRole('button', { name: 'Create draft' }).click();
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    // Stage 6: the new draft opens itself on the Brief; go back to the drafts list to check its row and the form.
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'Back to drafts' }).click();
     await expect(page.getByRole('button', { name: `Invented a11y list writ ${width}` })).toBeVisible();
     await expectNamedControls(page, 'Drafts');
 
@@ -120,7 +123,7 @@ for (const width of WIDTHS) {
     }
     // An empty title is refused with a message in role="alert".
     await page.getByRole('textbox', { name: 'Title' }).fill('');
-    await page.getByRole('button', { name: 'Create draft' }).click();
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
     await expect(page.getByRole('alert').first()).toBeVisible();
 
     await page.getByRole('textbox', { name: 'Title' }).focus();
@@ -134,6 +137,7 @@ for (const width of WIDTHS) {
 
 for (const width of WIDTHS) {
   test(`workspace tabs are named, say which is selected and keep focus visible (${width}px)`, async ({ page }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width, height: 860 });
     await fakeWorld(page);
     await page.goto('/');
@@ -152,13 +156,20 @@ for (const width of WIDTHS) {
       }
       await expectNamedControls(page, `Workspace ${name}`);
     }
+    // Stage 6: Preview is the "Review masked text" sheet, not a tab; its controls carry names too.
+    await openTab(page, 'Preview');
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toBeVisible();
+    await expectNamedControls(page, 'Preview sheet', sheet);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
 
     await openTab(page, 'Entry');
-    await tablist.getByRole('tab', { name: 'Entry', exact: true }).focus();
+    await tablist.getByRole('tab', { name: 'Brief', exact: true }).focus();
     await page.keyboard.press('Tab');
-    await expectVisibleFocus(page, 'Workspace: after the Entry tab');
-    await tablist.getByRole('tab', { name: 'Entry', exact: true }).focus();
-    await expectVisibleFocus(page, 'Workspace: Entry tab');
+    await expectVisibleFocus(page, 'Workspace: after the Brief tab');
+    await tablist.getByRole('tab', { name: 'Brief', exact: true }).focus();
+    await expectVisibleFocus(page, 'Workspace: Brief tab');
     if (width === 375) {
       await expectReflowAt200(page, 'Workspace Entry');
     }
@@ -179,7 +190,7 @@ for (const width of WIDTHS) {
     await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
 
     const checks = page.getByRole('list', { name: 'Export checks' });
-    const download = page.getByRole('button', { name: 'Download', exact: true });
+    const download = page.getByRole('button', { name: 'Download Word file', exact: true });
     await expect(checks).toBeVisible();
     await expect(download).toBeVisible();
     // The Export region is the workspace itself: the drafts list beside it holds a paper-choice radio group of its
@@ -201,13 +212,13 @@ for (const width of WIDTHS) {
     // The gate summary comes before Download in reading and tab order, and Tab reaches Download.
     const summaryFirst = await page.evaluate<boolean>(`(() => {
       const list = document.querySelector('[aria-label="Export checks"]');
-      const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Download');
+      const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Download Word file');
       return Boolean(list && button && (list.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING));
     })()`);
     expect(summaryFirst, 'gate summary precedes Download').toBe(true);
     await page.getByLabel('Paper size').focus();
     await expectVisibleFocus(page, 'Export: Paper size');
-    const passed = await tabUntil(page, /^Download$/);
+    const passed = await tabUntil(page, /^Download Word file$/);
     expect(passed.some((label) => /Back up first/.test(label)), 'Back up first is passed on the way').toBe(true);
     // A blocked gate disables Download; a disabled button is skipped, so the check runs only when enabled.
     if (await download.isEnabled()) await expectVisibleFocus(page, 'Export: Download');

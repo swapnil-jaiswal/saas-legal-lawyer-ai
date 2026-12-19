@@ -59,7 +59,7 @@ describe('useDrafting: leftOut reason code', () => {
       'unsupported_amount')] });
     await t.send(answer);
     expect(t.result.current.status)
-      .toBe('A paragraph was left out because it gave an amount that your facts do not hold. See the Questions tab.');
+      .toBe('A paragraph was left out because it gave an amount that your facts do not hold. See the questions in the Draft stage.');
   });
 
   it('reads each code once and names both reasons once', async () => {
@@ -82,7 +82,7 @@ describe('useDrafting: leftOut reason code', () => {
       'A drafted paragraph was left out: "The order came by post." It gave no fact to stand on. Please amend the facts or write this paragraph yourself.')] });
     await t.send(answer);
     expect(t.result.current.status)
-      .toBe('A paragraph was left out because it gave no fact to stand on. See the Questions tab.');
+      .toBe('A paragraph was left out because it gave no fact to stand on. See the questions in the Draft stage.');
   });
 
   it('prefers a known code over words that name another reason', async () => {
@@ -91,6 +91,6 @@ describe('useDrafting: leftOut reason code', () => {
       'It gave no fact to stand on.', 'unsupported_amount')] });
     await t.send(answer);
     expect(t.result.current.status)
-      .toBe('A paragraph was left out because it gave an amount that your facts do not hold. See the Questions tab.');
+      .toBe('A paragraph was left out because it gave an amount that your facts do not hold. See the questions in the Draft stage.');
   });
 });

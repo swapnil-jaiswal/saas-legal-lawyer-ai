@@ -9,36 +9,62 @@
 import { expect, test, type Page } from '@playwright/test';
 import { messageFor } from '../packages/core/src/messages';
 import {
-  BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, PASSAGE, addParty, docMeta, expectNoHorizontalScroll, expectNoNameSent,
-  fakeWorld, openNewDraft, openTab, readDocxPart, reopenDraft, selectInJudgment, setStoredTemplateId, signIn,
+  BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, PASSAGE, docMeta, expectNoHorizontalScroll, expectNoNameSent,
+  fakeWorld, openNewDraft, openStep, openTab, readDocxPart, reopenDraft, selectInJudgment, setStoredTemplateId, signIn,
   wordText, type World,
 } from './fixtures/flow';
 
 const modelCalls = (world: World, task: string): number =>
   world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
 
+/** Add a party with its role chosen: a party left without a role holds the export gate (piece K3). */
+const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await page.getByLabel('Choose the role').last().selectOption({ label: role });
+  await page.getByLabel('Name', { exact: true }).last().fill(name);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+};
+
 /** Entry, interview, preview and extraction; the extracted fact is confirmed so a section can stand on it. */
 const enterMatter = async (page: Page, world: World, width: number): Promise<void> => {
-  await addParty(page, NAME_A);
-  await addParty(page, NAME_B);
+  await addPartyWithRole(page, NAME_A, 'Petitioner');
+  await addPartyWithRole(page, NAME_B, 'Respondent');
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
   // The interview: one topic answered as not applicable, then the next topic shown.
+  await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
-  await page.getByLabel('Not applicable').first().check();
-  await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
+  if (width >= 1024) {
+    // One topic per screen on a laptop: the two answer buttons and the topic row.
+    await page.getByRole('button', { name: 'Not applicable' }).click();
+    await page.getByRole('button', { name: 'Next topic' }).click();
+    await expect(page.getByRole('navigation', { name: 'Topics' })
+      .getByRole('button', { name: 'Maintainability and alternative remedy' })).toHaveAttribute('aria-current', 'true');
+  } else {
+    await page.getByLabel('Not applicable').first().check();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
+  }
   await expectNoHorizontalScroll(page, width, 'Entry');
 
-  // Send opens the preview first; nothing reaches the model until the advocate confirms.
+  // Send opens the confirmation sheet first; nothing reaches the model until the advocate confirms.
+  await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Review masked text' }).click();
-  await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'Review masked text' })).toBeVisible();
   expect(modelCalls(world, 'extract')).toBe(0);
   await expectNoHorizontalScroll(page, width, 'Preview');
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 
   await openTab(page, 'Entry');
+  await openStep(page, 'Facts and dates');
   const facts = page.getByRole('list', { name: 'Facts' });
   await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
   while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
@@ -68,8 +94,10 @@ const addAuthority = async (page: Page, width: number): Promise<void> => {
 /** The Facts section of the petition, drafted by the fake model from the confirmed fact and the marked passage. */
 const draftFacts = async (page: Page, world: World): Promise<void> => {
   await openTab(page, 'Sections');
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
-  await card.getByRole('button', { name: 'Generate' }).click();
+  await card.getByRole('button', { name: 'Draft this section' }).click();
   // Generate makes the preview first: the exact masked body, byte for byte, and nothing is sent until the
   // advocate presses Confirm and send on it.
   expect(modelCalls(world, 'draft_section')).toBe(0);
@@ -93,7 +121,7 @@ const exportScreen = async (page: Page) => {
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   return {
     checks: page.getByRole('list', { name: 'Export checks' }),
-    download: page.getByRole('button', { name: 'Download', exact: true }),
+    download: page.getByRole('button', { name: 'Download Word file', exact: true }),
   };
 };
 

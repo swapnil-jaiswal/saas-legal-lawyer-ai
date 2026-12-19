@@ -89,13 +89,30 @@ const openNewDraft = async (page: Page, title: string) => {
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // The new draft opens itself on its Brief overview; at 375 px the fold heading carries the status word.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+};
+
+/** Opens one step of the Brief: the rail row on a laptop, the fold on a phone (only if it is closed). */
+const openStep = async (page: Page, name: string): Promise<void> => {
+  const prefix = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+  const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
+  if (await rail.isVisible()) {
+    await rail.getByRole('button', { name: prefix }).click();
+    await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
+    return;
+  }
+  const fold = page.getByRole('button', { name: prefix }).first();
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
 };
 
 /** Two annexures, each with an invented description. The labels come from the court template, never from this test. */
 const addAnnexures = async (page: Page) => {
+  await openStep(page, 'Annexures');
   for (const description of ['Notice to Zorvan Quillfeather', 'Reply of Mirel Tandakar']) {
     await page.getByRole('button', { name: 'Add annexure' }).click();
     await page.getByLabel('Description', { exact: true }).last().fill(description);
@@ -111,7 +128,7 @@ for (const width of [375, 1280]) {
     await openNewDraft(page, `Invented filing ${width}`);
     await addAnnexures(page);
 
-    await page.getByRole('tab', { name: 'Export' }).click();
+    await page.getByRole('tab', { name: 'Check and download' }).click();
     const panel = page.getByRole('region', { name: 'One PDF for e-filing' });
     // Closed by default: no box, nothing read, and the tab looks exactly as it did before this feature.
     await expect(page.getByRole('button', { name: 'One PDF for e-filing' })).toHaveAttribute('aria-expanded', 'false');

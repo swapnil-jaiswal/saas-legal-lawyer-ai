@@ -10,7 +10,7 @@
 // Run it on its own port:
 //   ARZI_WEB_PORT=5401 timeout 600 npx playwright test e2e/dictate.spec.ts --repeat-each=2
 import { expect, test, type Page } from '@playwright/test';
-import { ACCOUNT_SUB, EMAIL, expectNoHorizontalScroll, openTab, signIn } from './fixtures/flow';
+import { ACCOUNT_SUB, EMAIL, expectNoHorizontalScroll, openStep, openTab, signIn } from './fixtures/flow';
 
 // Chromium's own fake microphone and its auto-answered permission prompt: getUserMedia resolves with made-up sound.
 test.use({
@@ -202,13 +202,15 @@ const showDrafts = async (page: Page): Promise<void> => {
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
 };
 
-/** Creates a new draft from the drafts list and opens it on its Entry tab. */
+/** Creates a new draft from the drafts list, opens it on its Brief overview and opens the step that holds the facts box. */
 const openNewDraft = async (page: Page, title: string): Promise<void> => {
   await showDrafts(page);
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // The new draft opens itself on its Brief overview; at 375 px the fold heading carries the status word.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+  await openStep(page, 'The order and the facts');
 };
 
 /** The Dictate row directly under the facts box: the box-dictation wrapper that follows its textarea. */
@@ -363,6 +365,7 @@ test('dictate under the facts box: notice, record, check, edit, insert at the cu
   await showDrafts(page);
   await page.getByRole('button', { name: title }).click();
   await openTab(page, 'Entry');
+  await openStep(page, 'The order and the facts');
   await expect(page.getByRole('textbox', { name: FIELD_LABEL, exact: true })).toHaveValue(EXPECTED_FACTS);
 });
 
@@ -384,11 +387,13 @@ test('with dictation off in /v1/me there is no Dictate button anywhere', async (
   await expect(factsRow(page)).toHaveCount(0);
   await expect(page.getByLabel(LANGUAGE_LABEL)).toHaveCount(0);
 
-  // Nor on the other tabs that hold text boxes.
-  for (const tab of ['Sections', 'Questions'] as const) {
-    await openTab(page, tab);
-    await expect(page.locator('button.dictate__button'), `${tab} tab`).toHaveCount(0);
-  }
+  // No text boxes admit sound on the other stage that holds them, nor in the questions panel of Draft.
+  await openTab(page, 'Sections');
+  await expect(page.locator('button.dictate__button'), 'Draft stage').toHaveCount(0);
+  // The questions panel is folded behind its own head; with no open questions the head says so and is disabled.
+  await openTab(page, 'Questions');
+  await expect(page.locator('#questions-in-draft')).toBeVisible();
+  await expect(page.locator('#questions-in-draft button.dictate__button'), 'Questions panel').toHaveCount(0);
 });
 
 // ---- the 429 answer ----------------------------------------------------------------------------------------
@@ -435,8 +440,9 @@ test('recording stops when the button scrolls out of view, and the preview keeps
   await expect(row.getByRole('status')).toContainText('Recording', { timeout: 10_000 });
   await waitOneSecond(page);
 
-  // Scrolling to the end carries the recording row out of the window.
-  await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
+  // The one-step Brief is long: at its top the facts box and its Dictate row stand far below the window. Scrolling
+  // back to the top carries the recording row out of view.
+  await page.evaluate('window.scrollTo(0, 0)');
   const off = await page.evaluate<boolean>(`(() => {
     const el = document.querySelector('.box-dictation .dictate__button');
     if (el === null) return true;
@@ -475,7 +481,7 @@ test('switching the draft tab while recording keeps the spoken text as a kept pr
 
   // Another tab while the microphone is on: the recording stops and the speech is kept for the box.
   await openTab(page, 'Sections');
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'false');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'false');
   await expect.poll(() => world.dictateCalls.length, { timeout: 10_000 }).toBe(1);
 
   // Coming back, the spoken words are still there to check, and the box itself is untouched until Insert.

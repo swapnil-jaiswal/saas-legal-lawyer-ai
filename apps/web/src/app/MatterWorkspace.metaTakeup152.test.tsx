@@ -3,7 +3,7 @@
 // so a record taken up from another editor is never patched back to the value of the older render.
 // The hook, the store rules and the workspace are the real ones; only the drafts list is stood in for, by the
 // `storedVersions` value it passes. Invented drafts and invented courts only.
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { translate } from '@arzi/core/i18n';
 import type { Party } from '@arzi/core/matter';
@@ -58,6 +58,8 @@ describe('a court changed on another device', () => {
   it('is taken up, and the value of the older render is never written back over it', async () => {
     const fake = fakeStore([mine()]);
     const { rerender } = render(view(fake.store, JSON.stringify({ [DEVICE]: 1 })));
+    // The court is filled, so the card shows it as a line with Change; Change opens the box holding its value.
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
     const field = (await screen.findByLabelText(COURT)) as HTMLInputElement;
     expect(field.value).toBe(HERE);
 

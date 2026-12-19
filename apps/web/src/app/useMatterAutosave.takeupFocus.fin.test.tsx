@@ -12,11 +12,10 @@ import type { DraftRecord } from '@arzi/core/types';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 
-// The party register sits in a fold that opens closed on a draft that holds a party (decision 14).
+// The register row shows the party and its note ("Description") is in the sheet that Edit opens.
 const openParties = async (): Promise<void> => {
-  const title = translate('en', 'design_w.entry.parties_title');
-  const button = await screen.findByRole('button', { name: new RegExp(title) });
-  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  const edit = await screen.findByRole('button', { name: translate('en', 'stagesix_parties.edit') });
+  if (screen.queryByLabelText(translate('en', 'parties.register.description')) === null) fireEvent.click(edit);
 };
 
 const OTHER = 'device-test-2';
@@ -66,7 +65,7 @@ describe('a change taken up on another device while nothing is typed here', () =
     await screen.findAllByLabelText(tEn('parties.register.description'));
 
     // The Export tab, and the page values panel: this draft keeps page values of its own, so the panel stands open.
-    fireEvent.click(screen.getByRole('tab', { name: tEn('workspace.tab.export') }));
+    fireEvent.click(screen.getByRole('tab', { name: tEn('stagesix_header.stage.check') }));
     const toggle = screen.getByRole('button', { name: tEn('pages_draft.summary') });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const field = screen.getByLabelText(tEn('pages_form.top')) as HTMLInputElement;
@@ -89,6 +88,6 @@ describe('a change taken up on another device while nothing is typed here', () =
     expect(document.activeElement).toBe(field);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText(tEn('pages_form.top'))).toBe(field);
-    expect(screen.getByRole('tab', { name: tEn('workspace.tab.export') })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: tEn('stagesix_header.stage.check') })).toHaveAttribute('aria-selected', 'true');
   }, 30_000);
 });

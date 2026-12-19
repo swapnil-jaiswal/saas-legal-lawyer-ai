@@ -13,7 +13,7 @@ import { UiLangProvider } from '../../i18n/language';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 
 const modPath = './PasteEntry';
-type Props = PasteEntryProps & { onAddParty?(): void };
+type Props = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode };
 const { PasteEntry } = (await import(/* @vite-ignore */ modPath)) as { PasteEntry: ComponentType<Props> };
 
 const hi = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('hi', key, params);
@@ -41,7 +41,7 @@ const inLang = (lang: UiLang, over: Partial<Props> = {}) => {
 describe('PasteEntry in Hindi', () => {
   it('shows the empty screen in Hindi with the two boxes named in Hindi', () => {
     renderHindi(<PasteEntry {...propsOf({ orderText: '', bareFacts: '' })} />);
-    expect(screen.getByRole('heading', { name: hi('facts.paste_heading') })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: hi('stagesix_entry.heading') })).toBeInTheDocument();
     expect(screen.getByText(hi('facts.paste_intro'))).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: hi('facts.bare_facts') })).toHaveValue('');
@@ -155,5 +155,24 @@ describe('PasteEntry in Hindi', () => {
     // Back in Hindi, the typed text survived both changes.
     await userEvent.click(screen.getByRole('button', { name: 'switch' }));
     expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue('नया आदेश');
+  });
+
+  // Design stage 6, item 1 step 1: the heading and the two choices in Hindi, the order box under both, and the order
+  // file drawn only under "फ़ाइल चुनें".
+  it('shows the two choices in Hindi in one radiogroup and draws the order file only under Choose a file', async () => {
+    const { container } = renderHindi(<PasteEntry {...propsOf({})} orderFile={<p>फ़ाइल स्थान</p>} />);
+    expect(screen.getByRole('heading', { name: hi('stagesix_entry.heading') })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: hi('stagesix_entry.source_group') })).toBeInTheDocument();
+    const typeChoice = screen.getByRole('radio', { name: hi('stagesix_entry.choice_type') });
+    const fileChoice = screen.getByRole('radio', { name: hi('stagesix_entry.choice_file') });
+    expect(typeChoice).toBeChecked();
+    expect(fileChoice).not.toBeChecked();
+    expect(screen.queryByText('फ़ाइल स्थान')).not.toBeInTheDocument();
+    await userEvent.click(fileChoice);
+    expect(screen.getByText('फ़ाइल स्थान')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue(ORDER);
+    await userEvent.click(typeChoice);
+    expect(screen.queryByText('फ़ाइल स्थान')).not.toBeInTheDocument();
+    expect(englishLeft(container, DATA)).toEqual([]);
   });
 });

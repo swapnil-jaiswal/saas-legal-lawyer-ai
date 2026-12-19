@@ -12,7 +12,7 @@
 // Run it on port 5341:   ARZI_WEB_PORT=5341 npx playwright test e2e/hindi-sound.undo.spec.ts --trace off --workers=1
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { ACCOUNT_SUB, fakeWorld, openTab, signIn, showDrafts } from './fixtures/flow'
+import { ACCOUNT_SUB, fakeWorld, openStep, signIn, showDrafts } from './fixtures/flow'
 
 const TITLE = 'Invented undo draft'
 
@@ -49,12 +49,13 @@ test('one Ctrl+Z takes a conversion back after the workspace saved it, and a sec
 
   await showDrafts(page)
   await page.getByRole('textbox', { name: 'Title' }).fill(TITLE)
-  await page.getByRole('button', { name: 'Create draft' }).click()
-  await page.getByRole('button', { name: TITLE }).click()
+  await page.getByRole('button', { name: 'Create and open draft' }).click()
+  // Stage 6 opens the new draft at once on its Brief.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true')
 
-  // The switch beside the fields of the draft, turned on.
-  await page.getByRole('checkbox', { name: 'Type Hindi by sound' }).check()
-  await openTab(page, 'Entry')
+  // The switch beside the fields of the draft (in the "The order and the facts" step), turned on.
+  await openStep(page, 'The order and the facts')
+  await page.getByRole('checkbox', { name: 'Type Hindi with English letters' }).check()
   const facts = page.getByLabel('Bare facts')
   await facts.click()
 

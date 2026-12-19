@@ -1,9 +1,11 @@
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
+import { dateInWords } from '@arzi/core/dateWords';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
-import { useT } from '../../i18n/language';
+import type { UiLang } from '@arzi/core/signaturesNext';
+import { useT, useUiLang } from '../../i18n/language';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
@@ -18,9 +20,11 @@ type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
 
 const listStyle: CSSProperties = { listStyle: 'none', padding: 0, maxWidth: '100%' };
 
+// Item 13: a row is at least 64 px tall, and never a fixed height that would cut its words short.
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
+  minHeight: 64,
   padding: 16,
 };
 
@@ -74,10 +78,11 @@ const controlStyle: CSSProperties = {
 // The read-only line the row shows: the title, then the facts of the draft as plain words.
 const readStyle: CSSProperties = { minWidth: 0, overflowWrap: 'anywhere' };
 
+// Item 13: the title in the serif face at 17px, read as a cause list reads.
 const titleTextStyle: CSSProperties = {
   fontFamily: 'var(--font-serif)',
   fontWeight: 600,
-  fontSize: '1.15rem',
+  fontSize: 17,
   wordBreak: 'break-word',
 };
 
@@ -109,6 +114,28 @@ const isOverdue = (dueDate: string | null, today: string): boolean => {
   return due < now;
 };
 
+// Item 13: "Edited 2 days ago", from the record's updated time (updatedAt) and the given day, both compared as UTC
+// midnights so the browser's time zone cannot move the answer by a day. A time after the given day reads as today.
+const editedDaysAgo = (updatedAt: string, today: string): number | null => {
+  const day = typeof updatedAt === 'string' ? updatedAt.slice(0, 10) : '';
+  const then = Date.parse(`${day}T00:00:00Z`);
+  const now = Date.parse(`${today}T00:00:00Z`);
+  if (Number.isNaN(then) || Number.isNaN(now)) return null;
+  return Math.max(0, Math.round((now - then) / (24 * 60 * 60 * 1000)));
+};
+
+const editedWords = (updatedAt: string, today: string, t: T): string | null => {
+  const days = editedDaysAgo(updatedAt, today);
+  if (days === null) return null;
+  if (days === 0) return t('stagesix_home.edited.today');
+  if (days === 1) return t('stagesix_home.edited.yesterday');
+  return t('stagesix_home.edited.days_ago', { days });
+};
+
+// A date on the read-only line is written in words (item 13): never YYYY-MM-DD. A value that is not a real date is
+// shown as it came.
+const wordsOf = (iso: string, lang: UiLang): string => dateInWords(iso, lang) ?? iso;
+
 const DraftRow = ({
   draft,
   today,
@@ -116,6 +143,7 @@ const DraftRow = ({
   onOpen,
   onUpdateMeta,
   t,
+  lang,
 }: {
   draft: DraftMeta;
   today: string;
@@ -123,12 +151,14 @@ const DraftRow = ({
   onOpen: OpenDraft;
   onUpdateMeta(id: string, patch: Parameters<DraftsListProps['onUpdateMeta']>[1]): void;
   t: T;
+  lang: UiLang;
 }) => {
   const fieldId = useId();
   const dueId = `${fieldId}-due`;
   const nextId = `${fieldId}-next`;
-  const dueViewId = `${fieldId}-due-view`;
-  const nextViewId = `${fieldId}-next-view`;
+  const typeShort = docTypeShort(draft.docType, t);
+  const court = typeof draft.court === 'string' ? draft.court.trim() : '';
+  const edited = editedWords(draft.updatedAt, today, t);
 
   return (
     <li className="draft-row" style={cardStyle}>
@@ -136,9 +166,6 @@ const DraftRow = ({
       <div style={readStyle}>
         <div style={titleRowStyle}>
           <span style={titleTextStyle}>{draft.title}</span>
-          {docTypeShort(draft.docType, t) === null ? null : (
-            <span className="badge" style={{ fontSize: 13 }}>{docTypeShort(draft.docType, t)}</span>
-          )}
           {draft.status === 'archived' ? (
             <span className="badge" style={{ fontSize: 13 }}> {t('status.archived')}</span>
           ) : null}
@@ -149,7 +176,13 @@ const DraftRow = ({
             </span>
           ) : null}
         </div>
+        {/* Item 13: a cause-list row reads title, then the type, the court and when it was last edited. */}
         <div style={metaRowStyle}>
+          {typeShort === null ? null : (
+            <span className="badge" style={{ fontSize: 13 }}>{typeShort}</span>
+          )}
+          {court === '' ? null : <span style={metaItemStyle}>{court}</span>}
+          {edited === null ? null : <span style={{ ...metaItemStyle, color: 'var(--ink-soft)' }}>{edited}</span>}
           <span style={metaItemStyle}>
             <span className="muted">{t('drafts.field.status')}: </span>
             {t(`status.${draft.status}`)}
@@ -157,8 +190,7 @@ const DraftRow = ({
           {draft.dueDate ? (
             <div style={metaItemStyle}>
               <span className="muted">{t('drafts.field.due_date')}: </span>
-              <span className="figures">{draft.dueDate}</span>
-              <DateWords id={dueViewId} value={draft.dueDate} />
+              <span>{wordsOf(draft.dueDate, lang)}</span>
             </div>
           ) : null}
           {draft.urgent ? (
@@ -169,8 +201,7 @@ const DraftRow = ({
           {draft.nextDate ? (
             <div style={metaItemStyle}>
               <span className="muted">{t('drafts.field.next_date')}: </span>
-              <span className="figures">{draft.nextDate}</span>
-              <DateWords id={nextViewId} value={draft.nextDate} />
+              <span>{wordsOf(draft.nextDate, lang)}</span>
             </div>
           ) : null}
           {draft.orderNote.trim() === '' ? null : (
@@ -282,6 +313,7 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
   // A caller that binds the catalogue keeps that binding; otherwise the list reads in the interface language.
   const fromLang = useT();
   const t = boundT ?? fromLang;
+  const lang = useUiLang();
   const visible = drafts.filter((draft) => !draft.deleted);
 
   if (visible.length === 0) {
@@ -304,6 +336,7 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
           onOpen={onOpen}
           onUpdateMeta={onUpdateMeta}
           t={t}
+          lang={lang}
         />
       ))}
     </ul>

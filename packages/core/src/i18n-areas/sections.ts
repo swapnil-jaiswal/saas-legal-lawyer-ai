@@ -53,7 +53,7 @@ export const sectionsWords: UiCatalogue = {
     en: 'The check for contradictions reads none of the sections of this draft. Read the whole draft yourself.',
     hi: 'अंतर्विरोधों की जाँच इस मसौदे का कोई खंड नहीं पढ़ती। पूरा मसौदा स्वयं पढ़ें।',
   },
-  'sections.contradictions_open': { en: 'See them in Questions', hi: 'प्रश्न टैब में देखें' },
+  'sections.contradictions_open': { en: 'See them in the questions in the Draft stage', hi: 'मसौदा चरण के प्रश्नों में देखें' },
   'sections.no_sections': { en: 'No sections in this document', hi: 'इस दस्तावेज़ में कोई खंड नहीं है' },
 
   // Why a drafted paragraph was left out before it reached the draft (grounding.ts). The question the app puts to the
@@ -84,10 +84,10 @@ export const sectionsWords: UiCatalogue = {
   // One section card. A section is a खंड, a draft of one is a मसौदा, and a revision is a संस्करण.
   'sections.no_draft': { en: 'No draft yet', hi: 'अभी कोई मसौदा नहीं' },
   // A section the model never writes (the cause title, the list of dates): the app fills it in from what was entered on
-  // the Entry tab, so the card says where it comes from instead of saying there is no draft.
+  // the Brief, so the card says where it comes from instead of saying there is no draft.
   'sections.app_fills_in': {
-    en: 'The app fills this in from the Entry tab when the file is made.',
-    hi: 'ऐप इसे फ़ाइल बनाते समय प्रविष्टि टैब से भर देता है।',
+    en: 'The app fills this in from the Brief when the file is made.',
+    hi: 'ऐप इसे फ़ाइल बनाते समय सार से भर देता है।',
   },
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
   'sections.generate': { en: 'Generate', hi: 'तैयार करें' },
@@ -149,8 +149,8 @@ export const sectionsWords: UiCatalogue = {
     hi: 'इस सत्र में निर्णय पढ़ा नहीं जा सका',
   },
   'sections.preview.omitted_reason.unread': {
-    en: 'it has not been read in this session. Open the Authorities tab to read it',
-    hi: 'इसे इस सत्र में पढ़ा नहीं गया। इसे पढ़ने के लिए प्राधिकार टैब खोलें',
+    en: 'it has not been read in this session. Open the Authorities stage to read it',
+    hi: 'इसे इस सत्र में पढ़ा नहीं गया। इसे पढ़ने के लिए नज़ीरें चरण खोलें',
   },
   'sections.preview.omitted_reason.not_permitted': {
     en: 'the terms of use do not allow its text to be sent to a model',

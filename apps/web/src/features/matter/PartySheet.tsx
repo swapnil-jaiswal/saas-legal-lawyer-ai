@@ -1,0 +1,262 @@
+// One party in the side sheet (decision 6.5): name as it should appear in court and the role first, everything else
+// behind the fold "Address and other details". Controlled: every change leaves through onPatch and nothing here keeps
+// a copy of a name. The aliases are rows of spellings; text is trimmed only when stored, never while it is typed.
+import { useEffect, useId, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import type { Party, PartyRole } from '@arzi/core/matter';
+import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
+import { Fold } from '../../ui/Fold';
+import { SideSheet } from '../../ui/SideSheet';
+import './parties.css';
+
+// The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
+export const PARTY_ROLES: readonly { value: PartyRole; labelKey: string }[] = [
+  { value: 'petitioner', labelKey: 'parties.role.petitioner' },
+  { value: 'respondent', labelKey: 'parties.role.respondent' },
+  { value: 'proforma_respondent', labelKey: 'parties.role.proforma_respondent' },
+  { value: 'deponent', labelKey: 'parties.role.deponent' },
+  { value: 'other_person', labelKey: 'parties.role.other_person' },
+];
+
+// The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
+// names the deponent. A party who is not the deponent prints none of them.
+const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: string }[] = [
+  { field: 'age', labelKey: 'parties.register.age' },
+  { field: 'parentage', labelKey: 'parties.register.parentage' },
+  { field: 'address', labelKey: 'parties.register.address' },
+];
+
+const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
+
+const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
+
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'block',
+  width: '100%',
+  minWidth: 0,
+  padding: '6px 8px',
+  fontSize: 16,
+};
+
+const buttonStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  minHeight: 44,
+  minWidth: 44,
+  padding: '6px 10px',
+  fontSize: 14,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 6,
+};
+
+const spellingsListStyle: CSSProperties = { listStyle: 'none', margin: '0 0 8px', padding: 0, maxWidth: '100%' };
+
+const spellingRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8, minWidth: 0 };
+
+const spellingFieldStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0 };
+
+// Blank rows are not spellings; the stored list drops them and trims each spelling.
+const cleanSpellings = (rows: readonly string[]): string[] => rows.map((row) => row.trim()).filter((row) => row !== '');
+
+interface SpellingsProps {
+  aliases: readonly string[];
+  onChange(aliases: string[]): void;
+}
+
+const SpellingsEditor = ({ aliases, onChange }: SpellingsProps) => {
+  const t = useT();
+  const labelId = useId();
+  const uid = useId();
+  // The rows keep the text exactly as typed, spaces and all, until a row is left or the parent replaces the list
+  // from outside. The stored aliases are trimmed from the same rows.
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const storedKey = aliases.join('\n');
+  const base = useRef(storedKey);
+
+  useEffect(() => {
+    if (storedKey === base.current) return;
+    base.current = storedKey;
+    if (draft !== null && cleanSpellings(draft).join('\n') === storedKey) return;
+    setDraft(null);
+  }, [storedKey, draft]);
+
+  const rows = draft ?? aliases;
+
+  const emit = (next: readonly string[]): void => {
+    const cleaned = cleanSpellings(next);
+    if (cleaned.join('\n') !== storedKey) onChange(cleaned);
+  };
+
+  const changeRow = (index: number, value: string): void => {
+    const next = [...rows];
+    next[index] = value;
+    setDraft(next);
+    emit(next);
+  };
+
+  const blurRow = (index: number): void => {
+    const next = rows.map((row, at) => (at === index ? row.trim() : row)).filter((row) => row !== '');
+    const cleaned = cleanSpellings(next);
+    setDraft(next);
+    if (cleaned.join('\n') !== storedKey) onChange(cleaned);
+  };
+
+  const addRow = (): void => setDraft([...rows, '']);
+
+  const removeRow = (index: number): void => {
+    const next = rows.filter((_, at) => at !== index);
+    setDraft(next);
+    const cleaned = cleanSpellings(next);
+    if (cleaned.join('\n') !== storedKey) onChange(cleaned);
+  };
+
+  return (
+    <div style={fieldStyle}>
+      <span id={labelId} style={labelStyle}>{t('stagesix_parties.other_spellings')}</span>
+      {rows.length === 0 ? null : (
+        <ul style={spellingsListStyle}>
+          {rows.map((row, index) => (
+            <li key={index} style={spellingRowStyle}>
+              <div style={spellingFieldStyle}>
+                <input
+                  id={`${uid}-spelling-${index}`}
+                  style={controlStyle}
+                  type="text"
+                  value={row}
+                  aria-labelledby={labelId}
+                  onChange={(event) => changeRow(index, event.target.value)}
+                  onBlur={() => blurRow(index)}
+                />
+              </div>
+              <button
+                type="button"
+                style={buttonStyle}
+                aria-label={t('stagesix_parties.remove_spelling')}
+                onClick={() => removeRow(index)}
+              >
+                <Icon name="x" size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" style={buttonStyle} onClick={addRow}>
+        <Icon name="plus" size={16} />
+        {t('stagesix_parties.add_spelling')}
+      </button>
+    </div>
+  );
+};
+
+export interface PartySheetProps {
+  open: boolean;
+  party: Party | null;
+  // False while the party's role is not chosen yet (Party.roleChosen false): the select starts unselected and asks for
+  // one, while the typed name is kept (and stays masked) so the advocate is never held up from typing it. Absent, the
+  // stored party decides.
+  roleChosen?: boolean;
+  onPatch(patch: Partial<Party>): void;
+  onClose(): void;
+}
+
+export const PartySheet = ({ open, party, roleChosen, onPatch, onClose }: PartySheetProps) => {
+  const t = useT();
+  const nameVisibleId = useId();
+  const nameLabelId = useId();
+  const roleId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const partyId = party?.id ?? null;
+  // Without the prop the stored party decides: an older draft has no flag, so its role reads as chosen.
+  const chosen = roleChosen ?? party?.roleChosen !== false;
+
+  // Opening the sheet puts the focus in the name, including right after "Add party".
+  useEffect(() => {
+    if (open && partyId !== null) nameRef.current?.focus();
+  }, [open, partyId]);
+
+  if (party === null) return null;
+  const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
+
+  return (
+    <SideSheet open={open} title={title} onClose={onClose} width={480} closeLabel={t('stagesix_parties.close')}>
+      <div className="party-sheet">
+        <div style={fieldStyle}>
+          {/* The visible words are the long ones; the accessible name stays "Name" for the fixture and old tests. */}
+          <span id={nameVisibleId} style={labelStyle}>{t('stagesix_parties.name_in_court')}</span>
+          <span id={nameLabelId} className="visually-hidden">{t('parties.register.name')}</span>
+          <input
+            id={`${nameLabelId}-input`}
+            ref={nameRef}
+            style={controlStyle}
+            type="text"
+            value={party.name}
+            aria-labelledby={nameLabelId}
+            aria-describedby={nameVisibleId}
+            onChange={(event) => onPatch({ name: event.target.value })}
+          />
+        </div>
+
+        <div style={fieldStyle}>
+          <label style={labelStyle} htmlFor={roleId}>
+            {t('stagesix_parties.choose_role')}
+          </label>
+          <select
+            id={roleId}
+            style={controlStyle}
+            value={chosen ? party.role : ''}
+            aria-required={chosen ? undefined : true}
+            onChange={(event) => onPatch({ role: event.target.value as PartyRole })}
+          >
+            {chosen ? null : (
+              <option value="" disabled>{t('design_ff.choose_role_prompt')}</option>
+            )}
+            {PARTY_ROLES.map((role) => (
+              <option key={role.value} value={role.value}>
+                {t(role.labelKey)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <Fold title={t('stagesix_parties.address_details')} level={3}>
+          <div style={fieldStyle}>
+            <label style={labelStyle} htmlFor={`${roleId}-description`}>
+              {t('parties.register.description')}
+            </label>
+            <input
+              id={`${roleId}-description`}
+              style={controlStyle}
+              type="text"
+              value={party.description}
+              onChange={(event) => onPatch({ description: event.target.value })}
+            />
+          </div>
+
+          <SpellingsEditor aliases={party.aliases} onChange={(aliases) => onPatch({ aliases })} />
+
+          <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
+            {t('parties.register.particulars_hint')}
+          </span>
+          {PARTICULARS.map(({ field, labelKey }) => (
+            <div style={fieldStyle} key={field}>
+              <label style={labelStyle} htmlFor={`${roleId}-${field}`}>
+                {t(labelKey)}
+              </label>
+              <input
+                id={`${roleId}-${field}`}
+                style={controlStyle}
+                type="text"
+                value={party[field] ?? ''}
+                aria-describedby={`${roleId}-particulars-hint`}
+                onChange={(event) => onPatch({ [field]: event.target.value } as Partial<Party>)}
+              />
+            </div>
+          ))}
+        </Fold>
+      </div>
+    </SideSheet>
+  );
+};

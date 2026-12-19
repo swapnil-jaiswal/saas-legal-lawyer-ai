@@ -18,11 +18,12 @@
 // now passes on its own terms, and every test here is held to the same standard: it says what it proves.
 import { stat } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openTab, signIn } from './fixtures/flow';
+import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
 
 // The fake sign-in button is the first tab stop of the sign-in screen, so the whole path starts with one Tab.
 const SIGN_IN_BUTTON = /Sign in with Google \(test\)/;
-const WORKSPACE_TABS: readonly string[] = ['Entry', 'Preview', 'Sections', 'Questions', 'Authorities', 'Export'];
+// Stage 6: four stages, named as the tab list names them.
+const WORKSPACE_TABS: readonly string[] = ['Brief', 'Draft', 'Authorities', 'Check and download'];
 
 /** One stop of the keyboard: what has the focus, and does it show it. */
 interface Stop {
@@ -215,21 +216,20 @@ const signInByKeyboard = async (page: Page): Promise<void> => {
   await expect(page.getByText(/of 10 drafts/)).toBeVisible();
 };
 
-/** Creates a draft from the Drafts screen with the keyboard only and opens it; returns to the Entry tab. */
+/** Creates a draft from the Drafts screen with the keyboard only; it opens itself at the Brief stage. */
 const createDraftByKeyboard = async (page: Page, title: string): Promise<void> => {
   await walkTo(page, /^button "Drafts"$/, { max: 20 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
   await walkTo(page, /^input "Title"$/, { max: 20 });
   await page.keyboard.type(title);
-  await walkTo(page, /^button "Create draft"$/, { max: 20 });
+  await walkTo(page, /^button "Create and open draft"$/, { max: 20 });
   // Space, not Enter: a button takes both, and the path proves Space works as well.
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: title })).toBeVisible();
-  await walkTo(page, new RegExp(`^button "${title}"$`), { max: 30 });
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  // Stage 6: "Create and open draft" opens the new draft at once on the Brief stage.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: title, exact: true }).first()).toBeVisible();
 };
 
 // ---- the whole path with the keyboard only ----------------------------------------------------------------------
@@ -248,58 +248,85 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
   await createDraftByKeyboard(page, title);
 
   // 2. The workspace tabs take the arrow keys, Home and End, and only the selected tab is a tab stop.
-  await walkTo(page, /^button\[role=tab\] "Entry"$/, { max: 60 });
+  await walkTo(page, /^button\[role=tab\] "\d*Brief"$/, { max: 60 });
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('ArrowLeft');
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('End');
-  await expect(page.getByRole('tab', { name: 'Export', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Check and download', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Home');
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('tabindex', '-1');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('tabindex', '-1');
 
-  // 3. The bare facts, typed with the keyboard.
+  // 3. The bare facts, typed with the keyboard, in the "The order and the facts" step of the Brief. The step is
+  //    opened from the rail of Brief steps.
+  await walkTo(page, /^button "The order and the facts/, { max: 120 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: /^The order and the facts/ }).first()).toBeVisible();
   await walkTo(page, /^textarea "Bare facts"$/, { max: 30 });
   await page.keyboard.type(BARE_FACTS);
 
-  // 4. Two parties are added, each one reached backwards with Shift+Tab from the Add party button: the backward
-  //    direction works and the register keeps both names. Both are registered, so the masked body below carries
-  //    neither of them.
+  // 4. Two parties are added, each one reached from the rail's Parties row. The sheet puts the focus in its Name
+  //    box; Shift+Tab goes back to its own Close button, which closes it. Both are registered, so the masked body
+  //    below carries neither of them.
   for (const name of [NAME_A, NAME_B]) {
-    await walkTo(page, /^button "Add party"$/, { max: 60 });
+    await walkTo(page, /^button "Parties/, { max: 120 });
     await page.keyboard.press('Enter');
-    const back = await walkTo(page, /^input "Name"$/, { key: 'Shift+Tab', max: 30 });
-    expect(back.stops.length, 'Shift+Tab found the Name field behind Add party').toBeGreaterThan(0);
+    await expect(page.getByRole('heading', { name: /^Parties/ }).first()).toBeVisible();
+    await walkTo(page, /^button "Add party"$/, { max: 30 });
+    await page.keyboard.press('Enter');
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toBeVisible();
+    await expect(page.getByLabel('Name', { exact: true }).last()).toBeFocused();
     await page.keyboard.type(name);
     await expect(page.getByLabel('Name', { exact: true }).last()).toHaveValue(name);
+    // Stage 6: the role starts unchosen and holds the Word export until one is picked; Tab reaches the role select
+    // and ArrowDown picks its first role (Petitioner), which clears the unchosen mark.
+    const role = page.getByLabel('Choose the role').last();
+    await page.keyboard.press('Tab');
+    await expect(role).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(role).toHaveValue('petitioner');
+    const back = await walkTo(page, /^button "Close"$/, { key: 'Shift+Tab', max: 10 });
+    expect(back.stops.length, 'Shift+Tab found the Close button before the Name field').toBeGreaterThan(0);
+    await page.keyboard.press('Enter');
+    await expect(sheet).toBeHidden();
   }
 
-  // 5. Send walks round the whole screen again (the paste box sits above the register), so the walk also proves
-  //    that no part of the page traps the focus.
-  const forward = await walkTo(page, /^button "Review masked text"$/, { max: 200 });
-  expect(forward.stops.some((stop) => /\[role=tab\] "Entry"/.test(stop.what)),
-    'the walk back to Send passes the workspace tabs, so the whole page is reachable').toBe(true);
+  // 5. Send sits in the order step. The walk round the page back to that step passes the workspace tabs, so no
+  //    part of the page traps the focus.
+  const forward = await walkTo(page, /^button "The order and the facts/, { max: 200 });
+  expect(forward.stops.some((stop) => /\[role=tab\] "\d*Brief"/.test(stop.what)),
+    'the walk round the page to the order step passes the workspace tabs, so the whole page is reachable').toBe(true);
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^The order and the facts/ }).first()).toBeVisible();
+  await walkTo(page, /^button "Review masked text"$/, { max: 120 });
+  await page.keyboard.press('Enter');
+  // Stage 6: Review masked text opens the Preview sheet; the masked text is named and nothing is sent yet.
+  const preview = page.getByRole('dialog');
+  await expect(preview).toBeVisible();
   await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
 
   // 6. The preview names nothing and its own button sends; the model is called once.
   await walkTo(page, /^button "Confirm and send"$/, { max: 60 });
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeHidden();
   await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
   for (const s of world.sent) for (const n of NAME_PARTS) expect(s.body, `${s.path} carries no name`).not.toContain(n);
 
-  // 7. The extracted fact is confirmed from the Facts list, by keyboard.
-  await openTabByKeyboard(page, 'Entry');
-  await walkTo(page, /^button "Confirm"$/, { max: 120 });
+  // 7. The extracted fact is confirmed from the Facts list, by keyboard: the status line names the way to it.
+  await walkTo(page, /^button "Open Facts and dates"$/, { max: 400 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: /^Facts and dates/ }).first()).toBeVisible();
+  await walkTo(page, /^button "Confirm this fact"/, { max: 200 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('list', { name: 'Facts' }).getByText('Confirmed').first()).toBeVisible();
 
-  // 8. The export screen, reached by arrow keys on the tab list, and the download pressed with Enter.
-  await openTabByKeyboard(page, 'Export');
+  // 8. The check and download stage, reached by arrow keys on the tab list, and the download pressed with Enter.
+  await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-  const toDownload = await walkTo(page, /^button "Download"$/, { max: 60 });
+  const toDownload = await walkTo(page, /^button "Download Word file"$/, { max: 60 });
   expect(toDownload.stops.some((stop) => /"Back up first"/.test(stop.what)),
     'Back up first stands between Paper size and Download').toBe(true);
   const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
@@ -319,12 +346,14 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
  * says, so the walk lands on whichever tab is selected and the arrow keys carry it to the one wanted.
  */
 async function openTabByKeyboard(page: Page, name: string): Promise<void> {
-  await walkTo(page, /^button\[role=tab\] "(Entry|Preview|Sections|Questions|Authorities|Export)"$/, { max: 300 });
+  // The tab's visible text and accessible name are the stage word alone: no number, no Done.
+  const tabNow = async (): Promise<string> => (await focusedStop(page, 0))?.what ?? '';
+  await walkTo(page, /^button\[role=tab\] "(Brief|Draft|Authorities|Check and download)"$/, { max: 300 });
   for (let i = 0; i < WORKSPACE_TABS.length; i += 1) {
-    if ((await focusedStop(page, 0))?.what === `button[role=tab] "${name}"`) break;
+    if ((await tabNow()) === `button[role=tab] "${name}"`) break;
     await page.keyboard.press('ArrowRight');
   }
-  expect((await focusedStop(page, 0))?.what, `the arrow keys reached the ${name} tab`).toBe(`button[role=tab] "${name}"`);
+  expect(await tabNow(), `the arrow keys reached the ${name} tab`).toBe(`button[role=tab] "${name}"`);
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
 }
 
@@ -353,11 +382,11 @@ test('keyboard only on a phone: the bar, the drafts list and a draft', async ({ 
   const title = 'Invented phone writ';
   await walkTo(page, /^input "Title"$/, { max: 60 });
   await page.keyboard.type(title);
-  await walkTo(page, /^button "Create draft"$/, { max: 20 });
+  await walkTo(page, /^button "Create and open draft"$/, { max: 20 });
   await page.keyboard.press('Enter');
-  await walkTo(page, new RegExp(`^button "${title}"$`), { max: 60 });
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  // Stage 6: the new draft opens itself on the Brief stage.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: title, exact: true }).first()).toBeVisible();
   await expectOneMain(page, 'Workspace (phone)');
 });
 
@@ -370,20 +399,28 @@ test('the send preview takes the focus and gives it back on Escape', async ({ pa
   await page.goto('/');
   await signIn(page);
   // A draft with a confirmed fact, so a section can be generated.
-  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented preview writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented preview writ' }).click();
+  await openNewDraft(page, 'Invented preview writ');
+  // Stage 6: the draft opens itself on the Brief; the party form and the masked preview are sheets.
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const partySheet = page.getByRole('dialog');
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await partySheet.getByRole('button', { name: 'Close' }).click();
+  await expect(partySheet).toBeHidden();
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
-  await page.getByRole('tab', { name: 'Entry', exact: true }).click();
+  await openTab(page, 'Preview');
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await openStep(page, 'Facts and dates');
   await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
 
-  await openTabByKeyboard(page, 'Sections');
-  await walkTo(page, /^button "Generate"$/, { max: 40 });
+  // The Draft stage opens on the paper sheet; the section cards sit behind "Edit sections".
+  await openTab(page, 'Draft');
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
+  await openTabByKeyboard(page, 'Draft');
+  await walkTo(page, /^button "Draft this section"$/, { max: 40 });
   await page.keyboard.press('Enter');
 
   // The focus moves into the panel that asks for the send, and the panel's own controls come next.
@@ -402,7 +439,7 @@ test('the send preview takes the focus and gives it back on Escape', async ({ pa
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   const back = await focusedStop(page, 0);
-  expect(back?.what, 'the focus is back on the Generate button that opened the panel').toBe('button "Generate"');
+  expect(back?.what, 'the focus is back on the Generate button that opened the panel').toBe('button "Draft this section"');
 });
 
 // ---- labels, names, headings and the main landmark --------------------------------------------------------------
@@ -415,21 +452,30 @@ test('every field has a label and every button a name on the workspace screens',
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented labelled writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
 
-  // The drafts list and its row controls.
+  // The drafts list and its new-draft form.
   expect(await fieldsWithoutLabel(page), 'drafts screen: every field is labelled').toEqual([]);
   await expectNamedButtons(page, 'Drafts');
-
-  await page.getByRole('button', { name: 'Invented labelled writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the draft opens itself on the Brief stage.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const partySheet = page.getByRole('dialog');
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await partySheet.getByRole('button', { name: 'Close' }).click();
+  await expect(partySheet).toBeHidden();
 
   for (const tab of WORKSPACE_TABS) {
     await openTab(page, tab);
     expect(await fieldsWithoutLabel(page), `workspace ${tab}: every field is labelled`).toEqual([]);
     await expectNamedButtons(page, `workspace ${tab}`);
   }
+  // Back on the drafts list with a row in it: the row's controls carry names too.
+  await page.getByRole('button', { name: 'Back to drafts' }).click();
+  await expect(page.getByRole('button', { name: 'Invented labelled writ' })).toBeVisible();
+  expect(await fieldsWithoutLabel(page), 'drafts list with a row: every field is labelled').toEqual([]);
+  await expectNamedButtons(page, 'Drafts with a row');
 
   // The other two signed-in screens: the due list and the backup view.
   await page.getByRole('button', { name: 'Due' }).click();
@@ -453,8 +499,9 @@ test('one main landmark on every screen', async ({ page }) => {
   }
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented landmark writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented landmark writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the draft opens itself on the Brief stage.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   for (const tab of WORKSPACE_TABS) {
     await openTab(page, tab);
     await expectOneMain(page, `Workspace ${tab}`);
@@ -503,8 +550,9 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
   // The three views, with no draft open: each names itself in one level-one heading.
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented heading writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented heading writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the draft opens itself on the Brief stage; go back to the list.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Back to drafts' }).click();
   for (const view of ['Due', 'Drafts', 'Backup']) {
     await page.getByRole('button', { name: view }).click();
@@ -522,6 +570,30 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
 
 // ---- announcements ----------------------------------------------------------------------------------------------
 
+/** Creates a draft from the Drafts screen, adds one party and fills the bare facts, through the real Brief steps. */
+const createDraftWithMatter = async (page: Page, title: string): Promise<void> => {
+  await openNewDraft(page, title);
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const partySheet = page.getByRole('dialog');
+  await expect(partySheet).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await partySheet.getByRole('button', { name: 'Close' }).click();
+  await expect(partySheet).toBeHidden();
+  await openStep(page, 'The order and the facts');
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+};
+
+/** Opens the masked preview sheet from the order step and presses Confirm and send on it. */
+const sendMaskedPreview = async (page: Page): Promise<void> => {
+  await openStep(page, 'The order and the facts');
+  await page.getByRole('button', { name: 'Review masked text' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+};
+
 test('an error from the relay is announced', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 860 });
@@ -537,15 +609,8 @@ test('an error from the relay is announced', async ({ page }) => {
   });
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented failed call writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented failed call writ' }).click();
-  await page.getByRole('button', { name: 'Add party' }).click();
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
-  await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await createDraftWithMatter(page, 'Invented failed call writ');
+  await sendMaskedPreview(page);
 
   // The sentence for the failed call stands in a live region (role="alert"), so a screen reader reads it out. N5: the
   // code 'internal' reads as the app-side class of words, never as the relay's own sentence.
@@ -563,28 +628,24 @@ test('the result of an extraction is announced', async ({ page }) => {
   const world = await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented result writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented result writ' }).click();
-  await page.getByRole('button', { name: 'Add party' }).click();
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
-  await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await createDraftWithMatter(page, 'Invented result writ');
+  await sendMaskedPreview(page);
   await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
 
   // The call finished; a visible status line says in words what came, in the counts the answer brought (the fake
   // model brings one fact and no dates), and names the tab where the advocate can check it.
-  const STATUS = /1 fact was added\. Open the Entry tab to check it\./;
+  const STATUS = /1 fact was added\. Open Facts and dates to check it\./;
   await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 }).toMatch(STATUS);
 
   // It stands on whichever tab is shown, not only on the one that sent the request.
-  await openTab(page, 'Sections');
+  await openTab(page, 'Draft');
   await expect(page.getByRole('status').filter({ hasText: STATUS })).toBeVisible();
 
   // The next action takes it away, so a result that is no longer the newest is never read as one.
-  await page.getByRole('button', { name: 'Generate', disabled: false }).first().click();
+  // Stage 6: the Draft stage opens on the paper sheet; the section cards sit behind "Edit sections".
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
+  await page.getByRole('button', { name: 'Draft this section', disabled: false }).first().click();
   await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
   await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
     .not.toMatch(/fact was added/);
@@ -617,19 +678,12 @@ test('an extraction that brings nothing new says so', async ({ page }) => {
   await emptyExtractRoute(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented empty result writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented empty result writ' }).click();
-  await page.getByRole('button', { name: 'Add party' }).click();
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
-  await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await createDraftWithMatter(page, 'Invented empty result writ');
+  await sendMaskedPreview(page);
 
   // Nothing came back, and the status line says exactly that rather than staying silent.
   await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
-    .toMatch(/No new facts or dates were added\. Open the Entry tab to check the text\./);
+    .toMatch(/No new facts or dates were added\. Open Facts and dates to check the text\./);
 });
 
 // D3: a drafted section is announced in the same place, with the sentence that asks for it to be read first.
@@ -639,21 +693,17 @@ test('the result of a drafted section is announced', async ({ page }) => {
   const world = await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented section result writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented section result writ' }).click();
-  await page.getByRole('button', { name: 'Add party' }).click();
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
-  await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await createDraftWithMatter(page, 'Invented section result writ');
+  await sendMaskedPreview(page);
   await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
-  await openTab(page, 'Entry');
+  await openStep(page, 'Facts and dates');
   await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
 
-  await openTab(page, 'Sections');
-  await page.getByRole('button', { name: 'Generate' }).first().click();
+  await openTab(page, 'Draft');
+  // Stage 6: the Draft stage opens on the paper sheet; the section cards sit behind "Edit sections".
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
+  await page.getByRole('button', { name: 'Draft this section' }).first().click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(2);
 
@@ -673,41 +723,58 @@ test('a tab opened from the keyboard keeps the focus in the workspace', async ({
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented focus writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented focus writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the new draft opens itself on the Brief stage, and its first drawing takes no focus.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect((await focusedStop(page, 0))?.what, 'a draft drawn for the first time takes no focus')
+    .not.toMatch(/^button\[role=tab\] "\d*Brief"$/);
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const partySheet = page.getByRole('dialog');
+  await expect(partySheet).toBeVisible();
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await partySheet.getByRole('button', { name: 'Close' }).click();
+  await expect(partySheet).toBeHidden();
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
-  // The draft is drawn for the first time: no panel and no tab takes the focus on its own.
-  expect((await focusedStop(page, 0))?.what, 'a draft drawn for the first time takes no focus')
-    .not.toBe('button[role=tab] "Entry"');
-
-  // Enter on Send opens the Preview tab, and the focus is on it: the next Tab goes into the panel that opened.
+  // Enter on Review masked text opens the Preview sheet, and the sheet takes the focus: the next Tab goes into it.
   await walkTo(page, /^button "Review masked text"$/, { max: 120 });
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
-  const stop = await focusedStop(page, 0);
-  expect(stop?.what, 'the focus stays in the workspace, on the tab that opened').toBe('button[role=tab] "Preview"');
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  const inside = await page.evaluate<boolean>(`(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    return dialog !== null && dialog.contains(document.activeElement);
+  })()`);
+  expect(inside, 'the focus moves into the sheet that opened').toBe(true);
+  // Escape closes the sheet and gives the focus back to the button that opened it.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  expect((await focusedStop(page, 0))?.what, 'Escape gives the focus back to the button that opened the sheet')
+    .toBe('button "Review masked text"');
 
   // A click on a tab puts the focus on that tab.
-  await page.getByRole('tab', { name: 'Sections', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Sections', exact: true })).toBeFocused();
+  await page.getByRole('tab', { name: 'Draft', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toBeFocused();
 
-  // "Open annexures", on the export screen, opens the Entry tab, and the focus goes with it.
-  await page.getByRole('tab', { name: 'Export', exact: true }).click();
+  // "Open annexures", on the check stage, opens the Brief at its Annexures step, and the focus moves to that
+  // step's heading, not back to the top of the document.
+  await page.getByRole('tab', { name: 'Check and download', exact: true }).click();
   await page.getByRole('button', { name: 'Open annexures' }).click();
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#step-annexures-heading')).toBeFocused();
 
-  // "Cancel" on the masked preview goes back to Entry, and the focus goes there with it, not back to the top.
-  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toBeFocused();
+  // "Cancel" on the masked preview sheet hands the focus back to the button that opened it, not back to the top.
+  await openTab(page, 'Preview');
+  await expect(sheet).toBeVisible();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
+  await expect(sheet).toBeHidden();
+  expect((await focusedStop(page, 0))?.what, 'Cancel gives the focus back to the button that opened the sheet')
+    .toBe('button "Review masked text"');
   // Pressing the tab that is already shown keeps the focus where it is.
-  await page.getByRole('tab', { name: 'Entry', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
+  await page.getByRole('tab', { name: 'Brief', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toBeFocused();
 });
 
 // D4: every tab of the Workspace and of the Document list says which panel it controls, and each panel points back
@@ -721,15 +788,20 @@ test('every tab says which panel it controls', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented panel writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented panel writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the new draft opens itself on the Brief stage.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tablist', { name: 'Workspace' })).toBeVisible();
 
   for (const tab of WORKSPACE_TABS) {
     await openTab(page, tab);
     const problems = await page.evaluate<string[]>(`(() => {
       const out = [];
-      for (const list of document.querySelectorAll('[role="tablist"]')) {
+      // The Workspace tab list only: the Draft stage keeps its own tab lists mounted in its hidden panel.
+      const lists = [...document.querySelectorAll('[role="tablist"]')]
+        .filter((list) => list.getAttribute('aria-label') === 'Workspace');
+      if (lists.length === 0) out.push('no tab list is named Workspace');
+      for (const list of lists) {
         for (const tab of list.querySelectorAll('[role="tab"]')) {
           const name = (tab.textContent || '').trim();
           const controls = tab.getAttribute('aria-controls');
@@ -756,8 +828,8 @@ test('every tab says which panel it controls', async ({ page }) => {
 });
 
 // D4: a tab that is not shown still has a panel, and that panel is an empty hidden element. Nothing that is mounted
-// today is unmounted or mounted twice, so the Entry tab keeps what was typed into it across a tab change.
-test('a panel that is not shown is an empty hidden element, and the Entry tab keeps what was typed', async ({ page }) => {
+// today is unmounted or mounted twice, so the Brief stage keeps what was typed into it across a stage change.
+test('a panel that is not shown is an empty hidden element, and the Brief stage keeps what was typed', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 860 });
   await fakeWorld(page);
@@ -765,35 +837,45 @@ test('a panel that is not shown is an empty hidden element, and the Entry tab ke
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented hidden panel writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented hidden panel writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the new draft opens itself on the Brief stage.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const partySheet = page.getByRole('dialog');
+  await expect(partySheet).toBeVisible();
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await partySheet.getByRole('button', { name: 'Close' }).click();
+  await expect(partySheet).toBeHidden();
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
+  // Stage 6: the stages after the Brief are always mounted, so a stage that is not shown is a hidden panel:
+  // not painted, out of the accessibility tree, and still one single panel per tab.
   for (const tab of WORKSPACE_TABS) {
-    if (tab !== 'Entry') await openTab(page, tab);
+    if (tab !== 'Brief') await openTab(page, tab);
     const hidden = await page.evaluate<string[]>(`(() => {
       const out = [];
-      for (const name of ['preview', 'sections', 'questions', 'authorities', 'export']) {
+      for (const name of ['brief', 'draft', 'authorities', 'check']) {
         const panel = document.getElementById('panel-' + name);
         if (panel === null) { out.push(name + ': no panel'); continue; }
         if (panel.getAttribute('role') !== 'tabpanel') out.push(name + ': not a tabpanel');
         const shown = [...document.querySelectorAll('[role="tab"]')]
           .some((t) => t.getAttribute('aria-controls') === 'panel-' + name && t.getAttribute('aria-selected') === 'true');
-        if (shown) continue;
+        if (shown) { if (panel.hidden) out.push(name + ': the shown panel is hidden'); continue; }
         const box = panel.getBoundingClientRect();
+        if (!panel.hidden) out.push(name + ': a panel that is not shown is not hidden');
         if (box.width !== 0 || box.height !== 0) out.push(name + ': a panel that is not shown is drawn');
-        if ((panel.textContent || '').trim() !== '') out.push(name + ': a panel that is not shown holds text');
       }
       return out;
     })()`);
-    expect(hidden, `Workspace ${tab}: a tab that is not shown has an empty hidden panel`).toEqual([]);
+    expect(hidden, `Workspace ${tab}: a stage that is not shown is a hidden panel`).toEqual([]);
   }
 
-  // The Entry tab was drawn, hidden and drawn again; the paste box still holds the text typed into it.
-  await openTab(page, 'Preview');
-  await openTab(page, 'Entry');
+  // The Brief was shown, hidden and shown again; the paste box still holds the text typed into it.
+  await openTab(page, 'Draft');
+  await openTab(page, 'Brief');
+  await openStep(page, 'The order and the facts');
   await expect(page.getByLabel('Bare facts')).toHaveValue(BARE_FACTS);
 });
 
@@ -805,16 +887,20 @@ test('a warned number is named in words, not shown by colour', async ({ page }) 
   const world = await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented warned writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented warned writ' }).click();
+  await openNewDraft(page, 'Invented warned writ');
+  // Stage 6: the party form and the preview are sheets.
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const partySheet = page.getByRole('dialog');
+  await expect(partySheet).toBeVisible();
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await partySheet.getByRole('button', { name: 'Close' }).click();
+  await expect(partySheet).toBeHidden();
   // A number that looks like a phone, put together from parts, is reported by kind and never repeated.
   const phone = PHONE_PARTS.join('');
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(`${BARE_FACTS} The office number is ${phone}.`);
-  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await openTab(page, 'Preview');
 
   const warnings = page.getByRole('list', { name: 'Warnings' });
   await expect(warnings).toBeVisible();
@@ -837,10 +923,17 @@ test('text at 200 per cent of the width loses nothing and needs no sideways scro
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented reflow writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented reflow writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the new draft opens itself on the Brief stage.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const partySheet = page.getByRole('dialog');
+  await expect(partySheet).toBeVisible();
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await partySheet.getByRole('button', { name: 'Close' }).click();
+  await expect(partySheet).toBeHidden();
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(`${BARE_FACTS} ${BARE_FACTS}`);
 
   const expectReflow = async (view: string): Promise<void> => {
@@ -866,7 +959,7 @@ test('text at 200 per cent of the width loses nothing and needs no sideways scro
   }
   // The paper choice and the file name live on the export screen; both are read there, not cut off.
   await expect(page.getByLabel('Paper size')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeVisible();
 });
 
 test('reduced motion is respected', async ({ page }) => {
@@ -878,8 +971,9 @@ test('reduced motion is respected', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented still writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented still writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6: the new draft opens itself on the Brief stage.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   const moving = await page.evaluate<string[]>(`(() => {
     const out = [];
     const seconds = (value) => Math.max(...value.split(',').map((part) => parseFloat(part) || 0));

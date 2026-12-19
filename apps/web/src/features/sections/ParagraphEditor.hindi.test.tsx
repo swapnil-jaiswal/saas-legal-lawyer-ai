@@ -2,7 +2,7 @@
 // paragraph, and the question asked before a model draft replaces those words. Nothing English is left but the
 // draft's own text and the values sent back, which are the record's and never translated.
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { SectionsScreenProps } from '../../contract';
@@ -46,7 +46,7 @@ describe('editing a paragraph in Hindi', () => {
     expect(screen.getByRole('button', { name: 'रद्द करें' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'रद्द करें' }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'तैयार करें' }));
+    await userEvent.click(screen.getByRole('button', { name: 'यह खंड तैयार करें' }));
     expect(p.onGenerate).not.toHaveBeenCalled();
     expect(screen.getByText('इस खंड में आपके अपने शब्द हैं')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'मेरे शब्द रहने दें' })).toBeInTheDocument();
@@ -54,6 +54,20 @@ describe('editing a paragraph in Hindi', () => {
     expect(p.onGenerate).toHaveBeenCalledWith('grounds');
     // The draft's own words are the record's and stay as stored.
     expect(card).toHaveTextContent('The order is quashed.');
+    expect(englishLeft(document.body, ['The order is quashed.', 'आधार'])).toEqual([]);
+  });
+
+  it('asks in Hindi before Cancel drops unfinished words, and Discard closes the box', async () => {
+    const p = setup();
+    await userEvent.click(screen.getByRole('button', { name: 'संपादित करें' }));
+    const box = screen.getByRole('textbox', { name: 'अनुच्छेद का पाठ' });
+    fireEvent.change(box, { target: { value: 'नए शब्द।' } });
+    await userEvent.click(screen.getByRole('button', { name: 'रद्द करें' }));
+    expect(screen.getByRole('group', { name: 'आपका बदलाव अभी सहेजा नहीं गया है।' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'लिखना जारी रखें' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'बदलाव छोड़ें' }));
+    expect(screen.queryByRole('textbox', { name: 'अनुच्छेद का पाठ' })).not.toBeInTheDocument();
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
     expect(englishLeft(document.body, ['The order is quashed.', 'आधार'])).toEqual([]);
   });
 });

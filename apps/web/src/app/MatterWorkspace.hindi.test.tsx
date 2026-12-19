@@ -36,6 +36,8 @@ const matter = (): MatterBodyV1 => ({
 // beside them — a mask token, a paper size, a file kind and the names Arzi, Google and Word, which are not translated.
 const DATA: readonly (string | RegExp)[] = [
   TITLE, NAME_A, NAME_B, FACTS, COURT, PLACE, 'The order under challenge',
+  // The catalogue's own Hindi title of the petition keeps its English name in brackets: रिट याचिका (Writ petition).
+  'Writ petition',
   /\[\[PARTY_\d+\]\]/, 'Arzi', 'Google', 'Word', 'PDF', 'A4', 'Draft',
   // The keys an advocate presses in Word are the keyboard's own names, never words to translate (N9: the index's
   // page column is filled with Ctrl+A then F9).
@@ -57,7 +59,7 @@ const DATA: readonly (string | RegExp)[] = [
   'Lucknow Bench (provisional)',
 ];
 
-const TABS = ['प्रविष्टि', 'पूर्वावलोकन', 'खंड', 'प्रश्न', 'प्राधिकार', 'निर्यात'];
+const TABS = ['सार', 'मसौदा', 'नज़ीरें', 'जाँच और डाउनलोड'];
 
 const mount = () => {
   const { store } = fakeStore([record({ id: 'd1', title: TITLE, docType: 'petition' }, { ...matter() })]);
@@ -92,7 +94,7 @@ describe('the whole workspace in Hindi', () => {
 
     for (const name of TABS) {
       fireEvent.click(screen.getByRole('tab', { name }));
-      // The pane of the chosen tab is the one shown; the other five are empty and hidden.
+      // The pane of the chosen stage is the one shown; the other three are hidden (and kept mounted).
       const pane = document.querySelector('[role="tabpanel"]:not([hidden])');
       expect(pane).not.toBeNull();
       expect(englishLeft(pane as Element, DATA), `English left on the ${name} tab`).toEqual([]);

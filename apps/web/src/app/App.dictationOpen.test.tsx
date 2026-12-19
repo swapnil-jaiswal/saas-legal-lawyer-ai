@@ -144,7 +144,7 @@ const dictateThenList = async (): Promise<HTMLElement> => {
   fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Dictate: Bare facts' }))
   fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
-  fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
   expect(await screen.findByText('dictated words')).toBeTruthy()
   fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
   return nav
@@ -172,8 +172,8 @@ describe('opening another draft while dictation is pending', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
     expect(screen.getByLabelText('Text to check')).toHaveValue('dictated words')
 
-    // Leaving the Entry tab closes the field and keeps the dictated text in the provider (kept text).
-    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    // Leaving the Brief step's facts field closes it and keeps the dictated text in the provider (kept text).
+    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
     expect(await screen.findByText('dictated words')).toBeTruthy()
 
     // Back to the list, with draft A still open behind it, and choose draft B.
@@ -218,7 +218,7 @@ describe('opening another draft while dictation is pending', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Dictate: Bare facts' }))
     fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
     expect(await screen.findByText('dictated words')).toBeTruthy()
 
     fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
@@ -239,7 +239,7 @@ describe('opening another draft while dictation is pending', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Dictate: Bare facts' }))
     fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
     expect(await screen.findByText('dictated words')).toBeTruthy()
 
     fireEvent.click(within(navBar).getByRole('button', { name: 'Drafts' }))
@@ -419,7 +419,8 @@ describe('opening another draft while dictation is pending', () => {
     expect(await screen.findByText('Dictated text has not been put in the draft.')).toBeTruthy()
     // Still on the second draft, open behind the list, with its dictated text kept; the address shows that place.
     expect(screen.getByText('Still open: Invented second draft')).toBeTruthy()
-    expect(window.location.hash).toBe('#/drafts')
+    // Stage 6 review: the browser goes back to the entry of the place shown (an asynchronous move, no entry rewritten).
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'))
 
     // Go back keeps the draft shown and its address.
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
@@ -427,13 +428,13 @@ describe('opening another draft while dictation is pending', () => {
     expect(screen.getByText('Still open: Invented second draft')).toBeTruthy()
     expect(window.location.hash).toBe('#/drafts')
 
-    // Choose the first draft from the list and answer Close anyway: it opens on its entry tab.
+    // Choose the first draft from the list and answer Close anyway: it opens on its Brief stage.
     fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
     fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Invented first draft' })).toBeTruthy(),
     )
-    expect(screen.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Brief' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
   })
 
@@ -445,7 +446,7 @@ describe('opening another draft while dictation is pending', () => {
     fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }));
     await screen.findByRole('heading', { level: 1, name: 'Invented first draft' });
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/entry'));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
 
     // The first draft is deleted elsewhere; the list reads again.
     fake.rows.set('d1', record({ id: 'd1', title: 'Invented first draft', deleted: true, versions: { [DEVICE]: 2 }, revision: 2 }, {}));
@@ -459,12 +460,12 @@ describe('opening another draft while dictation is pending', () => {
     await screen.findByRole('heading', { level: 1, name: 'Invented second draft' });
     fireEvent.click(screen.getByRole('button', { name: 'Dictate: Bare facts' }));
     fireEvent.click(screen.getByRole('button', { name: 'Receive text' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d2/entry'));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d2/brief'));
     fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
     await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
 
     // Back past the started draft and the views between lands on the deleted draft's entry.
-    for (const expected of ['#/draft/d2/entry', '#/drafts', '#/settings']) {
+    for (const expected of ['#/draft/d2/brief', '#/drafts', '#/settings']) {
       await act(async () => {
         window.history.back();
       });

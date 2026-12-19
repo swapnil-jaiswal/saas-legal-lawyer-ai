@@ -1,9 +1,11 @@
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
+import { dateInWords } from '@arzi/core/dateWords';
 import type { DraftMeta } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DueListProps } from '../../contract';
-import { useT } from '../../i18n/language';
+import type { UiLang } from '@arzi/core/signaturesNext';
+import { useT, useUiLang } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { EmptyState } from '../../ui/EmptyState';
 
@@ -51,6 +53,10 @@ const dueLabel = (dueDate: string, today: string, t: T): { text: string; overdue
   return { text: t('frame.due.in_days', { days }), overdue: false };
 };
 
+// Item 13: the two labelled dates of a row, always in words, never YYYY-MM-DD. A value that is not a real date is
+// shown as it came, the way the due label does.
+const wordsOf = (iso: string, lang: UiLang): string => dateInWords(iso, lang) ?? iso;
+
 // Soonest first. Drafts without a due date cannot be due, so they go last.
 const byDueDate = (a: DraftMeta, b: DraftMeta): number => {
   if (a.dueDate === b.dueDate) return 0;
@@ -80,6 +86,7 @@ type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
 
 export const DueList = ({ items, today, onOpen }: Omit<DueListProps, 'onOpen'> & { onOpen: OpenDraft }) => {
   const t = useT();
+  const lang = useUiLang();
   const baseId = useId();
   const rows = items.filter((item) => !item.deleted).sort(byDueDate);
 
@@ -126,17 +133,25 @@ export const DueList = ({ items, today, onOpen }: Omit<DueListProps, 'onOpen'> &
                     {label ? (
                       <div style={{ fontSize: 13, marginTop: 4 }}>
                         {label.overdue ? (
-                          // Overdue in red with the word, and the exact date beside it.
+                          // Overdue in red with the word; its date follows in words, never as YYYY-MM-DD.
                           <span className="badge badge--danger" style={{ fontSize: 13 }}>
                             <Icon name="triangle-alert" size={18} />
-                            {`${label.text} · ${item.dueDate ?? ''}`}
+                            {label.text}
                           </span>
                         ) : (
-                          <>
-                            <span className="muted">{label.text}</span>
-                            <span className="muted figures" style={{ fontSize: 13 }}> · {item.dueDate}</span>
-                          </>
+                          <span className="muted">{label.text}</span>
                         )}
+                      </div>
+                    ) : null}
+                    {/* Item 13: the two labelled dates in words, in the interface language. */}
+                    {item.dueDate ? (
+                      <div style={{ fontSize: 14, marginTop: 4 }}>
+                        {t('stagesix_home.due.work_due_by', { date: wordsOf(item.dueDate, lang) })}
+                      </div>
+                    ) : null}
+                    {item.nextDate ? (
+                      <div style={{ fontSize: 14, marginTop: 2 }}>
+                        {t('stagesix_home.due.next_court_date', { date: wordsOf(item.nextDate, lang) })}
                       </div>
                     ) : null}
                     {item.urgent ? (

@@ -75,7 +75,7 @@ describe('useDrafting HX2 A: no confirmed fact, no preview', () => {
     const t = setup({ matter: body({ facts: [] }) });
     act(() => t.result.current.generate('facts'));
     expect(t.result.current.preview).toBeNull();
-    expect(t.result.current.error).toBe('Confirm at least one fact on the Entry tab first.');
+    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Facts and dates first.');
     expect(t.runSectionFn).not.toHaveBeenCalled();
   });
 
@@ -83,7 +83,7 @@ describe('useDrafting HX2 A: no confirmed fact, no preview', () => {
     const t = setup({ matter: body({ facts: [proposed()] }) });
     act(() => t.result.current.generate('grounds'));
     expect(t.result.current.preview).toBeNull();
-    expect(t.result.current.error).toBe('Confirm at least one fact on the Entry tab first.');
+    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Facts and dates first.');
   });
 
   it('also refuses a revision of a section that needs a fact', () => {
@@ -92,7 +92,7 @@ describe('useDrafting HX2 A: no confirmed fact, no preview', () => {
     const t = setup({ matter: body({ facts: [], sections: { facts: drafted } }) });
     act(() => t.result.current.revise('facts', 'Shorter'));
     expect(t.result.current.preview).toBeNull();
-    expect(t.result.current.error).toBe('Confirm at least one fact on the Entry tab first.');
+    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Facts and dates first.');
   });
 
   it('leaves a section that needs no fact possible without a confirmed fact', () => {
@@ -123,15 +123,15 @@ describe('useDrafting HX2 B: why every paragraph was left out', () => {
     `A drafted paragraph was left out: "The order came by post." ${sentence} Please amend the facts or write this paragraph yourself.`);
   const cases: readonly [string, string, string][] = [
     ['an amount', 'It gave an amount that its facts do not carry.',
-      'A paragraph was left out because it gave an amount that your facts do not hold. See the Questions tab.'],
+      'A paragraph was left out because it gave an amount that your facts do not hold. See the questions in the Draft stage.'],
     ['a date', 'It gave a date that its facts do not carry.',
-      'A paragraph was left out because it gave a date that your facts do not hold. See the Questions tab.'],
+      'A paragraph was left out because it gave a date that your facts do not hold. See the questions in the Draft stage.'],
     ['no fact', 'It gave no fact to stand on.',
-      'A paragraph was left out because it gave no fact to stand on. See the Questions tab.'],
+      'A paragraph was left out because it gave no fact to stand on. See the questions in the Draft stage.'],
     ['an unknown fact', 'It relied on a fact that is not confirmed in this matter.',
-      'A paragraph was left out because it relied on a fact that is not confirmed in this matter. See the Questions tab.'],
+      'A paragraph was left out because it relied on a fact that is not confirmed in this matter. See the questions in the Draft stage.'],
     ['an unknown token', 'It used a placeholder that this matter does not define.',
-      'A paragraph was left out because it used a placeholder that this matter does not define. See the Questions tab.'],
+      'A paragraph was left out because it used a placeholder that this matter does not define. See the questions in the Draft stage.'],
   ];
   for (const [name, sentence, expected] of cases) {
     it(`says the reason for ${name} and points at the Questions tab`, async () => {
@@ -151,7 +151,7 @@ describe('useDrafting HX2 B: why every paragraph was left out', () => {
       'A citation was removed because it is not on the authorities list: (2019) 4 XYZ 210. Add it to the list, or take the reference out.')] });
     await send(t, 'facts', answer);
     expect(t.result.current.status)
-      .toBe('A paragraph was left out because its citation is not on the authorities list. See the Questions tab.');
+      .toBe('A paragraph was left out because its citation is not on the authorities list. See the questions in the Draft stage.');
     expect(t.result.current.statusTab).toBe('questions');
   });
 
@@ -185,7 +185,7 @@ describe('useDrafting HX2 C: citations taken out of a drafted section', () => {
     const answer = body({ sections: section('The order came by post. [citation removed]'), questions: [citationQ('q1')] });
     await send(t, 'facts', answer);
     expect(t.result.current.status)
-      .toBe('The section was drafted. 1 citation was taken out and the question waits on the Questions tab. Read it before you approve it.');
+      .toBe('The section was drafted. 1 citation was taken out and the question waits in the Draft stage. Read it before you approve it.');
     expect(t.result.current.statusTab).toBe('questions');
   });
 
@@ -195,7 +195,7 @@ describe('useDrafting HX2 C: citations taken out of a drafted section', () => {
       questions: [citationQ('q1'), citationQ('q2')] });
     await send(t, 'facts', answer);
     expect(t.result.current.status)
-      .toBe('The section was drafted. 2 citations were taken out and the questions wait on the Questions tab. Read it before you approve it.');
+      .toBe('The section was drafted. 2 citations were taken out and the questions wait in the Draft stage. Read it before you approve it.');
   });
 
   it('keeps saying the draft was stale when the matter moved too', async () => {
@@ -208,6 +208,6 @@ describe('useDrafting HX2 C: citations taken out of a drafted section', () => {
     await act(async () => { t.sectionCall.resolve({ ok: true, matter: answer, usage, addedQuestions: 1 }); });
     expect(t.result.current.status).toContain('changed meanwhile');
     expect(t.result.current.status).toContain('1 citation was taken out');
-    expect(t.result.current.status).toContain('Questions tab');
+    expect(t.result.current.status).toContain('waits in the Draft stage');
   });
 });

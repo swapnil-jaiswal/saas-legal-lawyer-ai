@@ -92,13 +92,13 @@ describe('Back across drafts goes through the same path as a press in the list',
     await goTo('Drafts');
     await userEvent.click(await screen.findByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/entry'));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
 
     await goTo('Drafts');
     await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
     await userEvent.click(await screen.findByRole('button', { name: OTHER }));
     await screen.findByRole('heading', { level: 1, name: OTHER });
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d2/entry'));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d2/brief'));
 
     // The store refuses every write that carries the typed words, so the flush that Back waits for fails. (The retry
     // that follows is refused too; the test ends before the autosave can spin on it.)

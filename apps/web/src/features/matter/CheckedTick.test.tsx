@@ -83,7 +83,8 @@ describe('the tick before sending', () => {
     const props = send({ json: body(`Call ${PHONE}`) });
     renderHindi(<SendPreview {...props} />);
     expect(screen.getByRole('checkbox', { name: 'मैंने इसे जाँच लिया है' })).toBeInTheDocument();
-    expect(englishLeft(document.body, [props.json])).toEqual([]);
+    // The readable view now shows the masked fact itself (data, not interface words), beside the exact JSON.
+    expect(englishLeft(document.body, [props.json, `Call ${PHONE}`])).toEqual([]);
   });
 
   it('covers the end of a hidden landline when the section preview is handed the real map', async () => {

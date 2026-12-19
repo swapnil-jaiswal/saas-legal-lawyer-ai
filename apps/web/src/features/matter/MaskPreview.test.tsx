@@ -89,6 +89,14 @@ describe('MaskPreview', () => {
     view.rerender(<MaskPreview {...props} suggestedNotInRegister={[]} preview={{ ...preview, masked: `${masked} ` }} />);
     expect(confirmBtn()).toBeEnabled();
   });
+
+  // Decision 6.10: the heading over the names found in the text says they are possible names to check.
+  it('heads the names found in the text as possible names, please check', () => {
+    setup({ suggestedNotInRegister: ['Mirel Tandakar'] });
+    expect(screen.getByRole('heading', { level: 3, name: 'Possible names, please check' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Names found in the text' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' })).toBeInTheDocument();
+  });
 });
 
 describe('MaskPreview: a part of a name that is still visible', () => {

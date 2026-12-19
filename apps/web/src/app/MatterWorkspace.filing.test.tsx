@@ -58,12 +58,12 @@ describe('the before-filing checklist in the workspace', () => {
   it('stands on the Export tab after the export checks and before Download, and is a reminder that blocks nothing', async () => {
     mount(matter());
     await tick(10);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
     const panel = screen.getByRole('region', { name: 'Before filing' });
     const checks = screen.getByRole('region', { name: 'Before the file is written' });
-    const download = screen.getByRole('button', { name: 'Download' });
+    const download = screen.getByRole('button', { name: 'Download Word file' });
     // Decisions 3 and F-E: document and paper first, then the checks, then Before filing, then Download.
     expect(checks.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -77,7 +77,7 @@ describe('the before-filing checklist in the workspace', () => {
   it('stores a tick in the matter through the workspace edit, and unticking takes it back out', async () => {
     const { rows, store } = mount(matter());
     await tick(10);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
     const items = filingChecklistFor('petition');
@@ -101,7 +101,7 @@ describe('the before-filing checklist in the workspace', () => {
     const { rows } = mount(matter());
     await tick(10);
     expect(Object.hasOwn(bodyOf(rows) ?? {}, 'filingChecks')).toBe(false);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
     const panel = screen.getByRole('region', { name: 'Before filing' });
     for (const box of within(panel).getAllByRole('checkbox')) expect(box).not.toBeChecked();
@@ -110,7 +110,7 @@ describe('the before-filing checklist in the workspace', () => {
   it('keeps the ticks of the petition and of the stay application apart, showing the document chosen in Export', async () => {
     const { rows } = mount(matter());
     await tick(10);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
     const items = filingChecklistFor('petition');
@@ -124,7 +124,7 @@ describe('the before-filing checklist in the workspace', () => {
     expect(bodyOf(rows)?.filingChecks).toEqual([items[0]!.id, items[1]!.id]);
 
     // The stay application is a separate file, so it starts with none of them.
-    fireEvent.change(screen.getByLabelText('Document'), { target: { value: 'stay' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Document' }), { target: { value: 'stay' } });
     await tick(10);
     for (const box of boxes()) expect(box).not.toBeChecked();
     fireEvent.click(boxes()[2]!);
@@ -133,7 +133,7 @@ describe('the before-filing checklist in the workspace', () => {
     expect(bodyOf(rows)?.filingChecks).toEqual([items[0]!.id, items[1]!.id]);
 
     // Back on the petition, its own ticks are still the two it had.
-    fireEvent.change(screen.getByLabelText('Document'), { target: { value: 'petition' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Document' }), { target: { value: 'petition' } });
     await tick(10);
     expect(boxes()[0]).toBeChecked();
     expect(boxes()[1]).toBeChecked();
@@ -144,14 +144,14 @@ describe('the before-filing checklist in the workspace', () => {
     const items = filingChecklistFor('petition');
     mount(matter({ filingChecks: [items[0]!.id], stayFilingChecks: [items[4]!.id] }));
     await tick(10);
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
     const panel = () => within(screen.getByRole('region', { name: 'Before filing' }));
     expect(panel().getAllByRole('checkbox')[0]).toBeChecked();
     expect(panel().getAllByRole('checkbox')[4]).not.toBeChecked();
 
-    fireEvent.change(screen.getByLabelText('Document'), { target: { value: 'stay' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Document' }), { target: { value: 'stay' } });
     await tick(10);
     expect(panel().getAllByRole('checkbox')[0]).not.toBeChecked();
     expect(panel().getAllByRole('checkbox')[4]).toBeChecked();

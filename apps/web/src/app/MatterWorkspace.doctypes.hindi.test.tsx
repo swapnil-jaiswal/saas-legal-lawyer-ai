@@ -26,12 +26,12 @@ const mount = (uiLang: UiLang) => {
 describe('document type names in the workspace', () => {
   it('shows the Hindi name on the document tab and beside Document type', async () => {
     mount('hi');
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'खंड' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('tab', { name: 'खंड' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'मसौदा' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: 'मसौदा' }));
     expect(await screen.findByRole('tab', { name: hi(`doctype.title.${NOTICE}`) })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'निर्यात' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'जाँच और डाउनलोड' }));
     // The draft header names the type too, so the export panel is checked where the line lives.
-    const exportPanel = document.getElementById('panel-export') as HTMLElement;
+    const exportPanel = document.getElementById('panel-check') as HTMLElement;
     expect(await within(exportPanel).findByText(hi(`doctype.title.${NOTICE}`))).toBeTruthy();
     expect(within(exportPanel).getByText(new RegExp(`^${hi('doctype.label')}:`))).toBeTruthy();
     cleanup();
@@ -39,11 +39,11 @@ describe('document type names in the workspace', () => {
 
   it('leaves the English tab and line as they were', async () => {
     mount('en');
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Sections' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Draft' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
     expect(await screen.findByRole('tab', { name: NOTICE_TITLE })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
-    const exportPanel = document.getElementById('panel-export') as HTMLElement;
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
+    const exportPanel = document.getElementById('panel-check') as HTMLElement;
     expect(await within(exportPanel).findByText(NOTICE_TITLE)).toBeTruthy();
     expect(within(exportPanel).getByText(/^Document type:/)).toBeTruthy();
     cleanup();

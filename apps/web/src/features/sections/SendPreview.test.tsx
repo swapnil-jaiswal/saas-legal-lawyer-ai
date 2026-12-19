@@ -15,7 +15,12 @@ describe('SendPreview', () => {
   it('shows the body and sends only when confirmed', () => {
     const p = setup();
     expect(screen.getByRole('region', { name: 'What will be sent' })).toBeTruthy();
-    expect(screen.getByLabelText('Body to be sent').textContent).toContain('[[PARTY_1]]');
+    // Decision 6.10: the exact body sits behind a fold, opened on a press, and then reads byte for byte as sent.
+    const toggle = screen.getByRole('button', { name: 'View exact technical text' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Body to be sent').textContent).toBe(p.props.json);
     expect(p.props.onConfirm).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     expect(p.props.onConfirm).toHaveBeenCalledTimes(1);
@@ -87,7 +92,7 @@ describe('SendPreview', () => {
     setup({ omitted: [{ kind: 'changed', count: 1 }, { kind: 'unread', count: 2 }] });
     expect(screen.getByRole('status').textContent)
       .toBe('1 marked passage is not included because its text changed after it was marked. '
-        + '2 marked passages are not included because it has not been read in this session. Open the Authorities tab to read it.');
+        + '2 marked passages are not included because it has not been read in this session. Open the Authorities stage to read it.');
   });
 
   it('takes the focus when it opens and gives it back when it goes', () => {

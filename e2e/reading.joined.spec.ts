@@ -4,6 +4,7 @@
 // and every body sent to /v1/** is recorded. The PDF is made here with pdf-lib. Invented names and cases only.
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { openStep } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -80,14 +81,21 @@ const openNewDraft = async (page: Page, title: string) => {
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // Stage 6 opens the new draft at once on its Brief.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
 };
 
 const addParty = async (page: Page, name: string) => {
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  // The sheet stays open after Add; close it with its own Close button.
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
 };
 
 // Two words, the first of five letters and the second of eleven: the masker hides the surname behind an honorific.
@@ -119,6 +127,7 @@ test('a surname with an honorific joined to it leaves as the party token and the
   await openNewDraft(page, 'Joined honorific');
   await addParty(page, NAME);
 
+  await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Read a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'judgment.pdf', mimeType: 'application/pdf',
     buffer: await makePdf() });

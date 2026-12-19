@@ -91,7 +91,7 @@ const openTab = async (name: string): Promise<void> => {
 
 /** The one control that says which file the Export screen is about. */
 const chooseDocument = async (value: string): Promise<void> => {
-  fireEvent.change(screen.getByLabelText('Document'), { target: { value } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Document' }), { target: { value } });
   await act(async () => { await vi.advanceTimersByTimeAsync(20); });
 };
 
@@ -175,7 +175,7 @@ describe('point 5: the checklist counts the citations of the file on the screen'
     mount(body, true);
     await act(async () => { await vi.advanceTimersByTimeAsync(20); });
     await openTab('Authorities');
-    await openTab('Export');
+    await openTab('Check and download');
 
     // The petition holds no such citation, so its checklist must not count one.
     expect(countLine()).toBeNull();
@@ -197,7 +197,7 @@ describe('point 3: the export screen says who checked a citation', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(20); });
     // The Authorities tab first, so the hook reads the citations of this draft as it does in use.
     await openTab('Authorities');
-    await openTab('Export');
+    await openTab('Check and download');
 
     await until(() => screen.queryByText(LINE) !== null);
     const row = screen.getByText(/Citations need work/).closest('li');
@@ -209,7 +209,7 @@ describe('point 3: the export screen says who checked a citation', () => {
     mount(matter(), true);
     await act(async () => { await vi.advanceTimersByTimeAsync(20); });
     await openTab('Authorities');
-    await openTab('Export');
+    await openTab('Check and download');
     // The citation still holds the file back, so the block is the only thing said about it.
     expect(screen.queryByText(LINE)).toBeNull();
   });

@@ -12,7 +12,7 @@ describe('HindiSoundToggle typing options', () => {
     const onConvert = vi.fn(() => true)
     render(<HindiSoundToggle t={t} on={false} onToggle={vi.fn()} scheme={HINDI_SOUND_SCHEME} onConvert={onConvert} />)
 
-    expect(screen.getByRole('checkbox', { name: '[hindi.switch.label]' })).toBeDefined()
+    expect(screen.getByRole('checkbox', { name: '[stagesix_entry.hindi_switch_label]' })).toBeDefined()
     expect(screen.getByText('[hindi.switch.off]')).toBeDefined()
     expect(screen.getByText('[hindi.switch.hint]')).toBeDefined()
 

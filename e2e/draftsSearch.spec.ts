@@ -9,14 +9,14 @@
 //   5. the field, the three filters and the clear control are 44 px high on a 375 px phone, with no sideways scroll.
 //
 // Every name is made up and the only email is advocate@example.com, assembled in the fixtures. Labels come from the
-// real screens: "Title", "Document type", "Create draft", "Back to drafts", "Party register"/"Name", "Case details",
+// real screens: "Title", "Document type", "Create and open draft", "Back to drafts", "Party register"/"Name", "Case details",
 // "Court", "Case number", the list row's "Status" and "Next date", and this piece's own "Search",
 // "What kind of document", "When is the next date", "Finished or not" and "Clear search and filters".
 //
 // Run it on port 5560:   ARZI_WEB_PORT=5560 npx playwright test e2e/draftsSearch.spec.ts --trace off --workers=1
 import { expect, test, type Page } from '@playwright/test'
 import {
-  ACCOUNT_SUB, addParty, fakeWorld, NAME_A, showDrafts, signIn, type World,
+  ACCOUNT_SUB, addParty, fakeWorld, NAME_A, openNewDraft, openStep, signIn, type World,
 } from './fixtures/flow'
 
 const NOTICE = 'notice_tpa_106'
@@ -60,12 +60,10 @@ test('the search and the filters find a draft by what is written inside it, and 
   await signIn(page)
 
   // Two drafts: a writ whose party, court and case number are written into its own body, and a notice left bare.
-  await showDrafts(page)
-  await page.getByRole('textbox', { name: 'Title' }).fill(WRIT)
-  await page.getByRole('button', { name: 'Create draft' }).click()
-  await page.getByRole('button', { name: WRIT }).click()
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true')
+  await openNewDraft(page, WRIT)
   await addParty(page, NAME_A)
+  // Case details (court and case number) sit in the Court and counsel step of the Brief.
+  await openStep(page, 'Court and counsel')
   const details = page.getByRole('region', { name: 'Case details' })
   await details.getByLabel('Court', { exact: true }).fill(COURT)
   await details.getByLabel('Case number').fill(CASE_NUMBER)
@@ -76,8 +74,12 @@ test('the search and the filters find a draft by what is written inside it, and 
   const noticeTitleBox = page.getByRole('textbox', { name: 'Title' })
   if (!(await noticeTitleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click()
   await noticeTitleBox.fill(NOTICE_TITLE)
-  await page.getByLabel('Document type').selectOption(NOTICE)
-  await page.getByRole('button', { name: 'Create draft' }).click()
+  // Design stage 6: the common types are radio rows; any other type opens the picker of all types.
+  await page.getByRole('radio', { name: 'Other document types' }).check()
+  await page.getByRole('combobox', { name: 'Document type' }).selectOption(NOTICE)
+  await page.getByRole('button', { name: 'Create and open draft' }).click()
+  // The new draft opens itself; go back to the list for the next steps on the rows.
+  await page.getByRole('button', { name: 'Back to drafts' }).click()
 
   // A next date of the past on the writ, typed into its row of the list, so the next-date filter has something to find.
   await editDatesOf(page, WRIT)

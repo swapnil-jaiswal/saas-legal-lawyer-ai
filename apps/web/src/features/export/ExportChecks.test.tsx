@@ -7,11 +7,11 @@ import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { PaperSize } from '@arzi/core/types'
-import { renderHindi } from '../../i18n/testing'
+import { englishLeft, renderHindi } from '../../i18n/testing'
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks'
 
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
+  'details_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
   'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
   'placeholder_left']
 const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
@@ -39,30 +39,30 @@ describe('the checks of an export', () => {
     expect(rows[0]).toContain('Citations')
     expect(rows[1]).toContain('Annexures')
     expect(rows[2]).toContain('Case details')
-    expect(screen.getByRole('button', { name: '1 check passed' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show 1 passed check' })).toBeInTheDocument()
   })
 
-  it('folds the rows that passed until the quiet button is pressed, and folds them again', async () => {
+  it('folds the rows that passed behind the fold until it is pressed, and folds them again', async () => {
     renderChecks(gateOf([
       item('citations', 'block'),
       item('annexures', 'pass'),
       item('details_missing', 'pass'),
       item('registry_defects', 'pass'),
     ]))
-    const button = screen.getByRole('button', { name: '3 checks passed' })
+    const button = screen.getByRole('button', { name: 'Show 3 passed checks' })
     expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(button).toHaveClass('btn-quiet')
-    // Nothing of a passed row is in sight: the word of the check is not on the screen at all.
+    expect(button).toHaveClass('fold__button')
+    // Nothing of a passed row is in sight while the fold is closed.
     for (const id of ['annexures', 'details_missing', 'registry_defects'] as const) {
-      expect(screen.queryByText(nameOf(id))).not.toBeInTheDocument()
+      expect(screen.getByText(nameOf(id))).not.toBeVisible()
     }
     await userEvent.click(button)
     expect(button).toHaveAttribute('aria-expanded', 'true')
     expect(rowOf('annexures')).toHaveTextContent(nameOf('annexures'))
-    expect(within(rowOf('annexures')).getByText('Pass')).toBeInTheDocument()
+    expect(within(rowOf('annexures')).getByText('Pass')).toBeVisible()
     await userEvent.click(button)
     expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText(nameOf('annexures'))).not.toBeInTheDocument()
+    expect(screen.getByText(nameOf('annexures'))).not.toBeVisible()
   })
 
   it('gives every row words and the status as a word, and a row that passed carries no step to take', async () => {
@@ -82,7 +82,7 @@ describe('the checks of an export', () => {
     expect(within(blocked).getByText('List of dates, row 3')).toBeInTheDocument()
     expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
     // Every id the gate can report is named in plain words, never by the key it is filed under.
-    await userEvent.click(screen.getByRole('button', { name: '14 checks passed' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 15 passed checks' }))
     for (const id of ALL_IDS) {
       const row = rowOf(id)
       expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()
@@ -95,7 +95,8 @@ describe('the checks of an export', () => {
   it('says nothing of a count when every check passed, and keeps the one that passed countable', () => {
     renderChecks(gateOf([item('citations', 'pass')]))
     expect(screen.queryByRole('list', { name: 'Export checks' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '1 check passed' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show 1 passed check' })).toBeInTheDocument()
+    expect(screen.getByText('Ready to download')).toBeInTheDocument()
   })
 
   it('is never folded while a check blocks the file', () => {
@@ -140,14 +141,14 @@ describe('the repair link of a blocked check', () => {
     expect(onRepair).toHaveBeenCalledWith('authorities')
   })
 
-  it('leads to Entry and its case details fold from blocked case details, and to Sections from a missing basis', async () => {
+  it('leads to Brief and its case details fold from blocked case details, and to Draft from a missing basis', async () => {
     const onRepair = vi.fn()
     render(<ExportChecks gate={gateOf([
       item('details_missing', 'block', ['court']),
       item('sworn_basis', 'block', ['Facts']),
     ])} gateText={gateText} onRepair={onRepair} />)
-    await userEvent.click(within(rowOf('details_missing')).getByRole('button', { name: 'Fix this in Entry' }))
-    await userEvent.click(within(rowOf('sworn_basis')).getByRole('button', { name: 'Fix this in Sections' }))
+    await userEvent.click(within(rowOf('details_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    await userEvent.click(within(rowOf('sworn_basis')).getByRole('button', { name: 'Fix this in Draft' }))
     expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['sections']])
   })
 
@@ -159,7 +160,7 @@ describe('the repair link of a blocked check', () => {
     ])} gateText={gateText} onRepair={vi.fn()} />)
     expect(within(rowOf('details_missing')).queryByRole('button')).not.toBeInTheDocument()
     expect(within(rowOf('template_invalid')).queryByRole('button')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '1 check passed' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 1 passed check' }))
     expect(within(rowOf('annexures')).queryByRole('button')).not.toBeInTheDocument()
   })
 
@@ -168,7 +169,7 @@ describe('the repair link of a blocked check', () => {
     expect(within(rowOf('citations')).queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('maps every blocking check that has a fixing screen to its tab and fold', async () => {
+  it('maps every blocking check that has a fixing screen to its stage and Brief step', async () => {
     const onRepair = vi.fn()
     render(<ExportChecks gate={gateOf([
       item('revision_missing', 'block', ['Facts']),
@@ -183,14 +184,14 @@ describe('the repair link of a blocked check', () => {
     const fix = async (id: ExportGateItemId, name: string): Promise<void> => {
       await userEvent.click(within(rowOf(id)).getByRole('button', { name: `Fix this in ${name}` }))
     }
-    await fix('revision_missing', 'Sections')
-    await fix('placeholder_left', 'Sections')
-    await fix('import_pending', 'Entry')
-    await fix('token_unknown', 'Entry')
-    await fix('dates_unconfirmed', 'Entry')
-    await fix('annexures', 'Export')
+    await fix('revision_missing', 'Draft')
+    await fix('placeholder_left', 'Draft')
+    await fix('import_pending', 'Brief')
+    await fix('token_unknown', 'Brief')
+    await fix('dates_unconfirmed', 'Brief')
+    await fix('annexures', 'Check and download')
     await fix('citations', 'Authorities')
-    await fix('sworn_basis', 'Sections')
+    await fix('sworn_basis', 'Draft')
     // The Entry checks say which fold holds their fix, so the workspace can open it and put the focus there.
     expect(onRepair.mock.calls).toEqual([
       ['sections'], ['sections'],
@@ -199,12 +200,84 @@ describe('the repair link of a blocked check', () => {
     ])
   })
 
-  it('names the target tab in Hindi with no English left', () => {
+  it('names the target stage in Hindi with no English left', () => {
     const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? ''
     const tab = UI_CATALOGUE['workspace.tab.authorities']?.hi ?? ''
     renderHindi(<ExportChecks gate={gateOf([item('citations', 'block', ['List of dates, row 3'])])}
       gateText={gateText} onRepair={vi.fn()} />)
     expect(screen.getByRole('button', { name: fixIn.replace('{tab}', tab) })).toBeInTheDocument()
+  })
+
+  it('lists Choose a role for the party as a blocking repair that opens the Party register, also in Hindi', async () => {
+    const onRepair = vi.fn()
+    const gate = gateOf([item('party_role_missing', 'block', ['Choose a role for Zorvan Quillfeather'])])
+    const view = render(<ExportChecks gate={gate} gateText={gateText} onRepair={onRepair} />)
+    const row = rowOf('party_role_missing')
+    expect(within(row).getByText('Blocked')).toBeInTheDocument()
+    expect(within(row).getByText('Choose a role for Zorvan Quillfeather')).toBeInTheDocument()
+    await userEvent.click(within(row).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'parties']])
+    view.unmount()
+    // The screen speaks its own words around the party's name.
+    const hi = UI_CATALOGUE['design_k3.choose_role_for']?.hi ?? ''
+    renderHindi(<ExportChecks gate={gate} gateText={gateText} onRepair={vi.fn()} />)
+    expect(screen.getByText(hi.replace('{party}', 'Zorvan Quillfeather'))).toBeInTheDocument()
+  })
+})
+
+describe('the verdict line first (decision 6.9)', () => {
+  it('says Ready to download on the ok box when no check blocks the file', () => {
+    renderChecks(gateOf([item('citations', 'pass'), item('annexures', 'warn', ['ann-1'])]))
+    const verdict = screen.getByText('Ready to download')
+    expect(verdict).toHaveClass('check-verdict', 'callout', 'callout--ok')
+    // It is the first thing the checks say.
+    expect(verdict.parentElement?.firstElementChild).toBe(verdict)
+  })
+
+  it('says one thing to fix before download, in the singular, on the danger box', () => {
+    renderChecks(gateOf([item('citations', 'block', ['List of dates, row 3']), item('annexures', 'pass')]))
+    const verdict = screen.getByText('1 thing to fix before download')
+    expect(verdict).toHaveClass('check-verdict', 'callout', 'callout--danger')
+    expect(verdict.parentElement?.firstElementChild).toBe(verdict)
+  })
+
+  it('counts two things to fix before download when two checks block', () => {
+    renderChecks(gateOf([
+      item('citations', 'block', ['List of dates, row 3']),
+      item('details_missing', 'block', ['court']),
+      item('annexures', 'warn', ['ann-1']),
+    ]))
+    const verdict = screen.getByText('2 things to fix before download')
+    expect(verdict).toHaveClass('check-verdict', 'callout', 'callout--danger')
+  })
+
+  it('keeps warning rows in sight while the passed rows sit folded behind their count', () => {
+    renderChecks(gateOf([
+      item('citations', 'block'),
+      item('annexures', 'warn', ['ann-1']),
+      item('details_missing', 'pass'),
+      item('registry_defects', 'pass'),
+    ]))
+    expect(rowOf('citations')).toBeVisible()
+    expect(rowOf('annexures')).toBeVisible()
+    const fold = screen.getByRole('button', { name: 'Show 2 passed checks' })
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText(nameOf('details_missing'))).not.toBeVisible()
+    expect(screen.getByText(nameOf('registry_defects'))).not.toBeVisible()
+  })
+
+  it('never says "Ready to file" anywhere on the screen', () => {
+    const { container } = render(<ExportChecks gate={gateOf([
+      item('citations', 'pass'), item('annexures', 'warn', ['ann-1']),
+    ])} gateText={gateText} />)
+    expect(container.textContent ?? '').not.toMatch(/Ready to file/i)
+  })
+
+  it('says the verdict in Hindi, with no English left', () => {
+    const { container } = renderHindi(<ExportChecks gate={gateOf([item('citations', 'pass')])} gateText={gateText} />)
+    expect(screen.getByText('डाउनलोड के लिए तैयार')).toHaveClass('check-verdict', 'callout--ok')
+    expect(screen.getByRole('button', { name: '1 पूरी हुई जाँच दिखाएँ' })).toBeInTheDocument()
+    expect(englishLeft(container, [])).toEqual([])
   })
 })
 
@@ -234,7 +307,7 @@ describe('the Download of an export', () => {
   it('is the one primary button and calls back once', async () => {
     const onExport = vi.fn()
     render(<DownloadAction canExport busy={false} onExport={onExport} />)
-    const button = screen.getByRole('button', { name: 'Download' })
+    const button = screen.getByRole('button', { name: 'Download Word file' })
     expect(button).toHaveClass('btn-primary')
     expect(button).toBeEnabled()
     expect(button).not.toHaveAttribute('aria-describedby')
@@ -244,7 +317,7 @@ describe('the Download of an export', () => {
 
   it('says why it is off when a check blocks, in a line the button points at', () => {
     render(<DownloadAction canExport={false} busy={false} onExport={vi.fn()} />)
-    const button = screen.getByRole('button', { name: 'Download' })
+    const button = screen.getByRole('button', { name: 'Download Word file' })
     expect(button).toBeDisabled()
     const reason = screen.getByText('Download is off until the blocked points above are cleared.')
     expect(button).toHaveAttribute('aria-describedby', reason.id)
@@ -254,7 +327,7 @@ describe('the Download of an export', () => {
 
   it('says that the file is being made while it is busy', () => {
     render(<DownloadAction canExport busy onExport={vi.fn()} />)
-    const button = screen.getByRole('button', { name: 'Download' })
+    const button = screen.getByRole('button', { name: 'Download Word file' })
     expect(button).toBeDisabled()
     expect(button).toHaveAttribute('aria-busy', 'true')
     const reason = screen.getByText('The file is being made. Download is off until it is ready.')

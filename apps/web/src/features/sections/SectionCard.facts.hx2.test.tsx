@@ -1,6 +1,6 @@
 // Repair tests HX2 A for SectionCard through the real SectionsScreen: a section that needs a fact shows the line
-// beside Generate and a button to the Entry tab while the matter holds no confirmed fact; a section that needs none
-// stays possible.
+// beside "Draft this section" and the "Check the facts" button while the matter holds no confirmed fact; a section
+// that needs none stays possible.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -23,12 +23,12 @@ function setup(over: Partial<ScreenProps> = {}) {
 const card = (name: string) => within(screen.getByRole('region', { name }));
 
 describe('SectionCard HX2: no confirmed fact yet', () => {
-  it('shows the line beside Generate and a button to the Entry tab on a section that needs a fact', async () => {
+  it('shows the line beside Draft this section and the Check the facts button on a section that needs a fact', async () => {
     const p = setup({ hasConfirmedFact: false, onOpenEntry: vi.fn() });
     const facts = card('Facts');
-    expect(facts.getByText('Confirm at least one fact on the Entry tab first.')).toBeInTheDocument();
-    expect(facts.getByRole('button', { name: 'Generate' })).toBeDisabled();
-    await userEvent.click(facts.getByRole('button', { name: 'Open the Entry tab' }));
+    expect(facts.getByText('Confirm at least one fact in the Brief step Facts and dates first.')).toBeInTheDocument();
+    expect(facts.getByRole('button', { name: 'Draft this section' })).toBeDisabled();
+    await userEvent.click(facts.getByRole('button', { name: 'Check the facts' }));
     expect(p.onOpenEntry).toHaveBeenCalledTimes(1);
     expect(p.onGenerate).not.toHaveBeenCalled();
   });
@@ -36,20 +36,20 @@ describe('SectionCard HX2: no confirmed fact yet', () => {
   it('leaves a section that needs no fact possible, with no line', () => {
     setup({ hasConfirmedFact: false, onOpenEntry: vi.fn() });
     const verification = card('Verification');
-    expect(verification.queryByText('Confirm at least one fact on the Entry tab first.')).not.toBeInTheDocument();
-    expect(verification.getByRole('button', { name: 'Generate' })).not.toBeDisabled();
+    expect(verification.queryByText('Confirm at least one fact in the Brief step Facts and dates first.')).not.toBeInTheDocument();
+    expect(verification.getByRole('button', { name: 'Draft this section' })).not.toBeDisabled();
   });
 
   it('shows no line once a fact is confirmed', () => {
     setup({ hasConfirmedFact: true, onOpenEntry: vi.fn() });
     const facts = card('Facts');
-    expect(facts.queryByText('Confirm at least one fact on the Entry tab first.')).not.toBeInTheDocument();
-    expect(facts.getByRole('button', { name: 'Generate' })).not.toBeDisabled();
+    expect(facts.queryByText('Confirm at least one fact in the Brief step Facts and dates first.')).not.toBeInTheDocument();
+    expect(facts.getByRole('button', { name: 'Draft this section' })).not.toBeDisabled();
   });
 
   it('keeps the old screen when the fact state is not given', () => {
     setup();
-    expect(card('Facts').getByRole('button', { name: 'Generate' })).not.toBeDisabled();
-    expect(card('Facts').queryByText('Confirm at least one fact on the Entry tab first.')).not.toBeInTheDocument();
+    expect(card('Facts').getByRole('button', { name: 'Draft this section' })).not.toBeDisabled();
+    expect(card('Facts').queryByText('Confirm at least one fact in the Brief step Facts and dates first.')).not.toBeInTheDocument();
   });
 });

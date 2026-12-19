@@ -78,7 +78,7 @@ const typeInto = async (field: HTMLTextAreaElement, text: string): Promise<void>
 /** Opens the draft, turns the switch on and types the invented name into the facts by sound. */
 const typeTheName = async (): Promise<HTMLTextAreaElement> => {
   await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }))
-  await userEvent.click(await screen.findByRole('checkbox', { name: 'Type Hindi by sound' }))
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Type Hindi with English letters' }))
   const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement
   await typeInto(facts, `${ROMAN} `)
   expect(facts.value).toBe(`${NAME} `)
@@ -95,8 +95,8 @@ describe('a Hindi name typed by sound, and the name check of the workspace', () 
     const { sent } = renderApp(body({ parties: [party(NAME)] }))
     await typeTheName()
 
-    // The next request: the facts are read for extraction, from the preview's own Confirm.
-    await userEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    // The next request: the facts are read for extraction, from the preview sheet's own Confirm.
+    await userEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm and send' }))
     await waitFor(() => expect(sent.length).toBeGreaterThan(0), { timeout: 4000 })
 
@@ -113,7 +113,7 @@ describe('a Hindi name typed by sound, and the name check of the workspace', () 
     await typeTheName()
 
     // The check the Latin text always had: the run of words that is not in the register is named to the advocate.
-    await userEvent.click(screen.getByRole('tab', { name: 'Entry' }))
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true')
     const offer = await screen.findByRole('button', { name: new RegExp(NAME) }, { timeout: 4000 })
     expect(offer.textContent ?? '').toContain(NAME)
   }, 20_000)

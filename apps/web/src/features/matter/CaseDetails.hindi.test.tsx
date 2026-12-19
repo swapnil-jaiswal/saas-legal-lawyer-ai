@@ -12,6 +12,8 @@ import { CaseDetails } from './CaseDetails';
 
 // What the advocate typed: names and places this test invented, which stay as written in every language.
 const TYPED = ['Zq Invented Advocate', 'Made-up Court Line', 'Invented Town'] as const;
+// The brand word "Word" in the Hindi heading is a product name, not an English sentence left behind.
+const ALLOWED = [...TYPED, 'Word'] as const;
 
 const LABELS_HI = [
   'न्यायालय',
@@ -27,15 +29,18 @@ const LABELS_HI = [
 ] as const;
 
 describe('CaseDetails in Hindi', () => {
-  it('writes the heading, the intro and every label in Hindi over empty boxes, with no English left', () => {
+  it('shows the heading, the intro and every label in Hindi over empty boxes, with no English left', () => {
     const { container } = renderHindi(<CaseDetails details={{}} onChange={vi.fn()} />);
 
     expect(screen.getByRole('heading', { name: 'मुकदमे का विवरण' })).toBeInTheDocument();
     for (const label of LABELS_HI) expect(screen.getByRole('textbox', { name: label })).toHaveValue('');
     expect(screen.getAllByRole('textbox')).toHaveLength(LABELS_HI.length);
+    // Design stage 6, item 14: the two group headings over the empty fields read in Hindi.
+    expect(screen.getByRole('heading', { name: 'फ़ाइल के लिए ज़रूरी' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Word में खाली छपेगा' })).toBeInTheDocument();
     expect(screen.getAllByRole('radio').map((radio) => radio.closest('div')?.textContent)).toEqual(
       ['अभी उत्तर नहीं दिया', 'पहले कोई याचिका दाख़िल नहीं हुई', 'पहले एक याचिका दाख़िल हुई थी']);
-    expect(englishLeft(container, TYPED)).toEqual([]);
+    expect(englishLeft(container, ALLOWED)).toEqual([]);
   });
 
   it('gives every box a Hindi hint that explains the field', () => {
@@ -50,18 +55,20 @@ describe('CaseDetails in Hindi', () => {
       // Every hint is a Hindi sentence, not an English one kept beside the label.
       expect(hint!.textContent, label).toMatch(/[\u0900-\u097F]/);
     }
-    expect(englishLeft(container, TYPED)).toEqual([]);
+    expect(englishLeft(container, ALLOWED)).toEqual([]);
   });
 
   it('shows the values it was given in Hindi, and leaves no English but what was typed', () => {
     const { container } = renderHindi(
       <CaseDetails details={{ court: 'Made-up Court Line', advocateName: 'Zq Invented Advocate', place: 'Invented Town' }} onChange={vi.fn()} />,
     );
-    expect(screen.getByRole('textbox', { name: 'न्यायालय' })).toHaveValue('Made-up Court Line');
-    expect(screen.getByRole('textbox', { name: 'अधिवक्ता का नाम' })).toHaveValue('Zq Invented Advocate');
-    expect(screen.getByRole('textbox', { name: 'स्थान' })).toHaveValue('Invented Town');
+    // Design stage 6, item 14: a filled detail is a read-only line "Label: value" in Hindi, not a box.
+    expect(screen.getByText('न्यायालय: Made-up Court Line')).toBeInTheDocument();
+    expect(screen.getByText('अधिवक्ता का नाम: Zq Invented Advocate')).toBeInTheDocument();
+    expect(screen.getByText('स्थान: Invented Town')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'न्यायालय' })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'न्यायपीठ' })).toHaveValue('');
-    expect(englishLeft(container, TYPED)).toEqual([]);
+    expect(englishLeft(container, ALLOWED)).toEqual([]);
   });
 
   it('sends back exactly the values it sends in English when a Hindi box is typed into', async () => {
@@ -84,9 +91,11 @@ describe('CaseDetails in Hindi', () => {
     expect(hindi).toEqual({ court: 'Made-up Court Line', advocateName: 'Zq Invented Advocate' });
   });
 
-  it('sends an empty string back when a Hindi box is cleared, as it does in English', () => {
+  it('sends an empty string back when a Hindi box is cleared, as it does in English', async () => {
     const onChange = vi.fn<(details: CaseDetailsValue) => void>();
     renderHindi(<CaseDetails details={{ court: 'Made-up Court Line', advocateName: 'Zq Invented Advocate' }} onChange={onChange} />);
+    const line = screen.getByText('अधिवक्ता का नाम: Zq Invented Advocate').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'बदलें' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'अधिवक्ता का नाम' }), { target: { value: '' } });
     expect(onChange.mock.calls.at(-1)![0]).toEqual({ court: 'Made-up Court Line', advocateName: '' });
   });
@@ -117,15 +126,31 @@ describe('CaseDetails in Hindi', () => {
 
     render(<Harness />);
     fireEvent.change(screen.getByRole('textbox', { name: 'Court' }), { target: { value: 'Made-up Court Line' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Place' }), { target: { value: 'Invented Town' } });
-    expect(within(screen.getByRole('region', { name: 'Case details' })).getByRole('textbox', { name: 'Court' })).toHaveValue(
-      'Made-up Court Line',
-    );
+    const placeBox = screen.getByRole('textbox', { name: 'Place' })
+    fireEvent.change(placeBox, { target: { value: 'Invented Town' } })
+    fireEvent.blur(placeBox)
+    // The detail left behind is a read-only line, and the one that lost focus is a line too.
+    expect(screen.getByText('Court: Made-up Court Line')).toBeInTheDocument();
+    expect(screen.getByText('Place: Invented Town')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'भाषा' }));
 
     expect(screen.getByRole('heading', { name: 'मुकदमे का विवरण' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'न्यायालय' })).toHaveValue('Made-up Court Line');
-    expect(screen.getByRole('textbox', { name: 'स्थान' })).toHaveValue('Invented Town');
+    // Both details are kept, and both now read as Hindi lines.
+    expect(screen.getByText('न्यायालय: Made-up Court Line')).toBeInTheDocument();
+    expect(screen.getByText('स्थान: Invented Town')).toBeInTheDocument();
+  });
+
+  // Design stage 6, item 14: in Hindi, Change opens that one field with the focus in it and the value intact.
+  it('opens a filled line on बदलें with the focus in the box, in Hindi', async () => {
+    const onChange = vi.fn<(details: CaseDetailsValue) => void>();
+    renderHindi(<CaseDetails details={{ court: 'Made-up Court Line' }} onChange={onChange} />);
+    const line = screen.getByText('न्यायालय: Made-up Court Line').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'बदलें' }));
+    const box = screen.getByRole('textbox', { name: 'न्यायालय' });
+    expect(box).toHaveValue('Made-up Court Line');
+    expect(box).toHaveFocus();
+    fireEvent.change(box, { target: { value: 'दूसरा न्यायालय' } });
+    expect(onChange.mock.calls.at(-1)![0]).toEqual({ court: 'दूसरा न्यायालय' });
   });
 });

@@ -49,7 +49,7 @@ describe('SectionCard in Hindi', () => {
     renderHindi(<SectionsScreen {...props()} />);
     const groundsCard = card(GROUNDS);
     expect(groundsCard.getByText('The order was not complied with.')).toBeInTheDocument();
-    expect(groundsCard.getByRole('button', { name: 'तैयार करें' })).toBeInTheDocument();
+    expect(groundsCard.getByRole('button', { name: 'यह खंड तैयार करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('combobox', { name: 'संस्करण' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'संशोधित करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'स्वीकृत करें' })).toBeInTheDocument();
@@ -134,13 +134,13 @@ describe('SectionCard in Hindi', () => {
 });
 
 // Version 1.5, in Hindi: the one next step of a card, and the sentence a section the model never writes carries.
-const FILLED_HI = 'ऐप इसे फ़ाइल बनाते समय प्रविष्टि टैब से भर देता है।';
+const FILLED_HI = 'ऐप इसे फ़ाइल बनाते समय सार से भर देता है।';
 const CAUSE_TITLE = 'पक्षों का शीर्ष';
 
 describe('SectionCard in Hindi: the one next step', () => {
-  it('marks तैयार करें while the section has no draft', () => {
+  it('marks यह खंड तैयार करें while the section has no draft', () => {
     renderHindi(<SectionsScreen {...props({ sections: {} })} />);
-    expect((card(GROUNDS).getByRole('button', { name: 'तैयार करें' }) as HTMLElement).className).toContain('btn-primary');
+    expect((card(GROUNDS).getByRole('button', { name: 'यह खंड तैयार करें' }) as HTMLElement).className).toContain('btn-primary');
   });
 
   it('marks स्वीकृत करें while the draft is not approved, and nothing once it is', () => {

@@ -1,5 +1,5 @@
 // Labels chosen for this test (not in the table): text box "Title", radio buttons "A4" and
-// "Legal", submit button "Create draft"; the validation error has role alert.
+// "Legal", submit button "Create and open draft"; the validation error has role alert.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,7 +10,7 @@ describe('NewDraftForm', () => {
   it('requires a title', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });
@@ -20,9 +20,9 @@ describe('NewDraftForm', () => {
     render(<NewDraftForm onCreate={onCreate} />);
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented petition');
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     // The paper the advocate picks travels as their own paper as well: it is what wins over a set's paper.
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'legal', ownPaper: 'legal' });
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'legal', draftLanguage: 'en', ownPaper: 'legal' });
   });
 
   it('checks A4 by default', () => {
@@ -30,10 +30,10 @@ describe('NewDraftForm', () => {
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
   });
 
-  // Version 1.5: the view switch that follows the form sits against Create draft, so the form keeps room below it.
+  // Version 1.5: the view switch that follows the form sits against Create and open draft, so the form keeps room below it.
   it('leaves twenty pixels below the form', () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
-    const form = screen.getByRole('button', { name: 'Create draft' }).closest('form');
+    const form = screen.getByRole('button', { name: 'Create and open draft' }).closest('form');
     expect(form).not.toBeNull();
     expect(Number.parseFloat((form as HTMLElement).style.marginBottom || '0')).toBeGreaterThanOrEqual(20);
   });

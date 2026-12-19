@@ -1,0 +1,21 @@
+// Interface words added by design stage 6 piece H. Every key holds English and Hindi.
+// The Hindi is a proposal and waits for a check by a practising advocate before release.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const design6HWords: UiCatalogue = {
+  // Home (Due): the one thing to do next (decision 6.13, item 13).
+  'stagesix_home.continue': { en: 'Continue: {title}', hi: 'जारी रखें: {title}' },
+  'stagesix_home.start_first': { en: 'Start your first draft', hi: 'अपना पहला मसौदा बनाएँ' },
+  // New draft (item 11): three choices, as 56 px rows.
+  'stagesix_home.type.petition': { en: 'Writ petition', hi: 'रिट याचिका' },
+  'stagesix_home.type.stay': { en: 'Stay application only', hi: 'केवल स्थगन प्रार्थना-पत्र' },
+  'stagesix_home.type.other': { en: 'Other document types', hi: 'अन्य दस्तावेज़' },
+  'stagesix_home.form.create': { en: 'Create and open draft', hi: 'मसौदा बनाकर खोलें' },
+  // Lists as a cause list (item 13): when a draft was last edited, in relative words.
+  'stagesix_home.edited.today': { en: 'Edited today', hi: 'आज संपादित' },
+  'stagesix_home.edited.yesterday': { en: 'Edited yesterday', hi: 'कल संपादित' },
+  'stagesix_home.edited.days_ago': { en: 'Edited {days} days ago', hi: '{days} दिन पहले संपादित' },
+  // Due: the two labelled dates, always in words.
+  'stagesix_home.due.work_due_by': { en: 'Work due by {date}', hi: 'काम पूरा करने की तारीख {date}' },
+  'stagesix_home.due.next_court_date': { en: 'Next court date: {date}', hi: 'अगली पेशी: {date}' },
+}

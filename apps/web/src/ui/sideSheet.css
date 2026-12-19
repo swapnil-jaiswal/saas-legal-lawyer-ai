@@ -1,0 +1,86 @@
+/* Stage 6: owned by piece X; nobody else edits this file. */
+/* The side sheet of decision 6.10: fixed to the inline-end edge, the full height under the app bar (the top is set
+   from the app bar in SideSheet.tsx), scrolling inside, on --card with a --line border. The header bar holds the
+   heading and the Close button (44 px) at the top. Below 1024 px it is full width. */
+.side-sheet {
+  position: fixed;
+  inset-inline-end: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100vw;
+  background: var(--card);
+  border-inline-start: 1px solid var(--line);
+  animation: side-sheet-slide-in 140ms ease-out both;
+}
+
+@keyframes side-sheet-slide-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-sheet {
+    animation: none;
+  }
+}
+
+@media (max-width: 1023.98px) {
+  .side-sheet {
+    inset-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
+.side-sheet__bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.side-sheet__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.side-sheet__close {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 12px;
+}
+
+.side-sheet__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+@media print {
+  .side-sheet {
+    position: static;
+    width: auto !important;
+    max-width: 100% !important;
+    top: auto !important;
+    border: 0;
+    animation: none;
+  }
+
+  .side-sheet__body {
+    overflow: visible;
+  }
+}

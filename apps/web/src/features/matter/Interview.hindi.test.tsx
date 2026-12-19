@@ -1,7 +1,7 @@
 // The same interview screen read in Hindi. Every state is checked for English left behind, the two mode buttons and
 // the topic names are found by their Hindi names, an answer reaches the workspace with the same values as in English,
 // and typed text stays on the screen when the language changes under it.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -12,6 +12,35 @@ import type { InterviewProps } from '../../contract';
 import { UiLangProvider } from '../../i18n/language';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { Interview } from './Interview';
+
+// jsdom's matchMedia says every query matches, so the tests that do not set a viewport are made narrow here and see
+// the stacked phone layout, as before stage 6. The wide-screen tests replace it with a matching list below.
+const NARROW_LISTS_HI = new Map<string, MediaQueryList>();
+const NARROW_MATCH_MEDIA_HI = ((query: string): MediaQueryList => {
+  const seen = NARROW_LISTS_HI.get(query);
+  if (seen !== undefined) return seen;
+  const list = {
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  } as unknown as MediaQueryList;
+  NARROW_LISTS_HI.set(query, list);
+  return list;
+}) as typeof window.matchMedia;
+const JSDOM_MATCH_MEDIA_HI: unknown = (window as unknown as Record<string, unknown>).matchMedia;
+beforeEach(() => {
+  (window as unknown as Record<string, unknown>).matchMedia = NARROW_MATCH_MEDIA_HI;
+});
+afterEach(() => {
+  const win = window as unknown as Record<string, unknown>;
+  if (JSDOM_MATCH_MEDIA_HI === undefined) delete win.matchMedia;
+  else win.matchMedia = JSDOM_MATCH_MEDIA_HI;
+});
 
 // The seven topics in their Hindi names, in plan order.
 const TOPICS_HI = ['क्षेत्रीय अधिकारिता', 'ग्राह्यता और वैकल्पिक उपचार', 'देरी', 'पूर्व कार्यवाहियाँ',
@@ -155,5 +184,79 @@ describe('Interview in Hindi', () => {
 
     expect(screen.getByRole('textbox', { name: 'देरी' })).toHaveValue(TYPED);
     expect(screen.getByRole('button', { name: 'प्रश्नोत्तर दिखाएँ' })).toBeInTheDocument();
+  });
+});
+
+// Item 12 on a laptop-wide screen, read in Hindi: one real question per topic, the topic row, the two ways out and
+// the topic walk, with no English left. The matchMedia mock is defined once, outside every render.
+const WIDE_LISTS_HI = new Map<string, MediaQueryList>();
+const WIDE_MATCH_MEDIA_HI = ((query: string): MediaQueryList => {
+  const seen = WIDE_LISTS_HI.get(query);
+  if (seen !== undefined) return seen;
+  const list = {
+    matches: true,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  } as unknown as MediaQueryList;
+  WIDE_LISTS_HI.set(query, list);
+  return list;
+}) as typeof window.matchMedia;
+
+const QUESTIONS_HI = [
+  'इस मामले की घटनाएँ कहाँ हुईं?',
+  'क्या याची के पास कोई दूसरा उपचार खुला है, और यह याचिका क्यों उचित है?',
+  'यह याचिका अभी क्यों दायर की जा रही है, पहले क्यों नहीं?',
+  'क्या इस आदेश को किसी पूर्व कार्यवाही में चुनौती दी गई है?',
+  'क्या इस मामले में कोई ऐसा व्यक्ति छूट गया है जो पक्षकार होना चाहिए?',
+  'क्या कोई ऐसी तात्कालिकता है जिस पर न्यायालय का शीघ्र ध्यान चाहिए?',
+  'शपथकर्ता को शपथ-पत्र में दिए तथ्यों का ज्ञान कैसे है?',
+];
+
+describe('Interview in Hindi on a wide screen: one topic per screen', () => {
+  let originalMatchMedia: unknown;
+  let win: Record<string, unknown>;
+
+  beforeEach(() => {
+    win = window as unknown as Record<string, unknown>;
+    originalMatchMedia = win.matchMedia;
+    win.matchMedia = WIDE_MATCH_MEDIA_HI;
+  });
+
+  afterEach(() => {
+    if (originalMatchMedia === undefined) delete win.matchMedia;
+    else win.matchMedia = originalMatchMedia;
+  });
+
+  it('asks the first real question in Hindi with the topic row and the two ways out, no English left', async () => {
+    const { props } = setup({ mode: 'interview' });
+    const { container } = renderHindi(<Interview {...props} />);
+    expect(screen.getByRole('heading', { name: TOPICS_HI[0] })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: QUESTIONS_HI[0] })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: QUESTIONS_HI[1] })).not.toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'विषय' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'बाद में उत्तर दें' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'लागू नहीं' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'पिछला विषय' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'अगला विषय' })).toBeEnabled();
+    expect(screen.queryByText(/^विषय \d+ \/ \d+$/)).not.toBeInTheDocument();
+    expect(englishLeft(container)).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'बाद में उत्तर दें' }));
+    expect(screen.getByRole('heading', { name: TOPICS_HI[1] })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: QUESTIONS_HI[1] })).toBeInTheDocument();
+  });
+
+  it('marks a topic not applicable in Hindi with the same value as in English', async () => {
+    const { props, onAnswer } = setup({ mode: 'interview' });
+    renderHindi(<Interview {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: 'लागू नहीं' }));
+    expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'territorial_jurisdiction', answer: '', notApplicable: true,
+    }));
   });
 });

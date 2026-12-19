@@ -19,21 +19,39 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  ACCOUNT_SUB, addParty, BARE_FACTS, expectNoNameSent, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openTab, readDocxPart,
-  signIn, showDrafts, wordText, type World,
+  ACCOUNT_SUB, BARE_FACTS, expectNoNameSent, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openStep, openTab,
+  readDocxPart, signIn, showDrafts, wordText, type World,
 } from './fixtures/flow';
+
+/** Add a party with its role chosen: a party left without a role holds the export gate (piece K3). */
+const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await page.getByLabel('Choose the role').last().selectOption({ label: role });
+  await page.getByLabel('Name', { exact: true }).last().fill(name);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+};
 
 const NOTICE = 'notice_tpa_106';
 const NOTICE_TITLE = 'Notice under section 106 of the Transfer of Property Act';
 const APPEAL = 'first_appeal';
 const NOTICE_DATE = '2026-03-03';
 
-const WORKSPACE_TABS: readonly string[] = ['Entry', 'Preview', 'Sections', 'Questions', 'Authorities', 'Export'];
+const WORKSPACE_TABS: readonly string[] = ['Brief', 'Draft', 'Authorities', 'Check and download'];
+
+/** The Draft stage opens on the paper sheet on a laptop; the section cards are behind "Edit sections". */
+const openCards = async (page: Page): Promise<void> => {
+  const edit = page.getByRole('button', { name: 'Edit sections' });
+  if (await edit.isVisible()) await edit.click();
+};
 
 const modelCalls = (world: World, task: string): number =>
   world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
 
-// ---- the keyboard, as the keyboard spec walks it -----------------------------------------------------------
+/** The keyboard, as the keyboard spec walks it ----------------------------------------------------------- */
 
 interface Stop {
   what: string;
@@ -84,35 +102,62 @@ const signInByKeyboard = async (page: Page): Promise<void> => {
   await expect(page.getByText(/of 10 drafts/)).toBeVisible();
 };
 
+/**
+ * Chooses a document type in the stage 6 new-draft form: "Writ petition" and "Stay application only" are rows of a
+ * radio group; every other type sits behind the "Other document types" row, which opens the picker of all definitions.
+ */
+const pickDocType = async (page: Page, docType: string): Promise<void> => {
+  if (docType === 'petition') {
+    await page.getByRole('radio', { name: 'Writ petition', exact: true }).check();
+    return;
+  }
+  await page.getByRole('radio', { name: 'Other document types', exact: true }).check();
+  await page.getByRole('combobox', { name: 'Document type', exact: true }).selectOption(docType);
+};
+
 /** Creates a draft of `docType` with the keyboard only and opens it. */
 const createDraftByKeyboard = async (page: Page, title: string, docType: string): Promise<void> => {
   await walkTo(page, /^button "Drafts"$/, { max: 20 });
   await page.keyboard.press('Enter');
   await walkTo(page, /^input "Title"$/, { max: 20 });
   await page.keyboard.type(title);
+  // The type is a radio group: the tab stops on the chosen row, then the arrow keys walk the choices in order.
+  await walkTo(page, /^input "Writ petition"$/, { max: 20 });
+  for (let i = 0; i < 4 && !/^input "Other document types"$/.test((await focusedStop(page))?.what ?? ''); i += 1) {
+    await page.keyboard.press('ArrowDown');
+  }
+  expect((await focusedStop(page))?.what, 'the arrow keys reached the Other document types row')
+    .toBe('input "Other document types"');
   // The picker is a native select: Home goes to the first choice, then the arrow keys walk the definitions in order,
   // the way an advocate without a mouse reaches a type far down the list.
   await walkTo(page, /^select "Document type"$/, { max: 20 });
   await page.keyboard.press('Home');
-  for (let i = 0; i < 40 && (await page.getByLabel('Document type').inputValue()) !== docType; i += 1) {
+  for (let i = 0; i < 40 && (await page.getByRole('combobox', { name: 'Document type' }).inputValue()) !== docType; i += 1) {
     await page.keyboard.press('ArrowDown');
   }
-  await expect(page.getByLabel('Document type'), 'the arrow keys chose the type').toHaveValue(docType);
-  await walkTo(page, /^button "Create draft"$/, { max: 20 });
+  await expect(page.getByRole('combobox', { name: 'Document type' }), 'the arrow keys chose the type').toHaveValue(docType);
+  await walkTo(page, /^button "Create and open draft"$/, { max: 20 });
   await page.keyboard.press('Enter');
-  await walkTo(page, new RegExp(`^button "${title}"$`), { max: 40 });
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  // The new draft opens itself: Brief is the stage it stands on.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
+}
+
+/** Switches the workspace to a tab with the arrow keys of the tab list. Its stops are named by the stage word alone. */
+const isNamedTab = (stop: Stop | null, name: string): boolean => {
+  if (stop === null) return false;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^button\\[role=tab\\] "${escaped}"$`).test(stop.what);
 };
 
-/** Switches the workspace to a tab with the arrow keys of the tab list. */
 const openTabByKeyboard = async (page: Page, name: string): Promise<void> => {
-  await walkTo(page, /^button\[role=tab\] "(Entry|Preview|Sections|Questions|Authorities|Export)"$/, { max: 300 });
+  await walkTo(page, /^button\[role=tab\] "(Brief|Draft|Authorities|Check and download)"$/, { max: 300 });
   for (let i = 0; i < WORKSPACE_TABS.length; i += 1) {
-    if ((await focusedStop(page))?.what === `button[role=tab] "${name}"`) break;
+    if (isNamedTab(await focusedStop(page), name)) break;
     await page.keyboard.press('ArrowRight');
   }
-  expect((await focusedStop(page))?.what, `the arrow keys reached the ${name} tab`).toBe(`button[role=tab] "${name}"`);
+  expect(isNamedTab(await focusedStop(page), name), `the arrow keys reached the ${name} tab`).toBe(true);
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
 };
 
@@ -200,26 +245,42 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
   const title = 'Invented keyboard notice';
   await createDraftByKeyboard(page, title, NOTICE);
 
-  // The type's own date field, typed with the keyboard into the native date control.
+  // The type's own date field lives in the Brief's Court and counsel step, typed with the keyboard into the native date control.
+  await openStep(page, 'Court and counsel');
   await walkTo(page, /^input "Date of the notice"$/, { max: 200 });
   await page.keyboard.type('03032026');
   await expect(page.getByLabel('Date of the notice'), 'the date is typed with the keyboard').toHaveValue(NOTICE_DATE);
 
+  await openStep(page, 'The order and the facts');
   await walkTo(page, /^textarea "Bare facts"$/, { max: 40 });
   await page.keyboard.type(BARE_FACTS);
   // Both invented names are registered, so the masked text the model reads carries neither of them.
+  await openStep(page, 'Parties');
   for (const name of [NAME_A, NAME_B]) {
     await walkTo(page, /^button "Add party"$/, { max: 80 });
     await page.keyboard.press('Enter');
-    await walkTo(page, /^input "Name"$/, { key: 'Shift+Tab', max: 30 });
+    // The party sheet puts the focus in the Name box as it opens.
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toBeVisible();
+    await expect(page.getByLabel('Name', { exact: true }).last(), 'the sheet focuses the Name box').toBeFocused();
     await page.keyboard.type(name);
     await expect(page.getByLabel('Name', { exact: true }).last()).toHaveValue(name);
+    // The role starts unchosen: Tab reaches the role select and one ArrowDown chooses the first role (Petitioner).
+    await page.keyboard.press('Tab');
+    const role = page.getByLabel('Choose the role').last();
+    await expect(role).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(role).toHaveValue('petitioner');
+    // The sheet stays open until its own Close button says so.
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
   }
 
-  // Send previews the masked text and its own button sends; the fake model answers with one fact.
+  // Send previews the masked text in its sheet and its own button sends; the fake model answers with one fact.
+  await openStep(page, 'The order and the facts');
   await walkTo(page, /^button "Review masked text"$/, { max: 200 });
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
   await walkTo(page, /^button "Confirm and send"$/, { max: 60 });
   await page.keyboard.press('Enter');
@@ -227,13 +288,15 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
   expectNoNameSent(world);
 
   // The fact is confirmed from its own list, by keyboard, then a section of this type is drafted the same way.
-  await openTabByKeyboard(page, 'Entry');
-  await walkTo(page, /^button "Confirm"$/, { max: 120 });
+  await openTabByKeyboard(page, 'Brief');
+  await openStep(page, 'Facts and dates');
+  await walkTo(page, /^button "Confirm( this fact)?"$/, { max: 120 });
   await page.keyboard.press('Enter');
-  await openTabByKeyboard(page, 'Sections');
+  await openTabByKeyboard(page, 'Draft');
+  await openCards(page);
   // The first section card of this type, reached by the keyboard, is the one its first Generate belongs to.
   const card = page.getByRole('region', { name: 'Subject of the notice' });
-  await walkTo(page, /^button "Generate"$/, { max: 120 });
+  await walkTo(page, /^button "Draft this section"$/, { max: 120 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
   await walkTo(page, /^button "Confirm and send"$/, { max: 40 });
@@ -241,9 +304,9 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   await expect(card).toContainText('dismissed by');
 
-  await openTabByKeyboard(page, 'Export');
+  await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-  await walkTo(page, /^button "Download"$/, { max: 80 });
+  await walkTo(page, /^button "Download Word file"$/, { max: 80 });
   const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   for (const part of NAME_PARTS) expect(file.suggestedFilename()).not.toContain(part);
@@ -275,10 +338,11 @@ const walkAppeal = async (page: Page, width: number, measure: (view: string) => 
   await signIn(page);
   await showDrafts(page);
   await page.getByRole('textbox', { name: 'Title' }).fill(`Invented appeal ${width}`);
-  await page.getByLabel('Document type').selectOption(APPEAL);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: `Invented appeal ${width}` }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await pickDocType(page, APPEAL);
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // The new draft opens itself on its Brief overview.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
 
   for (const tab of WORKSPACE_TABS) {
     await openTab(page, tab);
@@ -322,8 +386,9 @@ test('the interface switches to Hindi while a draft is open and the typed text s
   await signIn(page);
   await showDrafts(page);
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented Hindi switch writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: 'Invented Hindi switch writ' }).click();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
@@ -367,20 +432,24 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await showDrafts(page);
   const title = 'Invented Hindi notice';
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByLabel('Document type').selectOption(NOTICE);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await pickDocType(page, NOTICE);
+  // The new-draft form now carries the draft language itself and starts on English: Hindi is chosen here.
+  await page.getByRole('radio', { name: 'हिन्दी', exact: true }).check();
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   // The unconfirmed notice of this type stands on every screen of its draft.
   await expect(page.getByRole('status').filter({ hasText: 'Not yet confirmed' }).first()).toBeVisible();
 
+  await openStep(page, 'Court and counsel');
   await page.getByLabel('Date of the notice').fill(NOTICE_DATE);
-  await addParty(page, NAME_A);
+  await addPartyWithRole(page, NAME_A, 'Petitioner');
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Review masked text' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
+  await openStep(page, 'Facts and dates');
   const facts = page.getByRole('list', { name: 'Facts' });
   await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
   while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
@@ -390,17 +459,18 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   // One paragraph of this type is drafted, so the file holds a numbered paragraph: the numerals of the draft are
   // written on the paragraph number itself.
   await openTab(page, 'Sections');
+  await openCards(page);
   const card = page.getByRole('region', { name: 'Body of the notice' });
-  await card.getByRole('button', { name: 'Generate' }).click();
+  await card.getByRole('button', { name: 'Draft this section' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   await expect(card).toContainText('dismissed by');
 
   await openTab(page, 'Export');
-  const panel = page.locator('#panel-export');
+  const panel = page.locator('#panel-check');
   await expect(panel.getByText(NOTICE_TITLE)).toBeVisible();
   await expect(panel.getByText(/Not yet confirmed/)).toBeVisible();
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download' }).click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download Word file' }).click()]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
 
   const bytes = new Uint8Array(await readFile(await file.path()));
@@ -443,10 +513,10 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
     const titleBox = page.getByRole('textbox', { name: 'Title' });
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await titleBox.fill(draft.title);
-    await page.getByLabel('Document type').selectOption(draft.docType);
-    await page.getByRole('button', { name: 'Create draft' }).click();
-    await page.getByRole('button', { name: draft.title }).click();
-    await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+    await pickDocType(page, draft.docType);
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await openStep(page, 'Court and counsel');
     await page.getByRole('region', { name: 'Case details' }).getByLabel('Court', { exact: true }).fill(draft.court);
     await expect.poll(() => storedDrafts(page), { message: `the court of ${draft.title} is stored` })
       .toContain(draft.court);
@@ -502,8 +572,8 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
 
   // A draft opens straight from its day in the week.
   await wednesday.getByRole('button', { name: 'Invented tracker writ' }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('heading', { name: 'Invented tracker writ' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'Invented tracker writ' }).first()).toBeVisible();
   expect(world.sent, 'the tracker asked the relay for nothing').toEqual([]);
   expect(world.escaped, 'no request left the fakes').toEqual([]);
 });
@@ -519,11 +589,12 @@ test('a reload in the middle of typing a new document type keeps the text', asyn
   await showDrafts(page);
   const title = 'Invented reload notice';
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByLabel('Document type').selectOption(NOTICE);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
+  await pickDocType(page, NOTICE);
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   const typed = `${BARE_FACTS} The notice is dated 3 March 2026.`;
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(typed);
   await expectStored(page, 'The notice is dated 3 March 2026.');
 
@@ -534,7 +605,8 @@ test('a reload in the middle of typing a new document type keeps the text', asyn
   await signIn(page);
   await showDrafts(page);
   await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await openStep(page, 'The order and the facts');
   await expect(page.getByLabel('Bare facts')).toHaveValue(typed);
   expect(world.escaped, 'no request left the fakes').toEqual([]);
 });
@@ -555,9 +627,12 @@ test('the tracker and the week request nothing from the relay', async ({ page })
     const titleBox = page.getByRole('textbox', { name: 'Title' });
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await titleBox.fill(title);
-    await page.getByLabel('Document type').selectOption(docType);
-    await page.getByRole('button', { name: 'Create draft' }).click();
-    await expect(page.getByRole('button', { name: title, exact: true }).first()).toBeVisible();
+    await pickDocType(page, docType);
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    // The new draft opens itself; the Back to drafts button returns to the list for the next one.
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Back to drafts' }).click();
   }
   await expect(page.getByRole('button', { name: 'Edit dates' }).first()).toBeVisible();
   for (const fold of await page.getByRole('button', { name: 'Edit dates' }).all()) await fold.click();

@@ -1,0 +1,37 @@
+/* Stage 6: owned by piece C; nobody else edits this file. */
+
+/* One 720 px column for the checks and the download, then a foot bar that holds the one filled button. */
+.form-pane {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+}
+
+.check-foot {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.check-verdict {
+  margin: 0 0 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.download-receipt {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}

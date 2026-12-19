@@ -11,9 +11,21 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, addParty, expectNoHorizontalScroll, expectNoNameSent, fakeWorld, openTab,
-  readDocxPart, signIn, showDrafts, wordText, type World,
+  BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, expectNoHorizontalScroll, expectNoNameSent, fakeWorld,
+  openStep, openTab, readDocxPart, signIn, showDrafts, wordText, type World,
 } from './fixtures/flow';
+
+/** Add a party with its role chosen: a party left without a role holds the export gate (piece K3). */
+const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await page.getByLabel('Choose the role').last().selectOption({ label: role });
+  await page.getByLabel('Name', { exact: true }).last().fill(name);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+};
 
 const NOTICE = 'notice_tpa_106';
 const NOTICE_TITLE = 'Notice under section 106 of the Transfer of Property Act';
@@ -23,10 +35,12 @@ const NOTICE_DATE = '2026-03-03';
 const openDraftOfType = async (page: Page, title: string, docType: string): Promise<void> => {
   await showDrafts(page);
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByLabel('Document type').selectOption(docType);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  // The stage 6 form names the petition and the stay as rows; every other type sits behind the third.
+  await page.getByRole('radio', { name: 'Other document types' }).check();
+  await page.getByLabel('Document type', { exact: true }).selectOption(docType);
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
 };
 
 const modelCalls = (world: World, task: string): number =>
@@ -43,23 +57,28 @@ for (const width of [375, 1280]) {
     const title = `Invented notice ${width}`;
     await openDraftOfType(page, title, NOTICE);
 
-    // The Entry tab shows the dates this type asks for; the ordinary Entry form is still there under it.
+    // The Court and counsel step shows the dates this type asks for.
+    await openStep(page, 'Court and counsel');
     await expect(page.getByText('Dates this document type asks for')).toBeVisible();
     await page.getByLabel('Date of the notice').fill(NOTICE_DATE);
     await expect(page.getByLabel('Date of the notice')).toHaveValue(NOTICE_DATE);
     await expect(page.getByText(/does not work out limitation/)).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Entry');
 
-    await addParty(page, NAME_A);
-    await addParty(page, NAME_B);
+    await addPartyWithRole(page, NAME_A, 'Petitioner');
+    await addPartyWithRole(page, NAME_B, 'Respondent');
+    await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
     // The facts are read out by the fake model after the preview is confirmed, then confirmed by the advocate.
     await page.getByRole('button', { name: 'Review masked text' }).click();
-    await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(sheet).toBeHidden();
     await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
     await openTab(page, 'Entry');
+    await openStep(page, 'Facts and dates');
     const facts = page.getByRole('list', { name: 'Facts' });
     await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
     while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
@@ -68,6 +87,8 @@ for (const width of [375, 1280]) {
 
     // The Document tab list is the definition's own: one tab, named by the type, and no petition tab.
     await openTab(page, 'Sections');
+    const editSections = page.getByRole('button', { name: 'Edit sections' });
+    if (await editSections.isVisible()) await editSections.click();
     const documents = page.getByRole('tablist', { name: 'Document' });
     await expect(documents.getByRole('tab')).toHaveCount(1);
     await expect(documents.getByRole('tab', { name: NOTICE_TITLE })).toHaveAttribute('aria-selected', 'true');
@@ -76,7 +97,7 @@ for (const width of [375, 1280]) {
 
     // A section of this type is previewed first, and the body carries its type and its section key.
     const card = page.getByRole('region', { name: 'Subject of the notice' });
-    await card.getByRole('button', { name: 'Generate' }).click();
+    await card.getByRole('button', { name: 'Draft this section' }).click();
     await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
     expect(modelCalls(world, 'draft_section')).toBe(0);
     await page.getByRole('button', { name: 'Confirm and send' }).click();
@@ -89,11 +110,11 @@ for (const width of [375, 1280]) {
 
     // The export screen names this type, keeps its unconfirmed badge and offers the download.
     await openTab(page, 'Export');
-    const exportPanel = page.locator('#panel-export');
+    const exportPanel = page.locator('#panel-check');
     await expect(exportPanel.getByText(NOTICE_TITLE)).toBeVisible();
     await expect(exportPanel.getByText(/Not yet confirmed/)).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Export');
-    const download = page.getByRole('button', { name: 'Download' });
+    const download = page.getByRole('button', { name: 'Download Word file' });
     await expect(download).toBeEnabled();
     const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
     expect(file.suggestedFilename()).toMatch(/\.docx$/);

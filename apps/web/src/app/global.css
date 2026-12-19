@@ -63,6 +63,7 @@ body {
 body {
   min-height: 100vh;
   min-height: 100dvh;
+  font-size: 17px;
 }
 
 #root {
@@ -138,14 +139,14 @@ button:disabled {
 }
 
 /* The one next step of a screen. At most one is in sight in each panel; every other button stays plain. */
-button.btn-primary,
-button[type='submit'] {
+button.btn-primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
   font-weight: 600;
 }
 
+/* A disabled next step keeps its words readable: --ink-soft on #e7e3dc is 6.2 to 1. */
 button.btn-primary:disabled {
   background: #e7e3dc;
   border-color: var(--line);
@@ -182,9 +183,23 @@ textarea {
   border-radius: var(--radius);
 }
 
+/* One visual pass (decision 6.4): field labels 15px at 600, helper text 14px in --ink-soft. */
+label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.form-pane .muted,
+form .muted,
+.help {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
 /* 44px is the smallest comfortable touch target on a phone. */
 input:not([type='checkbox']):not([type='radio']),
-select {
+select,
+textarea {
   min-height: 44px;
 }
 

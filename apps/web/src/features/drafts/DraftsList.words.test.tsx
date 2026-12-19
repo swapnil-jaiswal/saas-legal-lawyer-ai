@@ -27,7 +27,7 @@ const meta = (over: Partial<DraftMeta> = {}): DraftMeta => ({
   ...over,
 });
 
-const hi = (key: string) => translate('hi', key);
+const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params);
 
 describe('DraftsList words', () => {
   it('reads in English when no translate is given, as version 1 did', async () => {
@@ -61,6 +61,26 @@ describe('DraftsList words', () => {
     expect(screen.getByRole('option', { name: hi('status.in_progress') })).toBeInTheDocument();
     // A due date already gone says so in the chosen language too.
     expect(screen.getByText(hi('tracker.overdue'))).toBeInTheDocument();
+  });
+
+  it('writes the dates in words and says when the draft was edited, in both languages, and never as YYYY-MM-DD', () => {
+    const draft = meta({ updatedAt: '2026-12-10T09:00:00.000Z', court: 'Invented High Court' });
+    const { container } = render(
+      <DraftsList drafts={[draft]} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} />,
+    );
+    const shown = { ignore: '[hidden], [hidden] *, script, style' };
+    expect(screen.getByText('Edited 2 days ago', shown)).toBeInTheDocument();
+    expect(screen.getByText('20 December 2026', shown)).toBeInTheDocument();
+    expect(screen.getByText('5 January 2027', shown)).toBeInTheDocument();
+    expect(container.querySelector('li')?.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    container.remove();
+
+    // The same row on a Hindi catalogue: the relative words follow the catalogue bound to the list.
+    render(
+      <DraftsList drafts={[draft]} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} t={hi} />,
+    );
+    expect(screen.getByText(hi('stagesix_home.edited.days_ago', { days: 2 }), shown)).toBeInTheDocument();
+    expect(screen.queryByText(hi('stagesix_home.edited.today'), shown)).not.toBeInTheDocument();
   });
 
   it('says the list is empty in the chosen language', () => {

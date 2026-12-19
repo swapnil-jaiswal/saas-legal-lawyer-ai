@@ -43,7 +43,7 @@ export function Fold({ title, summary, status, defaultOpen = false, open, onTogg
             textAlign: 'start', overflowWrap: 'anywhere' }}>
           <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={18} />
           <span style={{ flex: '1 1 auto', minWidth: 0 }}>{title}</span>
-          {status === undefined ? null : <span className="muted fold__status" style={{ flex: '0 0 auto' }}>{status}</span>}
+          {status === undefined ? null : <span className="muted fold__status" style={{ flex: '0 1 auto', minWidth: 0 }}>{status}</span>}
         </button>
       </Heading>
       {summary === undefined ? null : <p className="muted fold__summary" style={{ margin: 0, padding: '0 16px 10px', overflowWrap: 'anywhere' }}>{summary}</p>}

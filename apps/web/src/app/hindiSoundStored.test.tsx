@@ -76,7 +76,7 @@ const openDraft = async (): Promise<void> => {
 
 /** The switch beside the fields of the open draft, turned on. */
 const switchOn = async (): Promise<void> => {
-  const box = await screen.findByRole('checkbox', { name: 'Type Hindi by sound' })
+  const box = await screen.findByRole('checkbox', { name: 'Type Hindi with English letters' })
   await userEvent.click(box)
   expect(box).toBeChecked()
 }
@@ -120,7 +120,8 @@ describe('Hindi typed by sound in a field the workspace saves by itself', () => 
     // The word is not finished by a space: the advocate leaves the field instead, which ends it.
     await typeInto(facts, 'aadesh')
     expect(facts.value).toBe('aadesh')
-    await userEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    // Leaving the field: a press on another stage takes the focus out of the facts box.
+    await userEvent.click(screen.getByRole('tab', { name: 'Draft' }))
     await waitFor(() => expect(stored(fake).bareFacts).toBe('आदेश'), { timeout: 4000 })
   }, 20_000)
 
@@ -128,7 +129,8 @@ describe('Hindi typed by sound in a field the workspace saves by itself', () => 
     renderApp()
     await openDraft()
     await switchOn()
-    await userEvent.click(await screen.findByRole('tab', { name: 'Entry' }))
+    expect(await screen.findByRole('tab', { name: 'Brief' })).toBeTruthy()
+    // The diary is a step of Brief; its own panel opens from its summary button first.
     await userEvent.click(screen.getByRole('button', { name: 'Case diary' }))
     await userEvent.click(screen.getByRole('button', { name: 'Add an entry' }))
     const row = screen.getByRole('list', { name: 'Case diary entries' }).querySelectorAll('li')[0] as HTMLElement

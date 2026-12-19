@@ -1,0 +1,193 @@
+/* Stage 6: owned by piece P; nobody else edits this file.
+   The paper sheet (reading view), its outline rail and the view switch. */
+
+.paper-sheet-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Wide: a 220 px outline rail beside a centred 760 px sheet. */
+.paper-sheet-layout[data-wide='true'] {
+  grid-template-columns: 220px minmax(0, 760px);
+  justify-content: center;
+  align-items: start;
+  gap: 24px;
+}
+
+.paper-sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 24px 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: var(--shadow-sheet);
+}
+
+.paper-sheet-layout[data-wide='true'] .paper-sheet {
+  padding: 48px;
+}
+
+.paper-sheet__label {
+  margin: 0 0 16px;
+  max-width: none;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.paper-sheet__section + .paper-sheet__section {
+  margin-top: 24px;
+}
+
+.paper-sheet__heading {
+  margin: 0 0 12px;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* A paragraph is text on the sheet, not a control: it can be selected and copied. Its "Edit paragraph"
+   button stands beside it and is always visible. */
+.paper-sheet__para-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+
+.paper-sheet__para {
+  flex: 1 1 220px;
+  display: grid;
+  grid-template-columns: minmax(3ch, max-content) minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: baseline;
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 0;
+  color: inherit;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 1.6;
+  text-align: start;
+}
+
+.paper-sheet__para--nolabel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.paper-sheet__edit {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.paper-sheet__para-label {
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  text-align: right;
+}
+
+.paper-sheet__para-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* A missing particular stands as a blank rule, 8em wide. */
+.paper-sheet__blank {
+  display: block;
+  width: 8em;
+  max-width: 100%;
+  margin: 0 0 8px;
+  border-bottom: 1px solid var(--field-line);
+}
+
+.paper-sheet__empty {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.paper-sheet__draft {
+  min-height: 44px;
+}
+
+.paper-sheet__outline {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.paper-sheet__outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.paper-sheet__outline-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.paper-sheet__outline-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.paper-sheet__outline-status {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.draft-view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.draft-view-switch button[aria-pressed='true'] {
+  background: var(--tint);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+@media print {
+  .paper-sheet-layout,
+  .paper-sheet-layout[data-wide='true'] {
+    display: block;
+  }
+
+  .paper-sheet__outline,
+  .paper-sheet-layout .fold,
+  .paper-sheet__edit,
+  .draft-view-switch {
+    display: none;
+  }
+
+  .paper-sheet {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+}

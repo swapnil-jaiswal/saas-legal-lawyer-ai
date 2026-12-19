@@ -1,0 +1,62 @@
+// The status of each Brief step, from the matter alone (decision 6.1 rail). Each step says done, started,
+// not started or needs attention in words; the rail draws the same words with an icon.
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { DETAIL_LABELS, asRead } from '@arzi/core/printedTexts';
+import type { EntryStep, StepStatus } from '../../app/stages';
+import { hasNamedParty } from '../matter/partyNames';
+
+export interface StepStatusExtra { diaryCount: number; hasOverview?: boolean }
+
+const DONE: StepStatus = { kind: 'done' };
+const STARTED: StepStatus = { kind: 'started' };
+const NOT_STARTED: StepStatus = { kind: 'not_started' };
+
+/** A field with words in it: spaces and invisible marks alone do not count. */
+const filled = (text: string | undefined): boolean => typeof text === 'string' && asRead(text).trim() !== '';
+
+const mainOrder = (matter: MatterBodyV1): StepStatus =>
+  filled(matter.bareFacts) || filled(matter.impugnedOrder?.text) ? DONE : NOT_STARTED;
+
+const interviewStatus = (matter: MatterBodyV1): StepStatus => {
+  if (matter.interview.length === 0) return NOT_STARTED;
+  const answered = matter.interview.filter((entry) => entry.notApplicable || entry.answer.trim() !== '').length;
+  if (answered === matter.interview.length) return DONE;
+  return answered > 0 ? STARTED : NOT_STARTED;
+};
+
+// The same nine fields the download gate names (DETAIL_LABELS): all filled is done, any one filled is started.
+const courtStatus = (matter: MatterBodyV1): StepStatus => {
+  const details = matter.caseDetails ?? {};
+  const count = DETAIL_LABELS.filter(({ field }) => filled(details[field])).length;
+  if (count === 0) return NOT_STARTED;
+  return count === DETAIL_LABELS.length ? DONE : STARTED;
+};
+
+const factsStatus = (matter: MatterBodyV1): StepStatus => {
+  if (matter.facts.length === 0) return NOT_STARTED;
+  return matter.facts.every((fact) => fact.status === 'confirmed')
+    ? DONE
+    : { kind: 'attention', messageKey: 'stagesix_brief.status.facts_need_check' };
+};
+
+// A named party whose role the advocate has not chosen yet keeps the step from Done: the file cannot print the
+// party under a role nobody picked. The step says so in words (design_k3.status.parties_need_role).
+const partiesStatus = (matter: MatterBodyV1): StepStatus => {
+  if (!hasNamedParty(matter.parties)) return NOT_STARTED;
+  const waiting = matter.parties.some((party) => party.roleChosen === false && party.name.trim() !== '');
+  return waiting ? { kind: 'attention', messageKey: 'design_k3.status.parties_need_role' } : DONE;
+};
+
+export const stepStatusOf = (step: EntryStep, matter: MatterBodyV1, extra: StepStatusExtra): StepStatus => {
+  switch (step) {
+    case 'overview': return DONE;
+    case 'order': return mainOrder(matter);
+    case 'parties': return partiesStatus(matter);
+    case 'questions': return interviewStatus(matter);
+    case 'court': return courtStatus(matter);
+    case 'annexures': return matter.annexures.length > 0 ? STARTED : NOT_STARTED;
+    case 'facts': return factsStatus(matter);
+    case 'diary': return extra.diaryCount > 0 ? STARTED : NOT_STARTED;
+    default: return NOT_STARTED;
+  }
+};

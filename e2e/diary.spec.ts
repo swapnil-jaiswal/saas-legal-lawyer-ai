@@ -8,12 +8,12 @@
 //   4. the tracker shows the matter once, with the diary's next date as its next date.
 //
 // Every name is invented and the only email is advocate@example.com, assembled in the fixtures. Labels come from the
-// real screens: "Menu", "Drafts", "Title", "Create draft", the workspace tabs, "Case diary", "Add an entry",
+// real screens: "Menu", "Drafts", "Title", "Create and open draft", the workspace tabs, "Case diary", "Add an entry",
 // "Date of hearing", "Order in short", "Next date", "Delete" and the tracker column "Next date".
 //
 // Run it on port 5327:   ARZI_WEB_PORT=5327 npx playwright test e2e/diary.spec.ts --trace off --workers=1
 import { expect, test, type Page } from '@playwright/test';
-import { fakeWorld, openNewDraft, openTab, reopenDraft, showDrafts, signIn, type World } from './fixtures/flow';
+import { fakeWorld, openNewDraft, openStep, openTab, reopenDraft, showDrafts, signIn, type World } from './fixtures/flow';
 
 const TITLE = 'Invented diary matter';
 const HEARING = '2026-04-02';
@@ -28,7 +28,11 @@ const fakeWorldAndOpen = async (page: Page): Promise<World> => {
 
 const openDiary = async (page: Page): Promise<void> => {
   await openTab(page, 'Entry');
-  await page.getByRole('button', { name: 'Case diary', exact: true }).click();
+  // Stage 6: the diary panel lives in the Hearing diary step of the Brief.
+  await openStep(page, 'Hearing diary');
+  // The panel keeps its own open state while the draft stays mounted: open it only when it is closed.
+  const toggle = page.getByRole('button', { name: 'Case diary', exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await expect(page.getByRole('list', { name: 'Case diary entries' })).toBeVisible();
 };
 
@@ -37,8 +41,9 @@ test('the diary of a draft stays with the draft and never reaches the relay', as
   await signIn(page);
   await openNewDraft(page, TITLE);
 
-  // Closed by default: the Entry tab looks exactly as it did before this feature.
+  // Closed by default: the diary step looks exactly as it did before this feature.
   await openTab(page, 'Entry');
+  await openStep(page, 'Hearing diary');
   const toggle = page.getByRole('button', { name: 'Case diary', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('list', { name: 'Case diary entries' })).toHaveCount(0);
@@ -54,7 +59,7 @@ test('the diary of a draft stays with the draft and never reaches the relay', as
 
   // The panel is not a form of its own: the draft's own autosave keeps what was typed. Leaving the tab and coming
   // back reads it from the stored body.
-  await openTab(page, 'Preview');
+  await openTab(page, 'Draft');
   await openDiary(page);
   await expect(rows.last().getByLabel('Order in short')).toHaveValue(NOTE);
   await expect(rows.last().getByLabel('Next date')).toHaveValue(NEXT);

@@ -151,11 +151,10 @@ describe('the new-draft form and the document type', () => {
     const { store } = renderApp({ store: fakeStore() });
     await goTo('Drafts');
 
-    const picker = await screen.findByLabelText('Document type');
-    expect(picker).toHaveValue('petition');
-    await userEvent.selectOptions(picker, 'stay');
+    // The common starts are radio rows: "Stay application only" chooses the stay type in one press.
+    await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented stay');
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     await vi.waitFor(() =>
       expect(store.store.put).toHaveBeenCalledWith(
@@ -167,9 +166,8 @@ describe('the new-draft form and the document type', () => {
   it('stores petition for a draft made without touching the picker', async () => {
     const { store } = renderApp({ store: fakeStore() });
     await goTo('Drafts');
-    await screen.findByLabelText('Document type');
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented petition');
-    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     await vi.waitFor(() =>
       expect(store.store.put).toHaveBeenCalledWith(
         expect.objectContaining({ meta: expect.objectContaining({ docType: 'petition' }) }),
@@ -180,6 +178,8 @@ describe('the new-draft form and the document type', () => {
   it('says a type is not yet confirmed while it is chosen', async () => {
     renderApp({ store: fakeStore() });
     await goTo('Drafts');
+    // Every other type is behind "Other document types", which opens the picker.
+    await userEvent.click(screen.getByRole('radio', { name: 'Other document types' }));
     const picker = await screen.findByLabelText('Document type');
     await userEvent.selectOptions(picker, 'misc_application');
     expect(screen.getByText('Not yet confirmed')).toBeInTheDocument();
@@ -218,7 +218,7 @@ describe('the settings screen', () => {
     expect(screen.getByRole('button', { name: 'सूची' })).toBeInTheDocument();
     // A draft exists, so the new-draft form is behind its own button beside the heading.
     await userEvent.click(screen.getByRole('button', { name: '+ नया मसौदा' }));
-    expect(screen.getByRole('button', { name: 'मसौदा बनाएँ' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'मसौदा बनाकर खोलें' })).toBeInTheDocument();
   });
 
   it('keeps the draft list first and opens the new-draft form from the button beside the heading', async () => {

@@ -1,10 +1,10 @@
 # Pasting the order and the facts
 
-This page is about the first two boxes on the "Entry" tab. They hold the matter as you have it: the impugned order and the bare facts.
+This page is about the boxes on the Brief step "The order and the facts" (the first step after "Overview"). They hold the matter as you have it: the impugned order and the bare facts.
 
-## The two boxes
+## The order box
 
-The tab opens on "Paste the matter". Under it is one line of help and two boxes.
+The step is headed "The order and the facts". Above the order box are two choices, "Type or paste" and "Choose a file". Under them sit one line of help and the two boxes.
 
 - "Impugned order": paste the text of the order you are challenging.
 - "Bare facts": type the facts of your case, in your own words.
@@ -22,7 +22,7 @@ The app reads these two boxes to draft the sections. A gap in them becomes a que
 
 ## Bringing the text in from a file
 
-Below the two boxes is "Import text". It takes typed text, not a photograph of a page.
+With "Choose a file" chosen, "Import text" stands under the order box. It takes typed text, not a photograph of a page.
 
 1. Paste the text into "Paste text" and press "Import pasted text".
 2. Or press "Choose a file". A Word file or a text file is read. "Blank space on its own is not imported.".
@@ -39,16 +39,16 @@ So the annexure list gains a row for the PDF, and you attach the file by hand at
 
 ## Before you can send
 
-The "Review masked text" button on this tab is offered only when two things are true.
+The "Review masked text" button on this step is offered only when two things are true.
 
 - The register has at least one party. Until then you see "Add at least one party to the register.".
 - The masked preview in your hand still matches the text in the boxes.
 
-A party is added with "Add party". The page [the parties and the hidden names](04-parties-and-hidden-names.md) covers the register, the aliases and the hiding.
+A party is added on the step "Parties" with "Add party". The page [the parties and the hidden names](04-parties-and-hidden-names.md) covers the register, the aliases and the hiding.
 
 ## What the app does with the text
 
-The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the "Preview" tab. Names in the register are replaced by tokens, and the tokens are put back before you read a section.
+The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the "Preview" sheet, opened by "Review masked text". Names in the register are replaced by tokens, and the tokens are put back before you read a section.
 
 Open the order text again as often as you like. An edit after the preview was made means the preview has to be made again before anything is sent.
 

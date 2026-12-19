@@ -84,19 +84,46 @@ const signIn = async (page: Page) => {
   await expect(page.getByText(/of 10 drafts/)).toBeVisible();
 };
 
+/** Opens one step of the Brief: the rail row on a laptop, the fold on a phone (only if it is closed). */
+const openStep = async (page: Page, name: string) => {
+  const prefix = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+  const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
+  if (await rail.isVisible()) {
+    await rail.getByRole('button', { name: prefix }).click();
+    await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
+    return;
+  }
+  // The fold heading is always visible; aria-expanded on its button says whether the body is open.
+  const fold = page.getByRole('button', { name: prefix }).first();
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
+};
+
 const openNewDraft = async (page: Page, title: string) => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  // The new draft opens itself on its Overview; at 375 px the fold heading carries the status word.
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+};
+
+/** The party sheet closes with its own Close button. */
+const closePartySheet = async (page: Page) => {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
 };
 
 const addParty = async (page: Page, name: string) => {
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  await closePartySheet(page);
 };
 
 const expectNoHorizontalScroll = async (page: Page, width: number, view: string) => {
@@ -125,16 +152,19 @@ for (const width of [375, 1280]) {
     await page.goto('/');
     await signIn(page);
     await openNewDraft(page, `Invented writ ${width}`);
-    await expect(page.getByRole('tab', { name: 'Preview' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Sections' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Questions' })).toBeVisible();
+    // Four stages, and Preview is the confirmation sheet, not a tab.
+    for (const stage of ['Brief', 'Draft', 'Authorities', 'Check and download']) {
+      await expect(page.getByRole('tab', { name: stage, exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole('tab', { name: 'Preview' })).toHaveCount(0);
     await expectNoHorizontalScroll(page, width, 'Entry');
 
     await addParty(page, NAME_A);
     await addParty(page, NAME_B);
+    await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} on 3 March 2026.`);
     await page.getByRole('button', { name: 'Review masked text' }).click();
-    await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
     expect(relay.sent.filter((s) => s.path === '/v1/model')).toHaveLength(0);
     await expectNoHorizontalScroll(page, width, 'Preview');
 
@@ -151,6 +181,7 @@ test('typed text survives a reload once the workspace has saved it', async ({ pa
   await page.goto('/');
   await signIn(page);
   await openNewDraft(page, 'Invented reload writ');
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill('Invented facts typed before the reload.');
   await page.getByLabel('Bare facts').blur();
   await page.waitForTimeout(300);
@@ -162,7 +193,30 @@ test('typed text survives a reload once the workspace has saved it', async ({ pa
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('button', { name: 'Invented reload writ' }).click();
+  await openStep(page, 'The order and the facts');
   await expect(page.getByLabel('Bare facts')).toHaveValue('Invented facts typed before the reload.');
+});
+
+test('a named party without a role is still waiting for one after a reload, not shown as Other person', async ({ page }) => {
+  await fakeGoogleAndRelay(page, extractAnswer);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented role reload writ');
+  await addParty(page, NAME_A);
+  await expect(page.getByText('Role not chosen')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.reload();
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
+  const menu = page.getByRole('button', { name: 'Menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
+  await page.getByRole('button', { name: 'Invented role reload writ' }).click();
+  await openStep(page, 'Parties');
+  const row = page.locator('li.party-row');
+  await expect(row).toContainText(NAME_A);
+  await expect(row).toContainText('Role not chosen');
+  await expect(row).not.toContainText('Other person');
+  await expect(row).toHaveAttribute('data-role-chosen', 'false');
 });
 
 test('a surname left in the facts is hidden before anything leaves the browser', async ({ page }) => {
@@ -175,7 +229,7 @@ test('a surname left in the facts is hidden before anything leaves the browser',
   await addParty(page, NAME_B);
   await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed; Tandakar signed the order on 3 March 2026.`);
   await page.getByRole('button', { name: 'Review masked text' }).click();
-  await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
 
   const notice = page.getByText(/Part of a party's name is still visible: Tandakar\./);
   await expect(notice).toBeVisible();
@@ -191,21 +245,50 @@ test('a surname left in the facts is hidden before anything leaves the browser',
   for (const s of relay.sent) expect(s.body).not.toContain('Tandakar');
 });
 
-test('a blank party row does not open the review, and typing keeps spaces and lines in aliases', async ({ page }) => {
+test('a blank party row does not open the review, and typing keeps spaces in spellings', async ({ page }) => {
   await fakeGoogleAndRelay(page, extractAnswer);
   await page.goto('/');
   await signIn(page);
   await openNewDraft(page, 'Invented blank party writ');
-  await page.getByRole('button', { name: 'Add party' }).click();
+  await openStep(page, 'The order and the facts');
   const review = page.getByRole('button', { name: 'Review masked text' });
   await expect(review).toBeDisabled();
   await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  // A blank party row: with the row still nameless the review stays closed and says why.
+  await openStep(page, 'The order and the facts');
+  await expect(review).toBeDisabled();
+  await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();
+  // Name the party from its row's Edit button.
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  await expect(sheet).toBeVisible();
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
-  await expect(review).toBeEnabled();
-  const aliases = page.getByLabel('Aliases').last();
-  await aliases.click();
+  // Spellings are rows behind the fold; each keeps the text as typed, spaces and all.
+  await sheet.getByRole('button', { name: 'Address and other details' }).click();
+  const addSpelling = sheet.getByRole('button', { name: 'Add another spelling' });
+  await addSpelling.click();
+  const spellings = sheet.getByLabel('Other spellings of this name');
+  await spellings.nth(0).click();
   await page.keyboard.type('Blue Stone');
-  await page.keyboard.press('Enter');
+  await addSpelling.click();
+  await spellings.nth(1).click();
   await page.keyboard.type('Wind Crest');
-  await expect(aliases).toHaveValue('Blue Stone\nWind Crest');
+  await expect(spellings).toHaveCount(2);
+  await expect(spellings.nth(0)).toHaveValue('Blue Stone');
+  await expect(spellings.nth(1)).toHaveValue('Wind Crest');
+  // Leaving a row trims the edges only; the space inside a spelling stays.
+  await spellings.nth(1).blur();
+  await expect(spellings.nth(0)).toHaveValue('Blue Stone');
+  await expect(spellings.nth(1)).toHaveValue('Wind Crest');
+  // A named party opens the review.
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  await openStep(page, 'The order and the facts');
+  await expect(review).toBeEnabled();
 });

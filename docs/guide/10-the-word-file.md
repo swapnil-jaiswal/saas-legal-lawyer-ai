@@ -1,6 +1,6 @@
 # The Word file and what to check in Word
 
-The "Export" tab turns the matter into a Word file. This page is about the file, and about the two minutes of work it needs in Microsoft Word before you file it.
+The "Check and download" stage turns the matter into a Word file. This page is about the file, and about the two minutes of work it needs in Microsoft Word before you file it.
 
 ## Before the file is written
 
@@ -29,10 +29,10 @@ Changing either one changes only the file in your hand. The matter is untouched.
 
 ## Download
 
-The "Download" panel carries two buttons and one line.
+The stage opens with a verdict line, then the list of checks under "Before the file is written", and a receipt after the file is written. The Download panel carries two buttons and one line.
 
-- "Back up first" shows a line under the panel and leaves you on the "Export" tab: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
-- "Download" writes the file. While it is off, the line under it says why. The line above it reads "File name:" and then the name the file will get.
+- "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
+- "Download Word file" writes the file. While it is off, the line under it says why. The line above it reads "File name:" and then the name the file will get.
 
 The name is your title with dashes, then the date, then .docx. Refused characters become dashes, and a long title is cut short, so the name is safe on any computer.
 
@@ -44,7 +44,7 @@ The document you chose, laid out as the court format asks. The index comes first
 
 In a petition the list of dates, the memo of parties, the petition itself, the affidavit and the verification each start on a new page. The parties are numbered on each side, with the word versus between the two sides. The app prints the opening line of the prayer and of the affidavit, and the word "DEPONENT" for the signature.
 
-The stay application has a title of its own, with its number and the number of the writ. Type its number in "Stay application number" on the "Entry" tab, or leave it empty for a line to fill in by hand.
+The stay application has a title of its own, with its number and the number of the writ. Type its number in "Stay application number" in the Brief step "Court and counsel", or leave it empty for a line to fill in by hand.
 
 ## The statement on an earlier petition
 

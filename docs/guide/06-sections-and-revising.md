@@ -4,21 +4,21 @@ The draft is built in sections. Each one can be read, revised and approved on it
 
 ## The two documents
 
-At the top of the "Sections" tab is a switch with two choices: "Petition" and "Stay application".
+At the top of the "Draft" stage is a switch with two choices: "Petition" and "Stay application".
 
 Both documents are drafted from the same matter, so one change to a party or a date reaches both. The switch only decides which one you are reading.
 
 ## What you see
 
-Each section is a card with a title. Inside are its paragraphs, numbered as the court format numbers them.
+On a laptop the stage opens as "Reading view": the petition on paper, the sections in order with an outline beside it. Press "Edit sections" for the cards. Each section is a card with a title. Inside are its paragraphs, numbered as the court format numbers them.
 
-- A section the drafting step writes has a "Generate" button.
+- A section the drafting step writes has a "Draft this section" button.
 - A section the app builds itself, such as the cause title and the list of dates, has none. Its parts come from the register, the facts and the format.
-- A section the drafting step writes says "No draft yet" while it is empty. A section the app builds itself says "The app fills this in from the Entry tab when the file is made.".
+- A section the drafting step writes says "Not drafted yet" while it is empty. A section the app builds itself says "The app fills this in from the Brief when the file is made.".
 
-## Generating a section
+## Drafting a section
 
-Press "Generate". The section is drafted from the matter, the template and the answers you gave.
+Press "Draft this section". The section is drafted from the matter, the template and the answers you gave.
 
 The words come back masked on the way out and are put back in your browser on the way in. Nothing of the section is sent with a real name in it.
 

@@ -76,7 +76,7 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   },
   'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
   'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },
-  // The two places the screen names in the words of the tab it opens.
-  'notes_before_download.place_entry': { en: 'the Entry tab', hi: 'प्रविष्टि टैब' },
-  'notes_before_download.place_sections': { en: 'the Sections tab', hi: 'खंड टैब' },
+  // The two places the screen names in the words of the stage it opens.
+  'notes_before_download.place_entry': { en: 'the Brief', hi: 'सार' },
+  'notes_before_download.place_sections': { en: 'the Draft', hi: 'मसौदा' },
 }

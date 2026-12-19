@@ -116,6 +116,8 @@ describe('MaskPreview in Hindi', () => {
 
   it('offers each name found in the text in Hindi and adds it with the same value as in English', async () => {
     const hindi = setup({ suggestedNotInRegister: [QUIL] });
+    // Decision 6.10: the heading says these are possible names to check, in Hindi too.
+    expect(screen.getByRole('heading', { level: 3, name: 'संभावित नाम, कृपया जाँचें' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: `${QUIL} को रजिस्टर में जोड़ें` }));
     expect(hindi.props.onAddName).toHaveBeenCalledWith(QUIL);
     expect(screen.getByRole('button', { name: 'पुष्टि करें और भेजें' })).toBeDisabled();

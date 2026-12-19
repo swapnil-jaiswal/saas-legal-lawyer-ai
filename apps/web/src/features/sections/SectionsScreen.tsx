@@ -161,9 +161,24 @@ export const SectionsScreen = ({
       return;
     }
     if (focusedNonce.current === focusParagraph.nonce) return;
+    const sectionEl = globalThis.document.getElementById(`section-${focusParagraph.sectionId}`);
+    if (focusParagraph.paragraphId === '') {
+      // An empty paragraph id asks for the section card itself: scroll it into view and focus its heading.
+      if (sectionEl === null) {
+        const spec = catalogueRef.current.find((entry) => entry.id === focusParagraph.sectionId);
+        if (spec !== undefined && spec.document !== document) onDocumentRef.current(spec.document);
+        return;
+      }
+      const heading = sectionEl.querySelector<HTMLElement>('h2');
+      const target = heading ?? sectionEl;
+      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      focusedNonce.current = focusParagraph.nonce;
+      if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
+      target.focus();
+      return;
+    }
     const wanted = `paragraph-${focusParagraph.paragraphId}`;
     // Paragraph ids repeat across sections, so the paragraph is looked for inside its own section card.
-    const sectionEl = globalThis.document.getElementById(`section-${focusParagraph.sectionId}`);
     const inSection = sectionEl === null ? null
       : Array.from(sectionEl.querySelectorAll<HTMLElement>('li[id]')).find((item) => item.id === wanted) ?? null;
     const target = inSection ?? (sectionEl === null ? globalThis.document.getElementById(wanted) : null);

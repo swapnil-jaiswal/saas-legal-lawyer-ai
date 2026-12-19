@@ -9,7 +9,7 @@ import {
   expectNoSidewaysScroll, fakeOneSignIn, readStorage, storedDraftJson, withStoredSignIn, withUiLang,
   type OneSignInWorld,
 } from './fixtures/oneSignIn';
-import { openNewDraft } from './fixtures/flow';
+import { openNewDraft, openStep } from './fixtures/flow';
 
 const CONTINUE = 'Continue with Google';
 const DEVICE_ONLY = 'Save on this device only';
@@ -346,6 +346,7 @@ test('an ended session that cannot be renewed shows Sign in again with the draft
 
   // Open a draft and put something in it.
   await openNewDraft(page, 'Invented ended-session draft');
+  await openStep(page, 'The order and the facts');
   const facts = page.getByLabel('Bare facts');
   await facts.fill('Invented facts typed before the sign-in ended.');
   await facts.blur();
@@ -362,7 +363,7 @@ test('an ended session that cannot be renewed shows Sign in again with the draft
   await expect(bar).toBeVisible();
   await expect(page.getByRole('button', { name: SIGN_IN_AGAIN })).toBeVisible();
   // The draft is still open under the bar.
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brief' })).toHaveAttribute('aria-selected', 'true');
   await expect(facts).toBeVisible();
   await expect(facts).toHaveValue('Invented facts typed before the sign-in ended.');
 

@@ -184,24 +184,91 @@ export const showDrafts = async (page: Page): Promise<void> => {
 export const openNewDraft = async (page: Page, title: string): Promise<void> => {
   await showDrafts(page);
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Create and open draft' }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  // At 375 px the fold heading carries the status word ("Overview Done"); match by its start.
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
 };
 
 export const reopenDraft = async (page: Page, title: string): Promise<void> => {
   await showDrafts(page);
   await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
 };
 
-export const addParty = async (page: Page, name: string): Promise<void> => {
+/** Opens one step of the Brief: the rail row on a laptop, the fold on a phone (only if it is closed). */
+export const openStep = async (page: Page, name: string): Promise<void> => {
+  const prefix = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+  const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
+  // A fold button is a button that carries aria-expanded; the rail row has none, so it is never taken for a fold.
+  const fold = page.getByRole('button', { name: prefix }).and(page.locator('button[aria-expanded]')).first();
+  // The wide layout settles from the window's width a moment after a draft opens: wait for the rail or a fold.
+  await expect(rail.or(fold).first()).toBeVisible({ timeout: 5000 });
+  if (await rail.isVisible()) {
+    await rail.getByRole('button', { name: prefix }).click();
+    await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
+    return;
+  }
+  // The fold heading is always visible; aria-expanded on its button says whether the body is open.
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
+};
+
+export const addParty = async (page: Page, name: string, role: 'Petitioner' | 'Respondent' = 'Petitioner'): Promise<void> => {
+  await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  // Stage 6: a new party's role starts unchosen and the Word export stays held until one is picked, so every party
+  // added here chooses a role (Petitioner unless the caller names another).
+  await page.getByLabel('Choose the role').last().selectOption({ label: role });
   // exact: true, so the Case details box "Advocate name" is never the match for "Name".
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  // The sheet stays open after Add; close it with its own Close button and wait until it is gone.
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
 };
 
 export const openTab = async (page: Page, name: string): Promise<void> => {
+  if (name === 'Entry' || name === 'Brief') {
+    await page.getByRole('tab', { name: 'Brief', exact: true }).click({ timeout: 10_000 });
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    return;
+  }
+  if (name === 'Sections' || name === 'Draft') {
+    await page.getByRole('tab', { name: 'Draft', exact: true }).click({ timeout: 10_000 });
+    await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
+    return;
+  }
+  if (name === 'Questions') {
+    // The questions panel lives in Draft behind its own head. With no open questions the head reads "No open
+    // questions" and is disabled, so it is clicked only when enabled; the panel itself is there either way.
+    await openTab(page, 'Draft');
+    const panel = page.locator('#questions-in-draft');
+    await expect(panel).toBeVisible();
+    const head = panel.getByRole('button').first();
+    if (await head.isEnabled()) await head.click();
+    return;
+  }
+  if (name === 'Authorities') {
+    await page.getByRole('tab', { name: 'Authorities', exact: true }).click({ timeout: 10_000 });
+    await expect(page.getByRole('tab', { name: 'Authorities', exact: true })).toHaveAttribute('aria-selected', 'true');
+    return;
+  }
+  if (name === 'Export' || name === 'Check and download') {
+    await page.getByRole('tab', { name: 'Check and download', exact: true }).click({ timeout: 10_000 });
+    await expect(page.getByRole('tab', { name: 'Check and download', exact: true })).toHaveAttribute('aria-selected', 'true');
+    return;
+  }
+  if (name === 'Preview') {
+    await openTab(page, 'Brief');
+    await openStep(page, 'The order and the facts');
+    await page.getByRole('button', { name: 'Review masked text' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10_000 });
+    return;
+  }
   await page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab', { name, exact: true }).click({ timeout: 10_000 });
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
 };

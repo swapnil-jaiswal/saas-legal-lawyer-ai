@@ -433,7 +433,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
       {suggestedNotInRegister.length > 0 ? (
         <section style={styles.section} aria-labelledby={suggestionsId}>
           <h3 id={suggestionsId} className="section-title" style={styles.sectionTitle}>
-            {t('masking.suggestions_heading')}
+            {t('stagesix_sheet.possible_names')}
           </h3>
           <p style={{ margin: '0 0 6px' }}>
             {t('masking.suggestions_help')}

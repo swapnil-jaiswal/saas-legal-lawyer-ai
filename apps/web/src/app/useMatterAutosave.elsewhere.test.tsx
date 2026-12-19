@@ -15,11 +15,10 @@ import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 import { useMatterAutosave } from './useMatterAutosave';
 
-// The party register sits in a fold that opens closed on a draft that holds a party (decision 14).
+// The register row shows the party and its note ("Description") is in the sheet that Edit opens.
 const openParties = async (): Promise<void> => {
-  const title = translate('en', 'design_w.entry.parties_title');
-  const button = await screen.findByRole('button', { name: new RegExp(title) });
-  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  const edit = await screen.findByRole('button', { name: translate('en', 'stagesix_parties.edit') });
+  if (screen.queryByLabelText(translate('en', 'parties.register.description')) === null) fireEvent.click(edit);
 };
 
 const OTHER: string = 'device-test-2';

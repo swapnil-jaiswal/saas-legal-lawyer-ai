@@ -6,6 +6,7 @@
 // quote is not on its page shown apart under "Not found in the document". The party's name never reaches the relay.
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { addParty, openNewDraft, openStep } from './fixtures/flow';
 
 
 const fakeGisScript = `
@@ -87,21 +88,6 @@ const signIn = async (page: Page) => {
   await expect(page.getByText(/of 10 drafts/)).toBeVisible();
 };
 
-const openNewDraft = async (page: Page, title: string) => {
-  const menu = page.getByRole('button', { name: 'Menu' });
-  if (await menu.isVisible()) await menu.click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
-};
-
-const addParty = async (page: Page, name: string) => {
-  await page.getByRole('button', { name: 'Add party' }).click();
-  await page.getByLabel('Name', { exact: true }).last().fill(name);
-};
-
 const expectNoHorizontalScroll = async (page: Page, width: number, view: string) => {
   const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
   expect(scrollWidth, `${view} at ${width}px`).toBeLessThanOrEqual(width);
@@ -134,6 +120,7 @@ test('reads a PDF, sends only masked text and keeps points not found apart', asy
   await signIn(page);
   await openNewDraft(page, 'Rent suit reading');
   await addParty(page, NAME);
+  await openStep(page, 'The order and the facts');
 
   await page.getByRole('button', { name: 'Read a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'judgment.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
@@ -174,6 +161,7 @@ test('a follow-up question with a surname alone leaves as the party token', asyn
   await signIn(page);
   await openNewDraft(page, 'Surname question');
   await addParty(page, NAME);
+  await openStep(page, 'The order and the facts');
 
   await page.getByRole('button', { name: 'Read a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'judgment.pdf', mimeType: 'application/pdf', buffer: await makePdf() });

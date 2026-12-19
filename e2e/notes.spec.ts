@@ -4,15 +4,19 @@
 // reload proves the left note is remembered on the draft itself, not in the tab.
 // The outside world is faked, as in the other browser tests: nothing of this screen leaves the browser.
 import { expect, test } from '@playwright/test'
-import { expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B, openNewDraft, openTab, reopenDraft, signIn } from './fixtures/flow'
+import { expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B, openNewDraft, openStep, openTab, reopenDraft, signIn } from './fixtures/flow'
 
 /** A party with the role the cause title prints, so the file really names it: the form rebuilds the row on a change,
  *  so the name is typed last. */
 const addParty = async (page: Parameters<typeof openNewDraft>[0], name: string,
   role: 'Petitioner' | 'Respondent'): Promise<void> => {
+  await openStep(page, 'Parties')
   await page.getByRole('button', { name: 'Add party' }).click()
-  await page.getByLabel('Role', { exact: true }).last().selectOption({ label: role })
+  await page.getByLabel('Choose the role').last().selectOption({ label: role })
   await page.getByLabel('Name', { exact: true }).last().fill(name)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toBeHidden()
 }
 
 test('a note before the download is read, left, remembered and linked to its place', async ({ page }) => {
@@ -25,6 +29,7 @@ test('a note before the download is read, left, remembered and linked to its pla
   // A party the register holds with no address: the note this test leaves.
   await addParty(page, NAME_A, 'Petitioner')
   await addParty(page, NAME_B, 'Respondent')
+  await openStep(page, 'The order and the facts')
   await page.getByLabel('Bare facts').fill(`${NAME_A} asked the invented authority for the licence (invented).`)
   await page.getByLabel('Bare facts').blur()
 
@@ -38,7 +43,7 @@ test('a note before the download is read, left, remembered and linked to its pla
   await expect(page.getByText('This part is empty: List of dates.')).toBeVisible()
   await expect(page.getByText('This party has no address in the register.').first()).toBeVisible()
   // Nothing here holds the file back: the download is offered exactly as it was.
-  await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled()
 
   // Every control of the list is at least 44 px high, on a phone as on a laptop.
   for (const button of [page.getByRole('button', { name: 'Open the place' }).first(),
@@ -49,7 +54,7 @@ test('a note before the download is read, left, remembered and linked to its pla
 
   // The place link opens the tab the place is edited at, and puts the reader at it.
   await page.getByRole('button', { name: 'Open the place' }).first().click()
-  await expect(page.getByRole('tab', { name: 'Sections' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('#section-verification')).toBeInViewport()
 
   // Leave the note about party 1: it leaves the list, and the quiet line counts it.

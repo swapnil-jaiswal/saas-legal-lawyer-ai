@@ -310,8 +310,17 @@ const seed = async (page: Page, size: { width: number; height: number }, drafts:
     const titleBox = page.getByRole('textbox', { name: 'Title' });
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await titleBox.fill(draft.title);
-    await page.getByLabel('Document type').selectOption(draft.docType);
-    await page.getByRole('button', { name: 'Create draft' }).click();
+    // Design stage 6: the common types are radio rows; any other type opens the picker of all types.
+    if (draft.docType === 'petition') {
+      await page.getByRole('radio', { name: 'Writ petition', exact: true }).check();
+    } else {
+      await page.getByRole('radio', { name: 'Other document types' }).check();
+      await page.getByRole('combobox', { name: 'Document type' }).selectOption(draft.docType);
+    }
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    // Design stage 6: the new draft opens itself on its Brief; go back to the list for the next one.
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'Back to drafts' }).click();
     await expect(page.getByRole('button', { name: draft.title, exact: true }).first()).toBeVisible();
   }
   for (const draft of drafts) {
@@ -549,8 +558,8 @@ test('the week view can be worked from the keyboard alone (375x812)', async ({ p
 
   // Enter on the last one opens that draft, and the keyboard lands inside the opened draft, not back on the page.
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('heading', { name: LONG_HI_TITLE })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: LONG_HI_TITLE, level: 1 })).toBeVisible();
   const landed = await focused(page);
   expect(landed.tag, 'focus moves into the opened draft').not.toBe('BODY');
   expect(landed.text, 'the opened draft names itself to the keyboard').toContain('श्रीमती रुक्मिणी');
@@ -573,7 +582,7 @@ test('closing a draft opened from the week view returns the keyboard to the week
   const friday = page.getByRole('region', { name: 'Fri 2026-12-11' }).getByRole('button', { name: LONG_HI_TITLE });
   await friday.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   const back = page.getByRole('button', { name: 'Back to drafts' });
   await back.focus();
@@ -594,7 +603,7 @@ test('closing a draft opened from the week view returns the keyboard to the week
   const friday = page.getByRole('region', { name: 'Fri 2026-12-11' }).getByRole('button', { name: LONG_HI_TITLE });
   await friday.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   const back = page.getByRole('button', { name: 'Back to drafts' });
   await back.focus();
@@ -611,7 +620,7 @@ test('closing a draft opened from Due puts the keyboard on the Drafts heading (3
   await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
   await page.getByRole('button', { name: OVERDUE_TITLE, exact: true }).first().focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   // Back to drafts replaces the Due view, so the button that opened the draft is gone: the heading takes the focus.
   const back = page.getByRole('button', { name: 'Back to drafts' });

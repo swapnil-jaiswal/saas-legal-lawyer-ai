@@ -2,7 +2,7 @@
 // reload. The relay here is a fake, and it answers /v1/me with the two numbers a month turns over: the drafts that
 // answered before, and the same number after a call that failed, because a failed call counts nothing.
 import { expect, test, type Page } from '@playwright/test';
-import { BARE_FACTS, NAME_A, NAME_B, addParty, fakeWorld, openNewDraft, showDrafts, signIn } from './fixtures/flow';
+import { BARE_FACTS, NAME_A, NAME_B, addParty, fakeWorld, openNewDraft, openStep, showDrafts, signIn } from './fixtures/flow';
 
 const MONTH = '2026-12';
 
@@ -56,12 +56,17 @@ test('a failed call counts no draft, and the meter is read again with no reload'
   await openNewDraft(page, 'Notice of the invented appeal');
   await addParty(page, NAME_A);
   await addParty(page, NAME_B);
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
-  await page.getByLabel('Not applicable').first().check();
-  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Not applicable' }).click();
+  await page.getByRole('button', { name: 'Next topic' }).click();
+  await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Review masked text' }).click();
-  await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
+  // Stage 6 shows the confirmation as the "Review masked text" sheet, not a tab.
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'Review masked text' })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
 
   // The call was made and the relay was asked about the month again, without the page being loaded again.

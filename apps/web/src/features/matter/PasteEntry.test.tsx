@@ -6,11 +6,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
+import { useState } from 'react';
 import type { PasteEntryProps } from '../../contract';
 
 const modPath = './PasteEntry';
-type Props = PasteEntryProps & { onAddParty?(): void };
+type Props = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode };
 const { PasteEntry } = (await import(/* @vite-ignore */ modPath)) as { PasteEntry: ComponentType<Props> };
 
 function setup(over: Partial<Props> = {}) {
@@ -103,6 +104,105 @@ describe('PasteEntry', () => {
   it('still marks the review while it cannot be pressed, so the way forward does not move', () => {
     setup({ registerHasParty: false });
     expect((review() as HTMLElement).className).toContain('btn-primary');
+  });
+});
+
+// Design stage 6, item 1 step 1 and item 4: the step heading, the two choices above the one order box (a radiogroup
+// of 44 px radio-style buttons), the order file drawn only under "Choose a file", and the type sizes.
+describe('PasteEntry stage 6: the heading, the two choices and the type sizes', () => {
+  it('heads the step "The order and the facts"', () => {
+    setup();
+    expect(screen.getByRole('heading', { name: 'The order and the facts' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Paste the matter' })).not.toBeInTheDocument();
+  });
+
+  it('offers two radio-style choices in a radiogroup, "Type or paste" first and checked', () => {
+    setup();
+    const group = screen.getByRole('radiogroup', { name: 'How to give the order' });
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(2);
+    for (const radio of radios) {
+      expect(group).toContainElement(radio);
+      expect(radio.style.minHeight).toBe('44px');
+      expect(radio.style.fontSize).toBe('15px');
+      expect(radio.style.fontWeight).toBe('600');
+    }
+    expect(screen.getByRole('radio', { name: 'Type or paste' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Choose a file' })).not.toBeChecked();
+  });
+
+  it('keeps the one order box mounted under both choices and draws the order file only under Choose a file', async () => {
+    setup({ orderFile: <p>Order file slot</p> });
+    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+    expect(screen.queryByText('Order file slot')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    expect(screen.getByRole('radio', { name: 'Choose a file' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Type or paste' })).not.toBeChecked();
+    expect(screen.getByText('Order file slot')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Type or paste' }));
+    expect(screen.queryByText('Order file slot')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+  });
+
+  it('draws nothing under Choose a file when no orderFile is given, and still shows the order box', async () => {
+    setup();
+    await userEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    expect(screen.getByRole('radio', { name: 'Choose a file' })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toHaveValue('Order passed against Zorvan Quillfeather.');
+  });
+
+  it('keeps the typed order when the choice changes under it', async () => {
+    const Harness = () => {
+      const [orderText, setOrderText] = useState('Order passed against Zorvan Quillfeather.');
+      return (
+        <PasteEntry
+          orderText={orderText} bareFacts="Mirel Tandakar served notice." suggestedNames={[]} registerHasParty
+          changedSinceSnapshot={false} stalePreview={false} busy={false}
+          onChange={(p) => { if (p.orderText !== undefined) setOrderText(p.orderText); }}
+          onAddName={vi.fn()} onSubmit={vi.fn()} onRefreshPreview={vi.fn()}
+        />
+      );
+    };
+    render(<Harness />);
+    const box = screen.getByRole('textbox', { name: 'Impugned order' });
+    fireEvent.change(box, { target: { value: 'Typed order kept across choices' } });
+    await userEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toHaveValue('Typed order kept across choices');
+    await userEvent.click(screen.getByRole('radio', { name: 'Type or paste' }));
+    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toHaveValue('Typed order kept across choices');
+  });
+
+  it('explains the disabled review in words and puts the Add a party link beside it', () => {
+    setup({ registerHasParty: false });
+    const button = review();
+    expect(button).toBeDisabled();
+    const described = button.getAttribute('aria-describedby');
+    expect(described).not.toBeNull();
+    const reason = document.getElementById(described!);
+    expect(reason).not.toBeNull();
+    expect(reason!.textContent).toContain('Add at least one party to the register.');
+    expect(reason).toContainElement(screen.getByRole('button', { name: 'Add a party' }));
+  });
+
+  it('uses body 17px, labels 15px at weight 600 and helpers 14px, with 44 px fields', () => {
+    setup({ stalePreview: true, changedSinceSnapshot: false });
+    const heading = screen.getByRole('heading', { name: 'The order and the facts' });
+    const card = heading.closest('.card') as HTMLElement;
+    const intro = screen.getByText('Paste the impugned order and the bare facts as you have them. The interview follows.');
+    expect(intro.style.fontSize).toBe('17px');
+    for (const label of ['Impugned order', 'Bare facts']) {
+      const labelElement = document.querySelector(`label[for="${screen.getByRole('textbox', { name: label }).id}"]`) as HTMLElement;
+      expect(labelElement.style.fontSize, label).toBe('15px');
+      expect(labelElement.style.fontWeight, label).toBe('600');
+    }
+    for (const box of screen.getAllByRole('textbox')) {
+      expect(box.style.fontSize).toBe('17px');
+      expect(box.style.minHeight).toBe('44px');
+    }
+    const stale = screen.getByText('The preview is out of date. Refresh it before you send.');
+    expect(stale.style.fontSize).toBe('14px');
+    expect(card).not.toBeNull();
   });
 });
 

@@ -124,18 +124,24 @@ describe('the screens outside an open draft, at their edges', () => {
     await goTo('Drafts');
     // A draft exists, so the new-draft form opens from its button beside the heading.
     await userEvent.click(await screen.findByRole('button', { name: '+ New draft' }));
+    // The two common starts are radio rows of their own; every other definition sits behind "Other document types".
+    expect(screen.getByRole('radio', { name: 'Writ petition' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Stay application only' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Other document types' }));
     const picker = await screen.findByLabelText('Document type');
-    const ids = ALL_DEFINITIONS.map((definition) => definition.id);
+    const others = ALL_DEFINITIONS.filter((definition) => definition.id !== 'petition' && definition.id !== 'stay');
+    const pickerIds = within(picker).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
+    // Together the two rows and the picker offer the registry itself, in its order: nothing invented and nothing left out.
+    expect([...['petition', 'stay'], ...pickerIds]).toEqual(ALL_DEFINITIONS.map((definition) => definition.id));
+    expect(pickerIds).toEqual(others.map((definition) => definition.id));
 
-    for (const definition of ALL_DEFINITIONS) {
+    for (const definition of others) {
       await userEvent.selectOptions(picker, definition.id);
       expect(picker).toHaveValue(definition.id);
       const badge = screen.queryByText('Not yet confirmed');
       if (definition.confirmed) expect(badge).not.toBeInTheDocument();
       else expect(badge).toBeInTheDocument();
     }
-    // The list the picker offers is the registry itself, in its order: nothing invented here and nothing left out.
-    expect(within(picker).getAllByRole('option').map((option) => (option as HTMLOptionElement).value)).toEqual(ids);
   });
 
   it('stores the same type id from a Hindi screen', async () => {
@@ -144,10 +150,9 @@ describe('the screens outside an open draft, at their edges', () => {
     const store = fakeStore();
     render(<App {...props(fakeAuth(sessionA).auth, store.store)} />);
     await goTo('मसौदे');
-    const picker = await screen.findByLabelText('दस्तावेज़ का प्रकार');
-    await userEvent.selectOptions(picker, 'stay');
+    await userEvent.click(await screen.findByRole('radio', { name: 'केवल स्थगन प्रार्थना-पत्र' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'शीर्षक' }), 'Invented stay');
-    await userEvent.click(screen.getByRole('button', { name: 'मसौदा बनाएँ' }));
+    await userEvent.click(screen.getByRole('button', { name: 'मसौदा बनाकर खोलें' }));
 
     await vi.waitFor(() =>
       expect(store.store.put).toHaveBeenCalledWith(

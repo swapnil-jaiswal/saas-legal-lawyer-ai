@@ -68,4 +68,12 @@ describe('runSection: facts rule comes from the document type, not the catalogue
     expect(call).not.toHaveBeenCalled();
   });
 
+  // Review 6: the refusal names the stage 6 place of the facts, in the catalogue's words, never the old Entry tab.
+  it('says where to confirm a fact in the stage 6 words', async () => {
+    const { result } = await run('facts', matter(), []);
+    expect(result).toMatchObject({ ok: false, code: 'invalid_output',
+      message: 'Confirm at least one fact in the Brief step Facts and dates first.' });
+    expect(JSON.stringify(result)).not.toContain('Entry tab');
+  });
+
 });

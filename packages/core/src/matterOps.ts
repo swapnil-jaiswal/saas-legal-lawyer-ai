@@ -177,6 +177,17 @@ const readHidden = (value: unknown, field: string, errors: string[]): true | und
   return undefined
 }
 
+// The unchosen-role flag of a party added in the register (matter.ts). False is the one value that means anything:
+// it is written back as it was read, so the flag survives a save, a backup and a sync, and the party still asks for a
+// role after a reload. An absent key, true and null are all "role chosen" and write no key at all, so an older draft
+// and a party whose role was chosen save back exactly as they were. Any other value is a bad field and is refused.
+const readRoleChosen = (value: unknown, field: string, errors: string[]): false | undefined => {
+  if (value === undefined || value === null || value === true) return undefined
+  if (value === false) return false
+  errors.push(`${field} is not true or false`)
+  return undefined
+}
+
 const parseParties = (value: unknown, errors: string[]): Party[] => {
   const list = readList(value, 'parties', errors)
   if (list === null) return []
@@ -199,12 +210,14 @@ const parseParties = (value: unknown, errors: string[]): Party[] => {
       if (text !== undefined) particulars[field] = text
     }
     const hidden = readHidden(raw.hidden, `${at}.hidden`, errors)
+    const roleChosen = readRoleChosen(raw.roleChosen, `${at}.roleChosen`, errors)
     parties.push({
       id, role, order, name,
       aliases: readTextList(raw.aliases, `${at}.aliases`, errors),
       description: readText(raw.description, `${at}.description`, errors),
       ...particulars,
       ...(hidden === true ? { hidden: true as const } : {}),
+      ...(roleChosen === false ? { roleChosen: false as const } : {}),
     })
   })
   return parties

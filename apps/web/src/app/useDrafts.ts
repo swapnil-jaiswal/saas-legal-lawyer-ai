@@ -107,7 +107,8 @@ export interface DraftsApi {
   retry(): void;
   reload(): Promise<void>;
   isOpen(store: DraftStore): boolean;
-  createDraft(input: NewDraftInput): Promise<void>;
+  /** Writes a new draft and answers its id once the list holds it; null when it was not written. */
+  createDraft(input: NewDraftInput): Promise<string | null>;
   updateMeta(id: string, patch: MetaPatch): Promise<void>;
   removeDraft(id: string): Promise<void>;
   connectDrive(): void;
@@ -322,9 +323,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   }, [reload]);
 
   const createDraft = useCallback(
-    async (input: NewDraftInput): Promise<void> => {
+    async (input: NewDraftInput): Promise<string | null> => {
       const current = accountRef.current;
-      if (current === null) return;
+      if (current === null) return null;
 
       const at = now();
       // A named paper in the page values is the paper the draft is set on as well: decision 8 of pageFormat.ts.
@@ -365,10 +366,11 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         await current.store.put({ schemaVersion: 1, meta, body });
       } catch {
         if (accountRef.current?.generation === current.generation) setNotice(NEW_DRAFT_LOST);
-        return;
+        return null;
       }
-      if (accountRef.current?.generation !== current.generation) return;
+      if (accountRef.current?.generation !== current.generation) return null;
       await reload();
+      return accountRef.current?.generation === current.generation ? meta.id : null;
     },
     [now, newId, reload],
   );

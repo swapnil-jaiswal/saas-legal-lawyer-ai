@@ -54,13 +54,14 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
 
   // Export gate items, each naming the step that clears it.
   citations: 'Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.',
-  sworn_basis: 'A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set" in the sections named here.',
+  sworn_basis: 'A paragraph that is sworn to has no basis. Open the Draft stage and choose one for every paragraph that says "Not set" in the sections named here.',
   revision_missing: 'The version chosen for a section is not saved. Open the section and choose a version, then export again.',
   annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',
   format_unconfirmed: 'The format has not been confirmed. Confirm it in the template, then export again.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
-  details_missing: 'Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.',
+  details_missing: 'Some case details are empty. Fill them in under Brief, or the file will show a line to write on.',
+  party_role_missing: 'A party has no role chosen yet. Open Brief, choose a role for each party named here, then export again.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
   dates_unconfirmed: 'Some dates on the list are not confirmed, so the file leaves them out. Confirm them, then export again.',
   dates_not_printed: 'A date you entered for this document is not in the text, so the file does not show it. Write the date in the text, then export again.',

@@ -256,7 +256,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               onChange={(event) => setConfirm(event.target.value)}
             />
           </p>
-          <button type="submit" disabled={exporting} style={buttonStyle}>
+          <button type="submit" className="btn-primary" disabled={exporting} style={buttonStyle}>
             <Icon name="download" size={18} />
             {t('backup.export_button')}
           </button>
@@ -318,7 +318,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               }}
             />
           </p>
-          <button type="submit" disabled={importing} style={buttonStyle}>
+          <button type="submit" className="btn-primary" disabled={importing} style={buttonStyle}>
             <Icon name="upload" size={18} />
             {t('backup.import_button')}
           </button>
