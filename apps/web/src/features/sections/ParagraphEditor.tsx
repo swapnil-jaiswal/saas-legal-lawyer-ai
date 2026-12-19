@@ -11,7 +11,11 @@
 // Design stage 6, decision 6.6: while the box holds words that differ from what it opened with, the edit is reported
 // to the unsaved-edits store so a change of stage or Close can offer to save it. Cancel with unfinished words shows
 // the inline choice instead of dropping them at once; with no change, Cancel still closes at once.
-import { useId, useRef, useState } from 'react';
+//
+// Piece PB1 (the single Dictate bar): the box names itself by the paragraph's label ("Paragraph 4") and gives the
+// Draft stage as its tab, so the bar can bring it on screen. Escape asks first while the bar is dictating into this
+// box as well, because closing the box would take away the target the dictated text is waiting for.
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
@@ -20,6 +24,14 @@ import { Icon } from '../../ui/Icon';
 import { UnsavedChoice } from '../../ui/UnsavedChoice';
 import { useReportUnsaved } from '../../app/unsavedEdits';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { useDictationBar } from '../dictation/dictationBar';
+import type { DictationBarPhase } from '../dictation/dictationBar';
+
+// Phases in which the bar holds a dictation session for its target: the microphone is on, pieces are being written,
+// or the text waits for Insert. A session in 'error' with text stays in 'review', so it is covered too.
+const IN_PROGRESS: ReadonlySet<DictationBarPhase> = new Set<DictationBarPhase>([
+  'asking', 'listening', 'writing', 'review', 'paused',
+]);
 
 // The paragraph number sits in a narrow left margin beside its text, as on a filed petition.
 const textRowStyle: CSSProperties = {
@@ -89,8 +101,22 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
   // True while Cancel has raised the inline choice for words that differ from the stored ones (decision 6.6).
   const [asking, setAsking] = useState(false);
   const key = pendingKey(paragraph.id);
+  const boxKey = `paragraph:${paragraph.id}:text`;
   // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed, as Save reads.
   const pending = typing !== null && typing.trim() !== paragraph.text;
+  // The bar is dictating into this box (listening, writing, or holding text for Insert): closing the box now would
+  // leave that text without the box it was meant for.
+  const bar = useDictationBar();
+  const dictating = bar !== null && bar.target?.boxKey === boxKey && IN_PROGRESS.has(bar.phase);
+  // Something unfinished would be dropped by closing the box: typed words that differ from the stored ones, or a
+  // dictation session in progress for this box.
+  const atRisk = pending || dictating;
+
+  // The confirmation has no point once nothing is at risk any more (the bar was discarded elsewhere, or the words
+  // were put back): the question goes with it.
+  useEffect(() => {
+    if (!atRisk && asking) setAsking(false);
+  }, [atRisk, asking]);
 
   // Cancel and Discard: the stored words come back on the screen and the unfinished words in the browser are dropped.
   const discard = (): void => {
@@ -100,10 +126,10 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
     setTyping(null);
   };
 
-  // Save keeps the words as typed: only the ends are trimmed, and blank words are refused here, so an edit never
-  // empties a paragraph the file has to print. It answers whether the words are stored (or needed no storing): a
-  // refusal keeps the box and its words open, so a guarded change of stage or Close does not go ahead.
-  const save = (): boolean => {
+  // Stores the words as typed, keeping the box open: only the ends are trimmed, and blank words are refused here, so
+  // an edit never empties a paragraph the file has to print. It answers whether the words are stored (or needed no
+  // storing): a refusal keeps the box and its words open, so a guarded change of stage or Close does not go ahead.
+  const store = (): boolean => {
     if (typing === null) return true;
     const text = typing.trim();
     if (text === '') {
@@ -113,8 +139,6 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
     if (text === paragraph.text) {
       setProblem(false);
       pendingEdits.delete(key);
-      setAsking(false);
-      setTyping(null);
       return true;
     }
     // The core edit decides the ids of new parts and returns the snapshot for Undo; the box never works them out.
@@ -127,6 +151,12 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
     setUndo(before);
     setProblem(false);
     pendingEdits.delete(key);
+    return true;
+  };
+
+  // Save stores the words and closes the box.
+  const save = (): boolean => {
+    if (!store()) return false;
     setAsking(false);
     setTyping(null);
     return true;
@@ -199,13 +229,13 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
           pendingEdits.set(key, value);
         }}
         onKeyDown={(event) => {
-          // Escape is Cancel: with unfinished words it raises the same choice, otherwise it closes the box at once.
-          // Ctrl (or Cmd) with Enter saves, as many editors do.
+          // Escape is Cancel: with unfinished words or dictation in progress it raises the choice, otherwise it
+          // closes the box at once. Ctrl (or Cmd) with Enter saves, as many editors do.
           // While an input method is composing (Hindi typing), Escape and Enter belong to it: nothing here acts.
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Escape') {
             event.preventDefault();
-            if (pending) setAsking(true);
+            if (atRisk) setAsking(true);
             else discard();
           }
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -223,10 +253,11 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
             setTyping(next);
             pendingEdits.set(key, next);
           }}
-          boxKey={`paragraph:${paragraph.id}:text`}
+          boxKey={boxKey}
           disabled={disabled}
           placement="bar"
-          label={t('paragraph_edit.text_label')}
+          label={label === undefined ? t('paragraph_edit.text_label') : t('paragraph_edit.dictation_label', { label })}
+          tab="draft"
         />
         <button type="button" className="btn-primary" onClick={save} disabled={disabled}>
           {t('paragraph_edit.save')}
@@ -235,12 +266,24 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
           {t('paragraph_edit.cancel')}
         </button>
       </div>
-      {asking && pending ? (
+      {asking && atRisk ? (
         <div style={choiceStyle}>
           <UnsavedChoice
-            onSave={() => { setAsking(false); if (!save()) textRef.current?.focus(); }}
+            onSave={() => {
+              setAsking(false);
+              // While the bar is dictating into this box the box stays open after a save, so the dictated text
+              // still has its target to go into. Otherwise Save stores the words and closes the box.
+              if (dictating) {
+                store();
+                textRef.current?.focus();
+              } else if (!save()) textRef.current?.focus();
+            }}
             onKeep={() => { setAsking(false); textRef.current?.focus(); }}
-            onDiscard={discard}
+            onDiscard={() => {
+              // Discard drops the dictated words too, once the advocate has said so: the box that held them goes.
+              if (dictating) bar?.discard();
+              discard();
+            }}
           />
         </div>
       ) : null}

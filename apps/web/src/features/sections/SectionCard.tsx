@@ -351,7 +351,9 @@ export const SectionCard = ({
               boxKey={`section:${spec.id}:instruction`}
               disabled={busy}
               placement="bar"
-              label={t('sections.revision_instruction')}
+              // Piece PB1: the label names the section's box, and the box gives the Draft stage as its tab.
+              label={t('sections.dictation_instruction', { section: titleInLang(t, spec.title) })}
+              tab="draft"
             />
             <button
               type="button"
