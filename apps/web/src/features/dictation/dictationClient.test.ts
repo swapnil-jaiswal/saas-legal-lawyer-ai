@@ -30,6 +30,11 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 
+const pieceIdIn = (fetchImpl: ReturnType<typeof vi.fn>, call: number): string => {
+  const init = (fetchImpl.mock.calls[call] as unknown as [string, RequestInit])[1];
+  return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+};
+
 describe('dictation client', () => {
   it('makes base64 of raw bytes', () => {
     expect(encodeBase64(new Uint8Array([]))).toBe('');
@@ -147,14 +152,17 @@ describe('dictation client', () => {
     const back = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(answer('back'));
     expect(await make(back).send(piece([1]))).toEqual({ ok: true, text: 'back', secondsLeftToday: 100 });
 
+    // PR 48 a: a 200 body that cannot be read is retried once with the SAME piece id, so the relay's repeat
+    // answer (its stored piece state) is used and the audio can never be charged a second time.
     const odd = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '{}' }));
     expect(await make(odd).send(piece([1]))).toEqual({ ok: false, error: 'body_unreadable' });
-    expect(odd).toHaveBeenCalledTimes(1);
+    expect(odd).toHaveBeenCalledTimes(2);
+    expect(pieceIdIn(odd, 0)).toBe(pieceIdIn(odd, 1));
 
-    // A 200 whose body cannot be read may already have been counted: a distinct, retryable failure.
     const cut = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '{"text":"cut' }));
     expect(await make(cut).send(piece([1]))).toEqual({ ok: false, error: 'body_unreadable' });
-    expect(cut).toHaveBeenCalledTimes(1);
+    expect(cut).toHaveBeenCalledTimes(2);
+    expect(pieceIdIn(cut, 0)).toBe(pieceIdIn(cut, 1));
 
     const thrown = vi.fn(async () => ({
       ok: true,
@@ -165,7 +173,8 @@ describe('dictation client', () => {
       },
     }));
     expect(await make(thrown).send(piece([1]))).toEqual({ ok: false, error: 'body_unreadable' });
-    expect(thrown).toHaveBeenCalledTimes(1);
+    expect(thrown).toHaveBeenCalledTimes(2);
+    expect(pieceIdIn(thrown, 0)).toBe(pieceIdIn(thrown, 1));
 
     // A part the relay refuses as too long (400 bad_request) is not retryable in the same way.
     const badRequest = vi.fn(async () => refusal(400, 'bad_request'));
@@ -288,6 +297,109 @@ describe('dictation client', () => {
     const busy = vi.fn(async () => refusal(503, 'dictation_service_busy'));
     expect(await make(busy).send(piece([1]))).toEqual({ ok: false, error: 'service_busy' });
     expect(busy).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the relay answer to a same-id repeat when a 200 body breaks after the relay settled the piece (PR 48 a)', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => {
+          throw new Error('stream broke');
+        },
+      })
+      .mockResolvedValueOnce(answer('recovered words', 55));
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(await client.send(piece([9]))).toEqual({ ok: true, text: 'recovered words', secondsLeftToday: 55 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(pieceIdIn(fetchImpl, 0)).toBe(pieceIdIn(fetchImpl, 1));
+  });
+
+  it('reports an already charged piece from the repeat answer instead of starting a new paid piece', async () => {
+    const brokenBody = {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => {
+        throw new Error('stream broke');
+      },
+    };
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(brokenBody)
+      .mockResolvedValueOnce(refusal(409, 'dictation_piece_charged'));
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(await client.send(piece([9]))).toEqual({ ok: false, error: 'piece_charged' });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(pieceIdIn(fetchImpl, 0)).toBe(pieceIdIn(fetchImpl, 1));
+  });
+
+  it('covers reading the 200 body with the same 75 s deadline and retries a stalled body with the same piece id', async () => {
+    vi.useFakeTimers();
+    try {
+      let stall!: (value: string) => void;
+      const stalledBody = new Promise<string>((resolve) => {
+        stall = resolve;
+      });
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, status: 200, statusText: 'OK', text: () => stalledBody })
+        .mockResolvedValueOnce(answer('after stall', 44));
+      const client = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const sent = client.send(piece([1]));
+      let settled = false;
+      void sent.then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(74_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await sent).toEqual({ ok: true, text: 'after stall', secondsLeftToday: 44 });
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(pieceIdIn(fetchImpl, 0)).toBe(pieceIdIn(fetchImpl, 1));
+      stall('too late');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('times out a body that stalls after 200 twice as timed_out, keeping one piece id', async () => {
+    vi.useFakeTimers();
+    try {
+      const never = () => new Promise<string>(() => undefined);
+      const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', text: never }));
+      const client = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const sent = client.send(piece([1]));
+      await vi.advanceTimersByTimeAsync(75_000);
+      await vi.advanceTimersByTimeAsync(75_000);
+      expect(await sent).toEqual({ ok: false, error: 'timed_out' });
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(pieceIdIn(fetchImpl, 0)).toBe(pieceIdIn(fetchImpl, 1));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renews the piece id only when asked, while an automatic network retry keeps it', () => {
