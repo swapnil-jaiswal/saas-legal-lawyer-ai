@@ -443,7 +443,7 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '22-dictate.md',
     subject: 'the Dictate button',
-    mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text', 'हिंदी में', 'Devanagari',
+    mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text to check', 'हिंदी में', 'Devanagari',
       'before you start', 'still uses its seconds'],
     mustQuote: [
       'Dictate',
@@ -451,19 +451,20 @@ export const PAGES: readonly PageSpec[] = [
       'Arzi does not store the sound.',
       'Names you speak are not masked in the sound.',
       'Continue',
-      'Cancel',
+      'Not now',
       'English',
       'Hindi (beta)',
       'Mixed',
       'Stop',
-      'Recording',
-      'Dictated text',
-      'Check numbers, dates, sections and names.',
+      'Listening',
+      'Writing what you said…',
+      'Ready to review',
+      'Dictated text to check',
       'Insert',
       'Discard',
-      'One part could not be transcribed',
-      'Try again',
-      'Leave it out',
+      'Undo insert',
+      'Retry (counts again)',
+      'Type instead',
       'Your time for dictation today is used up. Come back tomorrow.',
     ],
   },
@@ -539,13 +540,15 @@ describe('the dictate page', () => {
     expect(text).toContain('cannot be changed while Arzi records');
   });
 
-  it('lists the boxes that have Dictate, and only those boxes, with where the button sits', () => {
+  it('names the one Dictate button, where it sits, and lists the boxes that take dictation, and only those', () => {
     const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toContain('one "Dictate" button for the whole draft');
+    expect(flat).toContain('in the workspace header on a laptop, and at the bottom of the screen on a phone or a touch tablet');
     expect(flat).toContain(
-      'in the action row for the section instruction, the paragraph editor, each fact, each chronology event and each question answer',
+      'the section instruction, the paragraph editor, each fact, each chronology event and each question answer',
     );
     expect(flat).toContain(
-      "under the box for the bare facts, each interview answer, the interim relief, and the diary's order note and to-do",
+      "the box for the bare facts, each interview answer, the interim relief, and the diary's order note and to-do",
     );
     expect(flat).not.toContain('impugned order');
     expect(flat).not.toContain('court or judge');
