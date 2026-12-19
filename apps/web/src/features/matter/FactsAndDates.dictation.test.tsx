@@ -1,6 +1,6 @@
 // Dictate targets in the facts and dates editor, the paste screen and the interview, box by box.
-// Each fact and each chronology event gets its own target, labelled with its number; the pasted order has none;
-// bare facts, interview answers and interim relief have theirs, each named for its box.
+// Each fact and each chronology event gets its own target, labelled with its number; the impugned order and the bare
+// facts, the interview answers and the interim relief have theirs, each named for its box.
 import type { RefObject } from 'react';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -95,21 +95,26 @@ const pasteProps = (): PasteEntryProps => ({
 });
 
 describe('PasteEntry Dictate targets', () => {
-  it('gives no target to the pasted order and one to the bare facts box', () => {
+  it('gives the impugned order and the bare facts boxes their own targets on the Brief stage', () => {
     withLang(<PasteEntry {...pasteProps()} />);
     const order = screen.getByRole('textbox', { name: 'Impugned order' });
-    expect(order.parentElement!.querySelector('.box-dictation, .dictate__button')).toBeNull();
+    const facts = screen.getByRole('textbox', { name: 'Bare facts' });
     const all = boxList();
-    expect(all).toHaveLength(1);
+    expect(all.map((box) => box.boxKey)).toEqual(['paste:impugned_order', 'paste:bare_facts']);
     expect(new Set(all.map((box) => box.boxKey)).size).toBe(all.length);
-    expect(all[0]).toMatchObject({ boxKey: 'paste:bare_facts', label: 'Bare facts', tab: 'brief' });
-    expect(all[0]!.placement).toBeUndefined();
+    expect(boxFor('paste:impugned_order')).toMatchObject({
+      boxKey: 'paste:impugned_order', label: 'Impugned order', tab: 'brief',
+    });
+    expect(boxFor('paste:impugned_order').boxRef?.current).toBe(order);
+    expect(boxFor('paste:bare_facts')).toMatchObject({ boxKey: 'paste:bare_facts', label: 'Bare facts', tab: 'brief' });
+    expect(boxFor('paste:bare_facts').boxRef?.current).toBe(facts);
+    for (const box of all) expect(box.placement).toBeUndefined();
     expect(document.querySelector('.box-dictation, .dictate__button')).toBeNull();
   });
 
-  it('names the bare facts box in Hindi', () => {
+  it('names the impugned order and the bare facts boxes in Hindi', () => {
     withLang(<PasteEntry {...pasteProps()} />, 'hi');
-    expect(boxList()[0]?.label).toBe('मूल तथ्य');
+    expect(boxList().map((box) => box.label)).toEqual(['आक्षेपित आदेश', 'मूल तथ्य']);
   });
 });
 

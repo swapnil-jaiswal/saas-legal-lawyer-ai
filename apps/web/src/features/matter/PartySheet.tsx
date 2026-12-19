@@ -8,6 +8,7 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import { SideSheet } from '../../ui/SideSheet';
+import { BoxDictation } from '../dictation/BoxDictation';
 import './parties.css';
 
 // The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
@@ -200,6 +201,7 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode
   // Cancel unmounts the button that holds the focus: the focus goes back to Remove, never to the page body. The question
   // and the actions are keyed apart, so the Cancel button is never quietly reused as Remove and this is said here.
   const removeRef = useRef<HTMLButtonElement>(null);
+  const descriptionRef = useRef<HTMLInputElement>(null);
   const backToRemove = useRef(false);
   // The confirm step puts the focus on Cancel, so the safe choice is the one under the finger.
   useEffect(() => {
@@ -213,6 +215,8 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode
 
   if (party === null) return null;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
+  const descriptionLabel = t('parties.register.description');
+  const descriptionBoxLabel = party.name.trim() === '' ? descriptionLabel : `${party.name}: ${descriptionLabel}`;
 
   return (
     <SideSheet open={open} title={title} onClose={onClose} width={480} closeLabel={t('stagesix_parties.close')}>
@@ -263,14 +267,23 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode
         <Fold title={t('stagesix_parties.address_details')} level={3}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${roleId}-description`}>
-              {t('parties.register.description')}
+              {descriptionLabel}
             </label>
             <input
               id={`${roleId}-description`}
+              ref={descriptionRef}
               style={controlStyle}
               type="text"
               value={party.description}
               onChange={(event) => onPatch({ description: event.target.value })}
+            />
+            <BoxDictation
+              boxRef={descriptionRef}
+              value={party.description}
+              onChange={(next) => onPatch({ description: next })}
+              boxKey={`party:${party.id}:description`}
+              label={descriptionBoxLabel}
+              tab="brief"
             />
           </div>
 

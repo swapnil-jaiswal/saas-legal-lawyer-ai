@@ -477,3 +477,12 @@
     display: none;
   }
 }
+
+/* The round foot mic (features/dictation/DictationMicButton, body[data-dictation-mic="on"] while it is shown) floats
+   over the page and can cover the lower part of a focused box. The scrolling main area keeps room at its foot for the
+   mic, so the last box scrolls clear of it: the mic's height, its offset from the foot, and 16 px over. */
+body[data-dictation-mic="on"] .app-layout .app-layout__main {
+  --foot-mic-height: 72px;
+  --foot-mic-offset: 12px;
+  padding-bottom: calc(var(--foot-mic-height) + var(--foot-mic-offset) + 16px + env(safe-area-inset-bottom, 0px));
+}

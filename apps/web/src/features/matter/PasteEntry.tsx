@@ -59,6 +59,7 @@ export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
   stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile }: PasteEntryOwnProps) => {
   const fieldId = useId();
+  const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
   // "Upload the order" sits inside the order box (final polish) and opens the file reader under it; the box itself
   // stays mounted either way, so nothing typed is lost.
@@ -112,10 +113,19 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         </div>
         <textarea
           id={orderId}
+          ref={orderRef}
           style={controlStyle}
           rows={8}
           value={orderText}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange({ orderText: event.target.value })}
+        />
+        <BoxDictation
+          boxRef={orderRef}
+          value={orderText}
+          onChange={(next) => onChange({ orderText: next })}
+          boxKey="paste:impugned_order"
+          label={t('facts.impugned_order')}
+          tab="brief"
         />
         {uploadOpen && orderFile !== undefined ? (
           <div id={uploadId} style={orderFileStyle}>
