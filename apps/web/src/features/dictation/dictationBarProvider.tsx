@@ -981,8 +981,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setInsertUnavailable(false)
     startErrorRef.current = null
     setReviewing(false)
-    // A new run starts with no composition open: a flag left set by an earlier session would hold every piece.
-    setComposing(false)
+    // The composition flag is not cleared here: the textarea can stay shown from review into listening, and its
+    // compositionend still places a held piece. commitInsert, discard and the bar's hide cleanup end it (SV-opus).
     lockedRef.current = true
     startedAtRef.current = null
     setElapsedMs(0)

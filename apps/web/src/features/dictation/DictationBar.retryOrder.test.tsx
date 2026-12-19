@@ -992,6 +992,17 @@ describe('retry keeps the order of the dictated pieces', () => {
     expect(screen.getByLabelText('box-Order note')).toHaveValue('one two three')
   })
 
+  it('keeps a held piece when Dictate starts a run before compositionend', async () => {
+    const box = await heldPieceWhileComposing()
+    // On a phone the bar's own Dictate is pressed without the textarea losing focus first.
+    await clickNamed('Dictate')
+    await act(async () => {
+      fireEvent.compositionEnd(box, { target: { value: 'one three more', selectionStart: 14, selectionEnd: 14 } })
+      await flush()
+    })
+    expect(barNow().text).toBe('one two three more')
+  })
+
   it('places the next session reply after Insert ran before compositionend (H2)', async () => {
     await heldPieceWhileComposing()
     await clickNamed('Insert into Order note')
