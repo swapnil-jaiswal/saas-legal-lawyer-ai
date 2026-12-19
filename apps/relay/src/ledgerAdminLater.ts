@@ -411,6 +411,7 @@ export const createAdminLaterLedger: CreateAdminLaterLedger = (ns) => {
       post<AdminLaterResults['adminLaterRead']>({ op: 'adminLaterRead', session, nowMs, read }),
     act: (session: AdminSessionClaim, nowMs: number, idempotencyId: string, act: AdminLaterAct, bodyHash: string) =>
       post<AdminLaterResults['adminLaterAct']>({ op: 'adminLaterAct', session, nowMs, idempotencyId, bodyHash, act }),
+    // Answers with no allowed account are never sent here: not counted, on purpose (review H1; LW-1 N4).
     noteOutcome: (event: TallyEvent) => post<null>({ op: 'noteOutcome', event }).then(() => undefined),
     getMeAdmin: (account, month: MonthKey, day: string) =>
       post<AdminLaterResults['getMeAdmin']>({ op: 'getMeAdmin', account, month, day }),

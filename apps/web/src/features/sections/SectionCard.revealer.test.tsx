@@ -1,6 +1,7 @@
 // Piece Q2 (revealer contract): SectionCard registers revealers with useDictationRevealer for its paragraphs'
 // 'paragraph:' boxKeys (opening that paragraph's editor) and for its 'section:<id>:instruction' box, so "Show
 // <label>" can reopen a folded box.
+import type { RefObject } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
@@ -8,15 +9,30 @@ import { DictationTargetContext } from '../dictation/dictationBar';
 import type { DictationRevealer, DictationTargetRegistry } from '../dictation/dictationBar';
 import { SectionCard } from './SectionCard';
 
-type BoxProps = { boxKey: string; label?: string; tab?: string; disabled?: boolean; placement?: string };
+type BoxProps = {
+  boxKey: string; label?: string; tab?: string; disabled?: boolean; placement?: string;
+  boxRef?: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
+};
 const boxes = vi.hoisted(() => new Map<string, BoxProps>());
 
-vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: BoxProps) => {
-    boxes.set(props.boxKey, props);
+// L1: keyed by mounted instance, not boxKey, so a repeated box (or a repeated key) is never collapsed into one entry.
+vi.mock('../dictation/BoxDictation', async () => {
+  const { useEffect, useId } = await import('react');
+  const BoxDictation = (props: BoxProps) => {
+    const id = useId();
+    boxes.set(id, props);
+    useEffect(() => () => { boxes.delete(id); }, [id]);
     return null;
-  },
-}));
+  };
+  return { BoxDictation };
+});
+
+const boxList = (): BoxProps[] => [...boxes.values()];
+const boxFor = (boxKey: string): BoxProps => {
+  const found = boxList().filter((box) => box.boxKey === boxKey);
+  expect(found).toHaveLength(1);
+  return found[0]!;
+};
 
 const revealers = new Map<string, DictationRevealer>();
 const register = vi.fn(() => () => {});
@@ -87,13 +103,15 @@ describe('SectionCard dictation revealers', () => {
   it('registers a revealer for its paragraph boxes and one for its revision instruction box', () => {
     mount();
     expect([...revealers.keys()].sort()).toEqual(['paragraph:', 'section:facts:instruction']);
-    expect(boxes.get('section:facts:instruction')).toMatchObject({
+    expect(boxList()).toHaveLength(1);
+    expect(new Set(boxList().map((box) => box.boxKey)).size).toBe(boxList().length);
+    expect(boxFor('section:facts:instruction')).toMatchObject({
       boxKey: 'section:facts:instruction',
       label: 'Facts: what to change',
       tab: 'draft',
       disabled: false,
     });
-    expect(boxes.get('section:facts:instruction')!.placement).toBeUndefined();
+    expect(boxFor('section:facts:instruction').placement).toBeUndefined();
     // No per-box Dictate strip is drawn any more; the single bar owns the button.
     expect(document.querySelector('.box-dictation, .dictate__button')).toBeNull();
   });
@@ -183,5 +201,7 @@ describe('SectionCard dictation revealers', () => {
       </DictationTargetContext.Provider>,
     );
     expect(revealers.get('section:facts:instruction')!('section:facts:instruction')).toBe(false);
+    // L1: the unmounted card's box is gone from the record, and a card with no draft registers none.
+    expect(boxList()).toHaveLength(0);
   });
 });

@@ -1,7 +1,7 @@
 // Piece Q2 (Opus M1 / DeepSeek M2): a paragraph's Dictate label names its section, so two editors open on one Draft
 // screen (Facts and Affidavit both number from 1) never carry the same label, and an unnumbered paragraph names its
 // section and its position (or closing paragraph) instead of a bare "Paragraph text".
-import type { ReactElement } from 'react';
+import type { ReactElement, RefObject } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,17 +9,29 @@ import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import { UiLangProvider } from '../../i18n/language';
 import { SectionCard } from './SectionCard';
 
-type BoxProps = { boxKey: string; label?: string; tab?: string; placement?: string };
+type BoxProps = {
+  boxKey: string; label?: string; tab?: string; placement?: string;
+  boxRef?: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
+};
 const boxes = vi.hoisted(() => new Map<string, BoxProps>());
 
-vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: BoxProps) => {
-    boxes.set(props.boxKey, props);
+// L1: keyed by mounted instance, not boxKey, so a repeated box (or a repeated key) is never collapsed into one entry.
+vi.mock('../dictation/BoxDictation', async () => {
+  const { useEffect, useId } = await import('react');
+  const BoxDictation = (props: BoxProps) => {
+    const id = useId();
+    boxes.set(id, props);
+    useEffect(() => () => { boxes.delete(id); }, [id]);
     return null;
-  },
-}));
+  };
+  return { BoxDictation };
+});
 
 const boxList = (): BoxProps[] => [...boxes.values()];
+const uniqueKeys = (): void => {
+  const keys = boxList().map((box) => box.boxKey);
+  expect(new Set(keys).size).toBe(keys.length);
+};
 const paragraphLabels = (): string[] =>
   boxList().filter((box) => box.boxKey.startsWith('paragraph:')).map((box) => box.label ?? '');
 
@@ -100,6 +112,7 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
     await openAllEditors('affidavit', 1);
 
     expect(screen.getAllByRole('textbox', { name: 'Paragraph text' })).toHaveLength(3);
+    uniqueKeys();
     const textboxLabels = new Map(boxList().map((box) => [box.boxKey, box.label ?? '']));
     expect(textboxLabels.get('paragraph:f1:text')).toBe('Facts: paragraph 1');
     expect(textboxLabels.get('paragraph:f2:text')).toBe('Facts: paragraph 2');
@@ -126,6 +139,7 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
       'तथ्य: अनुच्छेद 1',
       'शपथपत्र: अनुच्छेद 1',
     ]));
+    uniqueKeys();
   });
 
   it('uses the section title and position for an unnumbered section such as Synopsis', async () => {
@@ -139,6 +153,7 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
       'Synopsis: paragraph 1', 'Synopsis: paragraph 2',
     ]));
     expect(paragraphLabels()).not.toContain('Paragraph text');
+    uniqueKeys();
   });
 
   it('calls the unnumbered last paragraph of a numbered section its closing paragraph', async () => {
@@ -151,5 +166,6 @@ describe('ParagraphEditor Dictate labels on one Draft screen', () => {
     expect(paragraphLabels()).toEqual(expect.arrayContaining([
       'Application for stay: paragraph 1', 'Application for stay: closing paragraph',
     ]));
+    uniqueKeys();
   });
 });

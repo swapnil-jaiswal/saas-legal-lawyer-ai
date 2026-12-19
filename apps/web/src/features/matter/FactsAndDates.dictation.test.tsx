@@ -1,6 +1,7 @@
 // Dictate targets in the facts and dates editor, the paste screen and the interview, box by box.
 // Each fact and each chronology event gets its own target, labelled with its number; the pasted order has none;
 // bare facts, interview answers and interim relief have theirs, each named for its box.
+import type { RefObject } from 'react';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChronologyEntry, Fact, InterviewAnswer } from '@arzi/core/matter';
@@ -10,17 +11,30 @@ import { FactsAndDates } from './FactsAndDates';
 import { PasteEntry } from './PasteEntry';
 import { Interview } from './Interview';
 
-type BoxProps = { boxKey: string; label?: string; tab?: string; maxLength?: number; placement?: string };
+type BoxProps = {
+  boxKey: string; label?: string; tab?: string; maxLength?: number; placement?: string;
+  boxRef?: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
+};
 const boxes = vi.hoisted(() => new Map<string, BoxProps>());
 
-vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: BoxProps) => {
-    boxes.set(props.boxKey, props);
+// L1: keyed by mounted instance, not boxKey, so a repeated box (or a repeated key) is never collapsed into one entry.
+vi.mock('../dictation/BoxDictation', async () => {
+  const { useEffect, useId } = await import('react');
+  const BoxDictation = (props: BoxProps) => {
+    const id = useId();
+    boxes.set(id, props);
+    useEffect(() => () => { boxes.delete(id); }, [id]);
     return null;
-  },
-}));
+  };
+  return { BoxDictation };
+});
 
 const boxList = (): BoxProps[] => [...boxes.values()];
+const boxFor = (boxKey: string): BoxProps => {
+  const found = boxList().filter((box) => box.boxKey === boxKey);
+  expect(found).toHaveLength(1);
+  return found[0]!;
+};
 
 beforeEach(() => {
   boxes.clear();
@@ -49,7 +63,12 @@ describe('FactsAndDates Dictate targets', () => {
     withLang(<FactsAndDates {...factsProps()} />);
     const all = boxList();
     expect(all.map((box) => box.boxKey)).toEqual(['fact:f1:text', 'fact:f2:text', 'event:c1:event']);
+    expect(new Set(all.map((box) => box.boxKey)).size).toBe(all.length);
     expect(all.map((box) => box.label)).toEqual(['Fact 1', 'Fact 2', 'Event 1']);
+    // L2: Fact 1's label is tied to the first fact's textbox, not to another box's.
+    const factBoxes = screen.getAllByRole('textbox', { name: 'Fact' });
+    expect(factBoxes).toHaveLength(2);
+    expect(boxFor('fact:f1:text').boxRef?.current).toBe(factBoxes[0]);
     // DDEC 2: every box on the facts step names the stage it lives on, and its label is never empty or repeated.
     for (const box of all) {
       expect(box.tab).toBe('brief');
@@ -65,6 +84,7 @@ describe('FactsAndDates Dictate targets', () => {
   it('names facts and events with their numbers in Hindi', () => {
     withLang(<FactsAndDates {...factsProps()} />, 'hi');
     expect(boxList().map((box) => box.label)).toEqual(['तथ्य 1', 'तथ्य 2', 'घटना 1']);
+    expect(new Set(boxList().map((box) => box.boxKey)).size).toBe(boxList().length);
   });
 });
 
@@ -81,6 +101,7 @@ describe('PasteEntry Dictate targets', () => {
     expect(order.parentElement!.querySelector('.box-dictation, .dictate__button')).toBeNull();
     const all = boxList();
     expect(all).toHaveLength(1);
+    expect(new Set(all.map((box) => box.boxKey)).size).toBe(all.length);
     expect(all[0]).toMatchObject({ boxKey: 'paste:bare_facts', label: 'Bare facts', tab: 'brief' });
     expect(all[0]!.placement).toBeUndefined();
     expect(document.querySelector('.box-dictation, .dictate__button')).toBeNull();
@@ -102,6 +123,7 @@ describe('Interview Dictate targets', () => {
     withLang(<Interview {...interviewProps()} />);
     const all = boxList();
     expect(all).toHaveLength(8);
+    expect(new Set(all.map((box) => box.boxKey)).size).toBe(all.length);
     expect(all[0]).toMatchObject({
       boxKey: 'interview:territorial_jurisdiction:answer', label: 'Territorial jurisdiction', tab: 'brief',
     });
@@ -122,5 +144,6 @@ describe('Interview Dictate targets', () => {
     const labels = boxList().map((box) => box.label);
     expect(labels[0]).toBe('क्षेत्रीय अधिकारिता');
     expect(labels[7]).toBe('अंतरिम राहत');
+    expect(new Set(boxList().map((box) => box.boxKey)).size).toBe(boxList().length);
   });
 });
