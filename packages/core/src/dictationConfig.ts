@@ -57,5 +57,10 @@ export const parseDictationLimits: ParseDictationLimits = (limitsJson) => {
   const account = source.dictationSecondsPerDayPerAccount
   const total = source.dictationSecondsPerDayTotal
   if (!isPositiveWholeNumber(account) || !isPositiveWholeNumber(total)) return null
-  return { secondsPerDayPerAccount: account, secondsPerDayTotal: total } satisfies DictationLimits
+  // The override cap factor travels with the dictation limits so a dictation claim clamps a stored override by
+  // the same live setting as the other claims. Missing keeps the default; a damaged value turns dictation off.
+  const factor = source.overrideMaxFactor
+  if (factor === undefined) return { secondsPerDayPerAccount: account, secondsPerDayTotal: total } satisfies DictationLimits
+  if (!isPositiveWholeNumber(factor) || factor > 20) return null
+  return { secondsPerDayPerAccount: account, secondsPerDayTotal: total, overrideMaxFactor: factor } satisfies DictationLimits
 }

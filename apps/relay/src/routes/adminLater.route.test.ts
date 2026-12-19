@@ -33,6 +33,7 @@ const limits: Limits = {
   ikSpendCapMicroUsdTotal: 10_000_000,
 }
 const limitsJson = JSON.stringify({ ...limits, dictationSecondsPerDayPerAccount: 120, dictationSecondsPerDayTotal: 1200 })
+const parsedLimits: Limits = { ...limits, overrideMaxFactor: 4, overrideAccountsMax: 25 }
 const dictationLimits = { secondsPerDayPerAccount: 120, secondsPerDayTotal: 1200 }
 
 const env: Env = {
@@ -127,7 +128,7 @@ type LaterFake = AdminLaterLedger & {
 
 function fakeLaterLedger(o: { read?: AdminLaterLedger['read']; act?: AdminLaterLedger['act'] } = {}): LaterFake {
   const read: AdminLaterLedger['read'] = async () => ({
-    ok: true, value: { email: ADVOCATE, days: [], override: {}, base: {} } as AdminRefusalsResponse,
+    ok: true, value: { email: ADVOCATE, days: [], override: {}, base: {}, overrideMaxFactor: 4, overrideAccountsMax: 25 } as AdminRefusalsResponse,
   })
   const act: AdminLaterLedger['act'] = async () => ({
     ok: true, value: { result: 'applied', before: {}, after: { draftsPerMonth: 12 } }, kvStep: null,
@@ -272,6 +273,7 @@ describe('adminLater: the two reads', () => {
     const mem = memoryKv(baseEntries())
     const value: AdminRefusalsResponse = {
       email: ADVOCATE, days: [{ day: '2030-01-15', counts: { quota_exceeded: 2 } }], override: {}, base: {},
+      overrideMaxFactor: 4, overrideAccountsMax: 25,
     }
     const ledger = fakeLaterLedger({ read: async () => ({ ok: true, value }) })
     const res = await handleAdminRoute(post('refusals', { email: 'Advocate@Example.com' }), env, depsFor(mem.kv, ledger), 'refusals')
@@ -280,7 +282,7 @@ describe('adminLater: the two reads', () => {
     const expectedRead: AdminLaterRead = {
       view: 'refusals',
       advocate: { email: ADVOCATE, account: ADVOCATE_SUB, allowed: true, bound: true },
-      month: '2030-01', day: '2030-01-15', limits, dictationLimits,
+      month: '2030-01', day: '2030-01-15', limits: parsedLimits, dictationLimits,
     }
     expect(ledger.read).toHaveBeenCalledTimes(1)
     const [session, nowMs, read] = ledger.read.mock.calls[0] as [AdminSessionClaim, number, AdminLaterRead]
@@ -321,7 +323,7 @@ describe('adminLater: the two acts', () => {
     const expectedAct: AdminLaterAct = {
       act: 'setOverride',
       advocate: { email: ADVOCATE, account: ADVOCATE_SUB, allowed: true, bound: true },
-      override, month: '2030-01', day: '2030-01-15', limits, dictationLimits,
+      override, month: '2030-01', day: '2030-01-15', limits: parsedLimits, dictationLimits,
     }
     expect(act).toEqual(expectedAct)
     const canonical = '{"email":"' + ADVOCATE + '","override":{"draftsPerMonth":12}}'

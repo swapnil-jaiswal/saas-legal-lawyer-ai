@@ -29,6 +29,7 @@ const session: AdminSessionClaim = {
 }
 const advocate = { email: EMAIL, account: ACC, allowed: true, bound: true }
 const ID = (n: number) => `0f0e0d0c-0b0a-4908-8706-0504030201${String(n).padStart(2, '0')}`
+const emailOf = (n: number): string => 'advocate' + String(n) + '@' + 'example.com'
 
 function store() {
   const data = new Map<string, unknown>()
@@ -95,6 +96,76 @@ describe('setOverride', () => {
       .toEqual({ ok: false, reason: 'bonus_cap_reached' })
     expect(s.snapshot()).toBe(before)
   })
+
+  it('uses the parsed overrideMaxFactor: a factor of 6 allows 60 where the default refuses 41', () => {
+    const s = store()
+    const six = { ...adminLimits, limits: { ...limits, overrideMaxFactor: 6 } }
+    expect(s.run(act(ID(7), { act: 'setOverride', advocate, override: { draftsPerMonth: 60 }, ...six })))
+      .toMatchObject({ ok: true, value: { result: 'applied', after: { draftsPerMonth: 60 } } })
+    expect(s.run(act(ID(8), { act: 'setOverride', advocate, override: { draftsPerMonth: 61 }, ...six })))
+      .toEqual({ ok: false, reason: 'bonus_cap_reached' })
+  })
+
+  it('uses the parsed overrideMaxFactor: a factor of 2 refuses 21', () => {
+    const s = store()
+    const two = { ...adminLimits, limits: { ...limits, overrideMaxFactor: 2 } }
+    expect(s.run(act(ID(9), { act: 'setOverride', advocate, override: { draftsPerMonth: 20 }, ...two })))
+      .toMatchObject({ ok: true, value: { result: 'applied', after: { draftsPerMonth: 20 } } })
+    expect(s.run(act(ID(10), { act: 'setOverride', advocate, override: { draftsPerMonth: 21 }, ...two })))
+      .toEqual({ ok: false, reason: 'bonus_cap_reached' })
+  })
+
+  it('uses the parsed overrideAccountsMax: with 3, three accounts hold one and a fourth is refused', () => {
+    const s = store()
+    const three = { ...adminLimits, limits: { ...limits, overrideAccountsMax: 3 } }
+    for (let i = 1; i <= 3; i++) {
+      const who = { email: emailOf(i), account: `sub-30${i}`, allowed: true, bound: true }
+      expect(s.run(act(ID(10 + i), { act: 'setOverride', advocate: who, override: { draftsPerMonth: 20 }, ...three })))
+        .toMatchObject({ ok: true, value: { result: 'applied' } })
+    }
+    const fourth = { email: emailOf(4), account: 'sub-304', allowed: true, bound: true }
+    expect(s.run(act(ID(14), { act: 'setOverride', advocate: fourth, override: { draftsPerMonth: 20 }, ...three })))
+      .toEqual({ ok: false, reason: 'bonus_cap_reached' })
+    expect(s.data.get('overrideAccounts')).toHaveLength(3)
+  })
+
+  it('lowering the count below the stored list keeps every stored override, blocks new accounts, and allows one after a clear', () => {
+    const s = store()
+    s.data.set('overrideAccounts', ['sub-401', 'sub-402', 'sub-403'])
+    s.data.set(overrideKey('sub-401'), { draftsPerMonth: 20 })
+    s.data.set(overrideKey('sub-402'), { draftsPerMonth: 20 })
+    s.data.set(overrideKey('sub-403'), { draftsPerMonth: 20 })
+    const two = { ...adminLimits, limits: { ...limits, overrideAccountsMax: 2 } }
+    const stored = { email: 'advocate@example.com', account: 'sub-403', allowed: true, bound: true }
+    // A stored account stays and may still change its override.
+    expect(s.run(act(ID(20), { act: 'setOverride', advocate: stored, override: { draftsPerMonth: 30 }, ...two })))
+      .toMatchObject({ ok: true, value: { result: 'applied', after: { draftsPerMonth: 30 } } })
+    expect(s.data.get(overrideKey('sub-403'))).toEqual({ draftsPerMonth: 30 })
+    // No new account while the list is over the lowered count.
+    const fresh = { email: emailOf(5), account: 'sub-405', allowed: true, bound: true }
+    expect(s.run(act(ID(21), { act: 'setOverride', advocate: fresh, override: { draftsPerMonth: 10 }, ...two })))
+      .toEqual({ ok: false, reason: 'bonus_cap_reached' })
+    // Clearing one drops the list to 2, still at the lowered count: a new account is still refused.
+    expect(s.run(act(ID(22), { act: 'setOverride', advocate: stored, override: {}, ...two })))
+      .toMatchObject({ ok: true, value: { result: 'applied' } })
+    expect(s.data.get('overrideAccounts')).toEqual(['sub-401', 'sub-402'])
+    expect(s.run(act(ID(23), { act: 'setOverride', advocate: fresh, override: { draftsPerMonth: 10 }, ...two })))
+      .toEqual({ ok: false, reason: 'bonus_cap_reached' })
+    // One clear more leaves room under the count.
+    const second = { email: emailOf(2), account: 'sub-402', allowed: true, bound: true }
+    expect(s.run(act(ID(24), { act: 'setOverride', advocate: second, override: {}, ...two })))
+      .toMatchObject({ ok: true, value: { result: 'applied' } })
+    expect(s.data.get('overrideAccounts')).toEqual(['sub-401'])
+    expect(s.run(act(ID(25), { act: 'setOverride', advocate: fresh, override: { draftsPerMonth: 10 }, ...two })))
+      .toMatchObject({ ok: true, value: { result: 'applied' } })
+  })
+
+  it('the refusals read carries the live settings from the parsed limits', () => {
+    const s = store()
+    const six = { ...adminLimits, limits: { ...limits, overrideMaxFactor: 6, overrideAccountsMax: 3 } }
+    const res = s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'refusals', advocate, ...six } })
+    expect(res).toMatchObject({ ok: true, value: { overrideMaxFactor: 6, overrideAccountsMax: 3 } })
+  })
 })
 
 describe('reads and the tally', () => {
@@ -107,7 +178,7 @@ describe('reads and the tally', () => {
     expect(s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'refusals', advocate, ...adminLimits } }))
       .toEqual({ ok: true, value: { email: EMAIL, days: [{ day: DAY, counts: { quota_exceeded: 1 } }], override: {},
         base: { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000,
-          secondsPerDayPerAccount: 600 } } })
+          secondsPerDayPerAccount: 600 }, overrideMaxFactor: 4, overrideAccountsMax: 25 } })
     expect(s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } }))
       .toEqual({ ok: true, value: { days: [{ day: DAY, counts: { quota_exceeded: 1, internal: 1 } }] } })
   })

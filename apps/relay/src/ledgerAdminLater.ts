@@ -14,6 +14,7 @@ import type { AdminActResponse } from '@arzi/core/apiAdmin'
 import {
   OVERRIDE_ACCOUNTS_MAX,
   OVERRIDE_FIELDS,
+  OVERRIDE_MAX_FACTOR,
   type AdminRefusalsResponse,
   type LimitOverride,
   type OverrideField,
@@ -199,7 +200,12 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
     ikSpendCapMicroUsdPerAccount: read.limits.ikSpendCapMicroUsdPerAccount,
   }
   if (read.dictationLimits !== null) base.secondsPerDayPerAccount = read.dictationLimits.secondsPerDayPerAccount
-  const value: AdminRefusalsResponse = { email: read.advocate.email, days, override, base }
+  // The live override settings of this request's parsed limits, for the screen to show beside the fields.
+  const value: AdminRefusalsResponse = {
+    email: read.advocate.email, days, override, base,
+    overrideMaxFactor: read.limits.overrideMaxFactor ?? OVERRIDE_MAX_FACTOR,
+    overrideAccountsMax: read.limits.overrideAccountsMax ?? OVERRIDE_ACCOUNTS_MAX,
+  }
   return stampPinned(
     { result: { ok: true, value }, writes: new Map(gate.writes) },
     gate.writes, op.session.email,
@@ -227,7 +233,11 @@ function applySetOverride(values: ReadonlyMap<string, unknown>, act: Extract<Adm
     if (accounts.includes(account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== account))
   } else {
     if (!accounts.includes(account)) {
-      if (accounts.length >= OVERRIDE_ACCOUNTS_MAX) return refused('bonus_cap_reached')
+      // The request's parsed LIMITS_JSON setting (overrideAccountsMax, default 25). Lowering it never removes a
+      // stored override: accounts already over the new count keep theirs (and may still change it), but no NEW
+      // account can be added until a clear or a remove brings the list under the count.
+      const maxAccounts = act.limits.overrideAccountsMax ?? OVERRIDE_ACCOUNTS_MAX
+      if (accounts.length >= maxAccounts) return refused('bonus_cap_reached')
       writes.set(OVERRIDE_ACCOUNTS, [...accounts, account])
     }
     writes.set(overrideKey(account), clean)

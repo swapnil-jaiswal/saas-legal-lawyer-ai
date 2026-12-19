@@ -91,7 +91,7 @@ describe('ledgerOverride: keys, reading and applying', () => {
       .toEqual({ secondsPerDayPerAccount: 120, secondsPerDayTotal: 300 })
   })
 
-  it('checkOverride: up to OVERRIDE_MAX_FACTOR times the base, any lower value, nothing else', () => {
+  it('checkOverride: up to the parsed factor times the base, any lower value, nothing else', () => {
     expect(checkOverride({}, limits, dictationLimits)).toBeNull()
     expect(checkOverride({ draftsPerMonth: 8, secondsPerDayPerAccount: 240 }, limits, dictationLimits)).toBeNull()
     expect(checkOverride({ draftsPerMonth: 0 }, limits, dictationLimits)).toBeNull()
@@ -103,6 +103,30 @@ describe('ledgerOverride: keys, reading and applying', () => {
     expect(checkOverride({ pagesPerDocument: 3 } as never, limits, dictationLimits)).toBe('bad_value')
     // Dictation off (no dictation limits): a seconds override cannot be checked, so it is refused.
     expect(checkOverride({ secondsPerDayPerAccount: 10 }, limits, null)).toBe('bad_value')
+  })
+
+  it('checkOverride and applyOverride use the parsed factor: 2x and 6x', () => {
+    const two: Limits = { ...limits, overrideMaxFactor: 2 }
+    expect(checkOverride({ draftsPerMonth: 4, secondsPerDayPerAccount: 120 }, two, dictationLimits)).toBeNull()
+    expect(checkOverride({ draftsPerMonth: 5 }, two, dictationLimits)).toBe('too_high')
+    expect(checkOverride({ secondsPerDayPerAccount: 121 }, two, dictationLimits)).toBe('too_high')
+    expect(applyOverride(two, { draftsPerMonth: 100 }).draftsPerMonth).toBe(4)
+    const twoDictation: DictationLimits = { ...dictationLimits, overrideMaxFactor: 2 }
+    expect(applyOverride(twoDictation, { secondsPerDayPerAccount: 1000 }).secondsPerDayPerAccount).toBe(120)
+    const six: Limits = { ...limits, overrideMaxFactor: 6 }
+    expect(checkOverride({ draftsPerMonth: 12, secondsPerDayPerAccount: 360 }, six, dictationLimits)).toBeNull()
+    expect(checkOverride({ draftsPerMonth: 13 }, six, dictationLimits)).toBe('too_high')
+    expect(applyOverride(six, { draftsPerMonth: 100 }).draftsPerMonth).toBe(12)
+    // Dictation limits carry the factor on their own path too.
+    expect(applyOverride({ ...dictationLimits, overrideMaxFactor: 6 }, { secondsPerDayPerAccount: 1000 }))
+      .toEqual({ ...dictationLimits, overrideMaxFactor: 6, secondsPerDayPerAccount: 360 })
+  })
+
+  it('lowering the factor below a stored override keeps the stored value and caps it when read', () => {
+    const stored = { draftsPerMonth: 10 }
+    expect(applyOverride({ ...limits, overrideMaxFactor: 6 }, stored).draftsPerMonth).toBe(10)
+    expect(applyOverride({ ...limits, overrideMaxFactor: 2 }, stored).draftsPerMonth).toBe(4)
+    expect(readOverride(new Map([[overrideKey(A), stored]]), A)).toEqual(stored)
   })
 })
 

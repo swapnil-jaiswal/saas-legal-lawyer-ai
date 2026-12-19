@@ -414,6 +414,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
                 <RefusalHistory days={later.view.days} />
                 <section aria-labelledby="admin-override-title">
                   <h3 id="admin-override-title">Limits</h3>
+                  <p className="admin-quiet">
+                    {`Overrides may be up to ${later.view.overrideMaxFactor}× the base limit; at most ${later.view.overrideAccountsMax} accounts can hold one.`}
+                  </p>
                   <OverrideForm
                     email={email}
                     current={later.view.override}

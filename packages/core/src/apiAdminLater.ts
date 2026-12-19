@@ -23,9 +23,11 @@ export const OVERRIDE_FIELDS: readonly OverrideField[] = [
  *  month (and day, for dictation) until changed. A missing field keeps the base limit. The month's bonus is added on
  *  top: effective = (override ?? base) + bonus. An empty object means no override (the key is deleted). */
 export type LimitOverride = Partial<Readonly<Record<OverrideField, number>>>
-/** An override may be at most this many times the base limit (a lower value, down to 0, is always allowed). */
+/** Default cap when LIMITS_JSON omits `overrideMaxFactor`: an override may be at most this many times the base limit
+ *  (a lower value, down to 0, is always allowed). A present setting is a whole number 1 to 20. */
 export const OVERRIDE_MAX_FACTOR = 4 as const
-/** At most this many accounts hold an override at once (`overrideAccounts`). */
+/** Default cap when LIMITS_JSON omits `overrideAccountsMax`: at most this many accounts hold an override at once
+ *  (`overrideAccounts`). A present setting is a whole number 1 to 500. */
 export const OVERRIDE_ACCOUNTS_MAX = 25 as const
 
 /** POST /v1/admin/set-override. override {} clears it. Over the cap: 409 bonus_cap_reached. A never-signed-in email
@@ -53,10 +55,13 @@ export interface RefusalDay { day: string; counts: Partial<Record<RefusalCode, n
 
 /** POST /v1/admin/refusals {email}: the advocate page's later block. days: newest first, at most REFUSAL_KEEP_DAYS
  *  rows, days with no refusal left out. override: the stored override ({} for none). base: the base limits the
- *  override replaces (dictation absent while dictation is off), for the form's placeholders and the cap. */
+ *  override replaces (dictation absent while dictation is off), for the form's placeholders and the cap.
+ *  overrideMaxFactor and overrideAccountsMax: the live settings the request's parsed limits carry, for the screen
+ *  to show (never the code defaults). */
 export interface AdminRefusalsRequest { email: string }
 export interface AdminRefusalsResponse {
   email: string; days: RefusalDay[]; override: LimitOverride; base: Partial<Record<OverrideField, number>>
+  overrideMaxFactor: number; overrideAccountsMax: number
 }
 
 // ---- (9) error counts by code ----------------------------------------------------------------------------------

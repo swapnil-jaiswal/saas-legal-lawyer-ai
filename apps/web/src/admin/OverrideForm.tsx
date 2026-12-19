@@ -64,7 +64,7 @@ const failureText = (
 ): string => {
   if (call.kind === 'network') return 'The connection failed. Retry is safe; the change is not applied twice.';
   if (call.status === 503) return 'The change did not finish. Retry is safe; it is not applied twice.';
-  if (call.code === 'bonus_cap_reached') return 'That value is above the cap: at most four times the base limit.';
+  if (call.code === 'bonus_cap_reached') return 'That value is above the cap the relay allows. Use a lower value and try again.';
   if (call.code === 'bad_request') return 'The relay did not accept these values. Check them and try again.';
   if (call.code === 'rate_limited') return 'Too many changes in a short time. Wait a while, then try again.';
   return `The relay refused the change (${call.code}).`;

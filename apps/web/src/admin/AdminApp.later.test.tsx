@@ -60,7 +60,11 @@ const REFUSALS: AdminRefusalsResponse = {
   override: { draftsPerMonth: 20 },
   base: { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000,
     secondsPerDayPerAccount: 600 },
+  overrideMaxFactor: 4,
+  overrideAccountsMax: 25,
 };
+
+const REFUSALS_6_3: AdminRefusalsResponse = { ...REFUSALS, overrideMaxFactor: 6, overrideAccountsMax: 3 };
 
 const ok = <T,>(value: T): Promise<{ ok: true; value: T }> => Promise.resolve({ ok: true as const, value });
 
@@ -141,6 +145,18 @@ describe('AdvocateDrawer: later block', () => {
     }));
     await waitFor(() => expect(l.refusals).toHaveBeenCalledTimes(2));
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the live override limits from the server answer, never the 4x / 25 defaults', async () => {
+    const c = makeClient();
+    const l = makeLater({ refusals: vi.fn((): Promise<AdminCall<AdminRefusalsResponse>> => ok(REFUSALS_6_3)) });
+    render(
+      <AdvocateDrawer row={ROW} client={c} onClose={vi.fn()} onChanged={vi.fn()} newId={vi.fn(() => ID)} laterClient={l} />,
+    );
+    expect(await screen.findByText('Overrides may be up to 6× the base limit; at most 3 accounts can hold one.'))
+      .toBeInTheDocument();
+    expect(screen.queryByText(/4× the base limit/)).toBeNull();
+    expect(screen.queryByText(/at most 25 accounts/)).toBeNull();
   });
 
   it('asks for nothing while closed and renders no later block without the later client', async () => {
