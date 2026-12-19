@@ -1127,7 +1127,7 @@ describe('ledgerAdmin: every allow KV write under the lock (SG8)', () => {
     const values = seeded()
     superseded(values)
     // Another change holds a stale lock (the DO accepted a takeover at 61 s but never finished).
-    values.set(lockKey, { idempotencyId: 'id-other', seq: 3, atMs: NOW + 10, token: '7f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b' })
+    values.set(lockKey, { idempotencyId: 'id-other', seq: 3, atMs: NOW + 10, token: 'lock-of-other' })
     const retry = applyAdminOp(values, {
       op: 'adminAct', session, nowMs: NOW + 70_001, idempotencyId: 'id-a', bodyHash: 'hash-a',
       act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
@@ -1140,7 +1140,7 @@ describe('ledgerAdmin: every allow KV write under the lock (SG8)', () => {
     expect(retry.writes.get(lockKey)).toEqual({
       idempotencyId: 'id-a', seq: 1, atMs: NOW + 70_001, token: (retry.result as { lockToken?: string }).lockToken,
     })
-    expect((retry.result as { lockToken?: string }).lockToken).not.toBe('7f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b')
+    expect((retry.result as { lockToken?: string }).lockToken).not.toBe('lock-of-other')
   })
 
   it('a conflict is refused busy with nothing written while another fresh change holds the lock', () => {
@@ -1199,7 +1199,7 @@ describe('ledgerAdmin: every allow KV write under the lock (SG8)', () => {
     // The same id with a token that is not the lock's token: busy too, nothing written.
     const wrong = applyAdminOp(values, {
       op: 'adminAct', session, nowMs: NOW + 5, idempotencyId: 'id-a', bodyHash: 'hash-a',
-      act: { act: 'allowRepairDone', email: EMAIL, token: '00000000-0000-4000-8000-000000000000' } as unknown as AdminAct,
+      act: { act: 'allowRepairDone', email: EMAIL, token: 'lock-of-nobody' } as unknown as AdminAct,
     })
     expect(wrong.result).toEqual({ ok: false, reason: 'busy' })
     expect(wrong.writes.size).toBe(0)

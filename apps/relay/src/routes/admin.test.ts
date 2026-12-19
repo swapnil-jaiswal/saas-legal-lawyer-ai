@@ -571,7 +571,7 @@ describe('handleAdminRoute: pause', () => {
 
 describe('handleAdminRoute: allow-add and allow-remove', () => {
   /** SG9: the lock token the fake DO grants to each request (a real DO returns crypto.randomUUID()). */
-  const LOCK_TOKEN = '11111111-1111-4111-8111-111111111111'
+  const LOCK_TOKEN = 'lock-of-route'
   const kvStepAct = (kvStep: KvStep, value: AdminActResponse<boolean> = { result: 'applied', before: false, after: true }): AdminLedger['act'] =>
     async (_session, _nowMs, _idempotencyId, act) => act.act === 'allowStart'
       ? { ok: true, value, kvStep, lockToken: LOCK_TOKEN }

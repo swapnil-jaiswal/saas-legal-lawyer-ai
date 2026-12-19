@@ -465,7 +465,7 @@ describe('the latest completed allow-list change per email (SOLC PR 46 MEDIUM)',
 })
 
 describe('the per-email in-flight allow-list lock (SG7, SG9)', () => {
-  const TOKEN = '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b'
+  const TOKEN = 'lock-of-holder'
   it('names adminAllowBusy:<email>, reads the lock with its request token and reads null when none is stored', () => {
     expect(adminAllowBusyKey(EMAIL)).toBe(`adminAllowBusy:${EMAIL}`)
     const data = new Map<string, unknown>()
