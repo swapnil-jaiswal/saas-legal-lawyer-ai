@@ -918,6 +918,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     pendingOpenByRef.current = 'list';
   }, [drafts.openId, sessionSub]);
 
+  // An account change cancels an awaited "Close anyway" or switch: the flush it waits on can answer under the
+  // new account, and its answer must not open the previous account's draft. This is its own effect, so an
+  // openId change never cancels a switch started in the same tick.
+  useEffect(() => {
+    switchSeq.current += 1;
+  }, [sessionSub]);
+
   // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
   // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
   // if dictation is still waiting, the microphone stops and the page asks first, remembering the target draft and its
