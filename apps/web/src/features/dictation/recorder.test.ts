@@ -697,6 +697,7 @@ describe('recorder', () => {
     expect(stopped).toBe(true);
     // Stopped before the recorder opened: nothing was recorded and the microphone was handed back.
     expect(h.recorders).toHaveLength(0);
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a piece when the AudioContext stops running in the middle of it', async () => {

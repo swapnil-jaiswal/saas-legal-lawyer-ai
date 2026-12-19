@@ -454,6 +454,18 @@ describe('DictationReviewBar', () => {
     Object.defineProperty(window, 'innerHeight', { value: originalHeight, configurable: true })
   })
 
+  it('says Starting the microphone in Hindi', () => {
+    render(
+      <UiLangProvider value="hi">
+        <DictationBarContext.Provider value={makeBar({ elapsedMs: 0, micStarting: true })}>
+          <DictationReviewBar force />
+        </DictationBarContext.Provider>
+      </UiLangProvider>,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('माइक्रोफ़ोन चालू हो रहा है…')
+    expect(screen.queryByText(/Starting the microphone/)).toBeNull()
+  })
+
   it('speaks Hindi through the interface language with no English left on the bar', () => {
     const view = render(
       <UiLangProvider value="hi">
