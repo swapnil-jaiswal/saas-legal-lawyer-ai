@@ -19,7 +19,9 @@ export interface DictationNoticeSheetProps {
 }
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]'
-const FALLBACK_FOCUS = '.dictation-toolbar__button:not([disabled])'
+// The header's Dictate button, or on a narrow screen (where that one is hidden) the mic at the foot.
+const FALLBACK_FOCUS =
+  '.dictation-toolbar__button--dictate:not([disabled]):not([hidden]), .dictation-mic__button:not([disabled])'
 
 const isTouchScreen = (): boolean =>
   typeof window !== 'undefined' &&

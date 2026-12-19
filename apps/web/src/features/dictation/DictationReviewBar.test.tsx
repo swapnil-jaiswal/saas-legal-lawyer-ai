@@ -72,9 +72,21 @@ describe('DictationReviewBar', () => {
     expect(forced.container.firstChild).not.toBeNull()
   })
 
-  it.each(['listening', 'writing', 'review', 'paused', 'error'] as const)('shows the bar in %s', (phase) => {
+  it.each(['writing', 'review', 'paused', 'error'] as const)('shows the bar in %s', (phase) => {
     renderBar(makeBar({ phase }), { force: true })
     expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toBeInTheDocument()
+  })
+
+  it('keeps no empty box while listening, and shows the box with the first words', () => {
+    const view = renderBar(makeBar({ phase: 'listening', text: '' }), { force: true })
+    expect(screen.getByRole('region', { name: 'Dictate' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Dictated text to check' })).toBeNull()
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'listening', text: 'The plaintiff' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toHaveValue('The plaintiff')
   })
 
   it('shows five sound bars that sit down at level 0 and Listening with a hidden timer', () => {

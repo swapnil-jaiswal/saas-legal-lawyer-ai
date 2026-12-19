@@ -141,12 +141,19 @@ const openFactsStep = async (page: Page, title: string): Promise<void> => {
 /** The one Dictate button, inside the draft header. */
 const headerDictate = (page: Page) =>
   page.locator('.draft-header').getByRole('button', { name: DICTATE, exact: true });
+/** Below the laptop width: the mic at the foot of the screen. */
+const footMic = (page: Page) => page.locator('.dictation-mic').getByRole('button', { name: DICTATE, exact: true });
+/** The Dictate control for this width: the header button on a laptop, the foot mic on a phone. */
+const dictateFor = (page: Page, phone: boolean) => (phone ? footMic(page) : headerDictate(page));
+/** Stop for this width: in the header on a laptop, in the listening bar on a phone. */
+const stopFor = (page: Page, phone: boolean) =>
+  (phone ? page.locator('.dictation-bar') : page.locator('.draft-header')).getByRole('button', { name: STOP, exact: true });
 
 /** Every visible button and select in the header toolbar and the review bar is at least 44 by 44 px. */
 const expectFortyFour = async (page: Page): Promise<void> => {
   const small = await page.evaluate<{ label: string; width: number; height: number }[]>(`(() => {
     const out = [];
-    for (const el of document.querySelectorAll('.dictation-toolbar button, .dictation-toolbar select, .dictation-bar button, .dictation-bar select')) {
+    for (const el of document.querySelectorAll('.dictation-toolbar button, .dictation-toolbar select, .dictation-bar button, .dictation-bar select, .dictation-mic button')) {
       const style = window.getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = el.getBoundingClientRect();
@@ -172,16 +179,26 @@ for (const viewport of VIEWPORTS) {
 
       const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
       const header = page.locator('.draft-header');
-      const button = headerDictate(page);
+      const phone = viewport.width < 1024;
+      const button = dictateFor(page, phone);
 
-      // One Dictate button, and it lives inside the draft header.
+      // One visible Dictate control: in the draft header on a laptop, at the foot of the screen on a phone.
       await expect(button).toBeVisible();
-      await expect(button).toHaveCount(1);
-      const headerBox = (await header.boundingBox())!;
+      await expect(page.getByRole('button', { name: DICTATE, exact: true })).toHaveCount(1);
       const buttonBox = (await button.boundingBox())!;
-      expect(buttonBox.y, 'the button starts inside the draft header').toBeGreaterThanOrEqual(headerBox.y - 1);
-      expect(buttonBox.y + buttonBox.height, 'the button ends inside the draft header')
-        .toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
+      if (phone) {
+        await expect(headerDictate(page)).toBeHidden();
+        expect(Math.abs(buttonBox.x + buttonBox.width / 2 - viewport.width / 2), 'the mic stands in the middle')
+          .toBeLessThanOrEqual(2);
+        expect(buttonBox.y + buttonBox.height, 'the mic ends inside the window').toBeLessThanOrEqual(viewport.height);
+        const nav = (await page.locator('.app-layout__nav').boundingBox())!;
+        expect(buttonBox.y + buttonBox.height, 'the mic stands above the bottom navigation').toBeLessThanOrEqual(nav.y + 1);
+      } else {
+        const headerBox = (await header.boundingBox())!;
+        expect(buttonBox.y, 'the button starts inside the draft header').toBeGreaterThanOrEqual(headerBox.y - 1);
+        expect(buttonBox.y + buttonBox.height, 'the button ends inside the draft header')
+          .toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
+      }
 
       // Before a box is focused the header asks the advocate to pick one.
       await expect(header.getByText('Click where you want the words to go.')).toBeVisible();
@@ -213,24 +230,28 @@ for (const viewport of VIEWPORTS) {
       const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
       const header = page.locator('.draft-header');
       const bar = page.locator('.dictation-bar');
+      const phone = viewport.width < 1024;
 
-      // Focus the box so the header names it, then press the one Dictate button in the header.
+      // Focus the box so the header names it, then press the one Dictate control.
       await facts.fill('');
       await facts.click();
       await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
-      await headerDictate(page).click();
+      await dictateFor(page, phone).click();
 
-      // Listening: the button in the header says Stop and the review bar at the foot shows Listening.
-      await expect(header.getByRole('button', { name: STOP, exact: true })).toBeVisible({ timeout: 10_000 });
+      // Listening: Stop shows (in the header on a laptop, in the bar on a phone), the bar shows Listening and keeps
+      // no empty box until words arrive.
+      await expect(stopFor(page, phone)).toBeVisible({ timeout: 10_000 });
       await expect(bar).toBeVisible();
       await expect(bar.getByText('Listening…')).toBeVisible();
+      await expect(bar.getByLabel('Dictated text to check')).toBeHidden();
+      if (phone) await expect(footMic(page)).toBeHidden();
       // The timer counts a whole second, so the piece is long enough to be sent; a little more sound for the beep.
       await expect(bar.locator('.dictation-bar__timer')).toHaveText('0:01', { timeout: 10_000 });
       await page.waitForTimeout(400);
       expect(world.dictateCalls).toHaveLength(0);
 
       // Stop: the piece goes to the relay, and the text waits in the review bar, not yet in the box.
-      await header.getByRole('button', { name: STOP, exact: true }).click();
+      await stopFor(page, phone).click();
       const checkBox = bar.getByLabel('Dictated text to check');
       await expect(checkBox).toHaveValue(DICTATED, { timeout: 15_000 });
       await expect(facts, 'the box is unchanged until Insert').toHaveValue('');
@@ -258,7 +279,7 @@ for (const viewport of VIEWPORTS) {
       await expect(facts).toHaveValue(DICTATED);
       await expect(bar).toHaveCount(0);
       await expect(facts).toBeFocused();
-      await expect(header.getByRole('button', { name: DICTATE, exact: true })).toBeVisible();
+      await expect(dictateFor(page, phone)).toBeVisible();
       await expectNoHorizontalScroll(page, viewport.width, `Dictate after Insert on ${viewport.name}`);
     });
   });
@@ -289,21 +310,20 @@ test.describe('phone browser whose sound engine never resumes', () => {
     await openFactsStep(page, 'Invented never resumes');
 
     const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
-    const header = page.locator('.draft-header');
     const bar = page.locator('.dictation-bar');
     await facts.click();
-    await headerDictate(page).click();
+    await footMic(page).click();
 
     // While the permission is pending the bar says the microphone is starting, with no frozen timer.
     await expect(bar.locator('.dictation-bar__listening')).toHaveText('Starting the microphone…', { timeout: 5_000 });
     await expect(bar.getByRole('status')).toHaveText('Starting the microphone…');
     await expect(bar.locator('.dictation-bar__timer')).toHaveCount(0);
-    await expect(header.getByRole('button', { name: STOP, exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(stopFor(page, true)).toBeVisible({ timeout: 10_000 });
     await expect(bar.getByText('Listening…')).toBeVisible({ timeout: 10_000 });
     await expect(bar.locator('.dictation-bar__timer')).toHaveText('0:01', { timeout: 10_000 });
     await page.waitForTimeout(400);
 
-    await header.getByRole('button', { name: STOP, exact: true }).click();
+    await stopFor(page, true).click();
     await expect(bar.getByLabel('Dictated text to check')).toHaveValue(DICTATED, { timeout: 15_000 });
     expect(world.dictateCalls).toHaveLength(1);
   });
@@ -323,8 +343,14 @@ test.describe('touch phone 390x844: notice card and touch wording', () => {
     await expect(header.getByText('Tap where you want the words to go.')).toBeVisible();
     await expect(page.locator('.dictation-toolbar__shortcut')).toHaveCount(0);
 
+    // A tap on the mic before any box is chosen says what to do, and starts nothing.
+    await footMic(page).tap();
+    await expect(page.locator('.dictation-mic').getByRole('status')).toHaveText('Tap a box in the draft first, then tap the mic.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
     await page.getByRole('textbox', { name: FIELD_LABEL, exact: true }).tap();
-    await headerDictate(page).tap();
+    await expect(page.locator('.dictation-mic').getByRole('status')).toHaveCount(0);
+    await footMic(page).tap();
 
     const dialog = page.getByRole('dialog', { name: 'Before you start' });
     await expect(dialog).toBeVisible();
@@ -357,6 +383,6 @@ test.describe('touch phone 390x844: notice card and touch wording', () => {
 
     await cont.tap();
     await expect(dialog).toHaveCount(0);
-    await expect(header.getByRole('button', { name: STOP, exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(stopFor(page, true)).toBeVisible({ timeout: 10_000 });
   });
 });

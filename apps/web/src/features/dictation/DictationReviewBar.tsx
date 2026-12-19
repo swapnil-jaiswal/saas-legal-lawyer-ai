@@ -21,6 +21,7 @@ import {
   useDictationBar,
 } from './dictationBar'
 import type { DictationBarLanguage, DictationBarPhase } from './dictationBar'
+import { useNarrowScreen } from './dictationScreen'
 import './dictationBar.css'
 
 export interface DictationReviewBarProps {
@@ -69,6 +70,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const awayRef = useRef(away)
   awayRef.current = away
   const [viewportBottom, setViewportBottom] = useState(0)
+  const narrow = useNarrowScreen()
 
   const phase: DictationBarPhase = bar?.phase ?? 'idle'
   const listening = phase === 'listening'
@@ -137,6 +139,10 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   else if (phase === 'review') announcement = t('dictation.bar.ready_review')
 
   const shownText = composing ? draft : text
+  // While listening, no empty box: the words' box appears with the first words (owner, 19 Dec 2026).
+  const showEditor = !(listening && shownText === '' && !composing)
+  // Below the laptop width the header's Stop is hidden; Stop stands here, where the mic was.
+  const stopHere = narrow && listening
 
   const atScrollEnd = (box: HTMLTextAreaElement): boolean =>
     box.scrollHeight - box.scrollTop - box.clientHeight <= 4
@@ -256,7 +262,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
 
       {phase === 'writing' ? <p className="dictation-bar__writing">{t('dictation.bar.writing')}</p> : null}
 
-      <div className="dictation-bar__editor">
+      <div className="dictation-bar__editor" hidden={!showEditor}>
         {newest !== null ? (
           <div className="dictation-bar__mirror" aria-hidden="true">
             {text.slice(0, Math.max(0, newest.start))}
@@ -327,28 +333,46 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
         </button>
       ) : null}
 
-      <div className="dictation-bar__actions">
-        <button
-          type="button"
-          className="dictation-bar__btn dictation-bar__btn--primary"
-          disabled={!bar.canInsert}
-          onClick={() => {
-            bar.insert()
-          }}
-        >
-          {insertLabel}
-        </button>
-        <button
-          type="button"
-          className="dictation-bar__btn"
-          disabled={listening}
-          onClick={() => {
-            bar.discard()
-          }}
-        >
-          {t('dictation.preview.discard')}
-        </button>
-      </div>
+      {stopHere ? (
+        <div className="dictation-bar__actions dictation-bar__actions--stop">
+          <button
+            type="button"
+            className="dictation-bar__stop"
+            onMouseDown={(event) => {
+              event.preventDefault()
+            }}
+            onClick={() => {
+              bar.stop()
+            }}
+          >
+            <span className="dictation-bar__stop-square" aria-hidden="true" />
+            {t('dictation.button.stop')}
+          </button>
+        </div>
+      ) : (
+        <div className="dictation-bar__actions">
+          <button
+            type="button"
+            className="dictation-bar__btn dictation-bar__btn--primary"
+            disabled={!bar.canInsert}
+            onClick={() => {
+              bar.insert()
+            }}
+          >
+            {insertLabel}
+          </button>
+          <button
+            type="button"
+            className="dictation-bar__btn"
+            disabled={listening}
+            onClick={() => {
+              bar.discard()
+            }}
+          >
+            {t('dictation.preview.discard')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

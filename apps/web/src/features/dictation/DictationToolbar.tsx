@@ -7,7 +7,9 @@
 // - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
 import { useEffect, useRef, useState } from 'react'
 import type { FC } from 'react'
+import { DictationMicButton } from './DictationMicButton'
 import { DictationNoticeSheet } from './DictationNoticeSheet'
+import { useNarrowScreen, useTouchScreen } from './dictationScreen'
 import { useT } from '../../i18n/language'
 import {
   DICTATION_BAR_ON,
@@ -32,26 +34,7 @@ const isMac = (): boolean => {
   return /Mac OS X|iPhone|iPad|iPod/i.test(agent) && !/Windows|Android|Linux/i.test(agent)
 }
 
-const TOUCH_QUERY = '(hover: none) and (pointer: coarse)'
-
-/** True on a touch-only screen (a phone or tablet without a mouse): no shortcut badge and "Tap" wording there. */
-const useTouchScreen = (): boolean => {
-  const read = (): boolean =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_QUERY).matches
-  const [touch, setTouch] = useState(read)
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
-    const query = window.matchMedia(TOUCH_QUERY)
-    const onChange = (): void => {
-      setTouch(query.matches)
-    }
-    query.addEventListener?.('change', onChange)
-    return () => {
-      query.removeEventListener?.('change', onChange)
-    }
-  }, [])
-  return touch
-}
+const NUDGE_MS = 4000
 
 export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) => {
   const bar = useDictationBar()
@@ -59,6 +42,21 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
   const t = useT()
   const noticeOpen = firstUse !== null && firstUse.open
   const touch = useTouchScreen()
+  // Below the laptop width the mic stands at the foot of the screen instead of the header button.
+  const narrow = useNarrowScreen()
+  // A press with no box chosen says so for a few seconds instead of doing nothing.
+  const [nudge, setNudge] = useState(false)
+  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
+    },
+    [],
+  )
+  const hasTarget = bar !== null && bar.target !== null
+  useEffect(() => {
+    if (hasTarget) setNudge(false)
+  }, [hasTarget])
 
   // The document shortcut reads the newest phase and actions without re-binding on every render.
   const phaseRef = useRef<DictationBarPhase>('idle')
@@ -130,19 +128,38 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
         ) : (
           <button
             type="button"
-            className="dictation-toolbar__button"
+            className="dictation-toolbar__button dictation-toolbar__button--dictate"
             aria-keyshortcuts={ariaShortcut}
             aria-pressed={isStop}
             disabled={writing}
+            hidden={narrow}
             onMouseDown={(event) => {
               // Keeps focus and the caret in the advocate's box (decision 2).
               event.preventDefault()
             }}
             onClick={() => {
-              if (isStop) bar.stop()
-              else if (!writing) bar.start()
+              if (isStop) {
+                bar.stop()
+                return
+              }
+              if (writing) return
+              if (bar.target === null) {
+                setNudge(true)
+                if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
+                nudgeTimer.current = setTimeout(() => {
+                  setNudge(false)
+                }, NUDGE_MS)
+                return
+              }
+              bar.start()
             }}
           >
+            {isStop ? null : (
+              <svg className="dictation-toolbar__mic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7" fill="none" />
+              </svg>
+            )}
             {isStop ? t('dictation.button.stop') : t('dictation.button.dictate')}
           </button>
         )}
@@ -174,8 +191,13 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
         ) : null}
 
         {target === null ? (
-          <span className="dictation-toolbar__target">
+          <span className={nudge ? 'dictation-toolbar__target dictation-toolbar__target--nudge' : 'dictation-toolbar__target'}>
             {t(touch ? 'dictation.bar.choose_target_touch' : 'dictation.bar.choose_target')}
+          </span>
+        ) : null}
+        {nudge && target === null ? (
+          <span className="visually-hidden" role="status">
+            {t('dictation.mic.no_box')}
           </span>
         ) : null}
 
@@ -203,6 +225,8 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
       </div>
 
       <p className="dictation-toolbar__minutes">{minutesLine}</p>
+
+      {narrow && !switchedOff ? <DictationMicButton /> : null}
 
       {/* H1: the first-use notice before the first start on a device, as a modal card over a dimmed page. */}
       {noticeOpen && firstUse !== null ? (
