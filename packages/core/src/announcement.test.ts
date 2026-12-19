@@ -40,6 +40,86 @@ describe('announcementText', () => {
     }
   })
 
+  it('refuses real domains with a known TLD (LW-1 N2)', () => {
+    for (const bad of ['evil.example/x', 'login at evil.example', 'www.x.in', 'site.co.in']) {
+      expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
+  it('refuses short links, any TLD with a path, more TLDs, punctuation after a domain and other dots (LR reviews)', () => {
+    for (const bad of [
+      'bit.ly/x', 'goo.gl/x', 'evil.ru/x', 'evil.click/x', 'login at evil.co.uk', 'pay at bank.uk', 'pay at sbi.bank',
+      'pay at upi.link', 'evil.shop', 'evil.ai', 'evil.top', 'visit evil.com.', 'pay at evil.com, today', '(evil.com)',
+      'evil.com!', 'pay at bank.in.', 'evil.com.au', 'evil\u3002com/x', 'evil\uFF61com/x', 'evil.भारत', 'evil.рф',
+      'evil.xn--p1ai', 'evil.com', 'x.co.in/a', 'pay at bank.in', 'evil.top?q=1', 'evil.example:8080',
+      'rb.gy/x', 'is.gd/x', 'youtu.be/x', 'forms.gle/x', 'evil.win/x', 'evil.win?x', 'evil.win#x', 'evil.win:443',
+      'evil.win\\pay', 'visit 203.0.113.5/pay', 'pay at 203.0.113.5:8080', 'pay at 203.0.113.5', 't.co/x',
+      'evil.org.uk', 'M/s.ABC.com', 's.id/x', 'sh.st/x', 'file.io/x', 'pay at ref.top today', 'mr.com', 'no.com/x',
+      'evil.no.com', 'app.x.com', 'go.x.com/pay', 'foo.t.co/x', 'mr.win/pay', 'S.ID/x', 'no.co:8080', 'smt.click',
+      'सरकार.भारत/pay', 'пример.рф/x', 'пример.рф:8080', 'go 1.1.1.1/x',
+    ]) {
+      expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
+  it('keeps Indian-English abbreviations with no space after the dot (LW-1 N2)', () => {
+    for (const ok of [
+      'Mob.No:12345 for queries.',
+      'Ct.No:5 from Monday.',
+      'Ph.No:12-345 is the office line.',
+      'Mr.Sharma/Ms.Verma will take questions.',
+      'Dr.Sharma/Dr.Gupta on leave.',
+      'File No.Admin/12/2026 is closed.',
+      'Ref.No.Estt/45/2026 dated 01.01.2027.',
+      'Crl.Rev/12/2026 is listed.',
+      'P.S.Saket/New Delhi.',
+      'Is Mr.Sharma?',
+      'Who appears for Mr.Sharma?',
+      'डॉ.शर्मा/श्री वर्मा उपलब्ध रहेंगे।',
+      'Crl.App. No.12/2026 is listed.',
+      'Crl.App.No.12/2026 is listed.',
+      'Misc.App. 4/2026 is listed.',
+      'Rev.Fr.Thomas will attend.',
+      'Mr.De Souza will attend.',
+      'Punjab Natl.Bank matter.',
+      'The Delhi Co-op.Bank Ltd. matter.',
+      'Adv.Pro bono panel.',
+      'From 10.30 a.m.to 1 p.m.',
+      'आदेश जारी हुआ है.भारत सरकार की अधिसूचना देखें।',
+      'Sec.302 IPC, i.e. murder; viz. the charge.',
+      "Hon'ble Court, O.A.No.12/2026 and W.P.(C) 123/2026 on 01.01.2027.",
+      'Sec.to be read with Art.14.',
+      'M/s.ABC/123 is the file.',
+      'Para 4.1.2.3 of the order applies.',
+      'Clause 12.3.4.5 is amended.',
+      'Rule 3.1.2.4 r/w Rule 5.',
+      'Item 1.1.1.1 on the list.',
+      'As per para 10.2.3.4, file now.',
+      'Sub-clause (iv) of 7.2.1.3 applies.',
+      'सरकार.भारत',
+      'See para 3.1.2.10 now.',
+      'पैरा 4.1.2.3 देखें।',
+      'Sr.No:12 is listed.',
+      'Dy.No:1234/2026 is the diary number.',
+      'Prof.Rao/Dr.Iyer will attend.',
+      'Spl.Judge/CBI Court tomorrow.',
+      'Vol.II/Part.III of the record.',
+      'Sec.In force from today.',
+      'F.No.TO/123/2026 is closed.',
+      'Sh.Dev Kumar will attend.',
+      'Mr.Sharma will take questions on Monday.',
+      'Please read the S.No column carefully.',
+      'No.of drafts per month is now 40.',
+      'The rule applies w.e.f. 1 April.',
+      'Fee is Rs.500 per draft.',
+      'e.g. 5.30 p.m. at the office.',
+      'Mr.Sharma: please call the office.',
+      'Hearing at 10.30 a.m., Court No.4.',
+    ]) {
+      expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
+    }
+  })
+
   it('normalises with NFKC and returns the normalised text that was checked', () => {
     expect(announcementText('  Ｆees １０％ off  ')).toBe('Fees 10% off')
     expect(announcementText('\u3000Office closed.\u3000')).toBe('Office closed.')

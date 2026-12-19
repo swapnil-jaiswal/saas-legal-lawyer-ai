@@ -49,3 +49,4 @@ It reached its limit again in the night of 2026-12-15. These parts were reviewed
 
 - Pull request 33 (version 1.6.2): everything after c817daf. The third reviewer saw the state before and its findings are repaired.
 - The pull request of one sign-in: the repairs after its second review.
+- Pull request 64 (version 1.12.7), the announcement link check: reviewed by DeepSeek and Opus over five rounds, not by Sol. The last commit, af2ac93, takes the numeric-host rule back to the form both reviewed at f0cbfa9 and keeps the non-Latin fix of 911bf03, which both reviewed. One difference stays open for Sol to judge: a bare four-part number with no three-digit part, such as 1.1.1.1, passes in an announcement. DeepSeek rates this medium, Opus low (the line is plain text and never a link, only the admin writes it, and refusing it also refuses paragraph numbers such as 4.1.2.3).

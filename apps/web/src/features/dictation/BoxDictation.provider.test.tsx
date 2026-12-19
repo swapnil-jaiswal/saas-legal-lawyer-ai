@@ -558,7 +558,8 @@ describe('the recorder, the screen and the account', () => {
     expect(document.querySelectorAll('.box-dictation')).toHaveLength(0)
     expect(document.querySelectorAll('.box-dictation--bar')).toHaveLength(0)
     expect(screen.queryByRole('button', { name: 'Dictate: Fact 1' })).toBeNull()
-    expect(screen.getAllByRole('button', { name: 'Dictate' })).toHaveLength(1)
+    // Only the header's one Dictate button, whatever its accessible name (L5: the per-box wording is gone).
+    expect(screen.getAllByRole('button', { name: /^Dictate/ })).toHaveLength(1)
     focusBox('Fact 1')
     expect(screen.getByText('Dictate into Fact 1', { exact: true })).toBeTruthy()
     focusBox('Fact 2')

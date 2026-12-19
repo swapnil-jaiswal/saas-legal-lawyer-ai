@@ -2,8 +2,8 @@
 // registers a text box as a target the bar can dictate into.
 //
 // Decisions taken here, and why.
-// 1. One language and one kept text live in the provider; pending text of a box that goes away (or of dictation
-//    switched off) is kept there, keyed by account and draft, and shown in a small card at the top of the workspace.
+// 1. One language and one kept text live in the provider; the bar's text, including a late reply that lands after
+//    dictation is switched off, is kept there, keyed by account and draft, and shown in a small card at the top.
 // 2. When the document is hidden or being left the bar's recording stops at once; the bar keeps its text.
 // 3. The workspace's Close asks the guard: it reads the bar's state first, then this draft's kept and recovered
 //    speech; Discard drops the bar's text and this draft's kept and recovered parts.
@@ -22,7 +22,6 @@ import { safeStorage } from '../../auth/safeStorage'
 import { useT, useUiLang } from '../../i18n/language'
 import {
   DICTATION_LANGUAGE_KEY,
-  DICTATION_NOTICE_KEY,
   FAILED_PART_MARKER,
   stripFailedMarkers as stripLiveMarkers,
 } from './dictationText'
@@ -31,8 +30,7 @@ import { useDictationBar, useDictationTarget } from './dictationBar'
 import { DictationBarProvider } from './dictationBarProvider'
 import './boxDictation.css'
 
-/** One notice state and one language for the whole workspace; the same device keys the bar reads. */
-export const BOX_NOTICE_KEY = DICTATION_NOTICE_KEY
+/** One language for the whole workspace; the same device key the bar reads. */
 export const BOX_LANGUAGE_KEY = DICTATION_LANGUAGE_KEY
 
 export interface KeptText {
