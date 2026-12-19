@@ -80,7 +80,7 @@ export const DICTATION_SHORTCUT = { key: 'y', ctrlOrMeta: true, shift: true } as
 export const DICTATION_SHORTCUT_LABEL = { mac: '⌘⇧Y', other: 'Ctrl+Shift+Y' } as const;
 
 // Build-time switch: the header button and the bar render nothing until the per-box strips are removed.
-export const DICTATION_BAR_ON = false;
+export const DICTATION_BAR_ON = true;
 
 // Given by the provider (piece P3). null outside a provider or when dictation is off: the button and bar render nothing.
 export const DictationBarContext = createContext<DictationBar | null>(null);
@@ -91,7 +91,31 @@ export interface DictationTargetRegistry {
   register: (registration: DictationTargetRegistration) => () => void;
   // The boxKey of the current target, for the outline; null when none.
   targetKey: string | null;
+  // Adds a revealer for boxKeys starting with prefix; returns the function that removes it. Optional so older
+  // providers and test doubles keep working.
+  registerRevealer?: (prefix: string, reveal: DictationRevealer) => () => void;
 }
+
+/**
+ * A container that can fold away or unmount its boxes (a collapsed diary panel, an interview topic that is not
+ * current, a closed paragraph editor) registers a revealer for its boxKey prefix. "Show <label>" calls the revealer
+ * of the longest matching prefix when the target box is not mounted or not visible; the revealer opens whatever
+ * holds the box and returns true when it will mount or show it, false when it cannot (for example the item is gone).
+ * The provider then waits for the box to register again before it scrolls to it and focuses it.
+ */
+export type DictationRevealer = (boxKey: string) => boolean;
+
+// Containers call this. Without a provider (or with one that has no registerRevealer) it does nothing.
+export const useDictationRevealer = (prefix: string, reveal: DictationRevealer): void => {
+  const registry = useContext(DictationTargetContext);
+  const registerRevealer = registry?.registerRevealer;
+  const revealRef = useRef(reveal);
+  revealRef.current = reveal;
+  useEffect(() => {
+    if (registerRevealer === undefined) return undefined;
+    return registerRevealer(prefix, (boxKey) => revealRef.current(boxKey));
+  }, [registerRevealer, prefix]);
+};
 
 export const DictationTargetContext = createContext<DictationTargetRegistry | null>(null);
 

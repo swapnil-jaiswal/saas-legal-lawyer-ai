@@ -1,40 +1,13 @@
-// A real DictateButton inside BoxDictation: a reply that arrives after the box left the screen is kept by the
-// provider under the box's key and comes back with Insert and Discard when the same box returns.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+// The single Dictate bar: a reply that arrives after the box left the screen stays in the review bar under the
+// focused box's name and Insert waits until that same box returns. The microphone and relay client are fakes.
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRef, useState } from 'react'
-import { UiLangProvider } from '../../i18n/language'
-import { BoxDictation, BoxDictationProvider } from './BoxDictation'
-import { DICTATION_NOTICE_KEY } from './DictateButton'
-import type { DictationRecorder, RecorderOptions } from './recorder'
+import { BoxDictation } from './BoxDictation'
+import { barNow, emitPiece, flush, harnessTree, reply, resetSpeech, speech } from './barTestKit'
 
-const host = vi.hoisted(() => ({
-  options: null as RecorderOptions | null,
-}))
-
-vi.mock('./browserRecorder', () => ({
-  createBrowserRecorder: (options: RecorderOptions): DictationRecorder => {
-    host.options = options
-    return {
-      mime: 'audio/webm;codecs=opus',
-      start: () => Promise.resolve(),
-      stop: () => Promise.resolve(),
-    }
-  },
-}))
-
-const flush = async (): Promise<void> => {
-  for (let i = 0; i < 25; i += 1) await Promise.resolve()
-}
-
-const okAnswer = (text: string, secondsLeftToday = 300) => ({
-  ok: true,
-  status: 200,
-  statusText: 'OK',
-  text: async () => JSON.stringify({ text, secondsLeftToday }),
-})
-
-const getIdToken = (): string => 'made-up-token'
+vi.mock('./browserRecorder', async () => (await import('./barTestState')).browserRecorderModule())
+vi.mock('./dictationClient', async () => (await import('./barTestState')).dictationClientModule())
 
 const Harness = ({ second }: { second?: boolean }) => {
   const [shown, setShown] = useState(true)
@@ -48,9 +21,11 @@ const Harness = ({ second }: { second?: boolean }) => {
         {shown ? 'Hide box' : 'Show box'}
       </button>
       {shown ? (
-        <textarea aria-label="box-Fact 1" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
+        <>
+          <textarea aria-label="box-Fact 1" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
+          <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="fact-1" label="Fact 1" />
+        </>
       ) : null}
-      {shown ? <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="fact-1" label="Fact 1" /> : null}
       {second === true ? (
         <>
           <textarea aria-label="box-Fact 2" ref={otherRef} value={other} onChange={(event) => setOther(event.target.value)} />
@@ -61,191 +36,154 @@ const Harness = ({ second }: { second?: boolean }) => {
   )
 }
 
-const mount = (ui: React.ReactNode, fetchImpl: ReturnType<typeof vi.fn>) =>
-  render(
-    <UiLangProvider value="en">
-      <BoxDictationProvider
-        status={{ enabled: true, secondsLeftToday: 600 }}
-        language="en"
-        getIdToken={getIdToken}
-        relayBaseUrl="https://relay.example.test"
-        accountKey="acct-1"
-        draftKey="draft-1"
-        fetchImpl={fetchImpl as unknown as typeof fetch}
-      >
-        {ui}
-      </BoxDictationProvider>
-    </UiLangProvider>,
-  )
+let view: ReturnType<typeof render> | null = null
 
-const rowOf = (box: HTMLTextAreaElement): HTMLElement => {
-  const row = box.nextElementSibling
-  if (row === null || !row.classList.contains('box-dictation')) throw new Error('no Dictate row after the box')
-  return row as HTMLElement
-}
-
-const pendingFetch = (): { fetchImpl: ReturnType<typeof vi.fn>; resolve: (text: string) => void } => {
-  let resolveFetch: (value: unknown) => void = () => undefined
-  const fetchImpl = vi.fn(
-    () =>
-      new Promise((resolve) => {
-        resolveFetch = resolve
-      }),
-  )
-  return {
-    fetchImpl,
-    resolve: (text: string) => {
-      resolveFetch(okAnswer(text, 280))
-    },
-  }
-}
-
-const deferredFetches = (): { fetchImpl: ReturnType<typeof vi.fn>; resolveAt: (index: number, text: string) => void } => {
-  const resolvers: ((value: unknown) => void)[] = []
-  const fetchImpl = vi.fn(
-    () =>
-      new Promise((resolve) => {
-        resolvers.push(resolve)
-      }),
-  )
-  return {
-    fetchImpl,
-    resolveAt: (index: number, text: string) => {
-      const resolve = resolvers[index]
-      if (resolve === undefined) throw new Error(`no fetch ${index}`)
-      resolve(okAnswer(text, 280))
-    },
-  }
-}
-
+/** Focus Fact 1 with the caret after 'Hello', press the header's Dictate and send one made-up piece. */
 const startWithPendingReply = async (): Promise<void> => {
   const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
-  box.focus()
+  fireEvent.focus(box)
   box.setSelectionRange(5, 5)
+  fireEvent.select(box)
   await act(async () => {
-    fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Dictate: Fact 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
     await flush()
   })
+  await emitPiece(5000)
+}
+
+const hideBox = async (): Promise<void> => {
+  fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
   await act(async () => {
-    host.options?.onPiece({ bytes: new Uint8Array([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', durationMs: 5_000 })
+    await flush()
+  })
+}
+
+const showBox = async (): Promise<void> => {
+  fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+  await act(async () => {
     await flush()
   })
 }
 
 beforeEach(() => {
-  host.options = null
+  resetSpeech()
+  view = null
   window.localStorage.clear()
-  window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+  window.localStorage.setItem('arzi.dictation.notice', 'seen')
 })
 
 afterEach(() => {
+  view?.unmount()
+  resetSpeech()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
 describe('a late reply after the box left the screen', () => {
   it('shows up as the kept preview with Insert and Discard when the same boxKey returns', async () => {
-    const pending = pendingFetch()
-    mount(<Harness />, pending.fetchImpl)
+    view = render(harnessTree({ children: <Harness /> }))
     await startWithPendingReply()
-    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    await hideBox()
     expect(screen.queryByLabelText('box-Fact 1')).toBeNull()
+    expect(speech.sends).toHaveLength(1)
 
+    await reply(0, { ok: true, text: 'late words', secondsLeftToday: 280 })
     await act(async () => {
-      pending.resolve('late words')
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
       await flush()
     })
-    const card = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
-    expect(within(card).getByText('late words')).toBeTruthy()
+    // The words wait in the review bar, named for Fact 1; Insert waits while the box is gone.
+    const check = screen.getByLabelText('Dictated text to check') as HTMLTextAreaElement
+    expect(check.value).toBe('late words')
+    await act(async () => {
+      await flush()
+    })
+    expect(screen.getByRole('button', { name: 'Insert into Fact 1' })).toBeDisabled()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+    await showBox()
     const returned = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
-    const kept = rowOf(returned)
-    expect(within(kept).getByLabelText('Text to check')).toHaveValue('late words')
-    expect(within(kept).getByRole('button', { name: 'Insert' })).toBeTruthy()
-    expect(within(kept).getByRole('button', { name: 'Discard' })).toBeTruthy()
-    fireEvent.click(within(kept).getByRole('button', { name: 'Insert' }))
+    const insert = screen.getByRole('button', { name: 'Insert into Fact 1' })
+    expect(insert).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy()
+    fireEvent.click(insert)
+    await act(async () => {
+      await flush()
+    })
     expect(returned.value).toBe('Hello late words world')
-    expect(screen.queryAllByLabelText('Dictated text not yet inserted')).toHaveLength(0)
+    expect(screen.queryByLabelText('Dictated text to check')).toBeNull()
   })
 
-  it('keeps the newer live preview when an older reply lands after the box returned and recorded again (PR 47)', async () => {
-    const pending = deferredFetches()
-    mount(<Harness />, pending.fetchImpl)
+  it('shows the reply when the box returns and keeps the advocate\'s edit made after it lands (PR 47)', async () => {
+    view = render(harnessTree({ children: <Harness /> }))
 
-    // First recording: its reply is still on its way when the box leaves the screen.
+    // The box leaves the screen while the recording goes on (the bar owns the one recorder) and returns.
     await startWithPendingReply()
-    expect(pending.fetchImpl).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    expect(speech.sends).toHaveLength(1)
+    await hideBox()
     expect(screen.queryByLabelText('box-Fact 1')).toBeNull()
+    await showBox()
+    // The piece is answered only now that the box is back: its words arrive after the return.
+    await reply(0, { ok: true, text: 'late words', secondsLeftToday: 280 })
+    expect(screen.getByLabelText('Dictated text to check')).toHaveValue('late words')
 
-    // The box returns and records again; the newer text appears in the live preview.
-    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
-    await startWithPendingReply()
-    expect(pending.fetchImpl).toHaveBeenCalledTimes(2)
+    // The advocate edits the words in the bar; a newer piece arriving after the edit must not overwrite it.
+    const preview = screen.getByLabelText('Dictated text to check') as HTMLTextAreaElement
+    fireEvent.change(preview, { target: { value: 'late words, checked by hand' } })
     await act(async () => {
-      pending.resolveAt(1, 'newer words')
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
       await flush()
     })
-    expect(screen.getByLabelText('Text to check')).toHaveValue('newer words')
+    expect(screen.getByLabelText('Dictated text to check')).toHaveValue('late words, checked by hand')
 
-    // The older reply lands last: it must never replace or erase the advocate's newer words.
-    await act(async () => {
-      pending.resolveAt(0, 'older words')
-      await flush()
-    })
-    const preview = screen.getByLabelText('Text to check') as HTMLTextAreaElement
-    expect(preview.value).toContain('newer words')
-    expect(preview.value).toContain('older words')
-
-    // Stop the newer recording, then Insert: both the newer and the late words reach the box.
-    fireEvent.click(screen.getByRole('button', { name: /^Stop/ }))
+    // Insert puts the advocate's edited text into the box, never the raw reply.
+    fireEvent.click(screen.getByRole('button', { name: 'Insert into Fact 1' }))
     await act(async () => {
       await flush()
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
     const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
-    expect(box.value).toBe('Hello newer words older words world')
+    expect(box.value).toBe('Hello late words, checked by hand world')
   })
 
   it('keeps nothing when the late reply is empty', async () => {
-    const pending = pendingFetch()
-    mount(<Harness />, pending.fetchImpl)
+    view = render(harnessTree({ children: <Harness /> }))
     await startWithPendingReply()
-    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    await hideBox()
 
+    await reply(0, { ok: true, text: '   ', secondsLeftToday: 280 })
     await act(async () => {
-      pending.resolve('   ')
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
       await flush()
     })
-    expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
-    const returned = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
-    const row = rowOf(returned)
-    expect(within(row).queryByText('Dictated text not yet inserted')).toBeNull()
-    expect(within(row).getByRole('button', { name: 'Dictate: Fact 1' })).toBeTruthy()
+    expect(screen.queryByLabelText('Dictated text to check')).toBeNull()
+    await showBox()
+    expect(screen.getByLabelText('box-Fact 1')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Dictate' })).toBeTruthy()
   })
 
   it('never shows the late reply in another box key', async () => {
-    const pending = pendingFetch()
-    mount(<Harness second />, pending.fetchImpl)
+    view = render(harnessTree({ children: <Harness second /> }))
     await startWithPendingReply()
-    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    await hideBox()
 
+    await reply(0, { ok: true, text: 'late words', secondsLeftToday: 280 })
     await act(async () => {
-      pending.resolve('late words')
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
       await flush()
     })
+    // The reply belongs to Fact 1: the bar names Fact 1, and Fact 2 is never its target.
+    expect(barNow().target?.label).toBe('Fact 1')
     const other = screen.getByLabelText('box-Fact 2') as HTMLTextAreaElement
-    const otherRow = rowOf(other)
-    expect(within(otherRow).queryByText('Dictated text not yet inserted')).toBeNull()
-    expect(within(otherRow).queryByRole('button', { name: 'Insert' })).toBeNull()
-    const card = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
-    expect(within(card).getByText('late words')).toBeTruthy()
+    expect(other.value).toBe('Beta')
+    expect(screen.getByRole('button', { name: 'Insert into Fact 1' })).toBeDisabled()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+    await showBox()
     const returned = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
-    expect(within(rowOf(returned)).getByLabelText('Text to check')).toHaveValue('late words')
-    expect(within(rowOf(other)).queryByText('Dictated text not yet inserted')).toBeNull()
+    expect(screen.getByLabelText('Dictated text to check')).toHaveValue('late words')
+    fireEvent.click(screen.getByRole('button', { name: 'Insert into Fact 1' }))
+    await act(async () => {
+      await flush()
+    })
+    expect(returned.value).toBe('Hello late words world')
+    expect(other.value).toBe('Beta')
   })
 })

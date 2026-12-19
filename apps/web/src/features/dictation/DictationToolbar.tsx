@@ -5,7 +5,7 @@
 // - "Dictate into <label>", "Click where you want the words to go." or "Show <label>" as a button;
 // - the shortcut is fixed Ctrl+Shift+Y (Cmd+Shift+Y on a Mac) with aria-keyshortcuts, and Escape never acts;
 // - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { FC } from 'react'
 import { useT } from '../../i18n/language'
 import {
@@ -15,6 +15,7 @@ import {
   useDictationBar,
 } from './dictationBar'
 import type { DictationBarPhase } from './dictationBar'
+import { useDictationFirstUseNotice } from './dictationBarProvider'
 import './dictationBar.css'
 
 export interface DictationToolbarProps {
@@ -32,7 +33,15 @@ const isMac = (): boolean => {
 
 export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) => {
   const bar = useDictationBar()
+  const firstUse = useDictationFirstUseNotice()
   const t = useT()
+  const noticeOpen = firstUse !== null && firstUse.open
+  const noticeTitleId = useId()
+  const noticeTitleRef = useRef<HTMLParagraphElement | null>(null)
+  // The notice takes the focus to its heading, as the per-box DictateButton notice does.
+  useEffect(() => {
+    if (noticeOpen) noticeTitleRef.current?.focus()
+  }, [noticeOpen])
 
   // The document shortcut reads the newest phase and actions without re-binding on every render.
   const phaseRef = useRef<DictationBarPhase>('idle')
@@ -175,6 +184,35 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
       </div>
 
       <p className="dictation-toolbar__minutes">{minutesLine}</p>
+
+      {/* H1: the same first-use notice the per-box DictateButton shows, before the first start on a device. */}
+      {noticeOpen && firstUse !== null ? (
+        <div className="dictate__notice" role="group" aria-labelledby={noticeTitleId}>
+          <p id={noticeTitleId} ref={noticeTitleRef} tabIndex={-1} className="dictate__notice-title">
+            {t('dictation.notice.title')}
+          </p>
+          <p className="dictate__note">{t('dictation.notice.text')}</p>
+          <div className="dictate__notice-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                firstUse.accept()
+              }}
+            >
+              {t('dictation.notice.continue')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                firstUse.cancel()
+              }}
+            >
+              {t('dictation.notice.cancel')}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

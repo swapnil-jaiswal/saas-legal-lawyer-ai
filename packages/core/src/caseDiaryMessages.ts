@@ -24,6 +24,11 @@ export const CASE_DIARY_WORDS = {
     en: 'No diary entries yet.',
     hi: 'अभी कोई डायरी प्रविष्टि नहीं है।',
   },
+  // The label of a diary box whose entry has no date yet, with its place in the list.
+  'diary.entry': {
+    en: 'Entry',
+    hi: 'प्रविष्टि',
+  },
   'diary.legacy': {
     en: 'Next date and note saved with the draft',
     hi: 'मसौदे के साथ सुरक्षित अगली तिथि और नोट',

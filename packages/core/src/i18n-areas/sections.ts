@@ -95,6 +95,12 @@ export const sectionsWords: UiCatalogue = {
   // The number is the record's own and is written as it is.
   'sections.revision_number': { en: 'Revision {rev}', hi: 'संस्करण {rev}' },
   'sections.revision_instruction': { en: 'Revision instruction', hi: 'संस्करण के लिए निर्देश' },
+  // Piece PB1: the Dictate bar's name for a section's revision instruction box, prefixed with the section title as
+  // the card shows it, so one screen's boxes are told apart.
+  'sections.dictation_instruction': {
+    en: '{section}: revision instruction',
+    hi: '{section}: संस्करण के लिए निर्देश',
+  },
   'sections.revise': { en: 'Revise', hi: 'संशोधित करें' },
   'sections.approve': { en: 'Approve', hi: 'स्वीकृत करें' },
   'sections.approved': { en: 'Approved', hi: 'स्वीकृत' },

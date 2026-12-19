@@ -9,13 +9,14 @@ import { UiLangProvider } from '../../i18n/language';
 import { QuestionsPanel } from './QuestionsPanel';
 
 vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: { placement?: string; label?: string; maxLength?: number }) =>
+  BoxDictation: (props: { placement?: string; label?: string; tab?: string; maxLength?: number }) =>
     createElement(
       'div',
       {
         className: props.placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation',
         'data-placement': props.placement ?? 'under',
         'data-label': props.label ?? '',
+        'data-tab': props.tab ?? '',
         'data-max': props.maxLength === undefined ? '' : String(props.maxLength),
       },
       createElement('button', { type: 'button' }, 'Dictate'),
@@ -55,6 +56,11 @@ describe('QuestionsPanel Dictate placement', () => {
       labels.push(dictation.getAttribute('data-label')!);
     }
     expect(labels).toEqual(['Answer 1', 'Answer 2']);
+    // DDEC 2: the bar shows a box only on the stage it lives on; QuestionsPanel is drawn on the Draft stage.
+    for (const dictation of Array.from(document.querySelectorAll('.box-dictation'))) {
+      expect(dictation).toHaveAttribute('data-tab', 'draft');
+    }
+    expect(new Set(labels).size).toBe(labels.length);
     for (const box of screen.getAllByRole('textbox', { name: 'Answer' })) {
       expect(box.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false);
     }

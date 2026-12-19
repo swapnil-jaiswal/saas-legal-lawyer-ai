@@ -5,6 +5,7 @@ import type { InterviewProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { useDictationRevealer } from '../dictation/dictationBar';
 import { useWide } from '../../ui/useWide';
 
 // The seven topics of the plan, in plan order. The name is the interview's own wording, held as a key so it is read in
@@ -107,7 +108,7 @@ const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onAnswer({ answer: event.target.value })}
       />
       <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
-        boxKey={boxKey} label={title} />
+        boxKey={boxKey} label={title} tab="brief" />
       <div style={checkRowStyle}>
         <input
           id={checkId}
@@ -150,7 +151,7 @@ const WideTopicAsk = ({ title, question, boxId, boxKey, stored, onAnswer, onLate
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onAnswer({ answer: event.target.value })}
       />
       <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
-        boxKey={boxKey} label={question} />
+        boxKey={boxKey} label={question} tab="brief" />
       <div style={buttonRowStyle}>
         <button type="button" onClick={onLater}>
           {t('stagesix_questions.answer_later')}
@@ -172,6 +173,18 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
   const [index, setIndex] = useState(0);
   const wide = useWide();
   const oneAtATime = wide && mode === 'interview';
+
+  // Both one-at-a-time views mount only the current topic's answer box. Show switches the view to the topic that
+  // holds the box; a boxKey for a topic that is not one of the seven cannot be shown, so return false.
+  useDictationRevealer('interview:', (boxKey) => {
+    if (boxKey === 'interview:stay:interim_relief') return true
+    const match = /^interview:([a-z_]+):answer$/.exec(boxKey)
+    if (match === null) return false
+    const at = TOPICS.findIndex((entry) => entry.topic === match[1])
+    if (at < 0) return false
+    setIndex(at)
+    return true
+  })
 
   const current = TOPICS[index] ?? TOPICS[0];
 
@@ -332,7 +345,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
           <BoxDictation boxRef={reliefRef} value={stay.interimRelief}
             onChange={(next) => onStayChange({ sought: stay.sought, interimRelief: next })}
             boxKey="interview:stay:interim_relief"
-            label={t('interview.interim_relief')} />
+            label={t('interview.interim_relief')} tab="brief" />
         </div>
       </fieldset>
     </div>

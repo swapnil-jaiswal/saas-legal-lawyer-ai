@@ -10,6 +10,7 @@ import { ParagraphEditor } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { useDictationRevealer } from '../dictation/dictationBar';
 
 /**
  * The heading of a section card, read in the interface language. A section title is a word of the screen and is
@@ -150,6 +151,8 @@ export const SectionCard = ({
   // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
   // and nothing is replaced until it is answered.
   const [askReplace, setAskReplace] = useState<'generate' | 'revise' | null>(null);
+  // Piece Q2: raised when the Dictate bar's revealer opens a paragraph's editor; a new number opens it again.
+  const [openSignals, setOpenSignals] = useState<Readonly<Record<string, number>>>({});
 
   const approved = draft !== undefined && draft.status === 'approved';
   const stale = draft !== undefined && draft.status === 'stale';
@@ -177,6 +180,36 @@ export const SectionCard = ({
   // Version 1.5: one clear next step in the card. Generate while the section has no draft; Approve while it has one that
   // is not approved (a stale draft counts as unapproved, as this card always counted it); none once it is approved.
   const primary: 'generate' | 'approve' | null = draft === undefined ? 'generate' : approved ? null : 'approve';
+
+  const sectionTitle = titleInLang(t, spec.title);
+
+  // Piece Q2: the last paragraph that prints text, as the numbering rule reads a closing prayer, and whether this
+  // section has any numbered paragraph to tell it apart from an unnumbered section such as Synopsis.
+  const lastPrintedIndex = current === null ? -1 : (() => {
+    for (let index = current.paragraphs.length - 1; index >= 0; index -= 1) {
+      if ((current.paragraphs[index]?.text ?? '').trim() !== '') return index;
+    }
+    return -1;
+  })();
+  const sectionHasLabels = current !== null && current.paragraphs.some((paragraph) => labels.has(paragraph.id));
+
+  // Piece Q2: containers that fold their boxes away register a revealer for the Dictate bar's "Show <label>".
+  // Paragraph boxes reopen their paragraph's editor (only when the card can edit paragraphs); the revision
+  // instruction box can be revealed while the card shows it.
+  useDictationRevealer('paragraph:', (boxKey) => {
+    if (current === null || onEditParagraph === undefined) return false;
+    const match = /^paragraph:(.+):text$/.exec(boxKey);
+    if (match === null) return false;
+    const paragraphId = match[1] ?? '';
+    if (!current.paragraphs.some((paragraph) => paragraph.id === paragraphId)) return false;
+    setOpenSignals((previous) => ({ ...previous, [paragraphId]: (previous[paragraphId] ?? 0) + 1 }));
+    return true;
+  });
+  const instructionBoxKey = `section:${spec.id}:instruction`;
+  useDictationRevealer(instructionBoxKey, (boxKey) => {
+    if (boxKey !== instructionBoxKey) return false;
+    return canGenerate && draft !== undefined && revisions.length > 0;
+  });
 
   // The hint on why a basis is asked, and the set-all control, on every card that asks for a basis: every paragraph
   // the gate will check has a place here to state its basis. Read above the paragraphs, as on the facts card.
@@ -238,7 +271,7 @@ export const SectionCard = ({
             <ul style={paragraphListStyle}>
               {current === null
                 ? null
-                : current.paragraphs.map((paragraph) => (
+                : current.paragraphs.map((paragraph, index) => (
                     <li
                       key={paragraph.id}
                       id={`paragraph-${paragraph.id}`}
@@ -256,6 +289,10 @@ export const SectionCard = ({
                         <ParagraphEditor
                           paragraph={paragraph}
                           label={labels.get(paragraph.id)}
+                          sectionTitle={sectionTitle}
+                          position={index + 1}
+                          closing={!labels.has(paragraph.id) && index === lastPrintedIndex && sectionHasLabels}
+                          openSignal={openSignals[paragraph.id] ?? 0}
                           render={render}
                           disabled={busy}
                           onSave={onEditParagraph}
@@ -351,7 +388,9 @@ export const SectionCard = ({
               boxKey={`section:${spec.id}:instruction`}
               disabled={busy}
               placement="bar"
-              label={t('sections.revision_instruction')}
+              // Piece PB1: the label names the section's box, and the box gives the Draft stage as its tab.
+              label={t('sections.dictation_instruction', { section: titleInLang(t, spec.title) })}
+              tab="draft"
             />
             <button
               type="button"

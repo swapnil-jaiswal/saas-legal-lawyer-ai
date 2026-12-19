@@ -1,14 +1,15 @@
-// Dictate, end to end on the real screens: the button under the facts box, the first-use notice, the workspace
-// header language select, recording in words, the text to check, an edit, Insert at the cursor with focus back in
-// the box, and the draft saved as typed text would be. Also: dictation off in /v1/me leaves no Dictate button
-// anywhere; a 429 dictation_paused answer shows the plain daily-limit words, never the relay's; recording stops
-// when the button scrolls out of view; switching the draft tab while recording keeps the spoken text as a kept
-// preview when coming back; and at 375 px the Stop button stands clear of the bar at the foot. Only the outside
-// world is faked (Google, the relay and every other off-origin request). The browser records with Chromium's fake
-// microphone, so no real sound is taken and nothing leaves the page.
+// Dictate, end to end on the real screens with the single Dictate bar: one Dictate button in the draft header that
+// names the focused box, the review bar at the foot with the language choice and the text to check, an edit,
+// Insert at the cursor with the focus back in the box, and the draft saved as typed text would be. Also: dictation
+// off in /v1/me leaves no Dictate button anywhere; a 429 dictation_paused answer shows the plain daily-limit words,
+// never the relay's; the recording keeps going when the box scrolls out of view; switching the draft tab while
+// recording keeps the spoken text in the review bar and Insert waits for the box to be shown; and at 375 px the
+// Stop button stands clear of the bar at the foot. Only the outside world is faked (Google, the relay and every
+// other off-origin request). The browser records with Chromium's fake microphone, so no real sound is taken and
+// nothing leaves the page.
 //
 // Run it on its own port:
-//   ARZI_WEB_PORT=5401 timeout 600 npx playwright test e2e/dictate.spec.ts --repeat-each=2
+//   ARZI_WEB_PORT=5465 timeout 600 npx playwright test e2e/dictate.spec.ts --workers=2 --trace off
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNT_SUB, EMAIL, expectNoHorizontalScroll, openStep, openTab, signIn } from './fixtures/flow';
 
@@ -28,20 +29,12 @@ const DICTATED = 'Invented dictated words.';
 const EDITED = 'Invented dictated words, corrected by hand.';
 const EXPECTED_FACTS = `${INITIAL_FACTS.slice(0, CARET_AT)} ${EDITED}${INITIAL_FACTS.slice(CARET_AT)}`;
 const EXPECTED_CARET = CARET_AT + 1 + EDITED.length;
-const NOTICE_TITLE = 'Before you start';
-const NOTICE_TEXT = 'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be '
-  + 'turned into text. Arzi does not store the sound. Names you speak are not masked in the sound. '
-  + 'Personal words you save for dictation are kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi. '
-  + 'Arzi\'s server counts the seconds used each day. Cloudflare handles the sound under its own terms for that '
-  + 'service. Please check the text.';
 const PAUSED_WORDS = 'Your time for dictation today is used up. Come back tomorrow.';
 const RELAY_PAUSED_WORDS = "Today's dictation time is used up. It starts again tomorrow.";
-// The box on the Entry tab names itself in both the button and the preview.
 const FIELD_LABEL = 'Bare facts';
-const DICTATE_NAME = `Dictate: ${FIELD_LABEL}`;
-const STOP_NAME = `Stop: ${FIELD_LABEL}`;
-const PREVIEW_NAME = `Preview for ${FIELD_LABEL}`;
-const LANGUAGE_LABEL = 'Dictation language';
+const DICTATE = 'Dictate';
+const STOP = 'Stop';
+const INSERT_NAME = `Insert into ${FIELD_LABEL}`;
 const LANGUAGE_OPTIONS = ['English', 'Hindi (beta)', 'Mixed'];
 
 // ---- the outside world ------------------------------------------------------------------------------------
@@ -162,6 +155,7 @@ const fakeDictationRelay = async (page: Page, options: DictationRelayOptions = {
       const raw = req.postData() ?? '';
       const parsed = raw === '' ? null : (JSON.parse(raw) as Record<string, unknown>);
       const audio = parsed !== null && typeof parsed.audio === 'string' ? parsed.audio : '';
+      const auth = await req.headerValue('authorization');
       const paused = options.dictateAnswer === 'paused';
       dictateCalls.push({
         audioLength: audio.length,
@@ -171,7 +165,7 @@ const fakeDictationRelay = async (page: Page, options: DictationRelayOptions = {
         language: parsed !== null && typeof parsed.language === 'string' ? parsed.language : null,
         durationMs: parsed !== null && typeof parsed.durationMs === 'number' ? parsed.durationMs : null,
         pieceId: parsed !== null && typeof parsed.pieceId === 'string' ? parsed.pieceId : null,
-        authorization: req.headers()['authorization'] ?? null,
+        authorization: auth ?? null,
         status: paused ? 429 : 200,
       });
       if (paused) {
@@ -202,22 +196,23 @@ const showDrafts = async (page: Page): Promise<void> => {
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
 };
 
-/** Creates a new draft from the drafts list, opens it on its Brief overview and opens the step that holds the facts box. */
+/** Creates a new draft from the drafts list and opens the Brief step that holds the facts box. */
 const openNewDraft = async (page: Page, title: string): Promise<void> => {
   await showDrafts(page);
   await page.getByRole('textbox', { name: 'Title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
-  // The new draft opens itself on its Brief overview; at 375 px the fold heading carries the status word.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
   await openStep(page, 'The order and the facts');
 };
 
-/** The Dictate row directly under the facts box: the box-dictation wrapper that follows its textarea. */
-const factsRow = (page: Page) =>
-  page.getByRole('textbox', { name: FIELD_LABEL, exact: true }).locator(
-    'xpath=following-sibling::div[contains(concat(" ", normalize-space(@class), " "), " box-dictation ")]',
-  );
+/** The draft header, where the single Dictate button lives. */
+const draftHeader = (page: Page) => page.locator('.draft-header');
+/** The single Dictate/Stop button in the draft header. */
+const headerButton = (page: Page, name: 'Dictate' | 'Stop') =>
+  draftHeader(page).getByRole('button', { name, exact: true });
+/** The review bar at the foot of the screen. */
+const reviewBar = (page: Page) => page.locator('.dictation-bar');
 
 /** Puts the caret at `at` in the text box with this label, as a click there would. */
 const putCaret = async (page: Page, label: string, at: number): Promise<void> => {
@@ -261,14 +256,24 @@ const storedDraft = (page: Page, title: string): Promise<string> =>
 
 /** Waits until the recording clock has counted a whole second, so the piece is long enough to be sent. */
 const waitOneSecond = async (page: Page): Promise<void> => {
-  await expect(factsRow(page).locator('.dictate__timer')).toHaveText('0:01', { timeout: 5_000 });
+  await expect(reviewBar(page).locator('.dictation-bar__timer')).toHaveText('0:01', { timeout: 5_000 });
   // A little more sound, so the fake microphone's beep has been sampled and the piece is past the 500 ms floor.
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(400);
 };
 
-// ---- the whole flow ----------------------------------------------------------------------------------------
+/** Focus the facts box so the header names it, then press the one Dictate button. */
+const startFromHeader = async (
+  page: Page,
+  facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true }),
+): Promise<void> => {
+  await facts.click();
+  await expect(draftHeader(page).getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+  await headerButton(page, DICTATE).click();
+};
 
-test('dictate under the facts box: notice, record, check, edit, insert at the cursor, saved', async ({ page }) => {
+// ---- the whole flow ---------------------------------------------------------------------------------------
+
+test('dictate into the facts box: header button, review bar, check, edit, insert at the cursor, saved', async ({ page }) => {
   test.setTimeout(90_000);
   const world = await fakeDictationRelay(page, { texts: [DICTATED], secondsLeftAfter: 480 });
   await page.goto('/');
@@ -276,54 +281,50 @@ test('dictate under the facts box: notice, record, check, edit, insert at the cu
   const title = 'Invented dictate flow writ';
   await openNewDraft(page, title);
 
-  // The workspace header carries the one language select, with the three choices.
-  const langSelect = page.getByLabel(LANGUAGE_LABEL);
-  await expect(langSelect).toBeVisible();
-  await expect(langSelect).toHaveValue('en');
-  await expect(langSelect.locator('option')).toHaveText(LANGUAGE_OPTIONS);
-
-  // Dictate sits under the facts box: same column, below the box's lower edge, named for the field.
   const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
-  const row = factsRow(page);
-  await expect(row).toHaveCount(1);
-  const dictate = row.getByRole('button', { name: DICTATE_NAME, exact: true });
-  await expect(dictate).toBeVisible();
-  const boxRect = (await facts.boundingBox())!;
-  const dictateRect = (await dictate.boundingBox())!;
-  expect(dictateRect.y, 'Dictate stands under the facts box').toBeGreaterThanOrEqual(boxRect.y + boxRect.height);
+  const header = draftHeader(page);
+  const bar = reviewBar(page);
+
+  // The one Dictate button sits in the draft header, with the minutes left beside it, and no per-box strip exists.
+  await expect(headerButton(page, DICTATE)).toBeVisible();
+  await expect(header.getByText('Dictation: 10 min left today')).toBeVisible();
+  await expect(page.locator('.box-dictation')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Dictate: ${FIELD_LABEL}`, exact: true })).toHaveCount(0);
 
   // A sentence is already typed and the caret stands between the two sentences.
   await facts.fill(INITIAL_FACTS);
-  await putCaret(page, 'Bare facts', CARET_AT);
-  expect((await boxState(page, 'Bare facts')).start).toBe(CARET_AT);
+  await putCaret(page, FIELD_LABEL, CARET_AT);
+  expect((await boxState(page, FIELD_LABEL)).start).toBe(CARET_AT);
+  await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
 
-  // First press: the notice stands before the microphone is asked for, and nothing is sent yet.
-  await dictate.click();
-  const notice = row.getByRole('group', { name: NOTICE_TITLE });
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText(NOTICE_TEXT);
+  // First press of the single Dictate button on this device shows the first-use notice; nothing records before
+  // Continue, and Continue starts the recording.
+  await headerButton(page, DICTATE).click();
+  await expect(page.getByText('Before you start')).toBeVisible();
+  await expect(headerButton(page, STOP)).toHaveCount(0);
   expect(world.dictateCalls).toHaveLength(0);
-  await expect(row.getByRole('button', { name: STOP_NAME, exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(headerButton(page, STOP)).toBeVisible({ timeout: 10_000 });
+  await expect(bar).toBeVisible();
+  await expect(bar.getByText('Listening…')).toBeVisible();
+  expect(world.dictateCalls).toHaveLength(0);
 
-  // Continue: recording begins and is said in words, with the minutes left beside the button from /v1/me.
-  await expect(row.getByText('Dictation: 10 min left today')).toBeVisible();
-  await notice.getByRole('button', { name: 'Continue' }).click();
-  const status = row.getByRole('status');
-  await expect(status).toContainText('Recording', { timeout: 10_000 });
-  await expect(row.getByText('Dictation: 10 min left today')).toBeVisible();
-  await expect(row.getByRole('button', { name: STOP_NAME, exact: true })).toBeVisible();
-  await expect(langSelect, 'the language select waits while recording').toBeDisabled();
+  // The review bar carries the one language choice, with the three options; it waits while the microphone is on.
+  const langSelect = bar.getByLabel('Language');
+  await expect(langSelect).toBeVisible();
+  await expect(langSelect).toHaveValue('en');
+  await expect(langSelect.locator('option')).toHaveText(LANGUAGE_OPTIONS);
+  await expect(langSelect).toBeDisabled();
+
   await waitOneSecond(page);
   expect(world.dictateCalls).toHaveLength(0);
 
-  // Stop: the piece goes to the relay, and the text to check appears. Nothing is in the box until Insert.
-  await row.getByRole('button', { name: STOP_NAME, exact: true }).click();
-  const preview = row.getByRole('region', { name: PREVIEW_NAME });
-  await expect(preview).toBeVisible({ timeout: 10_000 });
-  await expect(preview).toContainText('Check numbers, dates, sections and names.');
-  const checkBox = preview.getByLabel('Text to check');
-  await expect(checkBox).toHaveValue(DICTATED);
+  // Stop: the piece goes to the relay, and the text to check appears in the review bar. Nothing is in the box yet.
+  await headerButton(page, STOP).click();
+  const checkBox = bar.getByLabel('Dictated text to check');
+  await expect(checkBox).toHaveValue(DICTATED, { timeout: 10_000 });
   await expect(facts, 'the box is unchanged until Insert').toHaveValue(INITIAL_FACTS);
+  await expect(langSelect, 'the language choice is usable again once recording is over').toBeEnabled();
 
   // What went to /v1/dictate: one piece of sound, its format, the language and the length, under the sign-in.
   expect(world.dictateCalls).toHaveLength(1);
@@ -339,21 +340,21 @@ test('dictate under the facts box: notice, record, check, edit, insert at the cu
   expect(call.authorization ?? '').toMatch(/^Bearer .+$/);
   expect(world.escaped, 'nothing left the browser').toEqual([]);
 
-  // The text to check is edited, then Insert puts the edit in the facts box at the caret.
+  // The text to check is edited, then Insert into <label> puts the edit in the facts box at the caret.
   await checkBox.fill(EDITED);
   await expect(checkBox).toHaveValue(EDITED);
-  await preview.getByRole('button', { name: 'Insert', exact: true }).click();
+  const insert = bar.getByRole('button', { name: INSERT_NAME, exact: true });
+  await expect(insert).toBeEnabled();
+  await insert.click();
 
   await expect(facts).toHaveValue(EXPECTED_FACTS);
-  await expect(preview).toHaveCount(0);
-  // The language select is usable again once recording and sending are over.
-  await expect(langSelect).toBeEnabled();
+  await expect(bar).toHaveCount(0);
   // One space where words would touch, the rest of the box untouched, the cursor after the inserted words, and
   // the focus back in the box.
   await expect(facts).toBeFocused();
-  await expect.poll(async () => (await boxState(page, 'Bare facts')).start,
+  await expect.poll(async () => (await boxState(page, FIELD_LABEL)).start,
     { message: 'the cursor stands after the inserted words' }).toBe(EXPECTED_CARET);
-  const after = await boxState(page, 'Bare facts');
+  const after = await boxState(page, FIELD_LABEL);
   expect(after.focused).toBe(true);
   expect(after.end).toBe(EXPECTED_CARET);
 
@@ -379,18 +380,18 @@ test('with dictation off in /v1/me there is no Dictate button anywhere', async (
   await expect(page.getByRole('textbox', { name: FIELD_LABEL, exact: true })).toBeVisible();
   await expect.poll(world.meCalls).toBeGreaterThan(0);
 
-  // No button, no wrapper, no row anywhere on the Entry tab.
-  await expect(page.getByRole('button', { name: DICTATE_NAME, exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: STOP_NAME, exact: true })).toHaveCount(0);
+  // No header button, no toolbar, no review bar, no wrapper, no per-box button or strip anywhere.
+  await expect(headerButton(page, DICTATE)).toHaveCount(0);
+  await expect(headerButton(page, STOP)).toHaveCount(0);
+  await expect(page.locator('.dictation-toolbar')).toHaveCount(0);
+  await expect(page.locator('.dictation-bar')).toHaveCount(0);
   await expect(page.locator('button.dictate__button')).toHaveCount(0);
   await expect(page.locator('.box-dictation')).toHaveCount(0);
-  await expect(factsRow(page)).toHaveCount(0);
-  await expect(page.getByLabel(LANGUAGE_LABEL)).toHaveCount(0);
+  await expect(page.locator('.dictation-toolbar select, .dictation-bar select')).toHaveCount(0);
 
-  // No text boxes admit sound on the other stage that holds them, nor in the questions panel of Draft.
+  // No per-box strips on the other stage that holds boxes either.
   await openTab(page, 'Sections');
   await expect(page.locator('button.dictate__button'), 'Draft stage').toHaveCount(0);
-  // The questions panel is folded behind its own head; with no open questions the head says so and is disabled.
   await openTab(page, 'Questions');
   await expect(page.locator('#questions-in-draft')).toBeVisible();
   await expect(page.locator('#questions-in-draft button.dictate__button'), 'Questions panel').toHaveCount(0);
@@ -406,14 +407,14 @@ test('a 429 dictation_paused answer shows the plain daily-limit words, not the r
   await signIn(page);
   await openNewDraft(page, 'Invented dictate limit writ');
 
-  const row = factsRow(page);
-  await expect(row.getByRole('button', { name: DICTATE_NAME, exact: true })).toBeVisible();
-  await row.getByRole('button', { name: DICTATE_NAME, exact: true }).click();
-  await expect(row.getByRole('status')).toContainText('Recording', { timeout: 10_000 });
+  const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+  const bar = reviewBar(page);
+  await startFromHeader(page, facts);
+  await expect(headerButton(page, STOP)).toBeVisible({ timeout: 10_000 });
   await waitOneSecond(page);
-  await row.getByRole('button', { name: STOP_NAME, exact: true }).click();
+  await headerButton(page, STOP).click();
 
-  const alert = row.getByRole('alert');
+  const alert = bar.locator('.dictation-bar__error');
   await expect(alert).toBeVisible({ timeout: 10_000 });
   await expect(alert).toHaveText(PAUSED_WORDS);
   // The relay's own wording never reaches the screen.
@@ -422,12 +423,12 @@ test('a 429 dictation_paused answer shows the plain daily-limit words, not the r
   await page.waitForTimeout(500);
   expect(world.dictateCalls).toHaveLength(1);
   expect(world.dictateCalls[0]?.status).toBe(429);
-  await expect(page.getByRole('textbox', { name: FIELD_LABEL, exact: true })).toHaveValue('');
+  await expect(facts).toHaveValue('');
 });
 
-// ---- out of view ---------------------------------------------------------------------------------------------
+// ---- out of view -------------------------------------------------------------------------------------------
 
-test('recording stops when the button scrolls out of view, and the preview keeps the words', async ({ page }) => {
+test('recording keeps going when the box scrolls out of view, and the review bar keeps the words', async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(`try { localStorage.setItem('arzi.dictation.notice', 'seen'); } catch {}`);
   const world = await fakeDictationRelay(page, { texts: [DICTATED] });
@@ -435,36 +436,44 @@ test('recording stops when the button scrolls out of view, and the preview keeps
   await signIn(page);
   await openNewDraft(page, 'Invented dictate scroll writ');
 
-  const row = factsRow(page);
-  await row.getByRole('button', { name: DICTATE_NAME, exact: true }).click();
-  await expect(row.getByRole('status')).toContainText('Recording', { timeout: 10_000 });
+  const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+  const bar = reviewBar(page);
+  await startFromHeader(page, facts);
+  await expect(headerButton(page, STOP)).toBeVisible({ timeout: 10_000 });
   await waitOneSecond(page);
 
-  // The one-step Brief is long: at its top the facts box and its Dictate row stand far below the window. Scrolling
-  // back to the top carries the recording row out of view.
+  // The one-step Brief is long: at its top the facts box stands far below the window. Scrolling back to the top
+  // carries the box out of view, while the microphone stays on and the header button keeps saying Stop.
   await page.evaluate('window.scrollTo(0, 0)');
   const off = await page.evaluate<boolean>(`(() => {
-    const el = document.querySelector('.box-dictation .dictate__button');
-    if (el === null) return true;
-    const rect = el.getBoundingClientRect();
+    const found = Array.from(document.querySelectorAll('label')).find((item) => (item.textContent || '').trim() === ${JSON.stringify(FIELD_LABEL)});
+    const box = found && found.htmlFor ? document.getElementById(found.htmlFor) : null;
+    if (box === null) return true;
+    const rect = box.getBoundingClientRect();
     return rect.bottom <= 0 || rect.top >= window.innerHeight;
   })()`);
-  expect(off, 'the button is out of view').toBe(true);
+  expect(off, 'the box is out of view').toBe(true);
+  await expect(headerButton(page, STOP), 'the recording stays on while the box is out of view').toBeVisible();
+  await expect(headerButton(page, STOP)).toBeEnabled();
 
-  // The observer stops the recording at once: Stop turns back into Dictate and the piece goes to the relay.
-  await expect(row.getByRole('button', { name: DICTATE_NAME, exact: true })).toBeEnabled({ timeout: 10_000 });
-  await expect.poll(() => world.dictateCalls.length, { timeout: 10_000 }).toBe(1);
+  // Stop: the piece goes to the relay and the review bar at the foot holds the words to check.
+  await headerButton(page, STOP).click();
+  const checkBox = bar.getByLabel('Dictated text to check');
+  await expect(checkBox).toHaveValue(DICTATED, { timeout: 10_000 });
+  expect(world.dictateCalls).toHaveLength(1);
 
-  // Scrolling back, the spoken words are waiting in the preview.
-  await row.scrollIntoViewIfNeeded();
-  const preview = row.getByRole('region', { name: PREVIEW_NAME });
-  await expect(preview).toBeVisible({ timeout: 10_000 });
-  await expect(preview.getByLabel('Text to check')).toHaveValue(DICTATED);
+  // The words still belong to the facts box: Insert puts them there and the focus goes back to the box.
+  const insert = bar.getByRole('button', { name: INSERT_NAME, exact: true });
+  await expect(insert).toBeEnabled();
+  await insert.click();
+  await expect(facts).toHaveValue(DICTATED);
+  await expect(facts).toBeFocused();
+  await expect(bar).toHaveCount(0);
 });
 
-// ---- switching the draft tab while recording -----------------------------------------------------------------
+// ---- switching the draft tab while recording ----------------------------------------------------------------
 
-test('switching the draft tab while recording keeps the spoken text as a kept preview when coming back', async ({ page }) => {
+test('switching the draft tab while recording keeps the spoken text in the review bar; Insert waits for Show', async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(`try { localStorage.setItem('arzi.dictation.notice', 'seen'); } catch {}`);
   const world = await fakeDictationRelay(page, { texts: [DICTATED] });
@@ -473,24 +482,39 @@ test('switching the draft tab while recording keeps the spoken text as a kept pr
   await openNewDraft(page, 'Invented dictate tab writ');
 
   const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+  const bar = reviewBar(page);
   await facts.fill(INITIAL_FACTS);
-  const row = factsRow(page);
-  await row.getByRole('button', { name: DICTATE_NAME, exact: true }).click();
-  await expect(row.getByRole('status')).toContainText('Recording', { timeout: 10_000 });
+  await startFromHeader(page, facts);
+  await expect(headerButton(page, STOP)).toBeVisible({ timeout: 10_000 });
   await waitOneSecond(page);
 
-  // Another tab while the microphone is on: the recording stops and the speech is kept for the box.
+  // Another stage while the microphone is on: recording continues and the review bar stays at the foot.
   await openTab(page, 'Sections');
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'false');
-  await expect.poll(() => world.dictateCalls.length, { timeout: 10_000 }).toBe(1);
+  await expect(bar).toBeVisible();
+  await expect(headerButton(page, STOP), 'the recording stays on across stages').toBeVisible();
+  await expect(headerButton(page, DICTATE)).toHaveCount(0);
+  expect(world.dictateCalls).toHaveLength(0);
 
-  // Coming back, the spoken words are still there to check, and the box itself is untouched until Insert.
-  await openTab(page, 'Entry');
-  const preview = row.getByRole('region', { name: PREVIEW_NAME });
-  await expect(preview).toBeVisible({ timeout: 10_000 });
-  await expect(preview.getByLabel('Text to check')).toHaveValue(DICTATED);
-  await expect(preview.getByRole('button', { name: 'Insert', exact: true })).toBeEnabled();
+  // Stop: the words arrive in the review bar, and the header offers Show <label> because the box is on another stage.
+  await headerButton(page, STOP).click();
+  const checkBox = bar.getByLabel('Dictated text to check');
+  await expect(checkBox).toHaveValue(DICTATED, { timeout: 10_000 });
+  expect(world.dictateCalls).toHaveLength(1);
+  const insert = bar.getByRole('button', { name: INSERT_NAME, exact: true });
+  await expect(insert).toBeDisabled();
+  const show = draftHeader(page).getByRole('button', { name: `Show ${FIELD_LABEL}`, exact: true });
+  await expect(show).toBeVisible();
+
+  // Show opens the Brief stage on the facts step again; the box is untouched until Insert.
+  await show.click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(facts).toBeVisible();
   await expect(facts).toHaveValue(INITIAL_FACTS);
+  await expect(insert).toBeEnabled();
+  await insert.click();
+  await expect(facts).toHaveValue(/Invented dictated words\./);
+  await expect(bar).toHaveCount(0);
 });
 
 // ---- 375 px ------------------------------------------------------------------------------------------------
@@ -499,6 +523,8 @@ test('at 375 px Stop is visible and stands clear of the bar at the foot', async 
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 375, height: 812 });
   const world = await fakeDictationRelay(page);
+  // The notice was read on an earlier visit on this device; the first-use notice has its own test above.
+  await page.addInitScript(`try { localStorage.setItem('arzi.dictation.notice', 'seen'); } catch {}`);
   await page.goto('/');
   await signIn(page);
 
@@ -507,33 +533,31 @@ test('at 375 px Stop is visible and stands clear of the bar at the foot', async 
   await openNewDraft(page, 'Invented dictate phone writ');
 
   const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
-  const row = factsRow(page);
+  const bar = reviewBar(page);
   await facts.fill('Invented phone facts.');
-  await row.getByRole('button', { name: DICTATE_NAME, exact: true }).click();
-  await row.getByRole('group', { name: NOTICE_TITLE }).getByRole('button', { name: 'Continue' }).click();
-
-  const stop = row.getByRole('button', { name: STOP_NAME, exact: true });
+  await startFromHeader(page, facts);
+  const stop = headerButton(page, STOP);
   await expect(stop).toBeVisible({ timeout: 10_000 });
-  await expect(row.getByRole('status')).toContainText('Recording');
+  await expect(bar.getByText('Listening…')).toBeVisible();
   await waitOneSecond(page);
 
-  // Bring Stop to where a thumb would press it and measure it against the window and the bar at the foot.
+  // Bring Stop to where a thumb would press it and measure it against the window and the review bar at the foot.
   await stop.scrollIntoViewIfNeeded();
   const stopBox = (await stop.boundingBox())!;
-  const barBox = (await page.getByRole('navigation', { name: 'Main' }).boundingBox())!;
+  const barBox = (await bar.boundingBox())!;
   expect(stopBox.x).toBeGreaterThanOrEqual(0);
   expect(stopBox.x + stopBox.width).toBeLessThanOrEqual(375);
   expect(stopBox.y).toBeGreaterThanOrEqual(0);
   expect(stopBox.y + stopBox.height, 'Stop ends inside the window').toBeLessThanOrEqual(812);
-  expect(stopBox.y + stopBox.height, 'Stop ends above the bar at the foot').toBeLessThanOrEqual(barBox.y + 1);
+  expect(stopBox.y + stopBox.height, 'Stop ends above the review bar at the foot').toBeLessThanOrEqual(barBox.y + 1);
+  expect(barBox.y + barBox.height, 'the review bar stands at the foot').toBeLessThanOrEqual(812 + 1);
+  // On a phone the review bar takes the place of the bottom navigation while it is open.
+  expect(await page.evaluate<string | undefined>('document.body.dataset.dictationBar')).toBe('open');
 
-  // Nothing lies over it: at the centre of Stop the page answers with Stop itself.
+  // Nothing lies over Stop: at the centre of Stop the page answers with Stop itself.
   const hit = await page.evaluate<{ covered: boolean; under: string }>(`(() => {
-    const found = Array.from(document.querySelectorAll('label')).find((item) => (item.textContent || '').trim() === ${JSON.stringify(FIELD_LABEL)});
-    const box = found && found.htmlFor ? document.getElementById(found.htmlFor) : null;
-    const wrapper = box ? box.nextElementSibling : null;
-    const stop = wrapper ? Array.from(wrapper.querySelectorAll('button')).find((b) => (b.getAttribute('aria-label') || '') === ${JSON.stringify(STOP_NAME)}) : null;
-    if (stop === null) return { covered: true, under: 'no Stop button' };
+    const stop = Array.from(document.querySelectorAll('.draft-header button')).find((b) => (b.textContent || '').trim() === ${JSON.stringify(STOP)});
+    if (stop === undefined) return { covered: true, under: 'no Stop button' };
     const rect = stop.getBoundingClientRect();
     const at = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     const under = at === null ? 'nothing' : at.tagName.toLowerCase() + ' "' + (at.textContent || '').trim().slice(0, 30) + '"';
@@ -541,11 +565,10 @@ test('at 375 px Stop is visible and stands clear of the bar at the foot', async 
   })()`);
   expect(hit.covered, `the Stop button answers at its centre (got ${hit.under})`).toBe(false);
 
-  // Stop works from here: the preview comes and the screen does not scroll sideways.
+  // Stop works from here: the text arrives in the review bar and the screen does not scroll sideways.
   await stop.click();
-  const preview = row.getByRole('region', { name: PREVIEW_NAME });
-  await expect(preview).toBeVisible({ timeout: 10_000 });
-  await expect(preview.getByLabel('Text to check')).toHaveValue(DICTATED);
+  const checkBox = bar.getByLabel('Dictated text to check');
+  await expect(checkBox).toHaveValue(DICTATED, { timeout: 10_000 });
   expect(world.dictateCalls).toHaveLength(1);
   await expectNoHorizontalScroll(page, 375, 'Dictate at 375 px');
 });

@@ -213,6 +213,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           onChange={(next) => onChange({ bareFacts: next })}
           boxKey="paste:bare_facts"
           label={t('facts.bare_facts')}
+          tab="brief"
         />
       </div>
 

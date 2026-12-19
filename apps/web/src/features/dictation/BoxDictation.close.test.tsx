@@ -1,11 +1,13 @@
-// Closing the draft while Dictate is recording or while dictated text is not yet inserted: the recording stops,
-// and an in-page notice (never a browser dialog) offers "Go back" and "Close anyway", in English and Hindi.
+// Closing the draft while the single Dictate bar is recording or holds text not yet inserted: the recording
+// stops, and an in-page notice (never a browser dialog) offers "Go back" and "Close anyway", in English and Hindi.
+// The microphone and the relay client are fakes; the bar runs through the real MatterWorkspace header and foot.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import { DEVICE, NOW, fakeStore, record } from '../../app/appFakes'
 import { MatterWorkspace } from '../../app/MatterWorkspace'
 import { DICTATION_NOTICE_KEY } from './DictateButton'
+import { emitPiece, flush, resetSpeech, speech } from './barTestKit'
 
 const hook = vi.hoisted(() => ({
   matter: {
@@ -36,86 +38,8 @@ vi.mock('../../app/useMatterAutosave', () => ({
   }),
 }))
 
-vi.mock('./DictateButton', async () => {
-  const React = await import('react')
-  type Props = {
-    status: { enabled: boolean; secondsLeftToday: number }
-    label?: string
-    canStart?(): boolean
-    onRecordingChange?(recording: boolean): void
-    onPendingChange?(hasText: boolean, lateText?: string): void
-    stopSignal?: number
-    onInsert(text: string): void
-  }
-  const Fake = (props: Props) => {
-    const [recording, setRecording] = React.useState(false)
-    const [text, setText] = React.useState('')
-    const stopRef = React.useRef(props.stopSignal ?? 0)
-    React.useEffect(() => {
-      const next = props.stopSignal ?? 0
-      if (next === stopRef.current) return
-      stopRef.current = next
-      if (recording) {
-        setRecording(false)
-        props.onRecordingChange?.(false)
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [props.stopSignal, recording])
-    React.useEffect(() => {
-      props.onPendingChange?.(text.trim() !== '')
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [text])
-    if (!props.status.enabled) return null
-    const name = props.label === undefined ? 'Dictate' : `Dictate: ${props.label}`
-    const toggle = (): void => {
-      if (recording) {
-        setRecording(false)
-        props.onRecordingChange?.(false)
-        return
-      }
-      if (props.canStart !== undefined && !props.canStart()) return
-      props.onRecordingChange?.(true)
-      setRecording(true)
-    }
-    return React.createElement(
-      'div',
-      { className: 'dictate' },
-      React.createElement('button', { type: 'button', className: 'dictate__button', onClick: toggle }, recording ? 'Stop' : name),
-      recording
-        ? React.createElement('button', { type: 'button', onClick: () => setText('dictated words') }, 'Receive text')
-        : null,
-      text === ''
-        ? null
-        : React.createElement(
-            'div',
-            { className: 'dictate-preview' },
-            React.createElement('textarea', {
-              'aria-label': 'Text to check',
-              value: text,
-              onChange: (event: { currentTarget: { value: string } }) => setText(event.currentTarget.value),
-            }),
-            React.createElement(
-              'div',
-              { className: 'dictate-preview__actions' },
-              React.createElement(
-                'button',
-                {
-                  type: 'button',
-                  onClick: () => {
-                    const sent = text
-                    setText('')
-                    props.onInsert(sent)
-                  },
-                },
-                'Insert',
-              ),
-              React.createElement('button', { type: 'button', onClick: () => setText('') }, 'Discard'),
-            ),
-          ),
-    )
-  }
-  return { DictateButton: Fake, FAILED_PART_MARKER: '[not transcribed]', DICTATION_NOTICE_KEY: 'arzi.dictation.notice' }
-})
+vi.mock('./browserRecorder', async () => (await import('./barTestState')).browserRecorderModule())
+vi.mock('./dictationClient', async () => (await import('./barTestState')).dictationClientModule())
 
 const mount = (o: { onClose: () => void; uiLang?: 'en' | 'hi' }) =>
   render(
@@ -137,7 +61,24 @@ const mount = (o: { onClose: () => void; uiLang?: 'en' | 'hi' }) =>
     />,
   )
 
+/** Focus the Bare facts box, press the header's Dictate and let one made-up piece answer 'dictated words'. */
+const dictateOnce = async (label: string, trigger: string): Promise<void> => {
+  speech.autoText = 'dictated words'
+  const facts = screen.getByLabelText(label) as HTMLTextAreaElement
+  // A box's focus listener is attached in an effect after it first renders; focus again until the header names it.
+  await waitFor(() => {
+    fireEvent.focus(facts)
+    expect(document.querySelector('.dictation-toolbar__target')?.textContent ?? '').toContain(label)
+  })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: trigger }))
+    await flush()
+  })
+  await emitPiece()
+}
+
 beforeEach(() => {
+  resetSpeech()
   window.localStorage.clear()
   window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
   hook.flush.mockReset()
@@ -146,35 +87,47 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetSpeech()
 })
 
 describe('MatterWorkspace Close while dictation is pending', () => {
   it('stops a running recording on Close and asks in the page; Go back keeps everything', async () => {
     const onClose = vi.fn()
     mount({ onClose })
-    const dictate = await screen.findByRole('button', { name: 'Dictate: Bare facts' })
-    fireEvent.click(dictate)
-    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
+    await screen.findByRole('heading', { level: 1 })
+    await dictateOnce('Bare facts', 'Dictate')
+    expect(speech.startCount).toBe(1)
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
+
     // Still recording when Close is pressed: the recording must stop.
     fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
+    await act(async () => {
+      await flush()
+    })
 
     expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dictate' })).toBeTruthy())
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
-    expect(screen.getByLabelText('Text to check')).toHaveValue('dictated words')
+    expect(speech.stopCount).toBeGreaterThanOrEqual(1)
+    expect(screen.getByLabelText('Dictated text to check')).toHaveValue('dictated words')
 
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Text to check')).toHaveValue('dictated words')
+    expect(screen.getByLabelText('Dictated text to check')).toHaveValue('dictated words')
   })
 
   it('shows the notice for text not yet inserted and Close anyway closes the draft', async () => {
     const onClose = vi.fn()
     mount({ onClose })
-    fireEvent.click(await screen.findByRole('button', { name: 'Dictate: Bare facts' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await screen.findByRole('heading', { level: 1 })
+    await dictateOnce('Bare facts', 'Dictate')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+      await flush()
+    })
+    expect(screen.getByLabelText('Dictated text to check')).toHaveValue('dictated words')
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
     expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
@@ -187,7 +140,7 @@ describe('MatterWorkspace Close while dictation is pending', () => {
   it('closes straight away when nothing is recording or waiting', async () => {
     const onClose = vi.fn()
     mount({ onClose })
-    await screen.findByRole('button', { name: 'Dictate: Bare facts' })
+    await screen.findByRole('button', { name: 'Dictate' })
     fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
@@ -196,10 +149,12 @@ describe('MatterWorkspace Close while dictation is pending', () => {
   it('shows the same in-page notice in Hindi', async () => {
     const onClose = vi.fn()
     mount({ onClose, uiLang: 'hi' })
-    await screen.findByRole('button', { name: 'Dictate: मूल तथ्य' })
-    fireEvent.click(screen.getByRole('button', { name: 'Dictate: मूल तथ्य' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await screen.findByRole('heading', { level: 1 })
+    await dictateOnce('मूल तथ्य', 'बोलकर लिखें')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'रोकें' }))
+      await flush()
+    })
 
     fireEvent.click(screen.getByRole('button', { name: 'मसौदों पर वापस' }))
     await act(async () => {

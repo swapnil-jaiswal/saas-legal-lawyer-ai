@@ -32,18 +32,22 @@ describe('docs/DICTATION.md', () => {
     expect(dictation).toContain('its seconds still count')
   })
 
-  it('lists exactly the boxes that have Dictate, with where the button sits', () => {
+  it('lists exactly the boxes that have Dictate in the single bar, and nothing else', () => {
     const text = flat(dictation)
+    // The bar has no per-box strips; the document lists each box the one header button works for, as the app does.
     expect(text).toContain(
-      'in the action row for the section instruction, the paragraph editor, each fact, each chronology event and each question answer; under the box for the bare facts, each interview answer, the interim relief, and the diary\'s order note and to-do',
+      'Dictation goes into these boxes: the section instruction, the paragraph editor, each fact, each chronology event, each question answer, the bare facts, each interview answer, the interim relief, and the diary\'s order note and to-do.',
     )
+    expect(text).toContain('No box carries its own Dictate strip.')
     expect(text).not.toContain('impugned order')
     expect(text).not.toContain('court or judge')
   })
 
-  it('says one language choice sits in the workspace header and names it Hindi (beta)', () => {
+  it('says one language choice sits in the review bar and names it Hindi (beta)', () => {
     const text = flat(dictation)
-    expect(text).toContain('One language choice sits in the workspace header')
+    // Decision: the single bar moves the one language choice from the workspace header to the review bar.
+    expect(text).toContain('One language choice sits in the review bar')
+    expect(text).not.toContain('One language choice sits in the workspace header')
     expect(text).toContain('"English", "Hindi (beta)" or "Mixed"')
   })
 
@@ -62,8 +66,13 @@ describe('docs/DICTATION.md', () => {
     expect(text).not.toContain('load every claim record of the day')
   })
 
-  it('quotes the first-use notice as the app now shows it', () => {
-    expect(flat(dictation)).toContain(
+  it('says the bar shows the first-use notice before the first start on a device, and quotes it', () => {
+    const text = flat(dictation)
+    // The single bar and the old strip show the same first-use notice before the microphone starts.
+    expect(text).toContain('shows the first-use notice before the microphone starts')
+    expect(text).not.toContain('starts recording directly')
+    expect(text).not.toContain('asks no first-use notice')
+    expect(text).toContain(
       'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be turned into text. '
       + 'Arzi does not store the sound. Names you speak are not masked in the sound. '
       + 'Personal words you save for dictation are kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi. '

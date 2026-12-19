@@ -12,6 +12,22 @@ export const paragraphEditWords: UiCatalogue = {
   'paragraph_edit.edited_by_you': { en: 'Edited by you', hi: 'आपने संपादित किया' },
   // The box holds the draft's own text, marks and all, so it is named as the paragraph's text and nothing else.
   'paragraph_edit.text_label': { en: 'Paragraph text', hi: 'अनुच्छेद का पाठ' },
+  // Piece PB1: the Dictate bar's name for a paragraph's text box, numbered as the paragraph is shown in the draft.
+  'paragraph_edit.dictation_label': { en: 'Paragraph {label}', hi: 'अनुच्छेद {label}' },
+  // Piece Q2 (Opus M1 / DeepSeek M2): the section title joins the label so two open editors on one Draft screen tell
+  // their boxes apart (Facts 1 and Affidavit 1). An unnumbered paragraph uses its position or its closing role.
+  'paragraph_edit.dictation_section_label': {
+    en: '{section}: paragraph {label}',
+    hi: '{section}: अनुच्छेद {label}',
+  },
+  'paragraph_edit.dictation_position_label': {
+    en: '{section}: paragraph {position}',
+    hi: '{section}: अनुच्छेद {position}',
+  },
+  'paragraph_edit.dictation_closing_label': {
+    en: '{section}: closing paragraph',
+    hi: '{section}: अंतिम अनुच्छेद',
+  },
   // Under the box: a blank line starts a new numbered paragraph when the edit is saved.
   'paragraph_edit.new_paragraph_note': {
     en: 'A blank line starts a new numbered paragraph.',

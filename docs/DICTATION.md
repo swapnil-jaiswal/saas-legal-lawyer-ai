@@ -1,19 +1,47 @@
 # Dictation
 
-Dictation turns speech into text for an advocate's draft. The advocate presses "Dictate", speaks, and reads the
-text in a preview box before it is put into the draft. It is built but not released: it is shown only when the
-office has switched dictation on. A Dictate button sits with the text boxes that take it: in the action row for the
-section instruction, the paragraph editor, each fact, each chronology event and each question answer; under the box
-for the bare facts, each interview answer, the interim relief, and the diary's order note and to-do. This page says
-what it does, the rules it keeps, and where it stops.
+Dictation turns speech into text for an advocate's draft. There is one "Dictate" button for the whole draft, in the
+draft header at the top, and one review bar that appears at the foot of the screen while dictating and while the
+text waits to be checked. No box carries its own Dictate strip. It is built but not released: it is shown only
+when the office has switched dictation on. This page says what it does, the rules it keeps, and where it stops.
+
+## The single button and the review bar
+
+- **One button in the draft header.** The header holds "Dictate", a line that says where the words will go, the
+  minutes left today and the shortcut Ctrl+Shift+Y (Cmd+Shift+Y on a Mac). Before any box is chosen the line reads
+  "Click where you want the words to go." The advocate clicks the box they want to speak into; the line then names
+  it, for example "Dictate into Bare facts". If that box is on another stage or is closed, the line becomes a
+  "Show <label>" button that opens the stage and brings the box into view. While the microphone is on the button
+  reads "Stop".
+- **One review bar at the foot of the screen.** It appears when the microphone starts and stays while the sound is
+  being written, while the text waits to be checked, and if dictation pauses or fails. It shows the sound bars, the
+  listening word, the timer, the language choice, the editable text, any missing part and the two actions: "Insert
+  into <label>" and "Discard". On a phone the bar sits above the keyboard and takes the place of the bottom
+  navigation while it is open.
+- **Insert puts the words in the box that was focused when dictating started.** That box is fixed from "Dictate"
+  until "Insert" or "Discard", so clicking somewhere else meanwhile does not move the words. After Insert the focus
+  goes back to the box and "Undo insert" in the header takes the insert back while the box still holds exactly the
+  inserted text.
+- **Nothing is lost when the screen changes.** The box being dictated into can scroll away, fold, or move to
+  another stage without stopping the microphone; the text stays in the review bar. Closing the draft or opening
+  another one while dictation is recording or holds text not yet inserted asks first, with "Go back" and
+  "Close anyway".
+
+## Where the words go
+
+- Dictation goes into these boxes: the section instruction, the paragraph editor, each fact, each chronology
+  event, each question answer, the bare facts, each interview answer, the interim relief, and the diary's order
+  note and to-do. No box carries its own Dictate strip. The one header button works for whichever of these boxes
+  was focused last, and the review bar says "Insert into <label>" with that box's name.
 
 ## What it does
 
 - The browser records the speech in pieces and sends each piece to the relay at `/v1/dictate`. The relay checks
   the piece, counts its seconds against the day's allowance, sends it to the speech service and returns the text.
-- The text appears in an editable preview. Only "Insert" puts it into the draft; "Discard" throws it away.
-- One language choice sits in the workspace header, above the draft: "English", "Hindi (beta)" or "Mixed". The
-  choice starts with the language of the draft and is remembered on the device.
+- The text appears in the review bar's editable text area. Only "Insert" puts it into the draft; "Discard" throws
+  it away.
+- One language choice sits in the review bar: it offers "English", "Hindi (beta)" or "Mixed". It waits while the microphone
+  is on. The choice starts with the language of the draft and is remembered on the device.
 
 ## The rules
 
@@ -52,22 +80,27 @@ what it does, the rules it keeps, and where it stops.
   dispatched stays counted, however long the call runs.
 - A day is a UTC day: the count starts again at midnight UTC, half past five in the morning in India. Keys of days
   older than three days are removed by the ledger's daily alarm.
-- When the allowance is used up the relay answers `429 dictation_paused` and the screen says "Your time for
-  dictation today is used up. Come back tomorrow." Beside the Dictate button, before and while recording, the screen shows the minutes left today, and
-  recording stops by itself when they reach zero.
+- When the allowance is used up the relay answers `429 dictation_paused` and the review bar says "Your time for
+  dictation today is used up. Come back tomorrow." The header shows the minutes left today beside the Dictate
+  button, and recording stops by itself when they reach zero.
 
-### Preview before insert
+### Checking the text before insert
 
-- The first press of "Dictate" opens a notice before the microphone is asked for: "Your speech is sent in short
-  parts through Arzi's server to Cloudflare's speech service to be turned into text. Arzi does not store the
-  sound. Names you speak are not masked in the sound. Personal words you save for dictation are kept in this
-  browser for this account and sent with each dictated piece to help the speech service in English and Hindi.
-  Arzi's server counts the seconds used each day. Cloudflare handles the sound under its own terms for that
-  service. Please check the text." The choice is remembered on the device.
-- Text arrives in the preview as pieces come back. What the advocate has already edited is kept when a later
-  piece arrives. Nothing is inserted by itself: "Insert" puts the edited text into the draft, and "Discard"
-  clears it.
-- The preview carries the reminder "Check numbers, dates, sections and names."
+- Text arrives in the review bar's text area as pieces come back; the newest phrase is tinted briefly. What the
+  advocate has already edited is kept when a later piece arrives. Nothing is inserted by itself: "Insert into
+  <label>" puts the edited text into the draft box, and "Discard" clears it.
+- The review bar does not insert anything by itself; the advocate checks the words in the text area against the
+  reminder "Check numbers, dates, sections and names." kept in the dictation notice text.
+- A piece that could not be turned into text is listed in the bar as "0:12–0:19 missing" with "Retry (counts
+  again)" and "Type instead". Insert waits until every missing part is retried or left out.
+- The first press of "Dictate" on a device that has not seen the notice, from the header button or Ctrl+Shift+Y,
+  shows the first-use notice before the microphone starts, with "Continue" and "Cancel": no microphone is asked
+  for before "Continue", "Continue" is remembered on the device, and "Cancel" starts nothing. It is the same
+  notice the old strip shows. The notice reads: "Your speech is sent in short parts through Arzi's server to
+  Cloudflare's speech service to be turned into text. Arzi does not store the sound. Names you speak are not
+  masked in the sound. Personal words you save for dictation are kept in this browser for this account and sent
+  with each dictated piece to help the speech service in English and Hindi. Arzi's server counts the seconds used
+  each day. Cloudflare handles the sound under its own terms for that service. Please check the text."
 
 ### Nothing stored or logged
 
