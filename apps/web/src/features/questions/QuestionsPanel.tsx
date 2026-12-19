@@ -223,7 +223,6 @@ const OpenQuestion = ({
           value={answer}
           onChange={changeAnswer}
           boxKey={`question:${group.question.id}:answer`}
-          placement="bar"
           label={`${t('interview.answer')} ${number}`}
           tab="draft"
         />

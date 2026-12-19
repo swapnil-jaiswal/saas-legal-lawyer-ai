@@ -84,7 +84,6 @@ const tree = (lang: 'en' | 'hi' = 'en') => (
       relayBaseUrl="https://relay.example.test"
       accountKey="acct-1"
       draftKey="draft-1"
-      barOn
     >
       <Probe />
       <Target />

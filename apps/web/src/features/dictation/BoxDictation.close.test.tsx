@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import { DEVICE, NOW, fakeStore, record } from '../../app/appFakes'
 import { MatterWorkspace } from '../../app/MatterWorkspace'
-import { DICTATION_NOTICE_KEY } from './DictateButton'
+import { DICTATION_NOTICE_KEY } from './dictationText'
 import { emitPiece, flush, resetSpeech, speech } from './barTestKit'
 
 const hook = vi.hoisted(() => ({

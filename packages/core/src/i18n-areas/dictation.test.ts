@@ -72,11 +72,6 @@ describe('dictation words', () => {
     }
   })
 
-  it('has words for the waiting microphone in both languages', () => {
-    expect(translate('en', 'dictation.live.waiting_mic')).toBe('Waiting for the microphone')
-    expect(translate('hi', 'dictation.live.waiting_mic')).toMatch(DEVANAGARI)
-  })
-
   it('tells the advocate to stop first for a retry or drop while the microphone is still on, in both languages', () => {
     expect(translate('en', 'dictation.error.still_recording')).toBe('Stop first, then try that part again.')
     expect(translate('hi', 'dictation.error.still_recording')).toBe('पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।')

@@ -1,7 +1,6 @@
 // Piece Q2 (revealer contract): SectionCard registers revealers with useDictationRevealer for its paragraphs'
 // 'paragraph:' boxKeys (opening that paragraph's editor) and for its 'section:<id>:instruction' box, so "Show
 // <label>" can reopen a folded box.
-import { createElement } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
@@ -9,13 +8,14 @@ import { DictationTargetContext } from '../dictation/dictationBar';
 import type { DictationRevealer, DictationTargetRegistry } from '../dictation/dictationBar';
 import { SectionCard } from './SectionCard';
 
+type BoxProps = { boxKey: string; label?: string; tab?: string; disabled?: boolean; placement?: string };
+const boxes = vi.hoisted(() => new Map<string, BoxProps>());
+
 vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: { label?: string; boxKey?: string }) =>
-    createElement('div', {
-      className: 'box-dictation box-dictation--bar',
-      'data-label': props.label ?? '',
-      'data-box-key': props.boxKey ?? '',
-    }, createElement('button', { type: 'button' }, 'Dictate')),
+  BoxDictation: (props: BoxProps) => {
+    boxes.set(props.boxKey, props);
+    return null;
+  },
 }));
 
 const revealers = new Map<string, DictationRevealer>();
@@ -33,6 +33,7 @@ const registry: DictationTargetRegistry = {
 
 beforeEach(() => {
   revealers.clear();
+  boxes.clear();
   register.mockClear();
 });
 
@@ -86,6 +87,15 @@ describe('SectionCard dictation revealers', () => {
   it('registers a revealer for its paragraph boxes and one for its revision instruction box', () => {
     mount();
     expect([...revealers.keys()].sort()).toEqual(['paragraph:', 'section:facts:instruction']);
+    expect(boxes.get('section:facts:instruction')).toMatchObject({
+      boxKey: 'section:facts:instruction',
+      label: 'Facts: what to change',
+      tab: 'draft',
+      disabled: false,
+    });
+    expect(boxes.get('section:facts:instruction')!.placement).toBeUndefined();
+    // No per-box Dictate strip is drawn any more; the single bar owns the button.
+    expect(document.querySelector('.box-dictation, .dictate__button')).toBeNull();
   });
 
   it('opens that paragraph editor when the paragraph revealer is called with its boxKey', () => {

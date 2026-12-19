@@ -4,7 +4,6 @@ import { createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { UiLangProvider } from '../../i18n/language'
 import {
-  DICTATION_BAR_ON,
   DICTATION_SHORTCUT_LABEL,
   DictationBarContext,
 } from './dictationBar'
@@ -46,7 +45,7 @@ const renderToolbar = (bar: DictationBar | null, props: { force?: boolean } = {}
   )
 
 describe('DictationToolbar', () => {
-  it('renders nothing without a provider or when disabled, and with the switch on renders without force', () => {
+  it('renders nothing without a provider or when disabled, and renders without force', () => {
     const empty = render(
       <DictationBarContext.Provider value={null}>
         <DictationToolbar force />
@@ -59,8 +58,7 @@ describe('DictationToolbar', () => {
     expect(disabled.container.firstChild).toBeNull()
     disabled.unmount()
 
-    // The single Dictate bar is switched on (DICTATION_BAR_ON true), so the header button renders without force.
-    expect(DICTATION_BAR_ON).toBe(true)
+    // The header button renders without force; force is still accepted for older test call sites.
     const live = renderToolbar(makeBar())
     expect(live.container.firstChild).not.toBeNull()
     live.unmount()

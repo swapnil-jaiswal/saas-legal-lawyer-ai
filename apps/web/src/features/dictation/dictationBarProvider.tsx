@@ -1,6 +1,5 @@
 // The one recorder and the bar's state, behind the single Dictate button (decisions DDEC 1, 2, 3, 6 state,
-// 7 and 9). Mounted by BoxDictationProvider only while DICTATION_BAR_ON is true or a test passes barOn; when the
-// switch is off nothing here runs and the provider behaves exactly as before.
+// 7 and 9). Mounted by BoxDictationProvider, which is always its host: the old per-box Dictate button is gone.
 //
 // Decisions taken here, and why.
 // 1. BoxDictationProvider runs this once: it owns the one useDictation, so a target that unmounts or hides never
@@ -16,7 +15,7 @@ import type { FC, ReactNode, RefObject } from 'react'
 import type { DictationLanguage } from '@arzi/core/apiDictation'
 import { useT, useUiLang } from '../../i18n/language'
 import { createDictationClient } from './dictationClient'
-import { DICTATION_NOTICE_KEY, stripFailedMarkers } from './DictateButton'
+import { DICTATION_NOTICE_KEY, stripFailedMarkers } from './dictationText'
 import { insertDictatedText } from './BoxDictation'
 import { useDictation } from './useDictation'
 import type { DictationApi, DictationPart, RecoveredFailedPart, UseDictationDeps } from './useDictation'
@@ -57,7 +56,7 @@ export const DictationFirstUseNoticeContext = createContext<DictationFirstUseNot
 export const useDictationFirstUseNotice = (): DictationFirstUseNotice | null =>
   useContext(DictationFirstUseNoticeContext)
 
-/** True when the shared first-use notice was accepted on this device (the same key as DictateButton). */
+/** True when the shared first-use notice was accepted on this device (the shared dictationText key). */
 const noticeSeenOnDevice = (): boolean => {
   try {
     return globalThis.localStorage?.getItem(DICTATION_NOTICE_KEY) === 'seen'
@@ -399,7 +398,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     // The guard reads this state directly; a sending piece is already counted by the phase.
   }, [])
 
-  // The bar reads the sound level (the per-box path does not, so it skips the 10 Hz re-render: OP M2), and gap timings
+  // The bar reads the sound level (OP M2), and gap timings
   // run on across the recordings of one review session (DS L1).
   const hookDeps: UseDictationDeps = {
     createRecorder,
