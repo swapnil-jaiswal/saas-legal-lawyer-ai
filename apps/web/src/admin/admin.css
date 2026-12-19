@@ -310,3 +310,133 @@
     transition: none;
   }
 }
+
+/* ---- later items (AL-5): error counts, refusals, override form, announcement ---------------------------------- */
+
+.admin-subtitle {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9375rem;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--line, #e2dcd0);
+  overflow-wrap: anywhere;
+}
+
+.admin-table thead th {
+  border-top: 0;
+  color: var(--ink-soft, #4a5160);
+  font-weight: 600;
+}
+
+.admin-errors th[scope='row'] {
+  width: 38%;
+  font-weight: 600;
+}
+
+.admin-refusals__days,
+.admin-refusals__lines,
+.admin-confirm__lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-refusals__day {
+  padding: 10px 0;
+  border-top: 1px solid var(--line, #e2dcd0);
+}
+
+.admin-refusals__date {
+  margin: 0 0 6px;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.admin-refusals__line {
+  margin: 4px 0;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-refusals__code {
+  font-weight: 600;
+}
+
+.admin-refusals__cause {
+  color: var(--ink-soft, #4a5160);
+}
+
+.admin-override {
+  margin-top: 8px;
+}
+
+.admin-override__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+}
+
+.admin-override__field,
+.admin-announce__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-announce__field {
+  margin-bottom: 8px;
+}
+
+.admin-override__field label,
+.admin-announce__field label {
+  font-size: 0.9375rem;
+}
+
+.admin-override__field input,
+.admin-announce__field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+}
+
+.admin-confirm__lines {
+  margin: 0 0 8px;
+  font-size: 0.9375rem;
+}
+
+.admin-confirm__lines li {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639.98px) {
+  .admin-table th,
+  .admin-table td {
+    padding: 8px 6px;
+  }
+
+  .admin-override .admin-drawer__actions .admin-btn,
+  .admin-announce .admin-drawer__actions .admin-btn {
+    flex: 1 1 auto;
+  }
+}
