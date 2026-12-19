@@ -667,17 +667,30 @@ describe('ledgerAdmin: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
       op: 'adminAct', session, nowMs: NOW + 4, idempotencyId: 'id-add', bodyHash: 'hash-add', act: addStart,
     })
     // Decision (SFR N1): a conflict refusal carries the latest completed change so the route can re-apply its KV step.
+    // Decision (SG8): the repair must hold the email's lock, so the conflict also takes the lock under the
+    // superseded request's own id (the lock was free here); the route releases it with allowRepairDone.
     const latest = { idempotencyId: 'id-rm', change: 'remove', atMs: NOW + 3, seq: 2 }
     expect(retry.result).toEqual({ ok: false, reason: 'conflict', latest })
-    expect(retry.writes.size).toBe(0)
-    // The finished older add's finish is refused too: it can neither mark itself ok nor overwrite the latest change.
+    expect(retry.writes.size).toBe(1)
+    expect(retry.writes.get(`adminAllowBusy:${EMAIL}`)).toEqual({ idempotencyId: 'id-add', seq: 1, atMs: NOW + 4 })
+    for (const [key, value] of retry.writes) {
+      if (value === null) values.delete(key)
+      else values.set(key, value)
+    }
+    // Only the lock was added: every other key still holds what it held before the retry.
+    expect([...values.keys()].sort()).toEqual([...beforeRetry.keys(), `adminAllowBusy:${EMAIL}`].sort())
+    for (const [key, value] of beforeRetry) {
+      if (key !== `adminAllowBusy:${EMAIL}`) expect(values.get(key)).toEqual(value)
+    }
+    // The finished older add's finish is refused too and keeps the lock its own retry already holds (no write).
+    const beforeFinish = new Map(values)
     const retryFinish = applyAdminOp(values, {
       op: 'adminAct', session, nowMs: NOW + 4, idempotencyId: 'id-add', bodyHash: 'hash-add',
       act: { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' } as AdminAct,
     })
     expect(retryFinish.result).toEqual({ ok: false, reason: 'conflict', latest })
     expect(retryFinish.writes.size).toBe(0)
-    expect(values).toEqual(beforeRetry)
+    expect(values).toEqual(beforeFinish)
     expect(values.get(`adminDone:id-add`)).toMatchObject({ outcome: 'kv_failed', kvStep: 'put' })
     expect(values.get('auditSeq')).toBe(beforeRetry.get('auditSeq'))
   })
@@ -699,7 +712,9 @@ describe('ledgerAdmin: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     expect(retry.result).toEqual({
       ok: false, reason: 'conflict', latest: { idempotencyId: 'id-rm', change: 'remove', atMs: NOW + 61_002, seq: 2 },
     })
-    expect(retry.writes.size).toBe(0)
+    // SG8: the repair conflict takes the lock under the superseded request's own id (the remove released it).
+    expect(retry.writes.size).toBe(1)
+    expect(retry.writes.get(`adminAllowBusy:${EMAIL}`)).toEqual({ idempotencyId: 'id-add', seq: 1, atMs: NOW + 61_003 })
     expect(values).toEqual(before)
   })
 
@@ -828,9 +843,15 @@ describe('ledgerAdmin: per-email allow-list order (SG6)', () => {
     expect(retry.result).toEqual({
       ok: false, reason: 'conflict', latest: { idempotencyId: 'id-b', change: 'remove', atMs: NOW + 3, seq: 2 },
     })
-    expect(retry.writes.size).toBe(0)
+    // SG8: the repair conflict takes the lock under the superseded request's own id; nothing else is written.
+    expect(retry.writes.size).toBe(1)
+    expect(retry.writes.get(`adminAllowBusy:${EMAIL}`)).toEqual({ idempotencyId: 'id-a', seq: 1, atMs: NOW + 4 })
     expect(values).toEqual(before)
-    // The older change's finish is refused too, never overwriting the newer latest.
+    for (const [key, value] of retry.writes) {
+      if (value === null) values.delete(key)
+      else values.set(key, value)
+    }
+    // The older change's finish is refused too, never overwriting the newer latest; it already holds the lock.
     const retryFinish = applyAdminOp(values, {
       op: 'adminAct', session, nowMs: NOW + 4, idempotencyId: 'id-a', bodyHash: 'hash-a',
       act: { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' } as AdminAct,
@@ -962,5 +983,154 @@ describe('ledgerAdmin: one allow change in flight per email (SG7)', () => {
       const keys = adminKeys({ op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-k', bodyHash: 'hash-k', act })
       expect(keys).toContain('adminAllowBusy:' + EMAIL)
     }
+  })
+})
+
+describe('ledgerAdmin: every allow KV write under the lock (SG8)', () => {
+  function step(values: Map<string, unknown>, id: string, hash: string, act: AdminAct, nowMs: number) {
+    return apply(values, { op: 'adminAct', session, nowMs, idempotencyId: id, bodyHash: hash, act })
+  }
+  const repairDone = (email: string): AdminAct => ({ act: 'allowRepairDone', email } as unknown as AdminAct)
+  const lockKey = 'adminAllowBusy:' + EMAIL
+
+  /** add a lost its KV write (done outstanding seq 1), remove b completed (latest b seq 2); lock free. */
+  function superseded(values: Map<string, unknown>) {
+    step(values, 'id-a', 'hash-a', { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW)
+    step(values, 'id-a', 'hash-a', { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'kv_failed' }, NOW + 1)
+    step(values, 'id-b', 'hash-b', { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }, NOW + 2)
+    step(values, 'id-b', 'hash-b', { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' }, NOW + 3)
+    expect(values.has(lockKey)).toBe(false)
+  }
+
+  it('allowFinish conflict takes the lock under the superseded id and answers conflict with latest', () => {
+    const values = seeded()
+    superseded(values)
+    const before = new Map(values)
+    const retry = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 4, idempotencyId: 'id-a', bodyHash: 'hash-a',
+      act: { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' } as AdminAct,
+    })
+    expect(retry.result).toEqual({
+      ok: false, reason: 'conflict', latest: { idempotencyId: 'id-b', change: 'remove', atMs: NOW + 3, seq: 2 },
+    })
+    expect(retry.writes.size).toBe(1)
+    expect(retry.writes.get(lockKey)).toEqual({ idempotencyId: 'id-a', seq: 1, atMs: NOW + 4 })
+    expect(values).toEqual(before)
+  })
+
+  it('a stale lock held by another is taken over by the conflict under the superseded id', () => {
+    const values = seeded()
+    superseded(values)
+    // Another change holds a stale lock (the DO accepted a takeover at 61 s but never finished).
+    values.set(lockKey, { idempotencyId: 'id-other', seq: 3, atMs: NOW + 10 })
+    const retry = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 70_001, idempotencyId: 'id-a', bodyHash: 'hash-a',
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    })
+    expect(retry.result).toEqual({
+      ok: false, reason: 'conflict', latest: { idempotencyId: 'id-b', change: 'remove', atMs: NOW + 3, seq: 2 },
+    })
+    expect(retry.writes.size).toBe(1)
+    expect(retry.writes.get(lockKey)).toEqual({ idempotencyId: 'id-a', seq: 1, atMs: NOW + 70_001 })
+  })
+
+  it('a conflict is refused busy with nothing written while another fresh change holds the lock', () => {
+    const values = seeded()
+    superseded(values)
+    // A fresh change holds the lock (started at NOW + 4, seq 3); latest is still the remove.
+    step(values, 'id-c', 'hash-c', { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW + 4)
+    const before = new Map(values)
+    const startRetry = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 5, idempotencyId: 'id-a', bodyHash: 'hash-a',
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    })
+    expect(startRetry.result).toEqual({ ok: false, reason: 'busy' })
+    expect(startRetry.writes.size).toBe(0)
+    const finishRetry = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 5, idempotencyId: 'id-a', bodyHash: 'hash-a',
+      act: { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' } as AdminAct,
+    })
+    expect(finishRetry.result).toEqual({ ok: false, reason: 'busy' })
+    expect(finishRetry.writes.size).toBe(0)
+    expect(values).toEqual(before)
+    // After 60 s the holder's lock is stale, so the conflict takes it over and returns latest.
+    const staleRetry = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 4 + 60_000, idempotencyId: 'id-a', bodyHash: 'hash-a',
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    })
+    expect(staleRetry.result).toEqual({
+      ok: false, reason: 'conflict', latest: { idempotencyId: 'id-b', change: 'remove', atMs: NOW + 3, seq: 2 },
+    })
+    expect(staleRetry.writes.get(lockKey)).toEqual({ idempotencyId: 'id-a', seq: 1, atMs: NOW + 60_004 })
+  })
+
+  it('allowRepairDone releases only a lock held by its own id and writes nothing else', () => {
+    const values = seeded()
+    superseded(values)
+    const conflict = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 4, idempotencyId: 'id-a', bodyHash: 'hash-a',
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    })
+    for (const [key, value] of conflict.writes) {
+      if (value === null) values.delete(key)
+      else values.set(key, value)
+    }
+    const beforeOther = new Map(values)
+    // Another id's done record asks: the lock held by id-a stays.
+    const other = apply(values, {
+      op: 'adminAct', session, nowMs: NOW + 5, idempotencyId: 'id-b', bodyHash: 'hash-b', act: repairDone(EMAIL),
+    })
+    expect(other.result).toMatchObject({ ok: true })
+    expect(other.writes.size).toBe(0)
+    expect(values).toEqual(beforeOther)
+    // The lock holder's own id releases it; nothing else is written (no audit row, no done change, no latest).
+    const auditBefore = values.get('auditSeq')
+    const doneBefore = values.get('adminDone:id-a')
+    const latestBefore = values.get('adminAllowLatest:' + EMAIL)
+    const released = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 6, idempotencyId: 'id-a', bodyHash: 'hash-a', act: repairDone(EMAIL),
+    })
+    expect(released.result).toMatchObject({ ok: true })
+    expect(released.writes.size).toBe(1)
+    expect(released.writes.get(lockKey)).toBeNull()
+    for (const [key, value] of released.writes) {
+      if (value === null) values.delete(key)
+      else values.set(key, value)
+    }
+    expect(values.has(lockKey)).toBe(false)
+    expect(values.get('auditSeq')).toBe(auditBefore)
+    expect(values.get('adminDone:id-a')).toEqual(doneBefore)
+    expect(values.get('adminAllowLatest:' + EMAIL)).toEqual(latestBefore)
+  })
+
+  it('a lock taken by a lost repair release goes stale after 60 s and a new change may start', () => {
+    const values = seeded()
+    superseded(values)
+    const conflict = apply(values, {
+      op: 'adminAct', session, nowMs: NOW + 4, idempotencyId: 'id-a', bodyHash: 'hash-a',
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    })
+    expect(conflict.result).toMatchObject({ ok: false, reason: 'conflict' })
+    expect(values.get(lockKey)).toEqual({ idempotencyId: 'id-a', seq: 1, atMs: NOW + 4 })
+    // The release never reached the DO: one millisecond short of 60 s the lock is still busy.
+    const blocked = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 4 + 59_999, idempotencyId: 'id-d', bodyHash: 'hash-d',
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    })
+    expect(blocked.result).toEqual({ ok: false, reason: 'busy' })
+    expect(blocked.writes.size).toBe(0)
+    // At 60 s it is stale: a new change starts under the next order number.
+    const started = step(values, 'id-d', 'hash-d',
+      { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW + 4 + 60_000)
+    expect(started.result).toMatchObject({ ok: true, kvStep: 'put' })
+    expect(values.get(lockKey)).toEqual({ idempotencyId: 'id-d', seq: 3, atMs: NOW + 60_004 })
+  })
+
+  it('adminKeys names the busy lock key for allowRepairDone', () => {
+    const keys = adminKeys({
+      op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-k', bodyHash: 'hash-k', act: repairDone(EMAIL),
+    })
+    expect(keys).toContain(lockKey)
+    expect(keys).toContain('adminDone:id-k')
   })
 })

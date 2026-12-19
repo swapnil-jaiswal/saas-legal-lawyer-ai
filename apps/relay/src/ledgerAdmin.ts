@@ -14,6 +14,9 @@
 //   adminAllowSeq:<email>            number: the last order number given to a change of the email
 //   adminAllowBusy:<email>           {idempotencyId, seq, atMs}: the one allow-list change in flight for the email
 //                                    (younger than 60 s: another change's first allowStart is refused 'busy') (SG7)
+//   SG8: no allow:<email> KV write ever happens unless the writing request holds that email's lock. The route's
+//   own step runs between allowStart and allowFinish; a repair (conflict with latest) takes the lock under the
+//   superseded request's own id and releases it with allowRepairDone (only when that id still holds it).
 // A stored value of the wrong shape, negative or not a safe integer makes the op throw and write nothing.
 // Every answer carries counts and emails only: never a matter id, a document id or a grant.
 import type { Limits, MonthKey } from '@arzi/core/types'
@@ -284,6 +287,32 @@ function allowBusy(values: ReadonlyMap<string, unknown>, email: string, idempote
 }
 
 /**
+ * SG8: the repair path must hold the email's lock too. When an older change's allowStart retry or allowFinish is
+ * answered conflict, the request first checks the lock: while another change holds it fresh, the answer is busy
+ * (no repair, nothing written). Otherwise the conflict takes the lock under the superseded request's own id (own
+ * seq, now as atMs; a lock it already holds is kept) and returns conflict with the latest completed change. The
+ * route then does the repair KV write(s) and fence, and calls allowRepairDone to release the lock.
+ */
+function conflictWithLock(values: ReadonlyMap<string, unknown>, email: string, idempotencyId: string, ownSeq: number,
+  latest: LatestAllow, nowMs: number): { result: Refusal; writes: Map<string, unknown> } {
+  if (allowBusy(values, email, idempotencyId, nowMs)) return refused('busy')
+  const writes = new Map<string, unknown>()
+  const lock = findAllowBusy(values, email)
+  if (lock === null || lock.idempotencyId !== idempotencyId) {
+    writes.set(adminAllowBusyKey(email), { idempotencyId, seq: ownSeq >= 1 ? ownSeq : 1, atMs: nowMs })
+  }
+  return { result: { ok: false, reason: 'conflict', latest }, writes }
+}
+
+/** The shared AdminAct union does not name allowRepairDone; the route casts the act and this file handles it. */
+type AllowRepairDoneAct = { act: 'allowRepairDone'; email: string }
+function asRepairDone(act: AdminAct): AllowRepairDoneAct | null {
+  const raw = act as unknown as { act?: unknown; email?: unknown }
+  if (raw.act !== 'allowRepairDone') return null
+  return { act: 'allowRepairDone', email: typeof raw.email === 'string' ? raw.email : '' }
+}
+
+/**
  * Fix AF5 (ARV3 M1): the route mirrors the first-use pin to KV only on the request where the DO itself wrote it.
  * gateCheck puts adminOwner:<email> in its writes only when the stored pin was missing and this request bound it,
  * so writes.has(adminOwnerKey(email)) is exactly "pinned now"; every later ok answer carries no pinnedNow.
@@ -370,8 +399,9 @@ function readAudit(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead
 // ---- acts --------------------------------------------------------------------------------------------------------
 
 const actUse = (act: AdminAct): GateUse => {
-  if (act.act === 'allowStart') return act.change === 'add' ? 'add' : 'act'
-  if (act.act === 'allowFinish') return 'read'
+  const raw = act as unknown as { act?: unknown; change?: unknown }
+  if (raw.act === 'allowStart') return raw.change === 'add' ? 'add' : 'act'
+  if (raw.act === 'allowFinish' || raw.act === 'allowRepairDone') return 'read'
   return 'act'
 }
 
@@ -479,7 +509,8 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   const ownSeq = doneSeq(done as { seq?: unknown })
   if (done.outcome !== 'ok') {
     const latest = supersedingChange(values, act.email, ownSeq)
-    if (latest !== null) return refused('conflict', latest)
+    // SG8: the repair holds the lock, so it is refused busy while another fresh change holds it.
+    if (latest !== null) return conflictWithLock(values, act.email, idempotencyId, ownSeq, latest, nowMs)
   }
   const response = done.response
   if (done.outcome === 'ok') {
@@ -505,6 +536,19 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   return okAct({ ...response, result: 'applied' }, kvStep, writes)
 }
 
+/**
+ * SG8: releases the email's in-flight lock after a repair (conflict with latest) only when the superseded request's
+ * own id still holds it; writes nothing else (no audit row, no done change, no latest, no KV). A lost release
+ * leaves the lock to go stale after ALLOW_BUSY_MS.
+ */
+function applyAllowRepairDone(values: ReadonlyMap<string, unknown>, act: AllowRepairDoneAct, idempotencyId: string,
+  done: NonNullable<ReturnType<typeof findDone>>, gateWrites: Map<string, unknown>) {
+  const writes = new Map(gateWrites)
+  const lock = findAllowBusy(values, act.email)
+  if (lock !== null && lock.idempotencyId === idempotencyId) writes.set(adminAllowBusyKey(act.email), null)
+  return okAct({ ...done.response, result: 'repeat' }, null, writes)
+}
+
 function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { op: 'adminAct' }>) {
   const act = op.act
   if (typeof op.bodyHash !== 'string' || op.bodyHash.length === 0) {
@@ -517,6 +561,15 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
   //    a repeat never counts a rate slot and never answers 429. A repeat with another body hash is bad_request and
   //    writes nothing (Fable M3).
   const done = findDone(values, op.idempotencyId)
+  const repairDone = asRepairDone(act)
+  if (repairDone !== null) {
+    if (done === null) return refused('bad_request')
+    if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
+    return stampPinned(
+      applyAllowRepairDone(values, repairDone, op.idempotencyId, done, gate.writes),
+      gate.writes, op.session.email,
+    )
+  }
   if (act.act === 'allowFinish') {
     if (done === null) return refused('bad_request')
     if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
@@ -528,10 +581,18 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
   if (done !== null) {
     if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
     // A retry of an older allow-list change whose KV step is still outstanding is superseded by a later completed
-    // change for the same email: conflict, nothing written (SOLC PR 46 MEDIUM). The route writes nothing to KV then.
+    // change for the same email: conflict, nothing written (SOLC PR 46 MEDIUM). SG8: the conflict takes the email's
+    // lock under this request's own id (or is refused busy while another fresh change holds it) so the route's
+    // repair write runs under the lock.
     if (act.act === 'allowStart' && done.outcome !== 'ok') {
-      const latest = supersedingChange(values, act.email, doneSeq(done as { seq?: unknown }))
-      if (latest !== null) return refused('conflict', latest)
+      const ownSeq = doneSeq(done as { seq?: unknown })
+      const latest = supersedingChange(values, act.email, ownSeq)
+      if (latest !== null) {
+        return stampPinned(
+          conflictWithLock(values, act.email, op.idempotencyId, ownSeq, latest, op.nowMs),
+          gate.writes, op.session.email,
+        )
+      }
       // SG7: the retry of an unfinished change runs under the email's in-flight lock so no other change's KV step
       // can race its outstanding one. The holder keeps its lock (and its start time); a retry of a change whose
       // lock was released takes the lock when it is free or stale, and is refused busy while another fresh change
@@ -695,6 +756,11 @@ export const adminKeys: AdminKeys = (op, first) => {
     keys.push(bonusKey(month, act.advocate.account), dictationBonusKey(day, act.advocate.account), bonusAccountsKey(month))
   }
   if (act.act === 'pause') keys.push(PAUSE_KEY)
+  const repairDone = asRepairDone(act)
+  if (repairDone !== null) {
+    keys.push(adminAllowBusyKey(repairDone.email))
+    return dedupe(keys)
+  }
   if (act.act === 'allowStart' || act.act === 'allowFinish') {
     keys.push(adminAllowLatestKey(act.email), adminAllowBusyKey(act.email))
   }

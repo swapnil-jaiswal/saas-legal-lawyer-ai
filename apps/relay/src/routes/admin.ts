@@ -4,7 +4,12 @@
 // 409 bonus_cap_reached, 409 conflict for a superseded allow-list retry, 409 busy while another allow-list change
 // for the same email is still in flight), and a DO client that is missing or rejects
 // is 503 upstream_unavailable with nothing changed. A 409 conflict means a later allow-list change for that email
-// already completed, so the older retry writes nothing to KV. A 409 busy means nothing was written at all.
+// already completed: the DO took the email's lock under this request's id, this route re-applies the latest
+// change's KV step under that lock and releases it with allowRepairDone (SG8), then answers 409. A 409 busy means
+// nothing was written at all.
+// SG8: no allow:<email> KV write ever happens unless the writing request holds that email's lock in the DO. The
+// route's own step runs between allowStart and allowFinish (which releases the lock); there is no post-finish
+// re-apply. A repair (conflict with latest) is written only while the DO has taken the lock for it.
 // Answers carry counts, emails and flags only: never a matter id, a document id, a grant or a token.
 //
 // Fix AF1 (shared contract): /nonce answers a stateless signed nonce and writes nothing anywhere; sign-out asks the DO
@@ -509,26 +514,44 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
       return false
     }
   }
+  /**
+   * SG8: the DO took the email's lock under this request's id when it answered conflict, so the repair writes run
+   * under that lock. allowRepairDone releases it only while this id still holds it and writes nothing else. A lost
+   * release is not retried: the lock then goes stale after 60 s (ALLOW_BUSY_MS).
+   */
+  const releaseRepairLock = async (): Promise<void> => {
+    try {
+      await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
+        act: 'allowRepairDone', email: parsed.email,
+      } as unknown as AdminAct, hash)
+    } catch {
+      // A lost release leaves the lock to go stale after 60 s.
+    }
+  }
   const conflictAnswer = async (answer: ActAnswer): Promise<Response> => {
     let latest = conflictLatest(answer)
     if (latest === null) return refused(answer.ok ? 'conflict' : (answer.reason as RefusalReason))
+    const settled = async (response: Response): Promise<Response> => {
+      await releaseRepairLock()
+      return response
+    }
     for (let pass = 0; pass < 2; pass += 1) {
-      if (!(await applyRepair(latest))) return fail('upstream_unavailable', MESSAGES.upstream)
+      if (!(await applyRepair(latest))) return settled(fail('upstream_unavailable', MESSAGES.upstream))
       let current: ConflictLatest | null
       try {
         current = await latestCompletedFor(ledger, session, nowMs, parsed.email)
       } catch {
-        return fail('upstream_unavailable', MESSAGES.upstream)
+        return settled(fail('upstream_unavailable', MESSAGES.upstream))
       }
-      if (current === null) return fail('upstream_unavailable', MESSAGES.upstream)
+      if (current === null) return settled(fail('upstream_unavailable', MESSAGES.upstream))
       if (current.idempotencyId === latest.idempotencyId && current.change === latest.change
         && current.seq === latest.seq) {
-        return refused('conflict')
+        return settled(refused('conflict'))
       }
-      if (pass === 1) return fail('upstream_unavailable', MESSAGES.upstream)
+      if (pass === 1) return settled(fail('upstream_unavailable', MESSAGES.upstream))
       latest = current
     }
-    return fail('upstream_unavailable', MESSAGES.upstream)
+    return settled(fail('upstream_unavailable', MESSAGES.upstream))
   }
 
   let started: Awaited<ReturnType<AdminLedger['act']>>
@@ -582,18 +605,8 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
   if (!finished.ok) {
     return conflictLatest(finished) !== null ? conflictAnswer(finished) : refused(finished.reason as RefusalReason)
   }
-  // SG7: the DO has recorded this change as the latest completed one. Re-apply its own KV step once (add: put
-  // 'approved' only while allow:<email> is absent; remove: delete) so a stale write that landed while this change
-  // was in flight cannot leave KV different from the latest completed change. Best effort: the answer stays 200.
-  try {
-    if (change === 'add') {
-      if (await deps.kv.get('allow:' + parsed.email) === null) await deps.kv.put('allow:' + parsed.email, ALLOW_VALUE)
-    } else {
-      await deps.kv.delete('allow:' + parsed.email)
-    }
-  } catch {
-    // Ignored: the change is already recorded ok; the next change or repair writes KV.
-  }
+  // Decision (SG8): the post-finish re-apply is deleted. The change's own KV step ran between allowStart and
+  // allowFinish, under the email's lock, so no KV write happens after the lock is released.
   return deps.respond(200, withBeforeAfter(finished.value as AdminActResponse<boolean>))
 }
 
