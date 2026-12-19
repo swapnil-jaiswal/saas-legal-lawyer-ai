@@ -7,7 +7,9 @@ import type { LedgerOp, LedgerResults, UsageNeed } from './signatures'
 import type { DocClaimResult, DocLedgerOp } from './signaturesReading'
 import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
-import { bonusKey } from './ledgerBonus'
+import { applyDictationLedgerOp, dictationLedgerKeys } from './ledgerDictation'
+import type { DictationLedgerOp, DictationLedgerResults } from './ledgerDictation'
+import { bonusKey, dictationBonusKey } from './ledgerBonus'
 import { OVERRIDE_ACCOUNTS, applyOverride, checkOverride, overrideKey, readOverride } from './ledgerOverride'
 
 const A = 'sub-0001'
@@ -153,5 +155,62 @@ describe('claims read the override in every month, the bonus on top', () => {
     const before = s.snapshot()
     expect(() => s.claim(A, JAN, draft(M(1)))).toThrow(/unreadable/)
     expect(s.snapshot()).toBe(before)
+  })
+})
+
+// Piece AL-1: the dictation claims read the same override key (secondsPerDayPerAccount only; the day total binds).
+describe('dictation reads the override: secondsPerDayPerAccount, the day total still binds (AL-1)', () => {
+  const DAY = '2030-01-15'
+  const dictLimits: DictationLimits = { secondsPerDayPerAccount: 60, secondsPerDayTotal: 150 }
+  const NOW = 1_000_000
+
+  function dictationStore() {
+    const data = new Map<string, unknown>()
+    let n = 0
+    const run = <O extends DictationLedgerOp>(op: O): DictationLedgerResults[O['op']] => {
+      const values = new Map<string, unknown>()
+      for (const key of dictationLedgerKeys(op)) if (data.has(key)) values.set(key, data.get(key))
+      const applied = applyDictationLedgerOp(values, op)
+      for (const [key, value] of applied.writes) if (value === null) data.delete(key); else data.set(key, value)
+      return applied.result
+    }
+    return {
+      data,
+      claim: (account: string, seconds: number): DictationLedgerResults['claimDictation'] =>
+        run({ op: 'claimDictation', account, day: DAY, seconds, limits: dictLimits, claimId: `c${++n}`, nowMs: NOW }),
+      left: (account: string): DictationLedgerResults['dictationLeft'] =>
+        run({ op: 'dictationLeft', account, day: DAY, limits: dictLimits, nowMs: NOW }),
+    }
+  }
+
+  it('claimDictation and dictationLeft name the override key', () => {
+    expect(dictationLedgerKeys({ op: 'claimDictation', account: A, day: DAY, seconds: 1, limits: dictLimits,
+      claimId: 'c1', nowMs: NOW })).toContain(overrideKey(A))
+    expect(dictationLedgerKeys({ op: 'dictationLeft', account: A, day: DAY, limits: dictLimits, nowMs: NOW }))
+      .toContain(overrideKey(A))
+  })
+
+  it('an override raises the account limit for dictationLeft and claimDictation; the day total still binds', () => {
+    const s = dictationStore()
+    s.data.set(overrideKey(A), { secondsPerDayPerAccount: 120 })
+    expect(s.left(A)).toBe(120)
+    expect(s.left(B)).toBe(60)
+    expect(s.claim(A, 100)).toMatchObject({ ok: true })
+    expect(s.left(A)).toBe(20)
+    expect(s.claim(A, 21)).toMatchObject({ ok: false })
+    expect(s.claim(B, 50)).toMatchObject({ ok: true })
+    // The day total (150) binds over all accounts: A's override leaves 20 of its own, but none of the day.
+    expect(s.left(A)).toBe(0)
+    expect(s.claim(A, 1)).toMatchObject({ ok: false })
+  })
+
+  it('the day bonus is added on top of the override, and an unreadable override throws', () => {
+    const s = dictationStore()
+    s.data.set(overrideKey(A), { secondsPerDayPerAccount: 120 })
+    s.data.set(dictationBonusKey(DAY, A), 30)
+    expect(s.left(A)).toBe(150)
+    s.data.set(overrideKey(B), 'garbage')
+    expect(() => s.left(B)).toThrow(/unreadable/)
+    expect(() => s.claim(B, 1)).toThrow(/unreadable/)
   })
 })

@@ -33,6 +33,7 @@ import {
   usageKey,
 } from './ledger'
 import { PAUSE_KEY, bonusKey, effectiveLimits, pausedFor, readMonthBonus } from './ledgerBonus'
+import { applyOverride, overrideKey, readOverride } from './ledgerOverride'
 import type { LedgerRecord } from './ledger'
 
 // The one written form of a document id: folded here, so the key every reader builds is the key every writer writes,
@@ -168,10 +169,12 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   const spend = readSpend(values, month)
   const before = readDoc(values, account, month, docId)
   // Admin page v1 (P1): the month's bonus and the owner's pause, read with the other stored values.
+  // Admin page LATER (AL-1): a stored override replaces the per-account base limits, the bonus is added on top.
   const bonus = readMonthBonus(values, account, month)
+  const override = readOverride(values, account)
   const paused = pausedFor(values, 'drafting')
   // The bonus raises the account's summaryReview allowance only; pages, follow-ups and the ceiling never change.
-  const effLimits = effectiveLimits(limits, bonus)
+  const effLimits = effectiveLimits(applyOverride(limits, override), bonus)
 
   const counted = before !== null && before.counted
   const followUps = before?.followUps ?? 0
@@ -386,7 +389,7 @@ export const docLedgerKeys: DocLedgerKeys = (op) => {
     case 'claimDoc':
       // Admin page v1 (P1): the month's bonus and the owner's pause are read beside the usage, spend and doc records.
       return [usageKey(op.account, op.month), spendKey(op.month), docKey(op.account, op.month, op.need.docId),
-        bonusKey(op.month, op.account), PAUSE_KEY]
+        bonusKey(op.month, op.account), PAUSE_KEY, overrideKey(op.account)]
     case 'settleDoc':
     case 'releaseDoc':
       return [

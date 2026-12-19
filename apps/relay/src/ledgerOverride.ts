@@ -1,35 +1,81 @@
 // Admin page LATER item (3), piece AL-1: persistent per-account limit overrides that every claim reads. An override
 // replaces a per-account base limit in every month until the admin changes it; the month's bonus is added on top.
-// Ceilings and totals never change. Pure: no clock, no I/O. Not built yet (contract AL-0).
+// Ceilings and totals never change. Pure: no clock, no I/O.
 import type { Limits } from '@arzi/core/types'
 import type { DictationLimits } from '@arzi/core/apiDictation'
-import type { LimitOverride } from '@arzi/core/apiAdminLater'
+import type { LimitOverride, OverrideField } from '@arzi/core/apiAdminLater'
+import { OVERRIDE_FIELDS, OVERRIDE_MAX_FACTOR } from '@arzi/core/apiAdminLater'
 import type { AccountId } from './signatures'
 import type { CheckOverride, ReadOverride } from './signaturesAdminLater'
 
 export const overrideKey = (account: AccountId): string => `override:${account}`
 export const OVERRIDE_ACCOUNTS = 'overrideAccounts'
 
+const FIELDS: ReadonlySet<string> = new Set<string>(OVERRIDE_FIELDS)
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isAmount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+/** A stored value that does not read back as this file wrote it (same wording as ledger.ts unreadable). */
+const unreadable = (key: string): Error => new Error(`usage ledger storage is unreadable: ${key}`)
+
 /** signaturesAdminLater.ts ReadOverride. */
 export const readOverride: ReadOverride = (values, account) => {
-  void values
-  void account
-  throw new Error('not built yet')
+  const key = overrideKey(account)
+  const raw = values.get(key)
+  if (raw === undefined) return {}
+  if (!isRecord(raw)) throw unreadable(key)
+  const override: Partial<Record<OverrideField, number>> = {}
+  for (const [field, value] of Object.entries(raw)) {
+    if (!FIELDS.has(field)) throw unreadable(key)
+    if (!isAmount(value)) throw unreadable(key)
+    override[field as OverrideField] = value
+  }
+  return override
 }
 
 /** signaturesAdminLater.ts ApplyOverride. */
 export function applyOverride(limits: Limits, override: LimitOverride): Limits
 export function applyOverride(limits: DictationLimits, override: LimitOverride): DictationLimits
 export function applyOverride(limits: Limits | DictationLimits, override: LimitOverride): Limits | DictationLimits {
-  void limits
-  void override
-  throw new Error('not built yet')
+  if ('secondsPerDayPerAccount' in limits) {
+    const seconds = override.secondsPerDayPerAccount
+    return seconds === undefined ? { ...limits } : { ...limits, secondsPerDayPerAccount: seconds }
+  }
+  const model = limits
+  return {
+    ...model,
+    ...(override.draftsPerMonth === undefined ? {} : { draftsPerMonth: override.draftsPerMonth }),
+    ...(override.summaryReviewPerMonth === undefined ? {} : { summaryReviewPerMonth: override.summaryReviewPerMonth }),
+    ...(override.ikSpendCapMicroUsdPerAccount === undefined
+      ? {}
+      : { ikSpendCapMicroUsdPerAccount: override.ikSpendCapMicroUsdPerAccount }),
+  }
 }
 
 /** signaturesAdminLater.ts CheckOverride. */
 export const checkOverride: CheckOverride = (override, limits, dictationLimits) => {
-  void override
-  void limits
-  void dictationLimits
-  throw new Error('not built yet')
+  if (!isRecord(override)) return 'bad_value'
+  const baseOf = (field: OverrideField): number | undefined => {
+    switch (field) {
+      case 'draftsPerMonth': return limits.draftsPerMonth
+      case 'summaryReviewPerMonth': return limits.summaryReviewPerMonth
+      case 'ikSpendCapMicroUsdPerAccount': return limits.ikSpendCapMicroUsdPerAccount
+      case 'secondsPerDayPerAccount':
+        return dictationLimits === null ? undefined : dictationLimits.secondsPerDayPerAccount
+    }
+  }
+  let tooHigh = false
+  for (const [field, value] of Object.entries(override)) {
+    if (!FIELDS.has(field)) return 'bad_value'
+    if (!isAmount(value)) return 'bad_value'
+    const base = baseOf(field as OverrideField)
+    // A field whose base limit is not known here (dictation off) cannot be checked, so it is refused.
+    if (base === undefined) return 'bad_value'
+    if (value > base * OVERRIDE_MAX_FACTOR) tooHigh = true
+  }
+  return tooHigh ? 'too_high' : null
 }
