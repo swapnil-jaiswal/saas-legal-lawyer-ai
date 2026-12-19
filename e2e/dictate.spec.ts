@@ -297,9 +297,13 @@ test('dictate into the facts box: header button, review bar, check, edit, insert
   expect((await boxState(page, FIELD_LABEL)).start).toBe(CARET_AT);
   await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
 
-  // First press of the single Dictate button starts recording directly: no first-use notice stands in the way.
+  // First press of the single Dictate button on this device shows the first-use notice; nothing records before
+  // Continue, and Continue starts the recording.
   await headerButton(page, DICTATE).click();
-  await expect(page.getByRole('group', { name: 'Before you start' })).toHaveCount(0);
+  await expect(page.getByText('Before you start')).toBeVisible();
+  await expect(headerButton(page, STOP)).toHaveCount(0);
+  expect(world.dictateCalls).toHaveLength(0);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(headerButton(page, STOP)).toBeVisible({ timeout: 10_000 });
   await expect(bar).toBeVisible();
   await expect(bar.getByText('Listening…')).toBeVisible();
@@ -519,6 +523,8 @@ test('at 375 px Stop is visible and stands clear of the bar at the foot', async 
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 375, height: 812 });
   const world = await fakeDictationRelay(page);
+  // The notice was read on an earlier visit on this device; the first-use notice has its own test above.
+  await page.addInitScript(`try { localStorage.setItem('arzi.dictation.notice', 'seen'); } catch {}`);
   await page.goto('/');
   await signIn(page);
 

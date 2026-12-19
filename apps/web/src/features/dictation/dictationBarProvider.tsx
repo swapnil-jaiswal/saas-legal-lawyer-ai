@@ -93,17 +93,20 @@ const scrollAndFocusBox = (el: BoxElement): void => {
   }
 }
 
-/** The revealer with the longest prefix of boxKey, or null when no container registered for it. */
-const findRevealer = (
-  revealers: ReadonlyMap<string, DictationRevealer>,
+/**
+ * The revealers registered for the longest prefix of boxKey. Several containers may share one prefix (each section
+ * card registers 'paragraph:' for its own paragraphs), so all of them are kept and asked in turn (QR N1).
+ */
+const matchingRevealers = (
+  revealers: ReadonlyMap<string, ReadonlySet<DictationRevealer>>,
   boxKey: string,
-): { prefix: string; reveal: DictationRevealer } | null => {
-  let best: { prefix: string; reveal: DictationRevealer } | null = null
-  for (const [prefix, reveal] of revealers) {
-    if (!boxKey.startsWith(prefix)) continue
-    if (best === null || prefix.length > best.prefix.length) best = { prefix, reveal }
+): DictationRevealer[] => {
+  let best: { prefix: string; set: ReadonlySet<DictationRevealer> } | null = null
+  for (const [prefix, set] of revealers) {
+    if (!boxKey.startsWith(prefix) || set.size === 0) continue
+    if (best === null || prefix.length > best.prefix.length) best = { prefix, set }
   }
-  return best
+  return best === null ? [] : [...best.set]
 }
 
 /** A part as P3b will hand it over; startMs and endMs are optional until then. */
@@ -358,7 +361,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   uiLangRef.current = uiLang
   const phaseRef = useRef<DictationBarPhase>('idle')
   const gapsRef = useRef<readonly DictationBarGap[]>([])
-  const revealersRef = useRef(new Map<string, DictationRevealer>())
+  const revealersRef = useRef(new Map<string, Set<DictationRevealer>>())
   const revealPendingRef = useRef<{ boxKey: string; timer: ReturnType<typeof setTimeout> } | null>(null)
   const noticeAcceptedRef = useRef(false)
   const [noticeOpen, setNoticeOpen] = useState(false)
@@ -517,9 +520,14 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
 
   const registerRevealer = useCallback(
     (prefix: string, reveal: DictationRevealer): (() => void) => {
-      revealersRef.current.set(prefix, reveal)
+      const set = revealersRef.current.get(prefix) ?? new Set<DictationRevealer>()
+      set.add(reveal)
+      revealersRef.current.set(prefix, set)
       return () => {
-        if (revealersRef.current.get(prefix) === reveal) revealersRef.current.delete(prefix)
+        const current = revealersRef.current.get(prefix)
+        if (current === undefined) return
+        current.delete(reveal)
+        if (current.size === 0) revealersRef.current.delete(prefix)
       }
     },
     [],
@@ -907,17 +915,16 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       scrollAndFocusBox(el)
       return
     }
-    // Not mounted, inside [hidden] or without a box: the revealer of the longest matching prefix opens it (OP M2).
+    // Not mounted, inside [hidden] or without a box: the matching revealers, longest prefix first, are asked in turn
+    // until one says it will open the box (OP M2, QR N1).
     clearRevealPending()
-    const found = findRevealer(revealersRef.current, boxKey)
-    if (found === null) return
-    const willReveal = ((): boolean => {
+    const willReveal = matchingRevealers(revealersRef.current, boxKey).some((reveal) => {
       try {
-        return found.reveal(boxKey)
+        return reveal(boxKey)
       } catch {
         return false
       }
-    })()
+    })
     if (!willReveal) return
     // A box that was mounted all along (inside [hidden]) may be visible already; otherwise wait for it.
     const shownEntry = entriesRef.current.get(boxKey)

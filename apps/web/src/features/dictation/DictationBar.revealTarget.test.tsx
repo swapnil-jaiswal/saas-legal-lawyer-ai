@@ -297,4 +297,35 @@ describe('showTarget and the revealer', () => {
     expect(screen.queryByLabelText('box-Order note')).toBeNull()
     expect(scrolls).toHaveLength(0)
   })
+
+  it('asks every container that shares a prefix, so a card mounted before the last one can still reveal its box', async () => {
+    // QR N1: each section card registers 'paragraph:'-style prefixes; here the card holding the box registers
+    // first and an unrelated card with the same prefix registers after it.
+    const Other = () => {
+      useDictationRevealer('diary:1:', (key) => {
+        calls.push(`other:${key}`)
+        return false
+      })
+      return null
+    }
+    render(
+      harnessTree({
+        onShowTarget,
+        children: (
+          <>
+            <Panel />
+            <Other />
+          </>
+        ),
+      }),
+    )
+    await dictateKept()
+    await clickInAct('Fold panel')
+    expect(screen.queryByLabelText('box-Order note')).toBeNull()
+    await clickInAct('Show Order note')
+    expect(calls).toContain(`long:${BOX_KEY}`)
+    expect(calls).not.toContain(`short:${BOX_KEY}`)
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    expect(document.activeElement).toBe(box)
+  })
 })
