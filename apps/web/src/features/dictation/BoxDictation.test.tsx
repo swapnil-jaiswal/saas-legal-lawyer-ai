@@ -275,7 +275,8 @@ describe('the wired boxes', () => {
       />,
     )
     const box = screen.getByRole('textbox', { name: 'Revision instruction' }) as HTMLTextAreaElement
-    await dictateAndInsert(box, 'Revision instruction', 13)
+    // PB1: the bar's name for a section's instruction box carries the section title.
+    await dictateAndInsert(box, 'Grounds: revision instruction', 13)
     expect(onInstruction).toHaveBeenCalledTimes(1)
     expect(onInstruction).toHaveBeenCalledWith('Make it short dictated words')
   })
@@ -294,7 +295,8 @@ describe('the wired boxes', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     const box = screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement
-    await dictateAndInsert(box, 'Paragraph text', 5)
+    // PB1: the bar names a paragraph's box by its number in the draft ("Paragraph 1" here).
+    await dictateAndInsert(box, 'Paragraph 1', 5)
     expect(box.value).toBe('Hello dictated words')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -442,14 +444,15 @@ describe('the wired boxes', () => {
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Case diary' }))
-    const cases: [string, string, Partial<Record<string, string>>][] = [
-      ['Order in short', 'Matter adjourned.', { orderNote: 'Matter adjourned. dictated words' }],
-      ['What is to be done', 'File the counter affidavit', { toDo: 'File the counter affidavit dictated words' }],
+    // PB2: the diary's boxes carry their date ahead of the field name in the bar's label.
+    const cases: [string, string, string, Partial<Record<string, string>>][] = [
+      ['Order in short', '2026-04-02: Order in short', 'Matter adjourned.', { orderNote: 'Matter adjourned. dictated words' }],
+      ['What is to be done', '2026-04-02: What is to be done', 'File the counter affidavit', { toDo: 'File the counter affidavit dictated words' }],
     ]
-    for (const [label, value, patch] of cases) {
+    for (const [label, barLabel, value, patch] of cases) {
       onChange.mockClear()
       const box = screen.getByRole('textbox', { name: label }) as HTMLTextAreaElement
-      await dictateAndInsert(box, label, value.length)
+      await dictateAndInsert(box, barLabel, value.length)
       expect(onChange).toHaveBeenCalledTimes(1)
       expect(onChange).toHaveBeenCalledWith('e1', patch)
     }

@@ -351,8 +351,10 @@ describe('opening another draft while dictation is pending', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
     // Nothing was pending when the switch was asked: the save is still on its way.
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
-    // The old workspace is still mounted and the advocate starts dictating into it during the save.
-    fireEvent.click(screen.getByRole('button', { name: 'Dictate: Bare facts', hidden: true }))
+    // The old workspace is still mounted and the advocate starts dictating into it during the save:
+    // focus the box so the header names it, then press the one Dictate button behind the list.
+    fireEvent.focus(screen.getByLabelText('Bare facts'))
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate', hidden: true }))
     expect(screen.getByRole('button', { name: 'Stop', hidden: true })).toBeTruthy()
 
     await act(async () => {
