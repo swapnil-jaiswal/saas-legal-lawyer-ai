@@ -295,7 +295,8 @@ test.describe('phone browser whose sound engine never resumes', () => {
     await headerDictate(page).click();
 
     // While the permission is pending the bar says the microphone is starting, with no frozen timer.
-    await expect(bar.getByText('Starting the microphone…')).toBeVisible({ timeout: 5_000 });
+    await expect(bar.locator('.dictation-bar__listening')).toHaveText('Starting the microphone…', { timeout: 5_000 });
+    await expect(bar.getByRole('status')).toHaveText('Starting the microphone…');
     await expect(bar.locator('.dictation-bar__timer')).toHaveCount(0);
     await expect(header.getByRole('button', { name: STOP, exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(bar.getByText('Listening…')).toBeVisible({ timeout: 10_000 });
