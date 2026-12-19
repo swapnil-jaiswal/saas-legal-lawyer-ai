@@ -7,6 +7,7 @@ import { englishLeft } from '../../i18n/testing'
 import { DICTATION_BAR_ON, DictationBarContext } from './dictationBar'
 import type { DictationBar } from './dictationBar'
 import { DictationReviewBar } from './DictationReviewBar'
+import { readFootOffset } from './dictationScreen'
 
 const makeBar = (overrides: Partial<DictationBar> = {}): DictationBar => ({
   enabled: true,
@@ -52,13 +53,16 @@ describe('DictationReviewBar', () => {
     expect(none.container.firstChild).toBeNull()
     none.unmount()
 
-    for (const bar of [
-      makeBar({ enabled: false }),
-      makeBar({ phase: 'idle' }),
-      makeBar({ phase: 'asking' }),
-    ]) {
+    const disabled = renderBar(makeBar({ enabled: false }), { force: true })
+    expect(disabled.container.firstChild).toBeNull()
+    disabled.unmount()
+
+    // Idle and asking show no visual bar, only the empty polite live region kept mounted for the first message.
+    for (const bar of [makeBar({ phase: 'idle' }), makeBar({ phase: 'asking' })]) {
       const view = renderBar(bar, { force: true })
-      expect(view.container.firstChild).toBeNull()
+      expect(view.container.querySelector('.dictation-bar')).toBeNull()
+      expect(screen.queryByRole('region', { name: 'Dictate' })).toBeNull()
+      expect(screen.getByRole('status')).toHaveTextContent('')
       view.unmount()
     }
 
@@ -153,6 +157,52 @@ describe('DictationReviewBar', () => {
     expect(textarea).not.toContainElement(writing)
   })
 
+  it('keeps one empty live region mounted while idle and writes the first message into it after mount', async () => {
+    const view = renderBar(makeBar({ phase: 'idle' }), { force: true })
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('')
+    expect(status).toHaveAttribute('aria-live', 'polite')
+
+    // The same node goes from empty to the first message, written after it was mounted.
+    const records: MutationRecord[] = []
+    const observer = new MutationObserver((list) => {
+      records.push(...list)
+    })
+    observer.observe(status, { characterData: true, childList: true, subtree: true, characterDataOldValue: true })
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'listening', micStarting: true })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+    observer.disconnect()
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('Starting the microphone…')
+    expect(records.some((record) =>
+      Array.from(record.addedNodes).some((node) => node.textContent === 'Starting the microphone…') ||
+      record.oldValue === '',
+    )).toBe(true)
+
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'listening', micStarting: false })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('Listening')
+
+    // Back to idle the same node stays, empty again for the next run.
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'idle' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('')
+  })
+
   it('announces only Listening, failures and Ready to review in a polite live region, never timer ticks', () => {
     const view = renderBar(makeBar({ phase: 'listening', elapsedMs: 12_000 }), { force: true })
     let live = screen.getByRole('status')
@@ -187,7 +237,15 @@ describe('DictationReviewBar', () => {
     const box = screen.getByRole('textbox', { name: 'Dictated text to check' })
     expect(box).toHaveValue('pehla hissa')
     fireEvent.change(box, { target: { value: 'pehla hissa, edited' } })
-    expect(bar.setText).toHaveBeenCalledWith('pehla hissa, edited')
+    expect(bar.setText).toHaveBeenCalledWith('pehla hissa, edited', 'pehla hissa, edited'.length)
+  })
+
+  it('passes the caret after the edit to setText so a piece placed at the edit stays after the typed text', () => {
+    const bar = makeBar({ phase: 'review', text: 'one three' })
+    renderBar(bar, { force: true })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' }) as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'one two three', selectionStart: 7, selectionEnd: 7 } })
+    expect(bar.setText).toHaveBeenCalledWith('one two three', 7)
   })
 
   it('holds the composition locally during IME and does not push arriving props into the textarea', () => {
@@ -226,7 +284,7 @@ describe('DictationReviewBar', () => {
 
     // DS H1 + OP M1: the text that arrived during the composition survives compositionend.
     fireEvent.compositionEnd(box, { target: { value: 'first नमस्ते' } })
-    expect(actions.setText).toHaveBeenCalledWith('first नमस्ते second')
+    expect(actions.setText).toHaveBeenCalledWith('first नमस्ते second', 'first नमस्ते'.length)
   })
 
   it('tints the newest range in a hidden mirror and fades it with CSS', () => {
@@ -552,6 +610,193 @@ describe('DictationReviewBar', () => {
       const view = renderBar(makeBar({ enabled: false, phase }), { force: true })
       expect(view.container.firstChild).toBeNull()
       view.unmount()
+    }
+  })
+})
+
+describe('DictationReviewBar over a stuck step footer', () => {
+  const realViewport = window.visualViewport
+  const realHeight = window.innerHeight
+  const listeners: Record<string, () => void> = {}
+  const setViewport = (height: number, scale = 1): void => {
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: {
+        height,
+        offsetTop: 0,
+        scale,
+        addEventListener: (type: string, cb: () => void) => {
+          listeners[type] = cb
+        },
+        removeEventListener: vi.fn(),
+      },
+    })
+  }
+  const addNav = (top: number, height: number): HTMLElement => {
+    const nav = document.createElement('nav')
+    nav.className = 'app-layout__nav'
+    nav.getBoundingClientRect = () =>
+      ({ top, height, bottom: top + height, left: 0, right: 1024, width: 1024, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    document.body.appendChild(nav)
+    return nav
+  }
+  const addFoot = (top: number, height: number): HTMLElement => {
+    const foot = document.createElement('div')
+    foot.className = 'entry-steps__foot'
+    foot.style.position = 'sticky'
+    foot.getBoundingClientRect = () =>
+      ({ top, height, bottom: top + height, left: 0, right: 820, width: 820, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    document.body.appendChild(foot)
+    return foot
+  }
+  const bottomOf = (container: HTMLElement): string =>
+    (container.querySelector('.dictation-bar') as HTMLElement).style.getPropertyValue('--dictation-bar-bottom')
+
+  beforeEach(() => {
+    for (const key of Object.keys(listeners)) delete listeners[key]
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    setViewport(844)
+  })
+  afterEach(() => {
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: realViewport })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: realHeight })
+    document.querySelectorAll('.app-layout__nav, .entry-steps__foot, .app-layout__main').forEach((n) => n.remove())
+    delete document.body.dataset.dictationBar
+    vi.unstubAllGlobals()
+  })
+
+  it('stands above a sticky step footer stuck to the foot of a wide touch screen', () => {
+    addNav(60, 56)
+    addFoot(780, 64)
+    const view = renderBar(makeBar(), { force: true })
+    expect(bottomOf(view.container)).toBe('64px')
+  })
+
+  it('takes the larger of the foot offset and the keyboard gap, and measures again on viewport change', () => {
+    addFoot(780, 64)
+    const view = renderBar(makeBar(), { force: true })
+    expect(bottomOf(view.container)).toBe('64px')
+    // The keyboard opens: its gap is larger than the footer, so the bar stands over the keyboard.
+    setViewport(500)
+    act(() => {
+      listeners.resize?.()
+    })
+    expect(bottomOf(view.container)).toBe('344px')
+    // The keyboard closes: back over the stuck footer.
+    setViewport(844)
+    act(() => {
+      listeners.resize?.()
+    })
+    expect(bottomOf(view.container)).toBe('64px')
+  })
+
+  it('counts only the foot bars visible now when asked, ignoring the nav hidden under the bar', () => {
+    addNav(0, 0)
+    document.body.dataset.dictationBar = 'open'
+    expect(readFootOffset({ px: 56, keyboard: false }, { keepHiddenNav: false })).toEqual({
+      px: 0,
+      keyboard: false,
+    })
+    // A stuck step footer still counts while the nav is hidden under the bar.
+    addFoot(780, 64)
+    expect(readFootOffset({ px: 56, keyboard: false }, { keepHiddenNav: false })).toEqual({
+      px: 64,
+      keyboard: false,
+    })
+  })
+
+  it('sits flush at the foot of a phone once the bar hides the bottom navigation', async () => {
+    const visible = { top: 788, height: 56, bottom: 844, left: 0, right: 390, width: 390, x: 0, y: 788 }
+    const hidden = { top: 0, height: 0, bottom: 0, left: 0, right: 0, width: 0, x: 0, y: 0 }
+    const nav = document.createElement('nav')
+    nav.className = 'app-layout__nav'
+    nav.getBoundingClientRect = () =>
+      ({
+        ...(document.body.dataset.dictationBar === 'open' ? hidden : visible),
+        toJSON: () => ({}),
+      }) as DOMRect
+    document.body.appendChild(nav)
+    // The bar mounts while idle with the navigation still showing at the foot.
+    const view = renderBar(makeBar({ phase: 'idle' }), { force: true })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'review', text: 'the words' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(document.body.dataset.dictationBar).toBe('open')
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(bottomOf(view.container)).toBe('0px')
+  })
+
+  it('stands above a stuck step footer even while the bar hides the bottom navigation', async () => {
+    const visible = { top: 788, height: 56, bottom: 844, left: 0, right: 390, width: 390, x: 0, y: 788 }
+    const hidden = { top: 0, height: 0, bottom: 0, left: 0, right: 0, width: 0, x: 0, y: 0 }
+    const nav = document.createElement('nav')
+    nav.className = 'app-layout__nav'
+    nav.getBoundingClientRect = () =>
+      ({
+        ...(document.body.dataset.dictationBar === 'open' ? hidden : visible),
+        toJSON: () => ({}),
+      }) as DOMRect
+    document.body.appendChild(nav)
+    const view = renderBar(makeBar({ phase: 'idle' }), { force: true })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'review', text: 'the words' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    // A step footer now sticks to the foot while the bar is open and the nav is hidden.
+    addFoot(780, 64)
+    act(() => {
+      listeners.resize?.()
+    })
+    expect(bottomOf(view.container)).toBe('64px')
+  })
+
+  it('measures again when the page grows and the footer starts sticking, with no scroll', async () => {
+    const callbacks: { cb: () => void; targets: Element[] }[] = []
+    const RealRO = (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+    ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+      private entry: { cb: () => void; targets: Element[] }
+      constructor(cb: () => void) {
+        this.entry = { cb, targets: [] }
+        callbacks.push(this.entry)
+      }
+      observe(el: Element) {
+        this.entry.targets.push(el)
+      }
+      disconnect() {
+        this.entry.targets = []
+      }
+    }
+    const main = document.createElement('main')
+    main.className = 'app-layout__main'
+    document.body.appendChild(main)
+    try {
+      const view = renderBar(makeBar(), { force: true })
+      expect(bottomOf(view.container)).toBe('0px')
+      main.appendChild(addFoot(780, 64))
+      const watcher = callbacks.find((c) => c.targets.includes(main))
+      expect(watcher, 'the page column is watched').toBeDefined()
+      await act(async () => {
+        watcher!.cb()
+      })
+      expect(bottomOf(view.container)).toBe('64px')
+    } finally {
+      ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = RealRO
     }
   })
 })

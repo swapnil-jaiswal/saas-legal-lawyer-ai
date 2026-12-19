@@ -24,6 +24,8 @@ import { RecorderStartError } from './recorder'
 import type { DictationRecorder, RecorderOptions, RecorderStartFailure } from './recorder'
 import { createBrowserRecorder } from './browserRecorder'
 import { DictationBarContext, DictationTargetContext } from './dictationBar'
+import { DictationCompositionContext } from './dictationComposition'
+import type { DictationComposition } from './dictationComposition'
 import type {
   DictationBar,
   DictationBarGap,
@@ -39,6 +41,9 @@ type BoxElement = HTMLTextAreaElement | HTMLInputElement
 
 /** How long showTarget waits for a revealed box to register (or become visible) before focusing it (OP M2). */
 const REVEAL_WAIT_MS = 1000
+
+/** How long a deferred Insert waits for its revealed box to take focus before it expires (SB M3, N4). */
+const PENDING_INSERT_MS = 2000
 
 /** The first-use notice state the header reads: one notice at a time, gated on the shared device key (H1). */
 export interface DictationFirstUseNotice {
@@ -198,6 +203,91 @@ const boxValueNow = (entry: RegisteredBox): string => {
 const isRetryable = (error: DictationPart['error']): boolean =>
   error !== 'piece_charged' && error !== 'part_too_long'
 
+/**
+ * Moves each gap anchor across the advocate's edit to the review text (retry placement).
+ *
+ * When the textarea's caret after the edit is given, the edit is taken as the contiguous replacement that ends at
+ * the caret: old[oldEditEnd, oldLen) is kept as the unchanged suffix of new[caret, newLen), the common prefix p is
+ * capped at min(caret, oldEditEnd), anchors before p stay, anchors after oldEditEnd shift by the length change, and
+ * anchors in [p, oldEditEnd] move to the caret. So text typed at a gap's place stays in front of the recovered piece.
+ *
+ * Without a caret, the common prefix p and common suffix s bound the edited region old[p, oldLen-s), replaced by
+ * new[p, newLen-s). Anchors before p stay, anchors after oldLen-s move by the length change, and anchors inside the
+ * edited region move to the end of the replacement. At a tie (anchor at p and p at oldLen-s, a pure insertion there)
+ * the anchor moves past the insertion when the character before p in the new text is not whitespace, so a letter
+ * typed onto the end of the earlier word does not put the recovered piece inside that word. Every walk steps whole
+ * code points so a surrogate pair is never split.
+ */
+const mapAnchorsAcrossEdit = (
+  anchors: Map<number, number>,
+  oldText: string,
+  newText: string,
+  caret?: number,
+): void => {
+  if (anchors.size === 0 || oldText === newText) return
+  const oldLen = oldText.length
+  const newLen = newText.length
+  const minLen = Math.min(oldLen, newLen)
+  let prefix = 0
+  while (prefix < minLen) {
+    const a = oldText.codePointAt(prefix)
+    const b = newText.codePointAt(prefix)
+    if (a !== b) break
+    prefix += a !== undefined && a > 0xffff ? 2 : 1
+  }
+  const delta = newLen - oldLen
+  if (caret !== undefined && caret >= 0 && caret <= newLen) {
+    const oldEditEnd = oldLen - (newLen - caret)
+    // The caret is the end of the edit only when the text after it is the old text's unchanged suffix (under the
+    // old length). Undo, redo and drop leave the inserted text selected, so selectionStart is not that end there.
+    // Otherwise fall through to the prefix and suffix path.
+    if (oldEditEnd >= 0 && newText.slice(caret) === oldText.slice(oldEditEnd)) {
+      const newEditEnd = caret
+      const p = Math.max(0, Math.min(prefix, newEditEnd, oldEditEnd))
+      for (const [id, anchor] of [...anchors]) {
+        const next = anchor < p ? anchor : anchor > oldEditEnd ? anchor + delta : newEditEnd
+        anchors.set(id, Math.max(0, Math.min(newLen, next)))
+      }
+      return
+    }
+  }
+  const p = prefix
+  const prevStart = (text: string, end: number): number => {
+    const last = text.charCodeAt(end - 1)
+    if (last >= 0xdc00 && last <= 0xdfff && end >= 2) {
+      const before = text.charCodeAt(end - 2)
+      if (before >= 0xd800 && before <= 0xdbff) return end - 2
+    }
+    return end - 1
+  }
+  let s = 0
+  while (s < minLen - p) {
+    const oEnd = oldLen - s
+    const nEnd = newLen - s
+    const oStart = prevStart(oldText, oEnd)
+    const nStart = prevStart(newText, nEnd)
+    if (oStart < p || nStart < p) break
+    if (oldText.slice(oStart, oEnd) !== newText.slice(nStart, nEnd)) break
+    s += oEnd - oStart
+  }
+  const editEndOld = oldLen - s
+  const replacementEnd = newLen - s
+  const tieMoves = p > 0 && p === editEndOld && !/\s/.test(newText[p - 1] ?? ' ')
+  for (const [id, anchor] of [...anchors]) {
+    const next =
+      anchor < p
+        ? anchor
+        : anchor === p
+          ? tieMoves
+            ? replacementEnd
+            : anchor
+          : anchor >= editEndOld
+            ? anchor + delta
+            : replacementEnd
+    anchors.set(id, Math.max(0, Math.min(newLen, next)))
+  }
+}
+
 const startErrorOf = (error: unknown): RecorderStartFailure | null =>
   error instanceof RecorderStartError ? error.code : null
 
@@ -344,15 +434,28 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setTick((value) => value + 1)
   }, [])
   const [reviewing, setReviewing] = useState(false)
+  /** True while the review bar's textarea has an IME composition open: arriving pieces wait until it ends (OP M3). */
+  const [composing, setComposing] = useState(false)
+  const beginComposition = useCallback((): void => {
+    setComposing(true)
+  }, [])
   const [undo, setUndo] = useState<UndoRecord | null>(null)
   const undoRef = useRef(undo)
   undoRef.current = undo
   const renderedUndoRef = useRef<UndoRecord | null>(null)
   const [tooLongError, setTooLongError] = useState<string | null>(null)
+  /** Insert could not reveal its target box: the review stays and the bar says the box is unavailable. */
+  const [insertUnavailable, setInsertUnavailable] = useState(false)
   const lockedRef = useRef(false)
   const entriesRef = useRef(new Map<string, RegisteredBox>())
   const caretRef = useRef(new Map<string, CaretSnapshot>())
   const pendingFocusRef = useRef<{ boxKey: string; expected: string; caret: number } | null>(null)
+  /** The target box an Insert is waiting to write into until it is shown and focused (SB M3). */
+  const pendingInsertRef = useRef<string | null>(null)
+  const insertExpiryRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const commitInsertRef = useRef<() => void>(() => undefined)
+  /** Where each failed part's text belongs: the review-text offset of its gap, moved along with the advocate's edits. */
+  const gapAnchorsRef = useRef(new Map<number, number>())
   const tabRef = useRef(tab)
   tabRef.current = tab
   const enabledRef = useRef(enabled)
@@ -365,6 +468,34 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const revealPendingRef = useRef<{ boxKey: string; timer: ReturnType<typeof setTimeout> } | null>(null)
   const noticeAcceptedRef = useRef(false)
   const [noticeOpen, setNoticeOpen] = useState(false)
+  const noticeOpenRef = useRef(false)
+  noticeOpenRef.current = noticeOpen
+
+  const clearInsertExpiry = useCallback((): void => {
+    if (insertExpiryRef.current === null) return
+    globalThis.clearTimeout(insertExpiryRef.current)
+    insertExpiryRef.current = null
+  }, [])
+
+  /** Drops a deferred Insert (the review text stays) and its expiry timer. */
+  const clearPendingInsert = useCallback((): void => {
+    pendingInsertRef.current = null
+    clearInsertExpiry()
+  }, [clearInsertExpiry])
+
+  /** A deferred Insert commits only if its box is shown and focused within the short bound (N4). */
+  const armInsertExpiry = useCallback(
+    (boxKey: string): void => {
+      clearInsertExpiry()
+      const timer = globalThis.setTimeout(() => {
+        if (insertExpiryRef.current !== timer) return
+        insertExpiryRef.current = null
+        if (pendingInsertRef.current === boxKey) pendingInsertRef.current = null
+      }, PENDING_INSERT_MS)
+      insertExpiryRef.current = timer
+    },
+    [clearInsertExpiry],
+  )
 
   // Late bar text kept by the outer provider under this bar key is appended when it arrives: once on mount and also
   // when a late reply lands while the bar is already mounted (OP M2). Then the kept copy is cleared. The effect
@@ -443,6 +574,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       const onFocus = (): void => {
         recordSelection(boxKey)
         focusBox(boxKey)
+        // A deferred Insert writes only once the revealed box has focus (SB M3).
+        if (pendingInsertRef.current === boxKey) {
+          clearPendingInsert()
+          commitInsertRef.current()
+        }
       }
       const onSelect = (): void => {
         recordSelection(boxKey)
@@ -467,7 +603,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
         el.removeEventListener('change', onValueChange)
       }
     },
-    [checkUndoStillValid, focusBox, recordSelection],
+    [checkUndoStillValid, clearPendingInsert, focusBox, recordSelection],
   )
 
   const register = useCallback(
@@ -546,6 +682,60 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     globalThis.clearTimeout(pending.timer)
   }, [])
 
+  const focusRevealedTarget = useCallback((el: BoxElement, boxKey: string): void => {
+    scrollAndFocusBox(el)
+    // A pending Insert waits until the box is shown and focused, then writes and clears the review (SB M3).
+    if (pendingInsertRef.current === boxKey && document.activeElement === el) {
+      clearPendingInsert()
+      commitInsertRef.current()
+    }
+  }, [clearPendingInsert])
+
+  // Reveals the target the way the header's Show does: tells the workspace, asks the matching revealers in turn
+  // (longest prefix first) and waits a bounded time for the box to be shown and focused (OP M2, QR N1). Returns
+  // false when nothing can reveal it.
+  const revealTarget = useCallback((): boolean => {
+    const currentTarget = targetRef.current
+    if (currentTarget === null) return false
+    const boxKey = currentTarget.boxKey
+    onShowTargetRef.current?.(currentTarget.tab, boxKey)
+    const entry = entriesRef.current.get(boxKey)
+    const el = entry?.registration.ref.current ?? entry?.element ?? null
+    if (entry !== undefined && isBoxShown(el)) {
+      clearRevealPending()
+      focusRevealedTarget(el, boxKey)
+      return true
+    }
+    // Not mounted, inside [hidden] or without a box: the matching revealers are asked until one says it will open it.
+    clearRevealPending()
+    const willReveal = matchingRevealers(revealersRef.current, boxKey).some((reveal) => {
+      try {
+        return reveal(boxKey)
+      } catch {
+        return false
+      }
+    })
+    // A box that was mounted all along (inside [hidden]) may be visible already; otherwise wait for it.
+    const shownEntry = entriesRef.current.get(boxKey)
+    const shownEl = shownEntry?.registration.ref.current ?? shownEntry?.element ?? null
+    if (shownEntry !== undefined && isBoxShown(shownEl)) {
+      focusRevealedTarget(shownEl, boxKey)
+      return true
+    }
+    // The workspace callback may show the box on its next render, so the bounded focus request is armed for it as
+    // well as for a matching revealer (SB M3).
+    if (!willReveal && onShowTargetRef.current === undefined) return false
+    const timer = globalThis.setTimeout(() => {
+      if (revealPendingRef.current?.timer === timer) {
+        revealPendingRef.current = null
+        if (pendingInsertRef.current === boxKey) clearPendingInsert()
+      }
+    }, REVEAL_WAIT_MS)
+    revealPendingRef.current = { boxKey, timer }
+    bump()
+    return true
+  }, [bump, clearPendingInsert, clearRevealPending, focusRevealedTarget])
+
   // A tab change while idle clears the target; while a session is on it stays, with Show.
   const lastTabRef = useRef(tab)
   useEffect(() => {
@@ -555,8 +745,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       targetRef.current = null
       setTarget(null)
       clearRevealPending()
+      clearPendingInsert()
     }
-  }, [tab, clearRevealPending])
+  }, [tab, clearPendingInsert, clearRevealPending])
 
   // A revealed box registers (or becomes visible) and the pending Show scrolls to it and focuses it (OP M2).
   useEffect(() => {
@@ -567,14 +758,18 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     const el = entry.registration.ref.current ?? entry.element
     if (!isBoxShown(el)) return
     clearRevealPending()
-    scrollAndFocusBox(el)
-  }, [tick, target, clearRevealPending])
+    focusRevealedTarget(el, pending.boxKey)
+  }, [tick, target, clearRevealPending, focusRevealedTarget])
 
   useEffect(() => clearRevealPending, [clearRevealPending])
+  useEffect(() => clearInsertExpiry, [clearInsertExpiry])
 
   // The notice never stays open while dictation is switched off.
   useEffect(() => {
-    if (!enabled) setNoticeOpen(false)
+    if (!enabled) {
+      noticeOpenRef.current = false
+      setNoticeOpen(false)
+    }
   }, [enabled])
 
   // ---- phases ---------------------------------------------------------------------------------------------
@@ -638,30 +833,98 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   gapsRef.current = gaps
 
   // ---- arriving text: append after the advocate's edits, never over them -----------------------------------
+  // A gap remembers where its piece belonged as an anchor offset in the review text. Every advocate's edit maps
+  // the anchors with the edited text (mapAnchorsAcrossEdit), and each piece the provider inserts moves later
+  // anchors along with it. A recovered piece is placed at its anchor, so spoken order is kept whatever order gaps
+  // are retried in and however many parts arrive in one update (N1, NEW). Pieces are numbered in spoken order
+  // (part ids grow with every piece), so equal anchors are ordered by piece id.
   const prevPartsRef = useRef<readonly BarPart[]>([])
-  useEffect(() => {
+  // Places every piece that has arrived since its last run into textRef at its anchor, synchronously. The effect
+  // below runs it when no composition is open. end() and Insert also call it directly, so a piece held during a
+  // composition is never left out of the text Insert writes when compositionend never comes (Opus H1, H2).
+  const placeArrived = useCallback((): void => {
+    const parts = dictRef.current.parts
     const previous = prevPartsRef.current
     if (previous === parts) return
     prevPartsRef.current = parts
     const doneBefore = new Set<number>()
-    for (const part of previous) if (part.state === 'done') doneBefore.add(part.id)
+    const failedBefore = new Set<number>()
+    for (const part of previous) {
+      if (part.state === 'done') doneBefore.add(part.id)
+      if (part.state === 'failed') failedBefore.add(part.id)
+    }
+    const liveIds = new Set<number>()
+    for (const part of parts) liveIds.add(part.id)
+    for (const id of [...gapAnchorsRef.current.keys()]) {
+      if (!liveIds.has(id)) gapAnchorsRef.current.delete(id)
+    }
     let nextText = textRef.current
-    let lastRange: { start: number; end: number } | null = null
-    for (const part of parts) {
+    const outcome: { range: { start: number; end: number } | null } = { range: null }
+
+    const placeText = (pieceId: number, phrase: string, pos: number): void => {
+      const at = Math.max(0, Math.min(pos, nextText.length))
+      const prefix = nextText.slice(0, at)
+      const suffix = nextText.slice(at)
+      // A space joins the recovered piece unless the neighbour on that side is already whitespace or starts with
+      // closing or trailing punctuation. Opening punctuation, quotes and dashes keep the space before them.
+      const joinsTight = /^(?:\p{Pe}|\p{Pf}|[,.:!?\u003b])/u
+      const sepBefore = prefix === '' || /\s$/.test(prefix) || joinsTight.test(phrase) ? '' : ' '
+      const sepAfter = suffix === '' || /^\s/.test(suffix) || joinsTight.test(suffix) ? '' : ' '
+      const start = prefix.length + sepBefore.length
+      const inserted = sepBefore + phrase + sepAfter
+      nextText = prefix + inserted + suffix
+      outcome.range = { start, end: start + phrase.length }
+      // Gaps that sit after this spot move along with the text; a gap at the same spot moves only when its piece
+      // is later in spoken order, so an earlier gap stays in front of the recovered piece (N1).
+      for (const [otherId, otherAnchor] of [...gapAnchorsRef.current]) {
+        const after = otherAnchor > at || (otherAnchor === at && otherId > pieceId)
+        if (!after) continue
+        gapAnchorsRef.current.set(otherId, otherAnchor + inserted.length)
+      }
+    }
+
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index]
+      if (part === undefined) continue
+      if (part.state === 'failed') {
+        if (!failedBefore.has(part.id) && !gapAnchorsRef.current.has(part.id)) {
+          // Anchored after every part earlier in this same update has been placed, so done text published with
+          // the failure sits in front of its gap (NEW).
+          gapAnchorsRef.current.set(part.id, nextText.length)
+        }
+        continue
+      }
       if (part.state !== 'done' || doneBefore.has(part.id)) continue
       const phrase = part.text.trim()
+      const anchor = gapAnchorsRef.current.get(part.id)
+      gapAnchorsRef.current.delete(part.id)
       if (phrase === '') continue
-      const separator = nextText === '' ? '' : /\s$/.test(nextText) ? '' : ' '
-      const start = nextText.length + separator.length
-      nextText = nextText + separator + phrase
-      lastRange = { start, end: start + phrase.length }
+      placeText(part.id, phrase, anchor ?? nextText.length)
     }
-    if (lastRange !== null) {
+    if (outcome.range !== null) {
       textRef.current = nextText
       setTextState(nextText)
-      setNewest(lastRange)
+      setNewest(outcome.range)
     }
-  }, [parts])
+  }, [])
+
+  const endComposition = useCallback((): void => {
+    // Clear the flag first so the effect below does not place a second time, then place any held piece now.
+    setComposing(false)
+    placeArrived()
+  }, [placeArrived])
+
+  const composition = useMemo<DictationComposition>(
+    () => ({ begin: beginComposition, end: endComposition }),
+    [beginComposition, endComposition],
+  )
+
+  useEffect(() => {
+    // OP M3 (option B): while the bar's composition is open it holds only its own draft, so a retried piece is held
+    // here too and placed once the composition ends, after the composed text has been applied with its caret.
+    if (composing) return
+    placeArrived()
+  }, [parts, composing, placeArrived])
 
   // ---- the clock: runs while listening, freezes at Stop ---------------------------------------------------
   useEffect(() => {
@@ -715,8 +978,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     const state = dictRef.current.state
     if (state === 'asking' || state === 'recording' || state === 'finishing') return
     setTooLongError(null)
+    setInsertUnavailable(false)
     startErrorRef.current = null
     setReviewing(false)
+    // The composition flag is not cleared here: the textarea can stay shown from review into listening, and its
+    // compositionend still places a held piece. commitInsert, discard and the bar's hide cleanup end it (SV-opus).
     lockedRef.current = true
     startedAtRef.current = null
     setElapsedMs(0)
@@ -730,12 +996,15 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [recordSelection])
 
   // H1: the first start on a device asks the shared first-use notice first; no microphone before Continue.
+  // SB M4: an ordinary start is refused while the notice is open, whatever the stored seen flag now says.
   const start = useCallback((): void => {
     if (!enabledRef.current) return
     if (targetRef.current === null) return
+    if (noticeOpenRef.current) return
     const state = dictRef.current.state
     if (state === 'asking' || state === 'recording' || state === 'finishing') return
     if (!noticeAcceptedRef.current && !noticeSeenOnDevice()) {
+      noticeOpenRef.current = true
       setNoticeOpen(true)
       return
     }
@@ -745,11 +1014,13 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const acceptNotice = useCallback((): void => {
     noticeAcceptedRef.current = true
     rememberNoticeOnDevice()
+    noticeOpenRef.current = false
     setNoticeOpen(false)
     beginStart()
   }, [beginStart])
 
   const cancelNotice = useCallback((): void => {
+    noticeOpenRef.current = false
     setNoticeOpen(false)
   }, [])
 
@@ -760,7 +1031,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
 
   const discard = useCallback((): void => {
     setTooLongError(null)
+    setInsertUnavailable(false)
     setReviewing(false)
+    setComposing(false)
     setNewest(null)
     setElapsedMs(0)
     startedAtRef.current = null
@@ -768,8 +1041,10 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setTextState('')
     lockedRef.current = false
     accountAtStartRef.current = undefined
+    clearPendingInsert()
+    gapAnchorsRef.current.clear()
     void dictRef.current.discard()
-  }, [])
+  }, [clearPendingInsert])
 
   const targetEntry = target === null ? undefined : entriesRef.current.get(target.boxKey)
   // Visibility is read from the DOM on every render: a box can be hidden without registering again (a card
@@ -839,7 +1114,10 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setUndo(null)
   }, [undo])
 
-  const insert = useCallback((): void => {
+  /** Writes the review text into the target box and clears the review. The caller has checked the target. */
+  const commitInsert = useCallback((): void => {
+    // A piece held for a composition that never ended is placed now, so Insert never writes without it (H1).
+    placeArrived()
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
@@ -861,12 +1139,15 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       return
     }
     setTooLongError(null)
+    setInsertUnavailable(false)
     const record = { boxKey: currentTarget.boxKey, before: current, after: result.value, caret: at.start }
     undoRef.current = record
     setUndo(record)
     pendingFocusRef.current = { boxKey: currentTarget.boxKey, expected: result.value, caret: result.caret }
     r.onChange(result.value)
     setReviewing(false)
+    // The review ends here whatever the bar's composition state was: a flag left set holds the next session's text.
+    setComposing(false)
     setNewest(null)
     setElapsedMs(0)
     startedAtRef.current = null
@@ -874,8 +1155,43 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setTextState('')
     lockedRef.current = false
     accountAtStartRef.current = undefined
+    clearPendingInsert()
+    clearRevealPending()
     void dictRef.current.discard()
-  }, [])
+  }, [clearPendingInsert, clearRevealPending, placeArrived])
+  commitInsertRef.current = commitInsert
+
+  const insert = useCallback((): void => {
+    // A piece held for a composition that never ended is placed before anything is read or inserted (H1).
+    placeArrived()
+    const currentTarget = targetRef.current
+    if (currentTarget === null) return
+    if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
+    const entry = entriesRef.current.get(currentTarget.boxKey)
+    if (entry === undefined) return
+    const r = entry.registration
+    if (r.disabled === true) return
+    if (tabRef.current !== undefined && currentTarget.tab !== undefined && currentTarget.tab !== tabRef.current) return
+    const toInsert = textToInsert(textRef.current)
+    if (toInsert.trim() === '') return
+    const el = r.ref.current ?? entry.element
+    // Read the DOM now, never the cached header answer: a child-only fold has not rendered the provider (SB M3).
+    if (el === null || !isBoxShown(el)) {
+      // Hidden: reveal it as Show does and write nothing, nor clear the review, until it is shown and focused.
+      const previous = pendingInsertRef.current
+      pendingInsertRef.current = currentTarget.boxKey
+      if (!revealTarget()) {
+        pendingInsertRef.current = previous
+        // Nothing can reveal the box: the review stays and the bar says the box is unavailable (LOW).
+        setInsertUnavailable(true)
+        return
+      }
+      setInsertUnavailable(false)
+      if (pendingInsertRef.current === currentTarget.boxKey) armInsertExpiry(currentTarget.boxKey)
+      return
+    }
+    commitInsert()
+  }, [armInsertExpiry, commitInsert, revealTarget, placeArrived])
 
   const undoInsert = useCallback((): void => {
     const record = undoRef.current
@@ -904,43 +1220,12 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [])
 
   const showTarget = useCallback((): void => {
-    const currentTarget = targetRef.current
-    if (currentTarget === null) return
-    const boxKey = currentTarget.boxKey
-    onShowTargetRef.current?.(currentTarget.tab, boxKey)
-    const entry = entriesRef.current.get(boxKey)
-    const el = entry?.registration.ref.current ?? entry?.element ?? null
-    if (entry !== undefined && isBoxShown(el)) {
-      clearRevealPending()
-      scrollAndFocusBox(el)
-      return
-    }
-    // Not mounted, inside [hidden] or without a box: the matching revealers, longest prefix first, are asked in turn
-    // until one says it will open the box (OP M2, QR N1).
-    clearRevealPending()
-    const willReveal = matchingRevealers(revealersRef.current, boxKey).some((reveal) => {
-      try {
-        return reveal(boxKey)
-      } catch {
-        return false
-      }
-    })
-    if (!willReveal) return
-    // A box that was mounted all along (inside [hidden]) may be visible already; otherwise wait for it.
-    const shownEntry = entriesRef.current.get(boxKey)
-    const shownEl = shownEntry?.registration.ref.current ?? shownEntry?.element ?? null
-    if (shownEntry !== undefined && isBoxShown(shownEl)) {
-      scrollAndFocusBox(shownEl)
-      return
-    }
-    const timer = globalThis.setTimeout(() => {
-      if (revealPendingRef.current?.timer === timer) revealPendingRef.current = null
-    }, REVEAL_WAIT_MS)
-    revealPendingRef.current = { boxKey, timer }
-    bump()
-  }, [bump, clearRevealPending])
+    if (revealTarget()) setInsertUnavailable(false)
+  }, [revealTarget])
 
-  const setText = useCallback((next: string): void => {
+  const setText = useCallback((next: string, caret?: number): void => {
+    const previous = textRef.current
+    if (next !== previous) mapAnchorsAcrossEdit(gapAnchorsRef.current, previous, next, caret)
     textRef.current = next
     setTextState(next)
     setNewest(null)
@@ -990,6 +1275,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (phase === 'review') errorText = t('dictation.bar.switched_off')
   } else {
     if (tooLongError !== null) errorText = tooLongError
+    else if (insertUnavailable && phase === 'review') errorText = t('dictation.bar.box_unavailable')
     else if (dict.state === 'paused' || dict.error === 'paused') errorText = t('dictation.error.paused')
     else if (dict.error === 'offline') errorText = t('dictation.error.offline')
     else if (dict.error === 'signed_out') errorText = t('dictation.error.signed_out')
@@ -1078,10 +1364,12 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   )
 
   return (
-    <DictationFirstUseNoticeContext.Provider value={firstUse}>
-      <DictationTargetContext.Provider value={registry}>
-        <DictationBarContext.Provider value={bar}>{children}</DictationBarContext.Provider>
-      </DictationTargetContext.Provider>
-    </DictationFirstUseNoticeContext.Provider>
+    <DictationCompositionContext.Provider value={composition}>
+      <DictationFirstUseNoticeContext.Provider value={firstUse}>
+        <DictationTargetContext.Provider value={registry}>
+          <DictationBarContext.Provider value={bar}>{children}</DictationBarContext.Provider>
+        </DictationTargetContext.Provider>
+      </DictationFirstUseNoticeContext.Provider>
+    </DictationCompositionContext.Provider>
   )
 }

@@ -8,7 +8,7 @@ import { useRef, useState } from 'react'
 import { UiLangProvider } from '../../i18n/language'
 import { SideSheet } from '../../ui/SideSheet'
 import { BoxDictation } from './BoxDictation'
-import { harnessTree, resetSpeech, speech } from './barTestKit'
+import { barNow, harnessTree, resetSpeech, speech } from './barTestKit'
 
 vi.mock('./browserRecorder', async () => (await import('./barTestState')).browserRecorderModule())
 vi.mock('./dictationClient', async () => (await import('./barTestState')).dictationClientModule())
@@ -130,6 +130,32 @@ describe('the first-use notice with the single Dictate bar', () => {
     expect(screen.queryByText(NOTICE_TITLE)).toBeNull()
     expect(speech.startCount).toBe(1)
     expect(window.localStorage.getItem(NOTICE_KEY)).toBe('seen')
+  })
+
+  it('starts nothing behind the open notice, even after another tab writes the seen flag, and Not now leaves the bar idle', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusOne()
+    await pressShortcut()
+    expect(screen.getByText(NOTICE_TITLE)).toBeInTheDocument()
+    expect(speech.startCount).toBe(0)
+
+    // Another same-origin tab marks the shared first-use notice as seen while this card is still open.
+    window.localStorage.setItem(NOTICE_KEY, 'seen')
+    await pressShortcut()
+    expect(speech.startCount).toBe(0)
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(screen.getByText(NOTICE_TITLE)).toBeInTheDocument()
+
+    // The header button behind the modal does not start the microphone either.
+    await clickInAct('Dictate')
+    expect(speech.startCount).toBe(0)
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+
+    await clickInAct('Not now')
+    expect(screen.queryByText(NOTICE_TITLE)).toBeNull()
+    expect(speech.startCount).toBe(0)
+    expect(barNow().phase).toBe('idle')
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
   })
 
   it('does not ask again on a device where the notice was seen before', async () => {
@@ -296,6 +322,15 @@ describe('the notice card as a modal', () => {
       await openCard()
       await clickInAct('Not now')
       expect(document.activeElement).not.toBe(screen.getByLabelText('box-One'))
+    })
+
+    it('moves focus to the foot mic on Not now when the box was the opener on a touch screen', async () => {
+      render(harnessTree({ children: <Box /> }))
+      await openCard()
+      await clickInAct('Not now')
+      const mic = document.querySelector<HTMLElement>('.dictation-mic__button')
+      expect(mic).not.toBeNull()
+      expect(document.activeElement).toBe(mic)
     })
 
     it('says Tap in Hindi', () => {

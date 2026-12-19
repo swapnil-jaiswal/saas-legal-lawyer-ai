@@ -86,6 +86,12 @@ export interface RecorderDeps {
 
 export interface RecorderOptions {
   onPiece(piece: AudioPiece): void;
+  /**
+   * Called when a recorded piece could not be built: its audio could not be read, the final chunk was empty, or
+   * nothing arrived at all. The duration lets the review show the gap so it can be retried or left out. When this
+   * is not given, onError('failed') is called instead.
+   */
+  onPieceFailed?(durationMs: number): void;
   /** Called once after an automatic stop has finished and every piece has been handed over. */
   onStop?(reason: RecorderStopReason): void;
   onError?(code: RecorderStartFailure): void;
@@ -118,6 +124,13 @@ const DEFAULT_ANALYSER_SIZE = 1024;
 const PAUSE_MS = 400;
 /** The longest start() waits for a suspended AudioContext to run before recording anyway. */
 const RESUME_WAIT_MS = 800;
+/**
+ * The overall bound for the whole stop: the longest it waits for MediaRecorder's stop events and blob reads across
+ * every session before finishing. A recorder that never fires the event (or a read that never settles) must not keep
+ * Stop hanging or the microphone open, and rotated sessions share the one deadline instead of adding up; a piece
+ * whose audio could not be read is reported as failed rather than dropped.
+ */
+const STOP_FALLBACK_MS = 3_000;
 const LATE_PAUSE_MS = 200;
 const LATE_FROM_MS = 8_000;
 /** A level below a fifth of the loudest level of this piece also counts as quiet. */
@@ -208,6 +221,8 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   let startedAt = 0;
   let stopping: Promise<void> | null = null;
   let finishChain: Promise<void> = Promise.resolve();
+  /** The single deadline for the whole stop; every session it must finish waits no later than this. */
+  let stopDeadline: number | null = null;
   let trackListeners: { track: RecorderTrack; listener: () => void }[] = [];
   /** Samples the analyser window that was last set; only grows, so every check covers at least the last gap. */
   let analyserWindow = analyserSize;
@@ -318,24 +333,79 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     }
   };
 
-  const emitPiece = async (piece: AudioPiece): Promise<void> => {
-    if (piece.bytes.length === 0) return;
-    if (piece.durationMs < minDurationMs) return;
-    options.onPiece(piece);
+  /**
+   * Waits for `work` until `deadline` (milliseconds on deps.now()). Resolves with its value, or `ok: false` when the
+   * deadline passes first, so a recorder event or blob read that never settles cannot hold stop() open. A work
+   * promise that is already resolved wins even at the deadline, as no timer has to fire for it.
+   */
+  const waitUntil = async <T>(
+    work: Promise<T>,
+    deadline: number,
+  ): Promise<{ ok: true; value: T } | { ok: false }> => {
+    let handle: unknown = null;
+    let expired = false;
+    const remaining = Math.max(0, deadline - now());
+    try {
+      return await Promise.race([
+        work.then((value) => ({ ok: true as const, value })),
+        new Promise<{ ok: false }>((resolve) => {
+          handle = deps.timers.setTimeout(() => {
+            expired = true;
+            resolve({ ok: false });
+          }, remaining);
+        }),
+      ]);
+    } finally {
+      if (handle !== null && !expired) deps.timers.clearTimeout(handle);
+    }
+  };
+
+  /**
+   * A piece that could not be built is reported so the review shows it as a failed part the advocate can retry or
+   * leave out, never a silent loss. Pieces below the minimum length are still dropped, as before.
+   */
+  const reportFailedPiece = (durationMs: number): void => {
+    if (durationMs < minDurationMs) return;
+    if (options.onPieceFailed !== undefined) {
+      options.onPieceFailed(durationMs);
+      return;
+    }
+    options.onError?.('failed');
   };
 
   const finalizeSession = (session: Session): void => {
     finishChain = finishChain.then(async () => {
-      await session.done;
+      // One bound per session for its stop event and blob read together, and never past the whole stop's deadline.
+      const ownDeadline = now() + STOP_FALLBACK_MS;
+      const deadline = stopDeadline !== null && stopDeadline < ownDeadline ? stopDeadline : ownDeadline;
+      const durationMs = Math.max(0, Math.round(session.endedAt - session.startedAt));
+      // Bounded: a recorder that never fires stop finishes with the chunks already collected.
+      await waitUntil(session.done.then(() => true), deadline);
+      const chunks = session.chunks;
+      session.chunks = [];
       const watched = session.contextRunning && session.checks > 0 && session.maxGapMs <= MAX_UNWATCHED_MS;
       if (session.peak <= silenceThreshold && watched) return;
+      if (durationMs < minDurationMs) return;
+      if (chunks.length === 0) {
+        reportFailedPiece(durationMs);
+        return;
+      }
       try {
-        const buffers = await Promise.all(session.chunks.map((chunk) => chunk.arrayBuffer()));
-        const parts = buffers.map((buffer) => new Uint8Array(buffer));
+        // Bounded: a blob read that never finishes is reported as a failed piece instead of hanging stop().
+        const read = await waitUntil(Promise.all(chunks.map((chunk) => chunk.arrayBuffer())), deadline);
+        if (!read.ok) {
+          reportFailedPiece(durationMs);
+          return;
+        }
+        const parts = read.value.map((buffer) => new Uint8Array(buffer));
         const bytes = concat(parts);
-        await emitPiece({ bytes, mime: mime ?? '', durationMs: Math.max(0, Math.round(session.endedAt - session.startedAt)) });
+        if (bytes.length === 0) {
+          reportFailedPiece(durationMs);
+          return;
+        }
+        options.onPiece({ bytes, mime: mime ?? '', durationMs });
       } catch {
-        options.onError?.('failed');
+        reportFailedPiece(durationMs);
       }
     });
   };
@@ -459,6 +529,10 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   const stopInternal = (reason: RecorderStopReason): Promise<void> => {
     if (stopping !== null) return stopping;
     stopping = (async () => {
+      // One overall bound for the whole stop: sessions still to be finalized wait no later than this deadline, so
+      // several rotated sessions with stalled reads cannot add up past STOP_FALLBACK_MS.
+      const deadline = now() + STOP_FALLBACK_MS;
+      stopDeadline = stopDeadline === null || deadline < stopDeadline ? deadline : stopDeadline;
       if (pollHandle !== null) {
         deps.timers.clearTimeout(pollHandle);
         pollHandle = null;
@@ -468,9 +542,11 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
         active = null;
         stopSession(last);
       }
-      // Wait for the recorder events, then for every piece to be built and handed over.
-      await finishChain.catch(() => undefined);
+      // Release the microphone first: the tracks are stopped and the audio graph closed before any wait on
+      // MediaRecorder's stop event or blob reads, which finalizeSession bounds with STOP_FALLBACK_MS.
       await releaseMedia();
+      // Wait for every piece to be built and handed over.
+      await finishChain.catch(() => undefined);
       stoppedCleanly = true;
       // An automatic stop tells the hook it must finish the session; an explicit stop() resolves instead.
       if (reason !== 'stopped') options.onStop?.(reason);

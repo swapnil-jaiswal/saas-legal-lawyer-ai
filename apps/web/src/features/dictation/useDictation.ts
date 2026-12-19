@@ -319,7 +319,15 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       }
       const recorder = recorderRef.current;
       recorderRef.current = null;
-      if (recorder !== null) void recorder.stop().catch(() => undefined);
+      if (recorder !== null) {
+        // The marker stays until this recorder's stop() has settled: a rotated session and the active session
+        // can both be reported on the stopped generation, readable or unreadable, in any order.
+        const stopped = stoppedAsFailedRef.current;
+        const release = (): void => {
+          if (stopped !== null && stoppedAsFailedRef.current === stopped) stoppedAsFailedRef.current = null;
+        };
+        void recorder.stop().then(release, release);
+      }
       syncDraining();
     },
     [clearTimer, syncDraining],
@@ -328,7 +336,15 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const sendSegment = useCallback(
     async (segment: Segment, generation: number): Promise<void> => {
       const piece = segment.piece;
-      if (piece === null || segment.removed || segment.state !== 'sending') {
+      if (segment.removed || segment.state !== 'sending') {
+        syncDraining();
+        return;
+      }
+      if (piece === null) {
+        // A failed part with no sound (its audio could not be read) cannot be sent again: it stays failed.
+        segment.state = 'failed';
+        segment.error = 'failed';
+        publishSegments();
         syncDraining();
         return;
       }
@@ -404,6 +420,69 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     [deps.client, publishSegments, setPhaseSafe, stopQueuedSends, syncDraining, updateSeconds, handOverFailed],
   );
 
+  /** A recorded piece whose audio could not be read becomes a visible failed part, never a silent loss. */
+  const addFailedPiece = useCallback(
+    (generation: number, durationMs: number): void => {
+      if (generationRef.current !== generation) {
+        const stopped = stoppedAsFailedRef.current;
+        if (stopped !== null && stopped.generation === generation) {
+          // The marker stays until the stopped recorder's stop() settles, so every piece reported on this
+          // generation becomes its own failed part, as it does for a readable tail in enqueuePiece.
+          if (aliveRef.current || closingRef.current) {
+            // An unreadable final piece of a recording stopped by a queue-stopping refusal becomes a failed
+            // part, like a readable tail on the same path, never a silent loss.
+            const stoppedStart = timelineRef.current.get(generation) ?? 0;
+            const stoppedEnd = stoppedStart + Math.max(0, Math.round(durationMs));
+            timelineRef.current.set(generation, stoppedEnd);
+            const stoppedAccount = accountByGenerationRef.current.get(generation);
+            segmentsRef.current.push({
+              id: nextIdRef.current,
+              piece: null,
+              state: 'failed',
+              text: '',
+              removed: false,
+              handedOn: false,
+              dispatched: false,
+              error: stopped.kind,
+              startMs: stoppedStart,
+              endMs: stoppedEnd,
+              ...(stoppedAccount === undefined ? {} : { accountKey: stoppedAccount }),
+            });
+            nextIdRef.current += 1;
+            publishSegments();
+          }
+        }
+        syncDraining();
+        return;
+      }
+      if (!aliveRef.current && !closingRef.current) {
+        syncDraining();
+        return;
+      }
+      const startMs = timelineRef.current.get(generation) ?? 0;
+      const endMs = startMs + Math.max(0, Math.round(durationMs));
+      timelineRef.current.set(generation, endMs);
+      const accountKey = accountByGenerationRef.current.get(generation);
+      segmentsRef.current.push({
+        id: nextIdRef.current,
+        piece: null,
+        state: 'failed',
+        text: '',
+        removed: false,
+        handedOn: false,
+        dispatched: false,
+        error: 'failed',
+        startMs,
+        endMs,
+        ...(accountKey === undefined ? {} : { accountKey }),
+      });
+      nextIdRef.current += 1;
+      publishSegments();
+      syncDraining();
+    },
+    [publishSegments, syncDraining],
+  );
+
   const enqueuePiece = useCallback(
     (piece: AudioPiece, generation: number): void => {
       if (pendingTailRef.current === generation) pendingTailRef.current = null;
@@ -411,9 +490,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       if (generationRef.current !== generation) {
         const stopped = stoppedAsFailedRef.current;
         if (stopped !== null && stopped.generation === generation) {
-          // One final piece per stopped recording: take the refusal marker once, so the same piece is never
-          // recorded as failed twice, and a later start cannot lose it either.
-          stoppedAsFailedRef.current = null;
+          // The marker stays until the stopped recorder's stop() settles, so a later piece on this generation
+          // (readable or unreadable) is kept as a failed part too, never silently dropped.
           if (aliveRef.current || closingRef.current) {
             // The final piece of a recording stopped by a queue-stopping refusal: kept as a failed part.
             const stoppedStart = timelineRef.current.get(generation) ?? 0;
@@ -504,6 +582,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           // The recorder cleans up its own media; a failure here does not hide the text already sent.
           if (pendingTailRef.current === tailGeneration) pendingTailRef.current = null;
         }
+        // A refusal during this stop (the recorder was already taken) kept its marker for the pieces this
+        // recorder handed over: stop has settled now, so clear it like stopQueuedSends does.
+        if (stoppedAsFailedRef.current?.generation === tailGeneration) stoppedAsFailedRef.current = null;
       }
       await chainRef.current.catch(() => undefined);
       syncDraining();
@@ -560,6 +641,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       let recorder: DictationRecorder | null = null;
       recorder = deps.createRecorder({
         onPiece: (piece) => enqueuePiece(piece, generation),
+        onPieceFailed: (durationMs) => addFailedPiece(generation, durationMs),
         onStop: (reason) => {
           if (recorderRef.current === recorder) handleAutoStop(reason);
         },
@@ -614,7 +696,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     } finally {
       if (startPromiseRef.current === task) startPromiseRef.current = null;
     }
-  }, [clearTimer, deps, enqueuePiece, finishRecording, handleAutoStop, setPhaseSafe, updateSeconds]);
+  }, [addFailedPiece, clearTimer, deps, enqueuePiece, finishRecording, handleAutoStop, setPhaseSafe, updateSeconds]);
 
   const stop = useCallback(async (): Promise<void> => {
     if (phaseRef.current === 'asking') {

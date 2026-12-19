@@ -2,7 +2,16 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { DictationClient, DictationPieceResult } from './dictationClient';
 import { createDictationClient } from './dictationClient';
-import type { AudioPiece, DictationRecorder, RecorderOptions, RecorderStartFailure, RecorderStopReason } from './recorder';
+import type {
+  AudioContextLike,
+  AudioPiece,
+  DictationRecorder,
+  MediaRecorderConstructor,
+  RecorderOptions,
+  RecorderStartFailure,
+  RecorderStopReason,
+} from './recorder';
+import { createRecorder } from './recorder';
 import { useDictation, type UseDictationDeps } from './useDictation';
 
 const piece = (marker: number, durationMs = 5_000): AudioPiece => ({
@@ -21,6 +30,7 @@ interface RecorderHost {
   stop: ReturnType<typeof vi.fn>;
   emit: (audio: AudioPiece) => void;
   emitError: (code: RecorderStartFailure) => void;
+  emitPieceFailed: (durationMs: number) => void;
   autoStop: (reason: RecorderStopReason) => void;
   setStart: (fn: () => Promise<void>) => void;
   options: () => RecorderOptions | null;
@@ -42,6 +52,7 @@ const makeRecorderHost = (): RecorderHost => {
     options: () => options,
     emit: (audio) => options?.onPiece(audio),
     emitError: (code) => options?.onError?.(code),
+    emitPieceFailed: (durationMs) => options?.onPieceFailed?.(durationMs),
     autoStop: (reason) => options?.onStop?.(reason),
     setStart: (fn) => {
       startImpl = fn;
@@ -1387,6 +1398,7 @@ describe('useDictation', () => {
 
   it('records a stopped recording\'s last piece as failed once when a new recording starts before it arrives', async () => {
     let oldOnPiece: ((audio: AudioPiece) => void) | null = null;
+    let releaseStop: (() => void) | null = null;
     const send = vi.fn(async (audio: AudioPiece): Promise<DictationPieceResult> => {
       if (audio.bytes[0] === 5) return ok('fresh', 30);
       return { ok: false, error: 'signed_out' };
@@ -1394,14 +1406,20 @@ describe('useDictation', () => {
     const host = makeRecorderHost();
     const timers = makeTimers();
     const finalPiece = piece(4);
+    let stopCalls = 0;
     const deps: UseDictationDeps = {
       createRecorder: (options) => {
         const inner = host.createRecorder(options);
         return {
           mime: inner.mime,
           start: inner.start,
-          stop: vi.fn(async () => {
-            oldOnPiece = options.onPiece;
+          stop: vi.fn(() => {
+            stopCalls += 1;
+            if (stopCalls > 1) return Promise.resolve();
+            return new Promise<void>((resolve) => {
+              oldOnPiece = options.onPiece;
+              releaseStop = resolve;
+            });
           }),
         };
       },
@@ -1420,14 +1438,12 @@ describe('useDictation', () => {
     });
     expect(result.current.state).toBe('error');
     expect(result.current.failedCount).toBe(2);
-    // A new recording starts before the stopped recorder has handed over its final piece.
+    // A new recording starts before the stopped recorder's stop() has settled and handed over its final piece.
     await act(async () => {
       await result.current.start();
     });
     expect(result.current.state).toBe('recording');
     await act(async () => {
-      oldOnPiece?.(finalPiece);
-      // A repeated hand-over of the same stopped piece is never recorded twice.
       oldOnPiece?.(finalPiece);
       await flush();
     });
@@ -1435,6 +1451,17 @@ describe('useDictation', () => {
     expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(3);
     expect(result.current.parts.every((part) => part.error === 'signed_out')).toBe(true);
     expect(Array.from(finalPiece.bytes)).toEqual([4, 4, 4, 4]);
+    // Once that stop() has settled, a further report on the stopped generation is dropped, never recorded twice.
+    await act(async () => {
+      releaseStop?.();
+      await flush();
+    });
+    await act(async () => {
+      oldOnPiece?.(finalPiece);
+      await flush();
+    });
+    expect(result.current.failedCount).toBe(3);
+    expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(3);
     // The new recording goes on normally.
     await act(async () => {
       host.emit(piece(5));
@@ -1760,5 +1787,271 @@ describe('useDictation', () => {
     });
     expect(result.current.failedCount).toBe(1);
     expect(result.current.error).toBe('still_recording');
+  });
+
+  // SL-opus NEW MEDIUM 2: the recorder can report two pieces on the stopped generation (a rotated session whose
+  // read stalled and the active session). Every one of them is kept as a failed part, in spoken order.
+  const refusalPiecesCase = async (report: (host: RecorderHost) => void) => {
+    const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: 'paused', secondsLeft: 0 }));
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send, sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 10,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    host.stop.mockImplementation(async () => {
+      report(host);
+      return undefined;
+    });
+    await act(async () => {
+      host.emit(piece(1, 5_000));
+      await flush();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toBe('paused');
+    const gaps = result.current.parts.filter((part) => part.state === 'failed');
+    expect(gaps.length).toBe(result.current.failedCount);
+    expect(gaps.every((part) => part.error === 'paused')).toBe(true);
+    return { gaps, result };
+  };
+
+  it('keeps an unreadable then a readable piece reported after a refusal stops the queue as failed parts', async () => {
+    const readable = piece(2, 3_000);
+    const { gaps } = await refusalPiecesCase((host) => {
+      host.emitPieceFailed(2_000);
+      host.emit(readable);
+    });
+    expect(gaps.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 5_000],
+      [5_000, 7_000],
+      [7_000, 10_000],
+    ]);
+    expect(Array.from(readable.bytes)).toEqual([2, 2, 2, 2]);
+  });
+
+  it('keeps two readable pieces reported after a refusal stops the queue as failed parts in order', async () => {
+    const first = piece(2, 3_000);
+    const second = piece(3, 2_000);
+    const { gaps } = await refusalPiecesCase((host) => {
+      host.emit(first);
+      host.emit(second);
+    });
+    expect(gaps.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 5_000],
+      [5_000, 8_000],
+      [8_000, 10_000],
+    ]);
+    expect(Array.from(first.bytes)).toEqual([2, 2, 2, 2]);
+    expect(Array.from(second.bytes)).toEqual([3, 3, 3, 3]);
+  });
+
+  it('keeps a readable then an unreadable piece reported after a refusal stops the queue as failed parts', async () => {
+    const readable = piece(2, 3_000);
+    const { gaps } = await refusalPiecesCase((host) => {
+      host.emit(readable);
+      host.emitPieceFailed(2_000);
+    });
+    expect(gaps.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 5_000],
+      [5_000, 8_000],
+      [8_000, 10_000],
+    ]);
+    expect(Array.from(readable.bytes)).toEqual([2, 2, 2, 2]);
+  });
+
+  it('keeps two unreadable pieces reported after a refusal stops the queue as failed parts', async () => {
+    const { gaps } = await refusalPiecesCase((host) => {
+      host.emitPieceFailed(2_000);
+      host.emitPieceFailed(3_000);
+    });
+    expect(gaps.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 5_000],
+      [5_000, 7_000],
+      [7_000, 10_000],
+    ]);
+  });
+
+  it('drops an unreadable or readable final piece reported after the advocate discarded or the queue was halted', async () => {
+    for (const act_ of ['discard', 'halt'] as const) {
+      const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: 'signed_out' }));
+      const host = makeRecorderHost();
+      const timers = makeTimers();
+      const deps: UseDictationDeps = {
+        createRecorder: host.createRecorder,
+        client: { send, sendAll: vi.fn(async () => []) },
+        secondsLeftToday: 30,
+        timers: timers.timers,
+      };
+      const { result, unmount } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      host.stop.mockImplementation(async () => undefined);
+      await act(async () => {
+        host.emit(piece(1, 5_000));
+        await flush();
+      });
+      expect(result.current.failedCount).toBe(1);
+      act(() => {
+        if (act_ === 'discard') result.current.discard();
+        else result.current.halt();
+      });
+      await act(async () => {
+        host.emitPieceFailed(2_000);
+        host.emit(piece(2, 3_000));
+        await flush();
+      });
+      expect(result.current.failedCount).toBe(act_ === 'discard' ? 0 : 1);
+      expect(result.current.parts).toHaveLength(act_ === 'discard' ? 0 : 1);
+      unmount();
+    }
+  });
+
+  it('keeps an unreadable final piece on Stop as a visible failed part that can be retried or dropped', async () => {
+    const { host, hook } = setup(async (audio) => ok(`part${audio.bytes[0]}`, 30));
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    // The recorder reports the final piece could not be read while the hook is finishing an explicit Stop.
+    host.stop.mockImplementation(async () => {
+      host.emitPieceFailed(2_000);
+      return undefined;
+    });
+    let stopping: Promise<void> = Promise.resolve();
+    act(() => {
+      stopping = hook.result.current.stop();
+    });
+    expect(hook.result.current.state).toBe('finishing');
+    await act(async () => {
+      await stopping;
+      await flush();
+    });
+    expect(hook.result.current.state).toBe('error');
+    expect(hook.result.current.error).toBe('failed');
+    expect(hook.result.current.failedCount).toBe(1);
+    expect(hook.result.current.text).toBe('part1');
+    const gap = hook.result.current.parts.find((part) => part.state === 'failed');
+    expect(gap).toMatchObject({ startMs: 5_000, endMs: 7_000, error: 'failed' });
+    // Trying a part with no sound keeps it failed and sends nothing; leaving it out settles the bar.
+    await act(async () => {
+      await hook.result.current.retryFailed(gap?.id);
+      await flush();
+    });
+    expect(hook.result.current.state).toBe('error');
+    expect(hook.result.current.failedCount).toBe(1);
+    expect(hook.result.current.parts.find((part) => part.id === gap?.id)?.state).toBe('failed');
+    act(() => {
+      hook.result.current.dropFailed(gap?.id);
+    });
+    expect(hook.result.current.failedCount).toBe(0);
+    expect(hook.result.current.state).toBe('idle');
+    expect(hook.result.current.text).toBe('part1');
+  });
+
+  it('surfaces a stalled final read on an explicit Stop as a failed part the advocate can drop (real recorder)', async () => {
+    vi.useFakeTimers();
+    try {
+      class StallingRecorder {
+        static isTypeSupported(): boolean {
+          return true;
+        }
+        ondataavailable: ((event: { data: { arrayBuffer(): Promise<ArrayBuffer> } }) => void) | null = null;
+        onstop: (() => void) | null = null;
+        onerror: ((event: unknown) => void) | null = null;
+        start(): void {
+          // Recording starts; nothing is delivered until stop().
+        }
+        stop(): void {
+          // Delivered audio whose read never settles, and a stop event that does fire.
+          this.ondataavailable?.({ data: { arrayBuffer: () => new Promise<ArrayBuffer>(() => undefined) } });
+          this.onstop?.();
+        }
+      }
+      const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
+      const stream = { getTracks: () => [track] };
+      class FakeAudio {
+        readonly state = 'running';
+        readonly sampleRate = 48_000;
+        createMediaStreamSource() {
+          return { connect: () => undefined };
+        }
+        createAnalyser() {
+          return {
+            fftSize: 1024,
+            getByteTimeDomainData(data: Uint8Array) {
+              for (let i = 0; i < data.length; i += 1) data[i] = i % 2 === 0 ? 255 : 0;
+            },
+          };
+        }
+        close = async (): Promise<void> => undefined;
+      }
+      const recorderDeps = {
+        mediaDevices: { getUserMedia: vi.fn(async () => stream) },
+        MediaRecorder: StallingRecorder as unknown as MediaRecorderConstructor,
+        AudioContext: FakeAudio as unknown as new () => AudioContextLike,
+        timers: {
+          setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+          clearTimeout: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        },
+        now: () => Date.now(),
+      };
+      const sent = vi.fn(async () => ok('x', 30));
+      const deps: UseDictationDeps = {
+        createRecorder: (options) => createRecorder(recorderDeps, options),
+        client: { send: sent, sendAll: vi.fn(async () => []) },
+        secondsLeftToday: 60,
+        timers: {
+          setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
+          clearInterval: (handle: unknown) => clearInterval(handle as ReturnType<typeof setInterval>),
+        },
+      };
+      const { result } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(result.current.state).toBe('recording');
+      let stopping: Promise<void> = Promise.resolve();
+      act(() => {
+        stopping = result.current.stop();
+      });
+      expect(result.current.state).toBe('finishing');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_999);
+        await flush();
+      });
+      expect(result.current.state).toBe('finishing');
+      expect(result.current.failedCount).toBe(0);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+        await stopping;
+        await flush();
+      });
+      expect(result.current.state).toBe('error');
+      expect(result.current.error).toBe('failed');
+      expect(result.current.failedCount).toBe(1);
+      const gap = result.current.parts.find((part) => part.state === 'failed');
+      expect(gap).toMatchObject({ startMs: 0, endMs: 2_000, error: 'failed' });
+      expect(sent).not.toHaveBeenCalled();
+      act(() => {
+        result.current.dropFailed(gap?.id);
+      });
+      expect(result.current.failedCount).toBe(0);
+      expect(result.current.state).toBe('idle');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

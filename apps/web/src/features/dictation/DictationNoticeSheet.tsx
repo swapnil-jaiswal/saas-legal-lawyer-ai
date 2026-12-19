@@ -75,10 +75,17 @@ export const DictationNoticeSheet: FC<DictationNoticeSheetProps> = ({ onContinue
       for (const element of changed) element.removeAttribute('inert')
       body.style.overflow = overflowBefore
       const touch = isTouchScreen()
-      if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) {
-        if (!(touch && isTextBox(opener))) opener.focus()
+      if (
+        opener instanceof HTMLElement &&
+        opener.isConnected &&
+        opener !== document.body &&
+        !(touch && isTextBox(opener))
+      ) {
+        opener.focus()
         return
       }
+      // On a touch screen the box is left unfocused so the keyboard stays down, but the focus still falls through
+      // to the foot mic (or the header's Dictate) instead of <body>.
       document.querySelector<HTMLElement>(FALLBACK_FOCUS)?.focus()
     }
   }, [])

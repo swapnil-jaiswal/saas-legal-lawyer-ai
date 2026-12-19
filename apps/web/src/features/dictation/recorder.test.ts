@@ -87,6 +87,14 @@ const makeHarness = (
     state?: string;
     resume?: (setState: (state: string) => void) => Promise<void> | void;
     sampleRate?: number;
+    /** MediaRecorder.stop() delivers the data but never fires the stop event. */
+    withholdStop?: boolean;
+    /** MediaRecorder.stop() fires the stop event but delivers no chunk at all. */
+    withholdData?: boolean;
+    /** The delivered chunk is zero bytes long. */
+    emptyChunk?: boolean;
+    /** The delivered chunk's arrayBuffer() never resolves. */
+    stallRead?: boolean;
   } = {},
 ) => {
   const clock = new Clock();
@@ -127,10 +135,16 @@ const makeHarness = (
       const record = recorders.find((entry) => entry.id === this.id);
       if (record !== undefined) record.stopped = true;
       const file = this.marker;
-      this.ondataavailable?.({
-        data: { arrayBuffer: async () => file.buffer.slice(0) as ArrayBuffer },
-      });
-      this.onstop?.();
+      if (opts.withholdData !== true) {
+        this.ondataavailable?.({
+          data: {
+            arrayBuffer: opts.stallRead
+              ? () => new Promise<ArrayBuffer>(() => undefined)
+              : async () => (opts.emptyChunk === true ? new ArrayBuffer(0) : (file.buffer.slice(0) as ArrayBuffer)),
+          },
+        });
+      }
+      if (opts.withholdStop !== true) this.onstop?.();
     }
   }
 
@@ -479,6 +493,157 @@ describe('recorder', () => {
     await recorder.stop();
     expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
     expect(h.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops the microphone at once and settles with the collected bytes when MediaRecorder never fires stop', async () => {
+    const h = makeHarness({ levelByte: LOUD, withholdStop: true });
+    const { pieces, options } = collect();
+    const onError = vi.fn();
+    const recorder = h.run({ ...options, onError });
+    await recorder.start();
+    await h.clock.advance(2_000);
+    let settled = false;
+    const stopping = recorder.stop().then(() => {
+      settled = true;
+    });
+    await flush();
+    // The microphone is released without waiting for the recorder event.
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(h.close).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+    // The wait is bounded: after the fallback the piece is built from the bytes already delivered.
+    await h.clock.advance(2_999);
+    await flush();
+    expect(settled).toBe(false);
+    await h.clock.advance(1);
+    await stopping;
+    expect(settled).toBe(true);
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBe(2_000);
+    expect(Array.from(pieces[0]?.bytes.slice(0, 4) ?? [])).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+    expect(pieces[0]?.bytes.length).toBe(9);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('settles after the fallback and reports failed when a blob read never finishes', async () => {
+    const h = makeHarness({ levelByte: LOUD, stallRead: true });
+    const onError = vi.fn();
+    const pieces: AudioPiece[] = [];
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError });
+    await recorder.start();
+    await h.clock.advance(2_000);
+    let settled = false;
+    const stopping = recorder.stop().then(() => {
+      settled = true;
+    });
+    await flush();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+    await h.clock.advance(2_999);
+    await flush();
+    expect(settled).toBe(false);
+    await h.clock.advance(1);
+    await stopping;
+    expect(settled).toBe(true);
+    expect(onError).toHaveBeenCalledWith('failed');
+    expect(pieces).toHaveLength(0);
+  });
+
+  it('reports a failed piece with its duration when a blob read never finishes', async () => {
+    const h = makeHarness({ levelByte: LOUD, stallRead: true });
+    const onPieceFailed = vi.fn();
+    const onError = vi.fn();
+    const pieces: AudioPiece[] = [];
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+    await recorder.start();
+    await h.clock.advance(2_000);
+    let settled = false;
+    const stopping = recorder.stop().then(() => {
+      settled = true;
+    });
+    await flush();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    await h.clock.advance(2_999);
+    await flush();
+    expect(settled).toBe(false);
+    expect(onPieceFailed).not.toHaveBeenCalled();
+    await h.clock.advance(1);
+    await stopping;
+    expect(settled).toBe(true);
+    expect(onPieceFailed).toHaveBeenCalledWith(2_000);
+    expect(onError).not.toHaveBeenCalled();
+    expect(pieces).toHaveLength(0);
+  });
+
+  it('reports a failed piece when the final chunk is empty', async () => {
+    const h = makeHarness({ levelByte: LOUD, emptyChunk: true });
+    const onPieceFailed = vi.fn();
+    const onError = vi.fn();
+    const pieces: AudioPiece[] = [];
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+    await recorder.start();
+    await h.clock.advance(2_000);
+    await recorder.stop();
+    expect(onPieceFailed).toHaveBeenCalledWith(2_000);
+    expect(onError).not.toHaveBeenCalled();
+    expect(pieces).toHaveLength(0);
+  });
+
+  it('reports a failed piece when MediaRecorder sends neither data nor the stop event', async () => {
+    const h = makeHarness({ levelByte: LOUD, withholdData: true, withholdStop: true });
+    const onPieceFailed = vi.fn();
+    const onError = vi.fn();
+    const pieces: AudioPiece[] = [];
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+    await recorder.start();
+    await h.clock.advance(2_000);
+    let settled = false;
+    const stopping = recorder.stop().then(() => {
+      settled = true;
+    });
+    await flush();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    await h.clock.advance(2_999);
+    await flush();
+    expect(settled).toBe(false);
+    expect(onPieceFailed).not.toHaveBeenCalled();
+    await h.clock.advance(1);
+    await stopping;
+    expect(settled).toBe(true);
+    expect(onPieceFailed).toHaveBeenCalledWith(2_000);
+    expect(onError).not.toHaveBeenCalled();
+    expect(pieces).toHaveLength(0);
+  });
+
+  it('settles a stop within one 3 second bound across rotated sessions with stalled reads', async () => {
+    const h = makeHarness({ levelByte: LOUD, stallRead: true });
+    const onPieceFailed = vi.fn();
+    const pieces: AudioPiece[] = [];
+    const recorder = h.run({
+      onPiece: (piece) => pieces.push(piece),
+      onPieceFailed,
+      minPieceMs: 1_000,
+      maxPieceMs: 1_000,
+    });
+    await recorder.start();
+    await h.clock.advance(2_500);
+    expect(h.recorders.length).toBeGreaterThanOrEqual(3);
+    let settled = false;
+    const stopping = recorder.stop().then(() => {
+      settled = true;
+    });
+    await flush();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+    await h.clock.advance(2_999);
+    await flush();
+    expect(settled).toBe(false);
+    await h.clock.advance(1);
+    await flush();
+    expect(settled).toBe(true);
+    await stopping;
+    expect(onPieceFailed.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(pieces).toHaveLength(0);
   });
 
   it('releases a stream that arrives after stop at once and records nothing', async () => {
