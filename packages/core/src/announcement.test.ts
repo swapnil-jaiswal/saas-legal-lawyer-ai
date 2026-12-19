@@ -45,8 +45,8 @@ describe('announcementText', () => {
     expect(announcementText('\u3000Office closed.\u3000')).toBe('Office closed.')
   })
 
-  it('keeps Hindi (Devanagari) with up to two combining marks in a row', () => {
-    for (const ok of ['क्षेत्र', 'हिंदी', 'सूचना', 'न्यायालय की अवकाश सूची।']) {
+  it('keeps Hindi (Devanagari), including nukta letters with a vowel sign and anusvara (three marks after NFKC)', () => {
+    for (const ok of ['क्षेत्र', 'हिंदी', 'सूचना', 'न्यायालय की अवकाश सूची।', 'कृपया सूचना ध्यान से पढ़ें।', 'ज़िंदगी', 'बढ़ें', 'पड़ें', 'प\u093C\u0947\u0902']) {
       expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
     }
   })
