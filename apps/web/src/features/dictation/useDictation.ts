@@ -416,6 +416,35 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const addFailedPiece = useCallback(
     (generation: number, durationMs: number): void => {
       if (generationRef.current !== generation) {
+        const stopped = stoppedAsFailedRef.current;
+        if (stopped !== null && stopped.generation === generation) {
+          // One final piece per stopped recording: take the refusal marker once, as enqueuePiece does for a
+          // readable tail, so the same piece is never recorded as failed twice.
+          stoppedAsFailedRef.current = null;
+          if (aliveRef.current || closingRef.current) {
+            // An unreadable final piece of a recording stopped by a queue-stopping refusal becomes a failed
+            // part, like a readable tail on the same path, never a silent loss.
+            const stoppedStart = timelineRef.current.get(generation) ?? 0;
+            const stoppedEnd = stoppedStart + Math.max(0, Math.round(durationMs));
+            timelineRef.current.set(generation, stoppedEnd);
+            const stoppedAccount = accountByGenerationRef.current.get(generation);
+            segmentsRef.current.push({
+              id: nextIdRef.current,
+              piece: null,
+              state: 'failed',
+              text: '',
+              removed: false,
+              handedOn: false,
+              dispatched: false,
+              error: stopped.kind,
+              startMs: stoppedStart,
+              endMs: stoppedEnd,
+              ...(stoppedAccount === undefined ? {} : { accountKey: stoppedAccount }),
+            });
+            nextIdRef.current += 1;
+            publishSegments();
+          }
+        }
         syncDraining();
         return;
       }

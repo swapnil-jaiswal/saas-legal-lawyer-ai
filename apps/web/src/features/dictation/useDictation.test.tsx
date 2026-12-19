@@ -1773,6 +1773,74 @@ describe('useDictation', () => {
     expect(result.current.error).toBe('still_recording');
   });
 
+  it('keeps an unreadable final piece as a failed part when a refusal stops the queue', async () => {
+    const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: 'paused', secondsLeft: 0 }));
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send, sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 10,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    host.stop.mockImplementation(async () => {
+      host.emitPieceFailed(2_000);
+      // A repeated report of the same stopped piece is never recorded twice.
+      host.emitPieceFailed(2_000);
+      return undefined;
+    });
+    await act(async () => {
+      host.emit(piece(1, 5_000));
+      await flush();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toBe('paused');
+    expect(result.current.failedCount).toBe(2);
+    const gaps = result.current.parts.filter((part) => part.state === 'failed');
+    expect(gaps).toHaveLength(2);
+    expect(gaps.every((part) => part.error === 'paused')).toBe(true);
+    expect(gaps[1]).toMatchObject({ startMs: 5_000, endMs: 7_000, error: 'paused' });
+  });
+
+  it('drops an unreadable final piece reported after the advocate discarded or the queue was halted', async () => {
+    for (const act_ of ['discard', 'halt'] as const) {
+      const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: 'signed_out' }));
+      const host = makeRecorderHost();
+      const timers = makeTimers();
+      const deps: UseDictationDeps = {
+        createRecorder: host.createRecorder,
+        client: { send, sendAll: vi.fn(async () => []) },
+        secondsLeftToday: 30,
+        timers: timers.timers,
+      };
+      const { result, unmount } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      host.stop.mockImplementation(async () => undefined);
+      await act(async () => {
+        host.emit(piece(1, 5_000));
+        await flush();
+      });
+      expect(result.current.failedCount).toBe(1);
+      act(() => {
+        if (act_ === 'discard') result.current.discard();
+        else result.current.halt();
+      });
+      await act(async () => {
+        host.emitPieceFailed(2_000);
+        await flush();
+      });
+      expect(result.current.failedCount).toBe(act_ === 'discard' ? 0 : 1);
+      expect(result.current.parts).toHaveLength(act_ === 'discard' ? 0 : 1);
+      unmount();
+    }
+  });
+
   it('keeps an unreadable final piece on Stop as a visible failed part that can be retried or dropped', async () => {
     const { host, hook } = setup(async (audio) => ok(`part${audio.bytes[0]}`, 30));
     await act(async () => {
