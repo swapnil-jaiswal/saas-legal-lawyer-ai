@@ -33,9 +33,12 @@ const BARE_TLDS = [
 /** A bare domain: a label, a dot and a listed TLD, with no letter, mark, digit or hyphen after it, so "visit evil.com.",
  *  "(evil.com)", "evil.com!" and evil.co.uk are caught. */
 const BARE_DOMAIN = new RegExp(`([\\p{L}\\p{M}\\p{N}-]+)\\.(${BARE_TLDS.join('|')})(?![\\p{L}\\p{M}\\p{N}-])`, 'giu')
-/** A numeric host: four dotted numbers followed by a path, port or query, or a bare one with a three-digit part. Dates
- *  (01.01.2027) have three parts, and paragraph numbers such as 4.1.2.3 have no three-digit part (LD-opus M2). */
-const IPV4 = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}[/\\:?#]|(?<![\d.])(?=[\d.]*\d{3})\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/u
+/** A numeric host with a path, port or query. */
+const IPV4_PATH = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}[/\\:?#]/u
+/** Any bare four-part number; it is a host unless a paragraph word stands right before it (LD-opus M2, LE-deepseek M1):
+ *  "Para 4.1.2.3" and "Clause 12.3.4.5" pass, "pay at 1.1.1.1" and "203.0.113.5" are refused. */
+const IPV4_BARE = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/gu
+const PARAGRAPH_WORD = /(?:para|paras|paragraph|clause|sub-clause|rule|item|section|sec|article|art|of|पैरा)\.?\s*(?:no\.?\s*)?$/iu
 /** Endings that are hosts, never words after an abbreviation: a match ending in one of these is always a link, whatever
  *  its label (no.com/x, mr.com, s.id/x, file.io/x, app.x.com; LD reviews). in, to, dev and online are left out because
  *  ordinary text uses them ("Sec.In force", "F.No.TO/123", "Sh.Dev Kumar", "The Ex.Online hearing"). */
@@ -47,24 +50,28 @@ const ASCII_LABEL = /^[a-z0-9-]+$/i
 
 /** True when a domain-looking match is ordinary text: its label is a known abbreviation, a single letter that follows a
  *  dot (initials such as P.S.Saket), or a non-Latin word before a non-Latin TLD (a Hindi sentence ending in '.'). */
-const isOrdinary = (text: string, index: number, label: string, tld: string): boolean => {
+const isOrdinary = (text: string, index: number, label: string, tld: string, bare: boolean): boolean => {
   if (HOST_TLDS.has(tld.toLowerCase()) || tld.toLowerCase().startsWith('xn--')) return false
   const lower = label.toLowerCase()
   if (ABBREVIATIONS.has(lower)) return true
   if ([...label].length === 1 && text[index - 1] === '.') return true
-  if (!ASCII_LABEL.test(tld) && !ASCII_LABEL.test(label)) return true
+  if (bare && !ASCII_LABEL.test(tld) && !ASCII_LABEL.test(label)) return true
   return false
 }
 
 /** True when the text holds a link-shaped host: a domain with a path, port, query or fragment, a bare domain with a
  *  listed TLD, or a numeric host. */
 const hasHost = (text: string): boolean => {
-  if (IPV4.test(text)) return true
+  if (IPV4_PATH.test(text)) return true
+  for (const match of text.matchAll(IPV4_BARE)) {
+    const before = text.slice(0, match.index ?? 0)
+    if (!PARAGRAPH_WORD.test(before)) return true
+  }
   for (const match of text.matchAll(PATH_DOMAIN)) {
-    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2] ?? '')) return true
+    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2] ?? '', false)) return true
   }
   for (const match of text.matchAll(BARE_DOMAIN)) {
-    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2] ?? '')) return true
+    if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2] ?? '', true)) return true
   }
   return false
 }

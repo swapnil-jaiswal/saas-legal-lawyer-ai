@@ -56,6 +56,7 @@ describe('announcementText', () => {
       'evil.win\\pay', 'visit 203.0.113.5/pay', 'pay at 203.0.113.5:8080', 'pay at 203.0.113.5', 't.co/x',
       'evil.org.uk', 'M/s.ABC.com', 's.id/x', 'sh.st/x', 'file.io/x', 'pay at ref.top today', 'mr.com', 'no.com/x',
       'evil.no.com', 'app.x.com', 'go.x.com/pay', 'foo.t.co/x', 'mr.win/pay', 'S.ID/x', 'no.co:8080', 'smt.click',
+      'सरकार.भारत/pay', 'пример.рф/x', 'пример.рф:8080', '1.1.1.1', 'pay at 1.1.1.1', '8.8.8.8', 'pay at 10.0.0.1',
     ]) {
       expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
     }
@@ -92,6 +93,10 @@ describe('announcementText', () => {
       'Para 4.1.2.3 of the order applies.',
       'Clause 12.3.4.5 is amended.',
       'Rule 3.1.2.4 r/w Rule 5.',
+      'Item 1.1.1.1 on the list.',
+      'As per para 10.2.3.4, file now.',
+      'Sub-clause (iv) of 7.2.1.3 applies.',
+      'सरकार.भारत',
       'See para 3.1.2.10 now.',
       'पैरा 4.1.2.3 देखें।',
       'Sr.No:12 is listed.',
