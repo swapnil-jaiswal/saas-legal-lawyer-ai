@@ -47,6 +47,9 @@ const LANGUAGES: readonly { value: DictationBarLanguage; key: string }[] = [
 // Bar heights as a share of the strip at full level; at level 0 every bar is down (height 0%).
 const BAR_ROWS = [0.4, 0.7, 1, 0.8, 0.5] as const
 
+// On a phone the bar's Insert hands the foot to "Undo" for a few seconds (design item 10).
+const UNDO_FOOT_MS = 5000
+
 const formatClock = (totalMs: number): string => {
   const safe = Math.max(0, Math.floor(totalMs / 1000))
   const minutes = Math.floor(safe / 60)
@@ -80,6 +83,8 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
   // under the advocate's caret (PH H1 / M1).
   const editorShownRef = useRef(false)
   const stopRef = useRef<HTMLButtonElement | null>(null)
+  const [undoAtFoot, setUndoAtFoot] = useState(false)
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const phase: DictationBarPhase = bar?.phase ?? 'idle'
   const listening = phase === 'listening'
@@ -224,7 +229,15 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
     }
   }, [visible, composition])
 
-  if (bar === null || !shown) return null
+  // The foot "Undo" goes away with the bar.
+  useEffect(
+    () => () => {
+      if (undoTimer.current !== null) clearTimeout(undoTimer.current)
+    },
+    [],
+  )
+
+  if (bar === null) return null
 
   // One empty polite live region stays mounted while the bar is idle or shown; the first message is written into
   // that same node after it mounts.
@@ -327,6 +340,39 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
       ? t('dictation.preview.insert')
       : t('dictation.bar.insert_into', { label: targetLabel })
 
+  const hideUndoFoot = (): void => {
+    if (undoTimer.current !== null) {
+      clearTimeout(undoTimer.current)
+      undoTimer.current = null
+    }
+    setUndoAtFoot(false)
+  }
+  // After Insert on a phone, "Undo" stands at the foot for a few seconds and uses the provider's one undo record.
+  const showUndoFoot = (): void => {
+    if (!narrow) return
+    setUndoAtFoot(true)
+    if (undoTimer.current !== null) clearTimeout(undoTimer.current)
+    undoTimer.current = setTimeout(() => {
+      undoTimer.current = null
+      setUndoAtFoot(false)
+    }, UNDO_FOOT_MS)
+  }
+  const undoFoot =
+    narrow && undoAtFoot && bar.canUndo ? (
+      <button
+        type="button"
+        className="dictation-undo"
+        onClick={() => {
+          hideUndoFoot()
+          bar.undo()
+        }}
+      >
+        {t('dictation.bar.undo')}
+      </button>
+    ) : null
+
+  if (!shown) return undoFoot
+
   const style = { '--dictation-bar-bottom': `${bottom}px` } as CSSProperties
 
   return (
@@ -377,6 +423,10 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
       {errorMessage !== null ? <p className="dictation-bar__error">{errorMessage}</p> : null}
 
       {phase === 'writing' ? <p className="dictation-bar__writing">{t('dictation.bar.writing')}</p> : null}
+
+      {narrow && targetLabel !== null ? (
+        <p className="dictation-bar__into">{t('dictation.bar.into', { label: targetLabel })}</p>
+      ) : null}
 
       {nothingHeard ? null : (
         <div className="dictation-bar__editor" hidden={!showEditor}>
@@ -469,6 +519,51 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
             {t('dictation.button.stop')}
           </button>
         </div>
+      ) : narrow ? (
+        <div className="dictation-bar__actions dictation-bar__actions--phone">
+          <button
+            type="button"
+            className="dictation-bar__btn"
+            disabled={listening}
+            onClick={() => {
+              bar.discard()
+            }}
+          >
+            {t('dictation.preview.discard')}
+          </button>
+          {dictateHere ? (
+            <button
+              type="button"
+              className="dictation-bar__btn dictation-bar__dictate"
+              disabled={bar.target === null}
+              onMouseDown={(event) => {
+                event.preventDefault()
+              }}
+              onClick={(event) => {
+                dictateHadFocusRef.current = document.activeElement === event.currentTarget
+                bar.start()
+              }}
+            >
+              <svg className="dictation-toolbar__mic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7" fill="none" />
+              </svg>
+              {t('dictation.bar.dictate_more')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="dictation-bar__btn dictation-bar__btn--primary"
+            aria-label={insertLabel}
+            disabled={!bar.canInsert}
+            onClick={() => {
+              bar.insert()
+              showUndoFoot()
+            }}
+          >
+            {t('dictation.preview.insert')}
+          </button>
+        </div>
       ) : (
         <div className="dictation-bar__actions">
           <button
@@ -515,6 +610,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
       )}
         </div>
       ) : null}
+      {undoFoot}
     </>
   )
 }

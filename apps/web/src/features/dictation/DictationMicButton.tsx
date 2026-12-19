@@ -15,6 +15,10 @@ import type { FootOffset } from './dictationScreen'
 
 const NUDGE_MS = 4000
 
+/** App.tsx marks the body while the draft page is in front; the foot mic belongs to the draft only. */
+const readDraftFront = (): boolean =>
+  typeof document !== 'undefined' && document.body.dataset.draftFront === 'on'
+
 /**
  * True when the focus is in a field the advocate types in that is not a Dictate box: the mic was tapped from a box
  * Dictate cannot write in. The dictation bar's own fields do not count.
@@ -44,6 +48,9 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   footRef.current = foot
   const [nudge, setNudge] = useState<false | 'no_box' | 'not_a_box'>(false)
   const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The draft is in front (App.tsx sets document.body.dataset.draftFront): never draw the mic on Due, Backup or
+  // Settings while a folded draft is still mounted.
+  const [draftFront, setDraftFront] = useState<boolean>(() => readDraftFront())
 
   useEffect(() => {
     let frame = 0
@@ -84,13 +91,33 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     }
   }, [])
 
-  // The page keeps room at its foot so the mic never sits over the last lines.
   useEffect(() => {
+    let on = readDraftFront()
+    setDraftFront(on)
+    const watch =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            const next = readDraftFront()
+            if (next !== on) {
+              on = next
+              setDraftFront(next)
+            }
+          })
+        : null
+    watch?.observe(document.body, { attributes: true, attributeFilter: ['data-draft-front'] })
+    return () => {
+      watch?.disconnect()
+    }
+  }, [])
+
+  // The page keeps room at its foot so the mic never sits over the last lines; only while the mic is drawn.
+  useEffect(() => {
+    if (!draftFront) return undefined
     document.body.dataset.dictationMic = 'on'
     return () => {
       delete document.body.dataset.dictationMic
     }
-  }, [])
+  }, [draftFront])
 
   useEffect(
     () => () => {
@@ -105,7 +132,7 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     if (hasTarget) setNudge(false)
   }, [hasTarget])
 
-  if (bar === null || typeof document === 'undefined') return null
+  if (bar === null || typeof document === 'undefined' || !draftFront) return null
 
   const writing = bar.phase === 'writing'
   const style = {

@@ -422,7 +422,7 @@ test.describe('touch phone 390x844: focus and dictating again', () => {
     await stopFor(page, true).tap();
     await expect(bar.getByLabel('Dictated text to check')).toHaveValue(DICTATED, { timeout: 15_000 });
 
-    const again = bar.getByRole('button', { name: DICTATE, exact: true });
+    const again = bar.getByRole('button', { name: 'Dictate more', exact: true });
     await expect(again).toBeVisible();
     await again.tap();
     await expect(stopFor(page, true)).toBeVisible({ timeout: 10_000 });

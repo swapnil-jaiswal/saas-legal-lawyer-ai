@@ -765,6 +765,13 @@ describe('DictationReviewBar over a stuck step footer', () => {
     expect(bottomOf(view.container)).toBe('64px')
   })
 
+  it('keeps the laptop layout: no Into line, the full Insert into label and no phone row', () => {
+    renderBar(makeBar({ phase: 'review', text: 'Words', canInsert: true }), { force: true })
+    expect(screen.queryByText('Into Paragraph 4')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Insert into Paragraph 4' })).toHaveTextContent('Insert into Paragraph 4')
+    expect(document.querySelector('.dictation-bar__actions--phone')).toBeNull()
+  })
+
   it('measures again when the page grows and the footer starts sticking, with no scroll', async () => {
     const callbacks: { cb: () => void; targets: Element[] }[] = []
     const RealRO = (globalThis as { ResizeObserver?: unknown }).ResizeObserver
@@ -797,5 +804,82 @@ describe('DictationReviewBar over a stuck step footer', () => {
     } finally {
       ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = RealRO
     }
+  })
+})
+
+describe('DictationReviewBar on a phone', () => {
+  const narrowMatchMedia = ((query: string) =>
+    ({
+      matches: query.includes('max-width: 1023.98px'),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList) as typeof window.matchMedia
+  let before: typeof window.matchMedia
+  beforeEach(() => {
+    before = window.matchMedia
+    window.matchMedia = narrowMatchMedia
+  })
+  afterEach(() => {
+    window.matchMedia = before
+    vi.useRealTimers()
+  })
+
+  it('shows one line Into <label>, a short navy Insert (named for the box) and Dictate more in one row', () => {
+    const bar = makeBar({ phase: 'review', text: 'Words', canInsert: true })
+    const view = renderBar(bar, { force: true })
+    expect(screen.getByText('Into Paragraph 4')).toBeInTheDocument()
+    const insert = screen.getByRole('button', { name: 'Insert into Paragraph 4' })
+    expect(insert).toHaveTextContent('Insert')
+    expect(insert).toHaveClass('dictation-bar__btn--primary')
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+    const more = screen.getByRole('button', { name: 'Dictate more' })
+    expect(more).toHaveClass('dictation-bar__dictate')
+    const row = view.container.querySelector('.dictation-bar__actions--phone')
+    expect(row).not.toBeNull()
+    expect(row).toContainElement(insert)
+    expect(row).toContainElement(more)
+    expect(view.container.querySelector('.dictation-bar__into')).toHaveTextContent('Into Paragraph 4')
+  })
+
+  it('shows Undo at the foot after Insert and calls the provider undo', () => {
+    vi.useFakeTimers()
+    const inserted = makeBar({ phase: 'review', text: 'Words', canInsert: true, canUndo: false })
+    const undoSpy = vi.fn()
+    const view = renderBar(inserted, { force: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Insert into Paragraph 4' }))
+    expect(inserted.insert).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    // The provider's insert leaves an undo record and returns to idle.
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'idle', canUndo: true, undo: undoSpy })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    fireEvent.click(undo)
+    expect(undoSpy).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+
+  it('hides Undo at the foot after a few seconds', () => {
+    vi.useFakeTimers()
+    const inserted = makeBar({ phase: 'review', text: 'Words', canInsert: true })
+    const view = renderBar(inserted, { force: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Insert into Paragraph 4' }))
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'idle', canUndo: true })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(5100)
+    })
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 })
