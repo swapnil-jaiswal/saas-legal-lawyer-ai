@@ -1443,8 +1443,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The title names the view, in the interface language, and never the draft. Before sign-in no view is shown, so the
   // title is the app's own name.
   useEffect(() => {
-    document.title = account === null ? 'Arzi' : t(viewLabelKey(view));
-  }, [view, t, account]);
+    document.title = session === null ? 'Arzi' : t(viewLabelKey(view));
+  }, [view, t, session]);
 
   // The sign-in screen's one-button props, only in redirect mode: a plain GoogleAuth and a relay that does not offer
   // one sign-in keep the older screen, whose button Google draws.
