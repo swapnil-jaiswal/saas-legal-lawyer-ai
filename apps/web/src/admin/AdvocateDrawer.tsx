@@ -6,6 +6,9 @@ import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
 import type { AdminCall, AdminClient } from '../contractAdmin';
+import {
+  giveKey, PENDING_CHANGE_TEXT, removeKey, usePendingStore, type PendingStore,
+} from './adminPending';
 import { actFailure, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, type ActFailure } from './adminAct';
 
 export interface AdvocateDrawerProps {
@@ -17,6 +20,8 @@ export interface AdvocateDrawerProps {
   onChanged(): void;
   /** A new idempotency id; crypto.randomUUID by default. */
   newId?: () => string;
+  /** Where ids of changes whose answer was lost are kept; AdminApp's memory by default (a local store alone). */
+  pending?: PendingStore;
 }
 
 export { formatIst };
@@ -35,8 +40,11 @@ const okayAmount = (text: string): number => {
   return Number.isSafeInteger(value) && value > 0 ? value : Number.NaN;
 };
 
-export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, onChanged, newId = newIdempotencyId }) => {
+export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({
+  row, client, onClose, onChanged, newId = newIdempotencyId, pending: givenPending,
+}) => {
   const email = row?.email ?? '';
+  const pending = usePendingStore(givenPending);
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -59,7 +67,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, 
   const [removeFailure, setRemoveFailure] = useState<ActFailure | null>(null);
   const [removeResult, setRemoveResult] = useState<string | null>(null);
 
-  // Another advocate (or a closed drawer) starts clean: no pending id, preview, failure or typed email carries over.
+  // Another advocate (or a closed drawer) starts clean: no local pending id, preview, failure or typed email carries
+  // over. An id whose answer was lost stays in the pending store (AdminApp's memory), so reopening the drawer for the
+  // same advocate and values asks for Refresh instead of minting a new id.
   useEffect(() => {
     setKind('drafts');
     setAmountText('');
@@ -79,10 +89,22 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, 
   const key = `${email}|${kind}|${amountOk ? String(amount) : amountText.trim()}`;
   const previewCurrent = preview !== null && preview.key === key && amountOk ? preview.value : null;
   const retryGrant = grantFailure !== null && grantFailure.retryable;
+  // Decision (SF3, SOLC PR 46): an id kept from a lost answer blocks the same advocate, kind and amount until a
+  // Refresh read the overview again; the failure's own Retry in this session (the local pending ref) still goes on.
+  const grantStoreKey = row !== null && amountOk ? giveKey(row.email, kind, amount) : null;
+  const localGrant = pendingGrantRef.current;
+  const blockedGrant = grantStoreKey !== null
+    && pending.get(grantStoreKey) !== null
+    && (localGrant === null || localGrant.key !== key);
+  const removeStoreKey = row === null ? null : removeKey(row.email);
+  const localRemove = pendingRemoveRef.current;
+  const blockedRemove = removeStoreKey !== null
+    && pending.get(removeStoreKey) !== null
+    && (localRemove === null || localRemove.email !== row?.email);
   // Decision (AF3, Fable M5 and L3): an unbound advocate has no limit to raise; the page says so and disables Give
   // extra. A preview's refusedByAfter is a warning only: Confirm stays on and the relay decides.
   const giveAllowed = row !== null && row.bound;
-  const canConfirm = giveAllowed && previewCurrent !== null && !grantBusy && !retryGrant;
+  const canConfirm = giveAllowed && previewCurrent !== null && !grantBusy && !retryGrant && !blockedGrant;
   const removeMatches = row !== null && typed.trim().toLowerCase() === row.email.toLowerCase();
   const retryRemove = removeFailure !== null && removeFailure.retryable;
 
@@ -120,12 +142,19 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, 
   const sendGrant = async (): Promise<void> => {
     if (row === null || !row.bound || grantBusyRef.current || previewCurrent === null) return;
     if (!amountOk) return;
+    const storeKey = giveKey(row.email, kind, amount);
+    const pendingNow = pendingGrantRef.current;
+    if ((pendingNow === null || pendingNow.key !== key) && pending.get(storeKey) !== null) {
+      // The same values have an id whose answer was lost: ask for a Refresh instead of minting a new one. The
+      // blockedGrant line below shows that message.
+      return;
+    }
     grantBusyRef.current = true;
     setGrantBusy(true);
     setGrantFailure(null);
-    const pending = pendingGrantRef.current;
-    const id = pending !== null && pending.key === key ? pending.id : newId();
+    const id = pendingNow !== null && pendingNow.key === key ? pendingNow.id : newId();
     pendingGrantRef.current = { key, id };
+    pending.keep(storeKey, id);
     const res: AdminCall<AdminGiveBonusResponse> = await client.giveBonus({
       email: row.email, kind, amount, idempotencyId: id,
     });
@@ -133,6 +162,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, 
     setGrantBusy(false);
     if (res.ok) {
       pendingGrantRef.current = null;
+      pending.settle(storeKey);
       setPreview(null); // spent: the same values need a new preview before another grant
       setGrantResult(res.value);
       onChanged();
@@ -140,24 +170,33 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, 
       const failure = actFailure(res);
       // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Confirm repeats the same change.
       const keepId = failure.retryable || (res.kind === 'refused' && res.status === 429);
-      if (!keepId) pendingGrantRef.current = null;
+      if (!keepId) {
+        pendingGrantRef.current = null;
+        pending.settle(storeKey);
+      }
       setGrantFailure(failure);
     }
   };
 
   const sendRemove = async (): Promise<void> => {
     if (row === null || removeBusyRef.current || !removeMatches) return;
+    const storeKey = removeKey(row.email);
+    const pendingNow = pendingRemoveRef.current;
+    if ((pendingNow === null || pendingNow.email !== row.email) && pending.get(storeKey) !== null) {
+      return;
+    }
     removeBusyRef.current = true;
     setRemoveBusy(true);
     setRemoveFailure(null);
-    const pending = pendingRemoveRef.current;
-    const id = pending !== null && pending.email === row.email ? pending.id : newId();
+    const id = pendingNow !== null && pendingNow.email === row.email ? pendingNow.id : newId();
     pendingRemoveRef.current = { email: row.email, id };
+    pending.keep(storeKey, id);
     const res = await client.allowRemove({ email: row.email, idempotencyId: id });
     removeBusyRef.current = false;
     setRemoveBusy(false);
     if (res.ok) {
       pendingRemoveRef.current = null;
+      pending.settle(storeKey);
       setRemoveResult(res.value.result === 'repeat' ? `Already removed ${row.email}.` : `Removed ${row.email}.`);
       setTyped('');
       onChanged();
@@ -165,7 +204,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, 
       const failure = actFailure(res);
       // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Remove repeats the same change.
       const keepId = failure.retryable || (res.kind === 'refused' && res.status === 429);
-      if (!keepId) pendingRemoveRef.current = null;
+      if (!keepId) {
+        pendingRemoveRef.current = null;
+        pending.settle(storeKey);
+      }
       setRemoveFailure(failure);
     }
   };
@@ -260,7 +302,8 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, 
             </p>
           )}
           {previewError !== null && <p className="admin-drawer__error" role="alert">{previewError}</p>}
-          {grantFailure !== null && (
+          {blockedGrant && <p className="admin-drawer__error" role="alert">{PENDING_CHANGE_TEXT}</p>}
+          {grantFailure !== null && !blockedGrant && (
             <p className="admin-drawer__error" role="alert">
               {grantFailure.text}
               {grantFailure.retryable && (
@@ -290,12 +333,13 @@ export const AdvocateDrawer: FC<AdvocateDrawerProps> = ({ row, client, onClose, 
               type="button"
               className="btn-danger"
               onClick={() => void sendRemove()}
-              disabled={!removeMatches || removeBusy || retryRemove}
+              disabled={!removeMatches || removeBusy || retryRemove || blockedRemove}
             >
               Remove
             </button>
           </div>
-          {removeFailure !== null && (
+          {blockedRemove && <p className="admin-drawer__error" role="alert">{PENDING_CHANGE_TEXT}</p>}
+          {removeFailure !== null && !blockedRemove && (
             <p className="admin-drawer__error" role="alert">
               {removeFailure.text}
               {removeFailure.retryable && (

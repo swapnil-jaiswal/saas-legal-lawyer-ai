@@ -1187,6 +1187,46 @@ describe('DictateButton', () => {
     expect(screen.queryByText('One part could not be transcribed')).not.toBeInTheDocument()
   })
 
+  // SG4: BoxDictation clears its late list to [] when the box key changes (another draft or account) while the
+  // same DictateButton stays mounted. The next late chunk must still be shown, after the earlier one, in its own preview.
+  it('shows the next late chunk after the late list was cleared for a key change, keeping both in the right preview', () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const firstProps = makeProps()
+    const secondProps = makeProps()
+    const late = (first: readonly string[], second: readonly string[]) =>
+      render(
+        <>
+          <DictateButton {...firstProps} label="Fact 1" lateTexts={first} />
+          <DictateButton {...secondProps} label="Fact 2" lateTexts={second} />
+        </>,
+      )
+    const view = late(['first late chunk'], ['other late chunk'])
+    const previews = () => screen.getAllByLabelText('Text to check') as HTMLTextAreaElement[]
+    expect(previews()[0]?.value).toBe('first late chunk')
+    expect(previews()[1]?.value).toBe('other late chunk')
+
+    // The box key changes: BoxDictation resets its late list to [] and the same child stays mounted.
+    view.rerender(
+      <>
+        <DictateButton {...firstProps} label="Fact 1" lateTexts={[]} />
+        <DictateButton {...secondProps} label="Fact 2" lateTexts={[]} />
+      </>,
+    )
+    // Another late chunk arrives for each box under the new key.
+    view.rerender(
+      <>
+        <DictateButton {...firstProps} label="Fact 1" lateTexts={['second late chunk']} />
+        <DictateButton {...secondProps} label="Fact 2" lateTexts={['another late chunk']} />
+      </>,
+    )
+    expect(previews()[0]?.value).toBe('first late chunk second late chunk')
+    expect(previews()[1]?.value).toBe('other late chunk another late chunk')
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Insert' })[0] as HTMLElement)
+    expect(firstProps.onInsert).toHaveBeenCalledWith('first late chunk second late chunk')
+    expect(secondProps.onInsert).not.toHaveBeenCalled()
+  })
+
   it('says a part refused as too long cannot be tried again', async () => {
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     const fetchImpl = vi.fn(async () => refusal(400, 'bad_request'))

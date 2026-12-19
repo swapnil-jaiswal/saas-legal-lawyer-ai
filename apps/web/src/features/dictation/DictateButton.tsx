@@ -117,6 +117,11 @@ export interface DictateButtonProps {
   onFailedKept?(parts: RecoveredFailedPart[]): void
   /** Called when a piece is on its way or owed after Stop/unmount, and again when no reply is outstanding. */
   onDrainChange?(draining: boolean): void
+  /**
+   * Late replies for this box that landed while it stayed on screen (PR 47). The preview appends each entry
+   * once, after anything the advocate already has, so an older reply never replaces newer words.
+   */
+  lateTexts?: readonly string[]
 }
 
 const readLocal = (key: string): string | null => {
@@ -232,6 +237,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
   onRecoveredTaken,
   onFailedKept,
   onDrainChange,
+  lateTexts,
 }) => {
   const t = useT()
   const radioName = `${useId()}-lang`
@@ -393,6 +399,21 @@ export const DictateButton: FC<DictateButtonProps> = ({
     setEdited((current) => reconcileParts(current, previous, next, markerLabelRef.current))
     if (arrived) setLive('text_ready')
   }, [dict.parts])
+
+  // PR 47: a late reply for this box that lands while the box is on screen is appended to the preview after
+  // the advocate's words, never turned into a kept entry that would replace them.
+  const lateAppliedRef = useRef(0)
+  useEffect(() => {
+    const list = lateTexts ?? []
+    // BoxDictation clears the list to [] on a key change while this child stays mounted: start counting again
+    // so the next late chunk is shown instead of being taken for one already applied (SG4).
+    if (list.length < lateAppliedRef.current) lateAppliedRef.current = 0
+    if (list.length <= lateAppliedRef.current) return
+    const fresh = list.slice(lateAppliedRef.current)
+    lateAppliedRef.current = list.length
+    setEdited((current) => fresh.reduce((text, chunk) => appendChunk(text, chunk), current))
+    setLive('text_ready')
+  }, [lateTexts])
 
   // The visible timer while recording.
   useEffect(() => {

@@ -32,6 +32,9 @@ const errorCodeOf = (body: unknown): ErrorCode | null => {
   const error = (body as { error?: unknown }).error;
   if (typeof error !== 'object' || error === null) return null;
   const code = (error as { code?: unknown }).code;
+  // SG7: the relay's 409 'busy' (one allow change in flight per email) is answered directly, like 'conflict'; it is
+  // not in core's ErrorCode union yet, so it is passed through as it came and the page names it in plain words.
+  if (code === 'busy') return code as ErrorCode;
   return isErrorCode(code) ? code : null;
 };
 

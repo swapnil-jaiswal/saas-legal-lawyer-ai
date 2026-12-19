@@ -100,6 +100,24 @@ const pendingFetch = (): { fetchImpl: ReturnType<typeof vi.fn>; resolve: (text: 
   }
 }
 
+const deferredFetches = (): { fetchImpl: ReturnType<typeof vi.fn>; resolveAt: (index: number, text: string) => void } => {
+  const resolvers: ((value: unknown) => void)[] = []
+  const fetchImpl = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        resolvers.push(resolve)
+      }),
+  )
+  return {
+    fetchImpl,
+    resolveAt: (index: number, text: string) => {
+      const resolve = resolvers[index]
+      if (resolve === undefined) throw new Error(`no fetch ${index}`)
+      resolve(okAnswer(text, 280))
+    },
+  }
+}
+
 const startWithPendingReply = async (): Promise<void> => {
   const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
   box.focus()
@@ -149,6 +167,45 @@ describe('a late reply after the box left the screen', () => {
     fireEvent.click(within(kept).getByRole('button', { name: 'Insert' }))
     expect(returned.value).toBe('Hello late words world')
     expect(screen.queryAllByLabelText('Dictated text not yet inserted')).toHaveLength(0)
+  })
+
+  it('keeps the newer live preview when an older reply lands after the box returned and recorded again (PR 47)', async () => {
+    const pending = deferredFetches()
+    mount(<Harness />, pending.fetchImpl)
+
+    // First recording: its reply is still on its way when the box leaves the screen.
+    await startWithPendingReply()
+    expect(pending.fetchImpl).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    expect(screen.queryByLabelText('box-Fact 1')).toBeNull()
+
+    // The box returns and records again; the newer text appears in the live preview.
+    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+    await startWithPendingReply()
+    expect(pending.fetchImpl).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      pending.resolveAt(1, 'newer words')
+      await flush()
+    })
+    expect(screen.getByLabelText('Text to check')).toHaveValue('newer words')
+
+    // The older reply lands last: it must never replace or erase the advocate's newer words.
+    await act(async () => {
+      pending.resolveAt(0, 'older words')
+      await flush()
+    })
+    const preview = screen.getByLabelText('Text to check') as HTMLTextAreaElement
+    expect(preview.value).toContain('newer words')
+    expect(preview.value).toContain('older words')
+
+    // Stop the newer recording, then Insert: both the newer and the late words reach the box.
+    fireEvent.click(screen.getByRole('button', { name: /^Stop/ }))
+    await act(async () => {
+      await flush()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    expect(box.value).toBe('Hello newer words older words world')
   })
 
   it('keeps nothing when the late reply is empty', async () => {

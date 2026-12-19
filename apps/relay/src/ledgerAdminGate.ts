@@ -53,6 +53,12 @@ export const adminDoneKey = (idempotencyId: string): string => `adminDone:${idem
 export const adminRateKey = (sub: string, hour: string): string => `adminRate:${sub}:${hour}`
 /** day: UTC 'YYYY-MM-DD'. */
 export const adminAddsKey = (sub: string, day: string): string => `adminAdds:${sub}:${day}`
+/** The latest completed allow-list change of an email (set when an allowFinish records ok). */
+export const adminAllowLatestKey = (email: string): string => `adminAllowLatest:${email}`
+/** The last allow-list order number given to a change of an email (SG6): seq = stored + 1 at allowStart. */
+export const adminAllowSeqKey = (email: string): string => `adminAllowSeq:${email}`
+/** The per-email in-flight allow-list lock (SG7): one change per email at a time hold it while its KV step is owed. */
+export const adminAllowBusyKey = (email: string): string => `adminAllowBusy:${email}`
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -325,18 +331,22 @@ export const appendAudit: AppendAudit = (values, row) => {
  * idempotencyId) the first answer was for; a repeat with another hash is bad_request. A record written before atMs
  * or bodyHash existed is treated as fresh (atMs 0) and as matching any body (bodyHash '').
  */
-export type StoredDoneRecord = DoneRecord
+/** SG6: an allow-list done record also carries the per-email order number `seq`; absent on give-bonus and pause. */
+export type StoredDoneRecord = DoneRecord & { seq?: number }
 
 /** Builds the stored value of a done record; use this when writing adminDone in an op. */
 export function storedDoneRecord(done: DoneRecord, atMs: number = done.atMs): StoredDoneRecord {
   if (!isAmount(atMs)) throw new RangeError('atMs must be a non-negative safe integer')
-  return {
+  const stored: StoredDoneRecord = {
     response: { result: done.response.result, before: done.response.before, after: done.response.after },
     kvStep: done.kvStep,
     outcome: done.outcome,
     atMs,
     bodyHash: done.bodyHash,
   }
+  const seq = (done as { seq?: unknown }).seq
+  if (typeof seq === 'number') stored.seq = seq
+  return stored
 }
 
 /** atMs 0 stands for an old record written before atMs was kept; it is treated as fresh, never as the epoch. */
@@ -347,9 +357,10 @@ export const DONE_BODY_HASH_UNKNOWN = ''
 function readDone(raw: unknown, key: string): StoredDoneRecord | null {
   if (raw === undefined) return null
   if (!isRecord(raw)) throw unreadable(key)
-  const { response, kvStep, outcome, atMs, bodyHash } = raw
+  const { response, kvStep, outcome, atMs, bodyHash, seq } = raw
   if (atMs !== undefined && !isAmount(atMs)) throw unreadable(key)
   if (bodyHash !== undefined && (typeof bodyHash !== 'string' || bodyHash.length === 0)) throw unreadable(key)
+  if (seq !== undefined && (!isAmount(seq) || seq < 1)) throw unreadable(key)
   if (kvStep !== 'put' && kvStep !== 'delete' && kvStep !== null) throw unreadable(key)
   if (!OUTCOMES.includes(outcome as AuditOutcome)) throw unreadable(key)
   if (!isRecord(response)) throw unreadable(key)
@@ -358,13 +369,15 @@ function readDone(raw: unknown, key: string): StoredDoneRecord | null {
   const bothBoolean = typeof before === 'boolean' && typeof after === 'boolean'
   const bothAmounts = isAmount(before) && isAmount(after)
   if (!bothBoolean && !bothAmounts) throw unreadable(key)
-  return {
+  const done: StoredDoneRecord = {
     response: { result: response.result, before, after } as DoneRecord['response'],
     kvStep: kvStep as KvStep,
     outcome: outcome as AuditOutcome,
     atMs: atMs === undefined ? DONE_AT_MS_UNKNOWN : atMs,
     bodyHash: bodyHash === undefined ? DONE_BODY_HASH_UNKNOWN : bodyHash,
   }
+  if (seq !== undefined) done.seq = seq
+  return done
 }
 
 /** Lenient read for the sweep: a damaged done record is left alone, never deleted by guess. */
@@ -380,6 +393,68 @@ export const findDone: FindDone = (values, idempotencyId) => {
   const id = requireKeyPart(idempotencyId, 'idempotencyId')
   const key = adminDoneKey(id)
   return readDone(values.get(key), key)
+}
+
+// ---- the latest completed allow-list change of one email -----------------------------------------------------------
+
+/** What `adminAllowLatest:<email>` keeps: the idempotencyId and change of the last allow-list change that finished
+ *  ok. An older started change (its KV step still owed) is superseded by it and must never be completed. */
+export interface LatestAllowChange {
+  idempotencyId: string
+  change: 'add' | 'remove'
+  atMs: number
+  /** SG6 order number assigned at allowStart; the latest wins only when its seq is greater. */
+  seq: number
+}
+
+/** Reads the latest completed allow-list change of an email; null when none is stored; throws when damaged. */
+export function findLatestAllowChange(values: ReadonlyMap<string, unknown>, email: string): LatestAllowChange | null {
+  const key = adminAllowLatestKey(requireKeyPart(email, 'email'))
+  const raw = values.get(key)
+  if (raw === undefined) return null
+  if (!isRecord(raw)) throw unreadable(key)
+  const { idempotencyId, change, atMs, seq } = raw
+  if (typeof idempotencyId !== 'string' || idempotencyId.length === 0 || idempotencyId.includes(':')) {
+    throw unreadable(key)
+  }
+  if (change !== 'add' && change !== 'remove') throw unreadable(key)
+  if (!isAmount(atMs)) throw unreadable(key)
+  // SG6: a record without a valid order number is damaged state (nothing is live yet, so no migration).
+  if (!isAmount(seq) || seq < 1) throw unreadable(key)
+  return { idempotencyId, change, atMs, seq }
+}
+
+// ---- the per-email in-flight allow-list lock (SG7) ---------------------------------------------------------------
+
+/**
+ * What `adminAllowBusy:<email>` keeps: the one allow-list REQUEST currently in flight for the email, its order
+ * number, the moment it took the lock and its own lock token (SG9, crypto.randomUUID). A request while this lock is
+ * younger than ALLOW_BUSY_MS answers refusal 'busy' and writes nothing, so two changes of one email (even two
+ * copies of the same idempotencyId) are never in flight at once; allowFinish and allowRepairDone release only when
+ * the token they carry matches.
+ */
+export interface AllowBusyLock {
+  idempotencyId: string
+  seq: number
+  atMs: number
+  token: string
+}
+
+/** Reads the in-flight lock of an email; null when none is stored; throws when damaged. */
+export function findAllowBusy(values: ReadonlyMap<string, unknown>, email: string): AllowBusyLock | null {
+  const key = adminAllowBusyKey(requireKeyPart(email, 'email'))
+  const raw = values.get(key)
+  if (raw === undefined) return null
+  if (!isRecord(raw)) throw unreadable(key)
+  const { idempotencyId, seq, atMs, token } = raw
+  if (typeof idempotencyId !== 'string' || idempotencyId.length === 0 || idempotencyId.includes(':')) {
+    throw unreadable(key)
+  }
+  if (!isAmount(seq) || seq < 1) throw unreadable(key)
+  if (!isAmount(atMs)) throw unreadable(key)
+  // SG9: a lock without its per-request token is damaged state (nothing is live yet, so no migration).
+  if (typeof token !== 'string' || token.length === 0 || token.includes(':')) throw unreadable(key)
+  return { idempotencyId, seq, atMs, token }
 }
 
 // ---- the sweep: audit rows and done keys kept 12 months, expired nonces and day-old rate keys cleared --------

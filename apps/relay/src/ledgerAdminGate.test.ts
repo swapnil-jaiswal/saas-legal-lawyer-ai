@@ -13,6 +13,8 @@ import {
 import {
   AUDIT_SEQ,
   adminAddsKey,
+  adminAllowBusyKey,
+  adminAllowLatestKey,
   adminDayOf,
   adminDoneKey,
   adminHourOf,
@@ -23,7 +25,9 @@ import {
   auditKey,
   DONE_AT_MS_UNKNOWN,
   DONE_BODY_HASH_UNKNOWN,
+  findAllowBusy,
   findDone,
+  findLatestAllowChange,
   gateCheck,
   rateCheck,
   storedDoneRecord,
@@ -430,5 +434,79 @@ describe('the daily sweep (sweepAdmin)', () => {
     const writes = sweepAdmin(data, now)
     expect(writes.has(adminDoneKey('bad'))).toBe(false)
     expect(writes.has(adminNonceKey('bad'))).toBe(false)
+  })
+})
+
+describe('the latest completed allow-list change per email (SOLC PR 46 MEDIUM)', () => {
+  it('reads the latest completed change of an email, and reads null when none is stored', () => {
+    const data = new Map<string, unknown>()
+    expect(findLatestAllowChange(data, EMAIL)).toBeNull()
+    expect(adminAllowLatestKey(EMAIL)).toBe(`adminAllowLatest:${EMAIL}`)
+    data.set(adminAllowLatestKey(EMAIL), { idempotencyId: 'id-2', change: 'remove', atMs: AT, seq: 1 })
+    expect(findLatestAllowChange(data, EMAIL)).toEqual({ idempotencyId: 'id-2', change: 'remove', atMs: AT, seq: 1 })
+    // Another email has its own record; this one's change never answers for it.
+    expect(findLatestAllowChange(data, OTHER_EMAIL)).toBeNull()
+  })
+
+  it('a damaged latest-change record throws instead of guessing', () => {
+    for (const bad of [
+      'not a record', { idempotencyId: '', change: 'add', atMs: AT, seq: 1 },
+      { idempotencyId: 'id-1', change: 'pause', atMs: AT, seq: 1 }, { idempotencyId: 'id-1', change: 'add', atMs: -1, seq: 1 },
+      { idempotencyId: 'id-1', change: 'add' },
+      // SG6: a missing or invalid order number is damaged state, never read as order 0.
+      { idempotencyId: 'id-1', change: 'add', atMs: AT }, { idempotencyId: 'id-1', change: 'add', atMs: AT, seq: 0 },
+      { idempotencyId: 'id-1', change: 'add', atMs: AT, seq: -1 }, { idempotencyId: 'id-1', change: 'add', atMs: AT, seq: '1' },
+      { idempotencyId: 'id-1', change: 'add', atMs: AT, seq: 1.5 },
+    ]) {
+      const data = new Map<string, unknown>([[adminAllowLatestKey(EMAIL), bad]])
+      expect(() => findLatestAllowChange(data, EMAIL)).toThrow()
+    }
+  })
+})
+
+describe('the per-email in-flight allow-list lock (SG7, SG9)', () => {
+  const TOKEN = 'lock-of-holder'
+  it('names adminAllowBusy:<email>, reads the lock with its request token and reads null when none is stored', () => {
+    expect(adminAllowBusyKey(EMAIL)).toBe(`adminAllowBusy:${EMAIL}`)
+    const data = new Map<string, unknown>()
+    expect(findAllowBusy(data, EMAIL)).toBeNull()
+    data.set(adminAllowBusyKey(EMAIL), { idempotencyId: 'id-1', seq: 2, atMs: AT, token: TOKEN })
+    expect(findAllowBusy(data, EMAIL)).toEqual({ idempotencyId: 'id-1', seq: 2, atMs: AT, token: TOKEN })
+    expect(findAllowBusy(data, OTHER_EMAIL)).toBeNull()
+  })
+
+  it('a damaged lock record throws instead of guessing', () => {
+    for (const bad of [
+      'not a record', { idempotencyId: '', seq: 1, atMs: AT, token: TOKEN },
+      { idempotencyId: 'id:1', seq: 1, atMs: AT, token: TOKEN },
+      { idempotencyId: 'id-1', seq: 0, atMs: AT, token: TOKEN },
+      { idempotencyId: 'id-1', atMs: AT, token: TOKEN },
+      { idempotencyId: 'id-1', seq: 1, token: TOKEN },
+      { idempotencyId: 'id-1', seq: 1, atMs: -1, token: TOKEN },
+      { idempotencyId: 'id-1', seq: 1.5, atMs: AT, token: TOKEN },
+      { idempotencyId: 'id-1', seq: '1', atMs: AT, token: TOKEN },
+      // SG9: a lock without its per-request token (or with a malformed one) is damaged state.
+      { idempotencyId: 'id-1', seq: 1, atMs: AT }, { idempotencyId: 'id-1', seq: 1, atMs: AT, token: '' },
+      { idempotencyId: 'id-1', seq: 1, atMs: AT, token: 'a:b' }, { idempotencyId: 'id-1', seq: 1, atMs: AT, token: 7 },
+    ]) {
+      const data = new Map<string, unknown>([[adminAllowBusyKey(EMAIL), bad]])
+      expect(() => findAllowBusy(data, EMAIL)).toThrow()
+    }
+  })
+})
+
+describe('findDone carries the allow-list order number (SG6)', () => {
+  it('keeps seq on a stored allow-list done record and throws on a damaged seq', () => {
+    const allow: DoneRecord & { seq?: number } = {
+      response: { result: 'applied', before: false, after: true }, kvStep: 'put', outcome: 'started', atMs: AT,
+      bodyHash: BODY_HASH, seq: 3,
+    }
+    const data = new Map<string, unknown>()
+    data.set(adminDoneKey('id-seq'), storedDoneRecord(allow, AT))
+    expect(findDone(data, 'id-seq')).toEqual(allow)
+    for (const bad of [0, -1, 1.5, '2']) {
+      const broken = new Map<string, unknown>([[adminDoneKey('id-seq'), { ...storedDoneRecord(allow, AT), seq: bad }]])
+      expect(() => findDone(broken, 'id-seq')).toThrow()
+    }
   })
 })

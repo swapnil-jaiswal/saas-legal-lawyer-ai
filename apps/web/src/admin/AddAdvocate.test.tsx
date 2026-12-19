@@ -1,9 +1,10 @@
 // W3: Add advocate. A change carries one idempotency id for its whole retry life: network failure or a 503 after the
 // write keeps the id so Retry repeats only the KV step; a definite refusal (409, 429, 400) starts fresh.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { AdminAllowResponse } from '@arzi/core/apiAdmin';
 import type { AdminCall, AdminClient } from '../contractAdmin';
+import { createPendingStore, PENDING_CHANGE_TEXT } from './adminPending';
 import { AddAdvocate } from './AddAdvocate';
 
 const applied: AdminCall<AdminAllowResponse> = { ok: true, value: { result: 'applied', before: false, after: true } };
@@ -119,6 +120,21 @@ describe('AddAdvocate', () => {
     expect(allowAdd).toHaveBeenLastCalledWith({ email: ('third' + '@' + 'example.com'), idempotencyId: 'id-3' });
   });
 
+  it('says another change is still finishing when the relay answers 409 busy, and offers no Retry', async () => {
+    const { client, allowAdd } = makeClient();
+    allowAdd.mockResolvedValue({
+      ok: false, kind: 'refused', status: 409, code: 'busy',
+    } as unknown as AdminCall<AdminAllowResponse>);
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Another change for this advocate is still finishing. Try again in a minute.',
+    );
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('says when the page is no longer available and offers no Retry', async () => {
     const { client, allowAdd } = makeClient();
     allowAdd.mockResolvedValue({ ok: false, kind: 'gone' });
@@ -128,5 +144,40 @@ describe('AddAdvocate', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('This page is not available.');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  // Decision (SF3, SOLC PR 46): an allow-add whose answer was lost keeps its id in the admin app's memory across a
+  // remount of the form for the same email; the page asks for Refresh instead of minting a new id.
+  it('keeps a lost allow-add id across a remount and asks for Refresh before a new id', async () => {
+    const pending = createPendingStore();
+    const { client, allowAdd } = makeClient();
+    allowAdd
+      .mockResolvedValueOnce({ ok: false, kind: 'network' })
+      .mockResolvedValueOnce(applied);
+    const newId = makeIds();
+    const first = render(
+      <AddAdvocate client={client} onAdded={() => undefined} newId={newId} pending={pending} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    expect(newId).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={newId} pending={pending} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: '  ADVOCATE@example.com ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(PENDING_CHANGE_TEXT);
+    expect(allowAdd).toHaveBeenCalledTimes(1);
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      pending.settleAll();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(2));
+    expect(allowAdd).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-2' });
   });
 });

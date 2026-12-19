@@ -99,6 +99,8 @@ interface Segment {
   removed: boolean;
   /** True once this part's text was handed on (shown in the preview, or delivered late after unmount). */
   handedOn: boolean;
+  /** True once this part has actually been given to the client to send (it may then be charged). */
+  dispatched: boolean;
   error?: DictationErrorKind;
   /** Time from the start of this recording, in milliseconds. */
   startMs: number;
@@ -326,14 +328,29 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const sendSegment = useCallback(
     async (segment: Segment, generation: number): Promise<void> => {
       const piece = segment.piece;
-      if (piece === null || segment.removed || generationRef.current !== generation) return;
+      if (piece === null || segment.removed || segment.state !== 'sending') {
+        syncDraining();
+        return;
+      }
+      if (generationRef.current !== generation && !segment.dispatched) {
+        // The switch-off (halt) stopped the queue before this piece reached the relay: its sound is kept as a
+        // retryable gap, never sent after dictation was switched off (PR 48 b).
+        segment.state = 'failed';
+        segment.error = 'failed';
+        publishSegments();
+        syncDraining();
+        return;
+      }
+      segment.dispatched = true;
       let result: DictationPieceResult;
       try {
         result = await deps.client.send(piece);
       } catch {
         result = { ok: false, error: 'failed' };
       }
-      if (generationRef.current !== generation || segment.removed) {
+      // A reply that lands after halt() is kept: its seconds may already be charged (PR 48 b). Only a removed
+      // part (discard, or a queue stopped without keeping it) drops its reply.
+      if (segment.removed || segment.state !== 'sending') {
         syncDraining();
         return;
       }
@@ -410,6 +427,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
               text: '',
               removed: false,
               handedOn: false,
+              dispatched: false,
               error: stopped.kind,
               startMs: stoppedStart,
               endMs: stoppedEnd,
@@ -449,6 +467,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         text: '',
         removed: false,
         handedOn: false,
+        dispatched: false,
         startMs,
         endMs,
         ...(accountKey === undefined ? {} : { accountKey }),
@@ -639,12 +658,20 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       for (const segment of failed) {
         const previousError = segment.error;
         // A deliberate Try again after the relay answered is a new piece, charged on its own; a network failure,
-        // a timeout (OP H1) or a busy answer keeps the same id so the relay can answer a repeat without charging twice.
-        // Busy (piece_pending) means a live claim may exist for this very id: a new id could be charged again.
-        if (previousError !== 'offline' && previousError !== 'timed_out' && previousError !== 'service_busy' && segment.piece !== null) {
+        // a timeout (OP H1), a busy answer, or a 200 whose body broke or stalled (PR 48 a) keeps the same id so
+        // the relay can answer a repeat without charging twice. Busy (piece_pending) means a live claim may
+        // exist for this very id: a new id could be charged again.
+        if (
+          previousError !== 'offline' &&
+          previousError !== 'timed_out' &&
+          previousError !== 'service_busy' &&
+          previousError !== 'body_unreadable' &&
+          segment.piece !== null
+        ) {
           renewPieceId(segment.piece);
         }
         segment.state = 'sending';
+        segment.dispatched = false;
         segment.error = undefined;
         chainRef.current = chainRef.current
           .catch(() => undefined)
@@ -687,6 +714,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const halt = useCallback((): void => {
     clearTimer();
+    // A tail piece the recorder hands over after the switch-off takes no new sound (kept decision, DictateButton
+    // test); only pieces already queued are kept, as retryable gaps below (PR 48 b).
     stoppedAsFailedRef.current = null;
     pendingTailRef.current = null;
     closingTailRef.current = false;
@@ -694,16 +723,18 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     const recorder = recorderRef.current;
     recorderRef.current = null;
     if (recorder !== null) void recorder.stop().catch(() => undefined);
-    let dropped = false;
+    // Stop new dispatch: a piece that never reached the relay keeps its sound as a retryable gap. A piece
+    // already on its way stays 'sending' and its reply is kept when it lands (sendSegment): its seconds may
+    // already have been charged, so it is drained into the text instead of dropped (PR 48 b).
+    let changed = false;
     for (const segment of segmentsRef.current) {
-      if (segment.state === 'sending' && !segment.removed) {
-        segment.removed = true;
-        if (segment.piece !== null) segment.piece.bytes.fill(0);
-        segment.piece = null;
-        dropped = true;
+      if (segment.state === 'sending' && !segment.removed && !segment.dispatched) {
+        segment.state = 'failed';
+        segment.error = 'failed';
+        changed = true;
       }
     }
-    if (dropped) publishSegments();
+    if (changed) publishSegments();
     syncDraining();
     if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') {
       settlePhase();
@@ -782,6 +813,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         text: '',
         removed: false,
         handedOn: false,
+        dispatched: false,
         error: item.error,
         startMs: recoveredStart,
         endMs: item.endMs ?? recoveredStart + Math.max(0, item.piece.durationMs),
