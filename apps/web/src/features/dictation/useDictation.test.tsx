@@ -2,7 +2,16 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { DictationClient, DictationPieceResult } from './dictationClient';
 import { createDictationClient } from './dictationClient';
-import type { AudioPiece, DictationRecorder, RecorderOptions, RecorderStartFailure, RecorderStopReason } from './recorder';
+import type {
+  AudioContextLike,
+  AudioPiece,
+  DictationRecorder,
+  MediaRecorderConstructor,
+  RecorderOptions,
+  RecorderStartFailure,
+  RecorderStopReason,
+} from './recorder';
+import { createRecorder } from './recorder';
 import { useDictation, type UseDictationDeps } from './useDictation';
 
 const piece = (marker: number, durationMs = 5_000): AudioPiece => ({
@@ -21,6 +30,7 @@ interface RecorderHost {
   stop: ReturnType<typeof vi.fn>;
   emit: (audio: AudioPiece) => void;
   emitError: (code: RecorderStartFailure) => void;
+  emitPieceFailed: (durationMs: number) => void;
   autoStop: (reason: RecorderStopReason) => void;
   setStart: (fn: () => Promise<void>) => void;
   options: () => RecorderOptions | null;
@@ -42,6 +52,7 @@ const makeRecorderHost = (): RecorderHost => {
     options: () => options,
     emit: (audio) => options?.onPiece(audio),
     emitError: (code) => options?.onError?.(code),
+    emitPieceFailed: (durationMs) => options?.onPieceFailed?.(durationMs),
     autoStop: (reason) => options?.onStop?.(reason),
     setStart: (fn) => {
       startImpl = fn;
@@ -1760,5 +1771,147 @@ describe('useDictation', () => {
     });
     expect(result.current.failedCount).toBe(1);
     expect(result.current.error).toBe('still_recording');
+  });
+
+  it('keeps an unreadable final piece on Stop as a visible failed part that can be retried or dropped', async () => {
+    const { host, hook } = setup(async (audio) => ok(`part${audio.bytes[0]}`, 30));
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    // The recorder reports the final piece could not be read while the hook is finishing an explicit Stop.
+    host.stop.mockImplementation(async () => {
+      host.emitPieceFailed(2_000);
+      return undefined;
+    });
+    let stopping: Promise<void> = Promise.resolve();
+    act(() => {
+      stopping = hook.result.current.stop();
+    });
+    expect(hook.result.current.state).toBe('finishing');
+    await act(async () => {
+      await stopping;
+      await flush();
+    });
+    expect(hook.result.current.state).toBe('error');
+    expect(hook.result.current.error).toBe('failed');
+    expect(hook.result.current.failedCount).toBe(1);
+    expect(hook.result.current.text).toBe('part1');
+    const gap = hook.result.current.parts.find((part) => part.state === 'failed');
+    expect(gap).toMatchObject({ startMs: 5_000, endMs: 7_000, error: 'failed' });
+    // Trying a part with no sound keeps it failed and sends nothing; leaving it out settles the bar.
+    await act(async () => {
+      await hook.result.current.retryFailed(gap?.id);
+      await flush();
+    });
+    expect(hook.result.current.state).toBe('error');
+    expect(hook.result.current.failedCount).toBe(1);
+    expect(hook.result.current.parts.find((part) => part.id === gap?.id)?.state).toBe('failed');
+    act(() => {
+      hook.result.current.dropFailed(gap?.id);
+    });
+    expect(hook.result.current.failedCount).toBe(0);
+    expect(hook.result.current.state).toBe('idle');
+    expect(hook.result.current.text).toBe('part1');
+  });
+
+  it('surfaces a stalled final read on an explicit Stop as a failed part the advocate can drop (real recorder)', async () => {
+    vi.useFakeTimers();
+    try {
+      class StallingRecorder {
+        static isTypeSupported(): boolean {
+          return true;
+        }
+        ondataavailable: ((event: { data: { arrayBuffer(): Promise<ArrayBuffer> } }) => void) | null = null;
+        onstop: (() => void) | null = null;
+        onerror: ((event: unknown) => void) | null = null;
+        start(): void {
+          // Recording starts; nothing is delivered until stop().
+        }
+        stop(): void {
+          // Delivered audio whose read never settles, and a stop event that does fire.
+          this.ondataavailable?.({ data: { arrayBuffer: () => new Promise<ArrayBuffer>(() => undefined) } });
+          this.onstop?.();
+        }
+      }
+      const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
+      const stream = { getTracks: () => [track] };
+      class FakeAudio {
+        readonly state = 'running';
+        readonly sampleRate = 48_000;
+        createMediaStreamSource() {
+          return { connect: () => undefined };
+        }
+        createAnalyser() {
+          return {
+            fftSize: 1024,
+            getByteTimeDomainData(data: Uint8Array) {
+              for (let i = 0; i < data.length; i += 1) data[i] = i % 2 === 0 ? 255 : 0;
+            },
+          };
+        }
+        close = async (): Promise<void> => undefined;
+      }
+      const recorderDeps = {
+        mediaDevices: { getUserMedia: vi.fn(async () => stream) },
+        MediaRecorder: StallingRecorder as unknown as MediaRecorderConstructor,
+        AudioContext: FakeAudio as unknown as new () => AudioContextLike,
+        timers: {
+          setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+          clearTimeout: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        },
+        now: () => Date.now(),
+      };
+      const sent = vi.fn(async () => ok('x', 30));
+      const deps: UseDictationDeps = {
+        createRecorder: (options) => createRecorder(recorderDeps, options),
+        client: { send: sent, sendAll: vi.fn(async () => []) },
+        secondsLeftToday: 60,
+        timers: {
+          setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
+          clearInterval: (handle: unknown) => clearInterval(handle as ReturnType<typeof setInterval>),
+        },
+      };
+      const { result } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(result.current.state).toBe('recording');
+      let stopping: Promise<void> = Promise.resolve();
+      act(() => {
+        stopping = result.current.stop();
+      });
+      expect(result.current.state).toBe('finishing');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_999);
+        await flush();
+      });
+      expect(result.current.state).toBe('finishing');
+      expect(result.current.failedCount).toBe(0);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+        await stopping;
+        await flush();
+      });
+      expect(result.current.state).toBe('error');
+      expect(result.current.error).toBe('failed');
+      expect(result.current.failedCount).toBe(1);
+      const gap = result.current.parts.find((part) => part.state === 'failed');
+      expect(gap).toMatchObject({ startMs: 0, endMs: 2_000, error: 'failed' });
+      expect(sent).not.toHaveBeenCalled();
+      act(() => {
+        result.current.dropFailed(gap?.id);
+      });
+      expect(result.current.failedCount).toBe(0);
+      expect(result.current.state).toBe('idle');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
