@@ -13,10 +13,11 @@
 // KV `admin:<email>` (email lowercased) holds JSON `{"sub":"<Google sub>"}`: the admin is that Google account only.
 // Decision (A0, trust on first use): the value may also be `{"sub":null}`, which means "pin the sub at the first
 // successful fresh admin sign-in". The relay gate accepts the first token that passes every other check and says
-// so (pinSub); the ledger object pins the sub once in `adminOwner:<email>`, and when the ledger answers ok the route
-// writes `{"sub":"<that token's sub>"}` over the KV value once, best effort (fix round AF4; a failed put is ignored
-// because the ledger pin stays the authority). From then on only that sub is the admin, and the gate refuses any
-// other sub before the ledger is called. A KV value of any other shape, an unreadable value or a KV error is 404.
+// so (pinSub); the ledger object pins the sub once in `adminOwner:<email>`, and its ok answer on that one request
+// says pinnedNow. The route writes `{"sub":"<that token's sub>"}` over the KV value only on that answer and only
+// while KV still holds exactly `{"sub":null}` (fix rounds AF4 and AF5; a failed read or put is ignored because the
+// ledger pin stays the authority). From then on only that sub is the admin, and the gate refuses any other sub before
+// the ledger is called. A KV value of any other shape, an unreadable value or a KV error is 404.
 // The owner types the key only on his own machine at deploy time.
 //
 // No answer ever carries a matter id, a document id, a grant, a token or a reservation: counts and emails only.

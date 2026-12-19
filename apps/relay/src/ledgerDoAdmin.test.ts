@@ -209,14 +209,17 @@ describe('createAdminLedger and the admin ops in UsageLedgerDO', () => {
     const read: AdminRead = { view: 'audit', cursor: null }
     const first = await admin.read(firstSession, NOW, read)
     expect(first.ok).toBe(true)
+    // Fix AF5 (ARV3 M1): the DO says pinnedNow true only on the call that wrote adminOwner:<email>.
+    expect(first).toMatchObject({ ok: true, pinnedNow: true })
     const data = fake.dataFor(LEDGER_OBJECT_NAME)
     expect(JSON.parse(data.get(`adminOwner:${ADMIN_EMAIL}`) as string)).toBe('sub-admin-a')
     const second = await admin.read(secondSession, NOW + 1000, read)
     expect(second).toEqual({ ok: false, reason: 'no_session' })
     expect(data.has('adminNonce:hash-2')).toBe(false)
-    // The same sub passes with a fresh nonce.
+    // The same sub passes with a fresh nonce, and that later ok answer carries no pinnedNow.
     const same = await admin.read({ ...firstSession, nonceHash: 'hash-3', tokenHash: 'token-3' }, NOW + 2000, read)
     expect(same.ok).toBe(true)
+    expect((same as { pinnedNow?: boolean }).pinnedNow).toBeUndefined()
   })
 
   // Fable M3 / Opus M6 / Fable L2: the done record carries the body hash; a repeat with another body is bad_request.

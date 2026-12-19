@@ -227,6 +227,18 @@ type Refusal = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_r
 const refused = (reason: Refusal['reason']): { result: Refusal; writes: Map<string, unknown> } =>
   ({ result: { ok: false, reason }, writes: new Map() })
 
+/**
+ * Fix AF5 (ARV3 M1): the route mirrors the first-use pin to KV only on the request where the DO itself wrote it.
+ * gateCheck puts adminOwner:<email> in its writes only when the stored pin was missing and this request bound it,
+ * so writes.has(adminOwnerKey(email)) is exactly "pinned now"; every later ok answer carries no pinnedNow.
+ */
+function stampPinned<R extends { result: { ok: boolean } }>(
+  out: R, writes: ReadonlyMap<string, unknown>, email: string,
+): R {
+  if (!out.result.ok || !writes.has(adminOwnerKey(email))) return out
+  return { ...out, result: { ...out.result, pinnedNow: true } } as R
+}
+
 function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead, { view: 'overview' }>,
   month: MonthKey, day: string) {
   const totals = totalsFor(values, month, day)
@@ -433,12 +445,18 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
   if (act.act === 'allowFinish') {
     if (done === null) return refused('bad_request')
     if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
-    return applyAllowFinish(values, act, op.session, op.nowMs, op.idempotencyId, gate.writes)
+    return stampPinned(
+      applyAllowFinish(values, act, op.session, op.nowMs, op.idempotencyId, gate.writes),
+      gate.writes, op.session.email,
+    )
   }
   if (done !== null) {
     if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
     const kvStep: KvStep = done.outcome === 'ok' ? null : done.kvStep
-    return okAct({ ...done.response, result: 'repeat' }, kvStep, new Map(gate.writes))
+    return stampPinned(
+      okAct({ ...done.response, result: 'repeat' }, kvStep, new Map(gate.writes)),
+      gate.writes, op.session.email,
+    )
   }
   // 3. The rate counters, only for a first call.
   const rate = rateCheck(values, { sub: op.session.sub, nowMs: op.nowMs, use: actUse(act) })
@@ -446,9 +464,9 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
   const gateWrites = new Map(gate.writes)
   for (const [key, value] of rate.writes) gateWrites.set(key, value)
   const args = [op.session, op.nowMs, op.idempotencyId, op.bodyHash, gateWrites] as const
-  if (act.act === 'giveBonus') return applyGiveBonus(values, act, ...args)
-  if (act.act === 'pause') return applyPause(values, act, ...args)
-  return applyAllowStart(values, act, ...args)
+  if (act.act === 'giveBonus') return stampPinned(applyGiveBonus(values, act, ...args), gate.writes, op.session.email)
+  if (act.act === 'pause') return stampPinned(applyPause(values, act, ...args), gate.writes, op.session.email)
+  return stampPinned(applyAllowStart(values, act, ...args), gate.writes, op.session.email)
 }
 
 // ---- the op table ------------------------------------------------------------------------------------------------
@@ -464,7 +482,7 @@ function apply(values: ReadonlyMap<string, unknown>, op: AdminOp): { result: unk
       issuedAtMs: op.session.issuedAtMs, sub: op.session.sub, tokenHash: op.session.tokenHash,
       expMs: op.session.expMs, ended: true,
     })
-    return { result: { ok: true }, writes }
+    return stampPinned({ result: { ok: true as const }, writes }, gate.writes, op.session.email)
   }
   if (op.op === 'getBonus') {
     return { result: readBonus(values, op.account, op.month, op.day), writes: new Map() }
@@ -482,13 +500,18 @@ function apply(values: ReadonlyMap<string, unknown>, op: AdminOp): { result: unk
     const gate = gateCheck(values, { session: op.session, nowMs: op.nowMs })
     if (!gate.result.ok) return refused(gate.result.reason)
     const read = op.read
-    if (read.view === 'overview') return { result: { ok: true, value: readOverview(values, read, month, day) }, writes: gate.writes }
+    if (read.view === 'overview') {
+      return stampPinned(
+        { result: { ok: true, value: readOverview(values, read, month, day) }, writes: gate.writes },
+        gate.writes, op.session.email,
+      )
+    }
     if (read.view === 'preview') {
       const result = readPreview(values, read, month, day)
-      return { result, writes: result.ok ? gate.writes : new Map() }
+      return stampPinned({ result, writes: result.ok ? gate.writes : new Map() }, gate.writes, op.session.email)
     }
     const result = readAudit(values, read)
-    return { result, writes: result.ok ? gate.writes : new Map() }
+    return stampPinned({ result, writes: result.ok ? gate.writes : new Map() }, gate.writes, op.session.email)
   }
   return applyAct(values, op)
 }

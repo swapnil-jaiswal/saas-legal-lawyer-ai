@@ -10,7 +10,7 @@ import type {
 } from '../signaturesAdmin'
 import { adminOperation, handleAdminRoute } from './admin'
 import { issueAdminNonce } from '../admin/adminNonce'
-import { adminNonceKey, gateCheck } from '../ledgerAdminGate'
+import { adminNonceKey, adminOwnerKey, gateCheck } from '../ledgerAdminGate'
 
 const BASE = 'https://relay.example'
 const ORIGIN = 'https://app.example'
@@ -88,19 +88,28 @@ const sha256Hex = async (text: string): Promise<string> => {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-/** In-memory KV with prefix listing and switches to make reads or writes fail. */
+/** In-memory KV with prefix listing, a put counter and switches to make reads or writes fail. */
 function memoryKv(entries: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(entries))
   let readsFail = false
   let writesFail = false
   let listFails = false
+  let putCount = 0
+  let getCount = 0
+  let failGetsFrom: number | null = null
   const kv = {
     async get(key: string) {
+      // failGetsFrom(n) fails the nth and later reads of an admin: key (the gate read is 1, the mirror re-read 2).
+      if (key.startsWith('admin:')) {
+        getCount += 1
+        if (failGetsFrom !== null && getCount >= failGetsFrom) throw new Error('kv read down')
+      }
       if (readsFail) throw new Error('kv read down')
       return store.get(key) ?? null
     },
     async put(key: string, value: string) {
       if (writesFail) throw new Error('kv write down')
+      putCount += 1
       store.set(key, value)
     },
     async delete(key: string) {
@@ -116,8 +125,9 @@ function memoryKv(entries: Record<string, string> = {}) {
     },
   }
   return {
-    kv: kv as unknown as KVNamespace, store,
+    kv: kv as unknown as KVNamespace, store, puts: () => putCount,
     failReads: () => { readsFail = true }, failWrites: () => { writesFail = true }, failList: () => { listFails = true },
+    failGetsFrom: (n: number) => { failGetsFrom = n },
   }
 }
 
@@ -140,7 +150,7 @@ type FakeLedger = AdminLedger & {
 function fakeLedger(o: {
   read?: AdminLedger['read']
   act?: AdminLedger['act']
-  signOut?: (session: AdminSessionClaim, nowMs: number) => Promise<{ ok: true } | { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' }>
+  signOut?: AdminLedger['signOut']
   removeAccess?: AdminLedger['removeAccess']
 } = {}): FakeLedger {
   const read: AdminLedger['read'] = async () => ({ ok: true, value: { rows: [], next: null } as AdminAuditResponse })
@@ -734,20 +744,39 @@ describe('handleAdmin: sign-out', () => {
   })
 })
 
-describe('handleAdminRoute: session length and the pin mirror (fix AF4)', () => {
-  /** A DO stand-in that runs the real gateCheck on a values map, then answers the overview. */
+describe('handleAdminRoute: session length and the pin mirror (fix AF4, fix AF5)', () => {
+  /**
+   * A DO stand-in that runs the real gateCheck on a values map, stores its writes (as the DO transaction does) and
+   * answers the overview. Fix AF5: it reports pinnedNow true only when the gate wrote adminOwner:<email> on this
+   * call, the way the real ledger object does.
+   */
   const gateLedger = (values: Map<string, unknown>, answer: 'overview' | 'no_session' = 'overview') => fakeLedger({
     read: async (session, nowMs) => {
       const checked = gateCheck(values, { session, nowMs })
       if (!checked.result.ok) return { ok: false, reason: checked.result.reason }
       if (answer === 'no_session') return { ok: false, reason: 'no_session' }
+      for (const [key, value] of checked.writes) {
+        if (value === null) values.delete(key)
+        else values.set(key, value)
+      }
       return {
         ok: true,
+        ...(checked.writes.has(adminOwnerKey(session.email)) ? { pinnedNow: true as const } : {}),
         value: {
           meters: { drafting: { used: 0, ceiling: 10 }, ik: { used: 0, ceiling: 2_000_000 }, dictation: { used: 0, ceiling: 120 } },
           paused: { drafting: false, ik: false, dictation: false }, audit: [], advocates: [],
         },
       }
+    },
+  })
+
+  /** The overview answer a fake DO ok returns, with pinnedNow when the test wants the DO to say it pinned. */
+  const overviewAnswer = (pinnedNow: boolean) => ({
+    ok: true as const,
+    ...(pinnedNow ? { pinnedNow: true as const } : {}),
+    value: {
+      meters: { drafting: { used: 0, ceiling: 10 }, ik: { used: 0, ceiling: 2_000_000 }, dictation: { used: 0, ceiling: 120 } },
+      paused: { drafting: false, ik: false, dictation: false }, audit: [], advocates: [],
     },
   })
 
@@ -791,9 +820,10 @@ describe('handleAdminRoute: session length and the pin mirror (fix AF4)', () => 
     expect(ledger.read).toHaveBeenCalledTimes(1)
   })
 
-  it('a {"sub":null} admin whose DO answers ok is mirrored to KV admin:<email> = {"sub":"<sub>"} (fix AF4, item 3)', async () => {
+  it('a {"sub":null} admin whose DO ok carries pinnedNow is mirrored to KV admin:<email> = {"sub":"<sub>"} (fix AF4, fix AF5)', async () => {
+    // Decision (fix AF5, ARV3 M1): the mirror runs only on the DO ok that says it wrote the pin this call.
     const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
-    const ledger = fakeLedger()
+    const ledger = gateLedger(new Map())
     const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
     expect(res.status).toBe(200)
     expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: ADMIN_SUB }))
@@ -805,7 +835,8 @@ describe('handleAdminRoute: session length and the pin mirror (fix AF4)', () => 
     expect(ledger.read).toHaveBeenCalledTimes(1)
   })
 
-  it('the mirror is written after a DO ok on audit, pause, allow-add and sign-out too (fix AF4, item 3)', async () => {
+  it('the mirror is written after a DO ok carrying pinnedNow on audit, pause, allow-add and sign-out too (fix AF4, fix AF5)', async () => {
+    // Decision (fix AF5, ARV3 M1): every admin path that can write the DO pin mirrors it on a pinnedNow ok.
     const cases = [
       ['audit', {}],
       ['pause', { service: 'ik', paused: true, idempotencyId: ID }],
@@ -816,8 +847,9 @@ describe('handleAdminRoute: session length and the pin mirror (fix AF4)', () => 
     for (const [op, body] of cases) {
       const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
       const ledger = fakeLedger({
-        read: async () => ({ ok: true, value: { rows: [], next: null } as AdminAuditResponse }),
-        act: async () => ({ ok: true, value: { result: 'applied', before: false, after: true }, kvStep: null }),
+        read: async () => ({ ok: true, pinnedNow: true, value: { rows: [], next: null } as AdminAuditResponse }),
+        act: async () => ({ ok: true, pinnedNow: true, value: { result: 'applied', before: false, after: true }, kvStep: null }),
+        signOut: async () => ({ ok: true, pinnedNow: true }),
       })
       const res = await handleAdminRoute(post(op, body), env, depsFor(mem.kv, ledger), op)
       expect(res.status).toBe(200)
@@ -833,12 +865,77 @@ describe('handleAdminRoute: session length and the pin mirror (fix AF4)', () => 
     expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: null }))
   })
 
-  it('a failed mirror put is ignored: the answer stays 200 and the DO pin remains the authority (fix AF4, item 3)', async () => {
+  it('a failed mirror put is ignored: the answer stays 200 and the DO pin remains the authority (fix AF4, fix AF5)', async () => {
     const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
     mem.failWrites()
-    const ledger = fakeLedger()
+    const ledger = fakeLedger({ read: async () => overviewAnswer(true) })
     const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
     expect(res.status).toBe(200)
     expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: null }))
+  })
+
+  it('a failed mirror read is ignored: nothing is written and the answer stays 200 (fix AF5)', async () => {
+    // The gate read of admin:<email> is read 1; the mirror re-read (read 2) fails, so KV cannot be proved null.
+    const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+    mem.failGetsFrom(2)
+    const ledger = fakeLedger({ read: async () => overviewAnswer(true) })
+    const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(200)
+    expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: null }))
+    expect(mem.puts()).toBe(0)
+  })
+
+  it('a DO ok without pinnedNow and a gate read of {"sub":null} writes nothing (fix AF5)', async () => {
+    // Decision (fix AF5, ARV3 M1): only the request where the DO itself wrote adminOwner:<email> mirrors the pin.
+    const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+    const ledger = fakeLedger({ read: async () => overviewAnswer(false) })
+    const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(200)
+    expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: null }))
+    expect(mem.puts()).toBe(0)
+  })
+
+  it('KV deleted between the gate read and the mirror is not re-created (fix AF5)', async () => {
+    // Decision (fix AF5, ARV3 M1): the delete that switches admin off must win even against an in-flight request.
+    const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+    const ledger = fakeLedger({
+      read: async () => {
+        mem.store.delete('admin:' + ADMIN_EMAIL)
+        return overviewAnswer(true)
+      },
+    })
+    const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(200)
+    expect(mem.store.has('admin:' + ADMIN_EMAIL)).toBe(false)
+    expect(mem.puts()).toBe(0)
+  })
+
+  it('KV changed to another sub before the mirror is not overwritten (fix AF5)', async () => {
+    // Decision (fix AF5, ARV3 M1): an owner re-pin to another Google account must win against an in-flight request.
+    const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+    const ledger = fakeLedger({
+      read: async () => {
+        mem.store.set('admin:' + ADMIN_EMAIL, JSON.stringify({ sub: 're-pinned-sub' }))
+        return overviewAnswer(true)
+      },
+    })
+    const res = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(200)
+    expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: 're-pinned-sub' }))
+    expect(mem.puts()).toBe(0)
+  })
+
+  it('the first pin writes once and a second DO ok writes nothing (fix AF5)', async () => {
+    // Decision (fix AF5, ARV3 M1): pinnedNow is only on the call that wrote adminOwner, so the mirror runs once.
+    const mem = memoryKv(baseEntries({ ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: null }) }))
+    const ledger = gateLedger(new Map())
+    const first = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(first.status).toBe(200)
+    expect(mem.store.get('admin:' + ADMIN_EMAIL)).toBe(JSON.stringify({ sub: ADMIN_SUB }))
+    expect(mem.puts()).toBe(1)
+    const second = await handleAdminRoute(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(second.status).toBe(200)
+    expect(mem.puts()).toBe(1)
+    expect(ledger.read).toHaveBeenCalledTimes(2)
   })
 })

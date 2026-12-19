@@ -4,8 +4,9 @@
 // Decision (A0, trust on first use): KV `admin:<email>` may hold `{"sub":null}`, meaning "pin the sub at the first
 // successful fresh admin sign-in". checkAdmin then lets the first token through that passes every other check and says
 // so (pinSub true). The DO pins the owner inside its own transaction (adminOwner:<email> = sub, written once); a later
-// different sub for that email is 404. The route mirrors `{"sub":"<sub>"}` to KV after the first ok answer; from then
-// on the sub must match. Any other shape, or a KV error, is 404.
+// different sub for that email is 404. The route mirrors `{"sub":"<sub>"}` to KV only on the request where the DO
+// itself wrote that pin (answer pinnedNow true, fix round AF5, ARV3 M1) and only while KV still reads `{"sub":null}`;
+// from then on the sub must match. Any other shape, or a KV error, is 404.
 //
 // Decision (fix round AF2, stateless nonce): /v1/admin/nonce signs the issue time with ADMIN_NONCE_SECRET and writes
 // nothing. checkAdmin verifies the signature and hands the DO the verified {nonceHash, issuedAtMs}; the DO binds
@@ -105,7 +106,10 @@ export type AdminAct =
   | { act: 'allowStart'; change: 'add' | 'remove'; email: string; account: AccountId | null }
   | { act: 'allowFinish'; change: 'add' | 'remove'; email: string; outcome: 'ok' | 'kv_failed' }
 export type AdminRefused = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' }
-export type AdminSignOutResult = { ok: true } | AdminRefused
+/** pinnedNow (fix round AF5, ARV3 M1): true only on the ok answer of the request where the DO itself wrote
+ *  adminOwner:<email>. The route mirrors the pin to KV only on that answer, so a later owner delete or re-pin is
+ *  never overwritten. Absent on every other ok answer. */
+export type AdminSignOutResult = { ok: true; pinnedNow?: boolean } | AdminRefused
 export type AdminOp =
   /** Ends adminNonce:<nonceHash> for this token: later calls with it answer no_session (404). */
   | { op: 'adminSignOut'; session: AdminSessionClaim; nowMs: number }
@@ -121,8 +125,8 @@ export type AdminOp =
 export type AdminOverviewFromDo = Omit<AdminOverviewResponse, 'refreshedAtMs'>
 export interface AdminResults {
   adminSignOut: AdminSignOutResult
-  adminRead: { ok: true; value: AdminOverviewFromDo | AdminPreviewBonusResponse | AdminAuditResponse } | AdminRefused
-  adminAct: { ok: true; value: AdminActResponse<number | boolean>; kvStep: KvStep } | AdminRefused
+  adminRead: { ok: true; value: AdminOverviewFromDo | AdminPreviewBonusResponse | AdminAuditResponse; pinnedNow?: boolean } | AdminRefused
+  adminAct: { ok: true; value: AdminActResponse<number | boolean>; kvStep: KvStep; pinnedNow?: boolean } | AdminRefused
   getBonus: Bonus
   removeAccess: null
 }
