@@ -358,6 +358,8 @@ describe('the wired boxes', () => {
     fireEvent.focus(order)
     expect(order.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false)
     expect(screen.queryByRole('button', { name: 'Dictate: Impugned order' })).toBeNull()
+    // L5: only the header's one Dictate button, whatever its accessible name.
+    expect(screen.getAllByRole('button', { name: /^Dictate/ })).toHaveLength(1)
     // Focusing the impugned order does not make it a target: the header still asks for a box.
     expect(barMaybe()?.target).toBeNull()
     expect(screen.getByText('Click where you want the words to go.')).toBeTruthy()
@@ -459,6 +461,8 @@ describe('the wired boxes', () => {
     const court = screen.getByRole('textbox', { name: 'Court or judge' }) as HTMLTextAreaElement
     expect(court.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false)
     expect(screen.queryByRole('button', { name: 'Dictate: Court or judge' })).toBeNull()
+    // L5: only the header's one Dictate button, whatever its accessible name.
+    expect(screen.getAllByRole('button', { name: /^Dictate/ })).toHaveLength(1)
     // The court box is not a target: focusing it leaves the header without a new name for it.
     fireEvent.focus(court)
     await act(async () => {

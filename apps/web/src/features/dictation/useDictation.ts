@@ -796,8 +796,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const halt = useCallback((): void => {
     clearTimer();
-    // A tail piece the recorder hands over after the switch-off takes no new sound (kept decision, DictateButton
-    // test); only pieces already queued are kept, as retryable gaps below (PR 48 b).
+    // A tail piece the recorder hands over after the switch-off takes no new sound (kept decision); only pieces
+    // already queued are kept, as retryable gaps below (PR 48 b).
     stoppedAsFailedRef.current = null;
     pendingTailRef.current = null;
     closingTailRef.current = false;

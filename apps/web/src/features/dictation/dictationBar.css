@@ -1,6 +1,6 @@
 /*
- * The draft header and the review bar. Colours match dictation.css (#55524d quiet text, #d6d2cb borders,
- * #9d2f2f failures, #2a5a8f focus ring). Phone first: controls are at least 44 by 44 px and nothing has a fixed width.
+ * The draft header and the review bar. Colours: #55524d quiet text, #d6d2cb borders, #9d2f2f failures,
+ * #2a5a8f focus ring. Phone first: controls are at least 44 by 44 px and nothing has a fixed width.
  */
 
 .dictation-toolbar {

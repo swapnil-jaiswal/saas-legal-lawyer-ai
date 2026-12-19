@@ -14,6 +14,7 @@ import { RecorderStartError } from './recorder'
 import type { AudioPiece, RecorderOptions } from './recorder'
 import type { DictationPieceResult } from './dictationClient'
 import { DictationBarProvider } from './dictationBarProvider'
+import { DictationToolbar } from './DictationToolbar'
 import type { RecoveredFailedPart } from './useDictation'
 
 interface FakeSend {
@@ -845,6 +846,7 @@ describe('per-box strips are gone', () => {
     renderBar(
       <>
         <Probe />
+        <DictationToolbar />
         <BarBox boxKey="plain" label="Plain" />
       </>,
     )
@@ -852,6 +854,8 @@ describe('per-box strips are gone', () => {
     expect(bar().target).not.toBeNull()
     expect(document.querySelector('.dictate__button')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Dictate: Plain' })).toBeNull()
+    // L5: in the full provider render the header's one Dictate button is the only button whose name starts so.
+    expect(screen.getAllByRole('button', { name: /^Dictate/ })).toHaveLength(1)
     expect(screen.queryByLabelText('Dictation language')).toBeNull()
   })
 })
