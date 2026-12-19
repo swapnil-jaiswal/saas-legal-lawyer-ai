@@ -6,6 +6,7 @@ import type {
   AdminAllowResponse, AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow,
 } from '@arzi/core/apiAdmin';
 import type { AdminCall, AdminClient } from '../contractAdmin';
+import { createPendingStore, giveKey, PENDING_CHANGE_TEXT, type PendingStore } from './adminPending';
 import { AdvocateDrawer, formatIst } from './AdvocateDrawer';
 
 const ROW: AdvocateRow = {
@@ -50,7 +51,7 @@ const makeIds = () => {
   return vi.fn(() => `id-${++n}`);
 };
 
-const setup = (o: { row?: AdvocateRow } = {}) => {
+const setup = (o: { row?: AdvocateRow; pending?: PendingStore } = {}) => {
   const previewBonus = vi.fn();
   const giveBonus = vi.fn();
   const allowRemove = vi.fn();
@@ -59,8 +60,20 @@ const setup = (o: { row?: AdvocateRow } = {}) => {
   const onChanged = vi.fn();
   const newId = makeIds();
   const row = o.row ?? ROW;
-  render(<AdvocateDrawer row={row} client={client} onClose={onClose} onChanged={onChanged} newId={newId} />);
-  return { client, previewBonus, giveBonus, allowRemove, onClose, onChanged, newId };
+  const ui = (shown: AdvocateRow | null) => (
+    <AdvocateDrawer
+      row={shown}
+      client={client}
+      onClose={onClose}
+      onChanged={onChanged}
+      newId={newId}
+      pending={o.pending}
+    />
+  );
+  const view = render(ui(row));
+  // null closes the drawer (row null); ROW opens it again for the same advocate.
+  const rerender = (shown: AdvocateRow | null) => view.rerender(ui(shown));
+  return { client, previewBonus, giveBonus, allowRemove, onClose, onChanged, newId, rerender };
 };
 
 const setAmount = (value: string) =>
@@ -282,6 +295,86 @@ describe('AdvocateDrawer: Give extra', () => {
     );
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
+
+  // Decision (SF3, SOLC PR 46): a grant whose answer was lost keeps its id in the admin app's memory across closing
+  // and reopening the drawer for the same advocate and values; the page asks for Refresh instead of minting a new id.
+  it('keeps a lost give-extra id across closing and reopening and shows the refresh message', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, newId, rerender } = setup({ pending });
+    previewBonus.mockResolvedValue(preview());
+    giveBonus
+      .mockResolvedValueOnce({ ok: false, kind: 'network' })
+      .mockResolvedValueOnce(acted('applied', 5, 8));
+
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    expect(newId).toHaveBeenCalledTimes(1);
+    expect(pending.get(giveKey('advocate@example.com', 'drafts', 3))).toBe('id-1');
+
+    rerender(null);
+    rerender(ROW);
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    expect(screen.getByRole('alert')).toHaveTextContent(PENDING_CHANGE_TEXT);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(giveBonus).toHaveBeenCalledTimes(1);
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    // The id is kept in memory only, never in browser storage.
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+
+    // Different values are a different change: they preview and confirm with their own id.
+    await previewDrafts('4');
+    await waitFor(() => expect(previewBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 4,
+    }));
+    expect(screen.queryByText(PENDING_CHANGE_TEXT)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(2));
+    expect(giveBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 4, idempotencyId: 'id-2',
+    });
+  });
+
+  // Decision (SF3, SOLC PR 46): only a Refresh that read the overview again drops the kept id, and then the same
+  // values may start a new change with a new id.
+  it('lets the same give-extra start fresh after the overview was read again', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, newId, rerender } = setup({ pending });
+    previewBonus.mockResolvedValue(preview());
+    giveBonus
+      .mockResolvedValueOnce({ ok: false, kind: 'refused', status: 503, code: 'upstream_unavailable' })
+      .mockResolvedValueOnce(acted('repeat', 5, 8));
+
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    rerender(null);
+    rerender(ROW);
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+
+    act(() => {
+      pending.settleAll();
+    });
+    rerender(ROW);
+    expect(screen.queryByText(PENDING_CHANGE_TEXT)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(2));
+    expect(giveBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 3, idempotencyId: 'id-2',
+    });
+    expect(newId).toHaveBeenCalledTimes(2);
+    expect(pending.get(giveKey('advocate@example.com', 'drafts', 3))).toBeNull();
+  });
 });
 
 describe('AdvocateDrawer: Remove', () => {
@@ -326,6 +419,39 @@ describe('AdvocateDrawer: Remove', () => {
     expect(newId).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('status')).toHaveTextContent('Removed advocate@example.com.');
     expect(screen.getByLabelText('Type the email to remove')).toHaveValue('');
+  });
+
+  // Decision (SF3, SOLC PR 46): an allow-remove whose answer was lost keeps its id across closing and reopening the
+  // drawer for the same advocate; Remove waits for a Refresh that read the overview again.
+  it('keeps a lost allow-remove id across closing and reopening and lets it go after a good read', async () => {
+    const pending = createPendingStore();
+    const { allowRemove, newId, rerender } = setup({ pending });
+    allowRemove
+      .mockResolvedValueOnce({ ok: false, kind: 'network' })
+      .mockResolvedValueOnce(allow('applied', true, false));
+
+    typeEmail('advocate@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    rerender(null);
+    rerender(ROW);
+    typeEmail('advocate@example.com');
+    expect(screen.getByRole('alert')).toHaveTextContent(PENDING_CHANGE_TEXT);
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(allowRemove).toHaveBeenCalledTimes(1);
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      pending.settleAll();
+    });
+    rerender(ROW);
+    expect(screen.queryByText(PENDING_CHANGE_TEXT)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(allowRemove).toHaveBeenCalledTimes(2));
+    expect(allowRemove).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-2' });
   });
 });
 

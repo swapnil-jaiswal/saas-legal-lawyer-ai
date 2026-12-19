@@ -8,6 +8,9 @@ import type { AdminAppProps } from '../contractAdmin';
 import { Meters } from './Meters';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
+import {
+  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, type PendingStore,
+} from './adminPending';
 
 /** A made-up v4 UUID for the idempotency key of one admin change, or null when the browser has no secure random
  *  source (decision AF3, Fable L4: no fixed-UUID fallback; the page refuses and shows an error instead). */
@@ -42,7 +45,11 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const goneRef = useRef(false);
-  const pendingIds = useRef(new Map<string, string>());
+  // Decision (SF3, SOLC PR 46): ids of changes whose answer was lost live in this app's memory, keyed by the change,
+  // and are dropped only when an overview read succeeds.
+  const pendingRef = useRef<PendingStore | null>(null);
+  if (pendingRef.current === null) pendingRef.current = createPendingStore();
+  const pending = pendingRef.current;
 
   const failClosed = useCallback((): void => {
     if (goneRef.current) return;
@@ -52,14 +59,13 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
   }, [onSignOut]);
 
   const load = useCallback(async (): Promise<void> => {
-    // Decision (AF3, Fable M4 and Opus M5): an overview reload drops every pending pause id; only the failure's own
-    // Retry may still reuse one, so a stale id can never turn a later pause into a silent repeat.
-    pendingIds.current.clear();
     setLoading(true);
     setLoadError(null);
     const answer = await client.overview();
     if (goneRef.current) return;
     if (answer.ok) {
+      // Decision (SF3, SOLC PR 46): Refresh drops every kept id only after the overview has been read again.
+      pending.settleAll();
       setOverview(answer.value);
       setLoading(false);
       return;
@@ -71,7 +77,7 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
     setLoading(false);
     setLoadError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
       : 'Could not reach the relay. Try again.');
-  }, [client, failClosed]);
+  }, [client, failClosed, pending]);
 
   useEffect(() => {
     void load();
@@ -102,38 +108,43 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
   }, [client, failClosed]);
 
   const pause = useCallback(async (service: AdminService, value: boolean, retry = false): Promise<PauseResult> => {
-    const key = `${service}:${String(value)}`;
-    // Only this failure's Retry (retry true) reuses the pending id; a new confirm always mints a new one.
-    let id = retry ? pendingIds.current.get(key) : undefined;
-    if (id === undefined) {
+    const key = pauseKey(service, value);
+    // Only this failure's Retry (retry true) reuses the kept id. A new confirm for the same service and value while
+    // its answer is unknown asks for a Refresh instead of minting a new id.
+    if (!retry && pending.get(key) !== null) {
+      return { ok: false, message: PENDING_CHANGE_TEXT };
+    }
+    let id = retry ? pending.get(key) : null;
+    if (id === null) {
       const fresh = newId();
       if (fresh === null) {
         return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
       }
       id = fresh;
-      pendingIds.current.set(key, id);
+      pending.keep(key, id);
     }
     const answer = await client.pause({ service, paused: value, idempotencyId: id });
     if (goneRef.current) return { ok: false, message: 'This page is not available.' };
     if (answer.ok) {
-      pendingIds.current.delete(key);
+      pending.settle(key);
       await load();
       return { ok: true };
     }
     if (answer.kind === 'gone') {
       failClosed();
+      pending.settle(key);
       return { ok: false, message: 'This page is not available.' };
     }
     // Decision (AF3, Opus M6): keep the id on a network failure, a 503 and a 429, so a retry repeats the same change.
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
-    if (!keep) pendingIds.current.delete(key);
+    if (!keep) pending.settle(key);
     return {
       ok: false,
       message: answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
         : 'Could not reach the relay. Try again.',
     };
-  }, [client, failClosed, load]);
+  }, [client, failClosed, load, pending]);
 
   if (gone) {
     return (
@@ -144,6 +155,7 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
   }
 
   return (
+    <AdminPendingContext.Provider value={pending}>
     <div className="admin-shell">
       <header className="admin-bar">
         <h1 className="admin-bar__title">Arzi Admin</h1>
@@ -204,6 +216,7 @@ export const AdminApp: FC<AdminAppProps> = ({ client, onSignOut, now = Date.now,
         ) : null}
       </main>
     </div>
+    </AdminPendingContext.Provider>
   );
 };
 

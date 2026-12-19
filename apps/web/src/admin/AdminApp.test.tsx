@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AdminApp } from './AdminApp';
+import { AdvocateDrawer } from './AdvocateDrawer';
+import { PENDING_CHANGE_TEXT } from './adminPending';
 import type { AdminClient } from '../contractAdmin';
-import type { AdminOverviewResponse } from '@arzi/core/apiAdmin';
+import type { AdminOverviewResponse, AdvocateRow } from '@arzi/core/apiAdmin';
 
 const NOW = Date.UTC(2026, 11, 19, 10, 15);
 
@@ -98,14 +101,15 @@ describe('AdminApp', () => {
     await waitFor(() => expect(c.audit).toHaveBeenCalledWith({ cursor: 'c1' }));
   });
 
-  // Decision (AF3, Fable M4 and Opus M5): a pause id is reused only by that failure's own Retry; a new confirm
-  // mints a new id, and any overview reload drops pending ids.
-  it('reuses a pause id only for that failure Retry, and mints a new id for a new confirm', async () => {
+  // Decision (SF3, SOLC PR 46): a pause whose answer was lost keeps its id for the same service and value; a new
+  // confirm shows the refresh message instead of minting a new id, and only that failure's own Retry repeats the
+  // change with the kept id.
+  it('reuses a pause id only for that failure Retry, and shows the refresh message instead of a new id for a new confirm', async () => {
     const c = client();
     const pause = vi.fn()
       .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const })
       .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const })
-      .mockResolvedValueOnce({ ok: true as const, value: { result: 'applied' as const, before: false, after: true } });
+      .mockResolvedValueOnce(pauseApplied());
     c.pause = pause;
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
     await screen.findByText('3 of 20 drafts this month');
@@ -116,11 +120,15 @@ describe('AdminApp', () => {
     await waitFor(() => expect(pause).toHaveBeenCalledTimes(2));
     const firstId = pause.mock.calls[0]![0].idempotencyId;
     expect(pause.mock.calls[1]![0].idempotencyId).toBe(firstId);
-    await waitFor(() => expect(screen.getByRole('button', { name: /retry/i })).toBeEnabled());
+    // A fresh confirm for the same service and value mints no new id while the old answer is unknown.
     await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
     await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(PENDING_CHANGE_TEXT);
+    expect(pause).toHaveBeenCalledTimes(2);
+    // The failure's own Retry still repeats the same change with the kept id.
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
     await waitFor(() => expect(pause).toHaveBeenCalledTimes(3));
-    expect(pause.mock.calls[2]![0].idempotencyId).not.toBe(firstId);
+    expect(pause.mock.calls[2]![0].idempotencyId).toBe(firstId);
   });
 
   it('drops a pending pause id when the overview reloads', async () => {
@@ -139,6 +147,41 @@ describe('AdminApp', () => {
     await userEvent.click(screen.getByRole('button', { name: /retry/i }));
     await waitFor(() => expect(pause).toHaveBeenCalledTimes(2));
     expect(pause.mock.calls[1]![0].idempotencyId).not.toBe(pause.mock.calls[0]![0].idempotencyId);
+  });
+
+  // Decision (SF3, SOLC PR 46): Refresh drops a kept id only after the overview has been read again; a failed
+  // refresh leaves the kept id in place, so a new confirm still shows the refresh message.
+  it('keeps a kept pause id when Refresh cannot read the overview and drops it after a good read', async () => {
+    const pause = vi.fn()
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const })
+      .mockResolvedValueOnce(pauseApplied());
+    const overviewFn = vi.fn()
+      .mockResolvedValueOnce({ ok: true as const, value: overview })
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const })
+      .mockResolvedValue({ ok: true as const, value: overview });
+    const c = client({ overview: overviewFn, pause });
+    render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
+    await screen.findByText('3 of 20 drafts this month');
+    await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the relay. Try again.');
+    const firstId = pause.mock.calls[0]![0].idempotencyId;
+
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(overviewFn).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^refresh$/i })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(PENDING_CHANGE_TEXT);
+    expect(pause).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(overviewFn).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^refresh$/i })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
+    await waitFor(() => expect(pause).toHaveBeenCalledTimes(2));
+    expect(pause.mock.calls[1]![0].idempotencyId).not.toBe(firstId);
   });
 
   // Decision (AF3, Opus M6): a 429 keeps the id, so a later Retry repeats the same change and cannot apply it twice.
@@ -183,5 +226,83 @@ describe('AdminApp', () => {
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()}
       renderAdvocates={({ rows }) => <p>rows: {rows.map((r) => r.email).join(', ')}</p>} />);
     expect(await screen.findByText('rows: advocate@example.com')).toBeInTheDocument();
+  });
+
+  // Decision (SF3, SOLC PR 46): the kept id lives in the admin app's memory and reaches the drawer rendered through
+  // the advocates slot. Closing and reopening the drawer for the same advocate and values shows the refresh message
+  // instead of a new id, and a Refresh drops the kept id once the overview has been read again.
+  it('keeps a drawer give-extra id across closing and reopening through the slot until a good Refresh', async () => {
+    const row: AdvocateRow = {
+      email: 'advocate@example.com',
+      bound: true,
+      counts: {
+        drafts: { used: 3, limit: 5, bonus: 0 },
+        summaryReview: { used: 1, limit: 4, bonus: 0 },
+        ikMicroUsd: { used: 0, limit: 5_000_000, bonus: 0 },
+        dictationSeconds: { used: 600, limit: 1800, bonus: 0 },
+      },
+      refusedBy: { drafting: null, ik: null, dictation: null },
+    };
+    const previewBonus = vi.fn(() => ok({ before: 5, after: 8, cap: 10, refusedByAfter: null, endsAt: NOW }));
+    const giveBonus = vi.fn()
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const })
+      .mockResolvedValue({ ok: true as const, value: { result: 'applied' as const, before: 5, after: 8 } });
+    const overviewFn = vi.fn()
+      .mockResolvedValueOnce({ ok: true as const, value: { ...overview, advocates: [row] } })
+      .mockResolvedValue({ ok: true as const, value: { ...overview, advocates: [row] } });
+    let n = 0;
+    const newId = vi.fn(() => `id-${++n}`);
+    const c = client({ overview: overviewFn, previewBonus, giveBonus });
+    const Advocates = ({ rows }: { rows: AdvocateRow[] }) => {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen((was) => !was)}>{open ? 'Close drawer' : 'Open drawer'}</button>
+          <AdvocateDrawer
+            row={open ? rows[0] ?? null : null}
+            client={c}
+            onClose={() => setOpen(false)}
+            onChanged={() => undefined}
+            newId={newId}
+          />
+        </>
+      );
+    };
+    render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()}
+      renderAdvocates={({ rows }) => <Advocates rows={rows} />} />);
+    await screen.findByText('3 of 20 drafts this month');
+
+    await userEvent.type(screen.getByLabelText('Extra amount'), '3');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/Limit with extra: 5 → 8\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Open drawer' }));
+    await userEvent.type(screen.getByLabelText('Extra amount'), '3');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/Limit with extra: 5 → 8\./)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(PENDING_CHANGE_TEXT);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    expect(giveBonus).toHaveBeenCalledTimes(1);
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(overviewFn).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole('button', { name: 'Open drawer' }));
+    await userEvent.type(screen.getByLabelText('Extra amount'), '3');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/Limit with extra: 5 → 8\./)).toBeInTheDocument();
+    expect(screen.queryByText(PENDING_CHANGE_TEXT)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(2));
+    expect(giveBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 3, idempotencyId: 'id-2',
+    });
   });
 });
