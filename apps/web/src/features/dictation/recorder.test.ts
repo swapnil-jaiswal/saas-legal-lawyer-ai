@@ -137,6 +137,8 @@ const makeHarness = (
   const close = vi.fn(async () => undefined);
   let contexts = 0;
   const analysers: { fill: number; fftSize: number }[] = [];
+  /** The arrays the recorder handed to the analyser for each level check, in order. */
+  const levelBuffers: Uint8Array[] = [];
   let contextState = opts.state ?? 'running';
   const setContextState = (state: string): void => {
     contextState = state;
@@ -174,6 +176,7 @@ const makeHarness = (
           holder.fftSize = value;
         },
         getByteTimeDomainData: (data: Uint8Array) => {
+          levelBuffers.push(data);
           for (let i = 0; i < data.length; i += 1) data[i] = i % 2 === 0 ? holder.fill : 255 - holder.fill;
         },
       };
@@ -213,6 +216,7 @@ const makeHarness = (
     setLevel,
     setContextState,
     analysers,
+    levelBuffers,
     get level() {
       return level;
     },
@@ -247,8 +251,9 @@ describe('recorder', () => {
     const recorder = h.run(options);
     await recorder.start();
     expect(h.recorders[0]?.audioBitsPerSecond).toBe(32_000);
+    // With the hard cut at 12 seconds (DPLAN (c)) a 30 second recording has rotated twice.
     await h.clock.advance(30_000);
-    expect(h.recorders).toHaveLength(2);
+    expect(h.recorders).toHaveLength(3);
     expect(h.recorders.every((entry) => entry.audioBitsPerSecond === 32_000)).toBe(true);
     await recorder.stop();
   });
@@ -282,13 +287,13 @@ describe('recorder', () => {
     expect(recorder.mime).toBe('audio/webm;codecs=opus');
     expect(h.log).toEqual(['start:1']);
 
-    // A non-pausing reading: loud the whole way, so the cut falls at 30 seconds.
-    await h.clock.advance(30_000);
+    // A non-pausing reading: loud the whole way, so the hard cut falls at 12 seconds (DPLAN (c)).
+    await h.clock.advance(12_000);
     expect(h.recorders).toHaveLength(2);
     expect(h.log.indexOf('start:2')).toBeGreaterThan(-1);
     expect(h.log.indexOf('start:2')).toBeLessThan(h.log.indexOf('stop:1'));
     expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.durationMs).toBe(30_000);
+    expect(pieces[0]?.durationMs).toBe(12_000);
     expect(pieces[0]?.mime).toBe('audio/webm;codecs=opus');
     expect(Array.from(pieces[0]?.bytes.slice(0, 4) ?? [])).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
 
@@ -300,42 +305,42 @@ describe('recorder', () => {
     expect(pieces[0]?.bytes).not.toEqual(pieces[1]?.bytes);
     expect(pieces[1]?.durationMs).toBe(5_000);
     // Nothing is lost at the cut: the first file ends where the second begins and both were delivered.
-    expect(pieces[0]?.durationMs).toBe(30_000);
+    expect(pieces[0]?.durationMs).toBe(12_000);
   });
 
-  it('cuts at the first quiet moment between 15 and 30 seconds, never before 15', async () => {
+  it('cuts at the first quiet moment between 6 and 12 seconds, never before 6', async () => {
+    // DPLAN (c): a piece may cut at a pause from 6 seconds on, so a quiet start is not cut before 6 seconds.
     const h = makeHarness({ levelByte: LOUD });
     const { pieces, options } = collect();
     const recorder = h.run(options);
     await recorder.start();
 
-    // Silence early: no cut before 15 seconds.
+    // Silence early: no cut before 6 seconds.
     h.setLevel(SILENT);
-    await h.clock.advance(14_000);
+    await h.clock.advance(5_900);
     expect(h.recorders).toHaveLength(1);
     expect(pieces).toHaveLength(0);
 
-    // Loud again, then quiet at 16 seconds: the cut falls on the next check after 16 seconds.
+    // Loud again, then a 400 ms pause from 7 seconds: the cut falls on the fourth quiet check at 7.4 seconds.
     h.setLevel(LOUD);
-    await h.clock.advance(2_000);
+    await h.clock.advance(1_100);
     h.setLevel(SILENT);
     await h.clock.advance(400);
     expect(h.recorders).toHaveLength(2);
     expect(pieces).toHaveLength(1);
-    const duration = pieces[0]?.durationMs ?? 0;
-    expect(duration).toBeGreaterThanOrEqual(15_000);
-    expect(duration).toBeLessThan(17_000);
+    expect(pieces[0]?.durationMs).toBe(7_400);
     expect(h.log.indexOf('start:2')).toBeLessThan(h.log.indexOf('stop:1'));
 
     await recorder.stop();
   });
 
   it('does not cut on a quiet gap shorter than 400 ms and resets the quiet run when sound returns', async () => {
+    // DPLAN (c): pieces may cut from 6 seconds, so the checks run between 6 and 12 seconds (before the hard cut).
     const h = makeHarness({ levelByte: LOUD });
     const { pieces, options } = collect();
     const recorder = h.run(options);
     await recorder.start();
-    await h.clock.advance(16_000);
+    await h.clock.advance(6_500);
 
     // Three quiet checks are 300 ms: too short for a pause between words.
     h.setLevel(SILENT);
@@ -343,59 +348,61 @@ describe('recorder', () => {
     expect(h.recorders).toHaveLength(1);
     expect(pieces).toHaveLength(0);
 
-    // Sound returns and the run starts again.
+    // Sound returns and the run starts again; a 400 ms pause from 7 seconds cuts at 7.4 seconds.
     h.setLevel(LOUD);
     await h.clock.advance(200);
     h.setLevel(SILENT);
     await h.clock.advance(400);
     expect(h.recorders).toHaveLength(2);
     expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.durationMs).toBeGreaterThanOrEqual(15_000);
-    expect(pieces[0]?.durationMs).toBeLessThan(17_500);
+    expect(pieces[0]?.durationMs).toBe(7_400);
     await recorder.stop();
   });
 
   it('treats a level below a fifth of the loudest in the piece as quiet', async () => {
+    // DPLAN (c): the check runs at 6.5 seconds, inside the 6 to 12 second window for a pause cut.
     const h = makeHarness({ levelByte: LOUD });
     const { pieces, options } = collect();
     const recorder = h.run(options);
     await recorder.start();
-    await h.clock.advance(16_000);
+    await h.clock.advance(6_500);
 
-    // 0.17 is above 0.01 but below a fifth of the loudest level (about 1.0) of this piece.
+    // 0.17 is above 0.01 but below a fifth of the loudest level (about 1.0) of this piece: four quiet checks cut at 6.9 s.
     h.setLevel(150);
     await h.clock.advance(400);
     expect(h.recorders).toHaveLength(2);
     expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBe(6_900);
     await recorder.stop();
   });
 
-  it('cuts after 200 ms of quiet from 24 seconds on', async () => {
+  it('cuts after 200 ms of quiet from 8 seconds on', async () => {
+    // DPLAN (c): the shorter pause counts from 8 seconds, not from 24.
     const h = makeHarness({ levelByte: LOUD });
     const { pieces, options } = collect();
     const recorder = h.run(options);
     await recorder.start();
-    await h.clock.advance(24_500);
+    await h.clock.advance(8_500);
 
     h.setLevel(150);
     await h.clock.advance(200);
     expect(h.recorders).toHaveLength(2);
     expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.durationMs).toBeGreaterThanOrEqual(24_000);
-    expect(pieces[0]?.durationMs).toBeLessThan(25_000);
+    expect(pieces[0]?.durationMs).toBe(8_700);
     await recorder.stop();
   });
 
-  it('cuts at 30 seconds when the reading never pauses', async () => {
+  it('cuts hard at 12 seconds when the reading never pauses', async () => {
+    // DPLAN (c): the hard cut is 12 seconds, not 30.
     const h = makeHarness({ levelByte: LOUD });
     const { pieces, options } = collect();
     const recorder = h.run(options);
     await recorder.start();
-    await h.clock.advance(29_800);
+    await h.clock.advance(11_800);
     expect(h.recorders).toHaveLength(1);
     await h.clock.advance(200);
     expect(h.recorders).toHaveLength(2);
-    expect(pieces[0]?.durationMs).toBe(30_000);
+    expect(pieces[0]?.durationMs).toBe(12_000);
     await recorder.stop();
   });
 
@@ -413,8 +420,9 @@ describe('recorder', () => {
     const b = collect();
     const second = quiet.run(b.options);
     await second.start();
+    // Silent pieces now cut at 6 seconds and again at 12 seconds (DPLAN (c): pause cuts from 6 s, hard cut at 12 s).
     await quiet.clock.advance(16_000);
-    expect(quiet.recorders).toHaveLength(2);
+    expect(quiet.recorders).toHaveLength(3);
     expect(b.pieces).toHaveLength(0);
     await second.stop();
     expect(quiet.tracks[0]?.stop).toHaveBeenCalled();
@@ -546,51 +554,53 @@ describe('recorder', () => {
     const recorder = h.run(options);
     await recorder.start();
 
-    // Continuous speech with short pauses: the first piece closes at 24.2 seconds, in a pause.
+    // Continuous speech with short pauses (DPLAN (c): cuts from 6 s, shorter pause from 8 s): the first three
+    // pieces close in pauses at 8.0, 16.1 and 24.2 seconds.
     await playSpeech(h, 0, 24_200);
-    expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.durationMs).toBe(24_200);
+    expect(pieces.map((piece) => piece.durationMs)).toEqual([8_000, 8_100, 8_100]);
 
-    // The page's main thread is blocked for 15 seconds while speech goes on: no level check runs.
-    h.clock.block(15_000);
+    // The page's main thread is blocked for 10 seconds while speech goes on: no level check runs.
+    h.clock.block(10_000);
     // The page wakes in a pause: the piece that was recorded meanwhile must still be sent, not taken for silence.
     h.setLevel(SILENT);
     await h.clock.advance(300);
 
-    await playSpeech(h, 39_500, 85_000);
+    await playSpeech(h, 34_500, 85_000);
     await recorder.stop();
 
     const spoken = pieces.filter((piece) => piece.bytes.length > 0);
     const total = spoken.reduce((sum, piece) => sum + piece.durationMs, 0);
-    expect(Math.abs(total - 85_000)).toBeLessThanOrEqual(300);
+    expect(total).toBe(85_000);
     // No gap of speech is left out: the pieces cover the whole recording end to end.
-    expect(spoken.map((piece) => piece.durationMs)).toEqual([24_200, 15_000, ...spoken.slice(2).map((piece) => piece.durationMs)]);
-    expect(spoken.length).toBeGreaterThanOrEqual(3);
+    expect(spoken.map((piece) => piece.durationMs)).toEqual([8_000, 8_100, 8_100, 10_000, ...spoken.slice(4).map((piece) => piece.durationMs)]);
+    expect(spoken.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('sends the piece after a 30 second cut that starts quiet, once speech arrives', async () => {
+  it('sends the piece after a 12 second cut that starts quiet, once speech arrives', async () => {
+    // DPLAN (c): the hard cut is at 12 seconds; the stall below stays inside the next piece.
     const h = makeHarness({ levelByte: LOUD });
     const { pieces, options } = collect();
     const recorder = h.run(options);
     await recorder.start();
 
-    // A long piece with no pause is cut at 30 seconds.
-    await h.clock.advance(30_000);
+    // A long piece with no pause is cut at 12 seconds.
+    await h.clock.advance(12_000);
     expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.durationMs).toBe(30_000);
+    expect(pieces[0]?.durationMs).toBe(12_000);
 
     // The next piece starts quiet while the page is stalled and speech arrives in that quiet start.
     h.setLevel(SILENT);
-    h.clock.block(15_000);
+    h.clock.block(10_000);
     await h.clock.advance(400);
     h.setLevel(LOUD);
     await h.clock.advance(10_000);
     await recorder.stop();
 
     const total = pieces.reduce((sum, piece) => sum + piece.durationMs, 0);
-    expect(Math.abs(total - 55_400)).toBeLessThanOrEqual(300);
+    expect(total).toBe(32_400);
     expect(pieces).toHaveLength(3);
-    expect(pieces[1]?.durationMs).toBeGreaterThanOrEqual(15_000);
+    expect(pieces[1]?.durationMs).toBe(10_000);
+    expect(pieces[2]?.durationMs).toBe(10_400);
   });
 
   it('rotates at the first tick after a long stall and never emits a piece past the relay maximum', async () => {
@@ -598,16 +608,16 @@ describe('recorder', () => {
     const { pieces, options } = collect();
     const recorder = h.run(options);
     await recorder.start();
-    await h.clock.advance(20_000);
+    await h.clock.advance(8_000);
     expect(pieces).toHaveLength(0);
 
-    // The main thread stalls past the piece limit; the first tick afterwards cuts at once.
+    // The main thread stalls past the piece limit (12 seconds, DPLAN (c)); the first tick afterwards cuts at once.
     h.clock.block(20_000);
     await h.clock.advance(100);
     expect(h.recorders).toHaveLength(2);
     expect(h.log.indexOf('start:2')).toBeLessThan(h.log.indexOf('stop:1'));
     expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.durationMs).toBe(30_000);
+    expect(pieces[0]?.durationMs).toBe(12_000);
     expect(pieces[0]?.durationMs).toBeLessThanOrEqual(DICTATION_MAX_MS);
 
     await recorder.stop();
@@ -686,6 +696,75 @@ describe('recorder', () => {
     h.clock.block(500);
     await h.clock.advance(100);
     expect(h.analysers[0]?.fftSize).toBeGreaterThanOrEqual(24_000);
+    await recorder.stop();
+  });
+
+  it('reports the sound level on every 100 ms poll for the sound bars, from 0 to 1', async () => {
+    // DPLAN (c): onLevel drives the bars from the same poll that checks for a pause.
+    const h = makeHarness({ levelByte: LOUD });
+    const levels: number[] = [];
+    const recorder = h.run({ onPiece: () => undefined, onLevel: (level) => levels.push(level) });
+    await recorder.start();
+    await h.clock.advance(500);
+    expect(levels).toHaveLength(5);
+    expect(levels.every((level) => level > 0.9 && level <= 1)).toBe(true);
+
+    // The silent harness fills 128 and 127 alternately, a level of about 0.006: near 0, well under 0.01.
+    h.setLevel(SILENT);
+    await h.clock.advance(200);
+    expect(levels.slice(5)).toHaveLength(2);
+    expect(levels.slice(5).every((level) => level >= 0 && level < 0.01)).toBe(true);
+
+    // Nothing is reported after stop.
+    await recorder.stop();
+    expect(levels).toHaveLength(7);
+
+    // The poll that makes the 12 second hard cut reports a level too.
+    const cut = makeHarness({ levelByte: LOUD });
+    const cutLevels: number[] = [];
+    const cutting = cut.run({ onPiece: () => undefined, onLevel: (level) => cutLevels.push(level) });
+    await cutting.start();
+    await cut.clock.advance(12_000);
+    expect(cutLevels).toHaveLength(120);
+    expect(cutLevels.every((level) => level > 0.9 && level <= 1)).toBe(true);
+    await cutting.stop();
+  });
+
+  it('reports a level of 0 while the AudioContext is not running', async () => {
+    // No sample can be taken without a running context, so the bars fall to 0 instead of holding an old value.
+    const h = makeHarness({
+      levelByte: LOUD,
+      state: 'suspended',
+      resume: () => {
+        throw new Error('not allowed');
+      },
+    });
+    const levels: number[] = [];
+    const recorder = h.run({ onPiece: () => undefined, onLevel: (level) => levels.push(level) });
+    await recorder.start();
+    await h.clock.advance(300);
+    expect(levels).toEqual([0, 0, 0]);
+    await recorder.stop();
+  });
+
+  it('reuses one level buffer across polls and allocates a new one only when the window grows', async () => {
+    // No allocation per poll: the same array is handed to the analyser until the window size changes.
+    const h = makeHarness({ levelByte: LOUD, sampleRate: 48_000 });
+    const { options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    await h.clock.advance(1_000);
+    expect(h.levelBuffers).toHaveLength(10);
+    const first = h.levelBuffers[0];
+    expect(h.levelBuffers.every((buffer) => buffer === first)).toBe(true);
+
+    // A 500 ms stall: the window grows, so a larger buffer is allocated once and reused after that.
+    h.clock.block(500);
+    await h.clock.advance(300);
+    const grown = h.levelBuffers[10];
+    expect(grown).not.toBe(first);
+    expect((grown?.length ?? 0) > (first?.length ?? 0)).toBe(true);
+    expect(h.levelBuffers.slice(10).every((buffer) => buffer === grown)).toBe(true);
     await recorder.stop();
   });
 });

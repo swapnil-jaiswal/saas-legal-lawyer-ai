@@ -1,0 +1,348 @@
+// The review bar at the bottom of the draft: sound bars, Listening and its frozen timer, the language select,
+// one editable textarea with the fading tint of the newest range, gaps, Insert into <label> and Discard.
+// Decisions 6, 9, 10, 11 and 13 (docs: r21 briefs10/out/DDEC.md):
+// - shown only in listening, writing, review, paused and error; fixed at the bottom of the draft;
+// - the timer is hidden from screen readers; a polite live region announces only Listening, Writing, failures
+//   and "Ready to review";
+// - while an IME composition runs, arriving props never overwrite the textarea; the composition holds until
+//   compositionend, then the text that arrived during it follows the composed text (DS H1 + OP M1);
+// - the newest range is tinted in a hidden mirror with CSS only, fading unless reduced motion is asked;
+// - the advocate's caret and scroll are never moved; "Jump to latest" is offered instead;
+// - Retry says it counts again; Retry and Type instead are disabled while listening or writing;
+// - on a phone the bar replaces the bottom nav (body[data-dictation-bar="open"]) and is positioned from
+//   window.visualViewport so it sits above the keyboard;
+// - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
+// - Undo insert lives in the header, not in the bar (DS L8).
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, ChangeEvent, CompositionEvent, FC, UIEvent } from 'react'
+import { useT } from '../../i18n/language'
+import {
+  DICTATION_BAR_ON,
+  useDictationBar,
+} from './dictationBar'
+import type { DictationBarLanguage, DictationBarPhase } from './dictationBar'
+import './dictationBar.css'
+
+export interface DictationReviewBarProps {
+  /** Tests only: renders even while the build-time switch DICTATION_BAR_ON is false. */
+  force?: boolean
+}
+
+const SHOWN_PHASES: ReadonlySet<DictationBarPhase> = new Set<DictationBarPhase>([
+  'listening',
+  'writing',
+  'review',
+  'paused',
+  'error',
+])
+
+const LANGUAGES: readonly { value: DictationBarLanguage; key: string }[] = [
+  { value: 'en', key: 'en' },
+  { value: 'hi', key: 'hi' },
+  { value: 'mixed', key: 'mix' },
+]
+
+// Bar heights as a share of the strip at full level; at level 0 every bar is down (height 0%).
+const BAR_ROWS = [0.4, 0.7, 1, 0.8, 0.5] as const
+
+const formatClock = (totalMs: number): string => {
+  const safe = Math.max(0, Math.floor(totalMs / 1000))
+  const minutes = Math.floor(safe / 60)
+  const seconds = safe % 60
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
+}
+
+const clampLevel = (level: number): number => {
+  if (!Number.isFinite(level)) return 0
+  return Math.min(1, Math.max(0, level))
+}
+
+export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false }) => {
+  const bar = useDictationBar()
+  const t = useT()
+
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const compositionStartTextRef = useRef('')
+  const [composing, setComposing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [away, setAway] = useState(false)
+  const awayRef = useRef(away)
+  awayRef.current = away
+  const [viewportBottom, setViewportBottom] = useState(0)
+
+  const phase: DictationBarPhase = bar?.phase ?? 'idle'
+  const listening = phase === 'listening'
+  // R3 NEW-1 + OP M3: switched off with text or gaps held, the bar stays in review so Insert or Discard can clear it.
+  const visible =
+    bar !== null && (bar.enabled || phase === 'review') && (DICTATION_BAR_ON || force) && SHOWN_PHASES.has(phase)
+
+  // Track the visual viewport on a phone so the bar sits above the keyboard (decision 10).
+  useEffect(() => {
+    const viewport = typeof window === 'undefined' ? undefined : window.visualViewport
+    if (viewport === undefined || viewport === null) return undefined
+    const update = (): void => {
+      const bottom = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      setViewportBottom(Math.round(bottom))
+    }
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    return () => {
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+    }
+  }, [])
+
+  const text = bar?.text ?? ''
+  const newest = bar?.newest ?? null
+
+  // OP M6 + DS L6: on a phone the bar replaces the bottom nav while it shows.
+  useEffect(() => {
+    if (!visible) return undefined
+    document.body.dataset.dictationBar = 'open'
+    return () => {
+      delete document.body.dataset.dictationBar
+    }
+  }, [visible])
+
+  const newestKey = newest === null ? '' : `${newest.start}:${newest.end}`
+
+  // Arriving phrases scroll to the bottom only while the advocate is still at the end. Never move their caret.
+  useEffect(() => {
+    if (!visible || newestKey === '' || composing || awayRef.current) return
+    const box = textareaRef.current
+    if (box === null) return
+    box.scrollTop = box.scrollHeight
+  }, [visible, newestKey, composing])
+
+  if (bar === null || !visible) return null
+
+  const clock = formatClock(bar.elapsedMs)
+  const level = clampLevel(bar.level)
+  const errorMessage =
+    bar.errorText !== null && bar.errorText !== ''
+      ? bar.errorText
+      : phase === 'paused'
+        ? t('dictation.error.paused')
+        : phase === 'error'
+          ? t('dictation.error.unavailable')
+          : null
+
+  // Screen readers hear Listening, Writing, failures and Ready to review; never timer ticks.
+  let announcement = ''
+  if (errorMessage !== null) announcement = errorMessage
+  else if (phase === 'listening') announcement = t('dictation.bar.listening')
+  else if (phase === 'writing') announcement = t('dictation.bar.writing')
+  else if (phase === 'review') announcement = t('dictation.bar.ready_review')
+
+  const shownText = composing ? draft : text
+
+  const atScrollEnd = (box: HTMLTextAreaElement): boolean =>
+    box.scrollHeight - box.scrollTop - box.clientHeight <= 4
+
+  const caretAtEnd = (box: HTMLTextAreaElement): boolean =>
+    box.selectionStart >= box.value.length && box.selectionEnd >= box.value.length
+
+  const handleScroll = (event: UIEvent<HTMLTextAreaElement>): void => {
+    setAway(!atScrollEnd(event.currentTarget))
+  }
+
+  const handleCaretMove = (event: UIEvent<HTMLTextAreaElement>): void => {
+    const box = event.currentTarget
+    setAway(!(atScrollEnd(box) && caretAtEnd(box)))
+  }
+
+  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
+    const next = event.currentTarget.value
+    if (composing) setDraft(next)
+    else bar.setText(next)
+  }
+
+  const handleCompositionStart = (event: CompositionEvent<HTMLTextAreaElement>): void => {
+    // Hold the current value locally; arriving props must not overwrite the composition.
+    // Remember the provider text so the phrase that arrives during the composition can be kept.
+    setComposing(true)
+    compositionStartTextRef.current = text
+    setDraft(event.currentTarget.value)
+  }
+
+  const handleCompositionEnd = (event: CompositionEvent<HTMLTextAreaElement>): void => {
+    const next = event.currentTarget.value
+    const startText = compositionStartTextRef.current
+    // DS H1 + OP M1: keep the text that arrived during the composition after the composed text.
+    const arrived = text.startsWith(startText) ? text.slice(startText.length) : ''
+    setComposing(false)
+    setDraft(next + arrived)
+    bar.setText(next + arrived)
+  }
+
+  const jumpToLatest = (): void => {
+    const box = textareaRef.current
+    if (box === null) return
+    box.scrollTop = box.scrollHeight
+    box.setSelectionRange(box.value.length, box.value.length)
+    box.focus()
+    setAway(false)
+  }
+
+  const focusTextarea = (): void => {
+    const box = textareaRef.current
+    if (box === null) return
+    box.focus()
+  }
+
+  const rawTargetLabel = bar.target === null ? null : bar.target.label
+  const targetLabel =
+    rawTargetLabel === null
+      ? null
+      : rawTargetLabel === ''
+        ? t('dictation.bar.this_box')
+        : rawTargetLabel
+  const insertLabel =
+    targetLabel === null
+      ? t('dictation.preview.insert')
+      : t('dictation.bar.insert_into', { label: targetLabel })
+
+  const style = { '--dictation-bar-bottom': `${viewportBottom}px` } as CSSProperties
+
+  return (
+    <div className="dictation-bar" style={style} role="region" aria-label={t('dictation.button.dictate')}>
+      <div className="dictation-bar__status">
+        {listening ? (
+          <span className="dictation-bar__bars" aria-hidden="true" data-level={String(level)}>
+            {BAR_ROWS.map((row, index) => (
+              <span
+                key={index}
+                className="dictation-bar__bar"
+                style={{ height: `${Math.round(level * row * 100)}%` }}
+              />
+            ))}
+          </span>
+        ) : null}
+        {listening ? (
+          <span className="dictation-bar__listening">{t('dictation.bar.listening')}…</span>
+        ) : null}
+        <span className="dictation-bar__timer" aria-hidden="true">
+          {clock}
+        </span>
+        <select
+          className="dictation-bar__language"
+          aria-label={t('dictation.language.label')}
+          value={bar.language}
+          disabled={listening}
+          onChange={(event) => {
+            bar.setLanguage(event.currentTarget.value as DictationBarLanguage)
+          }}
+        >
+          {LANGUAGES.map((language) => (
+            <option key={language.value} value={language.value}>
+              {t(`dictation.language.${language.key}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <p className="dictation-bar__sr" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </p>
+
+      {errorMessage !== null ? <p className="dictation-bar__error">{errorMessage}</p> : null}
+
+      {phase === 'writing' ? <p className="dictation-bar__writing">{t('dictation.bar.writing')}</p> : null}
+
+      <div className="dictation-bar__editor">
+        {newest !== null ? (
+          <div className="dictation-bar__mirror" aria-hidden="true">
+            {text.slice(0, Math.max(0, newest.start))}
+            <mark key={newestKey} className="dictation-bar__newest">
+              {text.slice(newest.start, newest.end)}
+            </mark>
+            {text.slice(newest.end)}
+          </div>
+        ) : null}
+        <textarea
+          ref={textareaRef}
+          className="dictation-bar__text"
+          aria-label={t('dictation.bar.text_label')}
+          rows={3}
+          value={shownText}
+          onChange={handleChange}
+          onScroll={handleScroll}
+          onSelect={handleCaretMove}
+          onKeyUp={handleCaretMove}
+          onClick={handleCaretMove}
+          onCompositionStart={handleCompositionStart}
+          onCompositionEnd={handleCompositionEnd}
+        />
+      </div>
+
+      {bar.gaps.length > 0 ? (
+        <ul className="dictation-bar__gaps">
+          {bar.gaps.map((gap) => (
+            <li key={gap.id} className="dictation-bar__gap">
+              <span className="dictation-bar__gap-text">
+                {t('dictation.bar.gap_missing', {
+                  start: formatClock(gap.startMs),
+                  end: formatClock(gap.endMs),
+                })}
+              </span>
+              {gap.retryable && bar.enabled ? (
+                <button
+                  type="button"
+                  className="dictation-bar__btn"
+                  disabled={listening || phase === 'writing'}
+                  onClick={() => {
+                    bar.retry(gap.id)
+                  }}
+                >
+                  {t('dictation.bar.retry_gap')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="dictation-bar__btn"
+                disabled={listening || phase === 'writing'}
+                onClick={() => {
+                  // Type instead drops this gap so Insert can open, then puts the caret in the box.
+                  bar.dropGap(gap.id)
+                  focusTextarea()
+                }}
+              >
+                {t('dictation.bar.type_instead')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {away ? (
+        <button type="button" className="dictation-bar__jump" onClick={jumpToLatest}>
+          {t('dictation.bar.jump_latest')}
+        </button>
+      ) : null}
+
+      <div className="dictation-bar__actions">
+        <button
+          type="button"
+          className="dictation-bar__btn dictation-bar__btn--primary"
+          disabled={!bar.canInsert}
+          onClick={() => {
+            bar.insert()
+          }}
+        >
+          {insertLabel}
+        </button>
+        <button
+          type="button"
+          className="dictation-bar__btn"
+          disabled={listening}
+          onClick={() => {
+            bar.discard()
+          }}
+        >
+          {t('dictation.preview.discard')}
+        </button>
+      </div>
+    </div>
+  )
+}

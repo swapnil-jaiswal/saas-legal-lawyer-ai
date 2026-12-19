@@ -425,6 +425,162 @@ describe('useDictation', () => {
     expect(Array.from(held.bytes)).toEqual([0, 0, 0, 0]);
   });
 
+  // OP H1: a timeout keeps the piece id on Retry, so the relay answers piece_pending or the charged text,
+  // never a second charge.
+  it('keeps the same piece id when a timed-out piece is tried again', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn((_url: string, _init: RequestInit) => {
+        if (fetchImpl.mock.calls.length === 1) return new Promise<Response>(() => undefined);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          text: async () => JSON.stringify({ text: 'recovered', secondsLeftToday: 30 }),
+        });
+      });
+      const host = makeRecorderHost();
+      const timers = makeTimers();
+      const client = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const deps: UseDictationDeps = {
+        createRecorder: host.createRecorder,
+        client,
+        secondsLeftToday: 60,
+        timers: timers.timers,
+      };
+      const { result } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      await act(async () => {
+        host.emit(piece(1));
+        await flush();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(75_000);
+        await flush();
+      });
+      expect(result.current.error).toBe('timed_out');
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await result.current.stop();
+        await result.current.retryFailed();
+        await flush();
+      });
+      expect(result.current.text).toBe('recovered');
+      const ids = fetchImpl.mock.calls.map((call) => {
+        const init = (call as unknown as [string, RequestInit])[1];
+        return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+      });
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).toBe(ids[0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('keeps the same piece id when a busy piece is tried again (a live claim may hold that id)', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn((_url: string, _init: RequestInit) => {
+        if (fetchImpl.mock.calls.length === 1) return Promise.resolve({ ok: false, status: 503, statusText: 'Busy', text: async () => JSON.stringify({ error: { code: 'dictation_service_busy', message: 'busy' } }) } as unknown as Response);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          text: async () => JSON.stringify({ text: 'recovered', secondsLeftToday: 30 }),
+        });
+      });
+      const host = makeRecorderHost();
+      const timers = makeTimers();
+      const client = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const deps: UseDictationDeps = {
+        createRecorder: host.createRecorder,
+        client,
+        secondsLeftToday: 60,
+        timers: timers.timers,
+      };
+      const { result } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      await act(async () => {
+        host.emit(piece(1));
+        await flush();
+      });
+      expect(result.current.error).toBe('service_busy');
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await result.current.stop();
+        await result.current.retryFailed();
+        await flush();
+      });
+      expect(result.current.text).toBe('recovered');
+      const ids = fetchImpl.mock.calls.map((call) => {
+        const init = (call as unknown as [string, RequestInit])[1];
+        return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+      });
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).toBe(ids[0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+
+  // OP L3: the account key is captured at start(); a late reply goes on with the account that recorded it.
+  it('passes the account key captured at start with late text, even after the account changes', async () => {
+    let answer: ((value: DictationPieceResult) => void) | null = null;
+    const onText = vi.fn();
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const makeDeps = (accountKey: string): UseDictationDeps => ({
+      createRecorder: host.createRecorder,
+      client: {
+        send: vi.fn(
+          () =>
+            new Promise<DictationPieceResult>((resolve) => {
+              answer = resolve;
+            }),
+        ),
+        sendAll: vi.fn(async () => []),
+      },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+      onText,
+      accountKey,
+    });
+    const depsOne = makeDeps('acct-1');
+    const depsTwo = makeDeps('acct-2');
+    const { result, unmount, rerender } = renderHook(({ deps }) => useDictation(deps), {
+      initialProps: { deps: depsOne },
+    });
+    await act(async () => {
+      await result.current.start();
+    });
+    const held = piece(1);
+    await act(async () => {
+      host.emit(held);
+      await flush();
+    });
+    rerender({ deps: depsTwo });
+    unmount();
+    await act(async () => {
+      answer?.(ok('late', 50));
+      await flush();
+    });
+    expect(onText).toHaveBeenCalledWith('late', 'acct-1');
+  });
+
   it('counts seconds left, and stops and pauses when the allowance reaches zero', async () => {
     const { host, hook, timers } = setup(async (audio) => ok(`part${audio.bytes[0]}`, 2), 2);
     await act(async () => {
@@ -1232,5 +1388,321 @@ describe('useDictation', () => {
     });
     expect(result.current.text).toBe('fresh');
     unmount();
+  });
+
+  // DS M2: the level is only tracked when the caller asks for it; the live per-box path leaves it off.
+  it('does not track the sound level and does not re-render on level polls unless trackLevel is true', async () => {
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send: vi.fn(async () => ok('x', 30)), sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 30,
+      timers: timers.timers,
+    };
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useDictation(deps);
+    });
+    await act(async () => {
+      await result.current.start();
+    });
+    const options = host.options();
+    expect(options?.onLevel).toBeDefined();
+    const before = renders;
+    await act(async () => {
+      options?.onLevel?.(0.4);
+      options?.onLevel?.(0.9);
+    });
+    expect(result.current.level).toBe(0);
+    expect(renders).toBe(before);
+  });
+
+  it('reports the sound level from the recorder while recording and 0 otherwise when trackLevel is true', async () => {
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send: vi.fn(async () => ok('x', 30)), sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 30,
+      timers: timers.timers,
+      trackLevel: true,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    expect(result.current.level).toBe(0);
+    await act(async () => {
+      await result.current.start();
+    });
+    const options = host.options();
+    expect(options?.onLevel).toBeDefined();
+    await act(async () => {
+      options?.onLevel?.(0.4);
+    });
+    expect(result.current.level).toBe(0.4);
+    await act(async () => {
+      options?.onLevel?.(3);
+    });
+    expect(result.current.level).toBe(1);
+    await act(async () => {
+      options?.onLevel?.(-2);
+    });
+    expect(result.current.level).toBe(0);
+    await act(async () => {
+      options?.onLevel?.(0.6);
+    });
+    expect(result.current.level).toBe(0.6);
+    await act(async () => {
+      await result.current.stop();
+      await flush();
+    });
+    expect(result.current.level).toBe(0);
+    // A late poll from a recorder that has stopped does not light the bars again.
+    await act(async () => {
+      options?.onLevel?.(0.7);
+    });
+    expect(result.current.level).toBe(0);
+  });
+
+  it('gives each part its span in the recording, counted from the start of that recording', async () => {
+    const { host, hook } = setup(async (audio) => ok(`part${audio.bytes[0]}`, 30));
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1, 6_000));
+      host.emit(piece(2, 5_000));
+      host.emit(piece(3, 8_000));
+      await flush();
+    });
+    expect(hook.result.current.parts.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 6_000],
+      [6_000, 11_000],
+      [11_000, 19_000],
+    ]);
+    await act(async () => {
+      await hook.result.current.stop();
+      await flush();
+    });
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(4, 6_000));
+      await flush();
+      await hook.result.current.stop();
+      await flush();
+    });
+    expect(hook.result.current.parts.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 6_000],
+      [6_000, 11_000],
+      [11_000, 19_000],
+      [0, 6_000],
+    ]);
+  });
+
+  it('never folds a tail into a waiting piece: 400 ms is dropped, 500 ms is sent as its own file', async () => {
+    let releaseFirst: ((value: DictationPieceResult) => void) | null = null;
+    const sent: AudioPiece[] = [];
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: {
+        send: vi.fn((audio: AudioPiece) => {
+          sent.push({ bytes: audio.bytes.slice(), mime: audio.mime, durationMs: audio.durationMs });
+          if (sent.length === 1) {
+            return new Promise<DictationPieceResult>((resolve) => {
+              releaseFirst = resolve;
+            });
+          }
+          return Promise.resolve(ok(`part${audio.bytes[0]}`, 30));
+        }),
+        sendAll: vi.fn(async () => []),
+      },
+      secondsLeftToday: 120,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1, 6_000));
+      await flush();
+    });
+    // The first piece is in flight; the queued piece has not been sent yet when the short tail arrives.
+    const queued = piece(2, 6_000);
+    const tooShort = piece(3, 400);
+    await act(async () => {
+      host.emit(queued);
+      host.emit(tooShort);
+      await flush();
+    });
+    expect(sent).toHaveLength(1);
+    // Restored rule: the 400 ms tail is dropped on its own, never joined byte to byte onto the queued piece.
+    expect(Array.from(tooShort.bytes)).toEqual([0, 0, 0, 0]);
+    expect(Array.from(queued.bytes)).toEqual([2, 2, 2, 2]);
+    const tail = piece(4, 500);
+    await act(async () => {
+      host.emit(tail);
+      await flush();
+    });
+    expect(sent).toHaveLength(1);
+    await act(async () => {
+      releaseFirst?.(ok('first', 30));
+      await flush();
+    });
+    expect(sent).toHaveLength(3);
+    expect(sent[1]!.durationMs).toBe(6_000);
+    expect(Array.from(sent[1]!.bytes)).toEqual([2, 2, 2, 2]);
+    expect(sent[2]!.durationMs).toBe(500);
+    expect(Array.from(sent[2]!.bytes)).toEqual([4, 4, 4, 4]);
+    await act(async () => {
+      await result.current.stop();
+      await flush();
+    });
+    expect(result.current.text).toBe('first part2 part4');
+    // DS L1: the dropped 400 ms tail still advances the timeline, so the 500 ms tail follows it.
+    expect(result.current.parts.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 6_000],
+      [6_000, 12_000],
+      [12_400, 12_900],
+    ]);
+  });
+
+  it('drops a tail under 500 ms and sends a tail from 500 ms as its own piece when the piece before has gone', async () => {
+    const sent: AudioPiece[] = [];
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: {
+        send: vi.fn(async (audio: AudioPiece) => {
+          sent.push(audio);
+          return ok(`part${audio.bytes[0]}`, 30);
+        }),
+        sendAll: vi.fn(async () => []),
+      },
+      secondsLeftToday: 120,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1, 6_000));
+      await flush();
+    });
+    expect(sent).toHaveLength(1);
+    const tooShort = piece(2, 499);
+    await act(async () => {
+      host.emit(tooShort);
+      await flush();
+    });
+    expect(sent).toHaveLength(1);
+    expect(Array.from(tooShort.bytes)).toEqual([0, 0, 0, 0]);
+    const relayMin = piece(3, 500);
+    await act(async () => {
+      host.emit(relayMin);
+      await flush();
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.durationMs).toBe(500);
+    const almostOneSecond = piece(4, 999);
+    await act(async () => {
+      host.emit(almostOneSecond);
+      await flush();
+    });
+    expect(sent).toHaveLength(3);
+    expect(sent[2]!.durationMs).toBe(999);
+    await act(async () => {
+      await result.current.stop();
+      await flush();
+    });
+    // DS L1: the dropped 499 ms tail still advances the timeline, so the parts after it start at 6_499.
+    expect(result.current.parts.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 6_000],
+      [6_499, 6_999],
+      [6_999, 7_998],
+    ]);
+  });
+
+  // DS L1: with resetTimeline false the gap timings continue across recordings of one review session;
+  // a dropped piece still advances the timeline.
+  it('continues the gap timings across recordings when resetTimeline is false', async () => {
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send: vi.fn(async (audio: AudioPiece) => ok(`part${audio.bytes[0]}`, 30)), sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 120,
+      timers: timers.timers,
+      resetTimeline: false,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1, 6_000));
+      host.emit(piece(2, 400));
+      host.emit(piece(3, 500));
+      await flush();
+    });
+    await act(async () => {
+      await result.current.stop();
+      await flush();
+    });
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(4, 5_000));
+      await flush();
+      await result.current.stop();
+      await flush();
+    });
+    expect(result.current.parts.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 6_000],
+      [6_400, 6_900],
+      [6_900, 11_900],
+    ]);
+  });
+
+  it('refuses retry and drop while recording and says why through the error', async () => {
+    const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: 'failed' }));
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send, sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1, 6_000));
+      await flush();
+    });
+    expect(result.current.state).toBe('recording');
+    expect(result.current.failedCount).toBe(1);
+    const failedId = result.current.parts.find((part) => part.state === 'failed')?.id;
+    await act(async () => {
+      await result.current.retryFailed(failedId);
+      await flush();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBe('still_recording');
+    await act(async () => {
+      result.current.dropFailed(failedId);
+      await flush();
+    });
+    expect(result.current.failedCount).toBe(1);
+    expect(result.current.error).toBe('still_recording');
   });
 });

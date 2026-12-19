@@ -317,4 +317,53 @@ describe('dictation client', () => {
     ]);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
+
+  // OP H1 and OP L2: one client timeout of 75 s for every piece (above the relay's 60 s speech timeout).
+  // A timeout is its own kind, 'timed_out', never resent by itself; Retry keeps the same piece id.
+  it('times out every piece, short or long, after 75 s as timed_out, without sending it again', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn(() => new Promise<Response>(() => undefined));
+      const client = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const short = client.send(piece([1], 12_000));
+      let shortSettled = false;
+      void short.then(() => {
+        shortSettled = true;
+      });
+      await vi.advanceTimersByTimeAsync(74_999);
+      expect(shortSettled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await short).toEqual({ ok: false, error: 'timed_out' });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      const shortInit = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1];
+      expect(shortInit.signal?.aborted).toBe(true);
+
+      const longFetch = vi.fn(() => new Promise<Response>(() => undefined));
+      const longClient = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: longFetch as unknown as typeof fetch,
+      });
+      const longer = longClient.send(piece([1], 12_001));
+      let longSettled = false;
+      void longer.then(() => {
+        longSettled = true;
+      });
+      await vi.advanceTimersByTimeAsync(74_999);
+      expect(longSettled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await longer).toEqual({ ok: false, error: 'timed_out' });
+      expect(longFetch).toHaveBeenCalledTimes(1);
+      const longInit = (longFetch.mock.calls[0] as unknown as [string, RequestInit])[1];
+      expect(longInit.signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

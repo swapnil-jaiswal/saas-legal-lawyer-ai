@@ -89,6 +89,11 @@ export interface RecorderOptions {
   /** Called once after an automatic stop has finished and every piece has been handed over. */
   onStop?(reason: RecorderStopReason): void;
   onError?(code: RecorderStartFailure): void;
+  /**
+   * Sound level for the bars, 0 (quiet) to 1 (full scale), on each poll (every ~100 ms). A poll that could not take
+   * a sample because the AudioContext was not running reports 0.
+   */
+  onLevel?(level: number): void;
   minPieceMs?: number;
   maxPieceMs?: number;
   minDurationMs?: number;
@@ -104,15 +109,15 @@ export interface DictationRecorder {
   stop(): Promise<void>;
 }
 
-const DEFAULT_MIN_PIECE_MS = 15_000;
-const DEFAULT_MAX_PIECE_MS = 30_000;
+const DEFAULT_MIN_PIECE_MS = 6_000;
+const DEFAULT_MAX_PIECE_MS = 12_000;
 const DEFAULT_POLL_MS = 100;
 const DEFAULT_SILENCE = 0.01;
 const DEFAULT_ANALYSER_SIZE = 1024;
-/** A cut is made only in a real pause: 400 ms of quiet in a row, or 200 ms from 24 seconds on. */
+/** A cut is made only in a real pause: 400 ms of quiet in a row, or 200 ms from 8 seconds on. */
 const PAUSE_MS = 400;
 const LATE_PAUSE_MS = 200;
-const LATE_FROM_MS = 24_000;
+const LATE_FROM_MS = 8_000;
 /** A level below a fifth of the loudest level of this piece also counts as quiet. */
 const PEAK_FRACTION = 0.2;
 /**
@@ -204,6 +209,9 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   let trackListeners: { track: RecorderTrack; listener: () => void }[] = [];
   /** Samples the analyser window that was last set; only grows, so every check covers at least the last gap. */
   let analyserWindow = analyserSize;
+  /** One buffer per sample format, kept between polls so a check allocates only when the window grows. */
+  let byteBuffer = new Uint8Array(0);
+  let floatBuffer = new Float32Array(0);
 
   const now = (): number => deps.now();
 
@@ -236,29 +244,36 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     }
   };
 
-  const sampleLevel = (bytes: Uint8Array): number => {
+  const sampleLevel = (size: number): number => {
     const data = analyser;
     if (data === null) return 1;
     if (typeof data.getByteTimeDomainData === 'function') {
-      data.getByteTimeDomainData(bytes);
+      if (byteBuffer.length !== size) byteBuffer = new Uint8Array(size);
+      data.getByteTimeDomainData(byteBuffer);
       let sum = 0;
-      for (let i = 0; i < bytes.length; i += 1) {
-        const value = ((bytes[i] ?? 128) - 128) / 128;
+      for (let i = 0; i < byteBuffer.length; i += 1) {
+        const value = ((byteBuffer[i] ?? 128) - 128) / 128;
         sum += value * value;
       }
-      return Math.sqrt(sum / Math.max(1, bytes.length));
+      return Math.sqrt(sum / Math.max(1, byteBuffer.length));
     }
     if (typeof data.getFloatTimeDomainData === 'function') {
-      const floats = new Float32Array(bytes.length);
-      data.getFloatTimeDomainData(floats);
+      if (floatBuffer.length !== size) floatBuffer = new Float32Array(size);
+      data.getFloatTimeDomainData(floatBuffer);
       let sum = 0;
-      for (let i = 0; i < floats.length; i += 1) {
-        const value = floats[i] ?? 0;
+      for (let i = 0; i < floatBuffer.length; i += 1) {
+        const value = floatBuffer[i] ?? 0;
         sum += value * value;
       }
-      return Math.sqrt(sum / Math.max(1, floats.length));
+      return Math.sqrt(sum / Math.max(1, floatBuffer.length));
     }
     return 1;
+  };
+
+  /** Hands the level to the bars, clamped to 0..1. */
+  const reportLevel = (level: number): void => {
+    if (options.onLevel === undefined) return;
+    options.onLevel(level > 1 ? 1 : level < 0 ? 0 : level);
   };
 
   const releaseMedia = async (): Promise<void> => {
@@ -393,6 +408,15 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     if (gap > session.maxGapMs) session.maxGapMs = gap;
     session.lastCheckAt = at;
     if (!contextRunning()) session.contextRunning = false;
+    // Sampled first so the bars get a level on every poll, including the poll that cuts at the piece limit.
+    let level = 0;
+    const measured = session.contextRunning;
+    if (measured) {
+      session.checks += 1;
+      level = sampleLevel(growAnalyserWindow(Math.max(pollMs, gap)));
+    }
+    // No sample can be taken while the context is not running: the bars fall to 0 instead of holding an old value.
+    reportLevel(measured ? level : 0);
     // Checked on every tick and on the first tick after a stall: a long piece is cut at once, never grown further.
     if (elapsed >= maxPieceMs) {
       rotate(session.startedAt + maxPieceMs);
@@ -400,10 +424,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       return;
     }
     let quietEnough = false;
-    if (session.contextRunning) {
-      session.checks += 1;
-      const windowSize = growAnalyserWindow(Math.max(pollMs, gap));
-      const level = sampleLevel(new Uint8Array(windowSize));
+    if (measured) {
       if (level > session.peak) session.peak = level;
       const quietBelow = Math.max(silenceThreshold, session.peak * PEAK_FRACTION);
       if (level >= quietBelow) session.quietSince = at;

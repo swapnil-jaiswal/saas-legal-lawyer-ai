@@ -16,7 +16,15 @@ export type DictationErrorKind =
   | 'part_too_long'
   | 'service_busy'
   | 'failed'
-  | 'offline';
+  | 'offline'
+  | 'timed_out'
+  | 'still_recording';
+
+/**
+ * One client timeout for every piece, 75 s: above the relay's 60 s speech timeout, so a slow relay answer can
+ * arrive and be shown before the client gives up. OP H1 and OP L2.
+ */
+export const PIECE_TIMEOUT_MS = 75_000;
 
 export interface DictationPieceResultSuccess {
   ok: true;
@@ -188,16 +196,39 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
       ...(words === '' ? {} : { words }),
     };
 
+    // A timed-out request may already have reached the relay and been counted, so it is its own kind,
+    // 'timed_out', never sent again by itself; Retry keeps the same pieceId, so the relay answers
+    // piece_pending or the charged text, never a second charge (OP H1).
     let response: Response;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let timedOut = false;
     try {
-      response = await fetchImpl(url, {
+      const request = fetchImpl(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(body),
+        ...(controller === null ? {} : { signal: controller.signal }),
       });
+      const expired = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          controller?.abort();
+          resolve('timeout');
+        }, PIECE_TIMEOUT_MS);
+      });
+      const outcome = await Promise.race([
+        request.then((value) => ({ kind: 'response' as const, value })),
+        expired.then(() => ({ kind: 'timeout' as const })),
+      ]);
+      if (outcome.kind === 'timeout') return { ok: false, error: 'timed_out' };
+      response = outcome.value;
     } catch {
+      // A request aborted at its timeout is timed_out; otherwise the network threw and never reached the relay.
       // The thrown error may quote the request, so it is not passed on.
-      return { ok: false, error: 'offline' };
+      return { ok: false, error: timedOut ? 'timed_out' : 'offline' };
+    } finally {
+      if (timer !== null) clearTimeout(timer);
     }
 
     const parsed = await readJson(response);

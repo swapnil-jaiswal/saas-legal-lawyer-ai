@@ -109,4 +109,34 @@ export const dictationWords: UiCatalogue = {
     en: 'Dictation: less than a minute left today',
     hi: 'बोलकर लिखना: आज एक मिनट से कम शेष',
   },
+
+  // The draft header and the review bar (owner decisions, 19 Dec 2026). Whole-sentence keys carry {label}.
+  'dictation.bar.dictate_into': { en: 'Dictate into {label}', hi: '{label} में बोलकर लिखें' },
+  'dictation.bar.choose_target': {
+    en: 'Click where you want the words to go.',
+    hi: 'जहाँ आप शब्द रखना चाहते हैं, वहाँ क्लिक करें।',
+  },
+  'dictation.bar.show_target': { en: 'Show {label}', hi: '{label} दिखाएँ' },
+  'dictation.bar.listening': { en: 'Listening', hi: 'सुन रहा है' },
+  'dictation.bar.writing': { en: 'Writing what you said…', hi: 'आपकी बात लिखी जा रही है…' },
+  'dictation.bar.ready_review': { en: 'Ready to review', hi: 'जाँच के लिए तैयार' },
+  'dictation.bar.gap_missing': { en: '{start}–{end} missing', hi: '{start}–{end} छूटा हुआ' },
+  'dictation.bar.retry_gap': { en: 'Retry (counts again)', hi: 'फिर कोशिश करें (फिर गिना जाएगा)' },
+  'dictation.bar.type_instead': { en: 'Type instead', hi: 'इसके बजाय टाइप करें' },
+  'dictation.bar.insert_into': { en: 'Insert into {label}', hi: '{label} में जोड़ें' },
+  'dictation.bar.undo_insert': { en: 'Undo insert', hi: 'जोड़ना वापस लें' },
+  'dictation.bar.jump_latest': { en: 'Jump to latest', hi: 'नवीनतम पर जाएँ' },
+  'dictation.bar.text_label': { en: 'Dictated text to check', hi: 'जाँचने के लिए बोलकर लिखा पाठ' },
+
+  // Retry or leave out was asked for while the microphone is still on.
+  'dictation.error.still_recording': {
+    en: 'Stop first, then try that part again.',
+    hi: 'पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।',
+  },
+
+  // DS L5: fallback for a target box with an empty label.
+  'dictation.bar.this_box': { en: 'this box', hi: 'इस बॉक्स' },
+
+  // Shown when dictation is switched off while the bar still holds text or gaps (R3 NEW-1, OP M3).
+  'dictation.bar.switched_off': { en: 'Dictation is switched off.', hi: 'बोलकर लिखना बंद है।' },
 }

@@ -1,0 +1,500 @@
+// Tests for the review bar at the bottom of the draft: playback state, the one editable text, gaps, insert and
+// discard, the live region, the phone viewport and the Hindi words. The context value is mocked in every test.
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { UiLangProvider } from '../../i18n/language'
+import { englishLeft } from '../../i18n/testing'
+import { DICTATION_BAR_ON, DictationBarContext } from './dictationBar'
+import type { DictationBar } from './dictationBar'
+import { DictationReviewBar } from './DictationReviewBar'
+
+const makeBar = (overrides: Partial<DictationBar> = {}): DictationBar => ({
+  enabled: true,
+  phase: 'listening',
+  target: { boxKey: 'para-4', label: 'Paragraph 4', visible: true },
+  elapsedMs: 12_000,
+  level: 0.5,
+  secondsLeftToday: 240,
+  text: '',
+  newest: null,
+  gaps: [],
+  canInsert: false,
+  canUndo: false,
+  language: 'en',
+  errorText: null,
+  start: vi.fn(),
+  stop: vi.fn(),
+  insert: vi.fn(),
+  discard: vi.fn(),
+  undo: vi.fn(),
+  retry: vi.fn(),
+  dropGap: vi.fn(),
+  showTarget: vi.fn(),
+  setText: vi.fn(),
+  setLanguage: vi.fn(),
+  ...overrides,
+})
+
+const renderBar = (bar: DictationBar | null, props: { force?: boolean } = {}) =>
+  render(
+    <DictationBarContext.Provider value={bar}>
+      <DictationReviewBar {...props} />
+    </DictationBarContext.Provider>,
+  )
+
+describe('DictationReviewBar', () => {
+  it('renders nothing without a provider, when disabled, for idle and asking, and while the switch is off', () => {
+    const none = render(
+      <DictationBarContext.Provider value={null}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(none.container.firstChild).toBeNull()
+    none.unmount()
+
+    for (const bar of [
+      makeBar({ enabled: false }),
+      makeBar({ phase: 'idle' }),
+      makeBar({ phase: 'asking' }),
+    ]) {
+      const view = renderBar(bar, { force: true })
+      expect(view.container.firstChild).toBeNull()
+      view.unmount()
+    }
+
+    // Decision 13: DICTATION_BAR_ON is false, so nothing new renders without force.
+    expect(DICTATION_BAR_ON).toBe(false)
+    const off = renderBar(makeBar())
+    expect(off.container.firstChild).toBeNull()
+    off.unmount()
+
+    const forced = renderBar(makeBar(), { force: true })
+    expect(forced.container.firstChild).not.toBeNull()
+  })
+
+  it.each(['listening', 'writing', 'review', 'paused', 'error'] as const)('shows the bar in %s', (phase) => {
+    renderBar(makeBar({ phase }), { force: true })
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toBeInTheDocument()
+  })
+
+  it('shows five sound bars that sit down at level 0 and Listening with a hidden timer', () => {
+    const view = renderBar(makeBar({ level: 0 }), { force: true })
+    const container = view.container.querySelector('.dictation-bar__bars')
+    expect(container).not.toBeNull()
+    expect(container).toHaveAttribute('data-level', '0')
+    const bars = view.container.querySelectorAll('.dictation-bar__bar')
+    expect(bars).toHaveLength(5)
+    for (const bar of bars) expect((bar as HTMLElement).style.height).toBe('0%')
+    const timer = view.container.querySelector('.dictation-bar__timer')
+    expect(timer).toHaveAttribute('aria-hidden', 'true')
+    expect(timer).toHaveTextContent('0:12')
+    expect(screen.getByText('Listening…')).toBeInTheDocument()
+    view.unmount()
+
+    const moving = renderBar(makeBar({ level: 1 }), { force: true })
+    const up = moving.container.querySelectorAll('.dictation-bar__bar')
+    for (const bar of up) expect((bar as HTMLElement).style.height).not.toBe('0%')
+  })
+
+  it('hides the sound bars after Stop, keeps the frozen timer and shows Writing outside the textarea', () => {
+    const view = renderBar(makeBar({ phase: 'writing', elapsedMs: 19_000 }), { force: true })
+    expect(view.container.querySelector('.dictation-bar__bars')).toBeNull()
+    expect(view.container.querySelector('.dictation-bar__timer')).toHaveTextContent('0:19')
+    // OP L5: the live region also says Writing, so pick the visible paragraph outside the textarea.
+    const writing = view.container.querySelector('.dictation-bar__writing') as HTMLElement
+    expect(writing.tagName).toBe('P')
+    expect(writing).toHaveTextContent('Writing what you said…')
+    const textarea = screen.getByRole('textbox', { name: 'Dictated text to check' })
+    expect(textarea).not.toContainElement(writing)
+  })
+
+  it('announces only Listening, failures and Ready to review in a polite live region, never timer ticks', () => {
+    const view = renderBar(makeBar({ phase: 'listening', elapsedMs: 12_000 }), { force: true })
+    let live = screen.getByRole('status')
+    expect(live).toHaveAttribute('aria-live', 'polite')
+    expect(live).toHaveTextContent('Listening')
+    expect(live).not.toHaveTextContent('0:12')
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'review' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    live = screen.getByRole('status')
+    expect(live).toHaveTextContent('Ready to review')
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'error', errorText: 'No microphone was found on this device.' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('No microphone was found on this device.')
+    // OP L5: writing is announced once when it starts, not left silent.
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'writing' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Writing what you said…')
+  })
+
+  it('binds the one editable textarea to text/setText', () => {
+    const bar = makeBar({ phase: 'review', text: 'pehla hissa' })
+    renderBar(bar, { force: true })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' })
+    expect(box).toHaveValue('pehla hissa')
+    fireEvent.change(box, { target: { value: 'pehla hissa, edited' } })
+    expect(bar.setText).toHaveBeenCalledWith('pehla hissa, edited')
+  })
+
+  it('holds the composition locally during IME and does not push arriving props into the textarea', () => {
+    const actions = {
+      start: vi.fn(),
+      stop: vi.fn(),
+      insert: vi.fn(),
+      discard: vi.fn(),
+      undo: vi.fn(),
+      retry: vi.fn(),
+      dropGap: vi.fn(),
+      showTarget: vi.fn(),
+      setText: vi.fn(),
+      setLanguage: vi.fn(),
+    }
+    const first = { ...makeBar({ phase: 'listening', text: 'first' }), ...actions }
+    const view = render(
+      <DictationBarContext.Provider value={first}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' })
+    fireEvent.compositionStart(box)
+    fireEvent.change(box, { target: { value: 'first नमस्ते' } })
+    expect(actions.setText).not.toHaveBeenCalled()
+
+    // A phrase arrives while composing: it waits, the textarea keeps the composition.
+    const withArrival = { ...makeBar({ phase: 'listening', text: 'first second' }), ...actions }
+    view.rerender(
+      <DictationBarContext.Provider value={withArrival}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(box).toHaveValue('first नमस्ते')
+    expect(actions.setText).not.toHaveBeenCalled()
+
+    // DS H1 + OP M1: the text that arrived during the composition survives compositionend.
+    fireEvent.compositionEnd(box, { target: { value: 'first नमस्ते' } })
+    expect(actions.setText).toHaveBeenCalledWith('first नमस्ते second')
+  })
+
+  it('tints the newest range in a hidden mirror and fades it with CSS', () => {
+    const view = renderBar(
+      makeBar({ phase: 'listening', text: 'hello newest words', newest: { start: 6, end: 12 } }),
+      { force: true },
+    )
+    const mirror = view.container.querySelector('.dictation-bar__mirror')
+    expect(mirror).toHaveAttribute('aria-hidden', 'true')
+    const mark = view.container.querySelector('mark.dictation-bar__newest')
+    expect(mark).toHaveTextContent('newest')
+  })
+
+  it('scrolls to the newest phrase only while the advocate is at the end', () => {
+    const view = renderBar(makeBar({ phase: 'listening', text: 'one', newest: { start: 0, end: 3 } }), {
+      force: true,
+    })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' }) as HTMLTextAreaElement
+    Object.defineProperty(box, 'scrollHeight', { value: 300, configurable: true })
+    Object.defineProperty(box, 'clientHeight', { value: 100, configurable: true })
+    view.rerender(
+      <DictationBarContext.Provider
+        value={makeBar({ phase: 'listening', text: 'one two', newest: { start: 4, end: 7 } })}
+      >
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(box.scrollTop).toBe(300)
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).not.toBeInTheDocument()
+  })
+
+  it('offers Jump to latest when scrolled or when the caret has moved, and jumps on click', () => {
+    const view = renderBar(makeBar({ phase: 'listening', text: 'one two' }), { force: true })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' }) as HTMLTextAreaElement
+    Object.defineProperty(box, 'scrollHeight', { value: 300, configurable: true })
+    Object.defineProperty(box, 'clientHeight', { value: 100, configurable: true })
+    box.scrollTop = 0
+    fireEvent.scroll(box)
+    const jump = screen.getByRole('button', { name: 'Jump to latest' })
+    fireEvent.click(jump)
+    expect(box.scrollTop).toBe(300)
+    expect(box.selectionStart).toBe('one two'.length)
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).not.toBeInTheDocument()
+    view.unmount()
+
+    const caret = renderBar(makeBar({ phase: 'listening', text: 'one two' }), { force: true })
+    const other = screen.getByRole('textbox', { name: 'Dictated text to check' }) as HTMLTextAreaElement
+    other.setSelectionRange(0, 0)
+    fireEvent.click(other)
+    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
+    caret.unmount()
+  })
+
+  it('shows the language select and disables it while listening', () => {
+    const bar = makeBar({ phase: 'listening', language: 'hi' })
+    const view = renderBar(bar, { force: true })
+    const select = screen.getByRole('combobox', { name: 'Language' })
+    expect(select).toHaveValue('hi')
+    expect(select).toBeDisabled()
+    view.unmount()
+
+    const review = makeBar({ phase: 'review', language: 'en' })
+    renderBar(review, { force: true })
+    const open = screen.getByRole('combobox', { name: 'Language' })
+    expect(open).toBeEnabled()
+    fireEvent.change(open, { target: { value: 'mixed' } })
+    expect(review.setLanguage).toHaveBeenCalledWith('mixed')
+  })
+
+  it('renders gaps as 0:12–0:19 missing with Retry that counts again and Type instead, disabled while listening', () => {
+    const listening = makeBar({
+      phase: 'listening',
+      gaps: [{ id: 7, startMs: 12_000, endMs: 19_000, retryable: true }],
+    })
+    const view = renderBar(listening, { force: true })
+    expect(screen.getByText('0:12–0:19 missing')).toBeInTheDocument()
+    const retry = screen.getByRole('button', { name: /counts again/i })
+    const type = screen.getByRole('button', { name: 'Type instead' })
+    expect(retry).toBeDisabled()
+    expect(type).toBeDisabled()
+    view.unmount()
+
+    // DS L2: Retry and Type instead are disabled while writing too.
+    const writing = makeBar({
+      phase: 'writing',
+      gaps: [{ id: 7, startMs: 12_000, endMs: 19_000, retryable: true }],
+    })
+    const writingView = renderBar(writing, { force: true })
+    expect(screen.getByRole('button', { name: /counts again/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Type instead' })).toBeDisabled()
+    writingView.unmount()
+
+    const review = makeBar({
+      phase: 'review',
+      gaps: [{ id: 7, startMs: 12_000, endMs: 19_000, retryable: true }],
+    })
+    renderBar(review, { force: true })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' })
+    fireEvent.click(screen.getByRole('button', { name: /counts again/i }))
+    expect(review.retry).toHaveBeenCalledWith(7)
+    fireEvent.click(screen.getByRole('button', { name: 'Type instead' }))
+    expect(review.dropGap).toHaveBeenCalledWith(7)
+    expect(document.activeElement).toBe(box)
+  })
+
+  it('hides Retry for a gap that cannot be retried and keeps Type instead', () => {
+    renderBar(
+      makeBar({ phase: 'review', gaps: [{ id: 3, startMs: 4_000, endMs: 5_000, retryable: false }] }),
+      { force: true },
+    )
+    expect(screen.getByText('0:04–0:05 missing')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /counts again/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Type instead' })).toBeInTheDocument()
+  })
+
+  it('enables Insert from canInsert, Discard calls discard and carries no Undo insert', () => {
+    const review = makeBar({ phase: 'review', canInsert: true, canUndo: false })
+    const view = renderBar(review, { force: true })
+    const insert = screen.getByRole('button', { name: 'Insert into Paragraph 4' })
+    expect(insert).toBeEnabled()
+    fireEvent.click(insert)
+    expect(review.insert).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(review.discard).toHaveBeenCalledTimes(1)
+    // DS L8: the bar no longer duplicates Undo insert; the header button owns it.
+    expect(screen.queryByRole('button', { name: 'Undo insert' })).not.toBeInTheDocument()
+    view.unmount()
+
+    const undoable = makeBar({ phase: 'review', canInsert: false, canUndo: true })
+    renderBar(undoable, { force: true })
+    expect(screen.getByRole('button', { name: 'Insert into Paragraph 4' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Undo insert' })).not.toBeInTheDocument()
+  })
+
+  it('falls back to this box when the target label is empty', () => {
+    const en = renderBar(
+      makeBar({ phase: 'review', canInsert: true, target: { boxKey: 'p4', label: '', visible: true } }),
+      { force: true },
+    )
+    // DS L5: an empty label must not leave "Insert into " with nothing after it.
+    expect(screen.getByRole('button', { name: 'Insert into this box' })).toBeInTheDocument()
+    en.unmount()
+
+    render(
+      <UiLangProvider value="hi">
+        <DictationBarContext.Provider
+          value={makeBar({ phase: 'review', canInsert: true, target: { boxKey: 'p4', label: '', visible: true } })}
+        >
+          <DictationReviewBar force />
+        </DictationBarContext.Provider>
+      </UiLangProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'इस बॉक्स में जोड़ें' })).toBeInTheDocument()
+  })
+
+  it('marks the body while shown so the phone layout hides the bottom nav, and clears it on hide or unmount', () => {
+    // OP M6 + DS L6: the bar replaces the bottom nav under 639px through a body attribute.
+    const view = renderBar(makeBar(), { force: true })
+    expect(document.body.dataset.dictationBar).toBe('open')
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'idle' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(document.body.dataset.dictationBar).toBeUndefined()
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ phase: 'listening' })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(document.body.dataset.dictationBar).toBe('open')
+    view.unmount()
+    expect(document.body.dataset.dictationBar).toBeUndefined()
+  })
+
+  it('shows the error text in error and paused states', () => {
+    const view = renderBar(
+      makeBar({ phase: 'error', errorText: 'No microphone was found on this device.' }),
+      { force: true },
+    )
+    expect(view.container.querySelector('.dictation-bar__error')).toHaveTextContent(
+      'No microphone was found on this device.',
+    )
+    view.unmount()
+
+    const paused = renderBar(makeBar({ phase: 'paused', errorText: null }), { force: true })
+    expect(paused.container.querySelector('.dictation-bar__error')).toHaveTextContent(
+      'Your time for dictation today is used up. Come back tomorrow.',
+    )
+  })
+
+  it('keeps the focus order in reading order, with no positive tabIndex', () => {
+    const view = renderBar(
+      makeBar({
+        phase: 'review',
+        gaps: [{ id: 1, startMs: 0, endMs: 2_000, retryable: true }],
+        canInsert: true,
+        canUndo: true,
+      }),
+      { force: true },
+    )
+    const select = screen.getByRole('combobox', { name: 'Language' })
+    const box = screen.getByRole('textbox', { name: 'Dictated text to check' })
+    const retry = screen.getByRole('button', { name: /counts again/i })
+    const type = screen.getByRole('button', { name: 'Type instead' })
+    const insert = screen.getByRole('button', { name: 'Insert into Paragraph 4' })
+    const discard = screen.getByRole('button', { name: 'Discard' })
+    // DS L8: the bar carries no Undo insert; only the header does.
+    const ordered = [select, box, retry, type, insert, discard]
+    for (let i = 0; i < ordered.length - 1; i += 1) {
+      const before = ordered[i] as HTMLElement
+      const after = ordered[i + 1] as HTMLElement
+      expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    for (const element of ordered) {
+      const tabIndex = element.getAttribute('tabindex')
+      expect(tabIndex === null || Number(tabIndex) <= 0).toBe(true)
+    }
+    expect(view.container.querySelectorAll('.dictation-bar__sr')).toHaveLength(1)
+  })
+
+  it('positions the bar from visualViewport so it sits above the keyboard on a phone', () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'visualViewport')
+    const listeners: Record<string, () => void> = {}
+    const viewport = {
+      height: 400,
+      offsetTop: 0,
+      addEventListener: (type: string, cb: () => void) => {
+        listeners[type] = cb
+      },
+      removeEventListener: vi.fn(),
+    }
+    Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true })
+    const originalHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true })
+    const view = renderBar(makeBar(), { force: true })
+    const bar = view.container.querySelector('.dictation-bar') as HTMLElement
+    expect(bar.style.getPropertyValue('--dictation-bar-bottom')).toBe('368px')
+    viewport.height = 500
+    act(() => {
+      listeners.resize?.()
+    })
+    expect(bar.style.getPropertyValue('--dictation-bar-bottom')).toBe('268px')
+
+    view.unmount()
+    if (original === undefined) {
+      delete (window as unknown as { visualViewport?: unknown }).visualViewport
+    } else {
+      Object.defineProperty(window, 'visualViewport', original)
+    }
+    Object.defineProperty(window, 'innerHeight', { value: originalHeight, configurable: true })
+  })
+
+  it('speaks Hindi through the interface language with no English left on the bar', () => {
+    const view = render(
+      <UiLangProvider value="hi">
+        <DictationBarContext.Provider
+          value={makeBar({
+            phase: 'review',
+            text: 'पहला भाग',
+            newest: { start: 0, end: 5 },
+            gaps: [{ id: 2, startMs: 12_000, endMs: 19_000, retryable: true }],
+            canInsert: true,
+            canUndo: true,
+            errorText: null,
+          })}
+        >
+          <DictationReviewBar force />
+        </DictationBarContext.Provider>
+      </UiLangProvider>,
+    )
+    expect(screen.getByRole('textbox', { name: 'जाँचने के लिए बोलकर लिखा पाठ' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'भाषा' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Paragraph 4 में जोड़ें' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'छोड़ दें' })).toBeInTheDocument()
+    // DS L8: Undo insert lives in the header, not in the bar.
+    expect(screen.queryByRole('button', { name: 'जोड़ना वापस लें' })).not.toBeInTheDocument()
+    expect(screen.getByText('0:12–0:19 छूटा हुआ')).toBeInTheDocument()
+    expect(screen.getByText('जाँच के लिए तैयार')).toBeInTheDocument()
+    expect(englishLeft(view.container, ['Paragraph 4'])).toEqual([])
+  })
+
+  it('stays visible in review after dictation is switched off, hides Retry and keeps Discard and Insert', () => {
+    // R3 NEW-1 + OP M3: with enabled false the bar holds what was said for Insert or Discard.
+    const off = makeBar({
+      enabled: false,
+      phase: 'review',
+      text: 'kept words',
+      gaps: [{ id: 7, startMs: 12_000, endMs: 19_000, retryable: true }],
+      canInsert: true,
+      errorText: 'Dictation is switched off.',
+    })
+    renderBar(off, { force: true })
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toHaveValue('kept words')
+    // The error line and the polite status announcement both carry the switched-off line.
+    expect(screen.getAllByText('Dictation is switched off.')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /counts again/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Type instead' })).toBeInTheDocument()
+    const insert = screen.getByRole('button', { name: 'Insert into Paragraph 4' })
+    expect(insert).toBeEnabled()
+    fireEvent.click(insert)
+    expect(off.insert).toHaveBeenCalledTimes(1)
+    const discard = screen.getByRole('button', { name: 'Discard' })
+    expect(discard).toBeEnabled()
+    fireEvent.click(discard)
+    expect(off.discard).toHaveBeenCalledTimes(1)
+  })
+
+  it('still hides the bar when disabled outside review', () => {
+    for (const phase of ['idle', 'listening', 'writing', 'paused', 'error'] as const) {
+      const view = renderBar(makeBar({ enabled: false, phase }), { force: true })
+      expect(view.container.firstChild).toBeNull()
+      view.unmount()
+    }
+  })
+})
