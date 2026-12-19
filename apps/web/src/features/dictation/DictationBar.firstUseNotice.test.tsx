@@ -324,6 +324,15 @@ describe('the notice card as a modal', () => {
       expect(document.activeElement).not.toBe(screen.getByLabelText('box-One'))
     })
 
+    it('moves focus to the foot mic on Not now when the box was the opener on a touch screen', async () => {
+      render(harnessTree({ children: <Box /> }))
+      await openCard()
+      await clickInAct('Not now')
+      const mic = document.querySelector<HTMLElement>('.dictation-mic__button')
+      expect(mic).not.toBeNull()
+      expect(document.activeElement).toBe(mic)
+    })
+
     it('says Tap in Hindi', () => {
       render(
         <UiLangProvider value="hi">

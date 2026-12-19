@@ -202,6 +202,21 @@ describe('dictation below the laptop width', () => {
     expect(screen.getByRole('button', { name: 'Insert into Paragraph 4' })).toBeEnabled()
   })
 
+  it.each([
+    ['phone', true],
+    ['wide touch tablet', false],
+  ])('moves focus to the foot mic when Stop cancels a pending request on a %s', (_name, narrow) => {
+    stubScreen(narrow, true)
+    const view = render(tree(makeBar({ phase: 'listening', micStarting: true })))
+    const stop = screen.getByRole('button', { name: 'Stop' })
+    stop.focus()
+    fireEvent.click(stop)
+    view.rerender(tree(makeBar({ phase: 'idle' })))
+    const mic = screen.getByRole('button', { name: 'Dictate' })
+    expect(mic).toHaveClass('dictation-mic__button')
+    expect(document.activeElement).toBe(mic)
+  })
+
   it('keeps the caret where it is when Stop is pressed, and moves focus from the mic to Stop and on to the box', () => {
     stubScreen(true, true)
     const idle = makeBar()

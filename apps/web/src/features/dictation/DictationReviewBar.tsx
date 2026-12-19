@@ -21,7 +21,8 @@ import {
   useDictationBar,
 } from './dictationBar'
 import type { DictationBarLanguage, DictationBarPhase } from './dictationBar'
-import { useFootMic } from './dictationScreen'
+import { FOOT_BARS, readFootOffset, useFootMic } from './dictationScreen'
+import type { FootOffset } from './dictationScreen'
 import './dictationBar.css'
 
 export interface DictationReviewBarProps {
@@ -69,7 +70,9 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const [away, setAway] = useState(false)
   const awayRef = useRef(away)
   awayRef.current = away
-  const [viewportBottom, setViewportBottom] = useState(0)
+  const [bottom, setBottom] = useState(0)
+  const bottomRef = useRef(0)
+  const footRef = useRef<FootOffset>({ px: 0, keyboard: false })
   const narrow = useFootMic()
   // Once the words' box has shown in a listening run it stays until the run ends, so clearing it never hides it
   // under the advocate's caret (PH H1 / M1).
@@ -79,25 +82,33 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const phase: DictationBarPhase = bar?.phase ?? 'idle'
   const listening = phase === 'listening'
   // R3 NEW-1 + OP M3: switched off with text or gaps held, the bar stays in review so Insert or Discard can clear it.
-  const visible =
-    bar !== null && (bar.enabled || phase === 'review') && (DICTATION_BAR_ON || force) && SHOWN_PHASES.has(phase)
-
-  // Track the visual viewport on a phone so the bar sits above the keyboard (decision 10).
+  const shown = bar !== null && (bar.enabled || phase === 'review') && (DICTATION_BAR_ON || force)
+  const visible = shown && SHOWN_PHASES.has(phase)
+  const errorMessage =
+    bar === null
+      ? null
+      : bar.errorText !== null && bar.errorText !== ''
+        ? bar.errorText
+        : phase === 'paused'
+          ? t('dictation.error.paused')
+          : phase === 'error'
+            ? t('dictation.error.unavailable')
+            : null
+  // Screen readers hear Listening, Writing, failures and Ready to review; never timer ticks.
+  let announcement = ''
+  if (bar !== null) {
+    if (errorMessage !== null) announcement = errorMessage
+    else if (phase === 'listening' && bar.micStarting === true) announcement = t('dictation.bar.mic_starting')
+    else if (phase === 'listening') announcement = t('dictation.bar.listening')
+    else if (phase === 'writing') announcement = t('dictation.bar.writing')
+    else if (phase === 'review') announcement = t('dictation.bar.ready_review')
+  }
+  // The polite live region is mounted empty first; the message is written into that same node afterwards, so a
+  // screen reader announces the first line as a change.
+  const [announced, setAnnounced] = useState('')
   useEffect(() => {
-    const viewport = typeof window === 'undefined' ? undefined : window.visualViewport
-    if (viewport === undefined || viewport === null) return undefined
-    const update = (): void => {
-      const bottom = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-      setViewportBottom(Math.round(bottom))
-    }
-    update()
-    viewport.addEventListener('resize', update)
-    viewport.addEventListener('scroll', update)
-    return () => {
-      viewport.removeEventListener('resize', update)
-      viewport.removeEventListener('scroll', update)
-    }
-  }, [])
+    if (announced !== announcement) setAnnounced(announcement)
+  }, [announced, announcement])
 
   const text = bar?.text ?? ''
   const newest = bar?.newest ?? null
@@ -113,6 +124,48 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
 
   const newestKey = newest === null ? '' : `${newest.start}:${newest.end}`
 
+  // Stand above whatever holds the window's foot: a step footer stuck there, as the foot mic does, or the keyboard,
+  // whichever needs the more room. Re-measured on the same triggers the mic uses.
+  useEffect(() => {
+    const measure = (): void => {
+      const foot = readFootOffset(footRef.current)
+      footRef.current = foot
+      let keyboardGap = 0
+      const viewport = typeof window === 'undefined' ? undefined : window.visualViewport
+      if (viewport !== undefined && viewport !== null) {
+        keyboardGap = Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop))
+      }
+      const next = Math.max(foot.px, keyboardGap)
+      if (next !== bottomRef.current) {
+        bottomRef.current = next
+        setBottom(next)
+      }
+    }
+    const viewport = typeof window === 'undefined' ? undefined : window.visualViewport
+    const update = (): void => {
+      measure()
+    }
+    measure()
+    viewport?.addEventListener('resize', update)
+    viewport?.addEventListener('scroll', update)
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, { passive: true })
+    const bodyWatch = typeof MutationObserver === 'function' ? new MutationObserver(update) : null
+    bodyWatch?.observe(document.body, { attributes: true, attributeFilter: ['data-dictation-bar'] })
+    const footWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null
+    for (const footBar of Array.from(document.querySelectorAll(FOOT_BARS))) footWatch?.observe(footBar)
+    // A step footer comes and goes with each step, and starts sticking when the page grows without a scroll.
+    footWatch?.observe(document.querySelector('.app-layout__main') ?? document.body)
+    return () => {
+      viewport?.removeEventListener('resize', update)
+      viewport?.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update)
+      bodyWatch?.disconnect()
+      footWatch?.disconnect()
+    }
+  }, [])
+
   // Focus follows the swap of controls on a narrow screen: from the mic to Stop when listening starts, and from Stop
   // to the words' box when it ends, so a screen reader or keyboard user does not land on <body> (PH M2).
   const stopHadFocusRef = useRef(false)
@@ -120,7 +173,20 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   // on it hands the focus to Stop, as the mic does (PI M-a).
   const dictateHadFocusRef = useRef(false)
   useEffect(() => {
-    if (!visible || !narrow) return
+    if (!visible) {
+      // Stop cancelled a pending microphone request and the bar has gone: the foot mic (or the header Dictate)
+      // takes the focus back instead of leaving it on <body>.
+      if (!stopHadFocusRef.current) return
+      stopHadFocusRef.current = false
+      if (!narrow) return
+      const mic = document.querySelector<HTMLElement>('.dictation-mic__button:not([disabled])')
+      const header = document.querySelector<HTMLElement>(
+        '.dictation-toolbar__button--dictate:not([disabled]):not([hidden])',
+      )
+      ;(mic ?? header)?.focus()
+      return
+    }
+    if (!narrow) return
     if (listening) {
       const active = document.activeElement
       const fromMic = active instanceof HTMLElement && active.classList.contains('dictation-mic__button')
@@ -142,26 +208,18 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
     box.scrollTop = box.scrollHeight
   }, [visible, newestKey, composing])
 
-  if (bar === null || !visible) return null
+  if (bar === null || !shown) return null
+
+  // One empty polite live region stays mounted while the bar is idle or shown; the first message is written into
+  // that same node after it mounts.
+  const status = (
+    <p className="dictation-bar__sr" role="status" aria-live="polite" aria-atomic="true">
+      {announced}
+    </p>
+  )
 
   const clock = formatClock(bar.elapsedMs)
   const level = clampLevel(bar.level)
-  const errorMessage =
-    bar.errorText !== null && bar.errorText !== ''
-      ? bar.errorText
-      : phase === 'paused'
-        ? t('dictation.error.paused')
-        : phase === 'error'
-          ? t('dictation.error.unavailable')
-          : null
-
-  // Screen readers hear Listening, Writing, failures and Ready to review; never timer ticks.
-  let announcement = ''
-  if (errorMessage !== null) announcement = errorMessage
-  else if (phase === 'listening' && bar.micStarting === true) announcement = t('dictation.bar.mic_starting')
-  else if (phase === 'listening') announcement = t('dictation.bar.listening')
-  else if (phase === 'writing') announcement = t('dictation.bar.writing')
-  else if (phase === 'review') announcement = t('dictation.bar.ready_review')
 
   const shownText = composing ? draft : text
   // While listening, no empty box: the words' box appears with the first words (owner, 19 Dec 2026).
@@ -239,11 +297,14 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
       ? t('dictation.preview.insert')
       : t('dictation.bar.insert_into', { label: targetLabel })
 
-  const style = { '--dictation-bar-bottom': `${viewportBottom}px` } as CSSProperties
+  const style = { '--dictation-bar-bottom': `${bottom}px` } as CSSProperties
 
   return (
-    <div className="dictation-bar" style={style} role="region" aria-label={t('dictation.button.dictate')}>
-      <div className="dictation-bar__status">
+    <>
+      {status}
+      {visible ? (
+        <div className="dictation-bar" style={style} role="region" aria-label={t('dictation.button.dictate')}>
+          <div className="dictation-bar__status">
         {listening ? (
           <span className="dictation-bar__bars" aria-hidden="true" data-level={String(level)}>
             {BAR_ROWS.map((row, index) => (
@@ -282,10 +343,6 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
           ))}
         </select>
       </div>
-
-      <p className="dictation-bar__sr" role="status" aria-live="polite" aria-atomic="true">
-        {announcement}
-      </p>
 
       {errorMessage !== null ? <p className="dictation-bar__error">{errorMessage}</p> : null}
 
@@ -424,6 +481,8 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
           ) : null}
         </div>
       )}
-    </div>
+        </div>
+      ) : null}
+    </>
   )
 }
