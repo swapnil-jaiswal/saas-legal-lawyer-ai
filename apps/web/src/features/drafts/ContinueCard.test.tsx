@@ -58,6 +58,16 @@ describe('ContinueCard', () => {
     expect(screen.getAllByRole('button')).toHaveLength(2);
   });
 
+  it('says both labelled dates, earliest first, and Urgent, as the draft\'s row under Due does', () => {
+    const { container } = render(
+      <ContinueCard last={{ ...LAST, dueDate: '2026-12-26', nextDate: '2026-12-27', urgent: true }} onContinue={vi.fn()} onNew={vi.fn()} />,
+    );
+    const lines = [...container.querySelectorAll('.continue-card__event')].map((line) => line.textContent);
+    expect(lines).toEqual(['26 December 2026 · Due', '27 December 2026 · Next hearing']);
+    expect(screen.getByText('Urgent')).toHaveClass('badge', 'badge--danger');
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+  });
+
   it('says no event line for a draft without dates', () => {
     const { container } = render(<ContinueCard last={LAST} onContinue={vi.fn()} onNew={vi.fn()} />);
     expect(container.querySelector('.continue-card__event')).toBeNull();

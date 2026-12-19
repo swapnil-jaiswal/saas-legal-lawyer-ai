@@ -249,6 +249,7 @@ export const SectionCard = ({
             id={`${fieldId}-basis-all`}
             style={controlStyle}
             value=""
+            disabled={busy}
             onChange={(event) => {
               if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
             }}
@@ -332,6 +333,7 @@ export const SectionCard = ({
                             id={`${fieldId}-basis-${paragraph.id}`}
                             style={controlStyle}
                             value={paragraph.basis ?? ''}
+                            disabled={busy}
                             onChange={(event) => onSetBasis(paragraph.id,
                               event.target.value === '' ? null : event.target.value as Basis)}
                           >

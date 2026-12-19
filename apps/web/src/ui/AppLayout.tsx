@@ -45,6 +45,11 @@ export interface AppLayoutFrameProps extends AppLayoutProps {
   currentKind?: 'page' | 'true';
   /** While a draft is open the laptop rail shrinks to a 64 px column of icons with 11 px words under them. */
   railCompact?: boolean;
+  /**
+   * While a modal panel (New draft) is open the bar is inert. It is bound to that state here, where the bar renders,
+   * so the bar the frame draws anew when the window crosses 640 px is inert too, not only the one there at opening.
+   */
+  navInert?: boolean;
 }
 
 /**
@@ -55,7 +60,7 @@ export interface AppLayoutFrameProps extends AppLayoutProps {
  * It also draws the one polite live region of the app (#app-announcer, ui/announce.ts writes into it).
  */
 export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, children,
-  currentKind = 'page', railCompact = false }: AppLayoutFrameProps) {
+  currentKind = 'page', railCompact = false, navInert = false }: AppLayoutFrameProps) {
   const t = useT();
   const navRef = useRef<HTMLElement>(null);
   const wide = useWideFrame();
@@ -90,7 +95,7 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
   // The landmark's name is a catalogue word: English reads "Main", so the screens that go from one page to
   // another and the tests that pin that name find it. It is not a button and not a word the advocate reads.
   const navElement = (
-    <nav ref={navRef} aria-label={t('workspace.nav.main')} className="app-layout__nav">
+    <nav ref={navRef} aria-label={t('workspace.nav.main')} className="app-layout__nav" inert={navInert || undefined}>
       {nav.map((item) => {
         const iconName = Object.prototype.hasOwnProperty.call(NAV_ICONS, item.id) ? NAV_ICONS[item.id] : undefined;
         return (

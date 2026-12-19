@@ -146,6 +146,26 @@ describe('ParagraphEditor: every save path refuses while Save is disabled', () =
     expect(card.getByRole('button', { name: /discard/i })).toBeInTheDocument();
   });
 
+  it('says why a save was refused while the section is drafted, and drops the line once drafting ends', async () => {
+    const onEditParagraph = vi.fn();
+    const { rerender } = render(<SectionsScreen {...screenProps} busy={null} onEditParagraph={onEditParagraph} />);
+    const card = within(screen.getByRole('region', { name: 'Grounds' }));
+    await userEvent.click(card.getByRole('button', { name: 'Edit' }));
+    const box = card.getByRole('textbox', { name: 'Paragraph text' });
+    await userEvent.type(box, ' More.');
+    expect(card.queryByText('Arzi is drafting this section. Save when it finishes.')).not.toBeInTheDocument();
+    rerender(<SectionsScreen {...screenProps} busy="grounds" onEditParagraph={onEditParagraph} />);
+    // Busy alone says nothing new: the line comes with a refused save.
+    expect(card.queryByRole('status')).not.toBeInTheDocument();
+    box.focus();
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(onEditParagraph).not.toHaveBeenCalled();
+    expect(card.getByRole('status')).toHaveTextContent('Arzi is drafting this section. Save when it finishes.');
+    rerender(<SectionsScreen {...screenProps} busy={null} onEditParagraph={onEditParagraph} />);
+    expect(card.queryByText('Arzi is drafting this section. Save when it finishes.')).not.toBeInTheDocument();
+    expect(box).toHaveValue('The ground as drafted. More.');
+  });
+
   it('still saves with Ctrl+Enter when the section is not busy', async () => {
     const onEditParagraph = vi.fn();
     render(<SectionsScreen {...screenProps} busy={null} onEditParagraph={onEditParagraph} />);

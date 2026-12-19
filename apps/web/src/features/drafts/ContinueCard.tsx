@@ -7,9 +7,9 @@ import { useT, useUiLang } from '../../i18n/language';
 import './home.css';
 
 export interface ContinueCardProps {
-  // The draft's dates, when the shell hands them: the card then says the draft's next event, the earlier of the two,
-  // in the words its row under Due uses, so that row need not be said again under Later.
-  last: { id: string; title: string; dueDate?: string | null; nextDate?: string | null } | null;
+  // The draft's dates and its Urgent mark, when the shell hands them: the card then says what the draft's row under Due
+  // says (both labelled dates, earliest first, and Urgent), so that row need not be said again under Later.
+  last: { id: string; title: string; dueDate?: string | null; nextDate?: string | null; urgent?: boolean } | null;
   onContinue(id: string): void;
   onNew(): void;
 }
@@ -25,6 +25,7 @@ const buttonStyle: CSSProperties = {
 };
 
 const eventLineStyle: CSSProperties = { flexBasis: '100%', margin: 0, fontSize: 14, lineHeight: '20px', overflowWrap: 'anywhere' };
+const urgentLineStyle: CSSProperties = { flexBasis: '100%', margin: 0 };
 
 export function ContinueCard({ last, onContinue, onNew }: ContinueCardProps) {
   const t = useT();
@@ -52,17 +53,25 @@ export function ContinueCard({ last, onContinue, onNew }: ContinueCardProps) {
         {t('design_a.new_draft')}
       </button>
       {(() => {
+        // Both labelled dates, earliest first: the day the work is due and the next hearing. On the same day the due
+        // day comes first, as the row's leading line names it.
         const due = last.dueDate ?? null;
         const next = last.nextDate ?? null;
-        const date = due === null ? next : next === null ? due : (next < due ? next : due);
-        if (date === null) return null;
-        const hearing = next !== null && date === next && due !== next;
-        return (
-          <p className="continue-card__event muted" style={eventLineStyle}>
-            {dateInWords(date, lang) ?? date} · {t(hearing ? 'polish_due_drafts.due.event_next' : 'polish_due_drafts.due.event_due')}
+        const dueEvent = due === null ? [] : [{ date: due, key: 'polish_due_drafts.due.event_due' }];
+        const nextEvent = next === null ? [] : [{ date: next, key: 'polish_due_drafts.due.event_next' }];
+        const events = due !== null && next !== null && next < due ? [...nextEvent, ...dueEvent] : [...dueEvent, ...nextEvent];
+        return events.map((event) => (
+          <p key={event.key} className="continue-card__event muted" style={eventLineStyle}>
+            {dateInWords(event.date, lang) ?? event.date} · {t(event.key)}
           </p>
-        );
+        ));
       })()}
+      {last.urgent === true ? (
+        // The Urgent mark the row carries, in words with its colour.
+        <p className="continue-card__urgent" style={urgentLineStyle}>
+          <span className="badge badge--danger" style={{ fontSize: 13 }}>{t('frame.due.urgent')}</span>
+        </p>
+      ) : null}
     </div>
   );
 }

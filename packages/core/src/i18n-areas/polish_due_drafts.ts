@@ -4,7 +4,7 @@ import type { UiCatalogue } from '../signaturesNext'
 
 export const polishDueDraftsWords: UiCatalogue = {
   // Due answers "When?": the leading line names the next event.
-  'polish_due_drafts.due.event_due': { en: 'Due', hi: 'अंतिम तिथि' },
+  'polish_due_drafts.due.event_due': { en: 'Due', hi: 'अंतिम तारीख' },
   'polish_due_drafts.due.event_next': { en: 'Next hearing', hi: 'अगली पेशी' },
   // A draft with no date at all waits under this heading, with a way to give it one.
   'polish_due_drafts.due.no_date': { en: 'No date set', hi: 'कोई तारीख तय नहीं' },

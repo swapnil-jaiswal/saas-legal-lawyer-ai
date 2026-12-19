@@ -8,6 +8,7 @@ import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { SectionsScreenProps } from '../../contract';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { SectionsScreen } from './SectionsScreen';
+import { resetPendingParagraphEdits } from './ParagraphEditor';
 import type { SectionsScreenEditProps } from './SectionsScreen';
 
 const at = '2026-02-01T10:00:00.000Z';
@@ -69,5 +70,26 @@ describe('editing a paragraph in Hindi', () => {
     expect(screen.queryByRole('textbox', { name: 'अनुच्छेद का पाठ' })).not.toBeInTheDocument();
     expect(p.onEditParagraph).not.toHaveBeenCalled();
     expect(englishLeft(document.body, ['The order is quashed.', 'आधार'])).toEqual([]);
+  });
+
+  it('says in Hindi why a save was refused while Arzi drafts the section', async () => {
+    const props = {
+      catalogue, document: 'petition' as const, onDocument: vi.fn(), sections: { grounds: mine },
+      labels: new Map<string, string>(), render: (text: string) => text, baseParagraphs: () => [],
+      busy: null, error: null, onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
+      onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), onEditParagraph: vi.fn(), onUndoParagraphEdit: vi.fn(),
+    } satisfies SectionsScreenProps & SectionsScreenEditProps;
+    const { rerender } = renderHindi(<SectionsScreen {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: 'संपादित करें' }));
+    const box = screen.getByRole('textbox', { name: 'अनुच्छेद का पाठ' });
+    fireEvent.change(box, { target: { value: 'नए शब्द।' } });
+    rerender(<SectionsScreen {...props} busy="grounds" />);
+    box.focus();
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(props.onEditParagraph).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('status').some((line) =>
+      line.textContent === 'Arzi यह खंड लिख रहा है। उसके पूरा होने पर सहेजें।')).toBe(true);
+    // The refused words stay pending in this browser: drop them so no later test opens with them.
+    resetPendingParagraphEdits();
   });
 });

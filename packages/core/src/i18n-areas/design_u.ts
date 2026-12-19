@@ -12,6 +12,6 @@ export const designUWords: UiCatalogue = {
   // line says where the draft surely is and how Drive copies come about, without claiming one.
   'design_u.backup_line_drive_granted': {
     en: 'Saved in this browser. Drive copies are kept when Arzi syncs.',
-    hi: 'इसी ब्राउज़र में सहेजा है। Arzi के सिंक करने पर Drive में भी प्रतियाँ रहती हैं।',
+    hi: 'इसी ब्राउज़र में सहेजा है। जब Arzi सिंक करता है, Drive में भी प्रतियाँ रहती हैं।',
   },
 }
