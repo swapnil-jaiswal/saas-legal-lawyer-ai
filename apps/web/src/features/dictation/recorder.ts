@@ -118,6 +118,12 @@ const DEFAULT_ANALYSER_SIZE = 1024;
 const PAUSE_MS = 400;
 /** The longest start() waits for a suspended AudioContext to run before recording anyway. */
 const RESUME_WAIT_MS = 800;
+/**
+ * The longest stop waits for MediaRecorder's stop event or a blob read before finishing with the bytes already
+ * collected. A recorder that never fires the event (or a read that never settles) must not keep Stop hanging or
+ * the microphone open.
+ */
+const STOP_FALLBACK_MS = 3_000;
 const LATE_PAUSE_MS = 200;
 const LATE_FROM_MS = 8_000;
 /** A level below a fifth of the loudest level of this piece also counts as quiet. */
@@ -318,6 +324,28 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     }
   };
 
+  /**
+   * Waits for `work` no longer than STOP_FALLBACK_MS. Resolves with its value, or `ok: false` when the wait ran
+   * out, so a recorder event or blob read that never settles cannot hold stop() open.
+   */
+  const waitAtMost = async <T>(work: Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
+    let handle: unknown = null;
+    let expired = false;
+    try {
+      return await Promise.race([
+        work.then((value) => ({ ok: true as const, value })),
+        new Promise<{ ok: false }>((resolve) => {
+          handle = deps.timers.setTimeout(() => {
+            expired = true;
+            resolve({ ok: false });
+          }, STOP_FALLBACK_MS);
+        }),
+      ]);
+    } finally {
+      if (handle !== null && !expired) deps.timers.clearTimeout(handle);
+    }
+  };
+
   const emitPiece = async (piece: AudioPiece): Promise<void> => {
     if (piece.bytes.length === 0) return;
     if (piece.durationMs < minDurationMs) return;
@@ -326,12 +354,20 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
 
   const finalizeSession = (session: Session): void => {
     finishChain = finishChain.then(async () => {
-      await session.done;
+      // Bounded: a recorder that never fires stop finishes with the chunks already collected.
+      await waitAtMost(session.done.then(() => true));
+      const chunks = session.chunks;
+      session.chunks = [];
       const watched = session.contextRunning && session.checks > 0 && session.maxGapMs <= MAX_UNWATCHED_MS;
       if (session.peak <= silenceThreshold && watched) return;
       try {
-        const buffers = await Promise.all(session.chunks.map((chunk) => chunk.arrayBuffer()));
-        const parts = buffers.map((buffer) => new Uint8Array(buffer));
+        // Bounded: a blob read that never finishes is reported as a failed piece instead of hanging stop().
+        const read = await waitAtMost(Promise.all(chunks.map((chunk) => chunk.arrayBuffer())));
+        if (!read.ok) {
+          options.onError?.('failed');
+          return;
+        }
+        const parts = read.value.map((buffer) => new Uint8Array(buffer));
         const bytes = concat(parts);
         await emitPiece({ bytes, mime: mime ?? '', durationMs: Math.max(0, Math.round(session.endedAt - session.startedAt)) });
       } catch {
@@ -468,9 +504,11 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
         active = null;
         stopSession(last);
       }
-      // Wait for the recorder events, then for every piece to be built and handed over.
-      await finishChain.catch(() => undefined);
+      // Release the microphone first: the tracks are stopped and the audio graph closed before any wait on
+      // MediaRecorder's stop event or blob reads, which finalizeSession bounds with STOP_FALLBACK_MS.
       await releaseMedia();
+      // Wait for every piece to be built and handed over.
+      await finishChain.catch(() => undefined);
       stoppedCleanly = true;
       // An automatic stop tells the hook it must finish the session; an explicit stop() resolves instead.
       if (reason !== 'stopped') options.onStop?.(reason);
