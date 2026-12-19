@@ -48,6 +48,10 @@ export const dictationWords: UiCatalogue = {
     en: 'Tap a box in the draft first, then tap the mic.',
     hi: 'पहले ड्राफ़्ट के किसी बॉक्स पर टैप करें, फिर माइक पर टैप करें।',
   },
+  'dictation.mic.not_a_box': {
+    en: 'Dictate does not write in this box. Use it in a box for words, such as Bare facts.',
+    hi: '“बोलकर लिखें” इस बॉक्स में नहीं लिखता। इसे शब्दों वाले बॉक्स में इस्तेमाल करें, जैसे “मूल तथ्य”।',
+  },
   'dictation.notice.read_more': { en: 'Read more', hi: 'और पढ़ें' },
   'dictation.notice.read_less': { en: 'Show less', hi: 'कम दिखाएँ' },
   'dictation.notice.not_now': { en: 'Not now', hi: 'अभी नहीं' },
@@ -130,6 +134,12 @@ export const dictationWords: UiCatalogue = {
   'dictation.error.still_recording': {
     en: 'Stop first, then try that part again.',
     hi: 'पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।',
+  },
+
+  // A recording ended with nothing heard: no text and no failed part (Firefox for Android, a muted microphone).
+  'dictation.error.no_speech': {
+    en: 'Nothing was heard. Check that the microphone is not muted or used by another app, then press Dictate to try again.',
+    hi: 'कुछ सुनाई नहीं दिया। जाँचें कि माइक्रोफ़ोन म्यूट न हो और किसी दूसरे ऐप में इस्तेमाल न हो रहा हो, फिर दोबारा कोशिश करने के लिए बोलकर लिखें दबाएँ।',
   },
 
   // DS L5: fallback for a target box with an empty label.

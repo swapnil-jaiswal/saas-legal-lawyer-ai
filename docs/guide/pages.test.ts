@@ -548,9 +548,8 @@ describe('the dictate page', () => {
       'the section instruction, the paragraph editor, each fact, each chronology event and each question answer',
     );
     expect(flat).toContain(
-      "the box for the bare facts, each interview answer, the interim relief, and the diary's order note and to-do",
+      "the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do, and the description of an annexure or a party",
     );
-    expect(flat).not.toContain('impugned order');
     expect(flat).not.toContain('court or judge');
   });
 

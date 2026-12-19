@@ -252,7 +252,7 @@ const PasteHarness = ({ onChange }: { onChange: PasteEntryProps['onChange'] }) =
   )
 }
 
-it('PasteEntry: bare facts takes dictated text at the cursor once and the impugned order has no Dictate', async () => {
+it('PasteEntry: bare facts takes dictated text at the cursor once; the impugned order has no per-box strip', async () => {
   const onChange = vi.fn()
   withProvider(<PasteHarness onChange={onChange} />)
   const order = screen.getByRole('textbox', { name: 'Impugned order' }) as HTMLTextAreaElement

@@ -52,6 +52,8 @@ export interface UseDictationDeps {
   recoveredFailed?: readonly RecoveredFailedPart[];
   /** Called once the recovered parts have been taken into the hook, so the provider can let its copy go. */
   onRecoveredTaken?(): void;
+  /** The clock in milliseconds, used only to measure how long a recording lasted; defaults to Date.now. */
+  now?(): number;
 }
 
 /** Error kinds whose failed part is not retryable: its sound is never kept for a later Try again. */
@@ -80,6 +82,12 @@ export interface DictationApi {
   secondsLeft: number;
   failedCount: number;
   error: DictationErrorKind | null;
+  /**
+   * True when the last recording (at least DICTATION_MIN_MS long) has ended and settled with no failed part and no
+   * text other than spaces, including one whose recorder handed over no piece at all, so the advocate is told that
+   * nothing was heard. Cleared on the next start, on Retry, on discard and on any new text.
+   */
+  noSpeech: boolean;
   start(): Promise<void>;
   stop(): Promise<void>;
   /** Tries the failed part with this id, or every failed part when no id is given. */
@@ -107,6 +115,21 @@ interface Segment {
   endMs: number;
   /** The account that recorded this part, captured at start() (OP L3). */
   accountKey?: string;
+  /** The recording (generation) this part came from; absent for parts recovered after a remount. */
+  generation?: number;
+}
+
+/** What one recording has shown so far, to tell a recording that heard nothing from one that did. */
+interface RecordingWatch {
+  generation: number;
+  /** When the microphone started recording, by deps.now; null until then. */
+  startedAt: number | null;
+  /** Seconds counted by the hook's own timer while recording. */
+  ticks: number;
+  /** Sound the recorder reported for this recording, kept or dropped, readable or not. */
+  audioMs: number;
+  /** True once the recorder reported an error during this recording. */
+  recorderFailed: boolean;
 }
 
 const errorKindIsGone = (segments: readonly Segment[]): boolean =>
@@ -131,6 +154,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const [secondsLeft, setSecondsLeft] = useState(deps.secondsLeftToday);
   const [failedCount, setFailedCount] = useState(0);
   const [error, setError] = useState<DictationErrorKind | null>(null);
+  const [noSpeech, setNoSpeech] = useState(false);
+  const recordingWatchRef = useRef<RecordingWatch | null>(null);
+  const nowRef = useRef(deps.now);
+  nowRef.current = deps.now;
 
   const phaseRef = useRef<DictationState>('idle');
   const segmentsRef = useRef<Segment[]>([]);
@@ -227,6 +254,14 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     if (intervalRef.current !== null) {
       timersRef.current.clearInterval(intervalRef.current);
       intervalRef.current = null;
+    }
+  }, []);
+
+  /** Adds a piece's length to the recording it came from, so a recording's length counts every piece reported. */
+  const noteAudio = useCallback((generation: number, durationMs: number): void => {
+    const watch = recordingWatchRef.current;
+    if (watch !== null && watch.generation === generation && Number.isFinite(durationMs)) {
+      watch.audioMs += Math.max(0, durationMs);
     }
   }, []);
 
@@ -376,6 +411,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         segment.piece = null;
         piece.bytes.fill(0);
         segment.error = undefined;
+        if (result.text.trim() !== '' && aliveRef.current) setNoSpeech(false);
         updateSeconds(result.secondsLeftToday, true);
         publishSegments();
         if (result.secondsLeftToday <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
@@ -423,6 +459,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   /** A recorded piece whose audio could not be read becomes a visible failed part, never a silent loss. */
   const addFailedPiece = useCallback(
     (generation: number, durationMs: number): void => {
+      noteAudio(generation, durationMs);
       if (generationRef.current !== generation) {
         const stopped = stoppedAsFailedRef.current;
         if (stopped !== null && stopped.generation === generation) {
@@ -446,6 +483,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
               error: stopped.kind,
               startMs: stoppedStart,
               endMs: stoppedEnd,
+              generation,
               ...(stoppedAccount === undefined ? {} : { accountKey: stoppedAccount }),
             });
             nextIdRef.current += 1;
@@ -474,17 +512,19 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         error: 'failed',
         startMs,
         endMs,
+        generation,
         ...(accountKey === undefined ? {} : { accountKey }),
       });
       nextIdRef.current += 1;
       publishSegments();
       syncDraining();
     },
-    [publishSegments, syncDraining],
+    [noteAudio, publishSegments, syncDraining],
   );
 
   const enqueuePiece = useCallback(
     (piece: AudioPiece, generation: number): void => {
+      noteAudio(generation, piece.durationMs);
       if (pendingTailRef.current === generation) pendingTailRef.current = null;
       if (closingTailRef.current) closingTailRef.current = false;
       if (generationRef.current !== generation) {
@@ -509,17 +549,23 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
               error: stopped.kind,
               startMs: stoppedStart,
               endMs: stoppedEnd,
+              generation,
               ...(stoppedAccount === undefined ? {} : { accountKey: stoppedAccount }),
             });
             nextIdRef.current += 1;
             publishSegments();
+            syncDraining();
+            return;
           }
         }
+        // Discarded, halted or restarted: the sound is let go now, not left readable in memory (HR M2).
+        piece.bytes.fill(0);
         syncDraining();
         return;
       }
       // A closing hook still accepts the recorder's final piece so its text can arrive as a late part.
       if (!aliveRef.current && !closingRef.current) {
+        piece.bytes.fill(0);
         syncDraining();
         return;
       }
@@ -548,6 +594,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         dispatched: false,
         startMs,
         endMs,
+        generation,
         ...(accountKey === undefined ? {} : { accountKey }),
       };
       nextIdRef.current += 1;
@@ -557,12 +604,34 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         .then(() => sendSegment(segment, generation));
       syncDraining();
     },
-    [publishSegments, sendSegment, syncDraining],
+    [noteAudio, publishSegments, sendSegment, syncDraining],
   );
+
+  /**
+   * Once a recording has ended and every piece it produced has settled: a recording of at least DICTATION_MIN_MS
+   * with no failed part and no text other than spaces is reported as noSpeech, never left without a word.
+   */
+  const reportNoSpeech = useCallback((generation: number, endedAt: number): void => {
+    const watch = recordingWatchRef.current;
+    if (watch === null || watch.generation !== generation) return;
+    recordingWatchRef.current = null;
+    // Discarded, halted, restarted or stopped by a refusal meanwhile: not a recording that simply heard nothing.
+    if (!aliveRef.current || generationRef.current !== generation || watch.recorderFailed) return;
+    if (watch.startedAt === null) return;
+    const lastedMs = Math.max(endedAt - watch.startedAt, watch.ticks * 1000, watch.audioMs);
+    if (!(lastedMs >= DICTATION_MIN_MS)) return;
+    // Words or a failed part from any recording still in review: the bar is not empty, so it does not say that
+    // nothing was heard (HR M3).
+    const live = segmentsRef.current.filter((segment) => !segment.removed);
+    if (live.some((segment) => segment.state !== 'done' || segment.text.trim() !== '')) return;
+    setNoSpeech(true);
+  }, []);
 
   const finishRecording = useCallback(async (awaitTail = true): Promise<void> => {
     if (finishingRef.current !== null) return finishingRef.current;
     const task = (async () => {
+      const finishingGeneration = generationRef.current;
+      const endedAt = (nowRef.current ?? Date.now)();
       clearTimer();
       if (phaseRef.current === 'recording' || phaseRef.current === 'asking') setPhaseSafe('finishing');
       const recorder = recorderRef.current;
@@ -589,6 +658,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       await chainRef.current.catch(() => undefined);
       syncDraining();
       settlePhase();
+      reportNoSpeech(finishingGeneration, endedAt);
     })();
     finishingRef.current = task;
     try {
@@ -596,7 +666,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     } finally {
       finishingRef.current = null;
     }
-  }, [clearTimer, setPhaseSafe, settlePhase, syncDraining]);
+  }, [clearTimer, reportNoSpeech, setPhaseSafe, settlePhase, syncDraining]);
   finishRecordingRef.current = finishRecording;
 
   const handleAutoStop = useCallback(
@@ -631,6 +701,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     // OP L3: the account key is captured now, so a late reply is keyed under the account that recorded it.
     accountByGenerationRef.current.set(generation, deps.accountKey);
+    recordingWatchRef.current = { generation, startedAt: null, ticks: 0, audioMs: 0, recorderFailed: false };
+    if (aliveRef.current) setNoSpeech(false);
     // A stopped recording's last piece may still arrive after this new start: keep its refusal marker until then.
     forcedPausedRef.current = false;
     // Whatever was already received stays: a new recording continues after it.
@@ -647,6 +719,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         },
         onError: (code) => {
           if (code !== 'failed' || phaseRef.current !== 'recording') return;
+          const watch = recordingWatchRef.current;
+          if (watch !== null && watch.generation === generation) watch.recorderFailed = true;
           if (aliveRef.current) setError('failed');
           void finishRecording().then(() => {
             if (!aliveRef.current) return;
@@ -679,9 +753,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         return;
       }
       setPhaseSafe('recording');
+      const watching = recordingWatchRef.current;
+      if (watching !== null && watching.generation === generation) watching.startedAt = (nowRef.current ?? Date.now)();
       clearTimer();
       intervalRef.current = deps.timers.setInterval(() => {
         if (phaseRef.current !== 'recording') return;
+        const watch = recordingWatchRef.current;
+        if (watch !== null && watch.generation === generation) watch.ticks += 1;
         const next = secondsRef.current - 1;
         updateSeconds(next);
         if (next <= 0) {
@@ -735,6 +813,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           (id === undefined || segment.id === id),
       );
       if (failed.length === 0) return;
+      if (aliveRef.current) setNoSpeech(false);
       const generation = generationRef.current;
       setPhaseSafe('finishing');
       for (const segment of failed) {
@@ -848,7 +927,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       setParts([]);
       setFailedCount(0);
       setError(null);
+      setNoSpeech(false);
     }
+    recordingWatchRef.current = null;
     setPhaseSafe('idle');
   }, [clearTimer, setPhaseSafe, syncDraining]);
 
@@ -942,5 +1023,5 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     };
   }, [handOverFailed, syncDraining]);
 
-  return { state: phase, level, text, parts, secondsLeft, failedCount, error, start, stop, retryFailed, dropFailed, halt, discard };
+  return { state: phase, level, text, parts, secondsLeft, failedCount, error, noSpeech, start, stop, retryFailed, dropFailed, halt, discard };
 };

@@ -139,6 +139,11 @@ const PEAK_FRACTION = 0.2;
  * A piece is treated as silent only when the page watched it closely enough to know: a stalled main thread runs
  * no level checks, so a long hole between two checks could hide speech and the piece must be kept, not dropped.
  */
+/**
+ * Any level above this shows the meter works: a dead analyser reads exactly zero, a quiet room a little noise on both
+ * the byte and the float reader (one 16-bit step is 3e-5 on the float reader, so the line is zero itself; HS M1).
+ */
+const METER_ALIVE = 0;
 const MAX_UNWATCHED_MS = 2_000;
 /** An AnalyserNode's fftSize is a power of two in this range. */
 const MIN_ANALYSER_SIZE = 32;
@@ -229,6 +234,26 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   /** One buffer per sample format, kept between polls so a check allocates only when the window grows. */
   let byteBuffer = new Uint8Array(0);
   let floatBuffer = new Float32Array(0);
+  /**
+   * True once a level check in this recording read anything above exact zero. Some browsers (Firefox for Android)
+   * report a running AudioContext whose analyser reads exactly zero although the recorder captures speech; such a
+   * meter cannot tell silence from speech, so no piece is dropped as silent until the meter is seen to work. A quiet
+   * room on a working microphone still reads a little noise, so its silence is dropped as before (HR H1).
+   */
+  let meterWorks = false;
+  /** Pieces called silent before the meter was seen to work: sent at stop if it never is, else dropped. */
+  let heldSilent: AudioPiece[] = [];
+  /**
+   * Hands on the held pieces before a later piece or failure, so the hook's timeline keeps the spoken order: a
+   * working meter called them silent, so they were, and are let go; a dead one could not judge, so they are sent.
+   */
+  const flushHeld = (): void => {
+    if (heldSilent.length === 0) return;
+    const held = heldSilent;
+    heldSilent = [];
+    if (meterWorks) for (const piece of held) piece.bytes.fill(0);
+    else for (const piece of held) options.onPiece(piece);
+  };
 
   const now = (): number => deps.now();
 
@@ -384,9 +409,11 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       const chunks = session.chunks;
       session.chunks = [];
       const watched = session.contextRunning && session.checks > 0 && session.maxGapMs <= MAX_UNWATCHED_MS;
-      if (session.peak <= silenceThreshold && watched) return;
+      const silent = session.peak <= silenceThreshold && watched;
+      if (silent && meterWorks) return;
       if (durationMs < minDurationMs) return;
       if (chunks.length === 0) {
+        flushHeld();
         reportFailedPiece(durationMs);
         return;
       }
@@ -394,17 +421,27 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
         // Bounded: a blob read that never finishes is reported as a failed piece instead of hanging stop().
         const read = await waitUntil(Promise.all(chunks.map((chunk) => chunk.arrayBuffer())), deadline);
         if (!read.ok) {
-          reportFailedPiece(durationMs);
+          flushHeld();
+        reportFailedPiece(durationMs);
           return;
         }
         const parts = read.value.map((buffer) => new Uint8Array(buffer));
         const bytes = concat(parts);
         if (bytes.length === 0) {
-          reportFailedPiece(durationMs);
+          flushHeld();
+        reportFailedPiece(durationMs);
           return;
         }
+        if (silent && !meterWorks) {
+          heldSilent.push({ bytes, mime: mime ?? '', durationMs });
+          return;
+        }
+        // A piece that is "not silent" only because it was not watched proves nothing about the meter: the held
+        // pieces go first, in order (HR M1).
+        flushHeld();
         options.onPiece({ bytes, mime: mime ?? '', durationMs });
       } catch {
+        flushHeld();
         reportFailedPiece(durationMs);
       }
     });
@@ -513,6 +550,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     let quietEnough = false;
     if (measured) {
       if (level > session.peak) session.peak = level;
+      if (level > METER_ALIVE) meterWorks = true;
       const quietBelow = Math.max(silenceThreshold, session.peak * PEAK_FRACTION);
       if (level >= quietBelow) session.quietSince = at;
       const pauseMs = elapsed >= LATE_FROM_MS ? LATE_PAUSE_MS : PAUSE_MS;
@@ -547,6 +585,12 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       await releaseMedia();
       // Wait for every piece to be built and handed over.
       await finishChain.catch(() => undefined);
+      // The meter never heard a sound in the whole recording: it cannot be trusted, so the held pieces go to the
+      // speech service in order instead of being lost without a word.
+      const held = heldSilent;
+      heldSilent = [];
+      if (meterWorks) for (const piece of held) piece.bytes.fill(0);
+      else for (const piece of held) options.onPiece(piece);
       stoppedCleanly = true;
       // An automatic stop tells the hook it must finish the session; an explicit stop() resolves instead.
       if (reason !== 'stopped') options.onStop?.(reason);

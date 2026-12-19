@@ -9,10 +9,26 @@ import type { CSSProperties, FC } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../i18n/language'
 import { useDictationBar } from './dictationBar'
+import { dictationBoxes } from './dictationBoxes'
 import { FOOT_BARS, readFootOffset, useTouchScreen } from './dictationScreen'
 import type { FootOffset } from './dictationScreen'
 
 const NUDGE_MS = 4000
+
+/**
+ * True when the focus is in a field the advocate types in that is not a Dictate box: the mic was tapped from a box
+ * Dictate cannot write in. The dictation bar's own fields do not count.
+ */
+const typingInOtherField = (): boolean => {
+  const el = typeof document === 'undefined' ? null : document.activeElement
+  if (!(el instanceof HTMLElement) || el === document.body) return false
+  if (dictationBoxes.has(el) || el.closest('.dictation-bar') !== null) return false
+  if (el instanceof HTMLTextAreaElement) return true
+  if (el instanceof HTMLInputElement) {
+    return !['button', 'checkbox', 'radio', 'submit', 'reset', 'file', 'range', 'color', 'image', 'hidden'].includes(el.type)
+  }
+  return el.isContentEditable
+}
 
 export interface DictationMicButtonProps {
   /** The id of the header line that names the box ("Dictate into …"), read as the mic's description. */
@@ -26,7 +42,7 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   const [foot, setFoot] = useState<FootOffset>(() => readFootOffset())
   const footRef = useRef(foot)
   footRef.current = foot
-  const [nudge, setNudge] = useState(false)
+  const [nudge, setNudge] = useState<false | 'no_box' | 'not_a_box'>(false)
   const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -95,7 +111,8 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   const style = {
     bottom: foot.px > 0 ? `${foot.px + 12}px` : 'calc(12px + env(safe-area-inset-bottom, 0px))',
   } as CSSProperties
-  const nudgeText = t(touch ? 'dictation.mic.no_box_touch' : 'dictation.mic.no_box')
+  const nudgeText =
+    nudge === 'not_a_box' ? t('dictation.mic.not_a_box') : t(touch ? 'dictation.mic.no_box_touch' : 'dictation.mic.no_box')
 
   const mic = (
     <div
@@ -104,9 +121,9 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     >
       {/* The live region is always there, empty until a nudge, so screen readers hear the words when they come. */}
       <p className="visually-hidden" role="status">
-        {nudge ? nudgeText : ''}
+        {nudge !== false ? nudgeText : ''}
       </p>
-      {nudge ? (
+      {nudge !== false ? (
         <p className="dictation-mic__nudge" aria-hidden="true">
           {nudgeText}
         </p>
@@ -121,8 +138,12 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
           event.preventDefault()
         }}
         onClick={() => {
-          if (bar.target === null) {
-            setNudge(true)
+          // The focus stays in the box the advocate tapped (mousedown is held back), so a box Dictate cannot write in
+          // is named as such instead of asking for a tap already made, and the words never go to an earlier box
+          // the advocate is no longer looking at (HR L5).
+          const otherField = typingInOtherField()
+          if (bar.target === null || otherField) {
+            setNudge(otherField ? 'not_a_box' : 'no_box')
             if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
             nudgeTimer.current = setTimeout(() => {
               setNudge(false)

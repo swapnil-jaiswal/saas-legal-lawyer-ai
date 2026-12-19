@@ -242,6 +242,9 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
   if (!listening) editorShownRef.current = false
   else if (shownText !== '' || composing) editorShownRef.current = true
   const showEditor = !listening || editorShownRef.current
+  // A recording that heard nothing keeps the bar up for its error line only: no empty words' box to check.
+  const nothingHeard =
+    phase === 'error' && bar.errorText === t('dictation.error.no_speech') && text === '' && bar.gaps.length === 0
   // Below the laptop width the header's Stop and Dictate are hidden: Stop stands here while listening, where the
   // mic was, and Dictate stands beside Insert and Discard once the words are back, to say more (PH H2).
   const stopHere = narrow && listening
@@ -375,31 +378,33 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
 
       {phase === 'writing' ? <p className="dictation-bar__writing">{t('dictation.bar.writing')}</p> : null}
 
-      <div className="dictation-bar__editor" hidden={!showEditor}>
-        {newest !== null ? (
-          <div className="dictation-bar__mirror" aria-hidden="true">
-            {text.slice(0, Math.max(0, newest.start))}
-            <mark key={newestKey} className="dictation-bar__newest">
-              {text.slice(newest.start, newest.end)}
-            </mark>
-            {text.slice(newest.end)}
-          </div>
-        ) : null}
-        <textarea
-          ref={textareaRef}
-          className="dictation-bar__text"
-          aria-label={t('dictation.bar.text_label')}
-          rows={3}
-          value={shownText}
-          onChange={handleChange}
-          onScroll={handleScroll}
-          onSelect={handleCaretMove}
-          onKeyUp={handleCaretMove}
-          onClick={handleCaretMove}
-          onCompositionStart={handleCompositionStart}
-          onCompositionEnd={handleCompositionEnd}
-        />
-      </div>
+      {nothingHeard ? null : (
+        <div className="dictation-bar__editor" hidden={!showEditor}>
+          {newest !== null ? (
+            <div className="dictation-bar__mirror" aria-hidden="true">
+              {text.slice(0, Math.max(0, newest.start))}
+              <mark key={newestKey} className="dictation-bar__newest">
+                {text.slice(newest.start, newest.end)}
+              </mark>
+              {text.slice(newest.end)}
+            </div>
+          ) : null}
+          <textarea
+            ref={textareaRef}
+            className="dictation-bar__text"
+            aria-label={t('dictation.bar.text_label')}
+            rows={3}
+            value={shownText}
+            onChange={handleChange}
+            onScroll={handleScroll}
+            onSelect={handleCaretMove}
+            onKeyUp={handleCaretMove}
+            onClick={handleCaretMove}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
+          />
+        </div>
+      )}
 
       {bar.gaps.length > 0 ? (
         <ul className="dictation-bar__gaps">

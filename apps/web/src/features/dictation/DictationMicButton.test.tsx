@@ -8,6 +8,7 @@ import { DictationBarContext } from './dictationBar'
 import type { DictationBar } from './dictationBar'
 import { DictationReviewBar } from './DictationReviewBar'
 import { DictationToolbar } from './DictationToolbar'
+import { dictationBoxes } from './dictationBoxes'
 import { readFootOffset } from './dictationScreen'
 
 /** The mic's own live region: always there, filled only by a nudge. */
@@ -109,6 +110,39 @@ describe('dictation below the laptop width', () => {
     })
     expect(micStatus()).toHaveTextContent('')
     expect(document.querySelector('.dictation-mic__nudge')).toBeNull()
+    view.unmount()
+  })
+
+  it('says plainly that Dictate does not write in a focused box it cannot use, and does not start', () => {
+    stubScreen(true, true)
+    const bar = makeBar({ target: null })
+    const view = render(tree(bar))
+    const other = document.createElement('input')
+    other.type = 'text'
+    document.body.appendChild(other)
+    other.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(bar.start).not.toHaveBeenCalled()
+    expect(micStatus()).toHaveTextContent('Dictate does not write in this box. Use it in a box for words, such as Bare facts.')
+    other.remove()
+    view.unmount()
+  })
+
+  it('does not start into an earlier box while the focus is in a field Dictate does not write in', () => {
+    stubScreen(true, true)
+    const bar = makeBar()
+    const view = render(tree(bar))
+    const other = document.createElement('input')
+    other.type = 'text'
+    document.body.appendChild(other)
+    other.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(bar.start).not.toHaveBeenCalled()
+    expect(micStatus()).toHaveTextContent('Dictate does not write in this box.')
+    dictationBoxes.add(other)
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(bar.start).toHaveBeenCalledTimes(1)
+    other.remove()
     view.unmount()
   })
 

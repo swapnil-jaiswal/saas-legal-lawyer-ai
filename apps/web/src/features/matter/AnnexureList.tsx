@@ -1,7 +1,7 @@
 // The annexure list editor. Controlled: every change leaves through onChange. A label is never typed here; every
 // label comes from the template through the one rule in @arzi/core/annexures, so no court format is written in this
 // file and the workspace and this list never number an annexure differently.
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Annexure } from '@arzi/core/matter';
 import { formatNumber } from '@arzi/core/numbering';
@@ -12,6 +12,7 @@ import type { T } from '../../contractNext';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
+import { BoxDictation } from '../dictation/BoxDictation';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -75,7 +76,9 @@ interface AnnexureRowProps {
 const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemove }: AnnexureRowProps) => {
   const fieldId = useId();
   const dateId = `${fieldId}-date`;
+  const descriptionRef = useRef<HTMLInputElement | null>(null);
   const t = useT();
+  const descriptionLabel = t('annexures.list.description');
 
   return (
     <li style={cardStyle}>
@@ -83,14 +86,23 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-description`}>
-          {t('annexures.list.description')}
+          {descriptionLabel}
         </label>
         <input
           id={`${fieldId}-description`}
+          ref={descriptionRef}
           style={controlStyle}
           type="text"
           value={annexure.description}
           onChange={(event) => onPatch({ description: event.target.value })}
+        />
+        <BoxDictation
+          boxRef={descriptionRef}
+          value={annexure.description}
+          onChange={(next) => onPatch({ description: next })}
+          boxKey={`annexure:${annexure.id}:description`}
+          label={annexure.label.trim() === '' ? descriptionLabel : `${annexure.label}: ${descriptionLabel}`}
+          tab="brief"
         />
       </div>
 

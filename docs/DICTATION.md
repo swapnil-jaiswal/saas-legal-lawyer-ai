@@ -63,7 +63,7 @@ when the office has switched dictation on. This page says what it does, the rule
 - The recorder watches the sound level every 100 milliseconds. Once a piece is at least 15 seconds old, a drop
   below the silence threshold closes that piece and starts the next on the same microphone stream before the old
   one stops, so no sound is lost at a cut.
-- A piece with no sound above the silence threshold is dropped, not sent.
+- A piece with no sound above the silence threshold is dropped, not sent, once the sound meter is seen to work. A meter that reads exactly zero for the whole recording (Firefox for Android) cannot judge, so its pieces are sent at Stop rather than lost. A microphone muted at the device also reads zero, so its silence is sent too and the advocate sees "Nothing was heard".
 - Pieces are sent one at a time, in order. Their text is joined in the same order. A failed piece keeps the rest
   of the text and offers "Try again" or "Leave it out"; its seconds still count.
 
