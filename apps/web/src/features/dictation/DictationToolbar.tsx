@@ -5,8 +5,9 @@
 // - "Dictate into <label>", "Click where you want the words to go." or "Show <label>" as a button;
 // - the shortcut is fixed Ctrl+Shift+Y (Cmd+Shift+Y on a Mac) with aria-keyshortcuts, and Escape never acts;
 // - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FC } from 'react'
+import { DictationNoticeSheet } from './DictationNoticeSheet'
 import { useT } from '../../i18n/language'
 import {
   DICTATION_BAR_ON,
@@ -31,17 +32,33 @@ const isMac = (): boolean => {
   return /Mac OS X|iPhone|iPad|iPod/i.test(agent) && !/Windows|Android|Linux/i.test(agent)
 }
 
+const TOUCH_QUERY = '(hover: none) and (pointer: coarse)'
+
+/** True on a touch-only screen (a phone or tablet without a mouse): no shortcut badge and "Tap" wording there. */
+const useTouchScreen = (): boolean => {
+  const read = (): boolean =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_QUERY).matches
+  const [touch, setTouch] = useState(read)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+    const query = window.matchMedia(TOUCH_QUERY)
+    const onChange = (): void => {
+      setTouch(query.matches)
+    }
+    query.addEventListener?.('change', onChange)
+    return () => {
+      query.removeEventListener?.('change', onChange)
+    }
+  }, [])
+  return touch
+}
+
 export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) => {
   const bar = useDictationBar()
   const firstUse = useDictationFirstUseNotice()
   const t = useT()
   const noticeOpen = firstUse !== null && firstUse.open
-  const noticeTitleId = useId()
-  const noticeTitleRef = useRef<HTMLParagraphElement | null>(null)
-  // The notice takes the focus to its heading, as the per-box DictateButton notice does.
-  useEffect(() => {
-    if (noticeOpen) noticeTitleRef.current?.focus()
-  }, [noticeOpen])
+  const touch = useTouchScreen()
 
   // The document shortcut reads the newest phase and actions without re-binding on every render.
   const phaseRef = useRef<DictationBarPhase>('idle')
@@ -157,7 +174,9 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
         ) : null}
 
         {target === null ? (
-          <span className="dictation-toolbar__target">{t('dictation.bar.choose_target')}</span>
+          <span className="dictation-toolbar__target">
+            {t(touch ? 'dictation.bar.choose_target_touch' : 'dictation.bar.choose_target')}
+          </span>
         ) : null}
 
         {bar.canUndo ? (
@@ -176,7 +195,7 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
           </button>
         ) : null}
 
-        {switchedOff ? null : (
+        {switchedOff || touch ? null : (
           <kbd className="dictation-toolbar__shortcut" aria-hidden="true">
             {shortcutLabel}
           </kbd>
@@ -185,33 +204,16 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
 
       <p className="dictation-toolbar__minutes">{minutesLine}</p>
 
-      {/* H1: the same first-use notice the per-box DictateButton shows, before the first start on a device. */}
+      {/* H1: the first-use notice before the first start on a device, as a modal card over a dimmed page. */}
       {noticeOpen && firstUse !== null ? (
-        <div className="dictate__notice" role="group" aria-labelledby={noticeTitleId}>
-          <p id={noticeTitleId} ref={noticeTitleRef} tabIndex={-1} className="dictate__notice-title">
-            {t('dictation.notice.title')}
-          </p>
-          <p className="dictate__note">{t('dictation.notice.text')}</p>
-          <div className="dictate__notice-actions">
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => {
-                firstUse.accept()
-              }}
-            >
-              {t('dictation.notice.continue')}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                firstUse.cancel()
-              }}
-            >
-              {t('dictation.notice.cancel')}
-            </button>
-          </div>
-        </div>
+        <DictationNoticeSheet
+          onContinue={() => {
+            firstUse.accept()
+          }}
+          onNotNow={() => {
+            firstUse.cancel()
+          }}
+        />
       ) : null}
     </div>
   )

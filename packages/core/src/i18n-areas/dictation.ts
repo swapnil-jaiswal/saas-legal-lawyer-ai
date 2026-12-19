@@ -28,6 +28,19 @@ export const dictationWords: UiCatalogue = {
   },
   'dictation.notice.continue': { en: 'Continue', hi: 'आगे बढ़ें' },
   'dictation.notice.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+  // The same notice in short, for the card over the page; "Read more" shows dictation.notice.text in full.
+  'dictation.notice.short_1': {
+    en: 'Your voice goes through Arzi to Cloudflare\'s speech service to become text.',
+    hi: 'आपकी आवाज़ पाठ में बदलने के लिए Arzi से होकर Cloudflare की वाणी सेवा तक जाती है।',
+  },
+  'dictation.notice.short_2': { en: 'Arzi does not keep the sound.', hi: 'Arzi आवाज़ नहीं रखता।' },
+  'dictation.notice.short_3': {
+    en: 'Names you say, and personal words you save, go to the speech service as they are.',
+    hi: 'आप जो नाम बोलते हैं और जो व्यक्तिगत शब्द सहेजते हैं, वे वैसे ही वाणी सेवा तक जाते हैं।',
+  },
+  'dictation.notice.read_more': { en: 'Read more', hi: 'और पढ़ें' },
+  'dictation.notice.read_less': { en: 'Show less', hi: 'कम दिखाएँ' },
+  'dictation.notice.not_now': { en: 'Not now', hi: 'अभी नहीं' },
 
   // The recording row.
   'dictation.live.stopped': { en: 'Recording stopped', hi: 'रिकॉर्डिंग रुक गई' },
@@ -115,6 +128,10 @@ export const dictationWords: UiCatalogue = {
   'dictation.bar.choose_target': {
     en: 'Click where you want the words to go.',
     hi: 'जहाँ आप शब्द रखना चाहते हैं, वहाँ क्लिक करें।',
+  },
+  'dictation.bar.choose_target_touch': {
+    en: 'Tap where you want the words to go.',
+    hi: 'जहाँ आप शब्द रखना चाहते हैं, वहाँ टैप करें।',
   },
   'dictation.bar.show_target': { en: 'Show {label}', hi: '{label} दिखाएँ' },
   'dictation.bar.listening': { en: 'Listening', hi: 'सुन रहा है' },
