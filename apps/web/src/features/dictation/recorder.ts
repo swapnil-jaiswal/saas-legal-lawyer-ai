@@ -139,8 +139,11 @@ const PEAK_FRACTION = 0.2;
  * A piece is treated as silent only when the page watched it closely enough to know: a stalled main thread runs
  * no level checks, so a long hole between two checks could hide speech and the piece must be kept, not dropped.
  */
-/** A level above this shows the meter works: a dead analyser reads exactly zero, a quiet room a little noise. */
-const METER_ALIVE = 1e-4;
+/**
+ * Any level above this shows the meter works: a dead analyser reads exactly zero, a quiet room a little noise on both
+ * the byte and the float reader (one 16-bit step is 3e-5 on the float reader, so the line is zero itself; HS M1).
+ */
+const METER_ALIVE = 0;
 const MAX_UNWATCHED_MS = 2_000;
 /** An AnalyserNode's fftSize is a power of two in this range. */
 const MIN_ANALYSER_SIZE = 32;
@@ -240,6 +243,17 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   let meterWorks = false;
   /** Pieces called silent before the meter was seen to work: sent at stop if it never is, else dropped. */
   let heldSilent: AudioPiece[] = [];
+  /**
+   * Hands on the held pieces before a later piece or failure, so the hook's timeline keeps the spoken order: a
+   * working meter called them silent, so they were, and are let go; a dead one could not judge, so they are sent.
+   */
+  const flushHeld = (): void => {
+    if (heldSilent.length === 0) return;
+    const held = heldSilent;
+    heldSilent = [];
+    if (meterWorks) for (const piece of held) piece.bytes.fill(0);
+    else for (const piece of held) options.onPiece(piece);
+  };
 
   const now = (): number => deps.now();
 
@@ -399,6 +413,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       if (silent && meterWorks) return;
       if (durationMs < minDurationMs) return;
       if (chunks.length === 0) {
+        flushHeld();
         reportFailedPiece(durationMs);
         return;
       }
@@ -406,29 +421,27 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
         // Bounded: a blob read that never finishes is reported as a failed piece instead of hanging stop().
         const read = await waitUntil(Promise.all(chunks.map((chunk) => chunk.arrayBuffer())), deadline);
         if (!read.ok) {
-          reportFailedPiece(durationMs);
+          flushHeld();
+        reportFailedPiece(durationMs);
           return;
         }
         const parts = read.value.map((buffer) => new Uint8Array(buffer));
         const bytes = concat(parts);
         if (bytes.length === 0) {
-          reportFailedPiece(durationMs);
+          flushHeld();
+        reportFailedPiece(durationMs);
           return;
         }
         if (silent && !meterWorks) {
           heldSilent.push({ bytes, mime: mime ?? '', durationMs });
           return;
         }
-        if (heldSilent.length > 0) {
-          const held = heldSilent;
-          heldSilent = [];
-          // A working meter called the held pieces silent, so they were. A piece that is "not silent" only because
-          // it was not watched proves nothing about the meter: the held pieces go first, in order (HR M1).
-          if (meterWorks) for (const piece of held) piece.bytes.fill(0);
-          else for (const piece of held) options.onPiece(piece);
-        }
+        // A piece that is "not silent" only because it was not watched proves nothing about the meter: the held
+        // pieces go first, in order (HR M1).
+        flushHeld();
         options.onPiece({ bytes, mime: mime ?? '', durationMs });
       } catch {
+        flushHeld();
         reportFailedPiece(durationMs);
       }
     });

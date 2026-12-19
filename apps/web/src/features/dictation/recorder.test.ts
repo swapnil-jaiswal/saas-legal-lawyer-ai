@@ -487,6 +487,9 @@ describe('recorder', () => {
     const total = m.pieces.reduce((sum, piece) => sum + piece.durationMs, 0);
     // Before the fix the first, held piece (about 6 s) was zeroed and dropped, leaving about 15 s.
     expect(total).toBeGreaterThanOrEqual(20_000);
+    // The held piece (about 6 s) comes first.
+    expect(m.pieces[0]?.durationMs ?? 0).toBeGreaterThanOrEqual(5_500);
+    expect(m.pieces[0]?.durationMs ?? 0).toBeLessThanOrEqual(7_500);
     expect(m.pieces.every((piece) => piece.bytes.some((b) => b !== 0))).toBe(true);
   });
 
