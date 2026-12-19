@@ -478,7 +478,7 @@ body[data-dictation-bar="open"] .dictation-mic {
 }
 
 /* The page keeps room at its foot so the mic never sits over its last lines. */
-body[data-dictation-mic="on"]:not([data-dictation-bar="open"]) .app-layout__main {
+body[data-dictation-mic="on"] .app-layout__main {
   padding-bottom: 112px;
 }
 

@@ -547,9 +547,9 @@ test('at 375 px the mic stands at the foot and Stop takes its place in the liste
   expect(micBox.y + micBox.height, 'the mic ends inside the window').toBeLessThanOrEqual(812);
   expect(micBox.height).toBeGreaterThanOrEqual(44);
   const nav = await page.locator('.app-layout__nav').boundingBox();
-  if (nav !== null && nav.y > 812 / 2) {
-    expect(micBox.y + micBox.height, 'the mic stands above the bottom navigation').toBeLessThanOrEqual(nav.y + 1);
-  }
+  expect(nav, 'a phone has a bottom navigation').not.toBeNull();
+  expect(nav!.y, 'the navigation stands at the foot').toBeGreaterThan(812 / 2);
+  expect(micBox.y + micBox.height, 'the mic stands above the bottom navigation').toBeLessThanOrEqual(nav!.y + 1);
   // The page can scroll a long way; the mic stays at the foot.
   await page.mouse.wheel(0, 2000);
   await expect(mic).toBeInViewport();

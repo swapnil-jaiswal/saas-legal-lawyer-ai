@@ -116,11 +116,16 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   // Focus follows the swap of controls on a narrow screen: from the mic to Stop when listening starts, and from Stop
   // to the words' box when it ends, so a screen reader or keyboard user does not land on <body> (PH M2).
   const stopHadFocusRef = useRef(false)
+  // The bar's own Dictate (review, error, paused) unmounts when listening starts; a keyboard or screen-reader press
+  // on it hands the focus to Stop, as the mic does (PI M-a).
+  const dictateHadFocusRef = useRef(false)
   useEffect(() => {
     if (!visible || !narrow) return
     if (listening) {
       const active = document.activeElement
-      if (active instanceof HTMLElement && active.classList.contains('dictation-mic__button')) stopRef.current?.focus()
+      const fromMic = active instanceof HTMLElement && active.classList.contains('dictation-mic__button')
+      if (fromMic || dictateHadFocusRef.current) stopRef.current?.focus()
+      dictateHadFocusRef.current = false
       return
     }
     if (stopHadFocusRef.current) {
@@ -405,7 +410,8 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
               onMouseDown={(event) => {
                 event.preventDefault()
               }}
-              onClick={() => {
+              onClick={(event) => {
+                dictateHadFocusRef.current = document.activeElement === event.currentTarget
                 bar.start()
               }}
             >

@@ -202,6 +202,26 @@ describe('dictation below the laptop width', () => {
   })
 })
 
+describe('focus from the bar\'s Dictate', () => {
+  let before: typeof window.matchMedia
+  beforeEach(() => {
+    before = window.matchMedia
+  })
+  afterEach(() => {
+    window.matchMedia = before
+  })
+
+  it('moves to Stop when the bar\'s Dictate is pressed from the keyboard', () => {
+    stubScreen(true, false)
+    const view = render(tree(makeBar({ phase: 'review', text: 'Words' })))
+    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate' })
+    again.focus()
+    fireEvent.click(again)
+    view.rerender(tree(makeBar({ phase: 'listening', text: 'Words' })))
+    expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus()
+  })
+})
+
 describe('where the mic stands', () => {
   const realViewport = window.visualViewport
   const setViewport = (height: number, scale = 1): void => {
