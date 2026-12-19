@@ -337,7 +337,7 @@ describe('the wired boxes', () => {
     }
   })
 
-  it('PasteEntry bare facts reaches onChange once at the cursor and the impugned order has no Dictate', async () => {
+  it('PasteEntry bare facts and the impugned order each reach onChange once at the cursor', async () => {
     const onChange = vi.fn()
     withProvider(
       <PasteEntry
@@ -354,20 +354,19 @@ describe('the wired boxes', () => {
         busy={false}
       />,
     )
-    const order = screen.getByRole('textbox', { name: 'Impugned order' }) as HTMLTextAreaElement
-    fireEvent.focus(order)
-    expect(order.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false)
-    expect(screen.queryByRole('button', { name: 'Dictate: Impugned order' })).toBeNull()
-    // L5: only the header's one Dictate button, whatever its accessible name.
+    // L5: only the header's one Dictate button, whatever its accessible name; no per-box strip.
     expect(screen.getAllByRole('button', { name: /^Dictate/ })).toHaveLength(1)
-    // Focusing the impugned order does not make it a target: the header still asks for a box.
-    expect(barMaybe()?.target).toBeNull()
-    expect(screen.getByText('Click where you want the words to go.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Dictate: Impugned order' })).toBeNull()
 
     const facts = screen.getByRole('textbox', { name: 'Bare facts' }) as HTMLTextAreaElement
     await dictateAndInsert(facts, 'Bare facts', 5)
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith({ bareFacts: 'Facts dictated words' })
+
+    // Chrome on Android (owner, 20 Dec 2026): a tap in the impugned order box makes it the target too.
+    const order = screen.getByRole('textbox', { name: 'Impugned order' }) as HTMLTextAreaElement
+    fireEvent.focus(order)
+    expect(barMaybe()?.target?.label).toBe('Impugned order')
   })
 
   it('Interview every answer box and the relief box reach their handler once', async () => {
