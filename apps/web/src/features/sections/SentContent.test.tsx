@@ -41,6 +41,8 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
 const passageText = (authorityId: string, passageId: string): string | null =>
   (authorityId === 'a1' && passageId === 's1' ? PASSAGE : null);
 const mapOf = (m: MatterBodyV1): MaskMap => buildMaskMapFromParties(m.parties);
+/** The registered parties, as the workspace hands them to the send sheet: hidden words left out. */
+const partiesOf = (m: MatterBodyV1) => m.parties.filter((party) => party.hidden !== true);
 
 /** The masked body as the app sends it for a fresh draft of the facts. */
 const maskedDraft = (m: MatterBodyV1 = matter()): string => {
@@ -56,12 +58,20 @@ const maskedRevise = (instruction = 'Make it shorter.', m: MatterBodyV1 = matter
 describe('SentContent', () => {
   it('shows the masked facts under their heading and never the real name', () => {
     const json = maskedDraft();
-    const { container } = render(<SentContent json={json} />);
+    const { container } = render(<SentContent json={json} parties={partiesOf(matter())} />);
     expect(screen.getByRole('heading', { level: 3, name: 'Section to prepare' })).toBeInTheDocument();
     expect(screen.getByText('Facts')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Facts being sent' })).toBeInTheDocument();
-    expect(screen.getByText('[[PARTY_1]] paid the fee on 3 March 2030.')).toBeInTheDocument();
-    expect(screen.getByText('03.03.2030 — Fee paid by [[PARTY_1]]')).toBeInTheDocument();
+    // The party token is drawn in the readable view as its role chip ("Petitioner 1"), with a brass outline.
+    const chips = container.querySelectorAll('[data-token="[[PARTY_1]]"]');
+    expect(chips).toHaveLength(3);
+    for (const chip of chips) {
+      expect(chip.textContent).toBe('Petitioner 1');
+      expect(chip.getAttribute('style')).toContain('1px solid var(--brass)');
+    }
+    const lines = [...container.querySelectorAll('.sent-content__part li')].map((li) => li.textContent);
+    expect(lines).toContain('Petitioner 1 paid the fee on 3 March 2030.');
+    expect(lines).toContain('03.03.2030 — Fee paid by Petitioner 1');
     expect(screen.getByRole('heading', { level: 3, name: 'Quoted passages' })).toBeInTheDocument();
     expect(screen.getByText(PASSAGE)).toBeInTheDocument();
     expect(screen.getByText('Invented Board v. Invented Clerk, (2031) 4 ZQX 912')).toBeInTheDocument();
@@ -71,6 +81,30 @@ describe('SentContent', () => {
     expect(container.textContent).not.toContain('Zorvan');
     expect(container.textContent).not.toContain('Quillfeather');
     expect(json).not.toContain('Zorvan');
+  });
+
+  it('names each party token by its role and number: two petitioners and one respondent', () => {
+    const two = matter({
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: NAME, aliases: [], description: 'teacher' },
+        { id: 'pb', role: 'respondent', order: 2, name: 'Invented Board', aliases: [], description: 'board' },
+        { id: 'pc', role: 'petitioner', order: 3, name: 'Invented Trust', aliases: [], description: 'trust' },
+      ],
+    });
+    const request = buildSectionRequest({ m: two, matterId: 'mat-4', sectionId: 'facts', instruction: null,
+      requestId: 'req-4', passageText });
+    const json = JSON.stringify(maskDeep(request, mapOf(two)));
+    const { container } = render(<SentContent json={json} parties={partiesOf(two)} />);
+    const partiesPart = screen.getByRole('heading', { level: 3, name: 'Parties as described' }).parentElement as HTMLElement;
+    expect(partiesPart.textContent).toContain('Petitioner 1 — teacher');
+    expect(partiesPart.textContent).toContain('Respondent 1 — board');
+    expect(partiesPart.textContent).toContain('Petitioner 2 — trust');
+    // The readable view is at 18 px on 28 px lines; the exact body behind the fold still holds the raw token.
+    const line = container.querySelector('.sent-content__part li') as HTMLElement;
+    expect(line).toHaveStyle({ fontSize: '18px', lineHeight: '28px' });
+    fireEvent.click(screen.getByRole('button', { name: 'View exact technical text' }));
+    expect(screen.getByLabelText('Body to be sent').textContent).toContain('[[PARTY_1]]');
+    expect(container.textContent).not.toContain('Zorvan');
   });
 
   it('shows the instruction of a revision in its own part', () => {
@@ -117,13 +151,15 @@ describe('SentContent', () => {
 
   it('reads its headings in Hindi and keeps the masked data unchanged', () => {
     const json = maskedRevise();
-    const { container } = renderHindi(<SentContent json={json} />);
+    const { container } = renderHindi(<SentContent json={json} parties={partiesOf(matter())} />);
     expect(screen.getByRole('heading', { name: 'तैयार किया जाने वाला खंड' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'भेजे जाने वाले तथ्य' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'आपके निर्देश' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'उद्धृत अंश' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'पूरा तकनीकी पाठ देखें' })).toBeInTheDocument();
-    expect(screen.getByText('[[PARTY_1]] paid the fee on 3 March 2030.')).toBeInTheDocument();
+    // The readable view names the token in Hindi role words; the raw token stays in the exact text behind the fold.
+    const hindiLines = [...container.querySelectorAll('.sent-content__part li')].map((li) => li.textContent);
+    expect(hindiLines).toContain('याचिकाकर्ता 1 paid the fee on 3 March 2030.');
     const body = JSON.parse(json) as {
       matter: { facts: { text: string }[]; chronology: { dateText: string; event: string }[];
         parties: { name: string; description: string }[]; reliefSought: string };
@@ -137,6 +173,8 @@ describe('SentContent', () => {
       ...body.matter.chronology.map((one) => `${one.dateText} — ${one.event}`),
       body.instruction,
       ...body.matter.parties.map((one) => `${one.name} — ${one.description}`),
+      // The same data words beside the chip that replaced the token: the chip itself is Hindi role words.
+      'paid the fee on 3 March 2030.', '03.03.2030 — Fee paid by', '— teacher',
       body.matter.reliefSought,
       ...body.current.paragraphs.map((one) => one.text),
       ...body.authorities.flatMap((one) => [`${one.title}, ${one.citation}`, ...one.passages.map((p) => p.text)]),
@@ -170,9 +208,16 @@ describe('SentContent', () => {
     const request = buildSectionRequest({ m: full, matterId: 'mat-3', sectionId: 'grounds', instruction: 'Add the witness.',
       requestId: 'req-3', passageText });
     const json = JSON.stringify(maskDeep(request, mapOf(full)));
-    const { container } = render(<SentContent json={json} />);
-    // The readable view is every part above the technical fold; the fold stays closed.
-    const readable = [...container.querySelectorAll('.sent-content__part')].map((part) => part.textContent ?? '').join('\n');
+    const { container } = render(<SentContent json={json} parties={partiesOf(full)} />);
+    // The readable view is every part above the technical fold; the fold stays closed. Each party token is read back
+    // as the raw token it stands for, so the check covers every string the body carries and the chips drawn for it.
+    const readable = [...container.querySelectorAll('.sent-content__part')].map((part) => {
+      const copy = part.cloneNode(true) as HTMLElement;
+      for (const chip of [...copy.querySelectorAll('[data-token]')]) {
+        chip.replaceWith(chip.getAttribute('data-token') ?? '');
+      }
+      return copy.textContent ?? '';
+    }).join('\n');
     const strings: { key: string; text: string }[] = [];
     const walk = (value: unknown, key: string): void => {
       if (typeof value === 'string') strings.push({ key, text: value });
@@ -200,9 +245,91 @@ describe('SentContent', () => {
       expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument();
     }
     expect(screen.getByText('A witness, Corvel Ashbury, saw the notice torn.')).toBeInTheDocument();
-    expect(screen.getByText('Because [[PARTY_1]] was never heard.')).toBeInTheDocument();
+    // The same token is a readable chip in the readable view and the raw marker only in the exact text.
+    expect(container.querySelector('[data-token="[[PARTY_1]]"]')?.textContent).toBe('Petitioner 1');
+    const readableLines = [...container.querySelectorAll('.sent-content__part li, .sent-content__part p')]
+      .map((line) => line.textContent ?? '');
+    expect(readableLines).toContain('Because Petitioner 1 was never heard.');
     expect(container.textContent).not.toContain('Zorvan');
     expect(screen.getByRole('button', { name: 'View exact technical text' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  // The chips follow the masker's numbering (buildMaskMapFromParties), never the order of the body's party rows: the
+  // body lists hidden words among the parties and carries no relatives and no chosen-role flag.
+  const chipsOf = (container: HTMLElement): Record<string, string> => Object.fromEntries(
+    [...container.querySelectorAll('[data-token]')].map((chip) => [chip.getAttribute('data-token') ?? '', chip.textContent ?? '']));
+  const factLines = (container: HTMLElement): string[] => {
+    const part = screen.getByRole('heading', { level: 3, name: 'Facts being sent' }).parentElement as HTMLElement;
+    expect(container.contains(part)).toBe(true);
+    return [...part.querySelectorAll('li')].map((li) => li.textContent ?? '');
+  };
+
+  it('leaves a hidden word stored between parties as its token and names every party by the masked number', () => {
+    const m = matter({
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: NAME, aliases: [], description: 'teacher' },
+        { id: 'hw', role: 'other_person', order: 2, name: 'Vellmora', aliases: [], description: '', hidden: true },
+        { id: 'pb', role: 'respondent', order: 3, name: 'Tarnel Brixwood', aliases: [], description: 'officer' },
+        { id: 'pc', role: 'respondent', order: 4, name: 'Ossian Velkmarsh', aliases: [], description: 'clerk' },
+      ],
+      facts: [{ id: 'f1', text: `${NAME} met Tarnel Brixwood and Ossian Velkmarsh at Vellmora.`, source: 'advocate',
+        status: 'confirmed', quote: null, createdAt: NOW }],
+      chronology: [],
+    });
+    const json = maskedDraft(m);
+    // The masker numbers the real parties first and the hidden word last.
+    expect(json).toContain('[[PARTY_1]] met [[PARTY_2]] and [[PARTY_3]] at [[PARTY_4]].');
+    const { container } = render(<SentContent json={json} parties={partiesOf(m)} />);
+    expect(chipsOf(container)).toEqual({
+      '[[PARTY_1]]': 'Petitioner 1', '[[PARTY_2]]': 'Respondent 1', '[[PARTY_3]]': 'Respondent 2',
+    });
+    expect(factLines(container)).toContain('Petitioner 1 met Respondent 1 and Respondent 2 at [[PARTY_4]].');
+    expect(container.querySelector('[data-token="[[PARTY_4]]"]')).toBeNull();
+    expect(container.textContent).not.toContain('Other person');
+    expect(container.textContent).not.toContain('Vellmora');
+  });
+
+  it('gives a party whose role is not chosen no chip and does not count it among the role numbers', () => {
+    const m = matter({
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: NAME, aliases: [], description: 'teacher', roleChosen: false },
+        { id: 'pb', role: 'petitioner', order: 2, name: 'Tarnel Brixwood', aliases: [], description: 'officer' },
+      ],
+      facts: [{ id: 'f1', text: `${NAME} wrote to Tarnel Brixwood.`, source: 'advocate', status: 'confirmed', quote: null,
+        createdAt: NOW }],
+      chronology: [],
+    });
+    const json = maskedDraft(m);
+    expect(json).toContain('[[PARTY_1]] wrote to [[PARTY_2]].');
+    const { container } = render(<SentContent json={json} parties={partiesOf(m)} />);
+    expect(chipsOf(container)).toEqual({ '[[PARTY_2]]': 'Petitioner 1' });
+    expect(factLines(container)).toContain('[[PARTY_1]] wrote to Petitioner 1.');
+  });
+
+  it('never gives a relative named inside a party entry the label of a party', () => {
+    const m = matter({
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: `${NAME} S/o Balmir Qoshelle`, aliases: [], description: 'teacher' },
+        { id: 'pb', role: 'respondent', order: 2, name: 'Tarnel Brixwood', aliases: [], description: 'officer' },
+      ],
+      facts: [{ id: 'f1', text: `Balmir Qoshelle saw Tarnel Brixwood.`, source: 'advocate', status: 'confirmed',
+        quote: null, createdAt: NOW }],
+      chronology: [],
+    });
+    const json = maskedDraft(m);
+    // The relative takes the number after the parties.
+    expect(json).toContain('[[PARTY_3]] saw [[PARTY_2]].');
+    const { container } = render(<SentContent json={json} parties={partiesOf(m)} />);
+    expect(chipsOf(container)['[[PARTY_3]]']).toBeUndefined();
+    expect(chipsOf(container)['[[PARTY_2]]']).toBe('Respondent 1');
+    expect(factLines(container)).toContain('[[PARTY_3]] saw Respondent 1.');
+    expect(container.textContent).not.toContain('Qoshelle');
+  });
+
+  it('draws no chip at all when no register is handed in', () => {
+    const { container } = render(<SentContent json={maskedDraft()} />);
+    expect(container.querySelector('[data-token]')).toBeNull();
+    expect(factLines(container)).toContain('[[PARTY_1]] paid the fee on 3 March 2030.');
   });
 
   it('puts words the body carries without a heading of their own under "Also sent"', () => {

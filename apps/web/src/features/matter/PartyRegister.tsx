@@ -1,5 +1,6 @@
-// The party register: one row per party ("Petitioner 1 · name · Edit") with the mask label as a small badge. Edit
-// opens the party in a side sheet for that party alone. Controlled: every change leaves through onChange and nothing
+// The party register: one 64 px row per party ("Petitioner 1 · name", "masked" in small grey, one Edit at right).
+// Edit opens the party in a side sheet for that party alone; moving and removing live in that sheet, and so does the
+// mask code (final polish). Controlled: every change leaves through onChange and nothing
 // here keeps a copy of a name. Every party's name and aliases are always masked ([[PARTY_<n>]], n = 1.. over all
 // parties by order), so the row shows the label code gives it and there is no control to turn that off.
 import { useEffect, useRef, useState } from 'react';
@@ -15,9 +16,14 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: 8,
   maxWidth: '100%',
+  minHeight: 64,
   marginBottom: 0,
-  padding: '12px 0',
+  padding: '8px 0',
   borderTop: '1px solid var(--line)',
 };
 
@@ -26,6 +32,7 @@ const rowMainStyle: CSSProperties = {
   flexWrap: 'wrap',
   alignItems: 'center',
   gap: 8,
+  flex: '1 1 auto',
   minWidth: 0,
   maxWidth: '100%',
   overflowWrap: 'anywhere',
@@ -33,7 +40,7 @@ const rowMainStyle: CSSProperties = {
 
 const nameStyle: CSSProperties = { fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' };
 
-const maskStyle: CSSProperties = { overflowWrap: 'anywhere' };
+const maskStyle: CSSProperties = { fontSize: 12, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
 
 const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -45,7 +52,7 @@ const buttonStyle: CSSProperties = {
   gap: 6,
 };
 
-const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 };
+const editStyle: CSSProperties = { ...buttonStyle, flex: '0 0 auto', marginInlineStart: 'auto' };
 
 let sequence = 0;
 
@@ -68,18 +75,13 @@ const roleLabelKey = (role: PartyRole): string =>
 
 interface PartyRowProps {
   party: Party;
-  position: number;
   // The role word with its number ("Petitioner 1"), or null while a new party still waits for its role.
   roleText: string | null;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
   editRef(button: HTMLButtonElement | null): void;
   onEdit(): void;
-  onMove(by: -1 | 1): void;
-  onRemove(): void;
 }
 
-const PartyRow = ({ party, position, roleText, canMoveUp, canMoveDown, editRef, onEdit, onMove, onRemove }: PartyRowProps) => {
+const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   const t = useT();
   const unchosen = roleText === null;
   return (
@@ -90,28 +92,13 @@ const PartyRow = ({ party, position, roleText, canMoveUp, canMoveDown, editRef, 
         </span>
         <span aria-hidden="true">·</span>
         <span className="party-row__name" style={nameStyle}>{party.name}</span>
-        <span aria-hidden="true">·</span>
-        <button type="button" ref={editRef} style={buttonStyle} onClick={onEdit}>
-          <Icon name="pencil" size={16} />
-          {t('stagesix_parties.edit')}
-        </button>
-        <span className="badge mask-token" style={maskStyle}>{maskLabel(position)}</span>
+        {/* Every party is masked; the row says so in small grey words and the sheet shows the code. */}
+        <span className="party-row__masked" style={maskStyle}>{t('polish_entry.masked')}</span>
       </div>
-
-      <div className="party-row__actions" style={buttonRowStyle}>
-        <button type="button" style={buttonStyle} disabled={!canMoveUp} onClick={() => onMove(-1)}>
-          <Icon name="arrow-up" size={16} />
-          {t('parties.register.move_up')}
-        </button>
-        <button type="button" style={buttonStyle} disabled={!canMoveDown} onClick={() => onMove(1)}>
-          <Icon name="arrow-down" size={16} />
-          {t('parties.register.move_down')}
-        </button>
-        <button type="button" style={buttonStyle} onClick={onRemove}>
-          <Icon name="trash-2" size={16} />
-          {t('parties.register.remove')}
-        </button>
-      </div>
+      <button type="button" ref={editRef} style={editStyle} onClick={onEdit}>
+        <Icon name="pencil" size={16} />
+        {t('stagesix_parties.edit')}
+      </button>
     </li>
   );
 };
@@ -122,10 +109,18 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const editRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const returnFocusId = useRef<string | null>(null);
+  const focusAdd = useRef(false);
 
   // Closing the sheet returns the focus to the Edit button that opened it.
   useEffect(() => {
-    if (editingId !== null || returnFocusId.current === null) return;
+    if (editingId !== null) return;
+    if (focusAdd.current) {
+      // A party removed from its sheet has no Edit button left: the focus goes to Add party.
+      focusAdd.current = false;
+      document.getElementById('party-register-add')?.focus();
+      return;
+    }
+    if (returnFocusId.current === null) return;
     const button = editRefs.current[returnFocusId.current];
     returnFocusId.current = null;
     button?.focus();
@@ -192,7 +187,8 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
     return { party, position: index, roleText: `${t(roleLabelKey(party.role))} ${ordinal}` };
   });
 
-  const editing = ordered.find((party) => party.id === editingId) ?? null;
+  const editingIndex = ordered.findIndex((party) => party.id === editingId);
+  const editing = editingIndex < 0 ? null : ordered[editingIndex] ?? null;
   const editingRoleChosen = editing === null ? true : editing.roleChosen !== false;
 
   return (
@@ -208,18 +204,13 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('parties.register.empty')}</p>
       ) : (
         <ul style={listStyle}>
-          {rows.map(({ party, position, roleText }) => (
+          {rows.map(({ party, roleText }) => (
             <PartyRow
               key={party.id}
               party={party}
-              position={position}
               roleText={roleText}
-              canMoveUp={position > 0}
-              canMoveDown={position < ordered.length - 1}
               editRef={(button) => { editRefs.current[party.id] = button; }}
               onEdit={() => openEdit(party.id)}
-              onMove={(by) => move(position, by)}
-              onRemove={() => remove(party.id)}
             />
           ))}
         </ul>
@@ -236,6 +227,17 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
           if (editing !== null) patch(editing.id, change);
         }}
         onClose={closeEdit}
+        maskCode={editing === null ? undefined : maskLabel(editingIndex)}
+        canMoveUp={editingIndex > 0}
+        canMoveDown={editingIndex >= 0 && editingIndex < ordered.length - 1}
+        onMove={(by) => move(editingIndex, by)}
+        onRemove={() => {
+          if (editing === null) return;
+          // The sheet closes with the party; the focus goes to Add party, since the row's Edit is gone.
+          returnFocusId.current = null;
+          focusAdd.current = true;
+          remove(editing.id);
+        }}
       />
     </div>
   );

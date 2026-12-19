@@ -161,7 +161,7 @@ describe('SectionsScreen: the revision instruction', () => {
     sections: { grounds }, labels: new Map(), render: (t) => t, baseParagraphs: () => [], busy: null, error: null,
     onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
     onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), onInstruction: vi.fn(), ...over });
-  const box = () => within(region('Grounds')).getByRole('textbox', { name: 'Revision instruction' });
+  const box = () => within(region('Grounds')).getByRole('textbox', { name: 'Tell Arzi what to change' });
 
   it('reports every keystroke to the workspace', () => {
     const p = props();

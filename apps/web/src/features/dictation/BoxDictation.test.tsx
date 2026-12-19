@@ -274,9 +274,9 @@ describe('the wired boxes', () => {
         onSetBasis={vi.fn()}
       />,
     )
-    const box = screen.getByRole('textbox', { name: 'Revision instruction' }) as HTMLTextAreaElement
+    const box = screen.getByRole('textbox', { name: 'Tell Arzi what to change' }) as HTMLTextAreaElement
     // PB1: the bar's name for a section's instruction box carries the section title.
-    await dictateAndInsert(box, 'Grounds: revision instruction', 13)
+    await dictateAndInsert(box, 'Grounds: what to change', 13)
     expect(onInstruction).toHaveBeenCalledTimes(1)
     expect(onInstruction).toHaveBeenCalledWith('Make it short dictated words')
   })

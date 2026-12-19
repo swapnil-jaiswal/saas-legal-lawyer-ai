@@ -441,3 +441,39 @@
     display: none;
   }
 }
+
+/* Final polish: while a draft is open the laptop rail is a 64 px column of icons with 13 px words, so the draft's
+   own brief rail and paper start near the left edge. Every item keeps its 44 px target and its focus ring. */
+@media (min-width: 1024px) {
+  .app-layout.app-layout--rail-compact {
+    --rail: 64px;
+  }
+
+  .app-layout--rail-compact .app-layout__nav {
+    padding: 0.75rem 4px;
+  }
+
+  .app-layout--rail-compact .app-layout__nav button.app-layout__nav-item,
+  .app-layout--rail-compact .app-layout__nav button.app-layout__nav-item:first-child {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 6px 2px;
+    font-size: 13px;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .app-layout--rail-compact .app-layout__nav-word {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* A phone: the account's address is read in Settings, under Account; the header keeps the wordmark and Sign out. */
+@media (max-width: 639.98px) {
+  .app-layout__email {
+    display: none;
+  }
+}

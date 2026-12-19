@@ -24,10 +24,20 @@ const DATA = ['Invented land matter', 'Writ petition', 'Allahabad High Court',
 describe('DraftOverview in Hindi', () => {
   it('reads the figures, the next date and the continue button in Hindi', () => {
     const view = renderHindi(<DraftOverview {...filled} />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Invented land matter' })).toBeInTheDocument();
+    expect(screen.queryByText('Invented land matter')).not.toBeInTheDocument();
     expect(screen.getByText('7 में से 3 खंड तैयार')).toBeInTheDocument();
     expect(screen.getByText('अगली पेशी: 10 February 2027')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'आगे बढ़ें: पक्षकार' })).toBeInTheDocument();
+    expect(englishLeft(view.container, DATA)).toEqual([]);
+  });
+
+  it('reads "Add order and facts" and the facts waiting line in Hindi', () => {
+    const first = renderHindi(<DraftOverview {...filled} empty continueTo={{ kind: 'step', step: 'order' }} />);
+    expect(screen.getByRole('button', { name: 'आदेश और तथ्य जोड़ें' })).toBeInTheDocument();
+    first.unmount();
+    const view = renderHindi(<DraftOverview {...filled} continueTo={{ kind: 'step', step: 'facts' }} />);
+    expect(screen.getByText('तथ्य तैयार · जाँच बाकी')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'तथ्य जाँचें' })).toBeInTheDocument();
     expect(englishLeft(view.container, DATA)).toEqual([]);
   });
 

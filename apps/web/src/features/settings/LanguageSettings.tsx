@@ -28,7 +28,9 @@ const styles = {
   input: { margin: 0, flex: '0 0 auto' },
   label: { minWidth: 0, overflowWrap: 'anywhere' },
   note: { margin: '0 0 16px', maxWidth: '100%', overflowWrap: 'anywhere' },
-  warning: { margin: '0 0 16px', maxWidth: '100%', color: 'var(--warn)', overflowWrap: 'anywhere' },
+  more: { margin: '0 0 16px', maxWidth: '100%' },
+  moreSummary: { minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer', fontSize: 15 },
+  legacyNote: { margin: '4px 0 0', maxWidth: '100%', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere' },
   sound: { margin: '0 0 16px', maxWidth: '100%', minWidth: 0 },
 } as const satisfies Record<string, CSSProperties>;
 
@@ -130,26 +132,31 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
         </label>
       </div>
 
-      <div style={styles.option}>
-        {/* Shusha is not offered at all: the box is always off and cannot be changed, and the warning says why. */}
-        <input
-          id={legacyId}
-          type="checkbox"
-          checked={false}
-          disabled
-          aria-describedby={legacyWarningId}
-          onChange={() => {
-            // Kept controlled: the setting is fixed, so the handler has nothing to do.
-          }}
-          style={styles.input}
-        />
-        <label htmlFor={legacyId} style={styles.label}>
-          {t('settings.legacy_font')}
-        </label>
-      </div>
-      <p id={legacyWarningId} className="callout callout--warn" style={styles.warning}>
-        {t('settings.legacy_font_warning')}
-      </p>
+      {/* The legacy font is kept as a working option, made quiet: it sits collapsed under one heading and the warning
+          reads as plain grey text instead of a coloured callout. */}
+      <details style={styles.more}>
+        <summary style={styles.moreSummary}>{t('polish_q.more_typing_options')}</summary>
+        <div style={styles.option}>
+          {/* Shusha is not offered at all: the box is always off and cannot be changed, and the warning says why. */}
+          <input
+            id={legacyId}
+            type="checkbox"
+            checked={false}
+            disabled
+            aria-describedby={legacyWarningId}
+            onChange={() => {
+              // Kept controlled: the setting is fixed, so the handler has nothing to do.
+            }}
+            style={styles.input}
+          />
+          <label htmlFor={legacyId} style={styles.label}>
+            {t('settings.legacy_font')}
+          </label>
+        </div>
+        <p id={legacyWarningId} className="muted" style={styles.legacyNote}>
+          {t('settings.legacy_font_warning')}
+        </p>
+      </details>
 
       {/* The last block of the language settings: the switch of stream S4B, with its state and its help panel. It is
           drawn only where the app hands it a state, so a screen that has no listener shows no switch. */}

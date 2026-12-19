@@ -114,9 +114,9 @@ const InstructionHarness = ({ onInstruction }: { onInstruction(next: string): vo
 it('SectionCard instruction: dictated text lands at the cursor once, stays in the saved instruction and refocuses', async () => {
   const onInstruction = vi.fn()
   withProvider(<InstructionHarness onInstruction={onInstruction} />)
-  const box = screen.getByRole('textbox', { name: 'Revision instruction' }) as HTMLTextAreaElement
+  const box = screen.getByRole('textbox', { name: 'Tell Arzi what to change' }) as HTMLTextAreaElement
   // PB1: the bar's name for a section's instruction box carries the section title, so one screen's boxes differ.
-  await dictateInto(box, 'Grounds: revision instruction', 'please', 13)
+  await dictateInto(box, 'Grounds: what to change', 'please', 13)
   const expected = 'Make it short please'
   expect(onInstruction).toHaveBeenCalledTimes(1)
   expect(onInstruction).toHaveBeenCalledWith(expected)

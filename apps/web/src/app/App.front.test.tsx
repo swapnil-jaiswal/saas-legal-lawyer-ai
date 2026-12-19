@@ -98,7 +98,7 @@ const openDraft = async (title = TITLE): Promise<void> => {
 const workspaceHeading = (): HTMLElement | null => document.getElementById('workspace-heading');
 
 /** Opens the "Draft actions" menu of the workspace header, where Close and the delete control live (decision A-30). */
-const openDraftActions = async (name = 'Draft actions'): Promise<void> => {
+const openDraftActions = async (name = 'More'): Promise<void> => {
   const menu = await screen.findByRole('button', { name });
   if (menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
 };
@@ -149,7 +149,7 @@ describe('a draft that is open is the only thing on the page', () => {
     // Nothing of the drafts view: no meter, no Drive box, no new-draft form, no list, no due list.
     expectNotOnScreen(screen.queryByText(/drafts used/));
     expect(screen.queryByRole('button', { name: 'Connect Google Drive' })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Case title' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Status' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Drafts' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Due' })).toBeNull();
@@ -312,7 +312,7 @@ describe('a view in front of an open draft', () => {
 });
 
 describe('closing the draft', () => {
-  it('says Back to drafts and shows the drafts view with the meter and the list', async () => {
+  it('says Back to drafts and shows the drafts view with its quiet line and the list', async () => {
     const { fake } = renderApp();
     await openDraft();
     // The old box under the list is gone: the workspace carries the draft and its one control, now in its menu.
@@ -324,7 +324,10 @@ describe('closing the draft', () => {
     await userEvent.click(close);
 
     expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
-    expect(screen.getByText(/drafts used/)).toBeVisible();
+    // Final polish: the drafts view carries its one quiet line under the work (Back up), and no usage words while
+    // more than 2 drafts remain; the meter is in Settings.
+    expect(screen.getByRole('link', { name: 'Back up' })).toBeVisible();
+    expect(screen.queryByText(/drafts used/)).toBeNull();
     expect(screen.getByRole('button', { name: TITLE })).toBeVisible();
     expect(screen.queryByLabelText('Bare facts')).toBeNull();
     expect(within(await nav()).getByRole('button', { name: 'Drafts' })).toHaveAttribute('aria-current', 'page');
@@ -405,7 +408,7 @@ describe('closing the draft', () => {
     await waitFor(() => expect(workspaceHeading()).toBeVisible());
 
     // The other new words of the piece sit in the same menu, from the same catalogue.
-    await openDraftActions('मसौदे की कार्रवाइयाँ');
+    await openDraftActions('अधिक');
     expect(screen.getByRole('button', { name: 'मसौदों पर वापस' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'यह मसौदा हटाएँ' })).toBeVisible();
   });
@@ -518,7 +521,10 @@ describe('deleting the open draft', () => {
     expect(fake.rows.get('d1')?.meta).toMatchObject({ deleted: true, versions: { [DEVICE]: 2 } });
     // The drafts view is what shows, with the draft gone from it.
     expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
-    expect(screen.getByText(/drafts used/)).toBeVisible();
+    // Final polish: the drafts view carries its one quiet line under the work (Back up), and no usage words while
+    // more than 2 drafts remain; the meter is in Settings.
+    expect(screen.getByRole('link', { name: 'Back up' })).toBeVisible();
+    expect(screen.queryByText(/drafts used/)).toBeNull();
     expect(screen.queryByRole('button', { name: TITLE })).toBeNull();
     expect(screen.queryByLabelText('Bare facts')).toBeNull();
   });
@@ -562,8 +568,8 @@ describe('what another draft or another device does to the open draft', () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE }, body([person]))]);
     const { sync } = renderApp({ fake });
     await openDraft();
-    // The preview is the sheet opened by "Review masked text" in the order step now.
-    await userEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+    // The preview is the sheet opened by "Check what will be sent" in the order step now.
+    await userEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(school);
     fake.rows.set('d1', record({ id: 'd1', title: TITLE, versions: { [DEVICE]: 1, other: 1 }, revision: 2 },

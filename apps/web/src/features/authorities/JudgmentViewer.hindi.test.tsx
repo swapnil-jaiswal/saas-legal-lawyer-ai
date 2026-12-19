@@ -113,11 +113,11 @@ describe('JudgmentViewer in Hindi', () => {
     nothingInEnglish(view);
   });
 
-  it('the keyboard hint reads in Hindi and names the button in Hindi', () => {
+  it('the marking helper reads in Hindi and names the button in Hindi', () => {
     setup();
-    const hint = screen.getByText(/चिह्नित करें।/);
-    expect(hint).toHaveTextContent('निर्णय के पाठ में कोई अंश चुनें');
-    expect(hint).toHaveTextContent('तीर कुंजियाँ');
+    const hint = screen.getByText('निर्णय में शब्द चुनें, फिर "अंश चिह्नित करें" दबाएँ।');
+    expect(hint).toHaveTextContent('निर्णय में शब्द चुनें');
+    expect(hint).toHaveTextContent('अंश चिह्नित करें');
   });
 
   it('keeps the same text on the screen when the language changes while it is open', () => {

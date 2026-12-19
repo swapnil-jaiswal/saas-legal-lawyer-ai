@@ -4,7 +4,7 @@
 // request; every action leaves through a prop.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FC, ReactNode } from 'react';
-import type { Party } from '@arzi/core/matter';
+import type { Party, PartyRole } from '@arzi/core/matter';
 import type { MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
@@ -12,8 +12,58 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { CheckedTick, useChecked } from './CheckedTick';
 
-/** The register as the notice reads it: which party a word belongs to, by name. */
-export type NamedParty = Pick<Party, 'id' | 'name' | 'aliases'>;
+/** The register as the notice reads it: which party a word belongs to, by name. The role and order, when given,
+ *  let the readable view name a masking token in the party's role words ("Petitioner 1"); without them a token
+ *  keeps its own shape. */
+export type NamedParty = Pick<Party, 'id' | 'name' | 'aliases'> &
+  Partial<Pick<Party, 'role' | 'order' | 'roleChosen'>>;
+
+// The role word a party's masking token reads as, with its number: "Petitioner 1". A token that names no registered
+// party (a relative, a hidden word) keeps its code.
+const ROLE_KEY: Readonly<Record<PartyRole, string>> = {
+  petitioner: 'parties.role.petitioner',
+  respondent: 'parties.role.respondent',
+  proforma_respondent: 'parties.role.proforma_respondent',
+  deponent: 'parties.role.deponent',
+  other_person: 'parties.role.other_person',
+};
+
+// The readable chip: brass outline, navy words in the ordinary type, never code.
+const chipStyle = {
+  display: 'inline-block', border: '1px solid var(--brass)', borderRadius: 4, padding: '0 6px',
+  color: 'var(--accent)', background: 'var(--card)', lineHeight: 1.6,
+} as const;
+
+const NO_PARTIES: readonly NamedParty[] = [];
+
+/**
+ * The readable label of every party token: [[PARTY_<n>]] holds the n-th registered party by register order, and
+ * reads as the party's role word with its number among the parties of that role ("Petitioner 1", "Respondent 1").
+ */
+export const tokenLabels = (parties: readonly NamedParty[], label: (key: string) => string): Map<string, string> => {
+  const real = parties.slice().sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+  const labels = new Map<string, string>();
+  const counts = new Map<PartyRole, number>();
+  real.forEach((party, index) => {
+    if (party.role === undefined || party.roleChosen === false) return;
+    const roleKey = ROLE_KEY[party.role];
+    if (roleKey === undefined) return;
+    const ordinal = (counts.get(party.role) ?? 0) + 1;
+    counts.set(party.role, ordinal);
+    labels.set(`[[PARTY_${index + 1}]]`, `${label(roleKey)} ${ordinal}`);
+  });
+  return labels;
+};
+
+/** The masked text with each party token drawn as its readable chip; everything else stays as it is. */
+export const readableNodes = (text: string, labels: ReadonlyMap<string, string>, keyPrefix: string): ReactNode[] => {
+  if (labels.size === 0) return [text];
+  return text.split(/(\[\[PARTY_\d+\]\])/).map((piece, index) => {
+    const label = labels.get(piece);
+    if (label === undefined) return piece;
+    return <span key={`${keyPrefix}-${index}`} data-token={piece} style={chipStyle}>{label}</span>;
+  });
+};
 
 /** The parts of a name that are still visible, and the way to hide one. */
 export interface HideNamePartProps {
@@ -41,8 +91,23 @@ const styles = {
     borderRadius: 6,
     background: 'var(--neutral-bg)',
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-    fontSize: 14,
-    lineHeight: 1.5,
+    fontSize: 18,
+    lineHeight: '28px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    wordBreak: 'break-word',
+  },
+  // The readable view: the same masked text with each party token drawn as its role chip, at reading size.
+  readable: {
+    boxSizing: 'border-box',
+    maxWidth: '100%',
+    margin: 0,
+    padding: 8,
+    border: '1px solid var(--line)',
+    borderRadius: 6,
+    background: 'var(--card)',
+    fontSize: 18,
+    lineHeight: '28px',
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
     wordBreak: 'break-word',
@@ -57,7 +122,11 @@ const styles = {
   section: { margin: '12px 0 0', maxWidth: '100%' },
   sectionTitle: { fontSize: 15, margin: '0 0 6px' },
   list: { margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' },
-  actions: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '16px 0 0' },
+  // The Confirm row stays at the bottom of the sheet while the rest of the sheet scrolls above it.
+  actions: {
+    display: 'flex', flexWrap: 'wrap', gap: 8, margin: '16px 0 0', position: 'sticky', bottom: 0, zIndex: 1,
+    background: 'var(--card)', paddingTop: 12, paddingBottom: 4, borderTop: '1px solid var(--line)',
+  },
   // No colour here: the style classes btn-primary and btn-quiet own their own.
   button: { boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: 15, minWidth: 0, maxWidth: '100%',
     display: 'inline-flex', alignItems: 'center', gap: 6 },
@@ -296,6 +365,23 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   const checked = useChecked((visibleParts?.length ?? 0) + preview.warnings.length === 0 ? null
     : JSON.stringify([signature, visibleParts ?? []]));
   const blocked = stale || leaks || checked.waits;
+  const partyList = parties ?? NO_PARTIES;
+  const labels = useMemo(() => tokenLabels(partyList, t), [partyList, t]);
+
+  // The preview is made again by itself as soon as the text or the register changes, so the usual case needs no
+  // press. Only when this same out-of-date preview is still here after that try does "Try again" appear.
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+  const [refreshTried, setRefreshTried] = useState<string | null>(null);
+  useEffect(() => {
+    if (!stale) {
+      if (refreshTried !== null) setRefreshTried(null);
+      return;
+    }
+    if (refreshTried === signature) return;
+    setRefreshTried(signature);
+    onRefreshRef.current();
+  }, [stale, signature, refreshTried]);
 
   const handleAddName = (name: string): void => {
     setStaleFor({ preview, signature });
@@ -338,16 +424,27 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
   return (
     <div className="card" style={{ padding: 16 }}>
+      {/* The first line names the receiving service, then what is sent and what the advocate should check. */}
+      <p style={{ margin: '0 0 10px' }}>
+        {t('polish_q5.sheet_intro_exact')}
+      </p>
       <h2 id={headingId} className="section-title" style={styles.heading}>
         <Icon name="eye-off" size={18} />
         {t('masking.heading')}
       </h2>
-      <p style={{ margin: '0 0 6px' }}>
-        {t('masking.intro')}
-      </p>
 
-      <section aria-labelledby={headingId}>
-        <pre style={styles.text} onMouseUp={fillFromSelection} onTouchEnd={fillFromSelection}>{segmentsOf(preview)}</pre>
+      <section>
+        <h3 className="section-title" style={styles.sectionTitle}>{t('polish_q5.readable_heading')}</h3>
+        <p role="region" aria-label={t('polish_q5.readable_heading')} style={styles.readable}>
+          {readableNodes(preview.masked, labels, 'readable')}
+        </p>
+      </section>
+
+      <section style={{ marginTop: 12 }}>
+        <h3 className="section-title" style={styles.sectionTitle}>{t('polish_q5.exact_heading')}</h3>
+        {/* The exact masked string, byte for byte, beside the readable view: this is what leaves the browser. */}
+        <pre role="region" aria-label={t('masking.heading')} style={styles.text} onMouseUp={fillFromSelection}
+          onTouchEnd={fillFromSelection}>{segmentsOf(preview)}</pre>
       </section>
 
       <section aria-labelledby={hideId} style={wordStyles.section}>
@@ -377,7 +474,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
             disabled={word.trim() === ''}
             onClick={() => hideWord(word)}
           >
-            {t('masking.hide_it')}
+            {t('polish_q5.hide_this_word')}
           </button>
         </div>
         {problem === null ? null : (
@@ -409,7 +506,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
       {stale ? (
         <p className="callout callout--warn" style={styles.staleNote} role="status">
-          {t('masking.stale')}
+          {/* Until the preview has been made again by itself the line says so; once that try is spent and the
+              preview is still out of date, the line names the Try again button the advocate has to press. */}
+          {t(refreshTried === signature ? 'polish_q5.stale_try_again' : 'polish_q5.stale')}
         </p>
       ) : null}
 
@@ -512,9 +611,11 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
         >
           {t('masking.confirm')}
         </button>
-        <button type="button" className="btn-quiet" style={styles.button} onClick={onRefresh}>
-          {t('masking.refresh')}
-        </button>
+        {stale && refreshTried === signature ? (
+          <button type="button" className="btn-quiet" style={styles.button} onClick={() => setRefreshTried(null)}>
+            {t('polish_q5.try_again')}
+          </button>
+        ) : null}
         <button type="button" className="btn-quiet" style={styles.button} onClick={onCancel}>
           {t('masking.cancel')}
         </button>

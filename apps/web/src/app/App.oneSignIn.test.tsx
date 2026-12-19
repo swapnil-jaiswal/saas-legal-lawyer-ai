@@ -251,7 +251,7 @@ const dispatchOnline = async () => {
 
 /** Opens the "Draft actions" menu of the workspace header when that piece is present, so the delete control is in sight. */
 const openDraftActions = async (): Promise<void> => {
-  const menu = screen.queryByRole('button', { name: 'Draft actions' });
+  const menu = screen.queryByRole('button', { name: 'More' });
   if (menu !== null && menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
 };
 /** The delete control of the open draft, inside "Draft actions"; opens the menu when it is closed. */

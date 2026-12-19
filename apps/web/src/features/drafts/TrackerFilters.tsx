@@ -7,6 +7,7 @@ import type { TrackerFiltersProps } from '../../contractNext';
 import { docTypeTitle } from './TrackerTable';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 import { Fold } from '../../ui/Fold';
+import { useDraftPanelOpen } from './draftPanel';
 
 const gridStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -76,6 +77,10 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
   const send = (patch: Partial<TrackerFilter>): void => onChange(compact({ ...value, ...patch }));
   // Decision 13: the fold starts open only when a filter was already set at the first render.
   const [openAtFirst] = useState(() => activeCount(value) > 0);
+  const panelOpen = useDraftPanelOpen();
+
+  // The New draft panel is in front: the list tools stand aside until it closes.
+  if (panelOpen) return null;
 
   return (
     <Fold title={t('design_e.filters', { count: activeCount(value) })} defaultOpen={openAtFirst} level={2}>

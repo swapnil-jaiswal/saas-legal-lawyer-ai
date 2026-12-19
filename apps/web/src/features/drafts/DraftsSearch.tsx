@@ -21,7 +21,7 @@ import { definitionFor } from '@arzi/core/buildDocument'
 import type { DocTypeId } from '@arzi/core/doctype'
 import { docTypeName } from '../doctype/docTypeName'
 import { DraftsList } from './DraftsList'
-import { Fold } from '../../ui/Fold'
+import { useDraftPanelOpen } from './draftPanel'
 
 /** A draft made before document types existed is a petition: the words its row shows. */
 const V1_DOC_TYPE = 'petition'
@@ -80,6 +80,28 @@ const clearStyle: CSSProperties = {
   fontSize: 15,
 }
 
+// The Filters toggle shares the search line: one row holds the field, the toggle and the clear link.
+const filtersToggleStyle: CSSProperties = {
+  flex: '0 0 auto',
+  boxSizing: 'border-box',
+  minWidth: 0,
+  minHeight: 44,
+  padding: '6px 12px',
+  fontSize: 15,
+  background: 'none',
+  border: '1px solid var(--line)',
+  borderRadius: 'var(--radius)',
+  color: 'var(--ink)',
+  cursor: 'pointer',
+}
+
+const filtersPanelStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  marginBottom: 12,
+  padding: 16,
+}
+
 const hintStyle: CSSProperties = { display: 'block', fontSize: 13, marginTop: 4 }
 const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 }
 
@@ -112,6 +134,9 @@ const STATE_CHOICES: { value: DraftStateFilter; key: string }[] = [
   { value: 'finished', key: 'draft_search.state.finished' },
 ]
 
+// Fable 12: below this many drafts the list is short enough to read whole, so there is no search and no filters.
+export const SEARCH_FROM = 8
+
 export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statuses, t: boundT }: DraftsSearchProps) => {
   const fromLang = useT()
   const t = boundT ?? fromLang
@@ -121,6 +146,8 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
   const [docType, setDocType] = useState('')
   const [nextDate, setNextDate] = useState<'' | NextDateFilter>('')
   const [state, setState] = useState<'' | DraftStateFilter>('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const panelOpen = useDraftPanelOpen()
 
   // The folded text of each draft's body, held here and nowhere else. It is kept per draft with the revision it was
   // read at, so a save reads that one draft again and not the whole store: five hundred drafts stay quick.
@@ -215,10 +242,24 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
     setState('')
   }
 
+  // Below SEARCH_FROM the tools are gone, so nothing they set may still narrow the list: every live draft shows, and the
+  // query and filters are cleared, so a count that climbs back to SEARCH_FROM starts the tools afresh.
+  const enough = live.length >= SEARCH_FROM
+  useEffect(() => {
+    if (enough) return
+    setQuery('')
+    setDocType('')
+    setNextDate('')
+    setState('')
+    setFiltersOpen(false)
+  }, [enough])
+
   const body =
     live.length === 0 ? (
       // The account has no draft at all: the list says so in its own words, as it always has.
       <DraftsList drafts={drafts} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
+    ) : !enough ? (
+      <DraftsList drafts={live} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
     ) : shown.length === 0 ? (
       <p className="muted" style={{ margin: 0 }} role="status">{t('draft_search.none')}</p>
     ) : (
@@ -229,6 +270,14 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
   // that are not at their default. The fold opens at first render only when one of them already is (it starts closed,
   // since the filters begin empty).
   const activeFilters = (docType === '' ? 0 : 1) + (nextDate === '' ? 0 : 1) + (state === '' ? 0 : 1)
+
+  // Fable 12: the search and the filters come only once there are enough drafts to need them. While the New draft
+  // panel is in front they stand aside too, but the list itself stays in its place under the dim.
+  const tools = enough && !panelOpen
+
+  if (!tools) {
+    return <div>{body}</div>
+  }
 
   return (
     <div>
@@ -249,12 +298,33 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
           <span id={`${fieldId}-hint`} className="muted" style={hintStyle}>{t('draft_search.hint')}</span>
         </div>
 
-        <button type="button" style={clearStyle} onClick={clear} disabled={!narrowed}>
-          {t('draft_search.clear')}
+        <button
+          type="button"
+          id={`${fieldId}-filters`}
+          style={filtersToggleStyle}
+          aria-expanded={filtersOpen}
+          aria-controls={`${fieldId}-filters-body`}
+          onClick={() => setFiltersOpen((open) => !open)}
+        >
+          {t('design_e.filters', { count: activeFilters })}
         </button>
+
+        {/* Clear stands beside the search only while something is narrowed. */}
+        {narrowed ? (
+          <button type="button" style={clearStyle} onClick={clear}>
+            {t('draft_search.clear')}
+          </button>
+        ) : null}
       </div>
 
-      <Fold title={t('design_e.filters', { count: activeFilters })} defaultOpen={false} level={2}>
+      <div
+        id={`${fieldId}-filters-body`}
+        role="region"
+        aria-label={t('design_e.filters', { count: activeFilters })}
+        className="card"
+        style={filtersPanelStyle}
+        hidden={!filtersOpen}
+      >
         <div style={filtersGridStyle}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${fieldId}-type`}>
@@ -307,7 +377,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
             </select>
           </div>
         </div>
-      </Fold>
+      </div>
 
       {live.length === 0 ? null : (
         <p className="badge" style={countStyle} role="status">

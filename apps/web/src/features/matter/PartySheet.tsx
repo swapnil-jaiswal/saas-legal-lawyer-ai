@@ -160,14 +160,30 @@ export interface PartySheetProps {
   roleChosen?: boolean;
   onPatch(patch: Partial<Party>): void;
   onClose(): void;
+  /** The code the masker sends in place of this name ([[PARTY_1]]); shown here only, never in the register row. */
+  maskCode?: string;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  /** Moving and removing live in the sheet (final polish); absent, the sheet draws no such buttons. */
+  onMove?(by: -1 | 1): void;
+  onRemove?(): void;
 }
 
-export const PartySheet = ({ open, party, roleChosen, onPatch, onClose }: PartySheetProps) => {
+const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
+
+const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
+
+export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
+  canMoveDown = false, onMove, onRemove }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
   const nameLabelId = useId();
   const roleId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
+  const cancelRemoveRef = useRef<HTMLButtonElement>(null);
+  const confirmRemoveId = useId();
+  // Removing asks once: the sheet shows a confirm step with Cancel, and leaves it when another party opens.
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const partyId = party?.id ?? null;
   // Without the prop the stored party decides: an older draft has no flag, so its role reads as chosen.
   const chosen = roleChosen ?? party?.roleChosen !== false;
@@ -177,12 +193,35 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose }: PartyS
     if (open && partyId !== null) nameRef.current?.focus();
   }, [open, partyId]);
 
+  useEffect(() => {
+    setConfirmingRemove(false);
+  }, [open, partyId]);
+
+  // Cancel unmounts the button that holds the focus: the focus goes back to Remove, never to the page body. The question
+  // and the actions are keyed apart, so the Cancel button is never quietly reused as Remove and this is said here.
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const backToRemove = useRef(false);
+  // The confirm step puts the focus on Cancel, so the safe choice is the one under the finger.
+  useEffect(() => {
+    if (confirmingRemove) {
+      cancelRemoveRef.current?.focus();
+    } else if (backToRemove.current) {
+      backToRemove.current = false;
+      removeRef.current?.focus();
+    }
+  }, [confirmingRemove]);
+
   if (party === null) return null;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
 
   return (
     <SideSheet open={open} title={title} onClose={onClose} width={480} closeLabel={t('stagesix_parties.close')}>
       <div className="party-sheet">
+        {maskCode === undefined ? null : (
+          <p className="party-sheet__mask" style={maskCodeStyle}>
+            {t('polish_entry.mask_code', { code: maskCode })}
+          </p>
+        )}
         <div style={fieldStyle}>
           {/* The visible words are the long ones; the accessible name stays "Name" for the fixture and old tests. */}
           <span id={nameVisibleId} style={labelStyle}>{t('stagesix_parties.name_in_court')}</span>
@@ -256,6 +295,46 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose }: PartyS
             </div>
           ))}
         </Fold>
+
+        {confirmingRemove && onRemove !== undefined ? (
+          <div key="confirm" className="party-sheet__confirm" role="group" aria-label={t('polish_entry.remove_party_confirm')}
+            style={sheetActionsStyle}>
+            <p id={confirmRemoveId} style={{ margin: 0, flexBasis: '100%' }}>
+              {t('polish_entry.remove_party_confirm')}
+            </p>
+            <button type="button" style={buttonStyle} ref={cancelRemoveRef}
+              onClick={() => { backToRemove.current = true; setConfirmingRemove(false); }}>
+              {t('polish_due_drafts.form.cancel')}
+            </button>
+            <button type="button" style={buttonStyle} aria-describedby={confirmRemoveId}
+              onClick={() => { setConfirmingRemove(false); onRemove(); }}>
+              <Icon name="trash-2" size={16} />
+              {t('parties.register.remove')}
+            </button>
+          </div>
+        ) : onMove === undefined && onRemove === undefined ? null : (
+          <div key="actions" className="party-sheet__actions" role="group" aria-label={t('polish_entry.order_in_list')}
+            style={sheetActionsStyle}>
+            {onMove === undefined ? null : (
+              <>
+                <button type="button" style={buttonStyle} disabled={!canMoveUp} onClick={() => onMove(-1)}>
+                  <Icon name="arrow-up" size={16} />
+                  {t('parties.register.move_up')}
+                </button>
+                <button type="button" style={buttonStyle} disabled={!canMoveDown} onClick={() => onMove(1)}>
+                  <Icon name="arrow-down" size={16} />
+                  {t('parties.register.move_down')}
+                </button>
+              </>
+            )}
+            {onRemove === undefined ? null : (
+              <button type="button" style={buttonStyle} ref={removeRef} onClick={() => { setConfirmingRemove(true); }}>
+                <Icon name="trash-2" size={16} />
+                {t('parties.register.remove')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </SideSheet>
   );

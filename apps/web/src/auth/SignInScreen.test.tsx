@@ -12,6 +12,21 @@ describe('SignInScreen', () => {
     expect(renderGoogleButton.mock.calls[0]?.[0]).toBeInstanceOf(HTMLDivElement);
   });
 
+  it('states that names are masked before anything leaves this computer, and the Google button is navy', () => {
+    render(
+      <SignInScreen
+        status="signed_out"
+        renderGoogleButton={vi.fn()}
+        oneSignIn={{ notice: null, onBegin: vi.fn(), onChoose: vi.fn() }}
+      />,
+    );
+    expect(screen.getByText('Names are masked before anything leaves this computer.')).toBeInTheDocument();
+    const google = screen.getByRole('button', { name: 'Continue with Google' });
+    expect(google.getAttribute('style')).toContain('background: var(--accent)');
+    const card = document.querySelector('main.sign-in');
+    expect(card?.parentElement?.getAttribute('style')).toContain('justify-content: center');
+  });
+
   it('says the account is not approved', () => {
     render(<SignInScreen status="not_allowed" renderGoogleButton={vi.fn()} />);
     expect(screen.getByText(/This account is not on the approved list/)).toBeInTheDocument();

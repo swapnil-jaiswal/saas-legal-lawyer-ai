@@ -94,6 +94,24 @@ const buttonStyle: CSSProperties = {
   cursor: 'pointer',
 };
 
+// The open control sits with the PDF and page settings links: a text link, 44 px tall, focus ring kept (Astra 6).
+const linkStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'inline-block',
+  maxWidth: '100%',
+  minHeight: 44,
+  padding: '8px 0',
+  fontSize: 15,
+  color: 'var(--accent)',
+  background: 'transparent',
+  border: 0,
+  textDecoration: 'underline',
+  textUnderlineOffset: '0.15em',
+  textAlign: 'start',
+  overflowWrap: 'anywhere',
+  cursor: 'pointer',
+};
+
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 };
 
 const checkLineStyle: CSSProperties = { ...pageStyle, marginBottom: 8 };
@@ -795,7 +813,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     <section style={pageStyle} aria-label={t('pdf_join.open')}>
       <button
         type="button"
-        style={buttonStyle}
+        style={linkStyle}
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((was) => !was)}

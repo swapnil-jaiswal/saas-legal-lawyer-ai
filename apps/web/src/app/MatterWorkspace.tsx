@@ -38,7 +38,7 @@ import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core
 import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
-import { sectionsOf } from '@arzi/core/printedTexts';
+import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -70,7 +70,7 @@ import { bumpVersion } from '@arzi/core/drafts';
 import type { BuildOutgoing, CallResult, DraftStore } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
-import { runExtract } from '../drafting/runExtract';
+import { extractText, runExtract } from '../drafting/runExtract';
 import { runSection } from '../drafting/runSection';
 import { createIkClient } from '../authorities/ikClient';
 import { createJudgmentCache } from '../authorities/judgmentCache';
@@ -146,6 +146,7 @@ import { createAccountBinding } from './accountBinding';
 import { createIkSessionScope } from '../authorities/ikSession';
 import { useWide } from '../ui/useWide';
 import { StageStepper } from './workspace/StageStepper';
+import './workspace/draftHeader.css';
 import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
 import type { UnsavedGuardHandle } from './unsavedEdits';
@@ -157,7 +158,7 @@ import type { ContinueTarget } from '../features/entry/DraftOverview';
 import { firstUnconfirmedFact } from '../features/entry/factFocus';
 import { hasNamedParty as hasNamedPartyRule } from '../features/matter/partyNames';
 import { QuestionsInDraft } from '../features/questions/QuestionsInDraft';
-import { PaperSheet, DraftViewSwitch } from '../features/sections/PaperSheet';
+import { titleInLang, PaperSheet, DraftViewSwitch, paperListOfDates, citedAt } from '../features/sections/PaperSheet';
 import type { DraftView, EntryStep, LegacyTab, Stage } from './stages';
 import { ENTRY_STEPS, STAGES, nextStage, stageOfTab } from './stages';
 import { browserDownload, createExportDeps } from './exportDeps';
@@ -287,10 +288,12 @@ const noticeStyle: CSSProperties = { margin: '0 0 12px', color: 'var(--danger)',
 const statusStyle: CSSProperties = { margin: '0 0 12px', overflowWrap: 'anywhere' };
 const statusEmptyStyle: CSSProperties = { margin: 0, height: 0 };
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere' };
-const pageToggleStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '0 12px', fontSize: 16, overflowWrap: 'anywhere' };
+// "View citations" in the Draft stage: a quiet navy link with a 44 px target.
+const citationsLinkStyle: CSSProperties = { boxSizing: 'border-box', minHeight: 44, padding: '8px 0', fontSize: 15, color: 'var(--accent)', background: 'transparent', border: 0, textDecoration: 'underline', textUnderlineOffset: '0.15em', cursor: 'pointer' };
+const pageToggleStyle: CSSProperties = { boxSizing: 'border-box', display: 'inline-block', maxWidth: '100%', minHeight: 44, padding: '8px 0', fontSize: 15, color: 'var(--accent)', background: 'transparent', border: 0, textDecoration: 'underline', textUnderlineOffset: '0.15em', textAlign: 'start', overflowWrap: 'anywhere' };
 // A title with no space to break at must not widen the page on a phone.
 const titleStyle: CSSProperties = { margin: 0, maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' };
-// The draft header: title and the small type and court on the left, the save badge, Close and Draft actions on the right.
+// The draft header: "‹ Drafts" above, title and the small type and court on the left, saved words and More on the right.
 const draftHeaderStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 const draftHeaderRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, minWidth: 0 };
 const draftHeaderMainStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0 };
@@ -299,7 +302,7 @@ const draftMetaStyle: CSSProperties = { margin: 0, fontSize: '0.875rem', overflo
 const draftMenuStyle: CSSProperties = { position: 'absolute', insetInlineEnd: 0, top: '100%', zIndex: 20, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, minWidth: 180, maxWidth: 'min(280px, calc(100vw - 32px))', padding: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 'var(--radius-card)', overflowWrap: 'anywhere' };
 const continueFootStyle: CSSProperties = { marginTop: 16, display: 'flex', flexWrap: 'wrap' };
 // Decision 19: the page settings and the e-filing PDF triggers sit in one row, wrapping on phones.
-const exportToolsRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', marginBottom: 12, minWidth: 0 };
+const exportToolsRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start', marginBottom: 0, minWidth: 0 };
 // Decision 3: the parts beside Download (back up) and Download itself share one row, wrapping on phones.
 const downloadRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', margin: '0 0 12px', minWidth: 0 };
 const downloadButtonStyle: CSSProperties = { minHeight: 44, padding: '10px 16px', fontSize: 16, maxWidth: '100%' };
@@ -319,8 +322,8 @@ const indianTime = (value: string | null, lang: UiLang): string | null => {
 };
 
 /**
- * The header of an open draft (decisions 10, F-B, A-29): its title above the tabs, its type and court in small words,
- * the save badge, Close beside it and the "Draft actions" menu that holds the draft's own actions (Delete). On a
+ * The header of an open draft (decisions 10, F-B, A-29): "‹ Drafts" above its title, its type and court in small words,
+ * the quiet saved words and the "More" menu that holds the draft's own actions (Delete). On a
  * laptop it stays at the top of the screen and on a phone title and Close share one row; both come from the shared
  * stylesheet.
  */
@@ -370,19 +373,26 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
   };
   return (
     <div className="draft-header" ref={headerRef} style={draftHeaderStyle} onKeyDown={onKeyDown}>
+      {/* "‹ Drafts": a quiet 13 px link above the title. Its name says where it goes; on a phone only "‹" is shown. */}
+      <button type="button" className="draft-header__back" aria-label={t('polish_shell.back_drafts_label')} onClick={onClose}>
+        <span aria-hidden="true">‹</span>
+        <span aria-hidden="true" className="draft-header__back-word">{t('polish_shell.back_drafts')}</span>
+      </button>
       <div style={draftHeaderRowStyle}>
         <div style={draftHeaderMainStyle}>
-          <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{title}</h1>
+          <h1 id="workspace-heading" className="view-heading draft-header__title" style={titleStyle}>{title}</h1>
           <p className="muted" style={draftMetaStyle}>{typeName}{court === '' ? null : <> · {court}</>}</p>
           {children}
         </div>
-        <div style={draftHeaderToolsStyle}>
-          <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
-          <button type="button" onClick={onClose}>{t('workspace.close')}</button>
+        <div className="draft-header__tools" style={draftHeaderToolsStyle}>
+          {/* Saved reads as quiet grey words with a tick, not a pill (the look lives in theme.css .draft-header__saved). */}
+          <span className="draft-header__saved">
+            <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
+          </span>
           <div ref={menuRef} style={{ position: 'relative', minWidth: 0 }}>
             <button type="button" ref={buttonRef} aria-haspopup="true" aria-expanded={open} aria-controls={menuId}
               onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
-              {t('design_w.actions')}
+              {t('polish_shell.more')}
             </button>
             {open ? (
               // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
@@ -1136,7 +1146,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // Decision 5: a contradiction's "Open the paragraph" opens Sections on the paragraph's own document and asks the
   // screen to scroll that paragraph into view and give it the focus.
-  const [focusParagraph, setFocusParagraph] = useState<{ sectionId: string; paragraphId: string; nonce: number } | null>(null);
+  // A request made from the paper (`paper: true`) is kept after the cards carry it out, so the paper can focus that
+  // paragraph again on the way back; the paper clears it once used, and the cards clear any other request once used.
+  const [focusParagraph, setFocusParagraph] = useState<{ sectionId: string; paragraphId: string; nonce: number;
+    edit?: boolean; paper?: true } | null>(null);
+  const onPaperReturnUsed = useCallback((): void => { setFocusParagraph(null); }, []);
+  const onCardsFocusUsed = useCallback((): void => {
+    setFocusParagraph((current) => (current === null || current.paper === true ? current : null));
+  }, []);
   const focusNonceRef = useRef(0);
   const onOpenContradictionParagraph = useCallback((sectionId: string, paragraphId: string): void => {
     const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
@@ -1280,7 +1297,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     });
   }, []);
   const orderText = matter.impugnedOrder?.text ?? '';
-  const maskSource = `${orderText}\n\n${matter.bareFacts}`;
+  // The extraction's own text, put together by the very function the request uses, so the sheet's exact text is the
+  // text that is sent (trimmed, an empty part left out).
+  const maskSource = useMemo(() => extractText(matter), [matter]);
   const preview = useMemo(() => previewMask(maskSource, maskMap), [maskSource, maskMap]);
   const suggestedNotInRegister = useMemo(() => {
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
@@ -1562,12 +1581,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The advocate's own words in one paragraph: the text of the revision in force, with its marks and its fact links
   // kept, and the approval of the section lapsed as it lapses when any text changes. A refused edit (blank words, or
   // the same words again) writes nothing, so nothing lapses. One step of undo puts the words back.
+  // The edit is made on the newest matter, not on the one this render saw: Save all saves several paragraphs one after
+  // another before the screen renders again, and each must find the one saved before it.
   const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): ParagraphSnapshot | null => {
-    const outcome = editParagraph(matter, { sectionId, paragraphId, text, at: now() });
-    if (!outcome.ok) return null;
-    edit(outcome.matter);
-    return outcome.before;
-  }, [edit, matter, now]);
+    let before: ParagraphSnapshot | null = null;
+    const changed = autosave.editWith((current) => {
+      const outcome = editParagraph(current, { sectionId, paragraphId, text, at: now() });
+      if (!outcome.ok) return current;
+      before = outcome.before;
+      return outcome.matter;
+    });
+    return changed ? before : null;
+  }, [autosave, now]);
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
@@ -1731,6 +1756,74 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const saveWhy = saveState === 'not_saved' ? focusSaveWhy : undefined;
   const viewerEntry = authorities.viewer.authorityId === null ? null
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
+  // A citation on the paper opens its authority on the Authorities stage (Fable 14, Astra 10); the link above the
+  // judgment then reads "Back to <section> ¶<n>" and returns to the Draft stage. Cleared when another way opens it.
+  const [citationBack, setCitationBack] = useState<{ authorityId: string; section: string; paragraph: number;
+    passageId: string | null; cite: string } | null>(null);
+  // Back from the judgment: the citation the advocate pressed takes the focus again on the paper.
+  const [citationReturn, setCitationReturn] = useState<string | null>(null);
+  const listedAuthorities = useMemo(() => new Set(authorities.entries.map((entry) => entry.authority.id)),
+    [authorities.entries]);
+  const isListedAuthority = useCallback((authorityId: string): boolean => listedAuthorities.has(authorityId),
+    [listedAuthorities]);
+  const onOpenCitedAuthority = useCallback((authorityId: string, paragraphId: string, quoteStart: number): void => {
+    let back: { section: string; paragraph: number; passageId: string | null } | null = null;
+    for (const [sectionId, draft] of Object.entries(matter.sections)) {
+      const paragraphs = revisionInForce(draft)?.paragraphs ?? [];
+      const index = paragraphs.findIndex((entry) => entry.id === paragraphId);
+      if (index < 0) continue;
+      // The marker at quoteStart names the passage this citation cites.
+      const cited = citedAt(paragraphs[index]?.text ?? '', quoteStart);
+      const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
+      const number = Number.parseInt((labels.get(paragraphId) ?? '').replace(/[^0-9]/g, ''), 10);
+      back = { section: spec === undefined ? sectionId : titleInLang(t, spec.title),
+        paragraph: Number.isNaN(number) ? index + 1 : number,
+        passageId: cited !== null && cited.authorityId === authorityId ? cited.passageId : null };
+      break;
+    }
+    guard(() => {
+      setStage('authorities');
+      authorities.open(authorityId);
+      setCitationBack(back === null ? null : { authorityId, ...back, cite: `${paragraphId}:${String(quoteStart)}` });
+    });
+  }, [matter.sections, labels, t, guard, setStage, authorities]);
+  // Opened from a citation: once the judgment's text is in, its marked passage is brought into view when it has one.
+  const viewerRef = useRef<HTMLDivElement | null>(null);
+  const viewerReady = authorities.viewer.status === 'ready';
+  useEffect(() => {
+    if (citationBack === null || !viewerReady) return;
+    // The viewer draws the passages as a sorted union of spans, one <mark> each: the cited passage is the mark whose
+    // span holds its start. Without a passage to match, the first marked passage is shown, as before.
+    const marks = viewerRef.current?.querySelectorAll('.mark-passage') ?? [];
+    const passages = authorities.entries.find((entry) => entry.authority.id === citationBack.authorityId)?.passages ?? [];
+    const cited = passages.find((passage) => passage.id === citationBack.passageId);
+    let at = 0;
+    if (cited !== undefined) {
+      const spans: { start: number; end: number }[] = [];
+      for (const passage of [...passages].filter((p) => Number.isInteger(p.start) && Number.isInteger(p.end) && p.start < p.end)
+        .sort((a, b) => a.start - b.start || a.end - b.end)) {
+        const last = spans[spans.length - 1];
+        if (last !== undefined && passage.start <= last.end) last.end = Math.max(last.end, passage.end);
+        else spans.push({ start: passage.start, end: passage.end });
+      }
+      at = Math.max(0, spans.findIndex((span) => cited.start >= span.start && cited.start <= span.end));
+    }
+    const marked = marks[at] ?? marks[0];
+    if (marked instanceof HTMLElement && typeof marked.scrollIntoView === 'function') marked.scrollIntoView({ block: 'center' });
+  }, [citationBack, viewerReady, authorities.entries]);
+  useEffect(() => {
+    if (citationReturn === null || stage !== 'draft' || draftView !== 'sheet') return;
+    const target = Array.from(globalThis.document.querySelectorAll<HTMLElement>('[data-cite]'))
+      .find((el) => el.dataset.cite === citationReturn);
+    setCitationReturn(null);
+    if (target === undefined) return;
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
+    target.focus();
+  }, [citationReturn, stage, draftView]);
+  const viewerBack = citationBack !== null && viewerEntry !== null && viewerEntry.authority.id === citationBack.authorityId
+    ? { section: citationBack.section, paragraph: citationBack.paragraph,
+      onBack: () => { setCitationReturn(citationBack.cite); setCitationBack(null); setDraftView('sheet'); setStage('draft'); } }
+    : undefined;
   // The check reads a fixed set of sections; a draft with sections outside it is checked only in part.
   // The check and its count cover the whole draft, every document it prints, so a file with no finding never hides
   // the findings of the other one.
@@ -1759,9 +1852,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     () => withDateFacts(matter, definitionFor(docType)).facts.some((fact) => fact.status === 'confirmed'),
     [matter, docType],
   );
-  // A line that belongs to the Sections cards does not stand on the Questions panel or on Check.
+  // A line that belongs to the Sections cards ("The section was drafted...") stands only in Draft: never on the
+  // Questions panel, on Brief, on Authorities or on Check.
   const statusHidden = drafting.statusSurface === 'sections'
-    && (stage === 'check' || (stage === 'draft' && questionsOpen));
+    && (stage !== 'draft' || questionsOpen);
   const statusShown = drafting.status !== null && !statusHidden ? drafting.status : null;
   // The line stands until the advocate opens the place it names or acts on the matter it points at: then it is
   // cleared, so a result already read or acted on is never read again as the newest one. The Entry tab is the facts
@@ -2104,6 +2198,48 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     />
   );
 
+  // The notes before the download and the PDF and page settings links are drawn by the export panel: under the
+  // verdict line and under the download button (Fable 2 = Astra 6).
+  const notesPanel = (
+    <NotesBeforeDownloadPanel
+      notes={openNotes}
+      left={leftNotesHeld}
+      onOpen={openNote}
+      onLeave={leaveNote}
+      onRestore={restoreNote}
+    />
+  );
+  const exportFileTools = (
+    <div className="export-file-links" style={exportToolsRowStyle}>
+      {pageStandard === null ? null : (
+        <div style={{ flex: '0 1 auto', minWidth: 0 }}>
+          <button type="button" style={pageToggleStyle} aria-expanded={pagePanelOpen}
+            onClick={() => setPagePanelChoice(!pagePanelOpen)}>
+            {t('pages_draft.summary')}
+          </button>
+          {pagePanelOpen ? (
+            <DraftPagePanel
+              t={t}
+              settings={draftPages}
+              library={pageLibrary}
+              standard={pageStandard}
+              paperSize={paperSize}
+              onChange={onDraftPageSettings}
+            />
+          ) : null}
+        </div>
+      )}
+      <PdfJoinPanel
+        t={t}
+        annexures={matter.annexures}
+        settings={readFilingSettings(matter)}
+        onChange={(next) => edit(withFilingSettings(matter, next))}
+        draftTitle={initial.meta.title}
+        save={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
+      />
+    </div>
+  );
+
   return (
     <UnsavedEditsContext.Provider value={edits}>
     <BoxDictationProvider
@@ -2204,6 +2340,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         foot={<ContinueFoot current="draft" t={t} onContinue={goStage} />}>
         <div>
           <DraftViewSwitch view={draftView} onView={setDraftView} />
+          {/* The way from the draft to the citations it holds: "View citations" opens the Authorities stage. */}
+          {authorities.occurrences.length > 0 ? (
+            <button type="button" className="link-button" style={citationsLinkStyle}
+              onClick={() => guard(() => { setStage('authorities'); })}>
+              {t('polish_q.view_citations')}
+            </button>
+          ) : null}
           {drafting.preview !== null ? (
             <SendPreview
               json={drafting.preview.json}
@@ -2234,15 +2377,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               labels={labels}
               render={renderText}
               wide={wide}
+              chronology={printedChronology(matter)}
+              listOfDates={paperListOfDates(matter, exporter.template, definition)}
+              busy={drafting.busy}
+              returnTo={focusParagraph}
+              onReturnUsed={onPaperReturnUsed}
+              onAddDates={openFacts}
+              onApprove={(sectionId) => onApproveSection(sectionId as Parameters<typeof onApproveSection>[0])}
+              onSetBasis={(sectionId, paragraphId, basis) =>
+                onSetBasis(sectionId as Parameters<typeof onSetBasis>[0], paragraphId, basis)}
               onOpenParagraph={(sectionId, paragraphId) => {
+                // One press: the cards open with that paragraph's editor open and its text box focused. The paper
+                // mounts no editor of its own; back on the paper, this paragraph takes the focus again (returnTo).
                 setDraftView('cards');
                 focusNonceRef.current += 1;
-                setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current });
+                setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current, edit: true, paper: true });
               }}
+              isListedAuthority={isListedAuthority}
+              onOpenAuthority={onOpenCitedAuthority}
               onOpenSection={(sectionId) => {
                 setDraftView('cards');
                 focusNonceRef.current += 1;
-                setFocusParagraph({ sectionId, paragraphId: '', nonce: focusNonceRef.current });
+                setFocusParagraph({ sectionId, paragraphId: '', nonce: focusNonceRef.current, paper: true });
               }}
             />
           ) : null}
@@ -2274,6 +2430,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               hasConfirmedFact={hasConfirmedFact}
               onOpenEntry={openFacts}
               focusParagraph={focusParagraph}
+              onFocusUsed={onCardsFocusUsed}
             />
           </div>
           <ComparePanel
@@ -2320,6 +2477,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             ikNotConnected={authorities.ikNotConnected}
           />
           {viewerEntry !== null ? (
+            <div ref={viewerRef}>
             <JudgmentViewer
               authority={viewerEntry.authority}
               text={authorities.viewer.text}
@@ -2329,7 +2487,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onMark={(start, end) => authorities.mark(viewerEntry.authority.id, start, end)}
               onRemovePassage={(id) => authorities.removePassage(viewerEntry.authority.id, id)}
               onRetry={() => authorities.open(viewerEntry.authority.id)}
+              {...(viewerBack === undefined ? {} : { backTo: viewerBack })}
             />
+            </div>
           ) : null}
           <div style={barStyle}>
             <button type="button" onClick={runChecksNow} disabled={checkBusy}>{t('workspace.check_citations')}</button>
@@ -2397,50 +2557,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               selfChecked={freedBySelfCheck(exporter.gate)}
               checklist={filingChecklist}
               onRepair={onExportRepair}
+              notesCount={openNotes.length}
+              notes={notesPanel}
+              fileTools={exportFileTools}
             />
           ) : (
-            <DocTypeExport t={t} definition={definition} exporter={exporter}
-              selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
+            <>
+              <DocTypeExport t={t} definition={definition} exporter={exporter}
+                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
+              {exportFileTools}
+              {notesPanel}
+            </>
           )}
 
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
-
-          <div style={exportToolsRowStyle}>
-            {pageStandard === null ? null : (
-              <div style={{ ...sectionStyle, flex: '0 1 auto' }}>
-                <button type="button" style={pageToggleStyle} aria-expanded={pagePanelOpen}
-                  onClick={() => setPagePanelChoice(!pagePanelOpen)}>
-                  {t('pages_draft.summary')}
-                </button>
-                {pagePanelOpen ? (
-                  <DraftPagePanel
-                    t={t}
-                    settings={draftPages}
-                    library={pageLibrary}
-                    standard={pageStandard}
-                    paperSize={paperSize}
-                    onChange={onDraftPageSettings}
-                  />
-                ) : null}
-              </div>
-            )}
-            <PdfJoinPanel
-              t={t}
-              annexures={matter.annexures}
-              settings={readFilingSettings(matter)}
-              onChange={(next) => edit(withFilingSettings(matter, next))}
-              draftTitle={initial.meta.title}
-              save={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
-            />
-          </div>
-
-          <NotesBeforeDownloadPanel
-            notes={openNotes}
-            left={leftNotesHeld}
-            onOpen={openNote}
-            onLeave={leaveNote}
-            onRestore={restoreNote}
-          />
 
           <AnnexureWarningsPanel
             annexures={labelledAnnexures.map((annexure) => ({ id: annexure.id, label: annexure.label }))}
@@ -2468,7 +2598,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         </div>
       </StagePanel>
 
-      <SideSheet open={previewOpen} title={t('design_m.review_masked_text')} onClose={() => setPreviewOpen(false)}
+      <SideSheet open={previewOpen} title={t('polish_q5.sheet_title')} onClose={() => setPreviewOpen(false)}
         width={640} closeLabel={t('stagesix_parties.close')}>
         <MaskPreview
           preview={preview}

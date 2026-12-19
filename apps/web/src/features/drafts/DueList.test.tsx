@@ -3,6 +3,7 @@
 // YYYY-MM-DD, and the next court date is a second labelled date in words.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { DraftMeta } from '@arzi/core/types';
 import { DueList } from './DueList';
 
@@ -119,5 +120,89 @@ describe('DueList', () => {
     expect(screen.getByText('Nothing due')).toBeInTheDocument();
     expect(container.querySelector('.due-list .empty-state')).not.toBeNull();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('puts an undated draft under No date set with a way to add a date', async () => {
+    const onOpen = vi.fn();
+    render(
+      <DueList
+        items={[meta('d1', 'Invented dated plea', '2026-12-12'), meta('d2', 'Invented undated plea', null)]}
+        today="2026-12-12"
+        onOpen={onOpen}
+      />,
+    );
+    const noDate = sectionOf('No date set');
+    expect(noDate).toHaveTextContent('Invented undated plea');
+    const add = within(noDate).getByRole('button', { name: 'Add date' });
+    expect(add.style.minHeight).toBe('44px');
+    await userEvent.click(add);
+    expect(onOpen).toHaveBeenCalledWith('d2', add);
+  });
+
+  it('leads each row with a bold 16 px date and event, then the serif 18 px title and a grey court line', () => {
+    render(
+      <DueList items={[{ ...meta('d1', 'Invented bail plea', '2026-12-12'), court: 'Invented High Court' }]} today="2026-12-12" onOpen={vi.fn()} />,
+    );
+    const lead = screen.getByText(/12 December 2026 · Due/);
+    expect(lead.tagName).toBe('STRONG');
+    expect(lead.style.fontSize).toBe('16px');
+    expect(lead.textContent).toContain('Due');
+    const title = screen.getByRole('button', { name: 'Invented bail plea' });
+    expect(title.style.fontFamily).toBe('var(--font-serif)');
+    expect(title.style.fontSize).toBe('18px');
+    // The court stands in the grey 14 px line under the title.
+    const court = screen.getByText(/Invented High Court/);
+    expect(court.tagName).toBe('DIV');
+    expect(court.style.fontSize).toBe('14px');
+    expect(court).toHaveClass('muted');
+  });
+
+  it('does not repeat the most recently edited draft under Later while other drafts sit beside it', () => {
+    const rows = [
+      meta('old', 'Invented older writ', '2026-12-25'),
+      meta('new', 'Invented newest writ', '2026-12-26'),
+    ].map((row, index) => ({ ...row, updatedAt: index === 0 ? '2026-12-01T10:00:00.000Z' : '2026-12-02T10:00:00.000Z' }));
+    // The Continue card above shows that draft with its own date (the shell says so), so Later does not repeat it.
+    render(<DueList items={rows} today="2026-12-12" onOpen={vi.fn()} continueDated />);
+    const later = sectionOf('Later');
+    expect(later).toHaveTextContent('Invented older writ');
+    expect(later).not.toHaveTextContent('Invented newest writ');
+  });
+
+  it('does not repeat the Continue draft under Later even as the only row there', () => {
+    const rows = [meta('only', 'Invented only writ', '2026-12-26'), meta('soon', 'Invented soon plea', '2026-12-13')]
+      .map((row) => ({ ...row, updatedAt: row.id === 'only' ? '2026-12-05T10:00:00.000Z' : '2026-12-01T10:00:00.000Z' }));
+    render(<DueList items={rows} today="2026-12-12" onOpen={vi.fn()} continueDated />);
+    expect(screen.queryByRole('heading', { name: 'Later' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Invented only writ' })).not.toBeInTheDocument();
+    expect(sectionOf('This week')).toHaveTextContent('Invented soon plea');
+  });
+
+  it('keeps the dated row of the Continue draft when the Continue card does not show its date', () => {
+    const rows = [meta('only', 'Invented only writ', '2026-12-26')];
+    render(<DueList items={rows} today="2026-12-12" onOpen={vi.fn()} />);
+    const later = sectionOf('Later');
+    expect(within(later).getByRole('button', { name: 'Invented only writ' })).toBeInTheDocument();
+    expect(later.textContent ?? '').toMatch(/26 December 2026/);
+  });
+
+  it('groups and sorts a matter by its earliest event: a hearing tomorrow is never under Later', () => {
+    const rows = [
+      // Work due next month, but a hearing tomorrow: the hearing decides.
+      meta('hear', 'Invented hearing writ', '2027-01-20', '2026-12-13'),
+      meta('week', 'Invented week appeal', '2026-12-15'),
+      meta('far', 'Invented far writ', '2027-01-10'),
+    ];
+    render(<DueList items={rows} today="2026-12-12" onOpen={vi.fn()} />);
+    const week = sectionOf('This week');
+    expect(week).toHaveTextContent('Invented hearing writ');
+    expect(sectionOf('Later')).not.toHaveTextContent('Invented hearing writ');
+    // Soonest first within the group: the hearing tomorrow before the work due in three days.
+    const titlesInWeek = within(week).getAllByRole('button').map((button) => button.textContent);
+    expect(titlesInWeek).toEqual(['Invented hearing writ', 'Invented week appeal']);
+    // The lead line names the hearing, the event that comes first, with its date in words.
+    const lead = within(week).getAllByRole('listitem')[0]!.querySelector('strong');
+    expect(lead?.textContent).toBe('13 December 2026 · Next hearing');
+    expect(lead?.textContent).not.toMatch(ISO);
   });
 });

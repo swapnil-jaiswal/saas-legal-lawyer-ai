@@ -77,7 +77,9 @@ export interface SectionsScreenFactProps {
  * asked for twice still moves the focus again. Optional so a screen without it reads exactly as before.
  */
 export interface SectionsScreenFocusProps {
-  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number } | null;
+  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number; edit?: boolean } | null;
+  /** Called once the screen has carried out a `focusParagraph` request, so the workspace can clear it. */
+  onFocusUsed?(): void;
 }
 
 // The sections of one document. State and persistence belong to the workspace: this screen only
@@ -110,6 +112,7 @@ export const SectionsScreen = ({
   onOpenQuestions,
   documents = V1_DOCUMENTS,
   focusParagraph = null,
+  onFocusUsed,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
   & SectionsScreenFocusProps & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
   const t = useT();
@@ -155,6 +158,8 @@ export const SectionsScreen = ({
   const onDocumentRef = useRef(onDocument);
   onDocumentRef.current = onDocument;
   const focusedNonce = useRef<number | null>(null);
+  const onFocusUsedRef = useRef(onFocusUsed);
+  onFocusUsedRef.current = onFocusUsed;
   useEffect(() => {
     if (focusParagraph === null) {
       focusedNonce.current = null;
@@ -175,6 +180,7 @@ export const SectionsScreen = ({
       focusedNonce.current = focusParagraph.nonce;
       if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
       target.focus();
+      onFocusUsedRef.current?.();
       return;
     }
     const wanted = `paragraph-${focusParagraph.paragraphId}`;
@@ -189,7 +195,9 @@ export const SectionsScreen = ({
     }
     focusedNonce.current = focusParagraph.nonce;
     if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
-    target.focus();
+    // Asked to edit (the paper's "Edit paragraph"): the card opens the editor, whose text box takes the focus.
+    if (focusParagraph.edit !== true) target.focus();
+    onFocusUsedRef.current?.();
   }, [focusParagraph, document]);
 
   // Arrow keys, Home and End move inside the document list; only the current one is a tab stop.
@@ -289,6 +297,9 @@ export const SectionsScreen = ({
                 : (paragraphId, text) => onEditParagraph(spec.id, paragraphId, text)}
               onUndoParagraphEdit={onUndoParagraphEdit === undefined ? undefined
                 : (paragraphId, before) => onUndoParagraphEdit(spec.id, paragraphId, before)}
+              openParagraph={focusParagraph !== null && focusParagraph.edit === true && focusParagraph.sectionId === spec.id
+                && focusParagraph.paragraphId !== ''
+                ? { paragraphId: focusParagraph.paragraphId, nonce: focusParagraph.nonce } : null}
             />
           ))}
         </div>

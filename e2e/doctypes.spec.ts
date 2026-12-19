@@ -5,7 +5,7 @@
 // extract them, confirm them, draft a section of that type with the fake model, and download the file. The relay body
 // carries the type and the section key, and no name leaves the browser.
 // Labels come from the real screens: NewDraftForm "Title" and the DocTypePicker "Document type", the Entry date
-// fields by their definition labels, "Bare facts", "Review masked text", "Confirm and send", the Document tab list and "Download".
+// fields by their definition labels, "Bare facts", "Check what will be sent", "Confirm and send", the Document tab list and "Download".
 //
 // Run it on port 5327:   ARZI_WEB_PORT=5327 npx playwright test e2e/doctypes.spec.ts
 import { readFile } from 'node:fs/promises';
@@ -34,7 +34,7 @@ const NOTICE_DATE = '2026-03-03';
 /** Starts a draft as the given type: the picker the new-draft form shows, then the draft opened. */
 const openDraftOfType = async (page: Page, title: string, docType: string): Promise<void> => {
   await showDrafts(page);
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   // The stage 6 form names the petition and the stay as rows; every other type sits behind the third.
   await page.getByRole('radio', { name: 'Other document types' }).check();
   await page.getByLabel('Document type', { exact: true }).selectOption(docType);
@@ -71,14 +71,14 @@ for (const width of [375, 1280]) {
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
     // The facts are read out by the fake model after the preview is confirmed, then confirmed by the advocate.
-    await page.getByRole('button', { name: 'Review masked text' }).click();
+    await page.getByRole('button', { name: 'Check what will be sent' }).click();
     const sheet = page.getByRole('dialog');
-    await expect(sheet.getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+    await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
     await sheet.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(sheet).toBeHidden();
     await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
     await openTab(page, 'Entry');
-    await openStep(page, 'Facts and dates');
+    await openStep(page, 'Check facts and dates');
     const facts = page.getByRole('list', { name: 'Facts' });
     await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
     while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {

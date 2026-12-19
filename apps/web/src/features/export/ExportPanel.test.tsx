@@ -196,12 +196,70 @@ describe('ExportPanel', () => {
     expect(screen.queryByRole('heading', { name: /Not confirmed/ })).not.toBeInTheDocument()
   })
 
-  it('shows the index note, the file name preview and a back-up-first action', async () => {
+  it('shows the index note, the file name preview and a backup action', async () => {
     const props = renderPanel()
     expect(screen.getByText('Made-up index note: page numbers fill on open.')).toBeInTheDocument()
-    expect(screen.getByText('zorvan-quillfeather-petition.docx')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Back up first' }))
+    expect(screen.getAllByText('zorvan-quillfeather-petition.docx').length).toBeGreaterThanOrEqual(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Back up' }))
     expect(props.onBackup).toHaveBeenCalledTimes(1)
+  })
+
+  it('says where drafts are saved once in the quiet line, and the button alone says Back up', () => {
+    renderPanel()
+    const line = screen.getByText('Saved in this browser only')
+    expect(line).toHaveClass('backup-line')
+    expect(line).not.toHaveTextContent('· Back up')
+    expect(screen.queryByText(/· Back up/)).not.toBeInTheDocument()
+    expect(within(line).getByRole('button', { name: 'Back up' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Back up' })).toHaveLength(1)
+  })
+
+  // The Drive grant alone is no proof this draft reached Drive (offline, a failed sync): the line never says it did.
+  it('never claims a Drive save from the sign-in grant alone, and says how Drive copies come about', () => {
+    window.localStorage.setItem('arzi.signin', JSON.stringify({ sub: 'acct-1', drive: true }))
+    try {
+      renderPanel()
+      const line = screen.getByText('Saved in this browser. Drive copies are kept when Arzi syncs.')
+      expect(line).toHaveClass('backup-line')
+      expect(screen.queryByText(/Saved to Google Drive/)).not.toBeInTheDocument()
+      expect(document.body).not.toHaveTextContent(/saved to (Google )?Drive/i)
+      expect(screen.queryByText('Saved in this browser only')).not.toBeInTheDocument()
+      expect(screen.queryByText(/· Back up/)).not.toBeInTheDocument()
+    } finally {
+      window.localStorage.removeItem('arzi.signin')
+    }
+  })
+
+  it('says the same neutral words when the shell hands the Drive grant in', () => {
+    renderPanel({ driveSynced: true })
+    expect(screen.getByText('Saved in this browser. Drive copies are kept when Arzi syncs.')).toHaveClass('backup-line')
+    expect(screen.queryByText(/Saved to Google Drive/)).not.toBeInTheDocument()
+  })
+
+  // The verdict used to be a fragment link, which overwrote the draft's address (#/draft/<id>/check) and added a
+  // history entry. It is a button now: it focuses the checks heading and leaves the address and the history alone.
+  it('takes a blocked verdict to the checks heading without changing the address, and Back still works', async () => {
+    window.history.replaceState(null, '', '/#/drafts')
+    window.history.pushState(null, '', '/#/draft/d1/check')
+    const before = window.history.length
+    try {
+      renderPanel({ gate: mixedGate })
+      expect(screen.queryByRole('link', { name: '1 thing to fix before download' })).not.toBeInTheDocument()
+      const go = screen.getByRole('button', { name: '1 thing to fix before download' })
+      const checks = screen.getByRole('region', { name: 'Before the file is written' })
+      const heading = within(checks).getByRole('heading', { name: 'Before the file is written' })
+      await userEvent.click(go)
+      expect(heading).toHaveFocus()
+      expect(window.location.hash).toBe('#/draft/d1/check')
+      expect(window.history.length).toBe(before)
+      // Back leaves the check screen for the page before it, as it would have without the click.
+      const popped = new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }))
+      window.history.back()
+      await popped
+      expect(window.location.hash).toBe('#/drafts')
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
   })
 
   it('shows an error in an alert and none without one', () => {
@@ -254,17 +312,42 @@ describe('ExportPanel', () => {
       .toHaveTextContent('Made-up line about a placeholder. This came up 9 times.')
   })
 
-  it('draws the checklist slot after the checks and before Download, with the document and paper choice first', () => {
+  it('draws the verdict, the document picker, then Download, and the paper, checks and checklist after it', () => {
     renderPanel({ checklist: <section aria-label="Before filing">Made-up checklist body.</section> })
-    const documentAndPaper = screen.getByRole('region', { name: 'Export' })
+    const verdict = screen.getByText('Ready to download.')
+    const picker = screen.getByRole('combobox', { name: 'Document' })
+    const paperCard = screen.getByRole('region', { name: 'Export' })
     const checks = screen.getByRole('region', { name: 'Before the file is written' })
     const checklist = screen.getByRole('region', { name: 'Before filing' })
     const download = screen.getByRole('button', { name: 'Download Word file' })
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-    expect(before(documentAndPaper, checks)).toBe(true)
+    // Fable 2 = Astra 6: the screen opens with the verdict; the document is chosen before Download, then the cards.
+    expect(before(verdict, picker)).toBe(true)
+    expect(before(picker, download)).toBe(true)
+    expect(before(download, paperCard)).toBe(true)
+    expect(before(paperCard, checks)).toBe(true)
     expect(before(checks, checklist)).toBe(true)
-    expect(before(checklist, download)).toBe(true)
+  })
+
+  it('draws the notes between the verdict and Download, and the file links and backup line after Download', () => {
+    renderPanel({
+      notesCount: 2,
+      notes: <section aria-label="Notes handed in">Made-up notes.</section>,
+      fileTools: <div aria-label="File links">Made-up links.</div>,
+    })
+    expect(screen.getByText('Ready to download. 2 things to look at first.')).toBeInTheDocument()
+    const verdict = screen.getByText('Ready to download. 2 things to look at first.')
+    const notes = screen.getByRole('region', { name: 'Notes handed in' })
+    const download = screen.getByRole('button', { name: 'Download Word file' })
+    const links = screen.getByLabelText('File links')
+    const backup = screen.getByText('Saved in this browser only')
+    const before = (first: HTMLElement, second: HTMLElement): boolean =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    expect(before(verdict, notes)).toBe(true)
+    expect(before(notes, download)).toBe(true)
+    expect(before(download, links)).toBe(true)
+    expect(before(links, backup)).toBe(true)
   })
 
   it('hands a repair link from a blocked check back to the screen that passed onRepair', async () => {
@@ -286,7 +369,7 @@ describe('the check and download layout (decision 6.9)', () => {
     exportWarnings: [], onExport: vi.fn(), onBackup: vi.fn(),
   }
 
-  it('puts one 720 px form-pane column, then a foot bar with the one filled primary button', () => {
+  it('puts one 720 px form-pane column with the verdict first and the one filled primary button, then the foot', () => {
     const view = render(<ExportPanel {...PANEL} />)
     const button = screen.getByRole('button', { name: 'Download Word file' })
     expect(button).toHaveClass('btn-primary')
@@ -295,10 +378,13 @@ describe('the check and download layout (decision 6.9)', () => {
     const pane = view.container.querySelector('.form-pane')
     expect(pane).not.toBeNull()
     expect(pane).toContainElement(screen.getByRole('region', { name: 'Export' }))
-    expect(pane).not.toContainElement(button)
+    expect(pane).toContainElement(button)
     expect(view.container.querySelector('.check-foot')).toContainElement(button)
-    // The verdict is said before the button is reached.
-    expect(screen.getByText('Ready to download')).toHaveClass('check-verdict', 'callout--ok')
+    // The verdict is said before the button is reached, and before anything else on the screen (Fable 2).
+    const verdict = screen.getByText('Ready to download.')
+    expect(verdict).toHaveClass('check-verdict', 'callout--ok')
+    expect((pane as HTMLElement).firstElementChild).toBe(verdict)
+    expect((verdict.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true)
   })
 
   it('shows the receipt after a download, with the file name, and not before', () => {

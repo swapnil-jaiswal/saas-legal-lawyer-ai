@@ -12,7 +12,8 @@ import type { JudgmentViewerProps } from '../../contract';
 import type { Authority } from '@arzi/core/citations';
 
 const modPath = './JudgmentViewer';
-const { JudgmentViewer } = (await import(/* @vite-ignore */ modPath)) as { JudgmentViewer: ComponentType<JudgmentViewerProps> };
+type ViewerWithBack = ComponentType<JudgmentViewerProps & { backTo?: { section: string; paragraph: number; onBack: () => void } }>;
+const { JudgmentViewer } = (await import(/* @vite-ignore */ modPath)) as { JudgmentViewer: ViewerWithBack };
 
 const authority: Authority = { id: 'au1', ikDocId: '77', title: 'Quillfeather v. Tandakar', citation: 'Test citation', court: 'Test court',
   date: null, fetchedAt: '2026-01-01T00:00:00.000Z' };
@@ -41,6 +42,22 @@ function select(container: HTMLElement, part: string) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('JudgmentViewer', () => {
+  it('shows the plain marking helper and a back link only when the caller gives one', async () => {
+    const onBack = vi.fn();
+    render(
+      <JudgmentViewer authority={authority} text={text} status="ready" passages={[]} attribution={attribution}
+        onMark={vi.fn()} onRemovePassage={vi.fn()} onRetry={vi.fn()}
+        backTo={{ section: 'Facts', paragraph: 1, onBack }} />,
+    );
+    expect(screen.getByText('Select words in the judgment, then press Mark passage.')).toBeInTheDocument();
+    const back = screen.getByRole('button', { name: 'Back to Facts ¶1' });
+    await userEvent.click(back);
+    expect(onBack).toHaveBeenCalledTimes(1);
+    // Above the judgment heading.
+    const heading = screen.getByRole('heading', { name: 'Quillfeather v. Tandakar' });
+    expect(back.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
   it('shows the text and the attribution', () => {
     setup();
     expect(screen.getByRole('heading', { name: 'Quillfeather v. Tandakar' })).toBeInTheDocument();
@@ -110,7 +127,9 @@ describe('JudgmentViewer', () => {
     await userEvent.keyboard('{Enter}');
     const start = text.indexOf('transfer order');
     expect(p.onMark).toHaveBeenCalledWith(start, start + 'transfer order'.length);
-    expect(screen.getByText(/arrow keys/i)).toBeInTheDocument();
+    // The helper is now one plain sentence; the keyboard path stays: the region keeps focus and Enter marks.
+    expect(screen.getByText('Select words in the judgment, then press Mark passage.')).toBeInTheDocument();
+    expect(region).toHaveAttribute('tabindex', '0');
   });
 
   // Version 1.5: marking is the next step only while there is a passage to mark.

@@ -4,7 +4,7 @@
 // Try again makes the preview again without sending, so the paid call still waits for Confirm and send. The notice in
 // Hindi is read after the interface is switched in Settings.
 import { expect, test, type Page } from '@playwright/test';
-import { openStep, openTab } from './fixtures/flow';
+import { signedInReady, openStep, openTab } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -74,11 +74,11 @@ const fakeRelay = async (page: Page, refusal: { status: number; code: string; me
 const signInAndOpenDraft = async (page: Page): Promise<void> => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented fault words writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented fault words writ');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the new draft opens itself on the Brief stage, at its Overview step.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');

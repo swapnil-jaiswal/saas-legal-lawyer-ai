@@ -1,0 +1,35 @@
+// Interface words added by the final design polish, piece Q2: the check and download screen. Every key holds English
+// and Hindi. The Hindi is a proposal and waits for a check by a practising advocate before release.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const polishQ2Words: UiCatalogue = {
+  'polish_q2.verdict.ready': { en: 'Ready to download.', hi: 'डाउनलोड के लिए तैयार।' },
+  'polish_q2.verdict.things_one': {
+    en: 'Ready to download. 1 thing to look at first.',
+    hi: 'डाउनलोड के लिए तैयार। पहले 1 बात देख लें।',
+  },
+  'polish_q2.verdict.things_many': {
+    en: 'Ready to download. {count} things to look at first.',
+    hi: 'डाउनलोड के लिए तैयार। पहले {count} बातें देख लें।',
+  },
+  'polish_q2.notes.heading_one': {
+    en: '1 item to review · You can still download',
+    hi: 'जाँचने के लिए 1 बात · आप फिर भी डाउनलोड कर सकते हैं',
+  },
+  'polish_q2.notes.heading_many': {
+    en: '{count} items to review · You can still download',
+    hi: 'जाँचने के लिए {count} बातें · आप फिर भी डाउनलोड कर सकते हैं',
+  },
+  'polish_q2.notes.edit': { en: 'Edit {target}', hi: '{target} संपादित करें' },
+  'polish_q2.notes.leave_blank': { en: 'Leave blank', hi: 'खाली छोड़ें' },
+  'polish_q2.backup_line': {
+    en: 'Saved in this browser only',
+    hi: 'केवल इसी ब्राउज़र में सहेजा है',
+  },
+  // A Drive-synced account is told so; the button beside the line stays "Back up".
+  'polish_q2.backup_line_drive': {
+    en: 'Saved to Google Drive',
+    hi: 'Google Drive में सहेजा गया',
+  },
+  'polish_q2.backup_action': { en: 'Back up', hi: 'बैकअप लें' },
+}

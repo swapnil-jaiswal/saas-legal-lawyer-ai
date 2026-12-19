@@ -4,7 +4,7 @@
 // and every body sent to /v1/** is recorded. The PDF is made here with pdf-lib. Invented names and cases only.
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { openStep } from './fixtures/flow';
+import { signedInReady, openStep } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -73,14 +73,14 @@ const fakeGoogleAndRelay = async (page: Page, answer: (path: string, body: unkno
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 const openNewDraft = async (page: Page, title: string) => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6 opens the new draft at once on its Brief.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');

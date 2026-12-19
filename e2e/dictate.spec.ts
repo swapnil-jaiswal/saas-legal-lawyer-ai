@@ -199,7 +199,7 @@ const showDrafts = async (page: Page): Promise<void> => {
 /** Creates a new draft from the drafts list and opens the Brief step that holds the facts box. */
 const openNewDraft = async (page: Page, title: string): Promise<void> => {
   await showDrafts(page);
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });

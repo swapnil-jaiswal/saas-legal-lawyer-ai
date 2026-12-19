@@ -37,22 +37,47 @@ export interface EntryStepsProps {
   revealFocus?: 'head' | 'target';
 }
 
-const labelKeyOf = (id: EntryStep): string => ENTRY_STEPS.find((entry) => entry.id === id)?.labelKey ?? id;
+// The facts step reads as the task it is: "Check facts and dates" (final polish, rail).
+export const labelKeyOf = (id: EntryStep): string =>
+  id === 'facts' ? 'polish_entry.step.facts' : ENTRY_STEPS.find((entry) => entry.id === id)?.labelKey ?? id;
 
-const iconOf = (kind: StepStatus['kind']): IconName => {
+/** Steps a draft cannot be written without; until done the rail says "Needed for drafting" with a brass dot. */
+const NEEDED: readonly EntryStep[] = ['order', 'parties', 'facts'];
+/** Steps a draft does without; until done the rail says "Optional". */
+const OPTIONAL: readonly EntryStep[] = ['annexures', 'diary'];
+
+/**
+ * What the rail says of a step (final polish): Done with a tick, a word that asks for attention, "Needed for
+ * drafting" or "Optional". Nothing at all for a step merely started or not started, and nothing for Overview.
+ */
+export const railStatusOf = (id: EntryStep, status: StepStatus): StepStatus | null => {
+  if (id === 'overview') return null;
+  if (status.kind === 'done' || status.kind === 'attention') return status;
+  if (NEEDED.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.needed' };
+  if (OPTIONAL.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.optional' };
+  return null;
+};
+
+const iconOf = (kind: StepStatus['kind']): IconName | null => {
   if (kind === 'done') return 'circle-check';
   if (kind === 'attention') return 'triangle-alert';
-  if (kind === 'started') return 'pencil';
-  return 'circle';
+  return null;
 };
 
 /** The status word with its icon: never a number, and the word carries the meaning, not the colour. */
-function StatusMark({ status }: { status: StepStatus }) {
+function StatusMark({ id, status }: { id: EntryStep; status: StepStatus }) {
   const t = useT();
-  const word = status.messageKey === undefined ? t(`stagesix_brief.status.${status.kind}`) : t(status.messageKey);
+  const shown = railStatusOf(id, status);
+  if (shown === null) return null;
+  const word = shown.messageKey === undefined ? t(`stagesix_brief.status.${shown.kind}`) : t(shown.messageKey);
+  const needed = shown.messageKey === 'polish_entry.status.needed';
+  const optional = shown.messageKey === 'polish_entry.status.optional';
+  const icon = needed || optional ? null : iconOf(shown.kind);
+  const modifier = needed ? 'needed' : optional ? 'optional' : shown.kind;
   return (
-    <span className={`entry-steps__status entry-steps__status--${status.kind}`}>
-      <Icon name={iconOf(status.kind)} size={16} />
+    <span className={`entry-steps__status entry-steps__status--${modifier}`}>
+      {needed ? <span className="entry-steps__dot" aria-hidden="true" /> : null}
+      {icon === null ? null : <Icon name={icon} size={16} />}
       <span>{word}</span>
     </span>
   );
@@ -148,7 +173,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
             <button key={pane.id} type="button" className="entry-steps__rail-row"
               aria-current={pane.id === step ? 'step' : undefined} onClick={() => onStep(pane.id)}>
               <span className="entry-steps__rail-name">{t(labelKeyOf(pane.id))}</span>
-              <StatusMark status={pane.status} />
+              <StatusMark id={pane.id} status={pane.status} />
             </button>
           ))}
         </nav>
@@ -163,16 +188,28 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
             return (
               <section key={pane.id} id={`step-${pane.id}`} className="entry-steps__pane form-pane"
                 aria-labelledby={`step-${pane.id}-heading`} hidden={!current}>
-                <h2 id={`step-${pane.id}-heading`} className="entry-steps__heading" tabIndex={-1}>{title}</h2>
+                {/* Overview's heading stays for the focus and the landmark but is not drawn: the cause title in the
+                    header already names the draft (final polish). */}
+                <h2 id={`step-${pane.id}-heading`} tabIndex={-1}
+                  className={pane.id === 'overview' ? 'entry-steps__heading visually-hidden' : 'entry-steps__heading'}>
+                  {title}
+                </h2>
                 <div className="entry-steps__body">
                   {pane.content}
-                  {current ? (
+                  {/* Overview has one decision, its own button: no footer Next beside it. */}
+                  {current && pane.id !== 'overview' ? (
                     <div className="entry-steps__foot">
                       {previous === undefined ? null : (
                         <button type="button" onClick={() => onStep(previous.id)}>{t('stagesix_brief.back')}</button>
                       )}
                       {next === undefined ? (
                         <button type="button" className="btn-primary" onClick={onFinish}>{finishLabel}</button>
+                      ) : pane.id === 'order' ? (
+                        // On the order step the filled button is the one that checks what will be sent; moving on
+                        // without sending is the outlined one beside it.
+                        <button type="button" onClick={() => onStep(next.id)}>
+                          {t('polish_entry.continue_to', { step: t(labelKeyOf(next.id)) })}
+                        </button>
                       ) : (
                         <button type="button" className="btn-primary" onClick={() => onStep(next.id)}>
                           {t('stagesix_brief.next', { step: t(labelKeyOf(next.id)) })}
@@ -197,7 +234,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                     textAlign: 'start', overflowWrap: 'anywhere' }}>
                   <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={18} />
                   <span style={{ flex: '1 1 auto', minWidth: 0 }}>{title}</span>
-                  <span className="muted fold__status" style={{ flex: '0 1 auto', minWidth: 0 }}><StatusMark status={pane.status} /></span>
+                  <span className="muted fold__status" style={{ flex: '0 1 auto', minWidth: 0 }}><StatusMark id={pane.id} status={pane.status} /></span>
                 </button>
               </h2>
               {/* The body stays mounted while closed, hidden with the `hidden` attribute: typed text survives a fold. */}

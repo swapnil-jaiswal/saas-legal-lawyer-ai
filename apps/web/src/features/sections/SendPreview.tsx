@@ -155,7 +155,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       {kanoonPassage ? <IkCreditMark /> : null}
       {/* Decision 6.10: the same masked body in readable form; the exact text stays behind its own fold. */}
       <div style={{ marginBottom: 16, minWidth: 0, maxWidth: '100%' }}>
-        <SentContent json={json} />
+        <SentContent json={json} parties={parties} />
       </div>
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>

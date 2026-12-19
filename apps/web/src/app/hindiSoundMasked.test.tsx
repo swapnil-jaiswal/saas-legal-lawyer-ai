@@ -96,7 +96,7 @@ describe('a Hindi name typed by sound, and the name check of the workspace', () 
     await typeTheName()
 
     // The next request: the facts are read for extraction, from the preview sheet's own Confirm.
-    await userEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm and send' }))
     await waitFor(() => expect(sent.length).toBeGreaterThan(0), { timeout: 4000 })
 

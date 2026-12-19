@@ -50,10 +50,11 @@ describe('SectionCard in Hindi', () => {
     const groundsCard = card(GROUNDS);
     expect(groundsCard.getByText('The order was not complied with.')).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'यह खंड तैयार करें' })).toBeInTheDocument();
+    fireEvent.click(groundsCard.getByRole('button', { name: 'पहले के संस्करण' }));
     expect(groundsCard.getByRole('combobox', { name: 'संस्करण' })).toBeInTheDocument();
-    expect(groundsCard.getByRole('button', { name: 'संशोधित करें' })).toBeInTheDocument();
+    expect(groundsCard.getByRole('button', { name: 'फिर से तैयार करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'स्वीकृत करें' })).toBeInTheDocument();
-    expect(card(AFFIDAVIT).getByRole('combobox', { name: 'आधार' })).toBeInTheDocument();
+    expect(card(AFFIDAVIT).getByRole('combobox', { name: 'सत्यापन का आधार' })).toBeInTheDocument();
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
@@ -67,9 +68,9 @@ describe('SectionCard in Hindi', () => {
 
   it('says the basis is not set and offers the three choices in Hindi', () => {
     renderHindi(<SectionsScreen {...props()} />);
-    const options = within(card(AFFIDAVIT).getByRole('combobox', { name: 'आधार' })).getAllByRole('option')
+    const options = within(card(AFFIDAVIT).getByRole('combobox', { name: 'सत्यापन का आधार' })).getAllByRole('option')
       .map((option) => option.textContent);
-    expect(options).toEqual(['तय नहीं', 'निजी जानकारी', 'अभिलेख', 'कानूनी सलाह']);
+    expect(options).toEqual(['चुनें…', 'निजी जानकारी', 'अभिलेख', 'कानूनी सलाह']);
   });
 
   it('says in Hindi which sworn text reads an application section, and offers to set every paragraph', () => {
@@ -82,7 +83,7 @@ describe('SectionCard in Hindi', () => {
       documents: [{ id: 'misc_application', label: 'Application' }], catalogue: [applicationSpec],
       sections: { application } })} />);
     const region = card('आवेदन');
-    expect(region.getByText('इन पैराग्राफ़ों पर शपथ ली जाती है: समर्थन में शपथपत्र। उसे तैयार करने से पहले हर पैराग्राफ़ का आधार चुनें।'))
+    expect(region.getByText('इन अनुच्छेदों का उपयोग समर्थन में शपथपत्र में होता है। उसे तैयार करने से पहले हर अनुच्छेद का आधार चुनें।'))
       .toBeInTheDocument();
     expect(region.getByRole('combobox', { name: 'जिन पैराग्राफ़ों का आधार तय नहीं है, उन सबका आधार रखें' })).toBeInTheDocument();
   });
@@ -90,12 +91,12 @@ describe('SectionCard in Hindi', () => {
   it('sets the basis of a sworn paragraph with the value the record holds, the same as in English', async () => {
     const hindi = props();
     renderHindi(<SectionsScreen {...hindi} />);
-    await userEvent.selectOptions(card(AFFIDAVIT).getByRole('combobox', { name: 'आधार' }), 'अभिलेख');
+    await userEvent.selectOptions(card(AFFIDAVIT).getByRole('combobox', { name: 'सत्यापन का आधार' }), 'अभिलेख');
     cleanup();
 
     const english = props();
     render(<SectionsScreen {...english} />);
-    await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis' }), 'Records');
+    await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis of verification' }), 'Records');
     expect(hindi.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', 'records');
     expect(english.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', 'records');
   });
@@ -103,6 +104,7 @@ describe('SectionCard in Hindi', () => {
   it('sends the revision number from Hindi as from English', async () => {
     const hindi = props();
     renderHindi(<SectionsScreen {...hindi} />);
+    await userEvent.click(card(GROUNDS).getByRole('button', { name: 'पहले के संस्करण' }));
     await userEvent.selectOptions(card(GROUNDS).getByRole('combobox', { name: 'संस्करण' }), 'संस्करण 1');
     expect(hindi.onSelectRevision).toHaveBeenCalledWith('grounds', 1);
     expect(englishLeft(document.body, DATA)).toEqual([]);
@@ -111,9 +113,9 @@ describe('SectionCard in Hindi', () => {
   it('Revise needs a non-blank instruction in Hindi and then sends it', async () => {
     const p = props();
     renderHindi(<SectionsScreen {...p} />);
-    const revise = card(GROUNDS).getByRole('button', { name: 'संशोधित करें' });
+    const revise = card(GROUNDS).getByRole('button', { name: 'फिर से तैयार करें' });
     expect(revise).toBeDisabled();
-    fireEvent.change(card(GROUNDS).getByRole('textbox', { name: 'संस्करण के लिए निर्देश' }),
+    fireEvent.change(card(GROUNDS).getByRole('textbox', { name: 'बताएँ कि क्या बदलना है' }),
       { target: { value: 'Shorter' } });
     expect(revise).not.toBeDisabled();
     await userEvent.click(revise);

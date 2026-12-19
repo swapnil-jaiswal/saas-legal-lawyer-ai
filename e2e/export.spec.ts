@@ -11,7 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry } from '../apps/web/src/export/zip';
-import { openStep, openTab } from './fixtures/flow';
+import { signedInReady, openStep, openTab } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -78,14 +78,14 @@ const fakeGoogleAndRelay = async (page: Page) => {
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 const openNewDraft = async (page: Page, title: string) => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the new draft opens itself on the Brief stage, at its Overview step.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -255,8 +255,9 @@ test('pasted text blocks the download until it is kept', async ({ page }) => {
   await openNewDraft(page, 'Invented import writ');
   await addParty(page, NAME_A, 'Petitioner');
   await openStep(page, 'The order and the facts');
-  // Stage 6: the order is typed or pasted, or a file is chosen; the paste box sits in the file choice.
-  await page.getByRole('radiogroup', { name: 'How to give the order' }).getByRole('radio', { name: 'Choose a file' }).click();
+  // Final design polish: the order box has one text area and an "Upload the order" button that opens the import
+  // panel under it, where text is pasted or a file chosen.
+  await page.getByRole('button', { name: 'Upload the order' }).click();
   await page.getByLabel('Paste text').fill(`${NAME_A} was dismissed by an invented order.`);
   await page.getByRole('button', { name: 'Import pasted text' }).click();
   await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();

@@ -57,14 +57,41 @@ describe('PaperSheet in Hindi', () => {
   it('shows the Hindi draft button on an empty model section', () => {
     const p = setup({ sections: { grounds, synopsis: undefined } as unknown as Record<string, SectionDraft> });
     const synopsis = screen.getByRole('region', { name: 'संक्षेप' });
-    fireEvent.click(within(synopsis).getByRole('button', { name: 'यह खंड तैयार करें' }));
+    expect(within(synopsis).getByText('संक्षेप: अभी तैयार नहीं')).toBeInTheDocument();
+    fireEvent.click(within(synopsis).getByRole('button', { name: 'संक्षेप तैयार करें' }));
     expect(p.onOpenSection).toHaveBeenCalledWith('synopsis');
+    expect(screen.getByRole('button', { name: 'अगला खंड तैयार करें: संक्षेप' })).toBeInTheDocument();
+    expect(englishLeft(document.body, DATA)).toEqual([]);
+  });
+
+  it('says in Hindi that the List of dates has no row and offers to add dates', () => {
+    setup({ catalogue: [{ id: 'list_of_dates', document: 'petition', title: 'List of dates', source: 'code', requiresFacts: false, contextFrom: [] }],
+      chronology: [], onAddDates: vi.fn() });
+    expect(screen.getByText('शामिल करने के लिए कोई तारीख नहीं')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'तारीखें जोड़ें' })).toBeInTheDocument();
+    expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
   it('folds the outline in Hindi', () => {
     setup({ wide: false });
     expect(screen.getByRole('button', { name: 'रूपरेखा' })).toBeInTheDocument();
     expect(englishLeft(document.body, DATA)).toEqual([]);
+  });
+
+  it('reads Basis of verification, Choose…, Change this section and the waiting dates in Hindi', () => {
+    const facts: SectionDraft = { ...grounds, sectionId: 'facts' };
+    setup({
+      catalogue: [{ id: 'list_of_dates', document: 'petition', title: 'List of dates', source: 'code', requiresFacts: false, contextFrom: [] },
+        spec('facts', 'petition', 'Facts', 'model')],
+      sections: { facts }, onSetBasis: vi.fn(), onApprove: vi.fn(), onAddDates: vi.fn(),
+      listOfDates: { prints: true, title: null, columns: [], rows: [], waiting: 3 },
+    });
+    const select = screen.getByRole('combobox', { name: 'सत्यापन का आधार' });
+    expect(within(select).getAllByRole('option')[0]?.textContent).toBe('चुनें…');
+    expect(screen.getByRole('button', { name: 'यह खंड बदलें' })).toBeInTheDocument();
+    expect(screen.getByText('3 तारीखें आपकी जाँच की प्रतीक्षा में हैं')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'तारीखें जाँचें' })).toBeInTheDocument();
+    expect(englishLeft(document.body, [...DATA, '3'])).toEqual([]);
   });
 });
 

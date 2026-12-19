@@ -30,13 +30,27 @@ export function StageStepper({ stage, done, onStage }: StageStepperProps) {
   };
   return (
     <div role="tablist" aria-label={t('workspace.label')} className="stage-stepper" onKeyDown={onKeyDown}>
-      {STAGES.map((entry) => (
-        <button key={entry.id} id={`tab-${entry.id}`} type="button" role="tab" className="stage-stepper__tab"
-          aria-selected={stage === entry.id} aria-controls={`panel-${entry.id}`} tabIndex={tabStop(stage === entry.id)}
-          onClick={() => onStage(entry.id)} style={{ minHeight: 44 }}>
-          <span className="stage-stepper__label">{t(entry.labelKey)}</span>
-        </button>
-      ))}
+      {STAGES.map((entry) => {
+        // On a phone the last stage reads "Download"; its name stays the full stage word, which holds that word.
+        const short = entry.id === 'check' ? t('polish_shell.stage_download') : null;
+        return (
+          <button key={entry.id} id={`tab-${entry.id}`} type="button" role="tab"
+            className={short === null ? 'stage-stepper__tab' : 'stage-stepper__tab stage-stepper__tab--short'}
+            aria-selected={stage === entry.id} aria-controls={`panel-${entry.id}`} tabIndex={tabStop(stage === entry.id)}
+            {...(short === null ? {} : { 'aria-label': t(entry.labelKey) })}
+            onClick={() => onStage(entry.id)} style={{ minHeight: 48 }}>
+            {short === null ? (
+              <span className="stage-stepper__label">{t(entry.labelKey)}</span>
+            ) : (
+              // The short word is drawn by the stylesheet from data-short on a phone, so the tab's text stays the
+              // stage word alone.
+              <span className="stage-stepper__label" data-short={short}>
+                <span className="stage-stepper__full">{t(entry.labelKey)}</span>
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

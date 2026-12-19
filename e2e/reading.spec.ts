@@ -6,7 +6,7 @@
 // quote is not on its page shown apart under "Not found in the document". The party's name never reaches the relay.
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { addParty, openNewDraft, openStep } from './fixtures/flow';
+import { signedInReady, addParty, openNewDraft, openStep } from './fixtures/flow';
 
 
 const fakeGisScript = `
@@ -85,7 +85,7 @@ const fakeGoogleAndRelay = async (page: Page, answer: (path: string, body: unkno
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 const expectNoHorizontalScroll = async (page: Page, width: number, view: string) => {

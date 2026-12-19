@@ -3,7 +3,7 @@
 // language is kept in the browser and the page says which language it is in. The version 1 list stays what it was and
 // stays first, so nothing an English petition does today changes.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { GoogleAuth } from '../contract';
 import { App } from './App';
@@ -20,13 +20,13 @@ const approvalStore = () => {
   });
 };
 
-const renderApp = (o: { auth?: GoogleAuth; store?: ReturnType<typeof fakeStore> } = {}) => {
+const renderApp = (o: { auth?: GoogleAuth; store?: ReturnType<typeof fakeStore>; me?: typeof meOk } = {}) => {
   const fake = o.store ?? fakeStore([record({})]);
   const sync = fakeStartSync();
   const view = render(
     <App
       auth={o.auth ?? fakeAuth(sessionA).auth}
-      relay={fakeRelay({ ok: true, data: meOk })}
+      relay={fakeRelay({ ok: true, data: o.me ?? meOk })}
       openStore={async () => fake.store}
       deviceIdFor={() => DEVICE}
       startSync={sync.startSync}
@@ -60,11 +60,11 @@ describe('the drafts view', () => {
   it('shows the version 1 list first, one row per draft', async () => {
     renderApp();
     await goTo('Drafts');
-    // The row of version 1 is what the drafts view opens on: one per draft, read-only until its "Edit dates" fold
+    // The row of version 1 is what the drafts view opens on: one per draft, read-only until its "Dates" fold
     // opens (decision F-D).
     expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
     expect(screen.getByLabelText('Status')).not.toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Dates', description: 'Invented bail plea' }));
     expect(screen.getByLabelText('Status')).toBeVisible();
     expect(screen.getByLabelText('Due date')).toBeInTheDocument();
     expect(screen.getByLabelText('Next date')).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe('the drafts view', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'List' }));
     expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Dates', description: 'Invented bail plea' }));
     expect(screen.getByLabelText('Due date')).toBeInTheDocument();
   });
 
@@ -153,7 +153,7 @@ describe('the new-draft form and the document type', () => {
 
     // The common starts are radio rows: "Stay application only" chooses the stay type in one press.
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented stay');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented stay');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     await vi.waitFor(() =>
@@ -166,7 +166,7 @@ describe('the new-draft form and the document type', () => {
   it('stores petition for a draft made without touching the picker', async () => {
     const { store } = renderApp({ store: fakeStore() });
     await goTo('Drafts');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented petition');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented petition');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     await vi.waitFor(() =>
       expect(store.store.put).toHaveBeenCalledWith(
@@ -213,7 +213,10 @@ describe('the settings screen', () => {
     // The screens outside an open draft read in Hindi now, from the same catalogue.
     await goTo('मसौदे');
     expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'तिथियाँ बदलें' }));
+    const hindiDates = screen.getByRole('button', { name: 'तारीखें', description: 'Invented bail plea' });
+    expect(hindiDates).toHaveAccessibleName('तारीखें');
+    expect(hindiDates).toHaveAccessibleDescription('Invented bail plea');
+    await userEvent.click(hindiDates);
     expect(screen.getByLabelText('स्थिति')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'सूची' })).toBeInTheDocument();
     // A draft exists, so the new-draft form is behind its own button beside the heading.
@@ -228,32 +231,89 @@ describe('the settings screen', () => {
     expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
     const open = screen.getByRole('button', { name: '+ New draft' });
     expect(open).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Case title' })).toBeNull();
     await userEvent.click(open);
     expect(open).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('textbox', { name: 'Title' })).toBeInTheDocument();
-    // Pressing it again folds the form away; the list is still there.
-    await userEvent.click(open);
-    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Case title' })).toBeInTheDocument();
+    // The panel is modal over the list: the list stays in its place under it, and the page behind is inert.
+    expect(screen.getByRole('dialog', { name: 'New draft' })).toHaveAttribute('aria-modal', 'true');
+    expect(open.closest('[inert]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Invented bail plea', hidden: true })).toBeInTheDocument();
+    // Cancel folds the form away through the shell and gives the focus back to "+ New draft"; the list is still there.
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('textbox', { name: 'Case title' })).toBeNull();
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => expect(document.activeElement).toBe(open));
+    expect(open.closest('[inert]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
+    // Escape closes it the same way.
+    await userEvent.click(open);
+    expect(screen.getByRole('textbox', { name: 'Case title' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Case title' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(open));
   });
 
-  it('carries one quiet status row above Due and Drafts and the full usage meter in Settings', async () => {
+  it('carries one quiet line under the work of Due and Drafts and the full usage meter in Settings', async () => {
     const { container } = renderApp();
     await screen.findByRole('navigation', { name: 'Main' });
-    // Due: one .status-row with the usage words and the way to Settings.
-    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
-    const row = container.querySelector('.status-row');
-    expect(row).not.toBeNull();
-    expect(within(row as HTMLElement).getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+    // Due: one .status-row after the work, saying where drafts are saved and the way to Back up; no usage words while
+    // more than 2 drafts remain, no meter and no second way to Settings.
+    const row = await waitFor(() => {
+      const found = container.querySelector('.status-row');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    const dueHeading = screen.getByRole('heading', { level: 1, name: 'Due' });
+    expect(dueHeading.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(row).getByRole('link', { name: 'Back up' })).toBeInTheDocument();
+    expect(within(row).queryByRole('link', { name: 'Settings' })).toBeNull();
+    expect(screen.queryByText(/drafts used/)).toBeNull();
+    expect(screen.queryByText(/drafts? left/)).toBeNull();
+    expect(container.querySelector('.usage-meter')).toBeNull();
     expect(container.querySelector('.usage-meter__track')).toBeNull();
-    // Drafts: the same one row.
+    // Drafts: the same one line, after the list.
     await goTo('Drafts');
-    expect(container.querySelector('.status-row')).not.toBeNull();
-    // Settings: the full meter (with its bars) and no status row.
+    const draftsRow = container.querySelector('.status-row') as HTMLElement;
+    expect(draftsRow).not.toBeNull();
+    const draftsHeading = screen.getByRole('heading', { level: 1, name: 'Drafts' });
+    expect(draftsHeading.compareDocumentPosition(draftsRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Settings: the full meter (with its bars), the usage words, the account and no status row.
     await goTo('Settings');
     expect(container.querySelector('.status-row')).toBeNull();
     expect(container.querySelector('.usage-meter__track')).not.toBeNull();
+    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    const account = screen.getByRole('region', { name: 'Account' });
+    expect(within(account).getByText('Signed in as advocate@example.com')).toBeInTheDocument();
+  });
+
+  it('takes Back up from the quiet line to the Backup view', async () => {
+    const { container } = renderApp();
+    await screen.findByRole('navigation', { name: 'Main' });
+    await waitFor(() => expect(container.querySelector('.status-row')).not.toBeNull());
+    await userEvent.click(within(container.querySelector('.status-row') as HTMLElement).getByRole('link', { name: 'Back up' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Backup' })).toBeInTheDocument();
+    expect(container.querySelector('.status-row')).toBeNull();
+  });
+
+  it('says how many drafts are left only when 2 or fewer remain', async () => {
+    const two = { ...meOk, usage: { ...meOk.usage, drafts: { used: 8, limit: 10, remaining: 2 } } };
+    const { container } = renderApp({ me: two });
+    await screen.findByRole('navigation', { name: 'Main' });
+    expect(await screen.findByText('2 drafts left')).toBeInTheDocument();
+    expect((container.querySelector('.status-row') as HTMLElement).textContent).toContain('2 drafts left');
+    expect(container.querySelector('.usage-meter__track')).toBeNull();
+  });
+
+  it('says 1 draft left and no drafts left in their own words', async () => {
+    const one = { ...meOk, usage: { ...meOk.usage, drafts: { used: 9, limit: 10, remaining: 1 } } };
+    const first = renderApp({ me: one });
+    expect(await screen.findByText('1 draft left')).toBeInTheDocument();
+    first.container.remove();
+    cleanup();
+    const none = { ...meOk, usage: { ...meOk.usage, drafts: { used: 10, limit: 10, remaining: 0 } } };
+    renderApp({ me: none });
+    expect(await screen.findByText('No drafts left')).toBeInTheDocument();
   });
 
   it('names the view in the page title, never the draft', async () => {

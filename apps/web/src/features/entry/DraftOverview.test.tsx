@@ -20,12 +20,11 @@ const filled: DraftOverviewProps = {
 };
 
 describe('DraftOverview', () => {
-  it('shows the title as a serif h2, the type and court, the parties, the next date and the count', () => {
+  it('leaves the cause title to the header and shows the type and court, the parties, the next date and the count', () => {
     render(<DraftOverview {...filled} />);
-    const title = screen.getByRole('heading', { level: 2, name: 'Invented land matter' });
-    expect(title).toHaveClass('draft-overview__title');
-    expect(title.getAttribute('style')).toContain('font-size: 1.75rem');
-    expect(title.getAttribute('style')).toContain('font-family: var(--font-serif)');
+    // Final polish: the cause title shows in the header alone, never a third time here, and no heading competes.
+    expect(screen.queryByText('Invented land matter')).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('heading')).toHaveLength(0);
     expect(screen.getByText('Writ petition · Allahabad High Court')).toBeInTheDocument();
     expect(screen.getByText('Zorvan Quillfeather versus Mirel Tandakar')).toBeInTheDocument();
     expect(screen.getByText('Next court date: 10 February 2027')).toBeInTheDocument();
@@ -74,7 +73,29 @@ describe('DraftOverview', () => {
     expect(screen.queryByText(/sections drafted/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Next court date/)).not.toBeInTheDocument();
     expect(screen.queryByText('Writ petition · Allahabad High Court')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Invented land matter' })).toBeInTheDocument();
+    expect(screen.queryByText('Invented land matter')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue: Parties' })).toBeInTheDocument();
+  });
+
+  it('offers one navy "Add order and facts" when the order is next', async () => {
+    const user = userEvent.setup();
+    const onContinue = vi.fn();
+    render(<DraftOverview {...filled} empty continueTo={{ kind: 'step', step: 'order' }} onContinue={onContinue} />);
+    const button = screen.getByRole('button', { name: 'Add order and facts' });
+    expect(button).toHaveClass('btn-primary');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    await user.click(button);
+    expect(onContinue).toHaveBeenCalledWith({ kind: 'step', step: 'order' });
+  });
+
+  it('on return with facts waiting says so and offers "Review Facts"', async () => {
+    const user = userEvent.setup();
+    const onContinue = vi.fn();
+    render(<DraftOverview {...filled} continueTo={{ kind: 'step', step: 'facts' }} onContinue={onContinue} />);
+    expect(screen.getByText('Facts drafted · Awaiting review')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Review Facts' });
+    expect(button).toHaveClass('btn-primary');
+    await user.click(button);
+    expect(onContinue).toHaveBeenCalledWith({ kind: 'step', step: 'facts' });
   });
 });

@@ -97,11 +97,11 @@ describe('W2: the Brief in steps', () => {
 
     // On the narrow layout the eight steps of Brief are stacked folds, all open at first.
     for (const name of [/^Overview/, /^The order and the facts/, /^Parties/, /^Questions about the case/,
-      /^Court and counsel/, /^Annexures/, /^Facts and dates/, /^Hearing diary/]) {
+      /^Court and counsel/, /^Annexures/, /^Check facts and dates/, /^Hearing diary/]) {
       expect(foldButton(name).getAttribute('aria-expanded')).toBe('true');
     }
     expect(screen.getByLabelText('Bare facts')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Review masked text' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check what will be sent' })).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Party register' })).toBeTruthy();
     expect(screen.getByText('No parties yet')).toBeTruthy();
     // The Hindi switch stays in sight and its help folds behind Typing options.
@@ -136,8 +136,8 @@ describe('W2: the Brief in steps', () => {
   it('keeps typed import text while its step is closed and shows an import that waits', async () => {
     mount({});
     await tick(20);
-    // The Import panel sits under the "Choose a file" choice of the order step.
-    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    // The Import panel sits under "Upload the order" in the order box of the order step.
+    fireEvent.click(screen.getByRole('button', { name: 'Upload the order' }));
     fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: 'An invented order pasted, not yet imported.' } });
     // Fold the order step away: the box stays mounted with its words.
     fireEvent.click(foldButton(/^The order and the facts/));
@@ -177,7 +177,7 @@ describe('W2: the Brief in steps', () => {
 });
 
 describe('W2: Export tab order, repair links and Return to checks', () => {
-  it('reads document and paper, checks, Before filing, then Download, and follows a repair link to its tab', async () => {
+  it('reads Download, then document and paper, checks and Before filing, and follows a repair link to its tab', async () => {
     mount(matter({ sections: { affidavit: swornWithoutBasis('affidavit') } }));
     await tick(20);
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
@@ -189,9 +189,10 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     const download = screen.getByRole('button', { name: 'Download Word file' });
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    // Final polish (Fable 2 = Astra 6): Download comes first, then document and paper, checks and Before filing.
+    expect(before(download, documentAndPaper)).toBe(true);
     expect(before(documentAndPaper, checks)).toBe(true);
     expect(before(checks, checklist)).toBe(true);
-    expect(before(checklist, download)).toBe(true);
     expect((download as HTMLButtonElement).disabled).toBe(true);
 
     const sectionsRepair = screen.getByRole('button', { name: 'Fix this in Draft' });

@@ -3,19 +3,27 @@
 // are left out; every part with words that it does carry is shown, under its own heading or under "Also sent". The
 // exact body stays behind a fold as a cross-check; a body that cannot be read shows only that fold, open.
 import { useMemo } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useT } from '../../i18n/language';
 import { Fold } from '../../ui/Fold';
+import { readableNodes, tokenLabels } from '../matter/MaskPreview';
+import type { NamedParty } from '../matter/MaskPreview';
 
 export interface SentContentProps {
   /** The masked body, as it will be sent. */
   json: string;
+  /**
+   * The registered parties the body was masked with (hidden words left out), as MaskPreview reads them. A chip is
+   * labelled from their numbering, the masker's own; without them every token stays as it is. The body alone cannot
+   * say whose token is whose: it carries no hidden flag, no chosen role and no relatives.
+   */
+  parties?: readonly NamedParty[];
 }
 
 const partStyle: CSSProperties = { margin: '0 0 12px', minWidth: 0, maxWidth: '100%' };
 const headingStyle: CSSProperties = { margin: '0 0 4px', fontSize: 15, fontWeight: 600, color: 'var(--ink-soft)' };
 const textStyle: CSSProperties = {
-  margin: 0, fontSize: 17, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%',
+  margin: 0, fontSize: 18, lineHeight: '28px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%',
 };
 const listStyle: CSSProperties = { margin: 0, paddingLeft: 22, maxWidth: '100%' };
 const itemStyle: CSSProperties = { ...textStyle, margin: '0 0 6px' };
@@ -59,6 +67,9 @@ export const TECHNICAL_KEYS: ReadonlySet<string> = new Set([
   'matterId', 'requestId', 'task', 'sectionId', 'id', 'factIds', 'role', 'key', 'language', 'basis', 'annexure',
 ]);
 
+// No parties handed in: no token has a readable chip and each stays as it is.
+const NO_PARTIES: readonly NamedParty[] = [];
+
 /** Every string in the body with its path, so the parts shown can be ticked off and the rest put under "Also sent". */
 const stringsIn = (value: unknown, path: string, key: string, out: { path: string; key: string; text: string }[]): void => {
   if (typeof value === 'string') {
@@ -70,7 +81,8 @@ const stringsIn = (value: unknown, path: string, key: string, out: { path: strin
   }
 };
 
-const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string): OutgoingParts | null => {
+const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string,
+): OutgoingParts | null => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -169,7 +181,7 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   };
 };
 
-export function SentContent({ json }: SentContentProps) {
+export function SentContent({ json, parties = NO_PARTIES }: SentContentProps) {
   const t = useT();
   // The section's own name in the interface language, from the catalogue key that names it; a key the catalogue does
   // not know is shown as the body holds it.
@@ -183,6 +195,11 @@ export function SentContent({ json }: SentContentProps) {
     const word = t(`sections.title.${id}`);
     return word === `sections.title.${id}` ? id : word;
   }, (key) => t(`stagesix_sheet.${key}`)), [json, t]);
+  // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
+  // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
+  const labels = useMemo(() => tokenLabels(parties, t), [parties, t]);
+  // Every line of the readable view is drawn with its party tokens as role chips; the exact text keeps the tokens.
+  const readable = (text: string, keyPrefix: string): ReactNode[] => readableNodes(text, labels, keyPrefix);
 
   const exact = (
     <Fold title={t('stagesix_sheet.exact_body')} defaultOpen={parts === null}>
@@ -204,7 +221,9 @@ export function SentContent({ json }: SentContentProps) {
         <section className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{t('stagesix_sheet.facts')}</h3>
           <ul style={listStyle}>
-            {parts.facts.map((fact, index) => <li key={`${index}-${fact}`} style={itemStyle}>{fact}</li>)}
+            {parts.facts.map((fact, index) => (
+              <li key={`${index}-${fact}`} style={itemStyle}>{readable(fact, `fact-${index}`)}</li>
+            ))}
           </ul>
         </section>
       )}
@@ -212,14 +231,16 @@ export function SentContent({ json }: SentContentProps) {
         <section key={`${index}-${group.heading}`} className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{group.heading}</h3>
           <ul style={listStyle}>
-            {group.lines.map((line, at) => <li key={`${at}-${line}`} style={itemStyle}>{line}</li>)}
+            {group.lines.map((line, at) => (
+              <li key={`${at}-${line}`} style={itemStyle}>{readable(line, `group-${index}-${at}`)}</li>
+            ))}
           </ul>
         </section>
       ))}
       {parts.instruction === null ? null : (
         <section className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{t('stagesix_sheet.instructions')}</h3>
-          <p style={textStyle}>{parts.instruction}</p>
+          <p style={textStyle}>{readable(parts.instruction, 'instruction')}</p>
         </section>
       )}
       {parts.passages.length === 0 ? null : (
@@ -228,7 +249,7 @@ export function SentContent({ json }: SentContentProps) {
           <ul style={listStyle}>
             {parts.passages.map((passage, index) => (
               <li key={`${index}-${passage.text}`} style={itemStyle}>
-                {passage.text}
+                {readable(passage.text, `passage-${index}`)}
                 {passage.source === '' ? null : <span style={sourceStyle}>{passage.source}</span>}
               </li>
             ))}
@@ -239,7 +260,9 @@ export function SentContent({ json }: SentContentProps) {
         <section className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{t('stagesix_sheet.also')}</h3>
           <ul style={listStyle}>
-            {parts.also.map((line, index) => <li key={`${index}-${line}`} style={itemStyle}>{line}</li>)}
+            {parts.also.map((line, index) => (
+              <li key={`${index}-${line}`} style={itemStyle}>{readable(line, `also-${index}`)}</li>
+            ))}
           </ul>
         </section>
       )}

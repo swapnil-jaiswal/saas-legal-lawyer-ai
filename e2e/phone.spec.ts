@@ -40,6 +40,10 @@ interface Audit {
   covered: string[];
   /** Controls under 44 x 44 px even counting the free space around them. */
   small: string[];
+  /** The accessible name of the element measured (its aria-label or the text it is labelled by). */
+  scopeName: string;
+  /** Every control the audit measured, described the way the lists above describe them. */
+  measured: string[];
 }
 
 /**
@@ -48,7 +52,13 @@ interface Audit {
  */
 const audit = (page: Page, scope = 'body'): Promise<Audit> => page.evaluate<Audit>(`((scope) => {
   const MIN = ${MIN_TARGET};
-  const root = document.querySelector(scope) || document.body;
+  // The first element of the scope that is shown: a closed panel still in the page is never the one measured.
+  const isShown = (el) => el.closest('[hidden]') === null && el.getClientRects().length > 0;
+  const root = Array.from(document.querySelectorAll(scope)).find(isShown) || document.body;
+  const labelledBy = root.getAttribute('aria-labelledby');
+  const scopeName = (root.getAttribute('aria-label') ||
+    (labelledBy === null ? '' : labelledBy.split(' ').map((id) => (document.getElementById(id) || {}).textContent || '').join(' ')))
+    .replace(/\\s+/g, ' ').trim();
   const CONTROLS = 'button, a[href], input, select, textarea, [role="button"], [role="tab"]';
   const squeeze = (text) => text.replace(/\\s+/g, ' ').trim().slice(0, 40);
   const desc = (el) => {
@@ -154,7 +164,7 @@ const audit = (page: Page, scope = 'body'): Promise<Audit> => page.evaluate<Audi
     }
   }
 
-  return { cut, covered, small };
+  return { cut, covered, small, scopeName, measured: controls.map(desc) };
 })(${JSON.stringify(scope)})`);
 
 /** Rules 1 and 2: no sideways scroll, nothing cut off, nothing covered on this screen. */
@@ -166,6 +176,12 @@ const expectPhoneScreen = async (page: Page, width: number, view: string, scope 
   expect(found.cut, `${view}: text a clip box hides`).toEqual([]);
   expect(found.covered, `${view}: controls another element covers`).toEqual([]);
   return found;
+};
+
+/** The send preview: the audit measured the visible confirmation sheet by its name, Confirm button included. */
+const expectPreviewMeasured = (found: Audit, view: string): void => {
+  expect(found.scopeName, `${view}: the sheet measured`).toBe('This is what will be sent');
+  expect(found.measured, `${view}: the Confirm button was measured`).toContain('button "Confirm and send"');
 };
 
 /**
@@ -228,12 +244,12 @@ const editFirstParty = async (page: Page, spellings: string[], description?: str
 const sendMatter = async (page: Page): Promise<void> => {
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('button', { name: 'Review masked text' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+  await page.getByRole('button', { name: 'Check what will be sent' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   // The facts live in the Facts and dates step, which a hidden panel keeps out of the page's own tree.
   await openTab(page, 'Entry');
-  await openStep(page, 'Facts and dates');
+  await openStep(page, 'Check facts and dates');
   await expect.poll(async () => page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).count(),
     { message: 'the extract answer lands and the facts can be confirmed' }).toBeGreaterThan(0);
   for (;;) {
@@ -296,23 +312,26 @@ for (const size of SIZES) {
     await page.goto('/');
     await signIn(page);
 
-    // The usage meter is on every screen: a count, not a paragraph, and it must not widen the page.
-    await expect(page.getByText(/of 10 drafts used/)).toBeVisible();
+    // Final polish: Due carries one quiet line under the work (where drafts are saved, and Back up) instead of the
+    // usage meter, which lives in Settings; it must not widen the page either.
+    await expect(page.getByRole('link', { name: 'Back up' })).toBeVisible();
+    await expect(page.getByText(/of 10 drafts used/)).toHaveCount(0);
 
     // Two drafts with a due date and an urgent flag, created through the real form and left closed.
     await openView(page, 'Drafts');
     for (const title of [`Invented phone writ ${size.width}`, `Invented urgent writ ${size.width}`]) {
       // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
-      const titleBox = page.getByRole('textbox', { name: 'Title' });
+      const titleBox = page.getByRole('textbox', { name: 'Case title' });
       if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
       await titleBox.fill(title);
       await page.getByRole('button', { name: 'Create and open draft' }).click();
       // The new draft opens at once; go back to the list to see it there.
       await page.getByRole('button', { name: 'Back to drafts' }).click();
-      await expect(page.getByRole('button', { name: title })).toBeVisible();
+      // exact: the title is the open button's whole name (the row's "Dates" button is only described by it).
+      await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
     }
     const row = page.locator('li.draft-row').filter({ hasText: `Invented urgent writ ${size.width}` });
-    await row.getByRole('button', { name: 'Edit dates' }).click();
+    await row.getByRole('button', { name: 'Dates' }).click();
     await row.getByRole('textbox', { name: 'Due date' }).fill('2026-12-20');
     // The row writes through the account's store, so the tick arrives a moment after the press.
     await row.getByRole('checkbox', { name: 'Urgent' }).click();
@@ -322,9 +341,14 @@ for (const size of SIZES) {
     await expectPhoneScreen(page, size.width, `Drafts ${size.label}`);
     // After a draft is made the new-draft form folds behind "+ New draft" (design stage 3), so it is opened again
     // before its Title box is focused.
-    const titleBoxAfter = page.getByRole('textbox', { name: 'Title' });
+    const titleBoxAfter = page.getByRole('textbox', { name: 'Case title' });
     if (!(await titleBoxAfter.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await expectFocusReachable(page, titleBoxAfter, `Drafts ${size.label}`);
+    // The panel is a true modal: the navigation bar is inert behind it, so it is closed (Escape) before a view is
+    // chosen, and the focus goes back to "+ New draft".
+    await page.keyboard.press('Escape');
+    await expect(titleBoxAfter).toBeHidden();
+    await expect(page.getByRole('button', { name: '+ New draft' })).toBeFocused();
 
     // The due list, with the same drafts.
     await openView(page, 'Due');
@@ -366,11 +390,19 @@ for (const size of PORTRAIT) {
     }
     expect(checked, 'stops looked at').toBeGreaterThanOrEqual(5);
 
-    // A field that stands behind the bar when it takes the focus moves clear of it. The filters sit inside the
-    // "Filters (n)" fold (design stage 3), which is opened first when it is closed.
-    const filtersFold = page.getByRole('button', { name: /^Filters \(\d+\)$/ });
-    if ((await filtersFold.getAttribute('aria-expanded')) !== 'true') await filtersFold.click();
-    const search = page.locator('main select').last();
+    // With no drafts the New draft form is the screen. Make one draft and come back so the list is shown.
+    await page.getByRole('textbox', { name: 'Case title' }).fill(`Invented bar writ ${size.width}`);
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'Back to drafts' }).click();
+    await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
+    // A field that stands behind the bar when it takes the focus moves clear of it. Below 8 drafts there is no search
+    // and no filters, so the field is the row's own Due date, inside its "Dates" fold (described by the title).
+    const barDates = page.getByRole('button', { name: 'Dates', exact: true });
+    await expect(barDates).toHaveCount(1);
+    await expect(barDates).toHaveAccessibleDescription(`Invented bar writ ${size.width}`);
+    await barDates.click();
+    const search = page.getByLabel('Due date', { exact: true });
     await page.evaluate('window.scrollTo(0, 0)');
     const fieldTop = (await search.boundingBox())!.y;
     await page.evaluate(`window.scrollTo(0, ${Math.max(0, Math.round(fieldTop - barTop + 10))})`);
@@ -432,8 +464,8 @@ for (const size of SIZES) {
     await page.getByLabel('Date', { exact: true }).last().fill('2026-03-03');
     await page.getByLabel('Attached', { exact: true }).last().check();
 
-    // The import panel sits behind the "Choose a file" choice of the order step; it asks a question before keeping text.
-    await page.getByRole('radio', { name: 'Choose a file' }).click();
+    // The import panel sits behind "Upload the order" inside the order box; it asks a question before keeping text.
+    await page.getByRole('button', { name: 'Upload the order' }).click();
     await page.getByLabel('Paste text').fill(`${NAME_B} signed the invented order.`);
     await page.getByRole('button', { name: 'Import pasted text' }).click();
     await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
@@ -455,11 +487,11 @@ for (const size of SIZES) {
     await addParty(page, NAME_B);
     await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
-    await page.getByRole('button', { name: 'Review masked text' }).click();
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+    await page.getByRole('button', { name: 'Check what will be sent' }).click();
+    await expect(page.getByRole('dialog').getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Masked text' })).toContainText('[[PARTY_1]]');
     // The preview is the review sheet now, drawn over the page: the sheet's own content is the screen measured.
-    await expectPhoneScreen(page, size.width, `Preview ${size.label}`, '[role="dialog"]');
+    expectPreviewMeasured(await expectPhoneScreen(page, size.width, `Preview ${size.label}`, '[role="dialog"]'), `Preview ${size.label}`);
     await expectFocusReachable(page, page.getByRole('button', { name: 'Confirm and send' }), `Preview ${size.label}`);
   });
 }
@@ -478,11 +510,14 @@ for (const size of SIZES) {
     await addAuthority(page);
     await draftFacts(page);
 
-    // The card now holds a paragraph, its label and the revision controls.
+    // The card now holds a paragraph, the instruction box and the Redraft button. Final design polish: the revision
+    // picker waits behind "Earlier versions" and appears only when there is more than one revision to choose from.
     const card = page.getByRole('region', { name: 'Facts', exact: true });
-    await expect(card.getByLabel('Revision', { exact: true })).toBeVisible();
+    await expect(card.getByLabel('Tell Arzi what to change')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Redraft' })).toBeVisible();
+    await expect(card.getByLabel('Revision', { exact: true })).toHaveCount(0);
     await expectPhoneScreen(page, size.width, `Sections ${size.label}`);
-    await expectFocusReachable(page, card.getByLabel('Revision instruction'), `Sections ${size.label}`);
+    await expectFocusReachable(page, card.getByLabel('Tell Arzi what to change'), `Sections ${size.label}`);
   });
 }
 
@@ -594,7 +629,7 @@ for (const size of SIZES) {
 
     // The title in the list, on the open draft's own page and as the workspace heading.
     await openView(page, 'Drafts');
-    await page.getByRole('textbox', { name: 'Title' }).fill(LONG_TITLE);
+    await page.getByRole('textbox', { name: 'Case title' }).fill(LONG_TITLE);
     await page.getByRole('button', { name: 'Create and open draft' }).click();
     await page.getByRole('button', { name: 'Back to drafts' }).click();
     await expect(page.getByRole('button', { name: LONG_TITLE, exact: true })).toBeVisible();
@@ -602,7 +637,7 @@ for (const size of SIZES) {
 
     await page.getByRole('button', { name: LONG_TITLE, exact: true }).click();
     // Delete sits in the "Draft actions" menu (design stage 3): the menu is opened first when it is closed.
-    const actions = page.getByRole('button', { name: 'Draft actions' });
+    const actions = page.getByRole('button', { name: 'More', exact: true });
     if ((await actions.getAttribute('aria-expanded')) !== 'true') await actions.click();
     await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -620,9 +655,12 @@ for (const size of SIZES) {
     await expectPhoneScreen(page, size.width, `Entry with a 120-character title and a Hindi name ${size.label}`);
 
     // The preview carries the same name, masked.
-    await page.getByRole('button', { name: 'Review masked text' }).click();
+    await page.getByRole('button', { name: 'Check what will be sent' }).click();
     await expect(page.getByRole('region', { name: 'Masked text' })).toContainText('[[PARTY_1]]');
-    await expectPhoneScreen(page, size.width, `Preview with a Hindi name ${size.label}`, '[role="dialog"]');
+    expectPreviewMeasured(
+      await expectPhoneScreen(page, size.width, `Preview with a Hindi name ${size.label}`, '[role="dialog"]'),
+      `Preview with a Hindi name ${size.label}`,
+    );
     // The review sheet is full-screen on a phone: it is closed before the nav bar can be reached.
     const previewSheet = page.getByRole('dialog');
     await previewSheet.getByRole('button', { name: 'Close' }).click();
@@ -646,9 +684,10 @@ for (const size of SIZES) {
   test(`every button, field and link is a 44 px target on every screen (${size.label})`, async ({ page }) => {
     test.setTimeout(180_000);
     const small: string[] = [];
-    const walk = async (view: string, scope = 'body'): Promise<void> => {
+    const walk = async (view: string, scope = 'body'): Promise<Audit> => {
       const found = await expectPhoneScreen(page, size.width, `${view} ${size.label}`, scope);
       for (const item of found.small) small.push(`${view} ${size.label}: ${item}`);
+      return found;
     };
 
     await page.setViewportSize({ width: size.width, height: size.height });
@@ -659,7 +698,10 @@ for (const size of SIZES) {
 
     await signIn(page);
     await showDrafts(page);
-    await walk('Drafts');
+    // With no drafts the New draft form is the Drafts screen itself: no dialog, no dim, no Cancel.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    await walk('New draft');
 
     await openView(page, 'Due');
     await expect(page.getByRole('heading', { name: 'Due' })).toBeVisible();
@@ -671,7 +713,7 @@ for (const size of SIZES) {
 
     // A draft with a party, an annexure and an import waiting, so the Entry tab holds every shape of control.
     await openView(page, 'Drafts');
-    await page.getByRole('textbox', { name: 'Title' }).fill(`Invented targets writ ${size.width}`);
+    await page.getByRole('textbox', { name: 'Case title' }).fill(`Invented targets writ ${size.width}`);
     await page.getByRole('button', { name: 'Create and open draft' }).click();
     await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
     await addParty(page, NAME_A);
@@ -680,7 +722,7 @@ for (const size of SIZES) {
     await page.getByRole('button', { name: 'Add annexure' }).click();
     await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
-    await page.getByRole('radio', { name: 'Choose a file' }).click();
+    await page.getByRole('button', { name: 'Upload the order' }).click();
     await page.getByLabel('Paste text').fill(`${NAME_B} signed the invented order.`);
     await page.getByRole('button', { name: 'Import pasted text' }).click();
     await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
@@ -689,12 +731,12 @@ for (const size of SIZES) {
     await page.getByRole('button', { name: 'Keep imported text' }).click();
     await expect(page.getByRole('button', { name: 'Keep imported text' })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Review masked text' }).click();
+    await page.getByRole('button', { name: 'Check what will be sent' }).click();
     await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
-    await walk('Preview', '[role="dialog"]');
+    expectPreviewMeasured(await walk('Preview', '[role="dialog"]'), `Preview ${size.label}`);
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await openTab(page, 'Entry');
-    await openStep(page, 'Facts and dates');
+    await openStep(page, 'Check facts and dates');
     await expect.poll(async () => page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).count(),
       { message: 'the extract answer lands' }).toBeGreaterThan(0);
     for (;;) {

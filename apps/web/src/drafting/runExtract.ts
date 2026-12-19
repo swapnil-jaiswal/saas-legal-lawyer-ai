@@ -16,8 +16,12 @@ const INVALID_OUTPUT = 'The model answer is not an extraction this app can read'
 const failed = (code: ClientErrorCode, message: string, retryable: boolean): DraftingResult =>
   ({ ok: false, code, message, retryable });
 
-/** The pasted order and the bare facts as one text. An empty part is left out, not padded. */
-const pastedText = (matter: M.MatterBodyV1): string =>
+/**
+ * The pasted order and the bare facts as one text. An empty part is left out, not padded. This is the one place the
+ * extraction's text is put together: the confirmation sheet masks this very text for its "Exact text" and the request
+ * sends it masked, so what the advocate reads is what is sent, byte for byte.
+ */
+export const extractText = (matter: M.MatterBodyV1): string =>
   [matter.impugnedOrder?.text.trim() ?? '', matter.bareFacts.trim()]
     .filter((part) => part !== '')
     .join('\n\n');
@@ -164,7 +168,7 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   const map = core.buildMaskMapFromParties(matter.parties);
   if (map.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
 
-  const pasted = pastedText(matter);
+  const pasted = extractText(matter);
   if (pasted === '') return failed('bad_request', NOTHING_PASTED, false);
 
   const maskedText = core.maskDeep(pasted, map);

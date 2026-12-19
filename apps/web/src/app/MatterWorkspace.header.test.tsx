@@ -81,24 +81,33 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     expect(heading.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect((header as Element).textContent).toContain('Writ petition');
     expect((header as Element).textContent).toContain(COURT);
-    expect(within(header as HTMLElement).getByRole('button', { name: 'Draft actions' })).toBeTruthy();
+    expect(within(header as HTMLElement).getByRole('button', { name: 'More' })).toBeTruthy();
     expect(within(header as HTMLElement).getByText(/^Saved /)).toBeTruthy();
   });
 
-  it('keeps Close in the header beside the save badge and Draft actions for Delete alone, and reports every close', async () => {
+  it('keeps Close in the header as "‹ Drafts" above the title and More for Delete alone, and reports every close', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     const onClose = vi.fn();
     const onMenuClosed = vi.fn();
     mount({ store, onClose, onMenuClosed, headerActions: <button type="button">Delete this draft</button> });
-    const actions = await screen.findByRole('button', { name: 'Draft actions' });
+    const actions = await screen.findByRole('button', { name: 'More' });
     const header = actions.closest('.draft-header') as HTMLElement;
     expect(actions.getAttribute('aria-haspopup')).toBeTruthy();
     expect(actions.getAttribute('aria-expanded')).toBe('false');
-    // Decision 10: one press on Close, in the header itself beside the save badge, with no menu to open first.
+    // Decision 10, final polish: one press on Close, in the header itself as the "‹ Drafts" link above the title, with
+    // no menu to open first. Its name says where it goes; the right group holds only Saved and More.
     const close = within(header).getByRole('button', { name: 'Back to drafts' });
     const saved = within(header).getByText(/^Saved /);
+    const heading = within(header).getByRole('heading', { level: 1, name: TITLE });
     expect(close.closest('.draft-header__menu')).toBeNull();
-    expect(close.parentElement).toBe(saved.parentElement);
+    expect(close.parentElement).toBe(header);
+    expect(close.className).toContain('draft-header__back');
+    expect(close.textContent).toBe('‹Drafts');
+    expect(close.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const tools = saved.closest('.draft-header__tools') as HTMLElement;
+    expect(tools).not.toBeNull();
+    expect(tools.contains(actions)).toBe(true);
+    expect(tools.contains(close)).toBe(false);
 
     // A-30: the menu holds only the draft's own actions; Close is not inside it.
     fireEvent.click(actions);
@@ -219,7 +228,9 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     mount({ store, uiLang: 'hi' });
     await screen.findByRole('heading', { level: 1, name: TITLE });
-    expect(screen.getByRole('button', { name: 'मसौदे की कार्रवाइयाँ' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'अधिक' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'मसौदों पर वापस' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'जाँच और डाउनलोड' }).querySelector('[data-short]')?.getAttribute('data-short')).toBe('डाउनलोड');
     expect(screen.getByRole('tab', { name: 'मसौदा' })).toBeTruthy();
   });
 });

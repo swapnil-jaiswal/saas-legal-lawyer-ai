@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
@@ -8,7 +8,6 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import { useT, useUiLang } from '../../i18n/language';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 import { Icon } from '../../ui/Icon';
-import { Fold } from '../../ui/Fold';
 
 const NOTE_MAX = 280;
 
@@ -20,16 +19,36 @@ type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
 
 const listStyle: CSSProperties = { listStyle: 'none', padding: 0, maxWidth: '100%' };
 
-// Item 13: a row is at least 64 px tall, and never a fixed height that would cut its words short.
+// A row is at least 80 px tall, and never a fixed height that would cut its words short.
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  minHeight: 64,
+  minHeight: 80,
   padding: 16,
 };
 
-// The read-only line and its open button share this box: the button covers only the line, never the fold below it.
+// The read-only line and its open button share this box: the button covers only the line, never the dates below it.
 const topStyle: CSSProperties = { position: 'relative', minWidth: 0 };
+
+// The quiet right-aligned link that opens the dates of a row: a 44 px target that stays above the open button.
+const datesButtonStyle: CSSProperties = {
+  position: 'absolute',
+  top: 0,
+  right: 0,
+  zIndex: 1,
+  minWidth: 44,
+  minHeight: 44,
+  padding: '6px 4px',
+  background: 'none',
+  border: 'none',
+  color: 'var(--accent)',
+  fontSize: 15,
+  textDecoration: 'underline',
+  cursor: 'pointer',
+};
+
+// The dates a row opens, in their own labelled region below the row's words.
+const datesBodyStyle: CSSProperties = { padding: 16, paddingTop: 0, minWidth: 0 };
 
 // One real button covering the read-only line, so one press anywhere on the row's words opens the draft.
 const openButtonStyle: CSSProperties = {
@@ -44,9 +63,6 @@ const openButtonStyle: CSSProperties = {
   cursor: 'pointer',
   zIndex: 0,
 };
-
-// The fold sits below the row's buttons, in its own block, so an open fold covers nothing.
-const foldWrapStyle: CSSProperties = { marginTop: 12, minWidth: 0 };
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
 
@@ -76,13 +92,14 @@ const controlStyle: CSSProperties = {
 };
 
 // The read-only line the row shows: the title, then the facts of the draft as plain words.
-const readStyle: CSSProperties = { minWidth: 0, overflowWrap: 'anywhere' };
+const readStyle: CSSProperties = { minWidth: 0, paddingRight: 72, overflowWrap: 'anywhere' };
 
-// Item 13: the title in the serif face at 17px, read as a cause list reads.
+// The title in the serif face at 18px in navy, read as a cause list reads.
 const titleTextStyle: CSSProperties = {
   fontFamily: 'var(--font-serif)',
   fontWeight: 600,
-  fontSize: 17,
+  fontSize: 18,
+  color: 'var(--accent)',
   wordBreak: 'break-word',
 };
 
@@ -159,13 +176,17 @@ const DraftRow = ({
   const typeShort = docTypeShort(draft.docType, t);
   const court = typeof draft.court === 'string' ? draft.court.trim() : '';
   const edited = editedWords(draft.updatedAt, today, t);
+  const [datesOpen, setDatesOpen] = useState(false);
+  const datesButtonId = `${fieldId}-dates-button`;
+  const datesBodyId = `${fieldId}-dates-body`;
+  const titleId = `${fieldId}-title`;
 
   return (
     <li className="draft-row" style={cardStyle}>
       <div style={topStyle}>
       <div style={readStyle}>
         <div style={titleRowStyle}>
-          <span style={titleTextStyle}>{draft.title}</span>
+          <span id={titleId} style={titleTextStyle}>{draft.title}</span>
           {draft.status === 'archived' ? (
             <span className="badge" style={{ fontSize: 13 }}> {t('status.archived')}</span>
           ) : null}
@@ -221,10 +242,26 @@ const DraftRow = ({
         aria-label={draft.title}
         onClick={(event) => onOpen(draft.id, event.currentTarget)}
       />
+
+      {/* The quiet link at the right of the row opens its dates; it sits above the open button, never inside it. */}
+      <button
+        type="button"
+        id={datesButtonId}
+        className="draft-row__dates"
+        style={datesButtonStyle}
+        // Named by its one visible word, and described by its draft's title, so a screen reader hears which draft
+        // each "Dates" belongs to while a search for the title by name still finds only the row's open button.
+        aria-describedby={titleId}
+        aria-expanded={datesOpen}
+        aria-controls={datesBodyId}
+        onClick={() => setDatesOpen((open) => !open)}
+      >
+        {t('polish_due_drafts.drafts.dates')}
+      </button>
       </div>
 
-      <div className="span-all" style={foldWrapStyle}>
-        <Fold title={t('design_d.drafts.edit_dates')}>
+      <div id={datesBodyId} role="region" aria-labelledby={datesButtonId} className="span-all" style={datesBodyStyle} hidden={!datesOpen}>
+        <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 14 }}>
           <div className="form-grid form-grid--narrow">
             <div style={fieldStyle}>
               <label style={labelStyle} htmlFor={`${fieldId}-status`}>
@@ -303,7 +340,7 @@ const DraftRow = ({
               />
             </div>
           </div>
-        </Fold>
+        </div>
       </div>
     </li>
   );

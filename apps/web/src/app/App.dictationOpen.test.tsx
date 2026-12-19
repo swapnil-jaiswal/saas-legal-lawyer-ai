@@ -89,7 +89,7 @@ const dictateThenList = async (): Promise<HTMLElement> => {
   fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
   await startPendingDictation()
-  fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }))
   await expectPendingText()
   fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
   return nav
@@ -119,7 +119,7 @@ describe('opening another draft while dictation is pending', () => {
     expect(screen.getByLabelText('Dictated text to check')).toHaveValue('dictated words')
 
     // Leaving the Brief step's facts field closes it and keeps the dictated text in the provider (kept text).
-    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }))
     await expectPendingText()
 
     // Back to the list, with draft A still open behind it, and choose draft B.
@@ -163,7 +163,7 @@ describe('opening another draft while dictation is pending', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
     await startPendingDictation()
-    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }))
     await expectPendingText()
 
     fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
@@ -183,7 +183,7 @@ describe('opening another draft while dictation is pending', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
     await startPendingDictation()
-    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }))
     await expectPendingText()
 
     fireEvent.click(within(navBar).getByRole('button', { name: 'Drafts' }))
@@ -225,7 +225,12 @@ describe('opening another draft while dictation is pending', () => {
   })
 
   it('moves the keyboard to Go back when the notice appears and starts at the Drafts heading once the row is gone', async () => {
-    renderApp()
+    // The search the advocate narrows with is offered only from 8 drafts, so six spare drafts stand beside the two.
+    renderApp(fakeStore([
+      record({ id: 'd1', title: 'Invented first draft' }, {}),
+      record({ id: 'd2', title: 'Invented second draft' }, {}),
+      ...[3, 4, 5, 6, 7, 8].map((n) => record({ id: `d${n}`, title: `Spare matter ${n}` }, {})),
+    ]))
     await dictateThenList()
     const rowB = await screen.findByRole('button', { name: 'Invented second draft' })
     rowB.focus()

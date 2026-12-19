@@ -37,7 +37,8 @@ test('a note before the download is read, left, remembered and linked to its pla
   await expectNoHorizontalScroll(page, 375, 'Export')
 
   // The list names the parts this kind of paper normally has and this one has not, without a word about the text.
-  const heading = page.getByRole('heading', { name: 'Notes before the download' })
+  // Final design polish: the list heads with its count and the quiet promise that the download is still open.
+  const heading = page.getByRole('heading', { name: /^\d+ items? to review · You can still download$/ })
   await expect(heading).toBeVisible()
   await expect(page.getByText('This part is empty: Verification.')).toBeVisible()
   await expect(page.getByText('This part is empty: List of dates.')).toBeVisible()
@@ -45,15 +46,18 @@ test('a note before the download is read, left, remembered and linked to its pla
   // Nothing here holds the file back: the download is offered exactly as it was.
   await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled()
 
-  // Every control of the list is at least 44 px high, on a phone as on a laptop.
-  for (const button of [page.getByRole('button', { name: 'Open the place' }).first(),
-    page.getByRole('button', { name: 'Leave it' }).first()]) {
+  // Every control of the list is at least 44 px high, on a phone as on a laptop. Final design polish: the two
+  // actions read "Edit <place>" and "Leave blank".
+  for (const button of [page.getByRole('button', { name: /^Edit / }).first(),
+    page.getByRole('button', { name: 'Leave blank' }).first()]) {
     const box = await button.boundingBox()
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
   }
 
   // The place link opens the tab the place is edited at, and puts the reader at it.
-  await page.getByRole('button', { name: 'Open the place' }).first().click()
+  await page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
+    .filter({ hasText: 'This part is empty: Verification.' }).first()
+    .getByRole('button', { name: /^Edit / }).click()
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('#section-verification')).toBeInViewport()
 
@@ -62,7 +66,7 @@ test('a note before the download is read, left, remembered and linked to its pla
   const partyNote = page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
     .filter({ hasText: 'This party has no address in the register.' }).first()
   await expect(partyNote).toBeVisible()
-  await partyNote.getByRole('button', { name: 'Leave it' }).click()
+  await partyNote.getByRole('button', { name: 'Leave blank' }).click()
   await expect(page.getByRole('button', { name: 'Show the notes you left (1)' })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
     .filter({ hasText: 'This party has no address in the register.' })).toHaveCount(1)

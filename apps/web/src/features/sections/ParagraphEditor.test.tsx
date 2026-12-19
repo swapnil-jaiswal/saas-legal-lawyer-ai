@@ -344,8 +344,8 @@ describe('a new draft by the model', () => {
 
   it('asks before Revise as well, and sends the instruction only after the answer', async () => {
     const p = setup({ sections: { grounds: mine(), affidavit } });
-    await userEvent.type(card('Grounds').getByRole('textbox', { name: 'Revision instruction' }), 'Make it shorter.');
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Revise' }));
+    await userEvent.type(card('Grounds').getByRole('textbox', { name: 'Tell Arzi what to change' }), 'Make it shorter.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Redraft' }));
     expect(p.onRevise).not.toHaveBeenCalled();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Go ahead' }));
     expect(p.onRevise).toHaveBeenCalledWith('grounds', 'Make it shorter.');

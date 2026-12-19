@@ -35,24 +35,22 @@
   align-items: flex-start;
   gap: 2px;
   width: 100%;
-  min-height: 44px;
+  /* Final polish: 48 px borderless rows; the current one alone carries the pale-blue selection. */
+  min-height: 48px;
   margin: 0;
   padding: 8px 12px;
   text-align: start;
   color: var(--ink);
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--line);
   border-radius: 0;
 }
 
-.entry-steps__rail-row:last-child {
-  border-bottom: 0;
-}
-
-.entry-steps__rail-row:hover:not(:disabled) {
-  background: var(--card-hover);
-  border-color: var(--line);
+.entry-steps__rail-row:hover:not(:disabled):not([aria-current='step']) {
+  background: transparent;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .entry-steps__rail-row[aria-current='step'] {
@@ -124,6 +122,19 @@
 
 .entry-steps__status--done {
   color: var(--ok);
+}
+
+.entry-steps__status--needed {
+  color: var(--ink-soft);
+}
+
+.entry-steps__dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--brass);
 }
 
 .entry-steps__status--attention {

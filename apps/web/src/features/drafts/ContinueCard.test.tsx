@@ -50,4 +50,16 @@ describe('ContinueCard', () => {
     }
     expect(screen.getByRole('button', { name: `Continue: ${longTitle}` })).toBeInTheDocument();
   });
+
+  it('says the next event of the draft it continues, the earlier of its two dates, in words', () => {
+    render(<ContinueCard last={{ ...LAST, dueDate: '2027-01-20', nextDate: '2026-12-13' }} onContinue={vi.fn()} onNew={vi.fn()} />);
+    expect(screen.getByText('13 December 2026 · Next hearing')).toBeInTheDocument();
+    // Still the same two buttons, one filled.
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+  });
+
+  it('says no event line for a draft without dates', () => {
+    const { container } = render(<ContinueCard last={LAST} onContinue={vi.fn()} onNew={vi.fn()} />);
+    expect(container.querySelector('.continue-card__event')).toBeNull();
+  });
 });

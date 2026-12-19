@@ -149,13 +149,13 @@ const enterMatter = async (page: Page, width: number) => {
     await page.getByRole('button', { name: 'Next', exact: true }).click();
   }
   await openStep(page, 'The order and the facts');
-  await page.getByRole('button', { name: 'Review masked text' }).click();
+  await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
-  await expect(sheet.getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(sheet).toBeHidden();
   await openTab(page, 'Entry');
-  await openStep(page, 'Facts and dates');
+  await openStep(page, 'Check facts and dates');
   const facts = page.getByRole('list', { name: 'Facts' });
   await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
   while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
@@ -199,8 +199,8 @@ const reviseFacts = async (page: Page) => {
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
-  await card.getByLabel('Revision instruction').fill('Repeat the point plainly.');
-  await card.getByRole('button', { name: 'Revise' }).click();
+  await card.getByLabel('Tell Arzi what to change').fill('Repeat the point plainly.');
+  await card.getByRole('button', { name: 'Redraft' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(card).toContainText('The point was repeated.');
 };

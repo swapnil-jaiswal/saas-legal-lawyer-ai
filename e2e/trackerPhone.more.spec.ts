@@ -307,7 +307,7 @@ const seed = async (page: Page, size: { width: number; height: number }, drafts:
 
   for (const draft of drafts) {
     // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
-    const titleBox = page.getByRole('textbox', { name: 'Title' });
+    const titleBox = page.getByRole('textbox', { name: 'Case title' });
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await titleBox.fill(draft.title);
     // Design stage 6: the common types are radio rows; any other type opens the picker of all types.
@@ -327,7 +327,7 @@ const seed = async (page: Page, size: { width: number; height: number }, drafts:
     // The list sorts itself the moment a date is written, so the row is found by its title each time.
     const row = page.getByRole('button', { name: draft.title, exact: true }).locator('xpath=ancestor::li[1]');
     // The five date fields of a row sit behind its own "Edit dates" fold (design stage 3, decision F-D).
-    const fold = row.getByRole('button', { name: 'Edit dates' });
+    const fold = row.getByRole('button', { name: 'Dates' });
     if ((draft.due !== '' || draft.urgent === true || draft.note !== undefined)
       && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
     if (draft.due !== '') {

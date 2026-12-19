@@ -221,7 +221,7 @@ describe('the delete question', () => {
   const question = (): string => `Delete "${TITLE}"? You cannot undo this here.`;
 
   const openQuestion = async (): Promise<void> => {
-    const menu = await screen.findByRole('button', { name: 'Draft actions' });
+    const menu = await screen.findByRole('button', { name: 'More' });
     if (menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
     await userEvent.click(await screen.findByRole('button', { name: 'Delete this draft' }));
   };
@@ -266,18 +266,18 @@ describe('the new-draft form while folded', () => {
     expect(open).toHaveAttribute('aria-expanded', 'false');
 
     await userEvent.click(open);
-    const title = screen.getByRole('textbox', { name: 'Title' });
+    const title = screen.getByRole('textbox', { name: 'Case title' });
     await waitFor(() => expect(title).toHaveFocus());
     await userEvent.type(title, 'Invented half typed');
 
     // Closing folds the form away without losing what was typed in it.
     await userEvent.click(open);
     expect(open).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Case title' })).toBeNull();
 
     // Opening it again shows the same words and puts the focus back on the title field.
     await userEvent.click(open);
-    const again = screen.getByRole('textbox', { name: 'Title' });
+    const again = screen.getByRole('textbox', { name: 'Case title' });
     expect(again).toHaveValue('Invented half typed');
     await waitFor(() => expect(again).toHaveFocus());
   });

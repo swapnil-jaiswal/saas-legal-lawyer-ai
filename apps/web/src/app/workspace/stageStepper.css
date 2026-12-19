@@ -1,6 +1,7 @@
 /* Stage 6: owned by piece S; nobody else edits this file. */
-/* The four stages as one unnumbered stepper (decision 6.7): no numbers, no completion ticks. The current stage is
-   underlined on --tint. On a phone the stages wrap inside the stepper only, so the page never scrolls sideways. */
+/* The four stages as one unnumbered stepper (decision 6.7): no numbers, no completion ticks. Final polish: 16 px words
+   in a 48 px strip; the current stage is navy text with a 3 px brass underline, not by colour alone and no pill. On a
+   phone the four stay in one row that scrolls sideways inside the stepper only, so the page never scrolls sideways. */
 .stage-stepper {
   display: flex;
   flex-wrap: wrap;
@@ -8,48 +9,61 @@
   gap: 0.25rem;
   max-width: 100%;
   min-width: 0;
+  min-height: 48px;
+  font-size: 16px;
 }
 
 .stage-stepper__tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
   flex: 0 1 auto;
   gap: 0.5rem;
   min-width: 0;
-  min-height: 44px;
+  min-height: 48px;
   max-width: 100%;
-  padding: 0.5rem 0.75rem;
+  padding: 0 0.75rem;
   font: inherit;
+  font-size: 16px;
   font-weight: 500;
   color: var(--ink);
   background: transparent;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 0;
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .stage-stepper .stage-stepper__tab:hover:not(:disabled) {
-  background: var(--card-hover);
+  color: var(--accent);
+  background: transparent;
   border-color: transparent;
 }
 
-/* The current stage: a 2 px --accent underline on --tint, not by colour alone. */
-.stage-stepper .stage-stepper__tab[aria-selected='true'] {
+/* The current stage: navy, heavier, and a 3 px brass rule under it. */
+.stage-stepper .stage-stepper__tab[aria-selected='true'],
+.stage-stepper .stage-stepper__tab[aria-selected='true']:hover:not(:disabled) {
   color: var(--accent);
   font-weight: 600;
-  background: var(--tint);
+  background: transparent;
   border-color: transparent;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.35em;
+}
+
+.stage-stepper .stage-stepper__tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0;
+  height: 3px;
+  background: var(--brass);
 }
 
 .stage-stepper__tab:focus-visible {
   outline: 3px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 
 .stage-stepper__label {
@@ -57,9 +71,37 @@
   overflow-wrap: anywhere;
 }
 
-/* At 375 px the four stages wrap inside the stepper; they never widen the page. */
-@media (max-width: 639px) {
+@media (max-width: 639.98px) {
+  .stage-stepper {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+
   .stage-stepper__tab {
-    padding: 0.5rem;
+    flex: 0 0 auto;
+    padding: 0 0.625rem;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+
+  .stage-stepper .stage-stepper__tab[aria-selected='true']::after {
+    left: 0.625rem;
+    right: 0.625rem;
+  }
+
+  .stage-stepper__label {
+    overflow-wrap: normal;
+  }
+
+  .stage-stepper__tab--short .stage-stepper__full {
+    display: none;
+  }
+
+  /* The short word ("Download") is for phones only; the laptop reads the full stage name. The tab's name stays the
+     full stage word (aria-label), which holds the short one. */
+  .stage-stepper__tab--short .stage-stepper__label::before {
+    content: attr(data-short);
   }
 }

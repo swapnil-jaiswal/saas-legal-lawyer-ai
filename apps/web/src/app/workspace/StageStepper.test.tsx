@@ -94,3 +94,22 @@ describe('StageStepper', () => {
     expect(tab('Draft')).toHaveAttribute('tabindex', '-1');
   });
 });
+
+describe('StageStepper: final polish', () => {
+  it('gives the last stage the short phone word "Download" while its name and text stay the stage word', () => {
+    render(<StageStepper stage="brief" done={{}} onStage={vi.fn()} />);
+    const check = tab('Check and download');
+    expect(check.textContent).toBe('Check and download');
+    expect(check.className).toContain('stage-stepper__tab--short');
+    expect(check.querySelector('[data-short]')?.getAttribute('data-short')).toBe('Download');
+    for (const word of ['Brief', 'Draft', 'Authorities']) {
+      expect(tab(word).className).not.toContain('stage-stepper__tab--short');
+      expect(tab(word).querySelector('[data-short]')).toBeNull();
+    }
+  });
+
+  it('keeps every stage a 48 px target', () => {
+    render(<StageStepper stage="draft" done={{}} onStage={vi.fn()} />);
+    for (const node of screen.getAllByRole('tab')) expect(node.style.minHeight).toBe('48px');
+  });
+});

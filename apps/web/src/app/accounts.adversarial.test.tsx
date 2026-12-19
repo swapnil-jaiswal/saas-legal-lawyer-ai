@@ -194,7 +194,7 @@ const mountSession = (o: MountOptions) => {
   return { ...view, auth, emit, wire, openStore, deviceIdFor, sync };
 };
 
-const tabIn = async (container: HTMLElement | undefined, label: 'Due' | 'Drafts' | 'Backup'): Promise<void> => {
+const tabIn = async (container: HTMLElement | undefined, label: 'Due' | 'Drafts' | 'Backup' | 'Settings'): Promise<void> => {
   const scope = container === undefined ? screen : within(container);
   const nav = await scope.findByRole('navigation', { name: 'Main' });
   await userEvent.click(within(nav).getByRole('button', { name: label }));
@@ -212,6 +212,8 @@ const idsOf = async (store: DraftStore): Promise<string[]> =>
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  // The place lives in the address (#/settings after a meter read in Settings): the next test starts at the front.
+  window.history.replaceState(null, '', '/');
 });
 
 // ---- one tab at a time ---------------------------------------------------------------------------------------
@@ -228,7 +230,10 @@ describe('two people, one browser: one tab at a time', () => {
 
     const tab = mountSession({ session: sessionOf(subA), browser, answer: (call) => meFor({ [subA]: 7, [subB]: 2 })(call) ?? errorOf(404, 'not_found') });
     expect(await screen.findByText('Invented A bail plea')).toBeInTheDocument();
+    // The usage numbers live in Settings (final polish): they are read there.
+    await tabIn(undefined, 'Settings');
     expect(await screen.findByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
+    await tabIn(undefined, 'Due');
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeInTheDocument();
@@ -243,7 +248,9 @@ describe('two people, one browser: one tab at a time', () => {
     for (const text of ['Invented A bail plea', typedA, NAME_A, '7 of 10 drafts used']) {
       expect(screen.queryByText(new RegExp(text))).not.toBeInTheDocument();
     }
+    await tabIn(undefined, 'Settings');
     expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    expect(screen.queryByText(/7 of 10 drafts used/)).not.toBeInTheDocument();
 
     // Nothing of A is under a key B reads: not in B's store, not in B's entries of the browser's storage.
     expect(JSON.stringify(await bStore.all())).not.toContain(NAME_A);
@@ -280,8 +287,14 @@ describe('two people, one browser: one tab at a time', () => {
     expect(within(one).queryByText('Invented B eviction plea')).toBeNull();
     expect(within(two).queryByText('Invented A bail plea')).toBeNull();
     expect(within(two).queryByText(typedA)).toBeNull();
-    expect(within(one).getByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
-    expect(within(two).getByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    await tabIn(one, 'Settings');
+    await tabIn(two, 'Settings');
+    expect(await within(one).findByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
+    expect(await within(two).findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    expect(within(one).queryByText(/2 of 10 drafts used/)).toBeNull();
+    expect(within(two).queryByText(/7 of 10 drafts used/)).toBeNull();
+    await tabIn(one, 'Due');
+    await tabIn(two, 'Due');
 
     // The device ids are separate keys, one per account, and neither names a draft.
     expect(browser.storage.getItem(`arzi-device-id:${subA}`)).not.toBeNull();
@@ -347,6 +360,8 @@ describe('two people, one browser: one tab at a time', () => {
       return subOf(call.authorization) === subA ? okMe(7) : errorOf(503, 'upstream_unavailable');
     };
     const tab = mountSession({ session: sessionOf(subA), browser, answer });
+    // The usage numbers live in Settings (final polish): the check stands there, where a stale counter would show.
+    await tabIn(undefined, 'Settings');
     expect(await screen.findByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
 
     await act(async () => {
@@ -427,9 +442,11 @@ describe("a backup of A restored in B's account", () => {
     await act(async () => {
       tab.emit(sessionOf(subB));
     });
-    await tabIn(undefined, 'Drafts');
-    // B is signed in and has its own counter from the relay, in the quiet status row above the drafts list.
+    // B is signed in and has its own counter from the relay, in Settings (final polish).
+    await tabIn(undefined, 'Settings');
     expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    expect(screen.queryByText(/not every draft/i)).not.toBeInTheDocument();
+    await tabIn(undefined, 'Drafts');
     // The failure belongs to the account that was left.
     expect(screen.queryByText(/not every draft/i)).not.toBeInTheDocument();
     expect(await screen.findByText('Invented B eviction plea')).toBeInTheDocument();

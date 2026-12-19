@@ -36,16 +36,22 @@ describe('the notes before a download', () => {
 
   it('names what is odd, where it stands, and the count, and gives a way to the place and to leave it', async () => {
     const { container, onOpen, onLeave } = renderPanel()
-    expect(screen.getByRole('heading', { name: 'Notes before the download' })).toBeInTheDocument()
-    expect(container.textContent).toContain('1 note')
+    // Fable 2 = Astra 6: one summary line, no defensive copy, and actions named for their target.
+    expect(screen.getByRole('heading', { name: '1 item to review · You can still download' })).toBeInTheDocument()
+    expect(container.textContent).not.toContain('These are notes, not checks')
     const list = screen.getByRole('list', { name: 'Notes' })
     const row = list.children[0] as HTMLElement
     expect(row.textContent).toContain('A reference to the order with no date and no number in the paper.')
     expect(row.textContent).toContain('Grounds, paragraph 2')
-    await userEvent.click(screen.getByRole('button', { name: 'Open the place' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Grounds, paragraph 2' }))
     expect(onOpen).toHaveBeenCalledWith(note())
-    await userEvent.click(screen.getByRole('button', { name: 'Leave it' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Leave blank' }))
     expect(onLeave).toHaveBeenCalledWith(note())
+  })
+
+  it('counts several notes in one line with the way out still open', () => {
+    renderPanel({ notes: [note(), note({ key: 'second', place: 'Facts, paragraph 3' })] })
+    expect(screen.getByRole('heading', { name: '2 items to review · You can still download' })).toBeInTheDocument()
   })
 
   it('says each kind of note in its own words, and every place as the check wrote it', () => {
@@ -97,7 +103,7 @@ describe('the notes before a download', () => {
           onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
       </UiLangProvider>,
     )
-    expect(screen.getByRole('heading', { name: 'डाउनलोड से पहले की बातें' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'जाँचने के लिए 2 बातें · आप फिर भी डाउनलोड कर सकते हैं' })).toBeInTheDocument()
     expect(container.textContent).toContain('2 बातें')
     // The place a check wrote as a fixed phrase is data, so it is allowed to stay as the check wrote it; the sentence
     // around it, the buttons and the heading are the catalogue's own Hindi.

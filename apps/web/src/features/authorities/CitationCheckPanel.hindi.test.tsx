@@ -109,7 +109,7 @@ describe('CitationCheckPanel in Hindi', () => {
 
   it('offers every button and every read-aloud name in Hindi', () => {
     inHindi(props({ onCheckAll: vi.fn(), onCheckSupport: vi.fn(), supportPreview: () => ({ ok: true as const, text: sentBody }) }));
-    expect(screen.getByRole('button', { name: 'सभी जाँचें' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'सभी हवालों की जाँच करें' })).toBeInTheDocument();
     expect(item().getByRole('button', { name: 'पुष्टि करें' })).toBeInTheDocument();
     expect(item().getByRole('button', { name: 'समर्थन जाँचें' })).toBeInTheDocument();
     expect(item().getByText('देखें क्या भेजा जाता है')).toBeInTheDocument();
@@ -177,7 +177,7 @@ describe('CitationCheckPanel in Hindi', () => {
     await userEvent.click(within(first).getByRole('button', { name: 'Confirm' }));
     await userEvent.click(within(first).getByRole('button', { name: 'Recheck' }));
     await userEvent.click(within(first).getByRole('button', { name: 'Check support' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Check all' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check all citations' }));
     inEnglish.unmount();
 
     const hindi = props({ onConfirm: vi.fn(), onRecheck: vi.fn(), onCheckSupport: vi.fn(), onCheckAll: vi.fn(),
@@ -188,7 +188,7 @@ describe('CitationCheckPanel in Hindi', () => {
     await userEvent.click(within(second).getByRole('button', { name: 'पुष्टि करें' }));
     await userEvent.click(within(second).getByRole('button', { name: 'दोबारा जाँचें' }));
     await userEvent.click(within(second).getByRole('button', { name: 'समर्थन जाँचें' }));
-    await userEvent.click(screen.getByRole('button', { name: 'सभी जाँचें' }));
+    await userEvent.click(screen.getByRole('button', { name: 'सभी हवालों की जाँच करें' }));
 
     expect(hindi.onConfirm).toHaveBeenNthCalledWith(1, key);
     expect(hindi.onRecheck).toHaveBeenNthCalledWith(1, key);

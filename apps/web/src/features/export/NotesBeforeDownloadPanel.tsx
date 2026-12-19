@@ -27,8 +27,6 @@ const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 20 }
 
 const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px' }
 
-const lineStyle: CSSProperties = { ...pageStyle, margin: '0 0 6px', overflowWrap: 'anywhere' }
-
 const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, padding: 0 }
 
 const itemStyle: CSSProperties = { ...pageStyle, padding: '6px 0', borderBottom: '1px solid var(--line)' }
@@ -124,11 +122,11 @@ const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => vo
     <span style={{ ...pageStyle, display: 'block', overflowWrap: 'anywhere' }}>{noteSentence(t, note)}</span>
     <span className="muted" style={placeStyle}>{notePlace(t, note)}</span>
     <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onOpen(note); }}>
-      {t('notes_before_download.open')}
+      {t('polish_q2.notes.edit', { target: notePlace(t, note) })}
     </button>
     {onLeave === undefined ? null : (
       <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onLeave(note); }}>
-        {t('notes_before_download.leave')}
+        {t('polish_q2.notes.leave_blank')}
       </button>
     )}
     {onRestore === undefined ? null : (
@@ -151,15 +149,11 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = ({ no
   const leftId = useId()
   if (notes.length === 0 && left.length === 0) return null
   return (
-    <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={headingId}>
-      <h3 className="section-title" style={headingStyle} id={headingId}>
-        {t('notes_before_download.heading')}
-      </h3>
-      <p style={lineStyle}>
-        {t(notes.length === 1 ? 'notes_before_download.one' : 'notes_before_download.many', { count: String(notes.length) })}
-        {' '}
-        {t('notes_before_download.intro')}
-      </p>
+    <section className="card notes-before-download" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={headingId}>
+      {/* One summary line, no defensive copy: the count and the way out (Fable 2 = Astra 6). */}
+      <h2 className="section-title" style={headingStyle} id={headingId}>
+        {t(notes.length === 1 ? 'polish_q2.notes.heading_one' : 'polish_q2.notes.heading_many', { count: String(notes.length) })}
+      </h2>
       {notes.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('notes_before_download.list_label')}>
           {notes.map((note) => (

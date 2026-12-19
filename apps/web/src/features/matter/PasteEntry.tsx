@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import type { CSSProperties, ChangeEvent, KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, ChangeEvent, ReactNode } from 'react';
 import type { PasteEntryProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -39,59 +39,12 @@ const namesStyle: CSSProperties = { margin: '0 0 12px', padding: 0, border: 'non
 
 const nameButtonStyle: CSSProperties = { display: 'block', width: '100%', marginBottom: 6, textAlign: 'left' };
 
-// The two choices above the order box are radio-style buttons: a radiogroup of two 44 px targets, the checked one
-// marked by a ring and a dot as well as aria-checked, so colour never carries the state alone.
-const choicesStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px' };
+const orderFileStyle: CSSProperties = { margin: '8px 0 0' };
 
-const choiceBaseStyle: CSSProperties = {
-  boxSizing: 'border-box',
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 8,
-  minHeight: 44,
-  padding: '8px 14px',
-  fontSize: 15,
-  fontWeight: 600,
-  borderRadius: 8,
-  border: '1px solid var(--line)',
-  background: 'var(--card)',
-  color: 'inherit',
-  cursor: 'pointer',
-  textAlign: 'left',
-};
+const orderHeadStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
+  gap: 8, marginBottom: 4 };
 
-const choiceCheckedStyle: CSSProperties = { ...choiceBaseStyle, border: '1px solid var(--accent)', background: 'var(--tint)' };
-
-const markStyle: CSSProperties = {
-  boxSizing: 'border-box',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 16,
-  height: 16,
-  flex: '0 0 auto',
-  borderRadius: 8,
-  border: '1px solid var(--accent)',
-};
-
-const markDotStyle: CSSProperties = { display: 'block', width: 8, height: 8, borderRadius: 4, background: 'var(--accent)' };
-
-const orderFileStyle: CSSProperties = { margin: '0 0 12px' };
-
-type OrderChoice = 'type' | 'file';
-
-const CHOICES: readonly { id: OrderChoice; labelKey: string }[] = [
-  { id: 'type', labelKey: 'stagesix_entry.choice_type' },
-  { id: 'file', labelKey: 'stagesix_entry.choice_file' },
-];
-
-// Arrow keys move between the two choices, as in any radio group. Left/Up go back, Right/Down go forward; nothing
-// else moves. The list has two entries, so the step is a plain arithmetic move with wraparound.
-const choiceAfterKey = (key: string, at: number, count: number): number | null => {
-  if (key === 'ArrowRight' || key === 'ArrowDown') return (at + 1) % count;
-  if (key === 'ArrowLeft' || key === 'ArrowUp') return (at - 1 + count) % count;
-  return null;
-};
+const sendNoteStyle: CSSProperties = { margin: '4px 0 4px', fontSize: 14, flexBasis: '100%' };
 
 // The paste screen. Every value arrives as a prop and every action leaves as a prop, so the
 // workspace alone decides what a review means. The review button is offered only when there is a
@@ -107,27 +60,19 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile }: PasteEntryOwnProps) => {
   const fieldId = useId();
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
-  const choiceRefs = useRef<Partial<Record<OrderChoice, HTMLButtonElement | null>>>({});
-  // The choice only says how the order arrives; the order box below stays mounted under both, so nothing typed is
-  // lost by switching between them.
-  const [choice, setChoice] = useState<OrderChoice>('type');
+  // "Upload the order" sits inside the order box (final polish) and opens the file reader under it; the box itself
+  // stays mounted either way, so nothing typed is lost.
+  const [uploadOpen, setUploadOpen] = useState(false);
   const orderId = `${fieldId}-order`;
   const factsId = `${fieldId}-facts`;
   const hintId = `${fieldId}-hint`;
   const staleId = `${fieldId}-stale`;
+  const uploadId = `${fieldId}-upload`;
+  const noteId = `${fieldId}-nothing-sent`;
   const t = useT();
 
   const canSend = registerHasParty && !busy && !stalePreview;
-  const describedBy = [registerHasParty ? null : hintId, stalePreview ? staleId : null].filter(Boolean).join(' ');
-
-  const onChoiceKey = (event: KeyboardEvent<HTMLButtonElement>, at: number): void => {
-    const next = choiceAfterKey(event.key, at, CHOICES.length);
-    const target = next === null ? undefined : CHOICES[next];
-    if (target === undefined) return;
-    event.preventDefault();
-    setChoice(target.id);
-    choiceRefs.current[target.id]?.focus();
-  };
+  const describedBy = [noteId, registerHasParty ? null : hintId, stalePreview ? staleId : null].filter(Boolean).join(' ');
 
   return (
     <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
@@ -152,40 +97,19 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         </p>
       ) : null}
 
-      <div role="radiogroup" aria-label={t('stagesix_entry.source_group')} style={choicesStyle}>
-        {CHOICES.map((entry, index) => {
-          const checked = choice === entry.id;
-          return (
-            <button
-              key={entry.id}
-              ref={(element) => {
-                choiceRefs.current[entry.id] = element;
-              }}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              tabIndex={checked ? 0 : -1}
-              style={checked ? choiceCheckedStyle : choiceBaseStyle}
-              onClick={() => setChoice(entry.id)}
-              onKeyDown={(event) => onChoiceKey(event, index)}
-            >
-              <span aria-hidden="true" style={markStyle}>{checked ? <span style={markDotStyle} /> : null}</span>
-              {t(entry.labelKey)}
-            </button>
-          );
-        })}
-      </div>
-
-      {choice === 'file' && orderFile !== undefined ? (
-        <div style={orderFileStyle}>
-          <ImportEmbeddedContext.Provider value={true}>{orderFile}</ImportEmbeddedContext.Provider>
-        </div>
-      ) : null}
-
       <div style={fieldStyle}>
-        <label style={labelStyle} htmlFor={orderId}>
-          {t('facts.impugned_order')}
-        </label>
+        <div style={orderHeadStyle}>
+          <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={orderId}>
+            {t('facts.impugned_order')}
+          </label>
+          {orderFile === undefined ? null : (
+            <button type="button" className="btn-quiet" style={linkButtonStyle} aria-expanded={uploadOpen}
+              aria-controls={uploadId} onClick={() => setUploadOpen((open) => !open)}>
+              <Icon name="upload" size={16} />
+              {t('polish_entry.upload_order')}
+            </button>
+          )}
+        </div>
         <textarea
           id={orderId}
           style={controlStyle}
@@ -193,6 +117,11 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           value={orderText}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange({ orderText: event.target.value })}
         />
+        {uploadOpen && orderFile !== undefined ? (
+          <div id={uploadId} style={orderFileStyle}>
+            <ImportEmbeddedContext.Provider value={true}>{orderFile}</ImportEmbeddedContext.Provider>
+          </div>
+        ) : null}
       </div>
 
       <div style={fieldStyle}>
@@ -229,6 +158,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
       ) : null}
 
       <div style={buttonRowStyle}>
+        <p id={noteId} className="muted" style={sendNoteStyle}>{t('polish_entry.nothing_sent')}</p>
         <button
           type="button"
           className="btn-primary"
@@ -236,7 +166,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           disabled={!canSend}
           aria-describedby={describedBy === '' ? undefined : describedBy}
         >
-          {t('design_m.review_masked_text')}
+          {t('polish_entry.check_sent')}
         </button>
       </div>
 

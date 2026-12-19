@@ -68,7 +68,8 @@ describe('MaskPreview in Hindi', () => {
     expect(screen.getByRole('heading', { name: 'छिपाया गया पाठ' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'छिपाया गया पाठ' }).textContent).toBe(masked);
     expect(screen.getByRole('button', { name: 'पुष्टि करें और भेजें' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'पूर्वावलोकन ताज़ा करें' })).toBeInTheDocument();
+    // No Refresh preview button: the preview is made again by itself when it is out of date.
+    expect(screen.queryByRole('button', { name: 'पूर्वावलोकन ताज़ा करें' })).toBeNull();
     expect(screen.getByRole('button', { name: 'रद्द करें' })).toBeInTheDocument();
   });
 
@@ -175,30 +176,25 @@ describe('MaskPreview in Hindi', () => {
   });
 
   it('calls back with exactly the values the English screen calls back with', async () => {
-    const englishProps = propsOf();
+    const englishProps = propsOf({ suggestedNotInRegister: [QUIL] });
     const en = render(<MaskPreview {...englishProps} />);
     await userEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh preview' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Zorvan Quillfeather to register' }));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     en.unmount();
 
-    const hindi = setup();
+    const hindi = setup({ suggestedNotInRegister: [QUIL] });
     await userEvent.click(screen.getByRole('button', { name: 'पुष्टि करें और भेजें' }));
-    await userEvent.click(screen.getByRole('button', { name: 'पूर्वावलोकन ताज़ा करें' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Zorvan Quillfeather को रजिस्टर में जोड़ें' }));
     await userEvent.click(screen.getByRole('button', { name: 'रद्द करें' }));
 
     expect(vi.mocked(hindi.props.onConfirm).mock.calls).toEqual(vi.mocked(englishProps.onConfirm).mock.calls);
-    // Refreshing and cancelling hand the click itself on, so the two events are compared by what they are.
     for (const fn of [englishProps.onRefresh, hindi.props.onRefresh, englishProps.onCancel, hindi.props.onCancel]) {
       expect(vi.mocked(fn)).toHaveBeenCalledTimes(1);
     }
-    const typeOf = (fn: typeof englishProps.onRefresh): unknown => {
-      const calls = vi.mocked(fn).mock.calls as unknown[][];
-      const event = calls[0]?.[0];
-      return event instanceof Event ? event.type : undefined;
-    };
-    expect(typeOf(hindi.props.onRefresh)).toBe(typeOf(englishProps.onRefresh));
-    expect(typeOf(hindi.props.onCancel)).toBe(typeOf(englishProps.onCancel));
+    // Refreshing is the app's own automatic try, with no click event handed on.
+    expect(vi.mocked(englishProps.onRefresh).mock.calls).toEqual([[]]);
+    expect(vi.mocked(hindi.props.onRefresh).mock.calls).toEqual([[]]);
     expect(hindi.props.onConfirm).toHaveBeenCalledTimes(1);
   });
 
@@ -270,7 +266,7 @@ describe('MaskPreview in Hindi', () => {
     const first = setup({ onHideWord: () => 'looks_like_code' });
     expect(screen.getByRole('heading', { name: 'एक और शब्द छिपाएँ' })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('छिपाने के लिए शब्द या नाम'), ZENT);
-    await userEvent.click(screen.getByRole('button', { name: 'इसे छिपाएँ' }));
+    await userEvent.click(screen.getByRole('button', { name: 'यह शब्द छिपाएँ' }));
     expect(screen.getByRole('alert').textContent)
       .toBe('यह किसी अंक या कोड जैसा दिखता है और इसे छिपाने से पाठ के आँकड़े बदल जाएँगे।');
     expect(englishLeft(first.view.container, DATA)).toEqual([]);
@@ -280,7 +276,7 @@ describe('MaskPreview in Hindi', () => {
     expect(screen.getByRole('heading', { name: 'आपने जो शब्द छिपाए' })).toBeInTheDocument();
     expect(screen.getByText('फिर दिखाएँ')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('छिपाने के लिए शब्द या नाम'), ZENT);
-    await userEvent.click(screen.getByRole('button', { name: 'इसे छिपाएँ' }));
+    await userEvent.click(screen.getByRole('button', { name: 'यह शब्द छिपाएँ' }));
     const hideSection = screen.getByRole('heading', { name: 'एक और शब्द छिपाएँ' }).closest('section') as HTMLElement;
     expect(within(hideSection).getByRole('status').textContent)
       .toBe(`"${ZENT}" अब छिपा दिया गया है। यह इस पाठ में नहीं मिला, पर जहाँ भी आएगा वहाँ छिपा रहेगा।`);

@@ -55,7 +55,7 @@ describe('the before-filing checklist in the workspace', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   });
 
-  it('stands on the Export tab after the export checks and before Download, and is a reminder that blocks nothing', async () => {
+  it('stands on the Export tab after Download and the export checks, and is a reminder that blocks nothing', async () => {
     mount(matter());
     await tick(10);
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
@@ -64,9 +64,9 @@ describe('the before-filing checklist in the workspace', () => {
     const panel = screen.getByRole('region', { name: 'Before filing' });
     const checks = screen.getByRole('region', { name: 'Before the file is written' });
     const download = screen.getByRole('button', { name: 'Download Word file' });
-    // Decisions 3 and F-E: document and paper first, then the checks, then Before filing, then Download.
+    // Final polish (Fable 2 = Astra 6): Download comes first, then the checks, then Before filing after them.
     expect(checks.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(panel.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(download.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(panel).getByRole('note')).toHaveTextContent('This list is only a reminder');
     // Every point of a petition's own list is there to tick, and the download is offered all the same: a tick is never
     // a check that can hold the file back.

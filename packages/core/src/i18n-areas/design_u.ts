@@ -8,4 +8,10 @@ export const designUWords: UiCatalogue = {
   'design_u.save.saved_at': { en: 'Saved {time}', hi: '{time} पर सहेजा गया' },
   'design_u.save.not_saved': { en: 'Not saved', hi: 'सहेजा नहीं गया' },
   'design_u.save.not_saved_why': { en: 'Not saved, see why', hi: 'सहेजा नहीं गया, कारण देखें' },
+  // Check's backup line when Google Drive is granted: the grant is no proof that this draft has reached Drive, so the
+  // line says where the draft surely is and how Drive copies come about, without claiming one.
+  'design_u.backup_line_drive_granted': {
+    en: 'Saved in this browser. Drive copies are kept when Arzi syncs.',
+    hi: 'इसी ब्राउज़र में सहेजा है। Arzi के सिंक करने पर Drive में भी प्रतियाँ रहती हैं।',
+  },
 }

@@ -54,9 +54,9 @@ const enterMatter = async (page: Page, world: World, width: number): Promise<voi
 
   // Send opens the confirmation sheet first; nothing reaches the model until the advocate confirms.
   await openStep(page, 'The order and the facts');
-  await page.getByRole('button', { name: 'Review masked text' }).click();
+  await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
-  await expect(sheet.getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
   expect(modelCalls(world, 'extract')).toBe(0);
   await expectNoHorizontalScroll(page, width, 'Preview');
   await sheet.getByRole('button', { name: 'Confirm and send' }).click();
@@ -64,7 +64,7 @@ const enterMatter = async (page: Page, world: World, width: number): Promise<voi
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 
   await openTab(page, 'Entry');
-  await openStep(page, 'Facts and dates');
+  await openStep(page, 'Check facts and dates');
   const facts = page.getByRole('list', { name: 'Facts' });
   await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
   while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
