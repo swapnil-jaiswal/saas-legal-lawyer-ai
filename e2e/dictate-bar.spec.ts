@@ -459,3 +459,54 @@ test.describe('landscape phone 844x390', () => {
     await expectNoHorizontalScroll(page, 844, 'Dictate on a landscape phone');
   });
 });
+
+// A tablet on its side with no mouse (1180x820, touch only): the mic stands at the foot as on a phone, because the
+// header's Dictate scrolls out of a thumb's reach (owner, 19 Dec 2026).
+for (const size of [{ width: 1180, height: 820 }, { width: 1024, height: 768 }] as const) {
+test.describe(`wide touch tablet ${size.width}x${size.height}`, () => {
+  test.use({ viewport: size, hasTouch: true, isMobile: true });
+
+  test('the mic stands at the foot, clear of the step footer, and Stop takes its place', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
+    await fakeDictationRelay(page);
+    await openFactsStep(page, 'Invented wide touch');
+    const facts = page.getByRole('textbox', { name: FIELD_LABEL, exact: true });
+    // A long facts box makes the step taller than the window, so its footer sticks to the window's foot.
+    await facts.fill(Array.from({ length: 60 }, (_, i) => `Invented line ${i + 1}.`).join('\n'));
+    await facts.tap();
+    await expect(headerDictate(page)).toBeHidden();
+    const mic = footMic(page);
+    await expect(mic).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(mic).toBeInViewport();
+    // The footer really is stuck at the window's foot, where its Back button would sit under a centred mic.
+    expect(
+      await page.evaluate<boolean>(`(() => {
+        const foot = document.querySelector('.entry-steps__foot');
+        return foot !== null && getComputedStyle(foot).position === 'sticky'
+          && Math.abs(foot.getBoundingClientRect().bottom - innerHeight) <= 1;
+      })()`),
+      'the step footer sticks to the foot of the window',
+    ).toBe(true);
+    const box = (await mic.boundingBox())!;
+    expect(box.y + box.height, 'the mic ends inside the window').toBeLessThanOrEqual(size.height);
+    // The mic stands on top of the stuck step footer, not over it, so whichever buttons it holds stay free.
+    const foot = (await page.locator('.entry-steps__foot').first().boundingBox())!;
+    expect(box.y + box.height, 'the mic stands above the stuck step footer').toBeLessThanOrEqual(foot.y + 1);
+    // Nothing the advocate presses in the step footer lies under the mic (Back stands at bottom left).
+    for (const button of await page.locator('.entry-steps__foot button').all()) {
+      if (!(await button.isVisible())) continue;
+      const b = (await button.boundingBox())!;
+      const overlap = b.x < box.x + box.width && box.x < b.x + b.width && b.y < box.y + box.height && box.y < b.y + b.height;
+      expect(overlap, `the mic stays clear of ${(await button.textContent())?.trim()}`).toBe(false);
+    }
+    await mic.tap();
+    const stop = stopFor(page, true);
+    await expect(stop).toBeVisible({ timeout: 10_000 });
+    const stopBox = (await stop.boundingBox())!;
+    expect(stopBox.y + stopBox.height, 'Stop ends inside the window').toBeLessThanOrEqual(size.height);
+    await expectNoHorizontalScroll(page, size.width, 'Dictate on a wide touch tablet');
+  });
+});
+}
