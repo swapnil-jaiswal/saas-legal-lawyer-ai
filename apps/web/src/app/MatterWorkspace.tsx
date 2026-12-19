@@ -702,7 +702,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const dictationGuard = p.dictationGuardRef ?? ownDictationGuard;
   // "Show <box>" in the single Dictate button's header: open the stage, and on the Brief the step, the target box
   // lives on; the provider then scrolls to and focuses the box once it is mounted. A box names its old tab id when
-  // it gives one; its key says which Brief step holds it.
+  // it gives one; its key says which Brief step holds it. A paragraph or section box lives in the Edit sections
+  // cards, which the Reading view hides, so Show returns the Draft stage to those cards (Opus M2).
   const showDictationTarget = useCallback((targetTab: string | undefined, boxKey: string): void => {
     const kind = boxKey.split(':')[0] ?? '';
     const briefStep: EntryStep | null = kind === 'paste' ? 'order'
@@ -714,11 +715,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       : kind === 'paragraph' || kind === 'section' || kind === 'question' ? 'draft' : null);
     if (next === null) return;
     setStage(next);
+    if (next === 'draft' && (kind === 'paragraph' || kind === 'section')) setDraftView('cards');
     if (next === 'draft' && kind === 'question') setQuestionsOpen(true);
     if (next !== 'brief' || briefStep === null) return;
     setStep(briefStep);
     requestReveal();
-  }, [setStage, requestReveal]);
+  }, [requestReveal, setDraftView, setStage]);
 
   // One memory-only cache for this workspace: judgment text never reaches the store.
   const cacheRef = useRef(createJudgmentCache({ maxEntries: 8 }));
@@ -1666,6 +1668,19 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     flushAndClose();
   }, [flushAndClose, dictationGuard]);
 
+  // "Close without saving the last change" on the close-unsaved notice: the same dictation guard as Close, so
+  // speech started while the notice is up stops the microphone and is asked about instead of leaving with the
+  // workspace (DeepSeek M5). With nothing pending it closes at once, without saving, as before.
+  const closeWithoutSaving = useCallback((): void => {
+    const guard = dictationGuard.current;
+    if (guard !== null && guard.hasPending()) {
+      guard.stopRecording();
+      setCloseDictation(true);
+      return;
+    }
+    onClose();
+  }, [dictationGuard, onClose]);
+
   const closeDictationWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
     en: {
       text: 'Dictated text has not been put in the draft.',
@@ -2131,7 +2146,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           <p style={{ margin: '0 0 8px' }}>{t('workspace.close_unsaved')}</p>
           <div style={barStyle}>
             <button type="button" onClick={close}>{t('workspace.try_again')}</button>
-            <button type="button" onClick={onClose}>{t('workspace.close_without_saving')}</button>
+            <button type="button" onClick={closeWithoutSaving}>{t('workspace.close_without_saving')}</button>
           </div>
         </div>
       ) : null}
