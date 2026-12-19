@@ -1,6 +1,6 @@
 // Dictate in the section card and the paragraph editor: first in the box's own action row, just before Revise or
 // Save, with the bar placement and a label naming the box. Piece PB1 (the single Dictate bar): the label says which
-// box it is (a numbered paragraph, '<section title>: revision instruction') and the box gives the Draft stage as
+// box it is (a numbered paragraph, '<section title>: what to change') and the box gives the Draft stage as
 // its tab, so the bar can bring it on screen.
 import { createElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -63,24 +63,24 @@ const card = (
 describe('SectionCard Dictate placement', () => {
   it('puts Dictate first in the Revise row, before Revise, with the bar placement and the box label', () => {
     withLang(card);
-    const revise = screen.getByRole('button', { name: 'Revise' });
+    const revise = screen.getByRole('button', { name: 'Redraft' });
     const row = revise.parentElement!;
     const dictation = row.firstElementChild!;
     expect(dictation).toHaveClass('box-dictation', 'box-dictation--bar');
     expect(dictation).toHaveAttribute('data-placement', 'bar');
     // Piece PB1: the label names the section's box, and the box names the Draft stage as its tab.
-    expect(dictation).toHaveAttribute('data-label', 'Grounds: revision instruction');
+    expect(dictation).toHaveAttribute('data-label', 'Grounds: what to change');
     expect(dictation).toHaveAttribute('data-tab', 'draft');
     expect(revise.previousElementSibling).toBe(dictation);
-    const box = screen.getByRole('textbox', { name: 'Revision instruction' });
+    const box = screen.getByRole('textbox', { name: 'Tell Arzi what to change' });
     expect(box.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false);
   });
 
   it('names the box in Hindi', () => {
     withLang(card, 'hi');
-    const revise = screen.getByRole('button', { name: 'संशोधित करें' });
+    const revise = screen.getByRole('button', { name: 'फिर से तैयार करें' });
     // Piece PB1: the section title as the card shows it, in the interface language.
-    expect(revise.parentElement!.firstElementChild).toHaveAttribute('data-label', 'आधार: संस्करण के लिए निर्देश');
+    expect(revise.parentElement!.firstElementChild).toHaveAttribute('data-label', 'आधार: क्या बदलना है');
     expect(revise.parentElement!.firstElementChild).toHaveAttribute('data-tab', 'draft');
   });
 });

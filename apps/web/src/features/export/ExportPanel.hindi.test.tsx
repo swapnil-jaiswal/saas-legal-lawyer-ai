@@ -109,8 +109,8 @@ describe('ExportPanel in Hindi', () => {
     expect(screen.getByRole('heading', { name: 'फ़ाइल लिखने से पहले' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'पुष्ट नहीं' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'अनुक्रमणिका' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'डाउनलोड' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'पहले बैकअप लें' })).toBeInTheDocument()
+    expect(screen.getByText('डाउनलोड से पहले 1 बात ठीक करनी है')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'बैकअप लें' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Word फ़ाइल डाउनलोड करें' })).toBeInTheDocument()
     expect(within(rowOf('citations')).getByText('रुका हुआ')).toBeInTheDocument()
     expect(within(rowOf('annexures')).getByText('चेतावनी')).toBeInTheDocument()
@@ -209,7 +209,7 @@ describe('ExportPanel in Hindi', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'दस्तावेज़' }), 'स्थगन आवेदन')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'पेपर का आकार' }), 'Sheet Beta')
     await userEvent.click(screen.getByRole('button', { name: 'Word फ़ाइल डाउनलोड करें' }))
-    await userEvent.click(screen.getByRole('button', { name: 'पहले बैकअप लें' }))
+    await userEvent.click(screen.getByRole('button', { name: 'बैकअप लें' }))
     view.unmount()
 
     const english = props()
@@ -217,7 +217,7 @@ describe('ExportPanel in Hindi', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Document' }), 'Stay application')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Paper size' }), 'Sheet Beta')
     await userEvent.click(screen.getByRole('button', { name: 'Download Word file' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Back up first' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Back up' }))
 
     // The same values, word for word: the language never reaches what is stored.
     expect(vi.mocked(hindi.onDocument).mock.calls).toEqual(vi.mocked(english.onDocument).mock.calls)
@@ -274,12 +274,21 @@ describe('ExportPanel in Hindi', () => {
 })
 
 describe('the check and download layout in Hindi', () => {
-  it('has one filled button in the foot bar and says the verdict first', () => {
+  it('has one filled button in the foot bar and says the verdict first', async () => {
     const p = props({ gate: mixedGate() })
     const view = renderHindi(<ExportPanel {...p} />)
     expect(view.container.querySelectorAll('button.btn-primary')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Word फ़ाइल डाउनलोड करें' })).toHaveClass('btn-primary')
-    expect(screen.getByText('डाउनलोड से पहले 1 बात ठीक करनी है')).toHaveClass('check-verdict', 'callout--danger')
+    // The verdict is a link-style button (a fragment link would overwrite the draft's address): it takes the focus to
+    // the checks heading and leaves the address alone.
+    const verdict = screen.getByRole('button', { name: 'डाउनलोड से पहले 1 बात ठीक करनी है' })
+    expect(verdict).not.toHaveClass('btn-primary')
+    const hash = window.location.hash
+    await userEvent.click(verdict)
+    const checks = screen.getByRole('region', { name: 'फ़ाइल लिखने से पहले' })
+    expect(within(checks).getByRole('heading', { name: 'फ़ाइल लिखने से पहले' })).toHaveFocus()
+    expect(window.location.hash).toBe(hash)
+    expect(verdict.closest('.check-verdict')).toHaveClass('check-verdict', 'callout--danger')
     expect(englishLeft(view.container, dataOf(p))).toEqual([])
   })
 

@@ -9,7 +9,7 @@ import type { ExportPanelProps } from '../../contract45';
 import type { DocumentId } from '@arzi/core/matter';
 import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
-import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, PaperField } from './ExportChecks';
 import { DownloadReceipt } from './DownloadReceipt';
 
 /** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
@@ -41,18 +41,41 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
-const buttonStyle: CSSProperties = {
+const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, padding: 0 };
+
+const pathStyle: CSSProperties = { ...pageStyle, display: 'block', overflowWrap: 'anywhere' };
+
+const restStyle: CSSProperties = { ...pageStyle, marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--line)' };
+
+// A link-style button: still a 44 px target, still shows the focus ring, and carries its colour by its words.
+// Whether this browser's sign-in granted Google Drive (the same record oneSignIn keeps). A grant only: it says nothing
+// of whether this draft has reached Drive, so the backup line never claims a Drive save from it.
+const storedDriveSynced = (): boolean => {
+  try {
+    const raw = window.localStorage.getItem('arzi.signin');
+    if (raw === null) return false;
+    const record = JSON.parse(raw) as { drive?: unknown };
+    return record.drive === true;
+  } catch {
+    return false;
+  }
+};
+
+const linkButtonStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'inline-block',
   maxWidth: '100%',
   minHeight: 44,
-  padding: '10px 16px',
-  fontSize: 16,
+  padding: '8px 0',
+  fontSize: 15,
+  color: 'var(--accent)',
+  background: 'transparent',
+  border: 0,
+  textDecoration: 'underline',
+  textUnderlineOffset: '0.15em',
+  textAlign: 'start',
+  overflowWrap: 'anywhere',
 };
-
-const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, padding: 0 };
-
-const pathStyle: CSSProperties = { ...pageStyle, display: 'block', overflowWrap: 'anywhere' };
 
 export const ExportPanel: FC<ExportPanelProps & {
   /**
@@ -65,6 +88,14 @@ export const ExportPanel: FC<ExportPanelProps & {
   checklist?: ReactNode
   /** A repair link on a blocked check calls back with the workspace tab that fixes it. */
   onRepair?(target: string): void
+  /** The notes open before the download, counted in the verdict line. */
+  notesCount?: number
+  /** The notes panel, drawn directly under the verdict line. */
+  notes?: ReactNode
+  /** The PDF and page settings links, drawn as text links under the download. */
+  fileTools?: ReactNode
+  /** True when the sign-in granted Google Drive (not proof of a sync); absent, read from the stored sign-in record. */
+  driveSynced?: boolean
 }> = ({
   documentId,
   onDocument,
@@ -88,10 +119,22 @@ export const ExportPanel: FC<ExportPanelProps & {
   selfChecked,
   checklist,
   onRepair,
+  notesCount,
+  notes,
+  fileTools,
+  driveSynced,
 }: ExportPanelProps & {
   selfChecked?: boolean
   checklist?: ReactNode
   onRepair?(target: string): void
+  /** The notes open before the download, counted in the verdict line. */
+  notesCount?: number
+  /** The notes panel, drawn directly under the verdict line. */
+  notes?: ReactNode
+  /** The PDF and page settings links, drawn as text links under the download. */
+  fileTools?: ReactNode
+  /** True when the sign-in granted Google Drive (not proof of a sync); absent, read from the stored sign-in record. */
+  driveSynced?: boolean
 }) => {
   const ids = {
     document: useId(),
@@ -99,11 +142,11 @@ export const ExportPanel: FC<ExportPanelProps & {
     checks: useId(),
     unconfirmed: useId(),
     file: useId(),
-    last: useId(),
   };
 
   const t = useT();
   const lang = useUiLang();
+  const synced = driveSynced ?? storedDriveSynced();
   // The receipt belongs to the download that was just made: a last export from an earlier visit shows its date alone.
   const [receipt, setReceipt] = useState<{ fileName: string; at: string } | null>(null);
   const previousExport = useRef(lastExportAt);
@@ -117,115 +160,122 @@ export const ExportPanel: FC<ExportPanelProps & {
   return (
     <>
     <div className="form-pane" style={pageStyle}>
-      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.document}-heading`}>
-        <h2 className="section-title" style={headingStyle} id={`${ids.document}-heading`}>
-          {t('export_panel.heading')}
-        </h2>
+      {/* Fable 2 = Astra 6: the screen opens with the verdict, then the notes, the document picker, then the one
+          filled Download with its file name, the PDF and page settings links, and one quiet backup line after the
+          download. The verdict names the checks card it links to when a check blocks the file. */}
+      <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} />
+      {notes}
 
-        <div style={fieldStyle}>
-          <label style={labelStyle} htmlFor={ids.document}>
-            {t('export_panel.document_label')}
-          </label>
-          <select
-            id={ids.document}
-            style={controlStyle}
-            value={documentId}
-            disabled={busy}
-            onChange={(event) => {
-              onDocument(event.target.value as DocumentId);
-            }}
-          >
-            {DOCUMENT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {t(option.key)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <PaperField
-          id={ids.paper}
-          label={t('export_panel.paper_size')}
-          value={paperSize}
-          options={paperOptions}
-          customPaper={customPaper}
+      {/* The picker sits above Download, so the right document is chosen before the file is made. */}
+      <div style={{ ...fieldStyle, marginTop: 12 }}>
+        <label style={labelStyle} htmlFor={ids.document}>
+          {t('export_panel.document_label')}
+        </label>
+        <select
+          id={ids.document}
+          style={controlStyle}
+          value={documentId}
           disabled={busy}
-          onPaperSize={onPaperSize}
-        />
-      </section>
+          onChange={(event) => {
+            onDocument(event.target.value as DocumentId);
+          }}
+        >
+          {DOCUMENT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {t(option.key)}
+            </option>
+          ))}
+        </select>
+      </div>
 
-      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.checks}-heading`}>
-        <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
-          {t('export_panel.checks_heading')}
-        </h2>
-        <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair} />
-        {!gate.canExport ? (
-          <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
-        ) : null}
-      </section>
-
-      {checklist}
-
-      {unconfirmed.length > 0 ? (
-        <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
-          <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
-            {t('export_panel.unconfirmed_heading')}
-          </h2>
-          <ExportLayoutNote
-            unconfirmed={unconfirmed}
-            templateName={templateName}
-            templateRevision={templateRevision}
-          />
-        </section>
-      ) : null}
-
-      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.file}-heading`}>
-        <h2 className="section-title" style={headingStyle} id={`${ids.file}-heading`}>
-          {t('export_panel.index_heading')}
-        </h2>
-        {indexNote === '' ? null : <p style={lineStyle}>{indexNote}</p>}
-      </section>
-
-      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.last}-heading`}>
-        <h2 className="section-title" style={headingStyle} id={`${ids.last}-heading`}>
-          {t('export_panel.download_heading')}
-        </h2>
-        <p style={lineStyle}>{t('export_panel.backup_note')}</p>
-        <p style={fieldStyle}>
-          <button type="button" style={buttonStyle} onClick={onBackup}>
-            {t('export_panel.backup_first')}
+      {/* The one filled button of the screen, with the receipt of the download just made. */}
+      <div className="check-foot" style={pageStyle}>
+        <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview} />
+        {fileTools}
+        <p className="backup-line muted" style={{ ...lineStyle, marginTop: 12, fontSize: 15 }}>
+          {/* The panel has no word from the sync of this revision, so neither line claims a Drive save. */}
+          {t(synced ? 'design_u.backup_line_drive_granted' : 'polish_q2.backup_line')}{' '}
+          <button type="button" className="btn-quiet" style={linkButtonStyle} onClick={onBackup}>
+            {t('polish_q2.backup_action')}
           </button>
         </p>
-        <p style={lineStyle}>
-          {t('export_panel.file_name_label')}{' '}
-          <span className="figures" style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
-        </p>
-      </section>
-    </div>
+        {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} />}
+        {lastExportAt !== null ? (
+          <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
+        ) : null}
+        {/* What the file still needs, beside the last export. One line per kind with the count, and the message
+            never carries a name, a path or paragraph text, so it can be read aloud. role="status" is polite. */}
+        {exportWarnings.length > 0 ? (
+          <div role="status">
+            <p style={lineStyle}>{t('export_panel.warnings_heading')}</p>
+            <ul style={{ ...listStyle, margin: 0 }} aria-label={t('export_panel.warnings_label')}>
+              {exportWarnings.map((warning) => (
+                <li style={pathStyle} key={warning.code}>
+                  {t(warning.count === 1 ? 'export_panel.warning_once' : 'export_panel.warning_many',
+                    { text: warning.text, count: warning.count })}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {error !== null ? <p style={lineStyle} role="alert">{error}</p> : null}
+      </div>
 
-    {/* The foot bar: the one filled button of the screen, then the receipt of the download just made. */}
-    <div className="check-foot" style={pageStyle}>
-      <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} />
-      {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} />}
-      {lastExportAt !== null ? (
-        <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
-      ) : null}
-      {/* What the file still needs, beside the last export. One line per kind with the count, and the message
-          never carries a name, a path or paragraph text, so it can be read aloud. role="status" is polite. */}
-      {exportWarnings.length > 0 ? (
-        <div role="status">
-          <p style={lineStyle}>{t('export_panel.warnings_heading')}</p>
-          <ul style={{ ...listStyle, margin: 0 }} aria-label={t('export_panel.warnings_label')}>
-            {exportWarnings.map((warning) => (
-              <li style={pathStyle} key={warning.code}>
-                {t(warning.count === 1 ? 'export_panel.warning_once' : 'export_panel.warning_many',
-                  { text: warning.text, count: warning.count })}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {error !== null ? <p style={lineStyle} role="alert">{error}</p> : null}
+      <div style={restStyle}>
+        <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.document}-heading`}>
+          <h2 className="section-title" style={headingStyle} id={`${ids.document}-heading`}>
+            {t('export_panel.heading')}
+          </h2>
+
+          <PaperField
+            id={ids.paper}
+            label={t('export_panel.paper_size')}
+            value={paperSize}
+            options={paperOptions}
+            customPaper={customPaper}
+            disabled={busy}
+            onPaperSize={onPaperSize}
+          />
+        </section>
+
+        <section id={ids.checks} className="card" style={{ ...sectionStyle, padding: 16 }}
+          aria-labelledby={`${ids.checks}-heading`}>
+          <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
+            {t('export_panel.checks_heading')}
+          </h2>
+          <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
+            hideVerdict notesCount={notesCount} />
+          {!gate.canExport ? (
+            <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
+          ) : null}
+        </section>
+
+        {checklist}
+
+        {unconfirmed.length > 0 ? (
+          <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
+            <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
+              {t('export_panel.unconfirmed_heading')}
+            </h2>
+            <ExportLayoutNote
+              unconfirmed={unconfirmed}
+              templateName={templateName}
+              templateRevision={templateRevision}
+            />
+          </section>
+        ) : null}
+
+        <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.file}-heading`}>
+          <h2 className="section-title" style={headingStyle} id={`${ids.file}-heading`}>
+            {t('export_panel.index_heading')}
+          </h2>
+          {indexNote === '' ? null : <p style={lineStyle}>{indexNote}</p>}
+          <p style={{ ...lineStyle, marginBottom: 0 }}>
+            {t('export_panel.file_name_label')}{' '}
+            <span className="figures" style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
+          </p>
+        </section>
+      </div>
     </div>
     </>
   );

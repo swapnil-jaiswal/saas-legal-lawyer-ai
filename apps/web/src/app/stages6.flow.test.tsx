@@ -2,8 +2,8 @@
 //   - a draft opens on Overview, the first step of Brief;
 //   - a paragraph's typed text survives Draft -> Authorities -> Draft;
 //   - leaving with an unfinished edit asks first, and Close asks before closing;
-//   - a blank party (a row with no name) keeps "Review masked text" disabled until a name is typed;
-//   - "Review masked text" opens the sheet, and nothing is sent before "Confirm and send".
+//   - a blank party (a row with no name) keeps "Check what will be sent" disabled until a name is typed;
+//   - "Check what will be sent" opens the sheet, and nothing is sent before "Confirm and send".
 // Everything is the real joined workspace; only the store, the clock and the relay's fetch are fakes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -89,10 +89,13 @@ describe('stage 6 flow: a draft opens on Overview', () => {
       expect(shown.map((el) => el.id)).toEqual(['step-overview']);
       expect(screen.getByRole('heading', { level: 2, name: 'Overview' })).toBeTruthy();
       expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
-      // The Overview names the draft and offers the one filled next action (the order step, not yet given).
+      // The cause title is named by the header alone (final polish), and the Overview offers the one filled next
+      // action (the order step, not yet given) as its single button.
       const pane = document.getElementById('step-overview') as HTMLElement;
-      expect(within(pane).getByRole('heading', { level: 2, name: 'Invented flow writ' })).toBeTruthy();
-      expect(within(pane).getByRole('button', { name: 'Continue: The order and the facts' })).toBeTruthy();
+      expect(within(pane).queryByRole('heading', { name: 'Invented flow writ' })).toBeNull();
+      const next = within(pane).getByRole('button', { name: 'Add order and facts' });
+      expect(next.className).toContain('btn-primary');
+      expect(pane.querySelectorAll('.btn-primary')).toHaveLength(1);
     } finally {
       restore();
     }
@@ -156,12 +159,12 @@ describe('stage 6 flow: the unsaved choice on Close', () => {
   });
 });
 
-describe('stage 6 flow: a blank party keeps Review masked text disabled', () => {
+describe('stage 6 flow: a blank party keeps Check what will be sent disabled', () => {
   it('keeps the button disabled for a party row with no name, and enables it once a name is typed', async () => {
     const blank: Party = { id: 'p1', role: 'petitioner', order: 1, name: '   ', aliases: [], description: '' };
     mount({ body: matter({ parties: [blank], bareFacts: 'The order was passed on 3 March 2026.' }) });
     await screen.findByRole('heading', { level: 1, name: 'Invented flow writ' });
-    const review = () => screen.getByRole('button', { name: 'Review masked text' }) as HTMLButtonElement;
+    const review = () => screen.getByRole('button', { name: 'Check what will be sent' }) as HTMLButtonElement;
     expect(review().disabled).toBe(true);
 
     // The register row's Edit opens the sheet with the party's Name box.
@@ -190,14 +193,14 @@ describe('stage 6 flow: the preview sheet sends nothing before Confirm and send'
     return { impl: impl as unknown as typeof fetch, calls };
   };
 
-  it('opens the sheet on Review masked text and sends nothing until Confirm and send', async () => {
+  it('opens the sheet on Check what will be sent and sends nothing until Confirm and send', async () => {
     const f = previewFetch();
     mount({ body: matter({ bareFacts: 'The order was passed on 3 March 2026.' }), fetchImpl: f.impl });
     await screen.findByRole('heading', { level: 1, name: 'Invented flow writ' });
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('region', { name: 'Masked text' })).toBeTruthy();
@@ -210,7 +213,7 @@ describe('stage 6 flow: the preview sheet sends nothing before Confirm and send'
 
     // Opened again, nothing is sent until the advocate presses Confirm and send.
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(0);
     await act(async () => {

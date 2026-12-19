@@ -151,7 +151,7 @@ describe('the screens outside an open draft, at their edges', () => {
     render(<App {...props(fakeAuth(sessionA).auth, store.store)} />);
     await goTo('मसौदे');
     await userEvent.click(await screen.findByRole('radio', { name: 'केवल स्थगन प्रार्थना-पत्र' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'शीर्षक' }), 'Invented stay');
+    await userEvent.type(screen.getByRole('textbox', { name: 'मुकदमे का शीर्षक' }), 'Invented stay');
     await userEvent.click(screen.getByRole('button', { name: 'मसौदा बनाकर खोलें' }));
 
     await vi.waitFor(() =>

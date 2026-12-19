@@ -89,18 +89,24 @@ describe('PaperSheet', () => {
     const { props } = setup();
     const section = screen.getByRole('region', { name: 'Cause title' });
     expect(within(section).getByText('The app fills this in when the file is made.')).toBeInTheDocument();
-    expect(section.querySelector('.paper-sheet__blank')).not.toBeNull();
+    // Final polish: no short rule under a heading.
+    expect(section.querySelector('.paper-sheet__blank')).toBeNull();
     expect(within(section).queryByRole('button', { name: 'Draft this section' })).not.toBeInTheDocument();
     expect(within(section).queryByRole('button')).not.toBeInTheDocument();
     expect(props.onOpenSection).not.toHaveBeenCalled();
   });
 
-  it('shows Not drafted yet and Draft this section for an empty model section, and opens that section', async () => {
+  it('shows an empty model section as one 56 px row "Grounds: not drafted yet" with "Draft Grounds", and opens that section', async () => {
     const { props } = setup({ sections: { synopsis } });
     const groundsSection = screen.getByRole('region', { name: 'Grounds' });
-    expect(within(groundsSection).getByText('Not drafted yet')).toBeInTheDocument();
-    expect(groundsSection.querySelector('.paper-sheet__blank')).not.toBeNull();
-    await userEvent.click(within(groundsSection).getByRole('button', { name: 'Draft this section' }));
+    expect(within(groundsSection).getByText('Grounds: not drafted yet')).toBeInTheDocument();
+    // One row: no heading, no short rule, a 56 px row and a 44 px link.
+    expect(groundsSection.querySelector('.paper-sheet__blank')).toBeNull();
+    expect(within(groundsSection).queryByRole('heading')).not.toBeInTheDocument();
+    expect(groundsSection).toHaveStyle({ minHeight: '56px' });
+    expect(within(groundsSection).getAllByRole('button')).toHaveLength(1);
+    expect(within(groundsSection).getByRole('button', { name: 'Draft Grounds' })).toHaveStyle({ minHeight: '44px' });
+    await userEvent.click(within(groundsSection).getByRole('button', { name: 'Draft Grounds' }));
     expect(props.onOpenSection).toHaveBeenCalledTimes(1);
     expect(props.onOpenSection).toHaveBeenCalledWith('grounds');
   });
@@ -108,8 +114,86 @@ describe('PaperSheet', () => {
   it('treats a draft with no text as not drafted', () => {
     setup({ sections: { grounds: { ...grounds, revisions: [rev(['   '])] }, synopsis } });
     const section = screen.getByRole('region', { name: 'Grounds' });
-    expect(within(section).getByText('Not drafted yet')).toBeInTheDocument();
-    expect(within(section).getByRole('button', { name: 'Draft this section' })).toBeInTheDocument();
+    expect(within(section).getByText('Grounds: not drafted yet')).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: 'Draft Grounds' })).toBeInTheDocument();
+  });
+
+  it('offers one primary at the top for the next section to draft, in page order, and none when all are drafted', async () => {
+    const { props, unmount } = setup({ sections: {} });
+    const sheet = screen.getByRole('article', { name: 'Reading view' });
+    const next = within(sheet).getByRole('button', { name: 'Draft the next section: Synopsis' });
+    expect(next).toHaveClass('btn-primary');
+    expect(next).toHaveStyle({ minHeight: '44px' });
+    expect(sheet.querySelectorAll('.btn-primary')).toHaveLength(1);
+    await userEvent.click(next);
+    expect(props.onOpenSection).toHaveBeenCalledWith('synopsis');
+    unmount();
+    setup();
+    expect(screen.queryByRole('button', { name: /^Draft the next section/ })).not.toBeInTheDocument();
+  });
+
+  it('shows on paper the same List of dates rows the Word file prints', () => {
+    const withDates = [...catalogue.slice(0, 1), spec('list_of_dates', 'petition', 'List of dates', 'code'), ...catalogue.slice(1)];
+    setup({ catalogue: withDates, chronology: [
+      { id: 'c1', dateText: '1 March 2024', event: 'The order was passed.' },
+      { id: 'c2', dateText: '5 April 2024', event: 'The appeal was filed.' },
+    ], onAddDates: vi.fn() });
+    const section = screen.getByRole('region', { name: 'List of dates' });
+    const rows = within(section).getAllByRole('row').map((row) => row.textContent);
+    expect(rows).toEqual(['DateEvent', '1 March 2024The order was passed.', '5 April 2024The appeal was filed.']);
+    expect(within(section).queryByText('The app fills this in when the file is made.')).not.toBeInTheDocument();
+    expect(within(section).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('puts "Approve <section>" beside "Change this section" at the end of a drafted section, and Approved once approved', async () => {
+    const onApprove = vi.fn();
+    const { props } = setup({ onApprove });
+    const groundsSection = screen.getByRole('region', { name: 'Grounds' });
+    const approve = within(groundsSection).getByRole('button', { name: 'Approve Grounds' });
+    expect(approve).toHaveClass('btn-primary');
+    expect(approve).toHaveStyle({ minHeight: '44px' });
+    await userEvent.click(approve);
+    expect(onApprove).toHaveBeenCalledWith('grounds');
+    await userEvent.click(within(groundsSection).getByRole('button', { name: 'Change this section' }));
+    expect(props.onOpenSection).toHaveBeenCalledWith('grounds');
+    const synopsisSection = screen.getByRole('region', { name: 'Synopsis' });
+    expect(within(synopsisSection).queryByRole('button', { name: /^Approve/ })).not.toBeInTheDocument();
+    expect(within(synopsisSection).getByText('Approved')).toBeInTheDocument();
+  });
+
+  it('offers no approval on paper without onApprove', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: /^Approve/ })).not.toBeInTheDocument();
+  });
+
+  it('puts Basis of verification below each paragraph of a section that asks for one, and sets it', async () => {
+    const facts: SectionDraft = { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [rev(['The petitioner was appointed.'])] };
+    const onSetBasis = vi.fn();
+    setup({ catalogue: [spec('facts', 'petition', 'Facts', 'model'), ...catalogue.slice(1)], sections: { facts, grounds, synopsis }, onSetBasis });
+    const factsSection = screen.getByRole('region', { name: 'Facts' });
+    const select = within(factsSection).getByRole('combobox', { name: 'Basis of verification' });
+    expect(select).toHaveStyle({ minHeight: '44px' });
+    // Below the text, not above it.
+    const text = within(factsSection).getByText('The petitioner was appointed.');
+    expect(text.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.selectOptions(select, 'Records');
+    expect(onSetBasis).toHaveBeenCalledWith('facts', 'p1', 'records');
+    // Grounds is not sworn: no basis there.
+    expect(within(screen.getByRole('region', { name: 'Grounds' })).queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('says "No dates to include" with an "Add dates" link when the List of dates has no row', async () => {
+    const withDates = [spec('list_of_dates', 'petition', 'List of dates', 'code'), ...catalogue.slice(1)];
+    const onAddDates = vi.fn();
+    setup({ catalogue: withDates, chronology: [], onAddDates });
+    const section = screen.getByRole('region', { name: 'List of dates' });
+    expect(within(section).getByText('No dates to include')).toBeInTheDocument();
+    expect(within(section).queryByText('The app fills this in when the file is made.')).not.toBeInTheDocument();
+    const add = within(section).getByRole('button', { name: 'Add dates' });
+    expect(add).toHaveStyle({ minHeight: '44px' });
+    await userEvent.click(add);
+    expect(onAddDates).toHaveBeenCalledTimes(1);
   });
 
   it('lists the outline with each section and its status word when wide', () => {

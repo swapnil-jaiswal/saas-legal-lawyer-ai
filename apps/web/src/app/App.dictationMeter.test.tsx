@@ -72,14 +72,22 @@ afterEach(() => {
 describe('the app usage meter has no dictation line', () => {
   it('keeps the minutes left today out of the meter while /v1/me says dictation is enabled', async () => {
     renderWithMe({ ...meOk, dictation: { enabled: true, secondsLeftToday: 300 } });
+    // The meter lives in Settings (final polish): it is read there.
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
     expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
     expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
+    // Back to Due, so the next screen of this file opens where an advocate starts.
+    fireEvent.click(screen.getByRole('button', { name: 'Due' }));
   });
 
   it('shows no dictation line while /v1/me says dictation is off or carries no block', async () => {
     renderWithMe({ ...meOk, dictation: { enabled: false, secondsLeftToday: 300 } });
+    // The meter lives in Settings (final polish): it is read there.
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
     expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
     expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
+    // Back to Due, so the next screen of this file opens where an advocate starts.
+    fireEvent.click(screen.getByRole('button', { name: 'Due' }));
   });
 });
 
@@ -184,7 +192,7 @@ describe('reading /v1/me again for the dictation seconds', () => {
 describe('personal dictation words and the signed-in account', () => {
   it('tracks the signed-in account and clears its words on sign-out', async () => {
     renderWithMe({ ...meOk, dictation: { enabled: true, secondsLeftToday: 300 } });
-    expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Back up' })).toBeInTheDocument();
     expect(personalWordsAccount()).toBe('sub-0001');
     saveStoredWords('District Court');
     expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBe('District Court');
@@ -212,7 +220,7 @@ describe('personal dictation words and the signed-in account', () => {
         approval={approvals()}
       />,
     );
-    expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Back up' })).toBeInTheDocument();
     saveStoredWords('District Court');
     expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBe('District Court');
 
@@ -228,7 +236,7 @@ describe('personal dictation words and the signed-in account', () => {
     act(() => {
       fake.emit(sessionA);
     });
-    expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Back up' })).toBeInTheDocument();
     expect(personalWordsAccount()).toBe('sub-0001');
     expect(loadStoredWords()).toBe('District Court');
 

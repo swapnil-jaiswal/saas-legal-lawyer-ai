@@ -205,7 +205,7 @@ describe('MatterWorkspace on a phone: an Entry repair opens the fold and focuses
       try {
         mount();
         await tick(20);
-        expect(screen.getByRole('heading', { level: 2, name: /Facts and dates/ })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: /Check facts and dates/ })).toBeInTheDocument();
         // Every fold is open at first: close the one the repair will ask for.
         if (foldButtonOf(step).getAttribute('aria-expanded') === 'true') fireEvent.click(foldButtonOf(step));
         expect(foldButtonOf(step).getAttribute('aria-expanded')).toBe('false');

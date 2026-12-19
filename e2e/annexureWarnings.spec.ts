@@ -4,6 +4,7 @@
 // and, on a draft that records nothing, the one line "No page numbers are recorded for any annexure in this draft.";
 // the download is never stopped by a warning. Fails today: nothing is mounted and the panel is a stub.
 import { expect, test, type Page } from '@playwright/test';
+import { signedInReady } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -66,14 +67,14 @@ const fakeGoogleAndRelay = async (page: Page) => {
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 const openNewDraft = async (page: Page, title: string) => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // The new draft opens itself on its Brief overview; at 375 px the fold heading carries the status word.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');

@@ -107,7 +107,7 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   await signIn(page)
 
   await showDrafts(page)
-  await page.getByRole('textbox', { name: 'Title' }).fill(TITLE)
+  await page.getByRole('textbox', { name: 'Case title' }).fill(TITLE)
   await page.getByRole('button', { name: 'Create and open draft' }).click()
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true')
   await openStep(page, 'The order and the facts')
@@ -197,7 +197,7 @@ test('the words of court Hindi, typed letter by letter through the real field', 
   await signIn(page)
 
   await showDrafts(page)
-  await page.getByRole('textbox', { name: 'Title' }).fill(TITLE)
+  await page.getByRole('textbox', { name: 'Case title' }).fill(TITLE)
   await page.getByRole('button', { name: 'Create and open draft' }).click()
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true')
   await openStep(page, 'The order and the facts')

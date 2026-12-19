@@ -61,7 +61,7 @@ describe('NewDraftForm and the paper of the default set', () => {
         setPaperFor={papersByType({ petition: LEGAL_SET })}
       />,
     );
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented legal writ');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented legal writ');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     expect(onCreate).toHaveBeenCalledWith({ title: 'Invented legal writ', paperSize: 'legal', docType: 'petition', draftLanguage: 'en' });
@@ -77,7 +77,7 @@ describe('NewDraftForm and the paper of the default set', () => {
         setPaperFor={papersByType({ petition: LEGAL_SET })}
       />,
     );
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented writ on A4');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented writ on A4');
     await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -121,7 +121,7 @@ describe('NewDraftForm and the paper of the default set', () => {
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Legal' })).not.toBeChecked();
 
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented custom writ');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented custom writ');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     // Nothing was picked: the draft keeps the set's own paper, and the form names no paper of its own.
@@ -138,7 +138,7 @@ describe('NewDraftForm and the paper of the default set', () => {
         setPaperFor={papersByType({ petition: CUSTOM_SET })}
       />,
     );
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented custom writ on legal');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented custom writ on legal');
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 

@@ -45,7 +45,13 @@ const hi = (key: string, params?: Readonly<Record<string, string | number>>) => 
 const data = [TITLE, NOTE, TYPED, 'Writ'];
 
 const openAllDates = async (): Promise<void> => {
-  const fold = hi('design_d.drafts.edit_dates');
+  // Each row's Dates button is named by its one word and described by its draft's title.
+  const fold = hi('polish_due_drafts.drafts.dates');
+  expect(screen.getAllByRole('button', { name: fold })).toHaveLength(2);
+  for (const button of screen.getAllByRole('button', { name: fold })) {
+    expect(button).toHaveAccessibleName(fold);
+    expect(button).not.toHaveAccessibleDescription('');
+  }
   await userEvent.click(screen.getAllByRole('button', { name: fold })[0]!);
   await userEvent.click(screen.getAllByRole('button', { name: fold })[1]!);
 };
@@ -95,7 +101,7 @@ describe('DraftsList in Hindi', () => {
       );
 
     const hindi = start();
-    await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
+    await userEvent.click(screen.getByRole('button', { name: hi('polish_due_drafts.drafts.dates'), description: TITLE }));
     await userEvent.selectOptions(screen.getByLabelText(hi('drafts.field.status')), 'filed');
     const hindiButton = screen.getByRole('button', { name: TITLE });
     await userEvent.click(hindiButton);
@@ -111,7 +117,7 @@ describe('DraftsList in Hindi', () => {
     render(
       <DraftsList drafts={[meta()]} today="2026-12-12" onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} />,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Dates', description: TITLE }));
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'filed');
     const englishButton = screen.getByRole('button', { name: TITLE });
     await userEvent.click(englishButton);
@@ -135,7 +141,7 @@ const Harness = ({ lang }: { lang: UiLang }) => {
 describe('DraftsList language change', () => {
   it('keeps the typed text when the language changes', async () => {
     const { rerender } = render(<Harness lang="hi" />);
-    await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
+    await userEvent.click(screen.getByRole('button', { name: hi('polish_due_drafts.drafts.dates'), description: TITLE }));
     const note = screen.getByLabelText(hi('drafts.field.note'));
     await userEvent.clear(note);
     await userEvent.type(note, TYPED);

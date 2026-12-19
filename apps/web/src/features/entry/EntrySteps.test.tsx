@@ -97,13 +97,25 @@ describe('EntrySteps on a wide screen', () => {
     expect(within(rail).getByRole('button', { name: /Hearing diary/ })).toHaveAttribute('aria-current', 'step');
   });
 
-  it('shows each rail row with its status word, using the message of the status when it has one', () => {
-    render(<Harness wide onFinish={vi.fn()} />);
+  it('shows only Done, attention, "Needed for drafting" and "Optional" in the rail, and nothing under Overview', () => {
+    const doneSteps: readonly EntryStepPane[] = STEPS.map((pane) =>
+      (pane.id === 'questions' ? { ...pane, status: { kind: 'done' } } : pane));
+    render(<Harness wide onFinish={vi.fn()} steps={doneSteps} />);
     const rail = screen.getByRole('navigation', { name: 'Steps of the brief' });
-    expect(within(rail).getByRole('button', { name: /Overview/ })).toHaveAccessibleName(/Done/);
-    expect(within(rail).getByRole('button', { name: /The order and the facts/ })).toHaveAccessibleName(/Started/);
-    expect(within(rail).getByRole('button', { name: /Parties/ })).toHaveAccessibleName(/Not started/);
-    expect(within(rail).getByRole('button', { name: /Facts and dates/ })).toHaveAccessibleName(/Facts need checking/);
+    // Final polish: no "Not started" or "Started" anywhere; Overview carries no status at all.
+    expect(rail).not.toHaveTextContent(/Not started|Started/);
+    expect(within(rail).getByRole('button', { name: 'Overview' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: /The order and the facts/ })).toHaveAccessibleName(/Needed for drafting/);
+    expect(within(rail).getByRole('button', { name: /Parties/ })).toHaveAccessibleName(/Needed for drafting/);
+    expect(within(rail).getByRole('button', { name: /Questions about the case/ })).toHaveAccessibleName(/Done/);
+    expect(within(rail).getByRole('button', { name: 'Court and counsel' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: /Annexures/ })).toHaveAccessibleName(/Optional/);
+    expect(within(rail).getByRole('button', { name: /Hearing diary/ })).toHaveAccessibleName(/Optional/);
+    expect(within(rail).getByRole('button', { name: /Check facts and dates/ })).toHaveAccessibleName(/Facts need checking/);
+    // The needed mark is a brass dot beside the words, never colour alone.
+    const parties = within(rail).getByRole('button', { name: /Parties/ });
+    expect(parties.querySelector('.entry-steps__dot')).not.toBeNull();
+    expect(within(rail).getByRole('button', { name: /Questions about the case/ }).querySelector('svg')).not.toBeNull();
   });
 
   it('has no Back on the first step and goes back with an outline button on a later one', async () => {
@@ -122,15 +134,20 @@ describe('EntrySteps on a wide screen', () => {
     expect(pane('overview')).toBeVisible();
   });
 
-  it('names the next step on the filled foot button', async () => {
+  it('has no foot button and no visible heading on Overview, an outlined Continue on the order, a filled Next after', async () => {
     const user = userEvent.setup();
     render(<Harness wide onFinish={vi.fn()} />);
-    const next = screen.getByRole('button', { name: 'Next: The order and the facts' });
-    expect(next).toHaveClass('btn-primary');
-    await user.click(next);
-    expect(pane('order')).toBeVisible();
+    // Overview has one decision, its own button: no footer Next, and its heading is for screen readers only.
+    expect(screen.queryByRole('button', { name: 'Next: The order and the facts' })).not.toBeInTheDocument();
+    expect(document.getElementById('step-overview-heading')).toHaveClass('visually-hidden');
     const rail = screen.getByRole('navigation', { name: 'Steps of the brief' });
-    await user.click(within(rail).getByRole('button', { name: /Parties/ }));
+    await user.click(within(rail).getByRole('button', { name: /The order and the facts/ }));
+    expect(pane('order')).toBeVisible();
+    expect(document.getElementById('step-order-heading')).not.toHaveClass('visually-hidden');
+    const next = screen.getByRole('button', { name: 'Continue to Parties' });
+    expect(next).not.toHaveClass('btn-primary');
+    await user.click(next);
+    expect(pane('parties')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Next: Questions about the case' })).toHaveClass('btn-primary');
   });
 
@@ -167,7 +184,7 @@ describe('EntrySteps on a wide screen', () => {
     render(<Harness wide onFinish={onFinish} steps={subset} />);
     const rail = screen.getByRole('navigation', { name: 'Steps of the brief' });
     expect(within(rail).getAllByRole('button')).toHaveLength(2);
-    await user.click(screen.getByRole('button', { name: 'Next: The order and the facts' }));
+    await user.click(within(rail).getByRole('button', { name: /The order and the facts/ }));
     await user.click(screen.getByRole('button', { name: 'Next: Draft' }));
     expect(onFinish).toHaveBeenCalledTimes(1);
   });

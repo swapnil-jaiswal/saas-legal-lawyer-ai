@@ -43,7 +43,7 @@ const renderList = (drafts: DraftMeta[]) => {
 };
 
 const openDates = async (index = 0): Promise<void> => {
-  const folds = screen.getAllByRole('button', { name: 'Edit dates' });
+  const folds = screen.getAllByRole('button', { name: 'Dates' });
   await userEvent.click(folds[index]!);
 };
 
@@ -67,7 +67,7 @@ describe('DraftsList', () => {
 
   it('shows title, type, court, edited words, status, dates, urgent and note as read-only words in the row', () => {
     renderList([meta({ urgent: true, court: 'Invented High Court' })]);
-    // The row's own words, not the controls the closed Edit dates fold keeps mounted and hidden.
+    // The row's own words, not the controls the closed Dates fold keeps mounted and hidden.
     const shown = { ignore: '[hidden], [hidden] *, script, style' };
     expect(screen.getByText('Invented writ petition', shown)).toBeInTheDocument();
     expect(screen.getByText('Writ', shown)).toBeInTheDocument();
@@ -82,15 +82,16 @@ describe('DraftsList', () => {
     expect(screen.getByRole('listitem').textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 
-  it('gives the row a 64 px minimum height and its title in the serif face at 17px', () => {
+  it('gives the row an 80 px minimum height and its title in the serif face at 18px in navy', () => {
     renderList([meta()]);
     const row = screen.getByRole('listitem');
-    expect(row.style.minHeight).toBe('64px');
+    expect(row.style.minHeight).toBe('80px');
     // A minimum, never a fixed height that would cut a long title or a long court short (owner default).
     expect(row.style.height).toBe('');
     const title = screen.getByText('Invented writ petition');
     expect(title.style.fontFamily).toBe('var(--font-serif)');
-    expect(title.style.fontSize).toBe('17px');
+    expect(title.style.fontSize).toBe('18px');
+    expect(title.style.color).toBe('var(--accent)');
   });
 
   it('says Edited today, Edited yesterday and Edited 2 days ago from the record\'s updated time', () => {
@@ -107,7 +108,7 @@ describe('DraftsList', () => {
     expect(screen.getAllByText(/^Edited /, shown)).toHaveLength(3);
   });
 
-  it('keeps the five editing controls behind the Edit dates fold', async () => {
+  it('keeps the five editing controls behind the Dates fold', async () => {
     renderList([meta()]);
     expect(screen.getByLabelText(/Status/)).not.toBeVisible();
     expect(screen.getByLabelText(/Due date/)).not.toBeVisible();
@@ -132,11 +133,13 @@ describe('DraftsList', () => {
     expect(open.querySelector('button, input, select, a')).toBeNull();
     // The button is the only press that opens the draft; the fold is a control beside it, not inside it.
     expect(screen.getAllByRole('button')).toHaveLength(2);
-    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Invented writ petition',
-      null,
-    ]);
-    expect(screen.getByRole('button', { name: 'Edit dates' })).toHaveAttribute('aria-expanded', 'false');
+    const buttons = screen.getAllByRole('button');
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAccessibleName('Invented writ petition');
+    expect(buttons[1]).toHaveAccessibleName('Dates');
+    const dates = screen.getByRole('button', { name: 'Dates', description: 'Invented writ petition' });
+    expect(dates).toHaveAccessibleDescription('Invented writ petition');
+    expect(dates).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('keeps the open button over the read-only line only, with the fold below it', () => {
@@ -145,12 +148,17 @@ describe('DraftsList', () => {
     const box = open.parentElement;
     expect(box).not.toBeNull();
     expect(box?.style.position).toBe('relative');
-    // The button's box holds the row's words and not the fold, so an open fold covers nothing.
+    // The button's box holds the row's words and the quiet Dates link; the dates region sits below it, so an open
+    // region covers nothing.
     expect(box?.textContent).toContain('Invented writ petition');
-    expect(box?.contains(screen.getByRole('button', { name: 'Edit dates' }))).toBe(false);
+    const dates = screen.getByRole('button', { name: 'Dates', description: 'Invented writ petition' });
+    expect(box?.contains(dates)).toBe(true);
+    // The Dates link stays above the open button, never under it.
+    expect(dates.style.zIndex).toBe('1');
     expect(box?.parentElement?.tagName).toBe('LI');
     expect(box?.parentElement?.classList.contains('draft-row')).toBe(true);
-    expect(box?.nextElementSibling?.contains(screen.getByRole('button', { name: 'Edit dates' }))).toBe(true);
+    expect(box?.nextElementSibling?.getAttribute('role')).toBe('region');
+    expect(box?.nextElementSibling?.hasAttribute('hidden')).toBe(true);
     expect(open.style.position).toBe('absolute');
     expect(open.style.inset).toBe('0px');
   });
@@ -216,7 +224,24 @@ describe('DraftsList', () => {
     const noteBoxes = screen.getAllByLabelText(/Note/).filter((box) => box.closest('[hidden]') === null);
     expect(noteBoxes).toHaveLength(1);
     expect(noteBoxes[0]).toBeVisible();
-    expect(screen.getAllByRole('button', { name: 'Edit dates' })[0]).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getAllByRole('button', { name: 'Edit dates' })[1]).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByRole('button', { name: 'Dates' })[0]).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getAllByRole('button', { name: 'Dates' })[1]).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('describes each row\'s Dates button with its draft, so two rows never sound the same', () => {
+    renderList([meta(), meta({ id: 'd2', title: 'Invented stay application' })]);
+    const buttons = screen.getAllByRole('button', { name: 'Dates' });
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAccessibleName('Dates');
+    expect(buttons[1]).toHaveAccessibleName('Dates');
+    expect(buttons[0]).toHaveAccessibleDescription('Invented writ petition');
+    expect(buttons[1]).toHaveAccessibleDescription('Invented stay application');
+    // The name is the visible word only, so a title looked up by name finds the row's open button and nothing else.
+    expect(buttons.every((button) => !button.hasAttribute('aria-label'))).toBe(true);
+    expect(screen.getAllByRole('button', { name: 'Invented stay application' })).toHaveLength(1);
+    // The words on the button stay the one word "Dates"; the region it opens is named by it.
+    expect(screen.getByRole('button', { name: 'Dates', description: 'Invented stay application' })).toHaveTextContent(/^Dates$/);
+    expect(screen.getAllByRole('region', { hidden: true }).some((region) =>
+      region.getAttribute('aria-labelledby') !== null)).toBe(true);
   });
 });

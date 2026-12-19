@@ -47,8 +47,10 @@ export const SignInScreen = ({
       : null;
 
   return (
-    <main className="sign-in">
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', width: '100%', padding: '1rem', boxSizing: 'border-box' }}>
+    <main className="sign-in" style={{ margin: 0 }}>
       <h1>{t('backup.sign_in_heading')}</h1>
+      {status === 'signed_out' && <p className="sign-in__note">{t('polish_q.signin_mask_line')}</p>}
       {status === 'loading' && <p role="status">{t('backup.sign_in_checking')}</p>}
       {status === 'signed_out' && (
         <>
@@ -60,6 +62,7 @@ export const SignInScreen = ({
               <button
                 type="button"
                 className="sign-in__google"
+                style={{ background: 'var(--accent)', borderColor: 'var(--accent)', color: '#fff' }}
                 onClick={() => oneSignIn.onBegin(true)}
               >
                 <span className="google-mark" aria-hidden="true" />
@@ -119,5 +122,6 @@ export const SignInScreen = ({
         <a href="/about">{t('backup.page_about')}</a> · <a href="/privacy">{t('backup.page_privacy')}</a>
       </p>
     </main>
+    </div>
   );
 };

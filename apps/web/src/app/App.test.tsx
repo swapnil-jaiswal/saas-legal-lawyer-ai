@@ -105,9 +105,9 @@ const goTo = async (label: 'Due' | 'Drafts' | 'Backup') => {
 };
 
 
-/** Opens the "Edit dates" fold of the first draft row (decision F-D: the row is read-only until the fold opens). */
+/** Opens the "Dates" fold of the first draft row (decision F-D: the row is read-only until the fold opens). */
 const openEditDates = async (): Promise<void> => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit dates' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Dates' }));
 };
 
 /** Opens the new-draft form when drafts exist and it is folded behind "+ New draft". */
@@ -119,7 +119,7 @@ const openNewDraftForm = async (): Promise<void> => {
 /** Opens the "Draft actions" menu of the workspace header so the draft's own controls and Close are in sight. */
 const openDraftActions = async (): Promise<void> => {
   // The header is drawn once the workspace has read the draft, so wait for its menu button.
-  const menu = await screen.findByRole('button', { name: 'Draft actions' });
+  const menu = await screen.findByRole('button', { name: 'More' });
   if (menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
 };
 /** The delete control of the open draft, inside "Draft actions"; opens the menu when it is closed. */
@@ -171,13 +171,18 @@ describe('App', () => {
     expect(await screen.findByText(/This account is not on the approved list/)).toBeInTheDocument();
   });
 
-  it('shows the layout, usage meter and due list on open', async () => {
+  it('shows the layout, the quiet saved line and due list on open, and the usage meter in Settings', async () => {
     const { store } = fakeStore([record({})]);
     renderApp({ auth: fakeAuth(sessionA).auth, store });
-    expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
-    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    const navigation = await screen.findByRole('navigation', { name: 'Main' });
+    expect(navigation).toBeInTheDocument();
+    // Final polish: Due carries one quiet line under the work and no usage words while more than 2 drafts remain.
+    expect(await screen.findByRole('link', { name: 'Back up' })).toBeInTheDocument();
+    expect(screen.queryByText(/drafts used/)).toBeNull();
     expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
     expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0);
+    await userEvent.click(within(navigation).getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
   });
 
   it('says the list is loading while the store is read, and never that there are no drafts', async () => {
@@ -213,7 +218,7 @@ describe('App', () => {
     await vi.waitFor(() => expect(rendered.sync.started).toHaveLength(1));
     expect(rendered.sync.last().opts.deviceId).toBe(DEVICE);
     await goTo('Drafts');
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented appeal');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented appeal');
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     await vi.waitFor(() =>
@@ -446,13 +451,17 @@ describe('App', () => {
       emit(sessionC);
       // C's own list is read and shown before B's read answers.
       await vi.waitFor(() => expect(c.store.list).toHaveBeenCalled());
-      expect(await screen.findByText('No drafts yet')).toBeInTheDocument();
+      // An empty list shows the New draft form at once as the screen itself: no dialog and no Cancel.
+      expect(await screen.findByRole('textbox', { name: 'Case title' })).toBeVisible();
+      expect(screen.queryByRole('dialog', { name: 'New draft' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Invented first account draft')).not.toBeInTheDocument();
 
       // B's read of its store answers now, long after the advocate left B.
       releaseB();
       await settle();
 
-      await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented draft for the third account');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented draft for the third account');
       await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
       await vi.waitFor(() => expect(c.store.put).toHaveBeenCalledTimes(1));
       expect(b.store.put).not.toHaveBeenCalled();
@@ -781,7 +790,7 @@ describe('App', () => {
       store.put.mockRejectedValueOnce(new Error('invented quota error'));
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
-      await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented appeal');
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented appeal');
       await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
       await expectStorageNotice();
     });
@@ -792,7 +801,7 @@ describe('App', () => {
       await goTo('Drafts');
       await vi.waitFor(() => expect(store.list).toHaveBeenCalled());
       store.list.mockRejectedValue(new Error('invented read error'));
-      await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented appeal');
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented appeal');
       await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
       await expectStorageNotice();
     });
@@ -964,7 +973,7 @@ describe('App', () => {
       const { store } = fakeStore();
       renderApp({ auth: fakeAuth(sessionA).auth, store, deviceIdFor: withRealDeviceId('device-old') });
       await goTo('Drafts');
-      await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented appeal');
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented appeal');
       await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
       await vi.waitFor(() =>
         expect(store.put).toHaveBeenCalledWith(expect.objectContaining({ meta: expect.objectContaining({ versions: { 'device-fresh': 1 } }) })),
@@ -979,7 +988,7 @@ describe('App', () => {
       renderApp({ auth: fakeAuth(sessionA).auth, store, deviceIdFor: withRealDeviceId('device-old') });
       await goTo('Drafts');
       await openNewDraftForm();
-      await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented appeal');
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented appeal');
       await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
       await vi.waitFor(() =>
         expect(store.put).toHaveBeenCalledWith(expect.objectContaining({ meta: expect.objectContaining({ versions: { 'device-old': 1 } }) })),

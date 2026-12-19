@@ -136,7 +136,12 @@ export interface Autosave {
   /** True when the stored body cannot be read here: nothing may be edited and nothing may be written over it. */
   unreadable: boolean;
   edit(next: MatterBodyV1): void;
-  editWith(change: (current: MatterBodyV1) => MatterBodyV1): void;
+  /**
+   * Makes `change` on the newest body (the one the last edit left, even before the screen renders it), so edits made
+   * one after another in the same turn each build on the one before. Answers false when the body cannot be changed
+   * (unreadable), true otherwise.
+   */
+  editWith(change: (current: MatterBodyV1) => MatterBodyV1): boolean;
   /**
    * Writes any pending change now. Resolves true only when the newest text is stored, false when it is not; a false
    * answer leaves the text pending, so the workspace can keep itself open and offer another try.
@@ -565,11 +570,14 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     schedule();
   }, [schedule]);
 
-  const editWith = useCallback((change: (current: MatterBodyV1) => MatterBodyV1): void => {
+  const editWith = useCallback((change: (current: MatterBodyV1) => MatterBodyV1): boolean => {
+    // An unreadable draft is not changed, and the caller is told so its words are not reported as saved.
+    if (unreadableRef.current) return false;
     // A change that hands back the very body it was given has nothing to say: it is no edit, so nothing is written and
     // another device's newer words are still taken up.
     const next = change(matterRef.current);
     if (next !== matterRef.current) edit(next);
+    return true;
   }, [edit]);
 
   const reload = useCallback(async (): Promise<void> => {

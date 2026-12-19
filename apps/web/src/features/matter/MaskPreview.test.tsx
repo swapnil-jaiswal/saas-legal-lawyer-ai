@@ -1,10 +1,11 @@
 // Expects export MaskPreview: React component taking MaskPreviewProps (apps/web/src/contract.ts) from './MaskPreview'.
 // Labels: a region named "Masked text" whose text is exactly preview.masked, with every span in a <mark> element;
-// buttons "Confirm and send", "Cancel", "Refresh preview" and, per suggested name, "Add <name> to register"; a list
+// buttons "Confirm and send" and "Cancel" and, per suggested name, "Add <name> to register"; a list
 // named "Warnings" with one item per warning reading "Phone number" or "Aadhaar-like number" (never the digits);
-// unmasked hits make the text "Names not masked" appear. After "Add … to register" the preview is stale: "Confirm and
-// send" stays disabled until a new preview prop arrives. Under the masked text a section "Hide another word" holds a
-// labelled box ("Word or name to hide") and "Hide it"; a selection in the masked text fills the box, a problem comes
+// unmasked hits make the text "Names not masked" appear. After "Add … to register" the preview is stale and is made
+// again by itself: "Confirm and send" stays disabled until a new preview prop arrives, and "Try again" is offered
+// only while the same stale preview stays. Under the masked text a section "Hide another word" holds a
+// labelled box ("Word or name to hide") and "Hide this word"; a selection in the masked text fills the box, a problem comes
 // back as one sentence in an alert, and a word hidden now is said in words. "Words you hid" offers "Show again" per
 // word, and "Places and offices found in the text" offers "Hide <name>" per place.
 import { describe, expect, it, vi } from 'vitest';
@@ -84,10 +85,77 @@ describe('MaskPreview', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' }));
     expect(props.onAddName).toHaveBeenCalledWith('Mirel Tandakar');
     expect(confirmBtn()).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh preview' }));
+    // The preview is made again by itself: no button has to be pressed for the usual case.
     expect(props.onRefresh).toHaveBeenCalledTimes(1);
     view.rerender(<MaskPreview {...props} suggestedNotInRegister={[]} preview={{ ...preview, masked: `${masked} ` }} />);
     expect(confirmBtn()).toBeEnabled();
+  });
+
+  it('makes the preview again by itself when it is out of date, and offers Try again only when that fails', async () => {
+    const { props, view } = setup({ suggestedNotInRegister: ['Mirel Tandakar'] });
+    await userEvent.click(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' }));
+    expect(props.onRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Refresh preview' })).toBeNull();
+    expect(confirmBtn()).toBeDisabled();
+    // The same out-of-date preview is still here after the automatic try: a plain retry is offered.
+    const again = screen.getByRole('button', { name: 'Try again' });
+    expect(again.className).toContain('btn-quiet');
+    await userEvent.click(again);
+    expect(props.onRefresh).toHaveBeenCalledTimes(2);
+    view.rerender(<MaskPreview {...props} suggestedNotInRegister={[]} preview={{ ...preview, masked: `${masked} ` }} />);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(confirmBtn()).toBeEnabled();
+  });
+
+  it('says to press Try again, not that the preview is being made, once the automatic try has not cleared it', async () => {
+    const { props, view } = setup({ suggestedNotInRegister: ['Mirel Tandakar'] });
+    await userEvent.click(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' }));
+    expect(props.onRefresh).toHaveBeenCalledTimes(1);
+    // onRefresh only cleared a flag: the same preview is still here, so the line names the button to press.
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    const line = screen.getByText('The register changed after this preview was made. Press Try again before sending.');
+    expect(line).toHaveAttribute('role', 'status');
+    expect(screen.queryByText(/Making the preview again/)).toBeNull();
+    view.rerender(<MaskPreview {...props} suggestedNotInRegister={[]} preview={{ ...preview, masked: `${masked} ` }} />);
+    expect(screen.queryByText(/Press Try again/)).toBeNull();
+    expect(confirmBtn()).toBeEnabled();
+  });
+
+  it('opens with the line that tells the exact text apart from the readable view', () => {
+    setup();
+    const intro = screen.getByText(/Only the exact text below is sent\./);
+    expect(intro.textContent).toBe("This text is sent through Arzi's server to the drafting model. Only the exact text "
+      + 'below is sent. The readable view names each mask by role. Check for any names still visible.');
+    expect(screen.queryByText(/Only the text below will be sent/)).toBeNull();
+  });
+
+  it('reads each masked token as its party role and number with a brass outline, and keeps the exact text beside it', () => {
+    setup({
+      parties: [
+        { id: 'pa', name: 'Zorvan Quillfeather', aliases: [], role: 'petitioner', order: 1 },
+        { id: 'pb', name: 'Mirel Tandakar', aliases: [], role: 'respondent', order: 2 },
+        { id: 'pc', name: 'Rovan Tandakar', aliases: [], role: 'petitioner', order: 3 },
+      ],
+    });
+    const readable = screen.getByRole('region', { name: 'Readable view' });
+    const chips = within(readable).getAllByText(/^(Petitioner|Respondent) \d$/);
+    expect(chips.map((chip) => chip.textContent)).toEqual(['Petitioner 1', 'Respondent 1']);
+    expect(chips[0]).toHaveAttribute('data-token', '[[PARTY_1]]');
+    expect(chips[0]?.getAttribute('style')).toContain('1px solid var(--brass)');
+    expect(readable.textContent).toBe(`Order against Petitioner 1 and Respondent 1; contact ${phone}.`);
+    // The exact outgoing text stays visible beside the readable view: 18 px on 28 px, tokens navy on pale blue.
+    const exact = screen.getByRole('region', { name: 'Masked text' });
+    expect(exact.textContent).toBe(masked);
+    expect(exact).toHaveStyle({ fontSize: '18px', lineHeight: '28px' });
+    const marks = exact.querySelectorAll('mark');
+    expect([...marks].map((mark) => mark.textContent)).toEqual([tok1, tok2]);
+    expect(marks[0]?.className).toContain('mask-token');
+  });
+
+  it('keeps the Confirm row fixed at the bottom of the sheet', () => {
+    setup();
+    const row = confirmBtn().parentElement as HTMLElement;
+    expect(row).toHaveStyle({ position: 'sticky', bottom: '0px' });
   });
 
   // Decision 6.10: the heading over the names found in the text says they are possible names to check.
@@ -111,9 +179,9 @@ describe('MaskPreview: a part of a name that is still visible', () => {
 
   it('draws nothing when every name is masked', () => {
     setup();
-    // The hide box's own "Hide it" is always there; no button names a word of a party.
-    expect(screen.queryByRole('button', { name: /^Hide (?!it$)/ })).toBeNull();
-    expect(screen.queryByText(/still visible/)).toBeNull();
+    // The hide box's own "Hide this word" is always there; no button names a word of a party.
+    expect(screen.queryByRole('button', { name: /^Hide (?!this word$)/ })).toBeNull();
+    expect(screen.queryByText(/Part of a party's name is still visible/)).toBeNull();
   });
 
   it('hides the word through the register and sends the text once the advocate ticks that it was checked', async () => {
@@ -129,7 +197,7 @@ describe('MaskPreview: a part of a name that is still visible', () => {
 
   it('announces the notice and answers the keyboard', async () => {
     const { props } = setup({ visibleParts: [TAND], parties: [MIREL] });
-    expect(within(screen.getByRole('region', { name: 'Masked text' }).parentElement as HTMLElement)
+    expect(within(screen.getByRole('region', { name: 'Masked text' }).closest('.card') as HTMLElement)
       .getByRole('status').textContent).toContain('Tandakar');
     const hide = screen.getByRole('button', { name: 'Hide Tandakar' });
     hide.focus();
@@ -159,7 +227,7 @@ describe('MaskPreview: a part of a name that is still visible', () => {
 
   it('names each word once even when a party has it twice', () => {
     setup({ visibleParts: [TAND, TAND, { partyId: 'pa', word: 'Quillfeather' }], parties: [MIREL, QUIL] });
-    expect(screen.getAllByRole('button', { name: /^Hide (?!it$)/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Hide (?!this word$)/ })).toHaveLength(2);
     expect(screen.getByText(/Parts of a party's names are still visible: Tandakar, Quillfeather\./)).toBeInTheDocument();
   });
 });
@@ -167,8 +235,8 @@ describe('MaskPreview: a part of a name that is still visible', () => {
 describe('MaskPreview: a word of their own to hide', () => {
   const ZENT = 'Zentapur school';
   const wordBox = () => screen.getByLabelText('Word or name to hide') as HTMLInputElement;
-  const hideIt = () => screen.getByRole('button', { name: 'Hide it' });
-  const maskedText = () => screen.getByRole('region', { name: 'Masked text' }).querySelector('pre') as HTMLElement;
+  const hideIt = () => screen.getByRole('button', { name: 'Hide this word' });
+  const maskedText = () => screen.getByRole('region', { name: 'Masked text' }) as HTMLElement;
   // The box's own section, so its status is told apart from the one that says the preview is stale.
   const hideBox = () => screen.getByRole('heading', { name: 'Hide another word' }).closest('section') as HTMLElement;
   const said = () => within(hideBox()).getByRole('status').textContent;
@@ -286,10 +354,11 @@ describe('MaskPreview: a word of their own to hide', () => {
     expect(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' })).toBeInTheDocument();
   });
 
-  it('keeps Confirm and send as the one next step and the other two plain', () => {
+  it('keeps Confirm and send as the one next step, with no Refresh preview button', () => {
     setup();
     expect(confirmBtn().className).toContain('btn-primary');
-    expect(screen.getByRole('button', { name: 'Refresh preview' }).className).toContain('btn-quiet');
+    expect(screen.queryByRole('button', { name: 'Refresh preview' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('btn-quiet');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });

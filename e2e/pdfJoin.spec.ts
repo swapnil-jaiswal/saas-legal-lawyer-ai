@@ -6,6 +6,7 @@
 // "One PDF for e-filing" and its box "The finished Word file, saved as PDF".
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { signedInReady } from './fixtures/flow';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const fakeGisScript = `
@@ -81,14 +82,14 @@ const buildPdf = async (words: readonly string[]): Promise<Buffer> => {
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 const openNewDraft = async (page: Page, title: string) => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // The new draft opens itself on its Brief overview; at 375 px the fold heading carries the status word.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');

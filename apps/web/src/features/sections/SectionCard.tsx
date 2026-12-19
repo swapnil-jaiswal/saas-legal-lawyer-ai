@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
@@ -11,6 +11,7 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { useDictationRevealer } from '../dictation/dictationBar';
+import './paperSheet.css';
 
 /**
  * The heading of a section card, read in the interface language. A section title is a word of the screen and is
@@ -122,6 +123,11 @@ export interface SectionCardProps {
   // The advocate's own words in one paragraph. Absent: the paragraphs are read only, as they were.
   onEditParagraph?(paragraphId: string, text: string): ParagraphSnapshot | null | void;
   onUndoParagraphEdit?(paragraphId: string, before: ParagraphSnapshot): void;
+  /**
+   * A paragraph to open in its editor, asked for from the paper's "Edit paragraph": a new nonce opens it again, so the
+   * same paragraph asked for twice opens twice. Absent: nothing is opened from outside but the Dictate bar's revealer.
+   */
+  openParagraph?: { paragraphId: string; nonce: number } | null;
 }
 
 // One section of the document. Controlled from the workspace: every action is a prop and nothing
@@ -144,6 +150,7 @@ export const SectionCard = ({
   onOpenEntry,
   onEditParagraph,
   onUndoParagraphEdit,
+  openParagraph = null,
 }: SectionCardProps) => {
   const fieldId = useId();
   const instructionRef = useRef<HTMLTextAreaElement | null>(null);
@@ -151,6 +158,8 @@ export const SectionCard = ({
   // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
   // and nothing is replaced until it is answered.
   const [askReplace, setAskReplace] = useState<'generate' | 'revise' | null>(null);
+  // Final polish: the revision picker waits behind an "Earlier versions" link.
+  const [showVersions, setShowVersions] = useState(false);
   // Piece Q2: raised when the Dictate bar's revealer opens a paragraph's editor; a new number opens it again.
   const [openSignals, setOpenSignals] = useState<Readonly<Record<string, number>>>({});
 
@@ -173,7 +182,8 @@ export const SectionCard = ({
   // itself; the facts are read by the affidavit and the verification, an application by its affidavit.
   const readers = asksBasis ? swornTextsReading(spec.document, spec.id).map((title) => titleInLang(t, title)) : [];
   const basisHint = readers.length === 0 ? null
-    : t('sections.basis_hint', { sworn: readers.join(t('sections.list_and')) });
+    : t(readers.length === 1 ? 'polish_paper.basis_hint_one' : 'polish_paper.basis_hint_many',
+      { sworn: readers.join(t('sections.list_and')) });
   const withoutBasis = asksBasis && current !== null
     ? current.paragraphs.filter((p) => p.basis === null && p.text.trim() !== '').length : 0;
 
@@ -197,7 +207,8 @@ export const SectionCard = ({
   // Paragraph boxes reopen their paragraph's editor (only when the card can edit paragraphs); the revision
   // instruction box can be revealed while the card shows it.
   useDictationRevealer('paragraph:', (boxKey) => {
-    if (current === null || onEditParagraph === undefined) return false;
+    // While this section is being drafted its paragraphs are locked, so "Show" does not open an editor either.
+    if (busy || current === null || onEditParagraph === undefined) return false;
     const match = /^paragraph:(.+):text$/.exec(boxKey);
     if (match === null) return false;
     const paragraphId = match[1] ?? '';
@@ -210,6 +221,19 @@ export const SectionCard = ({
     if (boxKey !== instructionBoxKey) return false;
     return canGenerate && draft !== undefined && revisions.length > 0;
   });
+
+  // The paper's "Edit paragraph" opens that paragraph's editor here in the same press: one editor per paragraph, the
+  // card's own, so the paper never mounts a second one. Each nonce is carried out once.
+  const openedNonce = useRef<number | null>(null);
+  const openParagraphId = openParagraph?.paragraphId ?? null;
+  const openNonce = openParagraph?.nonce ?? null;
+  const canOpen = current !== null && onEditParagraph !== undefined
+    && openParagraphId !== null && current.paragraphs.some((paragraph) => paragraph.id === openParagraphId);
+  useEffect(() => {
+    if (openParagraphId === null || openNonce === null || !canOpen || openedNonce.current === openNonce) return;
+    openedNonce.current = openNonce;
+    setOpenSignals((previous) => ({ ...previous, [openParagraphId]: (previous[openParagraphId] ?? 0) + 1 }));
+  }, [openParagraphId, openNonce, canOpen]);
 
   // The hint on why a basis is asked, and the set-all control, on every card that asks for a basis: every paragraph
   // the gate will check has a place here to state its basis. Read above the paragraphs, as on the facts card.
@@ -302,7 +326,7 @@ export const SectionCard = ({
                       {asksBasis ? (
                         <div style={{ ...fieldStyle, marginTop: 6 }}>
                           <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
-                            {t('sections.basis')}
+                            {t('polish_paper.basis_of_verification')}
                           </label>
                           <select
                             id={`${fieldId}-basis-${paragraph.id}`}
@@ -311,7 +335,7 @@ export const SectionCard = ({
                             onChange={(event) => onSetBasis(paragraph.id,
                               event.target.value === '' ? null : event.target.value as Basis)}
                           >
-                            <option value="">{t('sections.basis_not_set')}</option>
+                            <option value="">{t('polish_paper.choose_basis')}</option>
                             {basisOptions.map((option) => (
                               <option key={option.value} value={option.value}>
                                 {t(option.labelKey)}
@@ -348,27 +372,37 @@ export const SectionCard = ({
 
       {canGenerate && draft !== undefined && revisions.length > 0 ? (
         <div style={{ marginTop: 12 }}>
-          <div style={fieldStyle}>
-            <label style={labelStyle} htmlFor={`${fieldId}-revision`}>
-              {t('sections.revision')}
-            </label>
-            <select
-              id={`${fieldId}-revision`}
-              style={controlStyle}
-              value={String(current === null ? draft.currentRev : current.rev)}
-              onChange={(event) => onSelectRevision(Number(event.target.value))}
-            >
-              {revisions.map((revision, index) => (
-                <option key={`${revision.rev}-${index}`} value={String(revision.rev)}>
-                  {t('sections.revision_number', { rev: revision.rev })}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* A picker of one version offers nothing: "Earlier versions" only once there is an earlier one. */}
+          {revisions.length > 1 ? (
+            <button type="button" className="paper-sheet__link" style={{ minHeight: 44 }}
+              aria-expanded={showVersions} aria-controls={`${fieldId}-versions`}
+              onClick={() => setShowVersions((open) => !open)}>
+              {showVersions ? t('polish_paper.hide_earlier_versions') : t('polish_paper.earlier_versions')}
+            </button>
+          ) : null}
+          {revisions.length > 1 && showVersions ? (
+            <div style={fieldStyle} id={`${fieldId}-versions`}>
+              <label style={labelStyle} htmlFor={`${fieldId}-revision`}>
+                {t('sections.revision')}
+              </label>
+              <select
+                id={`${fieldId}-revision`}
+                style={controlStyle}
+                value={String(current === null ? draft.currentRev : current.rev)}
+                onChange={(event) => onSelectRevision(Number(event.target.value))}
+              >
+                {revisions.map((revision, index) => (
+                  <option key={`${revision.rev}-${index}`} value={String(revision.rev)}>
+                    {t('sections.revision_number', { rev: revision.rev })}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
 
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${fieldId}-instruction`}>
-              {t('sections.revision_instruction')}
+              {t('polish_paper.tell_change')}
             </label>
             <textarea
               id={`${fieldId}-instruction`}
@@ -397,7 +431,7 @@ export const SectionCard = ({
               onClick={() => (mine ? setAskReplace('revise') : onRevise(instruction.trim()))}
               disabled={instructionIsBlank || busy || needsFact}
             >
-              {t('sections.revise')}
+              {t('polish_paper.redraft')}
             </button>
             <button type="button" onClick={onApprove} disabled={busy}
               className={primary === 'approve' ? 'btn-primary' : undefined}

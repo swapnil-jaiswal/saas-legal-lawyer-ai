@@ -1,4 +1,4 @@
-// Decision 6.11 (item 11): three document-type choices as 56 px rows under Title, the draft language ("English |
+// Decision 6.11 (item 11): three document-type choices as 56 px rows under Case title, the draft language ("English |
 // हिन्दी", English to begin with) in sight before the button, and the button "Create and open draft". The language the
 // advocate picks travels in what onCreate receives as draftLanguage; everything onCreate received before still
 // travels beside it.
@@ -23,7 +23,7 @@ const rowOf = (name: string): HTMLElement => {
 };
 
 describe('NewDraftForm choices and draft language', () => {
-  it('offers three choices as 56 px rows, in order, under Title', () => {
+  it('offers three choices as 56 px rows, in order, under Case title', () => {
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} />);
     const names = ['Writ petition', 'Stay application only', 'Other document types'];
     for (const name of names) {
@@ -45,7 +45,7 @@ describe('NewDraftForm choices and draft language', () => {
     expect(screen.getByRole('radio', { name: 'English' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'हिन्दी' })).not.toBeChecked();
 
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented Hindi writ');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented Hindi writ');
     await userEvent.click(screen.getByRole('radio', { name: 'हिन्दी' }));
     expect(screen.getByRole('radio', { name: 'हिन्दी' })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -57,7 +57,7 @@ describe('NewDraftForm choices and draft language', () => {
   it('sends English when the advocate leaves the language alone', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented English writ');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented English writ');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate.mock.calls[0]?.[0].draftLanguage).toBe('en');
   });
@@ -65,7 +65,7 @@ describe('NewDraftForm choices and draft language', () => {
   it('keeps every input onCreate received before, beside the new draft language', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented legal stay');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented legal stay');
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
     await userEvent.click(screen.getByRole('radio', { name: 'हिन्दी' }));
@@ -79,12 +79,19 @@ describe('NewDraftForm choices and draft language', () => {
     });
   });
 
-  it('names the one submit button "Create and open draft"', () => {
-    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} />);
+  it('names the one submit button "Create and open draft", with a quiet Cancel beside it', () => {
+    // Cancel is there when the shell hands a way to close the panel (an account with drafts).
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} onClose={vi.fn()} />);
     const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]).toHaveAccessibleName('Create and open draft');
-    expect(buttons[0]).toHaveAttribute('type', 'submit');
+    // The panel's controls besides its folds: the navy submit and the Cancel link.
+    const plain = buttons.filter((button) => button.closest('.fold') === null);
+    expect(plain).toHaveLength(2);
+    expect(plain[0]).toHaveAccessibleName('Create and open draft');
+    expect(plain[0]).toHaveAttribute('type', 'submit');
+    expect(plain[0]).toHaveClass('btn-primary');
+    expect(plain[1]).toHaveAccessibleName('Cancel');
+    expect(plain[1]).toHaveAttribute('type', 'button');
+    expect(buttons.filter((button) => button.getAttribute('type') === 'submit')).toHaveLength(1);
   });
 
   it('reads the choices and the draft language in Hindi when the catalogue is bound to Hindi', () => {

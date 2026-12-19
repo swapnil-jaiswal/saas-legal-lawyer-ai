@@ -2,6 +2,7 @@
 // Labels come from the real screens: tab "Authorities", search box "Search Indian Kanoon", button "Search",
 // "Lookup failed" on a 502, region "Citation checks" with "Download blocked" / "Citation checks passed".
 import { expect, test, type Page } from '@playwright/test';
+import { signedInReady } from './fixtures/flow';
 
 
 const fakeGisScript = `
@@ -80,14 +81,14 @@ const fakeGoogleAndRelay = async (page: Page, answer: (path: string, body: unkno
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 const openNewDraft = async (page: Page, title: string) => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });

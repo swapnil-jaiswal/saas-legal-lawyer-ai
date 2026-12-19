@@ -70,7 +70,7 @@ const storedRecord = (store: DraftStore) => {
 };
 
 const create = async (title: string): Promise<void> => {
-  await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), title);
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), title);
   await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 };
 
@@ -111,7 +111,7 @@ describe('the new draft form and the paper of the default set', () => {
     renderApp(store);
     await goToDrafts();
 
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented writ on A4');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented writ on A4');
     await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));

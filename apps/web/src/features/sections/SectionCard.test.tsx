@@ -50,9 +50,9 @@ describe('SectionCard', () => {
 
   it('Revise needs a non-blank instruction', async () => {
     const p = setup();
-    const btn = card('Grounds').getByRole('button', { name: 'Revise' });
+    const btn = card('Grounds').getByRole('button', { name: 'Redraft' });
     expect(btn).toBeDisabled();
-    fireEvent.change(card('Grounds').getByRole('textbox', { name: 'Revision instruction' }), { target: { value: '   ' } });
+    fireEvent.change(card('Grounds').getByRole('textbox', { name: 'Tell Arzi what to change' }), { target: { value: '   ' } });
     expect(btn).toBeDisabled();
     await userEvent.click(btn);
     expect(p.onRevise).not.toHaveBeenCalled();
@@ -60,13 +60,19 @@ describe('SectionCard', () => {
 
   it('Revise sends the instruction', async () => {
     const p = setup();
-    fireEvent.change(card('Grounds').getByRole('textbox', { name: 'Revision instruction' }), { target: { value: 'Shorter' } });
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Revise' }));
+    fireEvent.change(card('Grounds').getByRole('textbox', { name: 'Tell Arzi what to change' }), { target: { value: 'Shorter' } });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Redraft' }));
     expect(p.onRevise).toHaveBeenCalledWith('grounds', 'Shorter');
   });
 
   it('picks an earlier revision', async () => {
     const p = setup();
+    // Final polish: the revision picker waits behind an "Earlier versions" link.
+    expect(card('Grounds').queryByRole('combobox', { name: 'Revision' })).not.toBeInTheDocument();
+    const link = card('Grounds').getByRole('button', { name: 'Earlier versions' });
+    expect(link).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(link);
+    expect(card('Grounds').getByRole('button', { name: 'Hide earlier versions' })).toHaveAttribute('aria-expanded', 'true');
     await userEvent.selectOptions(card('Grounds').getByRole('combobox', { name: 'Revision' }), 'Revision 1');
     expect(p.onSelectRevision).toHaveBeenCalledWith('grounds', 1);
   });
@@ -85,21 +91,21 @@ describe('SectionCard', () => {
 
   it('offers a basis on sworn paragraphs and, for the verification, on the facts', () => {
     setup();
-    expect(card('Grounds').queryByRole('combobox', { name: 'Basis' })).not.toBeInTheDocument();
-    expect(card('Affidavit').getByRole('combobox', { name: 'Basis' })).toBeInTheDocument();
+    expect(card('Grounds').queryByRole('combobox', { name: 'Basis of verification' })).not.toBeInTheDocument();
+    expect(card('Affidavit').getByRole('combobox', { name: 'Basis of verification' })).toBeInTheDocument();
   });
 
   it('sets the basis of an affidavit paragraph', async () => {
     const p = setup();
-    await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis' }), 'Records');
+    await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis of verification' }), 'Records');
     expect(p.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', 'records');
   });
 
-  it('clears the basis to null when Not set is chosen', async () => {
+  it('clears the basis to null when choose is chosen', async () => {
     const set = { ...affidavit, revisions: [{ ...affidavit.revisions[0]!,
       paragraphs: [{ id: 'a1', text: 'I am the petitioner.', factIds: [], basis: 'records' as const }] }] };
     const p = setup({ sections: { grounds, affidavit: set } });
-    await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis' }), 'Not set');
+    await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis of verification' }), 'Choose…');
     expect(p.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', null);
   });
 
@@ -107,8 +113,8 @@ describe('SectionCard', () => {
     const facts = { ...grounds, sectionId: 'facts' as const, currentRev: 1, revisions: [{ ...rev(1, 'One.'),
       paragraphs: [{ id: 'f1', text: 'One.', factIds: ['x'], basis: null }, { id: 'f2', text: 'Two.', factIds: ['x'], basis: null }] }] };
     const p = setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit } });
-    expect(card('Facts').getAllByRole('combobox', { name: 'Basis' })).toHaveLength(2);
-    expect(card('Facts').getByText(/Sworn on these paragraphs: Affidavit and Verification/)).toBeInTheDocument();
+    expect(card('Facts').getAllByRole('combobox', { name: 'Basis of verification' })).toHaveLength(2);
+    expect(card('Facts').getByText(/^Affidavit and Verification swear to these paragraphs\. Choose a basis for each before drafting them\.$/)).toBeInTheDocument();
     await userEvent.selectOptions(card('Facts').getByRole('combobox', { name: /every paragraph that has no basis/ }), 'Records');
     expect(p.onSetBasis).toHaveBeenCalledWith('facts', null, 'records');
   });
@@ -139,7 +145,7 @@ describe('SectionCard: the one next step', () => {
     setup();
     expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Approve' }) as HTMLElement)).toBe(true);
     expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Draft this section' }) as HTMLElement)).toBe(false);
-    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Revise' }) as HTMLElement)).toBe(false);
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Redraft' }) as HTMLElement)).toBe(false);
     expect(primaryIn(card('Grounds'))).toHaveLength(1);
   });
 
@@ -176,18 +182,18 @@ describe('SectionCard: the one next step', () => {
     setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit } });
     const region = card('Facts');
     const list = region.getByRole('list');
-    const hint = region.getByText(/Sworn on these paragraphs: Affidavit and Verification/);
+    const hint = region.getByText(/^Affidavit and Verification swear to these paragraphs\. Choose a basis for each before drafting them\.$/);
     const setAll = region.getByRole('combobox', { name: /every paragraph that has no basis/ });
     // A node that comes before the list has the list among the nodes that follow it.
     expect(hint.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(setAll.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The paragraphs themselves still carry their own basis control, below the hint.
-    expect(region.getAllByRole('combobox', { name: 'Basis' })).toHaveLength(2);
+    expect(region.getAllByRole('combobox', { name: 'Basis of verification' })).toHaveLength(2);
   });
 
   it('reads the label of a field at fourteen pixels', () => {
     setup();
-    expect((card('Affidavit').getByText('Basis', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
+    expect((card('Affidavit').getByText('Basis of verification', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
   });
 });
 
@@ -202,10 +208,10 @@ describe('SectionCard: a section a printed sworn text reads asks a basis like th
     const p = setup({ document: 'misc_application', documents: [{ id: 'misc_application', label: 'Application' }],
       catalogue: [docSpec('application', 'misc_application', 'Application')], sections: { application: two('application') } });
     const region = card('Application');
-    expect(region.getByText(/Sworn on these paragraphs: Affidavit in support/)).toBeInTheDocument();
-    expect(region.getAllByRole('combobox', { name: 'Basis' })).toHaveLength(2);
+    expect(region.getByText(/^Affidavit in support swears to these paragraphs\. Choose a basis for each before drafting it\.$/)).toBeInTheDocument();
+    expect(region.getAllByRole('combobox', { name: 'Basis of verification' })).toHaveLength(2);
     const list = region.getByRole('list');
-    const hint = region.getByText(/Sworn on these paragraphs: Affidavit in support/);
+    const hint = region.getByText(/^Affidavit in support swears to these paragraphs\. Choose a basis for each before drafting it\.$/);
     expect(hint.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.selectOptions(region.getByRole('combobox', { name: /every paragraph that has no basis/ }), 'Records');
     expect(p.onSetBasis).toHaveBeenCalledWith('application', null, 'records');
@@ -213,11 +219,11 @@ describe('SectionCard: a section a printed sworn text reads asks a basis like th
   it('asks on a reply card, naming the sworn text of its own document type', () => {
     setup({ document: 'rejoinder', documents: [{ id: 'rejoinder', label: 'Rejoinder' }],
       catalogue: [docSpec('reply', 'rejoinder', 'Reply to the replication')], sections: { reply: two('reply') } });
-    expect(card('Reply to the replication').getByText(/Sworn on these paragraphs: Affidavit in support of the rejoinder/)).toBeInTheDocument();
+    expect(card('Reply to the replication').getByText(/^Affidavit in support of the rejoinder swears to these paragraphs\./)).toBeInTheDocument();
   });
   it('asks on a stay application card, naming its affidavit', () => {
     setup({ document: 'stay',
       catalogue: [docSpec('stay_application', 'stay', 'Application for stay')], sections: { stay_application: two('stay_application') } });
-    expect(card('Application for stay').getByText(/Sworn on these paragraphs: Affidavit in support of the stay application/)).toBeInTheDocument();
+    expect(card('Application for stay').getByText(/^Affidavit in support of the stay application swears to these paragraphs\./)).toBeInTheDocument();
   });
 });

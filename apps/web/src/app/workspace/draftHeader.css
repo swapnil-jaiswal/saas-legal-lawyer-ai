@@ -1,0 +1,71 @@
+/* Final polish of the draft header (owned with MatterWorkspace's header JSX): "‹ Drafts" as a quiet 13 px link above
+   the title; on the right only Saved (grey words with a tick, no pill), Dictate and More. */
+
+.draft-header .draft-header__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  min-width: 44px;
+  margin: -10px 0 -6px -8px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+}
+
+.draft-header .draft-header__back:hover:not(:disabled) {
+  text-decoration: underline;
+  background: transparent;
+  border-color: transparent;
+}
+
+.draft-header .draft-header__back:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Saved and Saving read as plain grey words with their mark; a save that failed keeps its own badge and words. */
+.draft-header__saved .badge--ok,
+.draft-header__saved .badge--info {
+  padding: 0;
+  color: var(--ink-soft);
+  background: transparent;
+  border-color: transparent;
+}
+
+/* A phone: the title wraps at 20 px and is never cut with an ellipsis; Back is "‹" alone (its name says
+   "Back to drafts"); the stages are one row that scrolls sideways inside itself, never the page. */
+@media (max-width: 639.98px) {
+  .draft-header {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .draft-header .draft-header__back {
+    font-size: 20px;
+  }
+
+  .draft-header .draft-header__back-word {
+    display: none;
+  }
+
+  .draft-header h1.draft-header__title {
+    font-size: 20px;
+    line-height: 1.3;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+}
+
+@media print {
+  .draft-header .draft-header__back {
+    display: none;
+  }
+}

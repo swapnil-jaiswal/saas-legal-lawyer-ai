@@ -9,7 +9,7 @@ import {
   expectNoSidewaysScroll, fakeOneSignIn, readStorage, storedDraftJson, withStoredSignIn, withUiLang,
   type OneSignInWorld,
 } from './fixtures/oneSignIn';
-import { openNewDraft, openStep } from './fixtures/flow';
+import { openNewDraft, openSettings, openStep, signedInReady } from './fixtures/flow';
 
 const CONTINUE = 'Continue with Google';
 const DEVICE_ONLY = 'Save on this device only';
@@ -44,7 +44,7 @@ test('the first sign-in with Drive starts saving by itself', async ({ page }) =>
   await expect(page.getByText(DRIVE_WORDS)).toBeVisible();
   await expect(page.getByRole('button', { name: DEVICE_ONLY })).toBeVisible();
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
 
   // The authorization request follows the exact shape in docs/ONE_SIGN_IN.md.
   const auth = onlyAuthRequest(world);
@@ -86,7 +86,7 @@ test('Save on this device only never asks for the Drive scope', async ({ page })
   await page.goto('/');
   await expect(page.getByRole('button', { name: DEVICE_ONLY })).toBeVisible();
   await page.getByRole('button', { name: DEVICE_ONLY }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
 
   const auth = onlyAuthRequest(world);
   const scopes = scopesOf(auth);
@@ -115,14 +115,17 @@ test('reload signs in again without a press', async ({ page }) => {
   const world = await fakeOneSignIn(page);
   await page.goto('/');
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   await expect.poll(() => world.drive.list).toBeGreaterThan(0);
   const before = world.authRequests.length;
   const origin = originNow(page);
 
   await page.reload();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   await expect.poll(() => world.authRequests.length).toBe(before + 1);
+  // The restored session reached the usage API: the meter is read once in Settings.
+  await openSettings(page);
+  await expect(page.getByText(METER).first()).toBeVisible();
 
   // The one redirect this load made was silent, carrying the account id and never the email, and asked for Drive
   // because the stored record says Google granted it.
@@ -182,7 +185,7 @@ test('the address holds no code after return', async ({ page }) => {
   const world = await fakeOneSignIn(page, { returnExtra: extra });
   await page.goto('/');
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
 
   const address = new URL(page.url());
   for (const name of [
@@ -215,7 +218,7 @@ test('sign out, then reload stays signed out', async ({ page }) => {
   const world = await fakeOneSignIn(page);
   await page.goto('/');
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: CONTINUE })).toBeVisible();
@@ -244,7 +247,7 @@ test('after sign-out the next press asks Google with prompt=select_account', asy
   const world = await fakeOneSignIn(page);
   await page.goto('/');
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: CONTINUE })).toBeVisible();
   const before = world.authRequests.length;
@@ -257,8 +260,10 @@ test('after sign-out the next press asks Google with prompt=select_account', asy
   expect(next?.searchParams.get('login_hint')).toBeNull();
   expect(next?.toString()).not.toContain(EMAIL);
   // The request returns with a new code and signs the next person in.
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   expect(world.codeCalls).toHaveLength(2);
+  await openSettings(page);
+  await expect(page.getByText(METER).first()).toBeVisible();
 });
 
 test('the renewal key is in no storage, no address and no request but renew and signout', async ({ page }) => {
@@ -266,7 +271,7 @@ test('the renewal key is in no storage, no address and no request but renew and 
   const world = await fakeOneSignIn(page);
   await page.goto('/');
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   await expect.poll(() => world.drive.list).toBeGreaterThan(0);
 
   const nothingHere = async (when: string): Promise<void> => {
@@ -316,7 +321,7 @@ test('a session saved on this device only never gets a Drive token from renew', 
   const world = await fakeOneSignIn(page);
   await page.goto('/');
   await page.getByRole('button', { name: DEVICE_ONLY }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device only' }).first()).toBeVisible();
   expect(world.codeCalls[0]?.drive).toBe(false);
 
@@ -341,7 +346,7 @@ test('an ended session that cannot be renewed shows Sign in again with the draft
   const world = await fakeOneSignIn(page, { renewAnswer: 'refused' });
   await page.goto('/');
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   await expect.poll(() => world.drive.list).toBeGreaterThan(0);
 
   // Open a draft and put something in it.
@@ -373,8 +378,11 @@ test('an ended session that cannot be renewed shows Sign in again with the draft
   const before = world.authRequests.length;
   await page.getByRole('button', { name: SIGN_IN_AGAIN }).click();
   await expect.poll(() => world.authRequests.length).toBe(before + 1);
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   await expect.poll(async () => storedDraftJson(page, 'Invented ended-session draft')).toContain(later);
+  // The restored session is live: the meter in Settings answers.
+  await openSettings(page);
+  await expect(page.getByText(METER).first()).toBeVisible();
 });
 
 test('blocked sessionStorage shows the notice and does not leave the page', async ({ page }) => {
@@ -419,7 +427,7 @@ test('375 px wide without sideways scroll', async ({ page }) => {
   await expectNoSidewaysScroll(page, 375, 'sign in');
 
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
   await expect.poll(() => world.drive.list).toBeGreaterThan(0);
   await expectNoSidewaysScroll(page, 375, 'signed in');
 });
@@ -442,7 +450,7 @@ test('the code, the verifier, the renewal key and the tokens are in no browser s
   const world = await fakeOneSignIn(page);
   await page.goto('/');
   await page.getByRole('button', { name: CONTINUE }).click();
-  await expect(page.getByText(METER).first()).toBeVisible();
+  await signedInReady(page);
 
   const exchange = world.codeCalls[0];
   if (exchange === undefined) throw new Error('the relay was never sent the code');

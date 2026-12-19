@@ -102,6 +102,17 @@ describe('SectionCard dictation revealers', () => {
     expect(screen.getAllByRole('textbox', { name: 'Paragraph text' })).toHaveLength(1);
   });
 
+  it('opens no paragraph editor while the section is being drafted', () => {
+    mount({ busy: true });
+    const reveal = revealers.get('paragraph:')!;
+    let opened = true;
+    act(() => {
+      opened = reveal('paragraph:f2:text');
+    });
+    expect(opened).toBe(false);
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+  });
+
   it('refuses another section paragraph or a malformed key', () => {
     mount();
     const reveal = revealers.get('paragraph:')!;

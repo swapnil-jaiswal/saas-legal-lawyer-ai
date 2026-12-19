@@ -96,7 +96,7 @@ describe('the checks of an export', () => {
     renderChecks(gateOf([item('citations', 'pass')]))
     expect(screen.queryByRole('list', { name: 'Export checks' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Show 1 passed check' })).toBeInTheDocument()
-    expect(screen.getByText('Ready to download')).toBeInTheDocument()
+    expect(screen.getByText('Ready to download.')).toBeInTheDocument()
   })
 
   it('is never folded while a check blocks the file', () => {
@@ -228,10 +228,28 @@ describe('the repair link of a blocked check', () => {
 describe('the verdict line first (decision 6.9)', () => {
   it('says Ready to download on the ok box when no check blocks the file', () => {
     renderChecks(gateOf([item('citations', 'pass'), item('annexures', 'warn', ['ann-1'])]))
-    const verdict = screen.getByText('Ready to download')
+    const verdict = screen.getByText('Ready to download.')
     expect(verdict).toHaveClass('check-verdict', 'callout', 'callout--ok')
     // It is the first thing the checks say.
     expect(verdict.parentElement?.firstElementChild).toBe(verdict)
+  })
+
+  it('counts the things to look at first in the verdict when the notes are passed', () => {
+    render(<ExportChecks gate={gateOf([item('citations', 'pass')])} gateText={gateText} notesCount={4} />)
+    expect(screen.getByText('Ready to download. 4 things to look at first.')).toHaveClass('check-verdict', 'callout--ok')
+  })
+
+  it('says one thing to look at first in the singular, and no count at all with none', () => {
+    const { unmount } = render(<ExportChecks gate={gateOf([item('citations', 'pass')])} gateText={gateText} notesCount={1} />)
+    expect(screen.getByText('Ready to download. 1 thing to look at first.')).toBeInTheDocument()
+    unmount()
+    render(<ExportChecks gate={gateOf([item('citations', 'pass')])} gateText={gateText} notesCount={0} />)
+    expect(screen.getByText('Ready to download.')).toBeInTheDocument()
+  })
+
+  it('hides the verdict on request, so the export panel can draw it once at the top of the screen', () => {
+    const { container } = render(<ExportChecks gate={gateOf([item('citations', 'pass')])} gateText={gateText} hideVerdict />)
+    expect(container.querySelector('.check-verdict')).toBeNull()
   })
 
   it('says one thing to fix before download, in the singular, on the danger box', () => {
@@ -275,7 +293,7 @@ describe('the verdict line first (decision 6.9)', () => {
 
   it('says the verdict in Hindi, with no English left', () => {
     const { container } = renderHindi(<ExportChecks gate={gateOf([item('citations', 'pass')])} gateText={gateText} />)
-    expect(screen.getByText('डाउनलोड के लिए तैयार')).toHaveClass('check-verdict', 'callout--ok')
+    expect(screen.getByText('डाउनलोड के लिए तैयार।')).toHaveClass('check-verdict', 'callout--ok')
     expect(screen.getByRole('button', { name: '1 पूरी हुई जाँच दिखाएँ' })).toBeInTheDocument()
     expect(englishLeft(container, [])).toEqual([])
   })
@@ -323,6 +341,14 @@ describe('the Download of an export', () => {
     expect(button).toHaveAttribute('aria-describedby', reason.id)
     // The reason stands directly under the button.
     expect(button.nextElementSibling).toBe(reason)
+  })
+
+  it('shows the file name under the button in 13 px grey', () => {
+    render(<DownloadAction canExport busy={false} onExport={vi.fn()} fileName="zorvan-quillfeather-petition.docx" />)
+    const name = screen.getByText('zorvan-quillfeather-petition.docx')
+    expect(name).toHaveClass('download-file-name')
+    expect(name.style.fontSize).toBe('13px')
+    expect(name.style.color).toBe('var(--ink-soft)')
   })
 
   it('says that the file is being made while it is busy', () => {

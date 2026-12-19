@@ -4,6 +4,7 @@
 // Labels shared with the unit tests: navigation "Main", button "Menu", nav item "Drafts",
 // text box "Title", button "Create and open draft".
 import { expect, test, type Page } from '@playwright/test';
+import { openSettings, signedInReady } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -75,16 +76,18 @@ const fakeGoogleAndRelay = async (page: Page) => {
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 test.beforeEach(async ({ page }) => {
   await fakeGoogleAndRelay(page);
 });
 
-test('sign-in flow shows the usage meter', async ({ page }) => {
+test('sign-in opens the signed-in workspace, and the usage meter is in Settings', async ({ page }) => {
   await page.goto('/');
   await signIn(page);
+  await openSettings(page);
+  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
 });
 
 test('phone layout has the four views in a bar at its foot and no horizontal scroll', async ({ page }) => {
@@ -125,12 +128,12 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
   };
 
   await openView('Drafts');
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6 opens the new draft at once; the row and its dates live on the drafts list.
   await page.getByRole('button', { name: 'Back to drafts' }).click();
   // The note lives inside the row's Edit dates fold (design stage 3), so the fold is opened first.
-  await page.locator('li.draft-row').filter({ hasText: title }).getByRole('button', { name: 'Edit dates' }).click();
+  await page.locator('li.draft-row').filter({ hasText: title }).getByRole('button', { name: 'Dates' }).click();
   await page.getByLabel('Note').fill(note);
   await expect(page.getByLabel('Note')).toHaveValue(note);
   // Drafts is longer than the window: the page moves and the bar does not.
@@ -141,7 +144,7 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
 
   // The open draft's own page for the same draft. Deleting lives in the "Draft actions" menu of the header.
   await page.getByRole('button', { name: title }).click();
-  await page.getByRole('button', { name: 'Draft actions' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeVisible();
   await expectNoHorizontalScroll('open draft');
 
@@ -185,7 +188,7 @@ test('a created draft is still listed after reload', async ({ page }) => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await nav.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented e2e petition');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented e2e petition');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6 opens the new draft at once, under its title.
   await expect(page.getByRole('heading', { name: 'Invented e2e petition', level: 1 })).toBeVisible();

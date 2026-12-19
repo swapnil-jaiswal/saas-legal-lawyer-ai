@@ -170,9 +170,28 @@ export const fakeWorld = async (page: Page, opts: WorldOptions = {}): Promise<Wo
 
 // ---- steps taken from the real screens ------------------------------------------------------------------------
 
+/**
+ * The signed-in workspace is open: the Main navigation and the Due heading (the first view) are on screen. The usage
+ * meter moved to Settings (final design polish), so it is no longer the sign-in's landmark.
+ */
+export const signedInReady = async (page: Page): Promise<void> => {
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  // The view the signed-in app opens after a reload can be any of them (Due, Drafts, Backup, Settings, or an open
+  // draft): every one of them shows its own level-one heading under the Main navigation.
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first()).toBeVisible();
+};
+
 export const signIn = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
+};
+
+/** Opens the Settings view from the Main navigation; the usage meter ("n of 10 drafts used") lives there. */
+export const openSettings = async (page: Page): Promise<void> => {
+  const menu = page.getByRole('button', { name: 'Menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
 };
 
 export const showDrafts = async (page: Page): Promise<void> => {
@@ -183,7 +202,7 @@ export const showDrafts = async (page: Page): Promise<void> => {
 
 export const openNewDraft = async (page: Page, title: string): Promise<void> => {
   await showDrafts(page);
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   // At 375 px the fold heading carries the status word ("Overview Done"); match by its start.
@@ -265,7 +284,7 @@ export const openTab = async (page: Page, name: string): Promise<void> => {
   if (name === 'Preview') {
     await openTab(page, 'Brief');
     await openStep(page, 'The order and the facts');
-    await page.getByRole('button', { name: 'Review masked text' }).click();
+    await page.getByRole('button', { name: 'Check what will be sent' }).click();
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10_000 });
     return;
   }

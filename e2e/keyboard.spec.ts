@@ -18,7 +18,7 @@
 // now passes on its own terms, and every test here is held to the same standard: it says what it proves.
 import { stat } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
+import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openNewDraft, openStep, openTab, signIn, signedInReady } from './fixtures/flow';
 
 // The fake sign-in button is the first tab stop of the sign-in screen, so the whole path starts with one Tab.
 const SIGN_IN_BUTTON = /Sign in with Google \(test\)/;
@@ -213,7 +213,7 @@ const signInByKeyboard = async (page: Page): Promise<void> => {
   await expect(page.getByRole('button', { name: /Sign in with Google \(test\)/ })).toBeVisible();
   await walkTo(page, SIGN_IN_BUTTON, { max: 5 });
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 /** Creates a draft from the Drafts screen with the keyboard only; it opens itself at the Brief stage. */
@@ -221,7 +221,7 @@ const createDraftByKeyboard = async (page: Page, title: string): Promise<void> =
   await walkTo(page, /^button "Drafts"$/, { max: 20 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
-  await walkTo(page, /^input "Title"$/, { max: 20 });
+  await walkTo(page, /^input "Case title"$/, { max: 20 });
   await page.keyboard.type(title);
   await walkTo(page, /^button "Create and open draft"$/, { max: 20 });
   // Space, not Enter: a button takes both, and the path proves Space works as well.
@@ -301,9 +301,9 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
     'the walk round the page to the order step passes the workspace tabs, so the whole page is reachable').toBe(true);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: /^The order and the facts/ }).first()).toBeVisible();
-  await walkTo(page, /^button "Review masked text"$/, { max: 120 });
+  await walkTo(page, /^button "Check what will be sent"$/, { max: 120 });
   await page.keyboard.press('Enter');
-  // Stage 6: Review masked text opens the Preview sheet; the masked text is named and nothing is sent yet.
+  // Stage 6: Check what will be sent opens the Preview sheet; the masked text is named and nothing is sent yet.
   const preview = page.getByRole('dialog');
   await expect(preview).toBeVisible();
   await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
@@ -318,7 +318,7 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
   // 7. The extracted fact is confirmed from the Facts list, by keyboard: the status line names the way to it.
   await walkTo(page, /^button "Open Facts and dates"$/, { max: 400 });
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: /^Facts and dates/ }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Check facts and dates/ }).first()).toBeVisible();
   await walkTo(page, /^button "Confirm this fact"/, { max: 200 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('list', { name: 'Facts' }).getByText('Confirmed').first()).toBeVisible();
@@ -327,16 +327,18 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   const toDownload = await walkTo(page, /^button "Download Word file"$/, { max: 60 });
-  expect(toDownload.stops.some((stop) => /"Back up first"/.test(stop.what)),
-    'Back up first stands between Paper size and Download').toBe(true);
+  expect(toDownload.stops.some((stop) => /"Back up"/.test(stop.what)),
+    'the backup line comes after Download, not before it').toBe(false);
   const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   const path = await file.path();
   expect(path, 'the browser saved the file').not.toBeNull();
   expect((await stat(String(path))).size, 'the file is not empty').toBeGreaterThan(0);
 
-  // 9. The way back: Shift+Tab from Download lands on Back up first, not on a hidden stop.
-  const backAgain = await walkTo(page, /^button "Back up first"$/, { key: 'Shift+Tab', max: 10 });
+  // 9. The backup line follows Download on the keyboard path too, and Shift+Tab from Back up comes back to Download.
+  const toBackup = await walkTo(page, /^button "Back up"$/, { max: 10 });
+  expect(toBackup.reached).toBe(true);
+  const backAgain = await walkTo(page, /^button "Download Word file"$/, { key: 'Shift+Tab', max: 10 });
   expect(backAgain.reached).toBe(true);
   expect(world.escaped, 'no request left the fakes').toEqual([]);
 });
@@ -380,7 +382,7 @@ test('keyboard only on a phone: the bar, the drafts list and a draft', async ({ 
   await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
 
   const title = 'Invented phone writ';
-  await walkTo(page, /^input "Title"$/, { max: 60 });
+  await walkTo(page, /^input "Case title"$/, { max: 60 });
   await page.keyboard.type(title);
   await walkTo(page, /^button "Create and open draft"$/, { max: 20 });
   await page.keyboard.press('Enter');
@@ -412,7 +414,7 @@ test('the send preview takes the focus and gives it back on Escape', async ({ pa
   await openTab(page, 'Preview');
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm and send' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
-  await openStep(page, 'Facts and dates');
+  await openStep(page, 'Check facts and dates');
   await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
 
   // The Draft stage opens on the paper sheet; the section cards sit behind "Edit sections".
@@ -451,7 +453,7 @@ test('every field has a label and every button a name on the workspace screens',
   await page.goto('/');
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented labelled writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented labelled writ');
 
   // The drafts list and its new-draft form.
   expect(await fieldsWithoutLabel(page), 'drafts screen: every field is labelled').toEqual([]);
@@ -473,7 +475,7 @@ test('every field has a label and every button a name on the workspace screens',
   }
   // Back on the drafts list with a row in it: the row's controls carry names too.
   await page.getByRole('button', { name: 'Back to drafts' }).click();
-  await expect(page.getByRole('button', { name: 'Invented labelled writ' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Invented labelled writ', exact: true })).toBeVisible();
   expect(await fieldsWithoutLabel(page), 'drafts list with a row: every field is labelled').toEqual([]);
   await expectNamedButtons(page, 'Drafts with a row');
 
@@ -498,7 +500,7 @@ test('one main landmark on every screen', async ({ page }) => {
     await expectOneMain(page, view);
   }
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented landmark writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented landmark writ');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the draft opens itself on the Brief stage.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -549,7 +551,7 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
 
   // The three views, with no draft open: each names itself in one level-one heading.
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented heading writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented heading writ');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the draft opens itself on the Brief stage; go back to the list.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -561,7 +563,7 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
 
   // The open draft, on every one of its tabs, is named by its own title.
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('button', { name: 'Invented heading writ' }).click();
+  await page.getByRole('button', { name: 'Invented heading writ', exact: true }).click();
   for (const tab of WORKSPACE_TABS) {
     await openTab(page, tab);
     await expectScreen(`Workspace ${tab}`, 'Invented heading writ', false);
@@ -587,7 +589,7 @@ const createDraftWithMatter = async (page: Page, title: string): Promise<void> =
 /** Opens the masked preview sheet from the order step and presses Confirm and send on it. */
 const sendMaskedPreview = async (page: Page): Promise<void> => {
   await openStep(page, 'The order and the facts');
-  await page.getByRole('button', { name: 'Review masked text' }).click();
+  await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Confirm and send' }).click();
@@ -696,7 +698,7 @@ test('the result of a drafted section is announced', async ({ page }) => {
   await createDraftWithMatter(page, 'Invented section result writ');
   await sendMaskedPreview(page);
   await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
-  await openStep(page, 'Facts and dates');
+  await openStep(page, 'Check facts and dates');
   await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
 
   await openTab(page, 'Draft');
@@ -722,7 +724,7 @@ test('a tab opened from the keyboard keeps the focus in the workspace', async ({
   await page.goto('/');
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented focus writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented focus writ');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the new draft opens itself on the Brief stage, and its first drawing takes no focus.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -738,21 +740,22 @@ test('a tab opened from the keyboard keeps the focus in the workspace', async ({
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
-  // Enter on Review masked text opens the Preview sheet, and the sheet takes the focus: the next Tab goes into it.
-  await walkTo(page, /^button "Review masked text"$/, { max: 120 });
+  // Enter on Check what will be sent opens the Preview sheet, and the sheet takes the focus: the next Tab goes into it.
+  await walkTo(page, /^button "Check what will be sent"$/, { max: 120 });
   await page.keyboard.press('Enter');
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
-  const inside = await page.evaluate<boolean>(`(() => {
-    const dialog = document.querySelector('[role="dialog"]');
-    return dialog !== null && dialog.contains(document.activeElement);
-  })()`);
-  expect(inside, 'the focus moves into the sheet that opened').toBe(true);
+  // The sheet puts the focus on its heading when it opens; wait for that move rather than sampling one instant.
+  // The page holds one dialog, the sheet that opened (a closed New draft panel is no dialog), and it has the focus.
+  await expect.poll(async () => page.evaluate<boolean>(`(() => {
+    const dialogs = document.querySelectorAll('[role="dialog"]');
+    return dialogs.length === 1 && dialogs[0].contains(document.activeElement);
+  })()`), { message: 'the focus moves into the one sheet that opened' }).toBe(true);
   // Escape closes the sheet and gives the focus back to the button that opened it.
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
   expect((await focusedStop(page, 0))?.what, 'Escape gives the focus back to the button that opened the sheet')
-    .toBe('button "Review masked text"');
+    .toBe('button "Check what will be sent"');
 
   // A click on a tab puts the focus on that tab.
   await page.getByRole('tab', { name: 'Draft', exact: true }).click();
@@ -771,7 +774,7 @@ test('a tab opened from the keyboard keeps the focus in the workspace', async ({
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(sheet).toBeHidden();
   expect((await focusedStop(page, 0))?.what, 'Cancel gives the focus back to the button that opened the sheet')
-    .toBe('button "Review masked text"');
+    .toBe('button "Check what will be sent"');
   // Pressing the tab that is already shown keeps the focus where it is.
   await page.getByRole('tab', { name: 'Brief', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toBeFocused();
@@ -787,7 +790,7 @@ test('every tab says which panel it controls', async ({ page }) => {
   await page.goto('/');
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented panel writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented panel writ');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the new draft opens itself on the Brief stage.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -836,7 +839,7 @@ test('a panel that is not shown is an empty hidden element, and the Brief stage 
   await page.goto('/');
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented hidden panel writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented hidden panel writ');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the new draft opens itself on the Brief stage.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -922,7 +925,7 @@ test('text at 200 per cent of the width loses nothing and needs no sideways scro
   await page.goto('/');
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented reflow writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented reflow writ');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the new draft opens itself on the Brief stage.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -970,7 +973,7 @@ test('reduced motion is respected', async ({ page }) => {
   await page.goto('/');
   await signIn(page);
   await page.getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented still writ');
+  await page.getByRole('textbox', { name: 'Case title' }).fill('Invented still writ');
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // Stage 6: the new draft opens itself on the Brief stage.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');

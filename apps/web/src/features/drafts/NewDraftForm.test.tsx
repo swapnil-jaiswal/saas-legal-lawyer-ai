@@ -1,4 +1,4 @@
-// Labels chosen for this test (not in the table): text box "Title", radio buttons "A4" and
+// Labels chosen for this test (not in the table): text box "Case title", radio buttons "A4" and
 // "Legal", submit button "Create and open draft"; the validation error has role alert.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -18,7 +18,7 @@ describe('NewDraftForm', () => {
   it('passes the chosen paper size', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} />);
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented petition');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented petition');
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     // The paper the advocate picks travels as their own paper as well: it is what wins over a set's paper.
@@ -41,7 +41,7 @@ describe('NewDraftForm', () => {
   // Version 1.5: a label a reader has to read is never smaller than fourteen pixels.
   it('reads its labels at fourteen pixels', () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
-    expect((screen.getByText('Title', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
+    expect((screen.getByText('Case title', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
     expect((screen.getByText('Paper size', { selector: 'legend' }) as HTMLElement).style.fontSize).toBe('14px');
   });
 
@@ -55,7 +55,11 @@ describe('NewDraftForm', () => {
     const form = container.querySelector('form');
     expect(form).not.toBeNull();
     expect(form).not.toHaveClass('card');
-    expect(container.querySelectorAll('.card')).toHaveLength(1);
+    // The only card inside the form is its own More choices fold; the form draws none of its own.
+    const cards = Array.from(container.querySelectorAll('.card'));
+    expect(cards).toHaveLength(2);
+    expect(cards.filter((card) => card.contains(form))).toHaveLength(1);
+    expect(form?.querySelectorAll('.card')).toHaveLength(1);
     expect((form as HTMLElement).style.padding).toBe('0px');
   });
 });

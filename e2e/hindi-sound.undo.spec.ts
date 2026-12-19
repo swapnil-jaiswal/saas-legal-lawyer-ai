@@ -48,7 +48,7 @@ test('one Ctrl+Z takes a conversion back after the workspace saved it, and a sec
   await signIn(page)
 
   await showDrafts(page)
-  await page.getByRole('textbox', { name: 'Title' }).fill(TITLE)
+  await page.getByRole('textbox', { name: 'Case title' }).fill(TITLE)
   await page.getByRole('button', { name: 'Create and open draft' }).click()
   // Stage 6 opens the new draft at once on its Brief.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true')

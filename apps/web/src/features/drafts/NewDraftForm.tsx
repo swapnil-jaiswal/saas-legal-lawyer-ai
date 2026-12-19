@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import type { PaperSize } from '@arzi/core/types';
 import type { DocTypeId } from '@arzi/core/doctype';
@@ -8,7 +8,47 @@ import type { T } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
 import { DocTypePicker } from '../doctype/DocTypePicker';
 import { Icon } from '../../ui/Icon';
+import { Fold } from '../../ui/Fold';
+import { setDraftPanelOpen } from './draftPanel';
 import './home.css';
+
+// The panel: one white column of 600 px (inside the 560 to 640 px band the design names), from the right edge on a
+// laptop and the whole width on a phone. No shadow: a quiet border and a 25% navy dim behind it.
+const sheetStyle: CSSProperties = {
+  position: 'fixed',
+  inset: 0,
+  // Below the app's navigation bar (5), so the bar at the foot of a phone stays reachable while the panel is open.
+  zIndex: 4,
+  display: 'flex',
+  justifyContent: 'flex-end',
+  // The dim never takes a press: only the panel itself does.
+  pointerEvents: 'none',
+  background: 'rgba(31, 58, 95, 0.25)',
+};
+const panelStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  width: 'min(600px, 100%)',
+  maxWidth: '100%',
+  height: '100%',
+  overflowY: 'auto',
+  padding: 24,
+  background: 'var(--card)',
+  borderLeft: '1px solid var(--line)',
+  pointerEvents: 'auto',
+  paddingBottom: 96,
+};
+const actionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 };
+const cancelStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  minHeight: 44,
+  padding: '10px 16px',
+  fontSize: 16,
+  background: 'none',
+  border: 'none',
+  color: 'var(--accent)',
+  textDecoration: 'underline',
+  cursor: 'pointer',
+};
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
@@ -46,9 +86,23 @@ const choiceFor = (docType: DocTypeId | undefined, offered: readonly string[]): 
   return 'other';
 };
 
+// The controls a modal panel keeps Tab inside.
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
+const focusableIn = (root: HTMLElement): HTMLElement[] =>
+  Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((element) =>
+    element.tabIndex >= 0 && !element.hasAttribute('disabled') && element.closest('[hidden]') === null);
+
 // defaultDraftLanguage is the advocate's stored drafting language (Settings > Language). The form starts on it and
 // keeps following it until the advocate picks a language for this draft; that pick overrides the stored one.
-export type NewDraftFormOwnProps = NewDraftFormProps & { defaultDraftLanguage?: 'en' | 'hi' };
+// onClose comes from the shell, which owns the open flag. With it the form is a modal panel over the list (a dim, the
+// background inert, Tab kept inside, Cancel and Escape close it); without it (an account with no drafts) the form is
+// the screen's own content: no dialog, no dim and no Cancel, since there is nothing behind it to go back to.
+// open says whether the shell shows the panel now (it stays mounted while closed, so a half-typed title is kept).
+export type NewDraftFormOwnProps = NewDraftFormProps & {
+  defaultDraftLanguage?: 'en' | 'hi';
+  onClose?: () => void;
+  open?: boolean;
+};
 
 export const NewDraftForm = ({
   onCreate,
@@ -58,9 +112,78 @@ export const NewDraftForm = ({
   setPaperFor,
   defaultDraftLanguage = 'en',
   t = englishT,
+  onClose,
+  open = true,
 }: NewDraftFormOwnProps) => {
   const fieldId = useId();
+  const sheetRef = useRef<HTMLDivElement | null>(null);
   const [title, setTitle] = useState('');
+  const modal = onClose !== undefined;
+  const modalOpen = modal && open;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  // The list tools stand aside while this panel is in front (the list itself stays, under the dim).
+  useEffect(() => {
+    setDraftPanelOpen(modalOpen);
+    return () => { setDraftPanelOpen(false); };
+  }, [modalOpen]);
+  // While the modal panel is open everything behind it is inert, the app's navigation bar too, since the panel says
+  // aria-modal: every sibling branch from the panel up to <body>. Only a live region (#app-announcer) stays as it is,
+  // so what the app says while the panel is open is still read out.
+  // A branch that was already inert is left alone. The cleanup runs before the shell puts the focus back on its toggle.
+  useEffect(() => {
+    if (!modalOpen) return undefined;
+    const sheet = sheetRef.current;
+    if (sheet === null) return undefined;
+    const changed: HTMLElement[] = [];
+    let node: HTMLElement | null = sheet;
+    while (node !== null && node !== document.body && node.parentElement !== null) {
+      const parent: HTMLElement = node.parentElement;
+      for (const sibling of Array.from(parent.children)) {
+        if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+        if (sibling.hasAttribute('aria-live')) continue;
+        if (!sibling.hasAttribute('inert')) {
+          sibling.setAttribute('inert', '');
+          changed.push(sibling);
+        }
+      }
+      node = parent;
+    }
+    return () => { for (const element of changed) element.removeAttribute('inert'); };
+  }, [modalOpen]);
+  // Escape closes the modal panel, never during IME composition (a Hindi word being composed); Tab stays inside.
+  useEffect(() => {
+    if (!modalOpen) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      const sheet = sheetRef.current;
+      if (sheet === null) return;
+      if (event.key === 'Escape') {
+        if (event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        onCloseRef.current?.();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = focusableIn(sheet);
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const active = document.activeElement;
+      const inside = active instanceof HTMLElement && sheet.contains(active);
+      if (!inside) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [modalOpen]);
   // The paper the advocate picked, if they picked one: it wins over the paper of the set, and over the standard one.
   const [ownPaper, setOwnPaper] = useState<PaperSize | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -141,10 +264,20 @@ export const NewDraftForm = ({
   // otherwise. It carries no card of its own: inside a Fold the card would be a card within a card, so the form is
   // only the fields.
   return (
-    <form className="form-grid" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 0 }}>
+    <>
+    {/* With drafts the panel floats over the list, which stays in its place under the dim. With none it is the screen. */}
+    <div
+      ref={sheetRef}
+      className={modal ? 'new-draft-sheet' : 'new-draft-page'}
+      style={modal ? sheetStyle : undefined}
+      // A closed panel stays mounted but is no dialog: the page holds one dialog only while one is open.
+      {...(modalOpen ? { role: 'dialog', 'aria-modal': 'true', 'aria-label': t('polish_due_drafts.form.panel') } : {})}
+    >
+    <div className="new-draft-sheet__panel" style={modal ? panelStyle : undefined}>
+    <form className="new-draft-sheet__form" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 0, display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }}>
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-title`}>
-          {t('drafts.form.title')}
+          {t('polish_due_drafts.form.case_title')}
         </label>
         <input
           id={`${fieldId}-title`}
@@ -188,6 +321,7 @@ export const NewDraftForm = ({
         </div>
       ) : null}
 
+      <Fold title={t('polish_due_drafts.form.more_choices')} defaultOpen level={3}>
       <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0 }}>
         <legend style={{ ...labelStyle, padding: 0 }}>{t('drafts.form.paper_size')}</legend>
         {PAPER_OPTIONS.map((option) => (
@@ -236,6 +370,7 @@ export const NewDraftForm = ({
           </div>
         ))}
       </fieldset>
+      </Fold>
 
       {error !== null ? (
         <p role="alert" className="span-all" style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--danger)' }}>
@@ -243,26 +378,34 @@ export const NewDraftForm = ({
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        className="span-all btn-primary"
-        style={{
-          boxSizing: 'border-box',
-          width: '100%',
-          // The whole row on a phone; a button and not a bar on a wide screen.
-          maxWidth: '22.5rem',
-          padding: '10px 12px',
-          fontSize: 16,
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 6,
-          cursor: 'pointer',
-        }}
-      >
-        <Icon name="plus" size={18} />
-        {t('stagesix_home.form.create')}
-      </button>
+      <div style={actionsStyle}>
+        <button
+          type="submit"
+          className="btn-primary"
+          style={{
+            boxSizing: 'border-box',
+            minHeight: 44,
+            padding: '10px 16px',
+            fontSize: 16,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            cursor: 'pointer',
+          }}
+        >
+          <Icon name="plus" size={18} />
+          {t('stagesix_home.form.create')}
+        </button>
+        {modal ? (
+          <button type="button" style={cancelStyle} onClick={() => onCloseRef.current?.()}>
+            {t('polish_due_drafts.form.cancel')}
+          </button>
+        ) : null}
+      </div>
     </form>
+    </div>
+    </div>
+    </>
   );
 };

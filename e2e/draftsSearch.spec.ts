@@ -25,6 +25,10 @@ const NOTICE_TITLE = 'Invented search notice'
 const CASE_NUMBER = '1024 of 2023'
 const COURT = 'Invented High Court'
 const PAST_DATE = '2020-01-01'
+// The search and the filters come only from 8 drafts (Fable 12, SEARCH_FROM in DraftsSearch.tsx): six spare drafts,
+// bare writs with no word of the two drafts under test, bring the list to eight. Every list a check expects names
+// them where they truly belong (open, with no next date) and the order of the rows is not what is checked.
+const SPARES = Array.from({ length: 6 }, (_, index) => `Spare draft ${index + 1}`)
 
 /** Every stored draft of the fake account, as the store holds it (the same read the other specs make). */
 const storedDrafts = (page: Page): Promise<string> =>
@@ -47,9 +51,12 @@ const rowOf = (page: Page, title: string) => page.locator('li').filter({ hasText
 const titles = (page: Page): Promise<string[]> =>
   page.locator('li button.draft-row__open').evaluateAll((buttons) =>
     buttons.map((button) => (button.getAttribute('aria-label') ?? '').trim()))
+/** The shown titles in a fixed order, for a check of which drafts are shown and no others. */
+const sortedTitles = async (page: Page): Promise<string[]> => [...(await titles(page))].sort()
+const sorted = (list: string[]): string[] => [...list].sort()
 /** Opens the Edit dates fold of one row, where the five fields of a draft sit. */
 const editDatesOf = async (page: Page, title: string): Promise<void> => {
-  await rowOf(page, title).getByRole('button', { name: 'Edit dates' }).click()
+  await rowOf(page, title).getByRole('button', { name: 'Dates' }).click()
 }
 
 test('the search and the filters find a draft by what is written inside it, and keep the words on this device', async ({ page }) => {
@@ -70,8 +77,20 @@ test('the search and the filters find a draft by what is written inside it, and 
   await expect.poll(() => storedDrafts(page), { message: 'the case number is stored' }).toContain(CASE_NUMBER)
   await page.getByRole('button', { name: 'Back to drafts' }).click()
 
+  // The spare drafts, each made and left the same way, made before the notice so the form still offers
+  // the writ (it keeps the last type chosen); with the notice the list holds the 8 drafts the search needs.
+  for (const spare of SPARES) {
+    const titleBox = page.getByRole('textbox', { name: 'Case title' })
+    if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click()
+    await titleBox.fill(spare)
+    await page.getByRole('button', { name: 'Create and open draft' }).click()
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await page.getByRole('button', { name: 'Back to drafts' }).click()
+  }
+  await expect(page.locator('li.draft-row')).toHaveCount(1 + SPARES.length)
+
   // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
-  const noticeTitleBox = page.getByRole('textbox', { name: 'Title' })
+  const noticeTitleBox = page.getByRole('textbox', { name: 'Case title' })
   if (!(await noticeTitleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click()
   await noticeTitleBox.fill(NOTICE_TITLE)
   // Design stage 6: the common types are radio rows; any other type opens the picker of all types.
@@ -85,7 +104,7 @@ test('the search and the filters find a draft by what is written inside it, and 
   await editDatesOf(page, WRIT)
   await rowOf(page, WRIT).getByLabel('Next date').fill(PAST_DATE)
   await expect.poll(() => storedDrafts(page), { message: 'the next date is stored' }).toContain(PAST_DATE)
-  await expect(page.locator('li')).toHaveCount(2)
+  await expect(page.locator('li')).toHaveCount(2 + SPARES.length)
 
   // The bar of this piece, so a label that a list row also carries ("Next date") is the bar's own.
   const bar = page.getByRole('search')
@@ -132,14 +151,14 @@ test('the search and the filters find a draft by what is written inside it, and 
   await filters.getByLabel('Finished or not').selectOption('finished')
   await expect.poll(() => titles(page)).toEqual([NOTICE_TITLE])
   await filters.getByLabel('Finished or not').selectOption('open')
-  await expect.poll(() => titles(page)).toEqual([WRIT])
+  await expect.poll(() => sortedTitles(page)).toEqual(sorted([WRIT, ...SPARES]))
 
   // The next date: the past holds the writ, and a draft with no next date is found by its own choice.
   await bar.getByRole('button', { name: 'Clear search and filters' }).click()
   await filters.getByLabel('When is the next date').selectOption('past')
   await expect.poll(() => titles(page)).toEqual([WRIT])
   await filters.getByLabel('When is the next date').selectOption('none')
-  await expect.poll(() => titles(page)).toEqual([NOTICE_TITLE])
+  await expect.poll(() => sortedTitles(page)).toEqual(sorted([NOTICE_TITLE, ...SPARES]))
 
   // Nothing of the search is stored and nothing is sent: no draft holds the word, and the relay was never called
   // after the sign-in's own account check.
@@ -158,7 +177,7 @@ test('the search and the filters find a draft by what is written inside it, and 
   // The filters sit inside the "Filters (n)" fold region (design stage 3), beside the search bar, so the same
   // measure covers the bar's own controls and the three selects of the fold: five controls, each at least 44 px.
   const heights = await page.evaluate<string[]>(`Array.from(
-    document.querySelectorAll('[role="search"] input, [role="search"] select, [role="search"] button, .fold__body:not([hidden]) select'))
+    document.querySelectorAll('[role="search"] input, [role="search"] select, [role="search"] button, [role="region"]:not([hidden]) select'))
     .map((el) => {
       const label = el.id === '' ? el.textContent : (document.querySelector('label[for="' + CSS.escape(el.id) + '"]') || el).textContent;
       return (label || '').trim().slice(0, 40) + ':' + Math.round(el.getBoundingClientRect().height);

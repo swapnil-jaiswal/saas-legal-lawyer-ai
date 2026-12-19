@@ -11,7 +11,7 @@ describe('NewDraftForm saved draft language', () => {
     render(<NewDraftForm onCreate={onCreate} defaultDraftLanguage="hi" />);
     expect(screen.getByRole('radio', { name: 'हिन्दी' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'English' })).not.toBeChecked();
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented Hindi default');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented Hindi default');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledWith({ title: 'Invented Hindi default', paperSize: 'A4', draftLanguage: 'hi' });
   });
@@ -21,7 +21,7 @@ describe('NewDraftForm saved draft language', () => {
     render(<NewDraftForm onCreate={onCreate} defaultDraftLanguage="hi" />);
     await userEvent.click(screen.getByRole('radio', { name: 'English' }));
     expect(screen.getByRole('radio', { name: 'English' })).toBeChecked();
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented English override');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented English override');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledWith({ title: 'Invented English override', paperSize: 'A4', draftLanguage: 'en' });
     // The next draft starts on the saved default again.

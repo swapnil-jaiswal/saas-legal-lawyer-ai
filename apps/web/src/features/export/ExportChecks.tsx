@@ -287,6 +287,65 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
   );
 };
 
+// The verdict's way to the checks card: the words of the line, underlined, still a 44 px target with the focus ring.
+const verdictLinkStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  minHeight: 44,
+  padding: 0,
+  margin: 0,
+  font: 'inherit',
+  color: 'inherit',
+  background: 'transparent',
+  border: 0,
+  textAlign: 'start',
+  textDecoration: 'underline',
+  textUnderlineOffset: '0.15em',
+  cursor: 'pointer',
+};
+
+/**
+ * The verdict line of the screen: ready with the count of things to look at first, or the number of blocked checks.
+ * It stands at the very top of the check and download screen (Fable 2 = Astra 6), in serif 22 px.
+ */
+export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string }> = ({
+  gate, notesCount = 0, checksId,
+}) => {
+  const t = useT();
+  const blocked = gate.items.filter((item) => item.status === 'block');
+  const ready = blocked.length === 0;
+  const verdict = ready
+    ? notesCount === 1
+      ? t('polish_q2.verdict.things_one')
+      : notesCount > 1
+        ? t('polish_q2.verdict.things_many', { count: String(notesCount) })
+        : t('polish_q2.verdict.ready')
+    : blocked.length === 1
+      ? t('stagesix_check.verdict.fix_one')
+      : t('stagesix_check.verdict.fix_many', { count: String(blocked.length) });
+  // A blocked verdict takes the reader to the checks card that names the things to fix. It is a button that looks like
+  // a link: a fragment link would overwrite the draft's own address (#/draft/<id>/check) and add a history entry, so
+  // a reload or Back would lose the draft. The button scrolls to the checks heading and focuses it; the address stays.
+  const link = !ready && checksId !== undefined;
+  const goToChecks = (): void => {
+    if (checksId === undefined) return;
+    const target = document.getElementById(`${checksId}-heading`) ?? document.getElementById(checksId);
+    if (target === null) return;
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+    target.focus({ preventScroll: true });
+  };
+  return (
+    <p className={`check-verdict callout ${ready ? 'callout--ok' : 'callout--danger'}`}>
+      {link ? (
+        <button type="button" className="check-verdict__link" style={verdictLinkStyle} onClick={goToChecks}>
+          {verdict}
+        </button>
+      ) : verdict}
+    </p>
+  );
+};
+
 /**
  * The checks of one export, shared by both panels: the blocked rows first, then the warnings, in the order the gate
  * reports them, then one quiet button that counts the checks that passed and unfolds their rows. A blocked or warning
@@ -294,17 +353,23 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
  *
  * `selfChecked` says some citations carry the advocate's own check. It adds one line under the citations row while
  * that row warns, and nothing at all otherwise, so a screen that does not pass it reads exactly as it did before.
+ * `hideVerdict` lets the check and download panel draw the verdict once at the top of the screen, with the count of
+ * notes beside it, instead of repeating it inside the checks card.
  */
 export const ExportChecks: FC<{
   gate: ExportGate;
   gateText(id: ExportGateItemId): string;
   selfChecked?: boolean;
   onRepair?(target: string, fold?: string): void;
+  hideVerdict?: boolean;
+  notesCount?: number;
 }> = ({
   gate,
   gateText,
   selfChecked,
   onRepair,
+  hideVerdict,
+  notesCount,
 }) => {
   const t = useT();
   const t2 = useS2T();
@@ -318,17 +383,10 @@ export const ExportChecks: FC<{
   const citationsWarns = gate.items.some((item) => item.id === 'citations' && item.status === 'warn');
   const selfCheckNote = selfChecked === true && citationsWarns ? t2('s2cite.export.self_checked') : undefined;
 
-  const ready = blocked.length === 0;
-  const verdict = ready
-    ? t('stagesix_check.verdict.ready')
-    : blocked.length === 1
-      ? t('stagesix_check.verdict.fix_one')
-      : t('stagesix_check.verdict.fix_many', { count: String(blocked.length) });
-
   return (
     <>
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
-      <p className={`check-verdict callout ${ready ? 'callout--ok' : 'callout--danger'}`}>{verdict}</p>
+      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
@@ -456,7 +514,9 @@ export const ExportLayoutNote: FC<{
  * The one next step of the panel, and the reason it is off in a line directly under it that the button points at, so a
  * reader who lands on the button hears why it cannot be pressed yet.
  */
-export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport(): void }> = ({ canExport, busy, onExport }) => {
+export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport(): void; fileName?: string }> = ({
+  canExport, busy, onExport, fileName,
+}) => {
   const t = useT();
   const reasonId = useId();
   const reason = busy
@@ -477,6 +537,10 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
         {t('stagesix_check.download_button')}
       </button>
       {reason === null ? null : <p id={reasonId} style={{ ...lineStyle, marginTop: 6 }}>{reason}</p>}
+      {/* The file name goes with the button: 13 px, grey, quiet (Fable 2). */}
+      {fileName === undefined || fileName === ''
+        ? null
+        : <p className="download-file-name" style={{ ...lineStyle, marginTop: 4, fontSize: 13, color: 'var(--ink-soft)' }}>{fileName}</p>}
     </>
   );
 };

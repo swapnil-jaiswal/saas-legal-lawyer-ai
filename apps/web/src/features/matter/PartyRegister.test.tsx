@@ -1,7 +1,7 @@
 // Expects export PartyRegister: React component taking PartyRegisterProps (apps/web/src/contract.ts) from './PartyRegister'.
 // Decision 6.5: heading "Party register"; one list item (`li.party-row`) per party, shown by `order`, with its role
-// word and number ("Petitioner 1"), its name, an "Edit" button, the mask label code gives it as a badge
-// ([[PARTY_n]], n = 1.. by order), and buttons "Move up", "Move down", "Remove". Edit opens a dialog with the
+// word and number ("Petitioner 1"), its name, "masked" in small grey and one "Edit" button. The sheet shows the
+// mask label code gives it ([[PARTY_n]], n = 1.. by order) and holds "Move up", "Move down", "Remove". Edit opens a dialog with the
 // party's name; the name field keeps the accessible name "Name" with the longer visible words as its description;
 // "Choose the role" is the role select; "Address and other details" folds the rest. Other spellings are rows:
 // "Add another spelling" and a remove button per row. Below the list a button "Add party" with id
@@ -69,12 +69,22 @@ describe('PartyRegister', () => {
     expect(screen.queryByText(/unmask|do not mask|don't mask/i)).not.toBeInTheDocument();
   });
 
-  it('shows the mask label code assigns, by order, as a small badge', () => {
+  it('says "masked" in 12 px grey on the row and shows the code assigns, by order, only in the sheet', async () => {
     setup();
-    const first = within(items()[0]!).getByText(/\[\[PARTY_1\]\]/);
-    expect(first.className).toContain('badge');
-    expect(first.className).toContain('mask-token');
-    expect(within(items()[1]!).getByText(/\[\[PARTY_2\]\]/)).toBeInTheDocument();
+    for (const item of items()) {
+      const masked = within(item).getByText('masked');
+      expect(masked.style.fontSize).toBe('12px');
+      expect(masked.style.color).toBe('var(--ink-soft)');
+      expect(within(item).queryByText(/\[\[PARTY_/)).not.toBeInTheDocument();
+      expect(item.style.minHeight).toBe('64px');
+      // One button per row: Edit. Moving and removing live in the sheet.
+      expect(within(item).getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit']);
+    }
+    let box = await openEdit(items()[0]!);
+    expect(within(box).getByText('Sent as [[PARTY_1]]')).toBeInTheDocument();
+    await userEvent.click(within(box).getByRole('button', { name: 'Close' }));
+    box = await openEdit(items()[1]!);
+    expect(within(box).getByText('Sent as [[PARTY_2]]')).toBeInTheDocument();
   });
 
   it('opens a dialog with the party name on Edit, and Name keeps its exact label with longer visible words as description', async () => {
@@ -180,7 +190,9 @@ describe('PartyRegister', () => {
 
   it('moving down changes order, not role', async () => {
     const { last } = setup();
-    await userEvent.click(within(items()[0]!).getByRole('button', { name: 'Move down' }));
+    const box = await openEdit(items()[0]!);
+    expect(within(box).getByRole('button', { name: 'Move up' })).toBeDisabled();
+    await userEvent.click(within(box).getByRole('button', { name: 'Move down' }));
     const z = last().find((p) => p.id === 'p1')!;
     const m = last().find((p) => p.id === 'p2')!;
     expect(z.order).toBeGreaterThan(m.order);
@@ -190,7 +202,9 @@ describe('PartyRegister', () => {
 
   it('moving up changes order, not role', async () => {
     const { last } = setup();
-    await userEvent.click(within(items()[1]!).getByRole('button', { name: 'Move up' }));
+    const box = await openEdit(items()[1]!);
+    expect(within(box).getByRole('button', { name: 'Move down' })).toBeDisabled();
+    await userEvent.click(within(box).getByRole('button', { name: 'Move up' }));
     const z = last().find((p) => p.id === 'p1')!;
     const m = last().find((p) => p.id === 'p2')!;
     expect(m.order).toBeLessThan(z.order);
@@ -212,8 +226,32 @@ describe('PartyRegister', () => {
     // The unchosen mark is stored on the party (matter.ts roleChosen), so it survives a reload and a draft switch.
     expect(added[2]).toMatchObject({ role: 'other_person', order: 3, name: '', aliases: [], description: '',
       roleChosen: false });
-    await userEvent.click(within(items()[0]!).getByRole('button', { name: 'Remove' }));
+    const box = await openEdit(items()[0]!);
+    const callsBefore = onChange.mock.calls.length;
+    await userEvent.click(within(box).getByRole('button', { name: 'Remove' }));
+    // The confirm step still holds the party; only the second Remove deletes it.
+    expect(onChange.mock.calls.length).toBe(callsBefore);
+    await userEvent.click(within(box).getByRole('button', { name: 'Remove' }));
     expect(onChange.mock.calls.at(-1)![0].map((p) => p.id)).toEqual(['p2']);
+    // The sheet closes with the party and the focus lands on Add party.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add party' })).toHaveFocus();
+  });
+
+  it('asks before removing a party, and Cancel keeps it with the focus on Cancel', async () => {
+    const { onChange } = setup();
+    const box = await openEdit(items()[0]!);
+    await userEvent.click(within(box).getByRole('button', { name: 'Remove' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(box).getByText('Remove this party?')).toBeInTheDocument();
+    const cancel = within(box).getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    await userEvent.click(cancel);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(box).queryByText('Remove this party?')).not.toBeInTheDocument();
+    // Back to the sheet's own actions; the party is still in the register.
+    expect(within(box).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+    expect(items()).toHaveLength(2);
   });
 
   it('keeps the unchosen mark from the stored party after a remount, and its name masked like any party', async () => {
@@ -221,8 +259,10 @@ describe('PartyRegister', () => {
       description: '', roleChosen: false };
     const first = setup([zorvan, mirel, stored]);
     expect(within(items()[2]!).getByText('Role not chosen')).toBeInTheDocument();
-    expect(within(items()[2]!).getByText('[[PARTY_3]]')).toBeInTheDocument();
+    expect(within(items()[2]!).getByText('masked')).toBeInTheDocument();
     expect(items()[2]!).toHaveAttribute('data-role-chosen', 'false');
+    const sheet = await openEdit(items()[2]!);
+    expect(within(sheet).getByText('Sent as [[PARTY_3]]')).toBeInTheDocument();
     first.view.unmount();
     // A reload or a return to the draft reads the stored flag: the row is still waiting, not "Other person 1".
     setup([zorvan, mirel, stored]);
@@ -258,7 +298,8 @@ describe('PartyRegister', () => {
     const stored: Party = { id: 'n1', role: 'other_person', order: 3, name: 'Kestrel Vindane', aliases: [],
       description: '', roleChosen: false };
     const { last, view, onChange } = setup([zorvan, mirel, stored]);
-    await userEvent.click(within(items()[2]!).getByRole('button', { name: 'Move up' }));
+    const box = await openEdit(items()[2]!);
+    await userEvent.click(within(box).getByRole('button', { name: 'Move up' }));
     const moved = last().find((p) => p.id === 'n1')!;
     expect(moved.roleChosen).toBe(false);
     expect(moved.role).toBe('other_person');
@@ -285,7 +326,8 @@ describe('PartyRegister', () => {
     expect(items()).toHaveLength(3);
     // Until a role is chosen the row says so, and the name is still masked.
     expect(within(items()[2]!).getByText('Role not chosen')).toBeInTheDocument();
-    expect(within(items()[2]!).getByText('[[PARTY_3]]')).toBeInTheDocument();
+    expect(within(items()[2]!).getByText('masked')).toBeInTheDocument();
+    expect(within(box).getByText('Sent as [[PARTY_3]]')).toBeInTheDocument();
     expect(items()[2]!).toHaveAttribute('data-role-chosen', 'false');
     // Choosing a role completes the row.
     await userEvent.selectOptions(within(box).getByRole('combobox', { name: 'Choose the role' }), 'Petitioner');

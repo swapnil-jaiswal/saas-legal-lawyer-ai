@@ -36,7 +36,7 @@ const LATE = 'Zorvan Quillfeather appeal';
 const TODAY = 'Mirel Tandakar reply';
 const TOMORROW = 'Rovan Selk petition';
 const LATER = 'Zorvan Quillfeather review';
-const data = [LATE, TODAY, TOMORROW, LATER];
+const data = [LATE, TODAY, TOMORROW, LATER, hi('doctype.short.petition')];
 
 describe('DueList in Hindi', () => {
   it('says nothing is due in Hindi', () => {

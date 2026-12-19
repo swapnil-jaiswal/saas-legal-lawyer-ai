@@ -45,7 +45,7 @@ describe('PasteEntry in Hindi', () => {
     expect(screen.getByText(hi('facts.paste_intro'))).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: hi('facts.bare_facts') })).toHaveValue('');
-    expect(screen.getByRole('button', { name: hi('design_m.review_masked_text') })).toBeEnabled();
+    expect(screen.getByRole('button', { name: hi('polish_entry.check_sent') })).toBeEnabled();
     expect(screen.queryByRole('button', { name: hi('facts.refresh_preview') })).not.toBeInTheDocument();
     expect(englishLeft(document.body)).toEqual([]);
   });
@@ -62,7 +62,7 @@ describe('PasteEntry in Hindi', () => {
   it('says in Hindi why the review is blocked when the register has no party and offers Add a party', async () => {
     const onAddParty = vi.fn();
     const { props: p } = inLang('hi', { registerHasParty: false, onAddParty });
-    const review = screen.getByRole('button', { name: hi('design_m.review_masked_text') });
+    const review = screen.getByRole('button', { name: hi('polish_entry.check_sent') });
     expect(review).toBeDisabled();
     expect(screen.getByText(hi('facts.need_party'))).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: hi('design_m.add_party') }));
@@ -74,7 +74,7 @@ describe('PasteEntry in Hindi', () => {
 
   it('says in Hindi that the preview is out of date, and keeps the review blocked', async () => {
     const { props: p } = inLang('hi', { stalePreview: true, changedSinceSnapshot: true });
-    const review = screen.getByRole('button', { name: hi('design_m.review_masked_text') });
+    const review = screen.getByRole('button', { name: hi('polish_entry.check_sent') });
     expect(review).toBeDisabled();
     expect(screen.getByText(hi('facts.stale_preview'))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: hi('facts.refresh_preview') })).not.toBeInTheDocument();
@@ -85,7 +85,7 @@ describe('PasteEntry in Hindi', () => {
 
   it('keeps the review blocked while busy, in Hindi', () => {
     inLang('hi', { busy: true });
-    expect(screen.getByRole('button', { name: hi('design_m.review_masked_text') })).toBeDisabled();
+    expect(screen.getByRole('button', { name: hi('polish_entry.check_sent') })).toBeDisabled();
     expect(screen.queryByRole('button', { name: hi('facts.refresh_preview') })).not.toBeInTheDocument();
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
@@ -109,7 +109,7 @@ describe('PasteEntry in Hindi', () => {
         onAddName: (name: string) => calls.push(['add', name]),
         onChange: (v) => calls.push(['change', v]),
       });
-      await userEvent.click(screen.getByRole('button', { name: translate(lang, 'design_m.review_masked_text') }));
+      await userEvent.click(screen.getByRole('button', { name: translate(lang, 'polish_entry.check_sent') }));
       await userEvent.click(screen.getByRole('button', { name: translate(lang, 'facts.add_name_to_register', { name: NAME }) }));
       fireEvent.change(screen.getByRole('textbox', { name: translate(lang, 'facts.impugned_order') }),
         { target: { value: 'Edited order' } });
@@ -151,27 +151,24 @@ describe('PasteEntry in Hindi', () => {
     await userEvent.click(screen.getByRole('button', { name: 'switch' }));
     expect(screen.getByRole('textbox', { name: en('facts.impugned_order') })).toHaveValue('नया आदेश');
     expect(screen.getByRole('textbox', { name: en('facts.bare_facts') })).toHaveValue(FACTS);
-    expect(screen.getByRole('button', { name: en('design_m.review_masked_text') })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en('polish_entry.check_sent') })).toBeInTheDocument();
     // Back in Hindi, the typed text survived both changes.
     await userEvent.click(screen.getByRole('button', { name: 'switch' }));
     expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue('नया आदेश');
   });
 
-  // Design stage 6, item 1 step 1: the heading and the two choices in Hindi, the order box under both, and the order
-  // file drawn only under "फ़ाइल चुनें".
-  it('shows the two choices in Hindi in one radiogroup and draws the order file only under Choose a file', async () => {
+  // Final polish: the heading, "Upload the order" inside the order box and the note above the send button in Hindi.
+  it('shows Upload the order and the nothing-sent note in Hindi and draws the order file only while open', async () => {
     const { container } = renderHindi(<PasteEntry {...propsOf({})} orderFile={<p>फ़ाइल स्थान</p>} />);
     expect(screen.getByRole('heading', { name: hi('stagesix_entry.heading') })).toBeInTheDocument();
-    expect(screen.getByRole('radiogroup', { name: hi('stagesix_entry.source_group') })).toBeInTheDocument();
-    const typeChoice = screen.getByRole('radio', { name: hi('stagesix_entry.choice_type') });
-    const fileChoice = screen.getByRole('radio', { name: hi('stagesix_entry.choice_file') });
-    expect(typeChoice).toBeChecked();
-    expect(fileChoice).not.toBeChecked();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    const upload = screen.getByRole('button', { name: hi('polish_entry.upload_order') });
+    expect(screen.getByText(hi('polish_entry.nothing_sent'))).toBeInTheDocument();
     expect(screen.queryByText('फ़ाइल स्थान')).not.toBeInTheDocument();
-    await userEvent.click(fileChoice);
+    await userEvent.click(upload);
     expect(screen.getByText('फ़ाइल स्थान')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue(ORDER);
-    await userEvent.click(typeChoice);
+    await userEvent.click(upload);
     expect(screen.queryByText('फ़ाइल स्थान')).not.toBeInTheDocument();
     expect(englishLeft(container, DATA)).toEqual([]);
   });

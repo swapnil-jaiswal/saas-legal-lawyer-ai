@@ -291,7 +291,7 @@ describe('MatterWorkspace: sending to the model', () => {
       return { status: 404, json: errorBody('not_found') };
     });
 
-  it('Review masked text shows the preview first; only Confirm and send calls the relay, with no party name in the body', async () => {
+  it('Check what will be sent shows the preview first; only Confirm and send calls the relay, with no party name in the body', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = extractFetch();
     const onRelayCall = vi.fn();
@@ -301,11 +301,11 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed by ${NAME_B} on 3 March 2026.` } });
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     expect(screen.getByRole('dialog')).toBeTruthy();
-    // The sheet's heading uses the same words as the button that opened it.
-    expect(screen.getByRole('dialog').querySelector('h2')?.textContent).toBe('Review masked text');
+    // The sheet's heading names what the advocate is about to see: the text that will be sent.
+    expect(screen.getByRole('dialog').querySelector('h2')?.textContent).toBe('This is what will be sent');
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(0);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -338,7 +338,7 @@ describe('MatterWorkspace: sending to the model', () => {
       : { status: 404, json: errorBody('not_found') }));
     mount({ store, fetchImpl: f.impl });
     await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Review masked text' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
     expect(screen.getByRole('dialog')).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -368,7 +368,7 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed; Tandakar signed the order.` } });
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     expect(screen.getByText(/Part of a party's name is still visible: Tandakar\./)).toBeTruthy();
     await act(async () => {
@@ -398,7 +398,7 @@ describe('MatterWorkspace: sending to the model', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    const send = screen.getByRole('button', { name: 'Review masked text' }) as HTMLButtonElement;
+    const send = screen.getByRole('button', { name: 'Check what will be sent' }) as HTMLButtonElement;
     if (!send.disabled) {
       await act(async () => {
         fireEvent.click(send);
@@ -423,7 +423,7 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed on 3 March 2026.` } });
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -689,7 +689,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     const held = new Promise<Response>((resolve) => { release = resolve; });
     mount({ store, fetchImpl: (async () => held) as unknown as typeof fetch });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Review masked text' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
       await new Promise((r) => setTimeout(r, 20));
@@ -703,6 +703,138 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     expect(panel.textContent).toContain('The facts are being read out of the order');
     expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { release(new Response('{}', { status: 500 })); });
+  });
+
+  it('opens the authority from its navy citation on the paper, with "Back to Grounds ¶1" above the judgment', async () => {
+    cleanup();
+    const { store } = fakeStore([record({ id: 'd1' }, await authMatter('none'))]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    // "View citations" is the way from the draft to the citations it holds.
+    expect(screen.getByRole('button', { name: 'View citations' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+    const sheet = screen.getByRole('article', { name: 'Reading view' });
+    const link = within(sheet).getByRole('button', { name: '[Invented Board v. Invented Clerk, (2001) 1 INV 1]' });
+    expect(link.style.textDecoration).toBe('underline');
+    await act(async () => {
+      fireEvent.click(link);
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(screen.getByRole('tab', { name: 'Authorities' }).getAttribute('aria-selected')).toBe('true');
+    // The judgment opens with its marked passage drawn as one mark.
+    await waitFor(() => expect(document.querySelector('.mark-passage')?.textContent).toBe(PASSAGE));
+    const back = screen.getByRole('button', { name: 'Back to Grounds ¶1' });
+    await act(async () => {
+      fireEvent.click(back);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('opens the passage a citation cites, not the first marked one, and Back gives the focus to that citation', async () => {
+    cleanup();
+    const LAST = 'Last paragraph.';
+    const m = await authMatter('none');
+    const lastStart = DOC_TEXT.indexOf(LAST);
+    m.authorities[0]!.passages.push({ id: 'ps2', start: lastStart, end: lastStart + LAST.length, sha256: await sha256Hex(contextText(LAST)) });
+    m.sections.grounds!.revisions[0]!.paragraphs[0]!.text = 'The order is void for want of notice. {{cite:a1#ps2}}';
+    const { store } = fakeStore([record({ id: 'd1' }, m)]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    const scrolled: Element[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this); };
+    try {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+      const link = within(screen.getByRole('article', { name: 'Reading view' }))
+        .getByRole('button', { name: '[Invented Board v. Invented Clerk, (2001) 1 INV 1]' });
+      await act(async () => {
+        fireEvent.click(link);
+        await new Promise((r) => setTimeout(r, 200));
+      });
+      await waitFor(() => expect(document.querySelectorAll('.mark-passage')).toHaveLength(2));
+      await waitFor(() => expect(scrolled.some((el) => el.classList.contains('mark-passage'))).toBe(true));
+      const marksScrolled = scrolled.filter((el) => el.classList.contains('mark-passage'));
+      expect(marksScrolled.map((el) => el.textContent)).not.toContain(PASSAGE);
+      expect(marksScrolled.at(-1)?.textContent).toBe(LAST);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Grounds ¶1' }));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
+      const again = within(screen.getByRole('article', { name: 'Reading view' }))
+        .getByRole('button', { name: '[Invented Board v. Invented Clerk, (2001) 1 INV 1]' });
+      expect(document.activeElement).toBe(again);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it('"Edit paragraph" on the paper opens that paragraph\'s editor in one press, and the paper gives the focus back', async () => {
+    cleanup();
+    const { store } = fakeStore([record({ id: 'd1' }, await authMatter('none'))]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+    const sheet = screen.getByRole('article', { name: 'Reading view' });
+    // The paper mounts no editor of its own.
+    expect(within(sheet).queryByRole('textbox')).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole('button', { name: /^Edit paragraph/ }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByRole('article', { name: 'Reading view' })).toBeNull();
+    const box = document.activeElement as HTMLTextAreaElement | null;
+    expect(box?.tagName).toBe('TEXTAREA');
+    expect(box?.value).toBe(PARA);
+    expect(Array.from(document.querySelectorAll('textarea')).filter((el) => el.value === PARA)).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const back = within(screen.getByRole('article', { name: 'Reading view' })).getByRole('button', { name: /^Edit paragraph/ });
+    expect(document.activeElement).toBe(back);
+    // Review 8: the paper used the request, so a later visit to the paper does not jump to that paragraph again.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit sections' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const later = within(screen.getByRole('article', { name: 'Reading view' })).getByRole('button', { name: /^Edit paragraph/ });
+    expect(document.activeElement).not.toBe(later);
+  });
+
+  it('opens the Authorities stage from "View citations" in the Draft stage', async () => {
+    cleanup();
+    const { store } = fakeStore([record({ id: 'd1' }, await authMatter('none'))]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'View citations' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('tab', { name: 'Authorities' }).getAttribute('aria-selected')).toBe('true');
+    // Opened this way, the judgment has no way back to a paragraph above it.
+    expect(screen.queryByRole('button', { name: /^Back to .*¶/ })).toBeNull();
   });
 });
 
@@ -805,11 +937,11 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await tick(2000);
   };
 
-  it('offers the four stages, and the Import panel under the Choose a file choice of the order step', async () => {
+  it('offers the four stages, and the Import panel under Upload the order in the order step', async () => {
     await open(exportable());
     for (const t of ['Brief', 'Draft', 'Authorities', 'Check and download']) expect(screen.getByRole('tab', { name: t })).toBeTruthy();
-    // The Import panel sits under the "Choose a file" choice of the order step: pressing the choice reveals it.
-    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    // The Import panel sits under "Upload the order" in the order box of the order step: pressing it reveals the panel.
+    fireEvent.click(screen.getByRole('button', { name: 'Upload the order' }));
     expect(screen.getByRole('region', { name: 'Import text' })).toBeTruthy();
     expect(screen.getByLabelText('Paste text')).toBeTruthy();
   });
@@ -898,7 +1030,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
 
   it('pasted text stays pending (not stored, export blocked) until kept; kept text is stored, locally only', async () => {
     const { rows, f } = await open(exportable());
-    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload the order' }));
     fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: IMPORTED } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Import pasted text' }));
@@ -930,7 +1062,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
 
   it('discarding pending text leaves the draft as it was and clears the block', async () => {
     const { rows } = await open(exportable({ bareFacts: 'Typed before the import.' }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload the order' }));
     fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: IMPORTED } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Import pasted text' }));
@@ -979,7 +1111,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
       { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 
     const { rows, f } = await open(exportable());
-    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload the order' }));
     await act(async () => {
       fireEvent.change(screen.getByLabelText('Choose a file'), { target: { files: [file] } });
     });
@@ -1002,7 +1134,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   it('typed text survives a visit to the Export tab, in the facts and in the paste box', async () => {
     await open(exportable());
     fireEvent.change(bareFacts(), { target: { value: 'Typed, not yet saved.' } });
-    fireEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload the order' }));
     fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: 'Pasted, not yet imported.' } });
     await goTab('Check and download');
     await goTab('Brief');
@@ -1030,7 +1162,7 @@ describe('MatterWorkspace: the account it was opened with', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1052,7 +1184,7 @@ describe('MatterWorkspace: the account it was opened with', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1203,7 +1335,7 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1250,7 +1382,7 @@ describe('MatterWorkspace: the basis can be cleared back to not set', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
     await tick(20);
     const card = within(screen.getByRole('region', { name: 'Affidavit' }));
-    fireEvent.change(card.getByRole('combobox', { name: 'Basis' }), { target: { value: '' } });
+    fireEvent.change(card.getByRole('combobox', { name: 'Basis of verification' }), { target: { value: '' } });
     await tick(2000);
     expect(bodyOf(rows)?.sections.affidavit?.revisions[0]?.paragraphs[0]?.basis).toBeNull();
   });
@@ -1288,7 +1420,7 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
 
     await goTab('Brief');
     // On the narrow layout (jsdom) the steps are stacked, all open at first: the facts step is already shown.
-    expect(screen.getByRole('button', { name: /^Facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Check facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
     await tick(20);
 
@@ -1305,7 +1437,7 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
 
     await goTab('Brief');
     // On the narrow layout (jsdom) the steps are stacked, all open at first: the facts step is already shown.
-    expect(screen.getByRole('button', { name: /^Facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Check facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
     const box = within(screen.getByRole('region', { name: 'Facts' })).getByLabelText('Fact') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'The notice was delivered by hand.' } });
     await tick(20);
@@ -1319,7 +1451,7 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
       sections: { grounds } }));
     await goTab('Brief');
     // On the narrow layout (jsdom) the steps are stacked, all open at first: the facts step is already shown.
-    expect(screen.getByRole('button', { name: /^Facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Check facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
     const rows = within(screen.getByRole('region', { name: 'Facts' })).getAllByLabelText('Fact') as HTMLTextAreaElement[];
     expect(rows).toHaveLength(2);
     fireEvent.click(within(rows[1]!.closest('li') as HTMLElement).getByRole('button', { name: 'Delete' }));
@@ -1334,7 +1466,7 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
     const { rows } = await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
     await goTab('Brief');
     // On the narrow layout (jsdom) the steps are stacked, all open at first: the facts step is already shown.
-    expect(screen.getByRole('button', { name: /^Facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Check facts and dates/ }).getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
     await tick(1200);
     expect(bodyOf(rows)?.facts).toEqual([]);
@@ -1391,7 +1523,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
   // The one place the text names is offered under the preview; hiding it is the advocate's own press.
   const hidePlace = async (body: MatterBodyV1 = matter({ bareFacts: text })) => {
     const fake = await openWith(body);
-    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
     fireEvent.click(screen.getByRole('button', { name: `Hide ${ZENT}` }));
     return fake;
@@ -1428,8 +1560,17 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     goTab('Brief');
     // On the narrow layout (jsdom) the steps are stacked, all open at first: the parties step is already shown.
     expect(screen.getByRole('button', { name: /^Parties/ }).getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(within(register()).getAllByRole('button', { name: 'Remove' })[0]!);
-    fireEvent.click(within(register()).getAllByRole('button', { name: 'Remove' })[0]!);
+    // Remove lives in the party's sheet (final polish): each row's Edit opens it.
+    const removeFirst = () => {
+      const name = registerNames()[0]!;
+      fireEvent.click(within(register()).getAllByRole('button', { name: 'Edit' })[0]!);
+      const sheet = within(screen.getByRole('dialog', { name }));
+      // Remove asks once: the first press opens the confirm step, the second deletes the party.
+      fireEvent.click(sheet.getByRole('button', { name: 'Remove' }));
+      fireEvent.click(sheet.getByRole('button', { name: 'Remove' }));
+    };
+    removeFirst();
+    removeFirst();
     expect(registerNames()).toEqual([]);
     const parties2 = await saved(rows);
     expect(parties2.map((party) => party.name)).toEqual([ZENT]);
@@ -1461,7 +1602,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     const inner = fakeFetch(() => ({ status: 500, json: errorBody('internal') })).impl;
     mount({ store: fake.store, fetchImpl: ((...args: Parameters<typeof fetch>) => { sent += 1; return inner(...args); }) as typeof fetch });
     await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
-    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
     // The other device's record lands in the store. No sync notice reaches this editor.
     const row = [...fake.rows.values()][0]!;
@@ -1475,7 +1616,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     // Confirm closes the sheet; the stored register is on the screen now, so the preview opened again shows the word
     // hidden and the next press sends it hidden.
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     await waitFor(() => expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain(ZENT));
   });
 
@@ -1498,7 +1639,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
       parties: [{ ...parties[0]!, name: 'Rovan Tandakar', order: 1 }, { ...parties[1]!, order: 3 }],
       bareFacts: `${NAME_A} signed the order.`,
     }));
-    fireEvent.click(screen.getByRole('button', { name: 'Review masked text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: `Add ${NAME_A} to register` }));
     const parties2 = await saved(rows);
     expect(parties2.map((party) => party.order)).toEqual([1, 3, 4]);
@@ -1651,6 +1792,29 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
       fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
       await new Promise((r) => setTimeout(r, 20));
     });
+    expect(screen.queryByText(/The section was drafted/)).toBeNull();
+  });
+
+  it('shows "The section was drafted" only in Draft: never on Brief or on Authorities', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
+    const f = modelFetch({ paragraphs: [{ id: 'new-1', text: '[[PARTY_1]] was dismissed.', factIds: ['f1'] }],
+      questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Draft');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    await screen.findByRole('region', { name: 'What will be sent' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText(/The section was drafted\. Read it before you approve it\./)).toBeTruthy();
+    await openTab('Brief');
+    expect(screen.queryByText(/The section was drafted/)).toBeNull();
+    await openTab('Authorities');
+    expect(screen.queryByText(/The section was drafted/)).toBeNull();
+    // Back in Draft, the place it named is opened again, so the line already read is cleared and not said again.
+    await openTab('Draft');
     expect(screen.queryByText(/The section was drafted/)).toBeNull();
   });
 });

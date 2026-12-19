@@ -48,7 +48,7 @@ describe('NewDraftForm document type', () => {
   it('hands the chosen type to onCreate', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented stay');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented stay');
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledWith({ title: 'Invented stay', paperSize: 'A4', docType: 'stay', draftLanguage: 'en' });
@@ -57,7 +57,7 @@ describe('NewDraftForm document type', () => {
   it('hands the type chosen through "Other document types" to onCreate', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented notice');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented notice');
     await userEvent.click(screen.getByRole('radio', { name: 'Other document types' }));
     await userEvent.selectOptions(screen.getByLabelText('Document type', { selector: 'select' }), 'notice_tpa_106');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -69,7 +69,7 @@ describe('NewDraftForm document type', () => {
   it('sends the first type when the advocate leaves it alone', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented petition');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented petition');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'A4', docType: 'petition', draftLanguage: 'en' });
   });
@@ -92,7 +92,7 @@ describe('NewDraftForm document type', () => {
     expect(screen.queryByRole('group', { name: 'Document type' })).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Writ petition' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Document type', { selector: 'select' })).not.toBeInTheDocument();
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented petition');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented petition');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'A4', draftLanguage: 'en' });
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('docType');
@@ -101,7 +101,7 @@ describe('NewDraftForm document type', () => {
   it('reads in Hindi when the catalogue is bound to Hindi', async () => {
     const hi = (key: string) => translate('hi', key);
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} t={hi} />);
-    expect(screen.getByLabelText(hi('drafts.form.title'))).toBeInTheDocument();
+    expect(screen.getByLabelText(hi('polish_due_drafts.form.case_title'))).toBeInTheDocument();
     expect(screen.getByRole('group', { name: hi('doctype.label') })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: hi('stagesix_home.type.petition') })).toBeChecked();
     expect(screen.getByRole('radio', { name: hi('stagesix_home.type.stay') })).toBeInTheDocument();

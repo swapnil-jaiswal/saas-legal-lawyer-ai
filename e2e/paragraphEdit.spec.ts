@@ -31,13 +31,13 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
   await openStep(page, 'The order and the facts');
-  await page.getByRole('button', { name: 'Review masked text' }).click();
+  await page.getByRole('button', { name: 'Check what will be sent' }).click();
   await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
-  await openStep(page, 'Facts and dates');
+  await openStep(page, 'Check facts and dates');
   const facts = page.getByRole('list', { name: 'Facts' });
   while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
     await facts.getByRole('button', { name: 'Confirm' }).first().click();
@@ -80,15 +80,25 @@ test('a drafted paragraph is edited by hand, and the model asks before it replac
   const drafted = (await card.getByRole('listitem').first().innerText()).trim();
 
   // Stage 6 reading view: the paragraph is selectable text, with a visible Edit paragraph button named for it; the
-  // button opens the section cards at that paragraph.
+  // button opens the section cards with that paragraph's editor open and the focus in its text box, in one press
+  // (review 7); the paper mounts no editor of its own.
   await page.getByRole('button', { name: 'Reading view' }).click();
   const sheet = page.getByRole('article', { name: 'Reading view' });
   await expect(sheet).toContainText(NAME_A);
   expect(await sheet.getByText(NAME_A).first().evaluate((el) => el.closest('button') === null)).toBe(true);
+  await expect(sheet.getByRole('textbox')).toHaveCount(0);
   const editParagraph = sheet.getByRole('button', { name: 'Edit paragraph 1' });
   await expect(editParagraph).toBeVisible();
   await editParagraph.click();
-  await expect.poll(() => page.evaluate<string>('document.activeElement?.id ?? ""')).toMatch(/^paragraph-/);
+  const opened = card.getByRole('textbox', { name: 'Paragraph text' });
+  await expect(opened).toBeFocused();
+  await expect(opened).toHaveValue(new RegExp(NAME_A.replace(' ', '\\s')));
+  await expect.poll(() => page.evaluate<string>('document.activeElement?.closest("li")?.id ?? ""')).toMatch(/^paragraph-/);
+  // Back on the paper, the same paragraph takes the focus again; the cards then hold the closed paragraph.
+  await opened.press('Escape');
+  await page.getByRole('button', { name: 'Reading view' }).click();
+  await expect(page.getByRole('article', { name: 'Reading view' }).getByRole('button', { name: 'Edit paragraph 1' })).toBeFocused();
+  await page.getByRole('button', { name: 'Edit sections' }).click();
 
   // An approved section. The approval is what the edit must take away.
   await card.getByRole('button', { name: 'Approve' }).click();

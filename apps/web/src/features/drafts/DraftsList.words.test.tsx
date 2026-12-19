@@ -32,7 +32,10 @@ const hi = (key: string, params?: Readonly<Record<string, string | number>>) => 
 describe('DraftsList words', () => {
   it('reads in English when no translate is given, as version 1 did', async () => {
     render(<DraftsList drafts={[meta()]} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
+    const dates = screen.getByRole('button', { name: 'Dates', description: 'Invented writ petition' });
+    expect(dates).toHaveAccessibleName('Dates');
+    expect(dates).toHaveAccessibleDescription('Invented writ petition');
+    await userEvent.click(dates);
     expect(screen.getByLabelText('Status')).toBeInTheDocument();
     expect(screen.getByLabelText('Due date')).toBeInTheDocument();
     expect(screen.getByLabelText('Urgent')).toBeInTheDocument();
@@ -51,7 +54,7 @@ describe('DraftsList words', () => {
         t={hi}
       />,
     );
-    await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
+    await userEvent.click(screen.getByRole('button', { name: hi('polish_due_drafts.drafts.dates'), description: 'Invented writ petition' }));
     expect(screen.getByLabelText(hi('drafts.field.status'))).toBeInTheDocument();
     expect(screen.getByLabelText(hi('drafts.field.due_date'))).toBeInTheDocument();
     expect(screen.getByLabelText(hi('drafts.field.urgent'))).toBeInTheDocument();
@@ -93,7 +96,7 @@ describe('DraftsList words', () => {
     render(
       <DraftsList drafts={[meta()]} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={onUpdateMeta} statuses={statuses} t={hi} />,
     );
-    await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
+    await userEvent.click(screen.getByRole('button', { name: hi('polish_due_drafts.drafts.dates'), description: 'Invented writ petition' }));
     // The words are translated; the values the store receives are not.
     expect(screen.getByLabelText(hi('drafts.field.status'))).toHaveValue('in_progress');
     expect(screen.getByLabelText(hi('drafts.field.note'))).toHaveValue('Invented note');

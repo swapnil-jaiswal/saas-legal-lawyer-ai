@@ -1,5 +1,5 @@
 // Expects export PasteEntry: React component taking PasteEntryProps (apps/web/src/contract.ts) from './PasteEntry'.
-// Labels: text boxes "Impugned order" and "Bare facts"; button "Review masked text" and, per suggested name,
+// Labels: text boxes "Impugned order" and "Bare facts"; button "Check what will be sent" and, per suggested name,
 // "Add <name> to register"; no second preview button; while stalePreview is true a status text reads "The preview is
 // out of date"; while the register has no party a calm info line reads "Add at least one party to the register." with
 // an "Add a party" button that calls onAddParty.
@@ -23,7 +23,7 @@ function setup(over: Partial<Props> = {}) {
   render(<PasteEntry {...props} />);
   return props;
 }
-const review = () => screen.getByRole('button', { name: 'Review masked text' });
+const review = () => screen.getByRole('button', { name: 'Check what will be sent' });
 
 describe('PasteEntry', () => {
   it('shows both texts as given', () => {
@@ -94,7 +94,7 @@ describe('PasteEntry', () => {
   });
 
   // One clear next step: reviewing the masked text. Nothing else is marked primary.
-  it('marks Review masked text as the one next step and has no second preview button', () => {
+  it('marks Check what will be sent as the one next step and has no second preview button', () => {
     setup();
     expect((review() as HTMLElement).className).toContain('btn-primary');
     expect(screen.queryByRole('button', { name: 'Refresh preview' })).not.toBeInTheDocument();
@@ -107,8 +107,8 @@ describe('PasteEntry', () => {
   });
 });
 
-// Design stage 6, item 1 step 1 and item 4: the step heading, the two choices above the one order box (a radiogroup
-// of 44 px radio-style buttons), the order file drawn only under "Choose a file", and the type sizes.
+// Design stage 6, item 1 step 1 and item 4, with the final polish: the step heading, the order box first with
+// "Upload the order" inside it, the order file drawn only while that is open, and the type sizes.
 describe('PasteEntry stage 6: the heading, the two choices and the type sizes', () => {
   it('heads the step "The order and the facts"', () => {
     setup();
@@ -116,43 +116,53 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
     expect(screen.queryByRole('heading', { name: 'Paste the matter' })).not.toBeInTheDocument();
   });
 
-  it('offers two radio-style choices in a radiogroup, "Type or paste" first and checked', () => {
-    setup();
-    const group = screen.getByRole('radiogroup', { name: 'How to give the order' });
-    const radios = screen.getAllByRole('radio');
-    expect(radios).toHaveLength(2);
-    for (const radio of radios) {
-      expect(group).toContainElement(radio);
-      expect(radio.style.minHeight).toBe('44px');
-      expect(radio.style.fontSize).toBe('15px');
-      expect(radio.style.fontWeight).toBe('600');
-    }
-    expect(screen.getByRole('radio', { name: 'Type or paste' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Choose a file' })).not.toBeChecked();
+  it('puts "Upload the order" inside the order box as a 44 px toggle, closed at first, and no radio choices', () => {
+    setup({ orderFile: <p>Order file slot</p> });
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    const upload = screen.getByRole('button', { name: 'Upload the order' });
+    expect(upload.style.minHeight).toBe('44px');
+    expect(upload).toHaveAttribute('aria-expanded', 'false');
+    // The order box comes first: the toggle sits with its label, before the bare facts box.
+    const order = screen.getByRole('textbox', { name: 'Impugned order' });
+    const facts = screen.getByRole('textbox', { name: 'Bare facts' });
+    expect(upload.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(order.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('keeps the one order box mounted under both choices and draws the order file only under Choose a file', async () => {
+  it('keeps the one order box mounted and draws the order file only while Upload the order is open', async () => {
     setup({ orderFile: <p>Order file slot</p> });
     expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
     expect(screen.queryByText('Order file slot')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
-    expect(screen.getByRole('radio', { name: 'Choose a file' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Type or paste' })).not.toBeChecked();
+    const upload = screen.getByRole('button', { name: 'Upload the order' });
+    await userEvent.click(upload);
+    expect(upload).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Order file slot')).toBeInTheDocument();
+    expect(document.getElementById(upload.getAttribute('aria-controls')!)).toContainElement(screen.getByText('Order file slot'));
     expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('radio', { name: 'Type or paste' }));
+    await userEvent.click(upload);
     expect(screen.queryByText('Order file slot')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
   });
 
-  it('draws nothing under Choose a file when no orderFile is given, and still shows the order box', async () => {
+  it('offers no Upload the order when no orderFile is given, and still shows the order box', () => {
     setup();
-    await userEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
-    expect(screen.getByRole('radio', { name: 'Choose a file' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Upload the order' })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Impugned order' })).toHaveValue('Order passed against Zorvan Quillfeather.');
   });
 
-  it('keeps the typed order when the choice changes under it', async () => {
+  it('says "Nothing is sent until you confirm." just above the filled "Check what will be sent"', () => {
+    setup();
+    const button = screen.getByRole('button', { name: 'Check what will be sent' });
+    expect(button).toHaveClass('btn-primary');
+    const note = screen.getByText('Nothing is sent until you confirm.');
+    expect(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.parentElement).toBe(button.parentElement);
+    // The note is always wired to the button, so a reader who lands on it hears nothing is sent yet.
+    expect(button.getAttribute('aria-describedby')?.split(' ')).toContain(note.id);
+  });
+
+  it('keeps the typed order when the upload opens and closes under it', async () => {
     const Harness = () => {
       const [orderText, setOrderText] = useState('Order passed against Zorvan Quillfeather.');
       return (
@@ -160,16 +170,16 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
           orderText={orderText} bareFacts="Mirel Tandakar served notice." suggestedNames={[]} registerHasParty
           changedSinceSnapshot={false} stalePreview={false} busy={false}
           onChange={(p) => { if (p.orderText !== undefined) setOrderText(p.orderText); }}
-          onAddName={vi.fn()} onSubmit={vi.fn()} onRefreshPreview={vi.fn()}
+          onAddName={vi.fn()} onSubmit={vi.fn()} onRefreshPreview={vi.fn()} orderFile={<p>Order file slot</p>}
         />
       );
     };
     render(<Harness />);
     const box = screen.getByRole('textbox', { name: 'Impugned order' });
     fireEvent.change(box, { target: { value: 'Typed order kept across choices' } });
-    await userEvent.click(screen.getByRole('radio', { name: 'Choose a file' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Upload the order' }));
     expect(screen.getByRole('textbox', { name: 'Impugned order' })).toHaveValue('Typed order kept across choices');
-    await userEvent.click(screen.getByRole('radio', { name: 'Type or paste' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Upload the order' }));
     expect(screen.getByRole('textbox', { name: 'Impugned order' })).toHaveValue('Typed order kept across choices');
   });
 
@@ -179,7 +189,10 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
     expect(button).toBeDisabled();
     const described = button.getAttribute('aria-describedby');
     expect(described).not.toBeNull();
-    const reason = document.getElementById(described!);
+    const ids = described!.split(' ');
+    // The quiet note above the button is read with it too, always.
+    expect(ids).toContain(screen.getByText('Nothing is sent until you confirm.').id);
+    const reason = document.getElementById(ids.find((id) => id !== screen.getByText('Nothing is sent until you confirm.').id)!);
     expect(reason).not.toBeNull();
     expect(reason!.textContent).toContain('Add at least one party to the register.');
     expect(reason).toContainElement(screen.getByRole('button', { name: 'Add a party' }));

@@ -171,7 +171,17 @@ const statusKey = (status: ViewerStatus): string | null => {
 const limitKey = (count: number): string =>
   count === 1 ? 'authorities.viewer.limit.one' : 'authorities.viewer.limit.many';
 
-export const JudgmentViewer: FC<JudgmentViewerProps> = ({
+/**
+ * Where the judgment was opened from, when it was opened from a citation on paper: the caller names the section and
+ * paragraph, and the link above the judgment reads "Back to <section> ¶<n>". The caller owns the move back.
+ */
+export interface JudgmentBack {
+  section: string;
+  paragraph: number;
+  onBack: () => void;
+}
+
+export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }> = ({
   authority,
   text,
   status,
@@ -180,7 +190,8 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
   onMark,
   onRemovePassage,
   onRetry,
-}: JudgmentViewerProps) => {
+  backTo,
+}: JudgmentViewerProps & { backTo?: JudgmentBack }) => {
   const t = useT();
   const headingId = useId();
   const textRef = useRef<HTMLDivElement | null>(null);
@@ -213,6 +224,16 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
 
   return (
     <section className="card" style={{ ...panelStyle, padding: 16 }} aria-labelledby={headingId}>
+      {backTo === undefined ? null : (
+        <button
+          type="button"
+          className="link-button"
+          onClick={backTo.onBack}
+          style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, margin: '0 0 4px', padding: 0, background: 'none', border: 0, color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer', textAlign: 'left', fontSize: 15, overflowWrap: 'anywhere' }}
+        >
+          {t('polish_q.back_to', { section: backTo.section, n: backTo.paragraph })}
+        </button>
+      )}
       <h2 id={headingId} className="section-title" style={{ margin: '0 0 4px', overflowWrap: 'anywhere', display: 'flex', alignItems: 'center', gap: 8 }}>
         <Icon name="scale" size={18} />
         {authority.title}
@@ -251,7 +272,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
             <Icon name="pencil" size={18} />
             {t('authorities.viewer.mark')}
           </button>
-          <p className="muted" style={hintStyle}>{t('authorities.viewer.mark_hint', { action: t('authorities.viewer.mark') })}</p>
+          <p className="muted" style={hintStyle}>{t('polish_q.mark_helper')}</p>
           <ul aria-label={t('authorities.viewer.marked')} className="row-list" style={rowListStyle}>
             {passages.map((passage) => (
               <li key={passage.id} style={rowStyle}>

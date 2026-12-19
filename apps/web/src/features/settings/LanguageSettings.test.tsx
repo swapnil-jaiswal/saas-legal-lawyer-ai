@@ -49,6 +49,16 @@ describe('LanguageSettings', () => {
     expect(legacy).not.toBeChecked()
     expect(legacy).toHaveAccessibleDescription('[settings.legacy_font_warning]')
   })
+
+  it('keeps the legacy font collapsed under More typing options, with a plain grey warning', () => {
+    render(<LanguageSettings {...base} draftLanguage="hi" />)
+    const details = screen.getByText('[polish_q.more_typing_options]').closest('details')
+    expect(details).not.toBeNull()
+    expect(details).not.toHaveAttribute('open')
+    const warning = screen.getByText('[settings.legacy_font_warning]')
+    expect(warning.className).toContain('muted')
+    expect(warning.className).not.toContain('callout--warn')
+  })
 })
 
 describe('DocTypePicker', () => {

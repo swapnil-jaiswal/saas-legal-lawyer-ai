@@ -105,7 +105,7 @@ for (const width of WIDTHS) {
     await page.goto('/');
     await signIn(page);
     await showDrafts(page);
-    await page.getByRole('textbox', { name: 'Title' }).fill(`Invented a11y list writ ${width}`);
+    await page.getByRole('textbox', { name: 'Case title' }).fill(`Invented a11y list writ ${width}`);
     await page.getByRole('button', { name: 'Create and open draft' }).click();
     // Stage 6: the new draft opens itself on the Brief; go back to the drafts list to check its row and the form.
     await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -118,15 +118,15 @@ for (const width of WIDTHS) {
     await expect(row.locator('xpath=ancestor::li[1]')).toContainText(/In progress|Ready|Filed|Archived/);
 
     // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); open it for the next try.
-    if (!(await page.getByRole('textbox', { name: 'Title' }).isVisible())) {
+    if (!(await page.getByRole('textbox', { name: 'Case title' }).isVisible())) {
       await page.getByRole('button', { name: '+ New draft' }).click();
     }
     // An empty title is refused with a message in role="alert".
-    await page.getByRole('textbox', { name: 'Title' }).fill('');
+    await page.getByRole('textbox', { name: 'Case title' }).fill('');
     await page.getByRole('button', { name: 'Create and open draft' }).click();
     await expect(page.getByRole('alert').first()).toBeVisible();
 
-    await page.getByRole('textbox', { name: 'Title' }).focus();
+    await page.getByRole('textbox', { name: 'Case title' }).focus();
     await page.keyboard.press('Tab');
     await expectVisibleFocus(page, 'Drafts: after Title');
     if (width === 375) await expectReflowAt200(page, 'Drafts');
@@ -156,7 +156,7 @@ for (const width of WIDTHS) {
       }
       await expectNamedControls(page, `Workspace ${name}`);
     }
-    // Stage 6: Preview is the "Review masked text" sheet, not a tab; its controls carry names too.
+    // Stage 6: Preview is the "Check what will be sent" sheet, not a tab; its controls carry names too.
     await openTab(page, 'Preview');
     const sheet = page.getByRole('dialog');
     await expect(sheet).toBeVisible();
@@ -209,17 +209,24 @@ for (const width of WIDTHS) {
       await expect(items.nth(i).locator('.export-check-status')).toHaveText(/^(Pass|Warning|Blocked)$/);
     }
 
-    // The gate summary comes before Download in reading and tab order, and Tab reaches Download.
+    // Fable 2 = Astra 6: the verdict line opens the screen and comes before Download in reading and tab order.
     const summaryFirst = await page.evaluate<boolean>(`(() => {
-      const list = document.querySelector('[aria-label="Export checks"]');
+      const verdict = document.querySelector('.check-verdict');
       const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Download Word file');
-      return Boolean(list && button && (list.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING));
+      return Boolean(verdict && button && (verdict.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING));
     })()`);
-    expect(summaryFirst, 'gate summary precedes Download').toBe(true);
+    expect(summaryFirst, 'the verdict precedes Download').toBe(true);
     await page.getByLabel('Paper size').focus();
     await expectVisibleFocus(page, 'Export: Paper size');
     const passed = await tabUntil(page, /^Download Word file$/);
-    expect(passed.some((label) => /Back up first/.test(label)), 'Back up first is passed on the way').toBe(true);
+    // Fable 2 = Astra 6: the backup line and its Back up action come after the download.
+    const backupAfter = await page.evaluate<boolean>(`(() => {
+      const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Download Word file');
+      const backup = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Back up');
+      return Boolean(button && backup && (button.compareDocumentPosition(backup) & Node.DOCUMENT_POSITION_FOLLOWING));
+    })()`);
+    expect(backupAfter, 'the backup line follows Download').toBe(true);
+    expect(passed.some((label) => /Back up first/.test(label)), 'the old Back up first button is gone').toBe(false);
     // A blocked gate disables Download; a disabled button is skipped, so the check runs only when enabled.
     if (await download.isEnabled()) await expectVisibleFocus(page, 'Export: Download');
 

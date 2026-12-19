@@ -59,9 +59,10 @@ describe('SectionsScreen in Hindi', () => {
     const groundsCard = card(GROUNDS);
     expect(groundsCard.getByText('The order was not complied with.')).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'यह खंड तैयार करें' })).toBeInTheDocument();
+    fireEvent.click(groundsCard.getByRole('button', { name: 'पहले के संस्करण' }));
     expect(groundsCard.getByRole('combobox', { name: 'संस्करण' })).toBeInTheDocument();
-    expect(groundsCard.getByRole('textbox', { name: 'संस्करण के लिए निर्देश' })).toBeInTheDocument();
-    expect(groundsCard.getByRole('button', { name: 'संशोधित करें' })).toBeInTheDocument();
+    expect(groundsCard.getByRole('textbox', { name: 'बताएँ कि क्या बदलना है' })).toBeInTheDocument();
+    expect(groundsCard.getByRole('button', { name: 'फिर से तैयार करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'स्वीकृत करें' })).toBeInTheDocument();
     expect(card(CAUSE_TITLE).getByText('ऐप इसे फ़ाइल बनाते समय सार से भर देता है।')).toBeInTheDocument();
     expect(englishLeft(document.body, [...TITLES, 'The order was not complied with.'])).toEqual([]);
@@ -121,10 +122,10 @@ describe('a change of the language', () => {
   it('keeps what was typed in the revision box', async () => {
     render(<Harness p={props({ sections: { grounds } })} />);
     const typed = () => within(screen.getByTestId('screen'));
-    fireEvent.change(typed().getByRole('textbox', { name: 'संस्करण के लिए निर्देश' }),
+    fireEvent.change(typed().getByRole('textbox', { name: 'बताएँ कि क्या बदलना है' }),
       { target: { value: 'Say the notice was posted' } });
     await userEvent.click(screen.getByRole('button', { name: 'switch' }));
-    expect(within(screen.getByTestId('screen')).getByRole('textbox', { name: 'Revision instruction' }))
+    expect(within(screen.getByTestId('screen')).getByRole('textbox', { name: 'Tell Arzi what to change' }))
       .toHaveValue('Say the notice was posted');
     expect(within(screen.getByTestId('screen')).getByRole('tab', { name: 'Stay application' })).toBeInTheDocument();
   });

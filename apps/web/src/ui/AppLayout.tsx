@@ -43,6 +43,8 @@ function useWideFrame(): boolean {
 /** AppLayoutProps plus the aria-current value for the current item: 'page' by default, 'true' for Drafts inside a draft. */
 export interface AppLayoutFrameProps extends AppLayoutProps {
   currentKind?: 'page' | 'true';
+  /** While a draft is open the laptop rail shrinks to a 64 px column of icons with 11 px words under them. */
+  railCompact?: boolean;
 }
 
 /**
@@ -53,7 +55,7 @@ export interface AppLayoutFrameProps extends AppLayoutProps {
  * It also draws the one polite live region of the app (#app-announcer, ui/announce.ts writes into it).
  */
 export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, children,
-  currentKind = 'page' }: AppLayoutFrameProps) {
+  currentKind = 'page', railCompact = false }: AppLayoutFrameProps) {
   const t = useT();
   const navRef = useRef<HTMLElement>(null);
   const wide = useWideFrame();
@@ -100,7 +102,7 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
             onClick={() => onNavigate(item.id)}
           >
             {iconName !== undefined ? <Icon name={iconName} size={20} /> : null}
-            {item.label}
+            <span className="app-layout__nav-word">{item.label}</span>
           </button>
         );
       })}
@@ -108,7 +110,7 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
   );
 
   return (
-    <div className="app-layout">
+    <div className={railCompact ? 'app-layout app-layout--rail-compact' : 'app-layout'}>
       <header className="app-layout__header">
         <span className="app-layout__brand">Arzi</span>
         <div className="app-layout__actions">

@@ -118,12 +118,12 @@ describe('CitationCheckPanel', () => {
 
   // ---- The paid check, the exact text and the passage states -------------
 
-  it('offers Check support for one citation, Check all, and shows the masked text that would be sent', async () => {
+  it('offers Check support for one citation, Check all citations, and shows the masked text that would be sent', async () => {
     const support = vi.fn(() => ({ ok: true as const, text: '{"task":"support_check","proposition":"[[PARTY_1]] was not heard"}' }));
     const p = setup({ onCheckSupport: vi.fn(), onCheckAll: vi.fn(), supportPreview: support });
     await userEvent.click(item().getByRole('button', { name: 'Check support' }));
     expect(p.onCheckSupport).toHaveBeenCalledWith(key);
-    await userEvent.click(screen.getByRole('button', { name: 'Check all' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check all citations' }));
     expect(p.onCheckAll).toHaveBeenCalledTimes(1);
     expect(item().getByText(/\[\[PARTY_1\]\] was not heard/)).toBeInTheDocument();
   });
@@ -144,7 +144,7 @@ describe('CitationCheckPanel', () => {
       support: 'not_checked', supportOutcome: 'lookup_failed', quotation: 'not_checked' }],
     status: () => 'lookup_failed', supportBusy: true, onCheckAll: vi.fn() });
     expect(item().getByRole('button', { name: 'Recheck' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Check all' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check all citations' })).toBeDisabled();
   });
 
   it('says a passage could not be read in this session, never that it was found', () => {

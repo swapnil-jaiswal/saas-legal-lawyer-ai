@@ -1457,8 +1457,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const sorted = rows.filter((row) => !row.deleted)
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
     const last = sorted[0];
-    return last === undefined ? null : { id: last.id, title: last.title };
+    // Its dates travel with it, so the card says its next event and Due need not repeat the draft under Later.
+    return last === undefined
+      ? null
+      : { id: last.id, title: last.title, dueDate: last.dueDate ?? null, nextDate: last.nextDate ?? null };
   }, [rows]);
+  const continueDated = lastDraft !== null && (lastDraft.dueDate !== null || lastDraft.nextDate !== null);
   // The list is null while the account's store is read, and after a read that failed.
   const loading = drafts.drafts === null && drafts.notice === null;
   const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
@@ -1679,9 +1683,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // With no draft the new-draft form is open; once drafts exist it opens from the button beside the heading. The form
   // stays mounted, hidden while closed, so a half-typed title is kept; opening it puts the focus on the title field.
   const newDraftFormOpen = !loading && (rows.length === 0 || newDraftOpen);
+  // "+ New draft" gets the focus back when the panel is closed by its Cancel or by Escape. The panel's own cleanup has
+  // lifted the inert background by the time this effect runs.
+  const newDraftToggleRef = useRef<HTMLButtonElement | null>(null);
+  const newDraftReturnFocus = useRef(false);
+  const closeNewDraft = useCallback((): void => {
+    newDraftReturnFocus.current = true;
+    setNewDraftOpen(false);
+  }, []);
   useEffect(() => {
     const wasOpen = newDraftFormWasOpen.current;
     newDraftFormWasOpen.current = newDraftFormOpen;
+    if (!newDraftFormOpen && newDraftReturnFocus.current) {
+      newDraftReturnFocus.current = false;
+      newDraftToggleRef.current?.focus();
+      return;
+    }
     if (!newDraftFormOpen || wasOpen) return;
     const title = newDraftFormRef.current?.querySelector<HTMLInputElement>('input[type="text"]');
     if (title !== null && title !== undefined) title.focus();
@@ -1919,6 +1936,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     ) : view === 'settings' ? (
       <section aria-labelledby="settings-heading">
         <h1 id="settings-heading" className="view-heading">{t('nav.settings')}</h1>
+        {/* On a phone the header leaves the account's address out; it is read here, under Account. */}
+        {session.email === '' ? null : (
+          <section aria-labelledby="settings-account-heading" className="settings-account">
+            <h2 id="settings-account-heading">{t('polish_shell.account_heading')}</h2>
+            <p style={{ margin: 0, overflowWrap: 'anywhere' }}>{t('polish_shell.signed_in_as', { email: session.email })}</p>
+          </section>
+        )}
         {/* The full usage meter and the Drive card live here; Due and Drafts carry only one quiet status row. */}
         <UsageMeter usage={usage} loading={usageLoading} />
         {account === null ? null : (
@@ -1990,6 +2014,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               className="btn-quiet"
               aria-expanded={newDraftFormOpen}
               aria-controls="new-draft-form"
+              ref={newDraftToggleRef}
               onClick={() => setNewDraftOpen((open) => !open)}
             >
               {t('design_a.new_draft')}
@@ -2001,6 +2026,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <div id="new-draft-form" ref={newDraftFormRef} hidden={!newDraftFormOpen}>
             <NewDraftForm
               defaultDraftLanguage={draftLanguage}
+              open={newDraftFormOpen}
+              // With drafts the form is a modal panel over the list and closes back to "+ New draft"; with none it is
+              // the screen itself and has no Cancel.
+              {...(rows.length > 0 ? { onClose: closeNewDraft } : {})}
               // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
               // starts with a copy of the default set of page values of its document type, when one is named.
               onCreate={(input) => {
@@ -2068,17 +2097,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onContinue={openDraft}
           onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
         />
-        {loading ? loadingDrafts : <DueList items={rows} today={day} onOpen={openDraft} />}
+        {loading ? loadingDrafts : <DueList items={rows} today={day} onOpen={openDraft} continueDated={continueDated} />}
       </section>
     );
 
   const pendingOpenWords = dictationLeaveWords[uiLang] ?? dictationLeaveWords.en;
 
-  // One quiet status row above Due and Drafts: what usage stands at, where drafts are saved, and the way to the full
-  // cards in Settings. A real sync failure keeps its alert, in full.
+  // One quiet line under the work of Due and Drafts: where drafts are saved and the way to Back up, plus a line on
+  // the drafts left only when 2 or fewer remain. The full usage meter and the Drive card stay in Settings. A real sync
+  // failure keeps its alert, in full.
+  const draftsLeft = usage === null ? null : Math.max(0, usage.drafts.remaining);
   const statusRow = draftShown || account === null || (view !== 'due' && view !== 'drafts') ? null : (
-    <div className="status-row">
-      <UsageMeter usage={usage} loading={usageLoading} compact />
+    <div className="status-row status-row--foot">
       {drafts.sync.state === 'error' ? (
         <SyncStatus
           state={drafts.sync.state}
@@ -2097,15 +2127,25 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           line
         />
       )}
+      <span aria-hidden="true" className="status-row__dot">·</span>
       <a
-        href="#/settings"
+        href="#/backup"
         onClick={(event) => {
           event.preventDefault();
-          chooseView('settings');
+          chooseView('backup');
         }}
       >
-        {t('nav.settings')}
+        {t('polish_shell.back_up')}
       </a>
+      {draftsLeft !== null && draftsLeft <= 2 ? (
+        <p className="status-row__left" style={{ margin: 0, flexBasis: '100%' }}>
+          {draftsLeft === 0
+            ? t('polish_shell.drafts_left_none')
+            : draftsLeft === 1
+              ? t('polish_shell.drafts_left_one')
+              : t('polish_shell.drafts_left_many', { count: draftsLeft })}
+        </p>
+      ) : null}
     </div>
   );
 
@@ -2121,6 +2161,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       onNavigate={chooseView}
       onSignOut={signOut}
       banner={banner}
+      railCompact={draftShown}
       {...layoutExtra}
     >
       {signInAgainBar}
@@ -2142,8 +2183,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       )}
       {unsavedField}
       <div hidden={draftShown}>
-        {statusRow}
         {body}
+        {statusRow}
       </div>
       {draftPage}
       {/* The foot of every signed-in screen: the one way to the Credits view, and only while their data is really used:

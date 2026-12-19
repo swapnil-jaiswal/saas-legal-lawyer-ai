@@ -93,7 +93,8 @@ describe('the Credits link at the foot of every signed-in screen', () => {
     });
     await screen.findByRole('navigation', { name: 'Main' });
     // The screen is open and its foot is drawn; only the credit is absent.
-    await vi.waitFor(() => expect(screen.getByText(/of 10 drafts used/)).toBeInTheDocument());
+    // The account is open: its quiet saved line stands under the work (the usage meter lives in Settings).
+    await vi.waitFor(() => expect(screen.getByRole('link', { name: 'Back up' })).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: w('s2cite.ik.credits_link') })).toBeNull();
     // The store was read, and it holds no authority of theirs.
     await vi.waitFor(() => expect(store.all).toHaveBeenCalled());
@@ -102,7 +103,8 @@ describe('the Credits link at the foot of every signed-in screen', () => {
   it('is not there for an older relay that says nothing and a device holding no authority either', async () => {
     renderApp({ auth: fakeAuth(sessionA).auth, relay: fakeRelay({ ok: true, data: meWith(undefined) }), store: [record({})] });
     await screen.findByRole('navigation', { name: 'Main' });
-    await vi.waitFor(() => expect(screen.getByText(/of 10 drafts used/)).toBeInTheDocument());
+    // The account is open: its quiet saved line stands under the work (the usage meter lives in Settings).
+    await vi.waitFor(() => expect(screen.getByRole('link', { name: 'Back up' })).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: w('s2cite.ik.credits_link') })).toBeNull();
   });
 });

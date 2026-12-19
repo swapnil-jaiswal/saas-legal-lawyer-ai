@@ -65,11 +65,13 @@ describe('PartyRegister in Hindi', () => {
     expect(first.getByText('याचिकाकर्ता 1')).toBeInTheDocument();
     expect(first.getByText('Zorvan Quillfeather')).toBeInTheDocument();
     expect(first.getByRole('button', { name: 'संपादित करें' })).toBeEnabled();
-    expect(first.getByRole('button', { name: 'ऊपर ले जाएँ' })).toBeDisabled();
-    expect(first.getByRole('button', { name: 'नीचे ले जाएँ' })).toBeEnabled();
-    expect(first.getByRole('button', { name: 'हटाएँ' })).toBeEnabled();
+    expect(first.getByText('छिपाया गया')).toBeInTheDocument();
 
     const box = await openEdit(items()[0]!, 'संपादित करें');
+    expect(within(box).getByText('[[PARTY_1]] के रूप में भेजा जाता है')).toBeInTheDocument();
+    expect(within(box).getByRole('button', { name: 'ऊपर ले जाएँ' })).toBeDisabled();
+    expect(within(box).getByRole('button', { name: 'नीचे ले जाएँ' })).toBeEnabled();
+    expect(within(box).getByRole('button', { name: 'हटाएँ' })).toBeEnabled();
     expect(within(box).getByRole('heading', { level: 2, name: 'Zorvan Quillfeather' })).toBeInTheDocument();
     expect(within(box).getByRole('textbox', { name: 'नाम' })).toHaveValue('Zorvan Quillfeather');
     expect(within(box).getByRole('combobox', { name: 'भूमिका चुनें' })).toHaveValue('petitioner');
@@ -134,7 +136,8 @@ describe('PartyRegister in Hindi', () => {
     const moveDown = async (lang: UiLang, label: string): Promise<Party[]> => {
       const onChange = vi.fn<(p: Party[]) => void>();
       const view = inLang(lang, [zorvan, mirel], onChange);
-      await userEvent.click(within(items()[0]!).getByRole('button', { name: label }));
+      const box = await openEdit(items()[0]!, lang === 'hi' ? 'संपादित करें' : 'Edit');
+      await userEvent.click(within(box).getByRole('button', { name: label }));
       const sent = onChange.mock.calls.at(-1)![0];
       view.unmount();
       return sent;
@@ -150,7 +153,12 @@ describe('PartyRegister in Hindi', () => {
   it('removes a party in Hindi with the same ids left as in English', async () => {
     const onChange = vi.fn<(p: Party[]) => void>();
     renderHindi(<PartyRegister parties={[zorvan, mirel]} onChange={onChange} />);
-    await userEvent.click(within(items()[0]!).getByRole('button', { name: 'हटाएँ' }));
+    const box = await openEdit(items()[0]!, 'संपादित करें');
+    await userEvent.click(within(box).getByRole('button', { name: 'हटाएँ' }));
+    // The confirm step asks first: Cancel reads रद्द करें, and a second हटाएँ removes the party.
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(box).getByRole('button', { name: 'रद्द करें' })).toBeInTheDocument();
+    await userEvent.click(within(box).getByRole('button', { name: 'हटाएँ' }));
     expect(onChange.mock.calls.at(-1)![0].map((party) => party.id)).toEqual(['p2']);
   });
 
@@ -160,6 +168,7 @@ describe('PartyRegister in Hindi', () => {
     for (const button of first.getAllByRole('button')) expect(button.parentElement!.style.flexWrap).toBe('wrap');
     const box = await openEdit(items()[0]!, 'संपादित करें');
     expect(within(box).getByRole('textbox', { name: 'नाम' }).style.width).toBe('100%');
+    expect(within(box).getByRole('button', { name: 'हटाएँ' }).parentElement!.style.flexWrap).toBe('wrap');
     await userEvent.click(within(box).getByRole('button', { name: 'पता और अन्य विवरण' }));
     expect(within(box).getByRole('textbox', { name: 'इस नाम की दूसरी वर्तनियाँ' }).style.width).toBe('100%');
   });

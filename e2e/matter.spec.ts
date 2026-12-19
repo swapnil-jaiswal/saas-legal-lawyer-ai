@@ -1,8 +1,9 @@
 // End-to-end matter workspace (P2-WEB-WIRING). Google and the relay are faked with page.route; every body sent to
 // /v1/model is recorded. Labels come from the real screens: tabs "Entry", "Preview", "Sections", "Questions",
-// "Authorities"; PasteEntry "Bare facts", "Review masked text"; MaskPreview "Confirm and send"; PartyRegister "Add party", "Name".
+// "Authorities"; PasteEntry "Bare facts", "Check what will be sent"; MaskPreview "Confirm and send"; PartyRegister "Add party", "Name".
 // Same fake sign-in as shell.spec.ts: button "Sign in with Google (test)".
 import { expect, test, type Page } from '@playwright/test';
+import { signedInReady } from './fixtures/flow';
 
 
 const fakeGisScript = `
@@ -81,7 +82,7 @@ const fakeGoogleAndRelay = async (page: Page, answer: (path: string, body: unkno
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+  await signedInReady(page);
 };
 
 /** Opens one step of the Brief: the rail row on a laptop, the fold on a phone (only if it is closed). */
@@ -104,7 +105,7 @@ const openNewDraft = async (page: Page, title: string) => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   // The new draft opens itself on its Overview; at 375 px the fold heading carries the status word.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -163,8 +164,8 @@ for (const width of [375, 1280]) {
     await addParty(page, NAME_B);
     await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} on 3 March 2026.`);
-    await page.getByRole('button', { name: 'Review masked text' }).click();
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+    await page.getByRole('button', { name: 'Check what will be sent' }).click();
+    await expect(page.getByRole('dialog').getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
     expect(relay.sent.filter((s) => s.path === '/v1/model')).toHaveLength(0);
     await expectNoHorizontalScroll(page, width, 'Preview');
 
@@ -228,8 +229,8 @@ test('a surname left in the facts is hidden before anything leaves the browser',
   await addParty(page, NAME_A);
   await addParty(page, NAME_B);
   await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed; Tandakar signed the order on 3 March 2026.`);
-  await page.getByRole('button', { name: 'Review masked text' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review masked text' })).toBeVisible();
+  await page.getByRole('button', { name: 'Check what will be sent' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
 
   const notice = page.getByText(/Part of a party's name is still visible: Tandakar\./);
   await expect(notice).toBeVisible();
@@ -251,7 +252,7 @@ test('a blank party row does not open the review, and typing keeps spaces in spe
   await signIn(page);
   await openNewDraft(page, 'Invented blank party writ');
   await openStep(page, 'The order and the facts');
-  const review = page.getByRole('button', { name: 'Review masked text' });
+  const review = page.getByRole('button', { name: 'Check what will be sent' });
   await expect(review).toBeDisabled();
   await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();
   await openStep(page, 'Parties');

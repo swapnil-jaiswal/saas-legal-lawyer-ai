@@ -293,7 +293,7 @@ export const CitationCheckPanel = ({
       {onCheckAll !== undefined ? (
         <div style={buttonRowStyle}>
           <button type="button" onClick={onCheckAll} disabled={busy || supportBusy === true}>
-            {t('citations.check_all')}
+            {t('polish_q.check_all_citations')}
           </button>
         </div>
       ) : null}

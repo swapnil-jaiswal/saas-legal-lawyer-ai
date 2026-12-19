@@ -164,6 +164,10 @@ export const ParagraphEditor = ({
   // storing): a refusal keeps the box and its words open, so a guarded change of stage or Close does not go ahead.
   const store = (): boolean => {
     if (typing === null) return true;
+    // While the section is busy (being drafted or redrafted) Save is disabled, and every way of saving (Ctrl+Enter,
+    // the unsaved choice, a guarded change of stage) refuses the same way: an edit stored now would go into the
+    // revision the reply is about to replace. The words stay in the box.
+    if (disabled) return false;
     const text = typing.trim();
     if (text === '') {
       setProblem(true);

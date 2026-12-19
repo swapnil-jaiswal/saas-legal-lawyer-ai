@@ -10,7 +10,7 @@ An open draft has four stages: "Brief", "Draft", "Authorities" and "Check and do
 - The verification.
 - The stay affidavit, when a stay application is drafted.
 
-In those sections every paragraph carries a "Basis" box of its own. So does every paragraph of the sections they are sworn on: the facts, a reply, the text of an application. The card says which sworn text it is: the words "Sworn on these paragraphs:" followed by the names of the sworn texts, and then "Choose a basis for each before you generate it.". The grounds and the prayer ask for no basis.
+In those sections every paragraph carries a "Basis" box of its own, labelled "Basis of verification" on the card and on the paper alike. So does every paragraph of the sections they are sworn on: the facts, a reply, the text of an application. The card says which sworn text it is: the names of the sworn texts followed by "swear to these paragraphs." (or "swears", when only one does), and then "Choose a basis for each before drafting them.". The grounds and the prayer ask for no basis.
 
 When several paragraphs rest on the same thing, use "Set every paragraph that has no basis to". It fills only the boxes that still say "Not set".
 
