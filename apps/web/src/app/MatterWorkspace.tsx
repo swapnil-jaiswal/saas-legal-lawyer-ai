@@ -1660,23 +1660,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     void drafting.extract();
   }, [drafting]);
 
-  // Close waits for the flush. It answers true only when the newest text is stored. Unless the advocate already chose
-  // "Close anyway" for the notice shown, dictation started while the save was pending (the workspace still on screen)
-  // stops and asks the same question before leaving, so its speech is never dropped.
-  const flushAndClose = useCallback((leaveAnyway = false): void => {
+  // Close waits for the flush. When the newest text is stored, dictation started while the save was pending (the
+  // workspace still on screen) stops the microphone and asks the dictation question before leaving, so its speech
+  // is never dropped. "Close anyway" already dropped the text it answered for, so only later speech is asked about.
+  const flushAndClose = useCallback((): void => {
     setCloseUnsaved(false);
     void autosave.flush().then((stored) => {
       if (stored === false) {
         setCloseUnsaved(true);
         return;
       }
-      if (!leaveAnyway) {
-        const guard = dictationGuard.current;
-        if (guard !== null && guard.hasPending()) {
-          guard.stopRecording();
-          setCloseDictation(true);
-          return;
-        }
+      const guard = dictationGuard.current;
+      if (guard !== null && guard.hasPending()) {
+        guard.stopRecording();
+        setCloseDictation(true);
+        return;
       }
       onClose();
     });
@@ -2291,8 +2289,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <div role="alert" style={noticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{closeWords.text}</p>
           <div style={barStyle}>
-            <button type="button" onClick={() => setCloseDictation(false)}>{closeWords.goBack}</button>
-            <button type="button" onClick={() => { setCloseDictation(false); flushAndClose(true); }}>{closeWords.closeAnyway}</button>
+            <button type="button" onClick={() => { setCloseDictation(false); }}>{closeWords.goBack}</button>
+            <button type="button" onClick={() => {
+              dictationGuard.current?.discardPending();
+              setCloseDictation(false);
+              flushAndClose();
+            }}>{closeWords.closeAnyway}</button>
           </div>
         </div>
       ) : null}
