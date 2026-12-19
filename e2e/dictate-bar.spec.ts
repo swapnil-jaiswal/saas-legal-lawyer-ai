@@ -337,11 +337,14 @@ test.describe('touch phone 390x844: notice card and touch wording', () => {
       expect(box.height).toBeGreaterThanOrEqual(44);
     }
     // The card stands above the bottom navigation: the point at the middle of Continue is Continue itself.
-    const hit = await cont.evaluate((el) => {
+    const hit = await page.evaluate<boolean>(`(() => {
+      const el = [...document.querySelectorAll('.dictation-notice__actions button')]
+        .find((b) => b.textContent.trim() === 'Continue');
+      if (!el) return false;
       const r = el.getBoundingClientRect();
       const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return at !== null && (at === el || el.contains(at));
-    });
+    })()`);
     expect(hit, 'nothing covers Continue').toBe(true);
     await expectNoHorizontalScroll(page, 390, 'notice card on a touch phone');
     expect(world.dictateCalls).toHaveLength(0);
