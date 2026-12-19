@@ -1,0 +1,43 @@
+// Admin page LATER item (3), piece AL-5. Contract tests (AL-0), red until AL-5 builds OverrideForm.tsx.
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { OverrideForm } from './OverrideForm';
+
+const EMAIL = 'advocate@example.com';
+const BASE = { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000, secondsPerDayPerAccount: 600 };
+const ID0 = '0f0e0d0c-0b0a-4908-8706-050403020100';
+const ID1 = '0f0e0d0c-0b0a-4908-8706-050403020101';
+const newId = (): string => ID0;
+const onSaved = vi.fn();
+
+describe('OverrideForm', () => {
+  it('confirm lists the change before anything is sent; save sends the override once', async () => {
+    const onSave = vi.fn(async () => ({ ok: true as const, value: { result: 'applied' as const, before: {}, after: { draftsPerMonth: 20 } } }));
+    render(<OverrideForm email={EMAIL} current={{}} base={BASE} onSave={onSave} onSaved={onSaved} newId={newId} />);
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText(/Drafts a month: 10 → 20/)).toBeInTheDocument();
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith({ email: EMAIL, override: { draftsPerMonth: 20 }, idempotencyId: ID0 });
+  });
+
+  it('a refused answer keeps the same id for Retry; Clear all sends {}', async () => {
+    const onSave = vi.fn()
+      .mockResolvedValueOnce({ ok: false, kind: 'network' })
+      .mockResolvedValueOnce({ ok: true, value: { result: 'applied', before: { draftsPerMonth: 20 }, after: {} } });
+    render(<OverrideForm email={EMAIL} current={{ draftsPerMonth: 20 }} base={BASE} onSave={onSave} onSaved={onSaved}
+      newId={() => ID1} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await screen.findByRole('button', { name: 'Retry' });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave).toHaveBeenNthCalledWith(1, { email: EMAIL, override: {}, idempotencyId: ID1 });
+    expect(onSave).toHaveBeenNthCalledWith(2, { email: EMAIL, override: {}, idempotencyId: ID1 });
+  });
+});

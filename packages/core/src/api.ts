@@ -24,7 +24,9 @@ export interface MeResponse { email: string; month: MonthKey; usage: UsageSnapsh
   // only from a real lookup that the relay refuses with not_configured, exactly as it did before this field existed.
   ikConnected?: boolean
   /** The dictation block /v1/me carries. enabled false: the site shows no button. Optional so an older relay's answer still reads. */
-  dictation?: import('./apiDictation').DictationStatus }
+  dictation?: import('./apiDictation').DictationStatus
+  /** The admin's announcement line (apiAdminLater.ts). Present only when the admin is on and a text is set. */
+  announcement?: { id: string; text: string } }
 
 // POST /v1/model and /v1/ik/{search,meta,doc,fragment}. GET → 405. Generic errors; never echo input.
 export const MAX_MODEL_BODY_BYTES = 400000 as const;

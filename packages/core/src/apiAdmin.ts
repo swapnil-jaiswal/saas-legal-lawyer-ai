@@ -76,7 +76,8 @@ export type AdvocateRefusals = Readonly<Record<AdminService, RefusedBy>>
 /** bound: a Google account is bound to this email (KV `bind:` or a sub in `allow:`). */
 export interface AdvocateRow { email: string; bound: boolean; counts: AdvocateCounts; refusedBy: AdvocateRefusals }
 
-export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove'
+/** set-override and announce: the LATER items (apiAdminLater.ts); an announce row never copies the text. */
+export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove' | 'set-override' | 'announce'
 /** applied: one step that changed the DO. started / ok / kv_failed: the three rows of an allow-list change. */
 export type AuditOutcome = 'applied' | 'started' | 'ok' | 'kv_failed'
 /** One audit row. id is `<month>:<seq>`. by is the admin's email. Only the fields of its action are non-null. */
