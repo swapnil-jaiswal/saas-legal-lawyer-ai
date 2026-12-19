@@ -69,6 +69,20 @@ vi.mock('./ledgerAdminGate', () => {
     adminDoneKey: (id: string) => `adminDone:${id}`,
     adminRateKey: (sub: string, hour: string) => `adminRate:${sub}:${hour}`,
     adminAddsKey: (sub: string, day: string) => `adminAdds:${sub}:${day}`,
+    adminAllowLatestKey: (email: string) => `adminAllowLatest:${email}`,
+    findLatestAllowChange: (values: ReadonlyMap<string, unknown>, email: string) => {
+      const raw = values.get(`adminAllowLatest:${email}`)
+      if (raw === undefined) return null
+      const key = `adminAllowLatest:${email}`
+      const isAmt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+      if (typeof raw !== 'object' || raw === null) throw new Error('usage ledger storage is unreadable: ' + key)
+      const rec = raw as Record<string, unknown>
+      if (typeof rec.idempotencyId !== 'string' || rec.idempotencyId === ''
+        || (rec.change !== 'add' && rec.change !== 'remove') || !isAmt(rec.atMs)) {
+        throw new Error('usage ledger storage is unreadable: ' + key)
+      }
+      return { idempotencyId: rec.idempotencyId, change: rec.change, atMs: rec.atMs }
+    },
     DONE_AT_MS_UNKNOWN: 0,
     DONE_BODY_HASH_UNKNOWN: '',
     gateCheck: (values: ReadonlyMap<string, unknown>, input: { session: AdminSessionClaim; nowMs: number }) => {
@@ -597,5 +611,120 @@ describe('ledgerAdmin: fix round AF2 (audit keys, body hash, done before rate, p
     const keys = adminKeys({ op: 'adminSignOut', session: pinned, nowMs: NOW })
     expect(keys).toContain('adminNonce:hash-1')
     expect(keys).toContain(`adminOwner:${('admin' + '@' + 'example.com')}`)
+  })
+})
+
+describe('ledgerAdmin: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
+  const OTHER_EMAIL = ('other-advocate' + '@' + 'example.com')
+
+  /** Applies one allow-list step and returns its outcome; the stored map is updated like the DO does. */
+  function step(values: Map<string, unknown>, id: string, hash: string, act: AdminAct, nowMs: number) {
+    return apply(values, { op: 'adminAct', session, nowMs, idempotencyId: id, bodyHash: hash, act })
+  }
+
+  it('an add whose KV write was lost is not restored after a later remove for the same email completed', () => {
+    const values = seeded()
+    const addStart: AdminAct = { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }
+    const addLost: AdminAct = { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'kv_failed' }
+    const removeStart: AdminAct = { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }
+    const removeOk: AdminAct = { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' }
+
+    expect(step(values, 'id-add', 'hash-add', addStart, NOW).result).toEqual({
+      ok: true, kvStep: 'put', value: { result: 'applied', before: false, after: true },
+    })
+    // The KV put is lost: the finish records kv_failed and the KV step stays owed.
+    expect(step(values, 'id-add', 'hash-add', addLost, NOW + 1).result).toMatchObject({ ok: true, kvStep: 'put' })
+    expect(values.has(`adminAllowLatest:${EMAIL}`)).toBe(false)
+
+    expect(step(values, 'id-rm', 'hash-rm', removeStart, NOW + 2).result).toEqual({
+      ok: true, kvStep: 'delete', value: { result: 'applied', before: true, after: false },
+    })
+    expect(step(values, 'id-rm', 'hash-rm', removeOk, NOW + 3).result).toEqual({
+      ok: true, kvStep: null, value: { result: 'applied', before: true, after: false },
+    })
+    expect(values.get(`adminAllowLatest:${EMAIL}`)).toEqual({ idempotencyId: 'id-rm', change: 'remove', atMs: NOW + 3 })
+
+    const beforeRetry = new Map(values)
+    const retry = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 4, idempotencyId: 'id-add', bodyHash: 'hash-add', act: addStart,
+    })
+    expect(retry.result).toEqual({ ok: false, reason: 'conflict' })
+    expect(retry.writes.size).toBe(0)
+    // The finished older add's finish is refused too: it can neither mark itself ok nor overwrite the latest change.
+    const retryFinish = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 4, idempotencyId: 'id-add', bodyHash: 'hash-add',
+      act: { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' } as AdminAct,
+    })
+    expect(retryFinish.result).toEqual({ ok: false, reason: 'conflict' })
+    expect(retryFinish.writes.size).toBe(0)
+    expect(values).toEqual(beforeRetry)
+    expect(values.get(`adminDone:id-add`)).toMatchObject({ outcome: 'kv_failed', kvStep: 'put' })
+    expect(values.get('auditSeq')).toBe(beforeRetry.get('auditSeq'))
+  })
+
+  it('an older started add (finish never recorded) is also refused after a later remove completed', () => {
+    const values = seeded()
+    step(values, 'id-add', 'hash-add', { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW)
+    // No finish at all: the done record is still 'started'.
+    expect(values.get('adminDone:id-add')).toMatchObject({ outcome: 'started', kvStep: 'put' })
+    step(values, 'id-rm', 'hash-rm', { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }, NOW + 1)
+    step(values, 'id-rm', 'hash-rm', { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' }, NOW + 2)
+
+    const before = new Map(values)
+    const retry = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 3, idempotencyId: 'id-add', bodyHash: 'hash-add',
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    })
+    expect(retry.result).toEqual({ ok: false, reason: 'conflict' })
+    expect(retry.writes.size).toBe(0)
+    expect(values).toEqual(before)
+  })
+
+  it('the plain retry of the latest change still completes and records it as the latest', () => {
+    const values = seeded()
+    const addStart: AdminAct = { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }
+    const addLost: AdminAct = { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'kv_failed' }
+    step(values, 'id-add', 'hash-add', addStart, NOW)
+    step(values, 'id-add', 'hash-add', addLost, NOW + 1)
+
+    // Nothing later completed for this email, so the retry still asks for the KV put.
+    const retry = step(values, 'id-add', 'hash-add', addStart, NOW + 2)
+    expect(retry.result).toEqual({
+      ok: true, kvStep: 'put', value: { result: 'repeat', before: false, after: true },
+    })
+    expect(values.get('adminDone:id-add')).toMatchObject({ outcome: 'kv_failed', kvStep: 'put' })
+    const ok: AdminAct = { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' }
+    expect(step(values, 'id-add', 'hash-add', ok, NOW + 3).result).toEqual({
+      ok: true, kvStep: null, value: { result: 'applied', before: false, after: true },
+    })
+    expect(values.get(`adminAllowLatest:${EMAIL}`)).toEqual({ idempotencyId: 'id-add', change: 'add', atMs: NOW + 3 })
+    // Changing the latest email leaves other emails' outstanding changes alone.
+    step(values, 'id-other', 'hash-other', { act: 'allowStart', change: 'add', email: OTHER_EMAIL, account: null }, NOW + 4)
+    expect(values.get('adminDone:id-other')).toMatchObject({ outcome: 'started' })
+    expect(values.get(`adminAllowLatest:${OTHER_EMAIL}`)).toBeUndefined()
+  })
+
+  it('a later completed change for another email does not block the retry', () => {
+    const values = seeded()
+    const addStart: AdminAct = { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }
+    step(values, 'id-add', 'hash-add', addStart, NOW)
+    step(values, 'id-other', 'hash-other', { act: 'allowStart', change: 'remove', email: OTHER_EMAIL, account: null }, NOW + 1)
+    step(values, 'id-other', 'hash-other',
+      { act: 'allowFinish', change: 'remove', email: OTHER_EMAIL, outcome: 'ok' }, NOW + 2)
+    expect(values.get(`adminAllowLatest:${OTHER_EMAIL}`)).toMatchObject({ idempotencyId: 'id-other' })
+    const retry = step(values, 'id-add', 'hash-add', addStart, NOW + 3)
+    expect(retry.result).toEqual({
+      ok: true, kvStep: 'put', value: { result: 'repeat', before: false, after: true },
+    })
+  })
+
+  it('adminKeys reads the latest completed change of the email for allowStart and allowFinish', () => {
+    for (const act of [
+      { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+      { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' },
+    ] as AdminAct[]) {
+      const keys = adminKeys({ op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-k', bodyHash: 'hash-k', act })
+      expect(keys).toContain(`adminAllowLatest:${EMAIL}`)
+    }
   })
 })

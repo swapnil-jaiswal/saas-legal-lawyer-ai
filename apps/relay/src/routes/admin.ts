@@ -1,7 +1,9 @@
 // Admin page v1, piece P5 with fix round AF1: POST /v1/admin/{nonce, overview, preview-bonus, give-bonus, pause,
 // allow-add, allow-remove, audit, sign-out}. The gate (admin/adminAuth.ts) runs first and every failure there is 404.
 // After the gate a bad body is 400 bad_request, a DO rule refusal is its own code (404 no_session, 429 rate_limited,
-// 409 bonus_cap_reached), and a DO client that is missing or rejects is 503 upstream_unavailable with nothing changed.
+// 409 bonus_cap_reached, 409 conflict for a superseded allow-list retry), and a DO client that is missing or rejects
+// is 503 upstream_unavailable with nothing changed. A 409 conflict means a later allow-list change for that email
+// already completed, so the older retry writes nothing to KV.
 // Answers carry counts, emails and flags only: never a matter id, a document id, a grant or a token.
 //
 // Fix AF1 (shared contract): /nonce answers a stateless signed nonce and writes nothing anywhere; sign-out asks the DO
@@ -36,9 +38,13 @@ const MESSAGES = {
   badRequest: 'The request is missing a valid field.',
   rateLimited: 'Too many changes in a short time. Wait a while, then try again.',
   bonusCap: 'That is more extra allowance than can be given. Choose a smaller amount.',
+  conflict: 'A newer change to this address has already finished. Start the change again.',
   upstream: 'A service the relay needs could not be reached.',
   internal: 'The relay could not answer this request.',
 } as const satisfies Record<string, string>
+
+/** The refusal reasons the route can answer; conflict is the DO's superseded allow-list retry (SOLC PR 46 MEDIUM). */
+type RefusalReason = AdminRefused['reason'] | 'conflict'
 
 /** Where a refused DO answer goes. no_session is the expired or bound-elsewhere session: 404 like every gate failure. */
 const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCode, string]>> = {
@@ -260,7 +266,12 @@ async function mirrorPinOnce(answer: { pinnedNow?: boolean }, kv: KVNamespace, s
 export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteDeps, op: AdminRouteOp): Promise<Response> {
   const fail = (code: ErrorCode, message: string): Response =>
     deps.respond(ERROR_STATUS[code], { error: { code, message } })
-  const refused = (reason: AdminRefused['reason']): Response => {
+  const refused = (reason: RefusalReason): Response => {
+    if (reason === 'conflict') {
+      // 409 conflict, nothing written to KV. 'conflict' is not named in core's ErrorCode yet (as dictation answers
+      // dictation_piece_charged at 409), so it is answered directly rather than through ERROR_STATUS.
+      return deps.respond(409, { error: { code: 'conflict', message: MESSAGES.conflict } })
+    }
     const [code, message] = REFUSAL[reason]
     return fail(code, message)
   }
@@ -434,7 +445,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
   }
-  if (!started.ok) return refused(started.reason)
+  if (!started.ok) return refused(started.reason as RefusalReason)
   // The DO answered ok: mirror the first-use pin to KV only if the DO wrote it on this call, best effort (fix AF5).
   await mirrorPinOnce(started, deps.kv, session)
   if (started.kvStep === null) {

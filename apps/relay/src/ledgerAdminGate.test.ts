@@ -13,6 +13,7 @@ import {
 import {
   AUDIT_SEQ,
   adminAddsKey,
+  adminAllowLatestKey,
   adminDayOf,
   adminDoneKey,
   adminHourOf,
@@ -24,6 +25,7 @@ import {
   DONE_AT_MS_UNKNOWN,
   DONE_BODY_HASH_UNKNOWN,
   findDone,
+  findLatestAllowChange,
   gateCheck,
   rateCheck,
   storedDoneRecord,
@@ -430,5 +432,28 @@ describe('the daily sweep (sweepAdmin)', () => {
     const writes = sweepAdmin(data, now)
     expect(writes.has(adminDoneKey('bad'))).toBe(false)
     expect(writes.has(adminNonceKey('bad'))).toBe(false)
+  })
+})
+
+describe('the latest completed allow-list change per email (SOLC PR 46 MEDIUM)', () => {
+  it('reads the latest completed change of an email, and reads null when none is stored', () => {
+    const data = new Map<string, unknown>()
+    expect(findLatestAllowChange(data, EMAIL)).toBeNull()
+    expect(adminAllowLatestKey(EMAIL)).toBe(`adminAllowLatest:${EMAIL}`)
+    data.set(adminAllowLatestKey(EMAIL), { idempotencyId: 'id-2', change: 'remove', atMs: AT })
+    expect(findLatestAllowChange(data, EMAIL)).toEqual({ idempotencyId: 'id-2', change: 'remove', atMs: AT })
+    // Another email has its own record; this one's change never answers for it.
+    expect(findLatestAllowChange(data, OTHER_EMAIL)).toBeNull()
+  })
+
+  it('a damaged latest-change record throws instead of guessing', () => {
+    for (const bad of [
+      'not a record', { idempotencyId: '', change: 'add', atMs: AT },
+      { idempotencyId: 'id-1', change: 'pause', atMs: AT }, { idempotencyId: 'id-1', change: 'add', atMs: -1 },
+      { idempotencyId: 'id-1', change: 'add' },
+    ]) {
+      const data = new Map<string, unknown>([[adminAllowLatestKey(EMAIL), bad]])
+      expect(() => findLatestAllowChange(data, EMAIL)).toThrow()
+    }
   })
 })
