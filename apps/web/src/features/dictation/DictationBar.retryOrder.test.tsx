@@ -152,6 +152,56 @@ describe('retry keeps the order of the dictated pieces', () => {
     expect(barNow().gaps).toEqual([])
   })
 
+  it('puts a recovered piece before the first whole match of the next later piece, not the last one anywhere', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('alpha'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('yes'))
+    await reply(3, ok('no yes'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('alpha yes no yes')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    await act(async () => {
+      barNow().setText('beta yes no yes')
+      await flush()
+    })
+    await retryGap(2)
+    await reply(4, ok('two'))
+    expect(barNow().text).toBe('beta two yes no yes')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('does not match a later piece inside a longer word', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('no'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('one no')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    await act(async () => {
+      barNow().setText('changed notice')
+      await flush()
+    })
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('changed notice two')
+    expect(barNow().gaps).toEqual([])
+  })
+
   it('anchors a failed piece after a done piece from the same parts update', async () => {
     render(harnessTree({ children: <Box /> }))
     focusBox('box-Order note')

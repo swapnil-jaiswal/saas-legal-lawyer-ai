@@ -785,17 +785,41 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     }
 
     // The spot before the next later done piece still present in the text, for a recovered piece whose saved spot
-    // an edit invalidated (SB M2).
+    // an edit invalidated (SB M2). Only a whole phrase at word boundaries on both sides counts (NEW-1), and the
+    // search starts where the earlier done text ends, so a repeated word later in the text does not pull the
+    // recovered piece past it. No safe match means the end, as before.
+    const wholeMatchAt = (text: string, phrase: string, from: number): number => {
+      let at = text.indexOf(phrase, from)
+      while (at !== -1) {
+        const end = at + phrase.length
+        const beforeOk = at === 0 || /\s/.test(text[at - 1] ?? '')
+        const afterOk = end === text.length || /\s/.test(text[end] ?? '')
+        if (beforeOk && afterOk) return at
+        at = text.indexOf(phrase, at + 1)
+      }
+      return -1
+    }
     const beforeLaterDone = (index: number): number | null => {
+      let searchFrom = 0
+      for (let earlier = index - 1; earlier >= 0; earlier -= 1) {
+        const prior = parts[earlier]
+        if (prior === undefined || prior.state !== 'done') continue
+        const priorPhrase = prior.text.trim()
+        if (priorPhrase === '') continue
+        let last = -1
+        for (let at = wholeMatchAt(nextText, priorPhrase, 0); at !== -1; at = wholeMatchAt(nextText, priorPhrase, at + 1)) {
+          last = at
+        }
+        if (last === -1) continue
+        searchFrom = last + priorPhrase.length
+        break
+      }
       for (let next = index + 1; next < parts.length; next += 1) {
         const later = parts[next]
         if (later === undefined || later.state !== 'done') continue
         const phrase = later.text.trim()
         if (phrase === '') continue
-        let at = nextText.lastIndexOf(phrase)
-        while (at > 0 && !/\s/.test(nextText[at - 1] ?? '')) {
-          at = nextText.lastIndexOf(phrase, at - 1)
-        }
+        const at = wholeMatchAt(nextText, phrase, searchFrom)
         if (at < 0) continue
         return at
       }
