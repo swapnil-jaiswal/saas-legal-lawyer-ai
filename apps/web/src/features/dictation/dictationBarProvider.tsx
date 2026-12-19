@@ -11,12 +11,12 @@
 // 3. The guard reads this state, not the DOM: pending while asking, listening, writing, reviewing, or with a gap.
 // 4. useDictation gains level and each part's startMs/endMs in piece P3b. They are read as optional here and a
 //    missing value is treated as 0, so this file compiles and runs before or after P3b lands.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { FC, ReactNode, RefObject } from 'react'
 import type { DictationLanguage } from '@arzi/core/apiDictation'
 import { useT, useUiLang } from '../../i18n/language'
 import { createDictationClient } from './dictationClient'
-import { stripFailedMarkers } from './DictateButton'
+import { DICTATION_NOTICE_KEY, stripFailedMarkers } from './DictateButton'
 import { insertDictatedText } from './BoxDictation'
 import { useDictation } from './useDictation'
 import type { DictationApi, DictationPart, RecoveredFailedPart, UseDictationDeps } from './useDictation'
@@ -30,11 +30,81 @@ import type {
   DictationBarLanguage,
   DictationBarPhase,
   DictationBarTarget,
+  DictationRevealer,
   DictationTargetRegistration,
   DictationTargetRegistry,
 } from './dictationBar'
 
 type BoxElement = HTMLTextAreaElement | HTMLInputElement
+
+/** How long showTarget waits for a revealed box to register (or become visible) before focusing it (OP M2). */
+const REVEAL_WAIT_MS = 1000
+
+/** The first-use notice state the header reads: one notice at a time, gated on the shared device key (H1). */
+export interface DictationFirstUseNotice {
+  open: boolean
+  accept(): void
+  cancel(): void
+}
+
+/** Given by the provider; null outside it or in a test that mocks only the bar context. */
+export const DictationFirstUseNoticeContext = createContext<DictationFirstUseNotice | null>(null)
+export const useDictationFirstUseNotice = (): DictationFirstUseNotice | null =>
+  useContext(DictationFirstUseNoticeContext)
+
+/** True when the shared first-use notice was accepted on this device (the same key as DictateButton). */
+const noticeSeenOnDevice = (): boolean => {
+  try {
+    return globalThis.localStorage?.getItem(DICTATION_NOTICE_KEY) === 'seen'
+  } catch {
+    return false
+  }
+}
+
+const rememberNoticeOnDevice = (): void => {
+  try {
+    globalThis.localStorage?.setItem(DICTATION_NOTICE_KEY, 'seen')
+  } catch {
+    // A browser that refuses site data keeps the choice for this visit only.
+  }
+}
+
+/**
+ * Whether the box is really on screen: connected, not inside a [hidden] container, and laid out with a rect.
+ * jsdom has no layout (every box has no rects), so only a real browser is asked about the rect (as SideSheet does).
+ */
+const isBoxShown = (el: BoxElement | null): el is BoxElement => {
+  if (el === null || !el.isConnected) return false
+  if (el.closest('[hidden]') !== null) return false
+  const layoutExists = document.documentElement.getClientRects().length > 0
+  return !layoutExists || el.getClientRects().length > 0
+}
+
+const scrollAndFocusBox = (el: BoxElement): void => {
+  try {
+    el.scrollIntoView?.({ block: 'center' })
+  } catch {
+    // A browser without scrollIntoView still focuses the box.
+  }
+  try {
+    el.focus()
+  } catch {
+    // A box that refuses focus still has its text.
+  }
+}
+
+/** The revealer with the longest prefix of boxKey, or null when no container registered for it. */
+const findRevealer = (
+  revealers: ReadonlyMap<string, DictationRevealer>,
+  boxKey: string,
+): { prefix: string; reveal: DictationRevealer } | null => {
+  let best: { prefix: string; reveal: DictationRevealer } | null = null
+  for (const [prefix, reveal] of revealers) {
+    if (!boxKey.startsWith(prefix)) continue
+    if (best === null || prefix.length > best.prefix.length) best = { prefix, reveal }
+  }
+  return best
+}
 
 /** A part as P3b will hand it over; startMs and endMs are optional until then. */
 type BarPart = DictationPart & { startMs?: number; endMs?: number }
@@ -288,6 +358,10 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   uiLangRef.current = uiLang
   const phaseRef = useRef<DictationBarPhase>('idle')
   const gapsRef = useRef<readonly DictationBarGap[]>([])
+  const revealersRef = useRef(new Map<string, DictationRevealer>())
+  const revealPendingRef = useRef<{ boxKey: string; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const noticeAcceptedRef = useRef(false)
+  const [noticeOpen, setNoticeOpen] = useState(false)
 
   // Late bar text kept by the outer provider under this bar key is appended when it arrives: once on mount and also
   // when a late reply lands while the bar is already mounted (OP M2). Then the kept copy is cleared. The effect
@@ -441,8 +515,28 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     [attachElement, bump],
   )
 
+  const registerRevealer = useCallback(
+    (prefix: string, reveal: DictationRevealer): (() => void) => {
+      revealersRef.current.set(prefix, reveal)
+      return () => {
+        if (revealersRef.current.get(prefix) === reveal) revealersRef.current.delete(prefix)
+      }
+    },
+    [],
+  )
+
   const targetKey = target === null ? null : target.boxKey
-  const registry = useMemo<DictationTargetRegistry>(() => ({ register, targetKey }), [register, targetKey])
+  const registry = useMemo<DictationTargetRegistry>(
+    () => ({ register, registerRevealer, targetKey }),
+    [register, registerRevealer, targetKey],
+  )
+
+  const clearRevealPending = useCallback((): void => {
+    const pending = revealPendingRef.current
+    if (pending === null) return
+    revealPendingRef.current = null
+    globalThis.clearTimeout(pending.timer)
+  }, [])
 
   // A tab change while idle clears the target; while a session is on it stays, with Show.
   const lastTabRef = useRef(tab)
@@ -452,8 +546,28 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (!lockedRef.current && targetRef.current !== null) {
       targetRef.current = null
       setTarget(null)
+      clearRevealPending()
     }
-  }, [tab])
+  }, [tab, clearRevealPending])
+
+  // A revealed box registers (or becomes visible) and the pending Show scrolls to it and focuses it (OP M2).
+  useEffect(() => {
+    const pending = revealPendingRef.current
+    if (pending === null) return
+    const entry = entriesRef.current.get(pending.boxKey)
+    if (entry === undefined) return
+    const el = entry.registration.ref.current ?? entry.element
+    if (!isBoxShown(el)) return
+    clearRevealPending()
+    scrollAndFocusBox(el)
+  }, [tick, target, clearRevealPending])
+
+  useEffect(() => clearRevealPending, [clearRevealPending])
+
+  // The notice never stays open while dictation is switched off.
+  useEffect(() => {
+    if (!enabled) setNoticeOpen(false)
+  }, [enabled])
 
   // ---- phases ---------------------------------------------------------------------------------------------
   const hasContent =
@@ -586,7 +700,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [tick, target, undo])
 
   // ---- actions --------------------------------------------------------------------------------------------
-  const start = useCallback((): void => {
+  const beginStart = useCallback((): void => {
     if (!enabledRef.current) return
     const currentTarget = targetRef.current
     if (currentTarget === null) return
@@ -607,6 +721,30 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     void dictRef.current.start()
   }, [recordSelection])
 
+  // H1: the first start on a device asks the shared first-use notice first; no microphone before Continue.
+  const start = useCallback((): void => {
+    if (!enabledRef.current) return
+    if (targetRef.current === null) return
+    const state = dictRef.current.state
+    if (state === 'asking' || state === 'recording' || state === 'finishing') return
+    if (!noticeAcceptedRef.current && !noticeSeenOnDevice()) {
+      setNoticeOpen(true)
+      return
+    }
+    beginStart()
+  }, [beginStart])
+
+  const acceptNotice = useCallback((): void => {
+    noticeAcceptedRef.current = true
+    rememberNoticeOnDevice()
+    setNoticeOpen(false)
+    beginStart()
+  }, [beginStart])
+
+  const cancelNotice = useCallback((): void => {
+    setNoticeOpen(false)
+  }, [])
+
   const stop = useCallback((): void => {
     const state = dictRef.current.state
     if (state === 'asking' || state === 'recording') void dictRef.current.stop()
@@ -626,6 +764,13 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [])
 
   const targetEntry = target === null ? undefined : entriesRef.current.get(target.boxKey)
+  // Visibility is read from the DOM on every render: a box can be hidden without registering again (a card
+  // switched to the sheet view, a panel folded by [hidden]), so the memo compares the fresh answer.
+  const targetVisible =
+    target !== null &&
+    targetEntry !== undefined &&
+    (tab === undefined || target.tab === undefined || target.tab === tab) &&
+    isBoxShown(targetEntry.registration.ref.current ?? targetEntry.element)
   const targetInfo = useMemo<DictationBarTarget | null>(() => {
     // tick re-evaluates after a box registers, unregisters or changes its label (the entries live in a ref).
     void tick
@@ -634,12 +779,24 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       boxKey: target.boxKey,
       label: target.label,
       ...(target.tab === undefined ? {} : { tab: target.tab }),
-      visible:
-        targetEntry !== undefined &&
-        (targetEntry.registration.ref.current ?? targetEntry.element) !== null &&
-        (tab === undefined || target.tab === undefined || target.tab === tab),
+      visible: targetVisible,
     }
-  }, [target, targetEntry, tab, tick])
+  }, [target, targetVisible, tick])
+
+  // A parent can hide or show the box in the same commit that re-renders the provider (the cards/sheet switch,
+  // a folded panel), so the DOM answer read during render may be one commit old. After every commit compare it
+  // and render once more when it changed; the second pass matches and stops.
+  const renderedVisibleRef = useRef<boolean>(false)
+  renderedVisibleRef.current = targetVisible
+  useEffect(() => {
+    if (target === null) return
+    const entry = entriesRef.current.get(target.boxKey)
+    const shown =
+      entry !== undefined &&
+      (tab === undefined || target.tab === undefined || target.tab === tab) &&
+      isBoxShown(entry.registration.ref.current ?? entry.element)
+    if (shown !== renderedVisibleRef.current) bump()
+  })
 
   // Inserting text already in the bar needs no service, so Insert stays open after dictation is switched off
   // (NEW-1, OP M3); the target must still exist and be visible.
@@ -741,21 +898,40 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const showTarget = useCallback((): void => {
     const currentTarget = targetRef.current
     if (currentTarget === null) return
-    onShowTargetRef.current?.(currentTarget.tab, currentTarget.boxKey)
-    const entry = entriesRef.current.get(currentTarget.boxKey)
+    const boxKey = currentTarget.boxKey
+    onShowTargetRef.current?.(currentTarget.tab, boxKey)
+    const entry = entriesRef.current.get(boxKey)
     const el = entry?.registration.ref.current ?? entry?.element ?? null
-    if (el === null) return
-    try {
-      el.scrollIntoView?.({ block: 'center' })
-    } catch {
-      // A browser without scrollIntoView still focuses the box.
+    if (entry !== undefined && isBoxShown(el)) {
+      clearRevealPending()
+      scrollAndFocusBox(el)
+      return
     }
-    try {
-      el.focus()
-    } catch {
-      // A box that refuses focus still has its text.
+    // Not mounted, inside [hidden] or without a box: the revealer of the longest matching prefix opens it (OP M2).
+    clearRevealPending()
+    const found = findRevealer(revealersRef.current, boxKey)
+    if (found === null) return
+    const willReveal = ((): boolean => {
+      try {
+        return found.reveal(boxKey)
+      } catch {
+        return false
+      }
+    })()
+    if (!willReveal) return
+    // A box that was mounted all along (inside [hidden]) may be visible already; otherwise wait for it.
+    const shownEntry = entriesRef.current.get(boxKey)
+    const shownEl = shownEntry?.registration.ref.current ?? shownEntry?.element ?? null
+    if (shownEntry !== undefined && isBoxShown(shownEl)) {
+      scrollAndFocusBox(shownEl)
+      return
     }
-  }, [])
+    const timer = globalThis.setTimeout(() => {
+      if (revealPendingRef.current?.timer === timer) revealPendingRef.current = null
+    }, REVEAL_WAIT_MS)
+    revealPendingRef.current = { boxKey, timer }
+    bump()
+  }, [bump, clearRevealPending])
 
   const setText = useCallback((next: string): void => {
     textRef.current = next
@@ -821,6 +997,16 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     } else if (dict.state === 'error' && startErrorRef.current === 'unsupported') {
       errorText = t('dictation.error.unsupported')
     } else if (dict.state === 'error' && dict.failedCount === 0) errorText = t('dictation.error.unavailable')
+    // OP M3: Insert is held back because the target box is disabled; say why.
+    else if (
+      phase === 'review' &&
+      targetEntry?.registration.disabled === true &&
+      targetInfo !== null &&
+      targetInfo.visible &&
+      textToInsert(text).trim() !== ''
+    ) {
+      errorText = t('dictation.bar.box_unavailable')
+    }
   }
 
   // Stable while nothing changes: every consumer of the bar re-renders only when this object changes (OP M5).
@@ -877,9 +1063,16 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     ],
   )
 
+  const firstUse = useMemo<DictationFirstUseNotice>(
+    () => ({ open: noticeOpen, accept: acceptNotice, cancel: cancelNotice }),
+    [noticeOpen, acceptNotice, cancelNotice],
+  )
+
   return (
-    <DictationTargetContext.Provider value={registry}>
-      <DictationBarContext.Provider value={bar}>{children}</DictationBarContext.Provider>
-    </DictationTargetContext.Provider>
+    <DictationFirstUseNoticeContext.Provider value={firstUse}>
+      <DictationTargetContext.Provider value={registry}>
+        <DictationBarContext.Provider value={bar}>{children}</DictationBarContext.Provider>
+      </DictationTargetContext.Provider>
+    </DictationFirstUseNoticeContext.Provider>
   )
 }
