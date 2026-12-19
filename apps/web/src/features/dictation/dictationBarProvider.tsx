@@ -787,6 +787,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (hasContent && (reviewing || dict.state === 'paused' || dict.state === 'error')) return 'review'
     if (dict.state === 'paused') return 'paused'
     if (dict.state === 'error') return 'error'
+    // A recording that heard nothing at all keeps the bar up with its error line instead of going back to idle
+    // without a word; Dictate starts a new recording as usual and clears it.
+    if (dict.noSpeech) return 'error'
     return 'idle'
   })()
   phaseRef.current = phase
@@ -1289,6 +1292,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     } else if (dict.state === 'error' && startErrorRef.current === 'unsupported') {
       errorText = t('dictation.error.unsupported')
     } else if (dict.state === 'error' && dict.failedCount === 0) errorText = t('dictation.error.unavailable')
+    else if (dict.noSpeech) errorText = t('dictation.error.no_speech')
     // OP M3: Insert is held back because the target box is disabled; say why.
     else if (
       phase === 'review' &&

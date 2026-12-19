@@ -136,6 +136,12 @@ export const dictationWords: UiCatalogue = {
     hi: 'पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।',
   },
 
+  // A recording ended with nothing heard: no text and no failed part (Firefox for Android, a muted microphone).
+  'dictation.error.no_speech': {
+    en: 'Nothing was heard. Check that the microphone is not muted or used by another app, then press Dictate to try again.',
+    hi: 'कुछ सुनाई नहीं दिया। जाँचें कि माइक्रोफ़ोन म्यूट न हो और किसी दूसरे ऐप में इस्तेमाल न हो रहा हो, फिर दोबारा कोशिश करने के लिए बोलकर लिखें दबाएँ।',
+  },
+
   // DS L5: fallback for a target box with an empty label.
   'dictation.bar.this_box': { en: 'this box', hi: 'इस बॉक्स' },
 
