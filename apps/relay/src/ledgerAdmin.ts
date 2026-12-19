@@ -52,7 +52,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const ALLOW_BUSY_MS = 60_000
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
-const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove']
+const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce']
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

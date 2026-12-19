@@ -33,6 +33,9 @@ import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
 import { adminKeys, applyAdminOp } from './ledgerAdmin'
 import { sweepAdmin } from './ledgerAdminGate'
+import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
+import { sweepTally } from './admin/tally'
+import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
 import type {
   AdminAct, AdminLedger, AdminOp, AdminRead, AdminResults, AdminSessionClaim, AdminSignOutResult, Bonus,
   CreateAdminLedger,
@@ -67,6 +70,13 @@ const isAdminOp = (value: unknown): value is AdminOp =>
   && ADMIN_OP_NAMES.has((value as { op: string }).op)
 /** The admin prefixes the daily alarm lists and sweepAdmin clears; never a usage key. */
 const ADMIN_SWEEP_PREFIXES = ['audit:', 'adminDone:', 'adminNonce:', 'adminRate:', 'adminAdds:'] as const
+/** Admin later ops (piece AL-3): the same instance and queue, their own keys; refused like an admin op on an error. */
+const ADMIN_LATER_OP_NAMES = new Set(['adminLaterRead', 'adminLaterAct', 'noteOutcome', 'getMeAdmin'])
+const isAdminLaterOp = (value: unknown): value is AdminLaterOp =>
+  typeof value === 'object' && value !== null && typeof (value as { op?: unknown }).op === 'string'
+  && ADMIN_LATER_OP_NAMES.has((value as { op: string }).op)
+/** The tally prefixes the daily alarm lists and sweepTally clears; never a usage key. */
+const TALLY_SWEEP_PREFIXES = ['refusals:', 'errors:'] as const
 
 /** The document ops run in the same object, the same queue and on the same spend record as every other op. */
 type AnyOp = LedgerOp | DocLedgerOp | DictationLedgerOp
@@ -175,9 +185,25 @@ export class UsageLedgerDO {
         break
       }
     }
+    // Tally keys: refusals:<day>:<account> and errors:<day> past their keep days (sweepTally). Only the listed
+    // tally prefixes are read, and any kept tally key keeps the daily alarm going.
+    const tallyValues = new Map<string, unknown>()
+    for (const prefix of TALLY_SWEEP_PREFIXES) {
+      const found = await maybe.list({ prefix })
+      for (const [key, value] of found) if (key.startsWith(prefix)) tallyValues.set(key, value)
+    }
+    const tallyWrites = sweepTally([...tallyValues.keys()], nowMs)
+    for (const [key, value] of tallyWrites) writes.set(key, value)
+    let tallyLeft = false
+    for (const key of tallyValues.keys()) {
+      if (tallyWrites.get(key) !== null) {
+        tallyLeft = true
+        break
+      }
+    }
     // Any grant, session or kept dictation key left after the sweep keeps the daily alarm going. It is set first, so
     // a sweep that fails half way is taken up again the next day.
-    let left = adminLeft || dictationKeys.some((key) => !stale.has(key))
+    let left = adminLeft || tallyLeft || dictationKeys.some((key) => !stale.has(key))
     if (!left) {
       for (const key of values.keys()) {
         if (writes.get(key) !== null) {
@@ -216,6 +242,15 @@ export class UsageLedgerDO {
     if (isAdminOp(raw)) {
       try {
         const result = await this.applyAdmin(raw)
+        return json({ result }, 200)
+      } catch (error) {
+        if (error instanceof RangeError) return json({ error: 'bad_request' }, 400)
+        return json({ error: 'storage_unreadable' }, 500)
+      }
+    }
+    if (isAdminLaterOp(raw)) {
+      try {
+        const result = await this.applyAdminLater(raw)
         return json({ result }, 200)
       } catch (error) {
         if (error instanceof RangeError) return json({ error: 'bad_request' }, 400)
@@ -322,6 +357,33 @@ export class UsageLedgerDO {
     // Decision (fix round AF2, Opus M2 / Fable M2): an admin write on the ledger instance arms the daily alarm, so
     // the admin sweep runs where the admin keys live. Set before the write, like signIn: if it fails nothing is written.
     if (writes.size > 0 && (op.op === 'adminRead' || op.op === 'adminAct' || op.op === 'adminSignOut')) {
+      await this.scheduleAlarmIfNone(op.nowMs + ALARM_DELAY_MS)
+    }
+    await this.applyWrites(writes)
+    return result
+  }
+
+  /**
+   * Admin later ops (piece AL-3): the same two-pass read as applyAdmin (the new act's audit row key follows from
+   * auditSeq), one writes map stored in one transaction. The alarm is armed only when the op stores something and
+   * only by the two session ops (their nowMs sets it); noteOutcome and getMeAdmin never arm it.
+   */
+  private async applyAdminLater(op: AdminLaterOp): Promise<AdminLaterResults[AdminLaterOp['op']]> {
+    const fetched = new Set<string>()
+    const values = new Map<string, unknown>()
+    const fetch = async (keys: string[]): Promise<void> => {
+      const missing = [...new Set(keys)].filter((key) => !fetched.has(key))
+      for (let start = 0; start < missing.length; start += STORAGE_BATCH_KEYS) {
+        const batch = missing.slice(start, start + STORAGE_BATCH_KEYS)
+        for (const key of batch) fetched.add(key)
+        const got = await this.storage.get(batch)
+        for (const [key, value] of got) values.set(key, value)
+      }
+    }
+    await fetch(adminLaterKeys(op))
+    await fetch(adminLaterKeys(op, values))
+    const { result, writes } = applyAdminLaterOp(values, op)
+    if (writes.size > 0 && (op.op === 'adminLaterRead' || op.op === 'adminLaterAct')) {
       await this.scheduleAlarmIfNone(op.nowMs + ALARM_DELAY_MS)
     }
     await this.applyWrites(writes)
