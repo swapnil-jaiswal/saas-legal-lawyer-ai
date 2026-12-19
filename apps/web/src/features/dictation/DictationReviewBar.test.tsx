@@ -284,7 +284,7 @@ describe('DictationReviewBar', () => {
 
     // DS H1 + OP M1: the text that arrived during the composition survives compositionend.
     fireEvent.compositionEnd(box, { target: { value: 'first नमस्ते' } })
-    expect(actions.setText).toHaveBeenCalledWith('first नमस्ते second')
+    expect(actions.setText).toHaveBeenCalledWith('first नमस्ते second', 'first नमस्ते'.length)
   })
 
   it('tints the newest range in a hidden mirror and fades it with CSS', () => {

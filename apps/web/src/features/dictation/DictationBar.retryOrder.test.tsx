@@ -71,6 +71,28 @@ const backspaceAt = async (box: HTMLTextAreaElement, caret: number): Promise<voi
   await editAt(box, caret - 1, caret, '')
 }
 
+/** Compose text by IME: each composition event is dispatched and flushed on its own, as a browser does. */
+const composeSteps = async (
+  box: HTMLTextAreaElement,
+  steps: readonly { value: string; caret: number }[],
+): Promise<void> => {
+  await act(async () => {
+    fireEvent.compositionStart(box)
+    await flush()
+  })
+  for (const step of steps) {
+    await act(async () => {
+      fireEvent.change(box, { target: { value: step.value, selectionStart: step.caret, selectionEnd: step.caret } })
+      await flush()
+    })
+  }
+  const last = steps[steps.length - 1] ?? { value: '', caret: 0 }
+  await act(async () => {
+    fireEvent.compositionEnd(box, { target: { value: last.value, selectionStart: last.caret, selectionEnd: last.caret } })
+    await flush()
+  })
+}
+
 beforeEach(() => {
   resetSpeech()
   window.localStorage.clear()
@@ -773,6 +795,162 @@ describe('retry keeps the order of the dictated pieces', () => {
     await retryGap(2)
     await reply(3, ok('"two"'))
     expect(barNow().text).toBe('one "two" three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('places the recovered piece before the restored later text after undoing a selection delete in the middle (M1)', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('alpha'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('beta gamma'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('alpha beta gamma')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    // Select 'beta' and delete it: the caret stays where the deleted word started.
+    await editAt(box, 6, 10, '')
+    expect(box.value).toBe('alpha  gamma')
+    // Undo: the browser puts the restored text back selected, so selectionEnd is the true end of the edit.
+    await act(async () => {
+      fireEvent.change(box, { target: { value: 'alpha beta gamma', selectionStart: 6, selectionEnd: 10 } })
+      await flush()
+    })
+    expect(box.value).toBe('alpha beta gamma')
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('alpha two beta gamma')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('places the recovered piece after the restored first word after undoing its selection delete (M1)', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await editAt(box, 0, 3, '')
+    expect(box.value).toBe(' three')
+    // Undo restores 'one' selected, so selectionStart is 0 and selectionEnd is 3.
+    await act(async () => {
+      fireEvent.change(box, { target: { value: 'one three', selectionStart: 0, selectionEnd: 3 } })
+      await flush()
+    })
+    expect(box.value).toBe('one three')
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('one two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('places the recovered piece after a word entered by IME composition in place of a backspaced word (R1 with IME)', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('a one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('a one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await backspaceAt(box, 5)
+    await backspaceAt(box, 4)
+    await backspaceAt(box, 3)
+    expect(box.value).toBe('a  three')
+    await composeSteps(box, [
+      { value: 'a w three', caret: 3 },
+      { value: 'a won three', caret: 5 },
+    ])
+    expect(box.value).toBe('a won three')
+    await retryGap(2)
+    await reply(3, ok('two'))
+    expect(barNow().text).toBe('a won two three')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('places the recovered piece after a word entered by IME composition when the gap is at the end (R2 with IME)', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('a one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('a one')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await backspaceAt(box, 5)
+    await backspaceAt(box, 4)
+    await backspaceAt(box, 3)
+    expect(box.value).toBe('a ')
+    await composeSteps(box, [
+      { value: 'a w', caret: 3 },
+      { value: 'a won', caret: 5 },
+    ])
+    expect(box.value).toBe('a won')
+    await retryGap(2)
+    await reply(2, ok('two'))
+    expect(barNow().text).toBe('a won two')
+    expect(barNow().gaps).toEqual([])
+  })
+
+  it('holds a retried piece that arrives during IME composition and places it after the composed text (M3)', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await reply(2, ok('three'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('one three')
+    expect(barNow().gaps.map((gap) => gap.id)).toEqual([2])
+
+    const box = reviewBox()
+    await retryGap(2)
+    await act(async () => {
+      fireEvent.compositionStart(box)
+      await flush()
+    })
+    await act(async () => {
+      fireEvent.change(box, { target: { value: 'one three m', selectionStart: 11, selectionEnd: 11 } })
+      await flush()
+    })
+    await reply(3, ok('two'))
+    // Held while the composition is open: the provider text does not take the piece under the composition.
+    expect(barNow().text).toBe('one three')
+    await act(async () => {
+      fireEvent.change(box, { target: { value: 'one three more', selectionStart: 14, selectionEnd: 14 } })
+      await flush()
+    })
+    await act(async () => {
+      fireEvent.compositionEnd(box, { target: { value: 'one three more', selectionStart: 14, selectionEnd: 14 } })
+      await flush()
+    })
+    expect(barNow().text).toBe('one two three more')
     expect(barNow().gaps).toEqual([])
   })
 })

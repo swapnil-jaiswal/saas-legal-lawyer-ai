@@ -21,6 +21,7 @@ import {
   useDictationBar,
 } from './dictationBar'
 import type { DictationBarLanguage, DictationBarPhase } from './dictationBar'
+import { useDictationComposition } from './dictationComposition'
 import { FOOT_BARS, readFootOffset, useFootMic } from './dictationScreen'
 import type { FootOffset } from './dictationScreen'
 import './dictationBar.css'
@@ -61,10 +62,12 @@ const clampLevel = (level: number): number => {
 
 export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false }) => {
   const bar = useDictationBar()
+  const composition = useDictationComposition()
   const t = useT()
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const compositionStartTextRef = useRef('')
+  const compositionOpenRef = useRef(false)
   const [composing, setComposing] = useState(false)
   const [draft, setDraft] = useState('')
   const [away, setAway] = useState(false)
@@ -209,6 +212,22 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
     box.scrollTop = box.scrollHeight
   }, [visible, newestKey, composing])
 
+  // The bar closed (hidden or unmounted) while a composition was open: release any piece the provider held for it.
+  useEffect(() => {
+    if (!shown) {
+      if (!compositionOpenRef.current) return undefined
+      compositionOpenRef.current = false
+      setComposing(false)
+      composition?.end()
+      return undefined
+    }
+    return () => {
+      if (!compositionOpenRef.current) return
+      compositionOpenRef.current = false
+      composition?.end()
+    }
+  }, [shown, composition])
+
   if (bar === null || !shown) return null
 
   // One empty polite live region stays mounted while the bar is idle or shown; the first message is written into
@@ -250,26 +269,36 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
     const box = event.currentTarget
     const next = box.value
+    // OP M1: selectionEnd is the end of the edit (undo, redo and drop leave the inserted text selected).
     if (composing) setDraft(next)
-    else bar.setText(next, box.selectionStart)
+    else bar.setText(next, box.selectionEnd)
   }
 
   const handleCompositionStart = (event: CompositionEvent<HTMLTextAreaElement>): void => {
     // Hold the current value locally; arriving props must not overwrite the composition.
     // Remember the provider text so the phrase that arrives during the composition can be kept.
+    // OP M3 (option B): the provider holds arriving pieces until the composition ends.
     setComposing(true)
+    compositionOpenRef.current = true
+    composition?.begin()
     compositionStartTextRef.current = text
     setDraft(event.currentTarget.value)
   }
 
   const handleCompositionEnd = (event: CompositionEvent<HTMLTextAreaElement>): void => {
-    const next = event.currentTarget.value
+    const box = event.currentTarget
+    const next = box.value
     const startText = compositionStartTextRef.current
     // DS H1 + OP M1: keep the text that arrived during the composition after the composed text.
     const arrived = text.startsWith(startText) ? text.slice(startText.length) : ''
     setComposing(false)
+    compositionOpenRef.current = false
     setDraft(next + arrived)
-    bar.setText(next + arrived)
+    // OP M2: the composition is an edit that ends at the textarea's caret, so a piece placed at that spot stays
+    // after the composed word. OP M3: the provider held any piece that arrived during the composition; end lets
+    // it place now, after this text and its caret have been applied.
+    bar.setText(next + arrived, box.selectionEnd)
+    composition?.end()
   }
 
   const jumpToLatest = (): void => {

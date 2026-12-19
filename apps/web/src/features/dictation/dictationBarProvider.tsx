@@ -24,6 +24,8 @@ import { RecorderStartError } from './recorder'
 import type { DictationRecorder, RecorderOptions, RecorderStartFailure } from './recorder'
 import { createBrowserRecorder } from './browserRecorder'
 import { DictationBarContext, DictationTargetContext } from './dictationBar'
+import { DictationCompositionContext } from './dictationComposition'
+import type { DictationComposition } from './dictationComposition'
 import type {
   DictationBar,
   DictationBarGap,
@@ -234,15 +236,20 @@ const mapAnchorsAcrossEdit = (
     prefix += a !== undefined && a > 0xffff ? 2 : 1
   }
   const delta = newLen - oldLen
-  if (caret !== undefined) {
-    const newEditEnd = Math.max(0, Math.min(newLen, caret))
-    const oldEditEnd = Math.max(0, oldLen - (newLen - newEditEnd))
-    const p = Math.max(0, Math.min(prefix, newEditEnd, oldEditEnd))
-    for (const [id, anchor] of [...anchors]) {
-      const next = anchor < p ? anchor : anchor > oldEditEnd ? anchor + delta : newEditEnd
-      anchors.set(id, Math.max(0, Math.min(newLen, next)))
+  if (caret !== undefined && caret >= 0 && caret <= newLen) {
+    const oldEditEnd = oldLen - (newLen - caret)
+    // The caret is the end of the edit only when the text after it is the old text's unchanged suffix (under the
+    // old length). Undo, redo and drop leave the inserted text selected, so selectionStart is not that end there.
+    // Otherwise fall through to the prefix and suffix path.
+    if (oldEditEnd >= 0 && newText.slice(caret) === oldText.slice(oldEditEnd)) {
+      const newEditEnd = caret
+      const p = Math.max(0, Math.min(prefix, newEditEnd, oldEditEnd))
+      for (const [id, anchor] of [...anchors]) {
+        const next = anchor < p ? anchor : anchor > oldEditEnd ? anchor + delta : newEditEnd
+        anchors.set(id, Math.max(0, Math.min(newLen, next)))
+      }
+      return
     }
-    return
   }
   const p = prefix
   const prevStart = (text: string, end: number): number => {
@@ -427,6 +434,18 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setTick((value) => value + 1)
   }, [])
   const [reviewing, setReviewing] = useState(false)
+  /** True while the review bar's textarea has an IME composition open: arriving pieces wait until it ends (OP M3). */
+  const [composing, setComposing] = useState(false)
+  const beginComposition = useCallback((): void => {
+    setComposing(true)
+  }, [])
+  const endComposition = useCallback((): void => {
+    setComposing(false)
+  }, [])
+  const composition = useMemo<DictationComposition>(
+    () => ({ begin: beginComposition, end: endComposition }),
+    [beginComposition, endComposition],
+  )
   const [undo, setUndo] = useState<UndoRecord | null>(null)
   const undoRef = useRef(undo)
   undoRef.current = undo
@@ -828,6 +847,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   // (part ids grow with every piece), so equal anchors are ordered by piece id.
   const prevPartsRef = useRef<readonly BarPart[]>([])
   useEffect(() => {
+    // OP M3 (option B): while the bar's composition is open it holds only its own draft, so a retried piece is held
+    // here too and placed once the composition ends, after the composed text has been applied with its caret.
+    if (composing) return
     const previous = prevPartsRef.current
     if (previous === parts) return
     prevPartsRef.current = parts
@@ -890,7 +912,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       setTextState(nextText)
       setNewest(outcome.range)
     }
-  }, [parts])
+  }, [parts, composing])
 
   // ---- the clock: runs while listening, freezes at Stop ---------------------------------------------------
   useEffect(() => {
@@ -997,6 +1019,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setTooLongError(null)
     setInsertUnavailable(false)
     setReviewing(false)
+    setComposing(false)
     setNewest(null)
     setElapsedMs(0)
     startedAtRef.current = null
@@ -1321,10 +1344,12 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   )
 
   return (
-    <DictationFirstUseNoticeContext.Provider value={firstUse}>
-      <DictationTargetContext.Provider value={registry}>
-        <DictationBarContext.Provider value={bar}>{children}</DictationBarContext.Provider>
-      </DictationTargetContext.Provider>
-    </DictationFirstUseNoticeContext.Provider>
+    <DictationCompositionContext.Provider value={composition}>
+      <DictationFirstUseNoticeContext.Provider value={firstUse}>
+        <DictationTargetContext.Provider value={registry}>
+          <DictationBarContext.Provider value={bar}>{children}</DictationBarContext.Provider>
+        </DictationTargetContext.Provider>
+      </DictationFirstUseNoticeContext.Provider>
+    </DictationCompositionContext.Provider>
   )
 }
