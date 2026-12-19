@@ -35,8 +35,8 @@ export const dictationWords: UiCatalogue = {
   },
   'dictation.notice.short_2': { en: 'Arzi does not keep the sound.', hi: 'Arzi आवाज़ नहीं रखता।' },
   'dictation.notice.short_3': {
-    en: 'Names you say are not hidden from the speech service.',
-    hi: 'आप जो नाम बोलते हैं, वे वाणी सेवा से छिपाए नहीं जाते।',
+    en: 'Names you say, and personal words you save, go to the speech service as they are.',
+    hi: 'आप जो नाम बोलते हैं और जो व्यक्तिगत शब्द सहेजते हैं, वे वैसे ही वाणी सेवा तक जाते हैं।',
   },
   'dictation.notice.read_more': { en: 'Read more', hi: 'और पढ़ें' },
   'dictation.notice.read_less': { en: 'Show less', hi: 'कम दिखाएँ' },

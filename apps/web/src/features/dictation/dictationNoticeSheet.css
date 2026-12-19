@@ -7,6 +7,9 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  /* Landscape on a notched phone: keep the card clear of the notch and the rounded corners. */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  box-sizing: border-box;
 }
 
 .dictation-notice__backdrop {
