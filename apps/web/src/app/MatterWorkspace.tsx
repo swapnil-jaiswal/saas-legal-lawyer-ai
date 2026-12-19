@@ -1633,14 +1633,27 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     void drafting.extract();
   }, [drafting]);
 
-  // Close waits for the flush. It answers true only when the newest text is stored.
-  const flushAndClose = useCallback((): void => {
+  // Close waits for the flush. It answers true only when the newest text is stored. Unless the advocate already chose
+  // "Close anyway" for the notice shown, dictation started while the save was pending (the workspace still on screen)
+  // stops and asks the same question before leaving, so its speech is never dropped.
+  const flushAndClose = useCallback((leaveAnyway = false): void => {
     setCloseUnsaved(false);
     void autosave.flush().then((stored) => {
-      if (stored === false) setCloseUnsaved(true);
-      else onClose();
+      if (stored === false) {
+        setCloseUnsaved(true);
+        return;
+      }
+      if (!leaveAnyway) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          setCloseDictation(true);
+          return;
+        }
+      }
+      onClose();
     });
-  }, [autosave, onClose]);
+  }, [autosave, dictationGuard, onClose]);
 
   // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
   const close = useCallback((): void => {
@@ -2128,7 +2141,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           <p style={{ margin: '0 0 8px' }}>{closeWords.text}</p>
           <div style={barStyle}>
             <button type="button" onClick={() => setCloseDictation(false)}>{closeWords.goBack}</button>
-            <button type="button" onClick={() => { setCloseDictation(false); flushAndClose(); }}>{closeWords.closeAnyway}</button>
+            <button type="button" onClick={() => { setCloseDictation(false); flushAndClose(true); }}>{closeWords.closeAnyway}</button>
           </div>
         </div>
       ) : null}

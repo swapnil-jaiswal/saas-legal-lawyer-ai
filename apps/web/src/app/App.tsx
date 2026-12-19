@@ -1013,7 +1013,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
   // if dictation is still waiting, the microphone stops and the page asks first, remembering the target draft and its
   // tab; otherwise the open draft's newest words are flushed first, and a refused write keeps the current draft and
-  // place instead of leaving words behind.
+  // place instead of leaving words behind. Dictation started while the flush waits is asked about in the same way
+  // before the switch leaves.
   const switchToDraft = useCallback(
     (id: string, stage: Stage, opener: HTMLElement | null, by: 'list' | 'place', replaceAddress = false): void => {
       const from = drafts.openId;
@@ -1067,6 +1068,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             endHold(true);
             if (by === 'place') navHandleRef.current?.returnToShown();
             else setListPressRefused(true);
+            return;
+          }
+          // Speech may have started while the save was pending and the old workspace was still on screen: the guard
+          // is asked again before the switch leaves and unmounts it, with the same question as before the save.
+          const late = dictationGuard.current;
+          if (late !== null && late.hasPending()) {
+            late.stopRecording();
+            endHold(true);
+            closeModalSheets();
+            pendingOpenerRef.current = opener;
+            pendingOpenStageRef.current = stage;
+            pendingOpenByRef.current = by;
+            pendingGhostRef.current = null;
+            pendingReplaceRef.current = replaceAddress;
+            setPendingOpenId(id);
+            if (by === 'place') navHandleRef.current?.returnToShown();
             return;
           }
           show();
@@ -1540,6 +1557,21 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             navHandleRef.current?.syncAddress();
             return;
           }
+          // Dictation started during the save is asked about before the workspace is closed and unmounted.
+          const late = dictationGuard.current;
+          if (late !== null && late.hasPending()) {
+            late.stopRecording();
+            endHold(true);
+            closeModalSheets();
+            pendingOpenerRef.current = null;
+            pendingOpenStageRef.current = nextStage;
+            pendingOpenByRef.current = 'place';
+            pendingGhostRef.current = run;
+            pendingReplaceRef.current = false;
+            setPendingOpenId(targetId);
+            navHandleRef.current?.syncAddress();
+            return;
+          }
           run();
         });
       };
@@ -1618,6 +1650,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         void flushOpenDraft().then((stored) => {
           if (seq !== switchSeq.current) return;
           if (!stored) {
+            navHandleRef.current?.syncAddress();
+            return;
+          }
+          // Dictation started during the save is asked about before the workspace is closed and unmounted.
+          const late = dictationGuard.current;
+          if (late !== null && late.hasPending()) {
+            late.stopRecording();
+            pendingOpenerRef.current = null;
+            pendingOpenStageRef.current = nextStage;
+            pendingOpenByRef.current = 'place';
+            pendingGhostRef.current = run;
+            pendingReplaceRef.current = false;
+            setPendingOpenId(id);
             navHandleRef.current?.syncAddress();
             return;
           }
