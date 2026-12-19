@@ -785,34 +785,32 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     }
 
     // The spot before the next later done piece still present in the text, for a recovered piece whose saved spot
-    // an edit invalidated (SB M2). Only a whole phrase at word boundaries on both sides counts (NEW-1), and the
-    // search starts where the earlier done text ends, so a repeated word later in the text does not pull the
-    // recovered piece past it. No safe match means the end, as before.
+    // an edit invalidated (SB M2). Only a whole phrase at a boundary on both sides counts (NEW-1): the text edge,
+    // whitespace or punctuation. The earlier done pieces are walked in spoken order, each matched at its first whole
+    // occurrence from a moving cursor, so a repeated short piece later in the text does not pull the cursor past
+    // the gap. The later piece is then the first one at or after that cursor. No safe match means the end.
     const wholeMatchAt = (text: string, phrase: string, from: number): number => {
       let at = text.indexOf(phrase, from)
       while (at !== -1) {
         const end = at + phrase.length
-        const beforeOk = at === 0 || /\s/.test(text[at - 1] ?? '')
-        const afterOk = end === text.length || /\s/.test(text[end] ?? '')
-        if (beforeOk && afterOk) return at
+        const beforeChar = at === 0 ? undefined : text[at - 1]
+        const afterChar = end === text.length ? undefined : text[end]
+        const boundary = (char: string | undefined): boolean => char === undefined || /[\s\p{P}]/u.test(char)
+        if (boundary(beforeChar) && boundary(afterChar)) return at
         at = text.indexOf(phrase, at + 1)
       }
       return -1
     }
     const beforeLaterDone = (index: number): number | null => {
       let searchFrom = 0
-      for (let earlier = index - 1; earlier >= 0; earlier -= 1) {
+      for (let earlier = 0; earlier < index; earlier += 1) {
         const prior = parts[earlier]
         if (prior === undefined || prior.state !== 'done') continue
         const priorPhrase = prior.text.trim()
         if (priorPhrase === '') continue
-        let last = -1
-        for (let at = wholeMatchAt(nextText, priorPhrase, 0); at !== -1; at = wholeMatchAt(nextText, priorPhrase, at + 1)) {
-          last = at
-        }
-        if (last === -1) continue
-        searchFrom = last + priorPhrase.length
-        break
+        const at = wholeMatchAt(nextText, priorPhrase, searchFrom)
+        if (at === -1) continue
+        searchFrom = at + priorPhrase.length
       }
       for (let next = index + 1; next < parts.length; next += 1) {
         const later = parts[next]
