@@ -331,6 +331,46 @@ describe('opening another draft while dictation is pending', () => {
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
   })
 
+  // SOLC PR 47 finding 2: a switch asked while no dictation is pending waits on a slow save; speech started in the
+  // old workspace during that save must be asked about before the switch leaves and unmounts it.
+  it('asks instead of leaving when dictation starts while a slow switch save is pending', async () => {
+    const { fake } = renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented first draft' })
+    // An unsaved edit makes the switch wait on the store write, which this test holds open.
+    fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: 'Invented facts typed by hand' } })
+    let release!: (stored: boolean) => void
+    const held = new Promise<boolean>((resolve) => {
+      release = resolve
+    })
+    fake.store.replaceIf.mockImplementationOnce(() => held)
+
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    // Nothing was pending when the switch was asked: the save is still on its way.
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+    // The old workspace is still mounted and the advocate starts dictating into it during the save.
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate: Bare facts', hidden: true }))
+    expect(screen.getByRole('button', { name: 'Stop', hidden: true })).toBeTruthy()
+
+    await act(async () => {
+      release(true)
+      await held
+    })
+    // The saved switch stops at the same question instead of unmounting the draft and dropping the speech.
+    expect(await screen.findByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Invented second draft' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Close anyway' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Invented second draft' })).toBeTruthy(),
+    )
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+  })
+
   // Review 40b item 1: Back across drafts goes through the same guard as a press in the list.
   it('asks first when Back crosses to another draft with dictated text waiting, and Close anyway opens it', async () => {
     window.history.replaceState(null, '', '/')
