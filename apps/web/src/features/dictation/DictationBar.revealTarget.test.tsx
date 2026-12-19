@@ -1,0 +1,300 @@
+// Opus M2: showTarget reveals a target that is not mounted or not visible through the revealer of the longest
+// matching prefix, waits for the box to register again (up to about 1 s), then scrolls and focuses it. A target
+// that is inside [hidden] or has no client rects counts as not visible: the header offers Show and Insert waits.
+// The microphone and relay client are fakes; invented words only.
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useRef, useState } from 'react'
+import { BoxDictation } from './BoxDictation'
+import { useDictationRevealer } from './dictationBar'
+import { barNow, harnessTree, resetSpeech, speech } from './barTestKit'
+
+vi.mock('./browserRecorder', async () => (await import('./barTestState')).browserRecorderModule())
+vi.mock('./dictationClient', async () => (await import('./barTestState')).dictationClientModule())
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 25; i += 1) await Promise.resolve()
+}
+
+const BOX_KEY = 'diary:1:order'
+const LABEL = 'Order note'
+
+const DiaryBox = () => {
+  const [value, setValue] = useState('')
+  const ref = useRef<HTMLTextAreaElement | null>(null)
+  return (
+    <>
+      <textarea
+        aria-label="box-Order note"
+        ref={ref}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey={BOX_KEY} label={LABEL} />
+    </>
+  )
+}
+
+const calls: string[] = []
+const scrolls: Element[] = []
+const onShowTarget = vi.fn()
+
+interface PanelProps {
+  revealResult?: boolean
+  revealDelayMs?: number
+  mountLater?: boolean
+}
+
+// A panel that folds its box away (unmounts it) or marks it [hidden]; two revealers are registered so the
+// longest matching prefix can be told apart from the shorter one.
+const Panel = ({ revealResult = true, revealDelayMs = 0, mountLater = false }: PanelProps) => {
+  const [mounted, setMounted] = useState(true)
+  const [hidden, setHidden] = useState(false)
+  const reveal = (): boolean => {
+    if (!revealResult) return false
+    if (revealDelayMs > 0) {
+      globalThis.setTimeout(() => {
+        setHidden(false)
+        setMounted(true)
+      }, revealDelayMs)
+    } else if (!mountLater) {
+      setHidden(false)
+      setMounted(true)
+    }
+    return true
+  }
+  useDictationRevealer('diary:', (key) => {
+    calls.push(`short:${key}`)
+    return false
+  })
+  useDictationRevealer('diary:1:', (key) => {
+    calls.push(`long:${key}`)
+    return reveal()
+  })
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => {
+          setMounted(false)
+        }}
+      >
+        Fold panel
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setHidden(true)
+        }}
+      >
+        Hide panel
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setMounted(true)
+        }}
+      >
+        Mount box
+      </button>
+      <div hidden={hidden}>{mounted ? <DiaryBox /> : null}</div>
+    </div>
+  )
+}
+
+const focusBox = (): HTMLTextAreaElement => {
+  const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+  fireEvent.focus(box)
+  return box
+}
+
+const clickInAct = async (name: string | RegExp): Promise<void> => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }))
+    await flush()
+  })
+}
+
+const dictateKept = async (text = 'kept words'): Promise<void> => {
+  speech.autoText = text
+  focusBox()
+  await clickInAct('Dictate')
+  await act(async () => {
+    speech.options?.onPiece({ bytes: new Uint8Array([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', durationMs: 4000 })
+    await flush()
+  })
+  await clickInAct('Stop')
+}
+
+beforeEach(() => {
+  resetSpeech()
+  calls.length = 0
+  scrolls.length = 0
+  onShowTarget.mockClear()
+  window.localStorage.clear()
+  window.localStorage.setItem('arzi.dictation.notice', 'seen')
+  ;(Element.prototype as unknown as { scrollIntoView: (this: Element) => void }).scrollIntoView = function scrollIntoView() {
+    scrolls.push(this)
+  }
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView
+})
+
+describe('showTarget and the revealer', () => {
+  it('reveals an unmounted box through the longest matching prefix, waits for it, then scrolls and focuses it', async () => {
+    expect(screen.queryByText('Show Order note')).toBeNull()
+    render(harnessTree({ onShowTarget, children: <Panel /> }))
+    await dictateKept()
+    expect(screen.getByLabelText('Dictated text to check')).toHaveValue('kept words')
+
+    await clickInAct('Fold panel')
+    expect(screen.queryByLabelText('box-Order note')).toBeNull()
+    // Not mounted: the header offers Show and Insert waits.
+    const show = screen.getByRole('button', { name: 'Show Order note' })
+    expect(barNow().target?.visible).toBe(false)
+    expect(screen.getByRole('button', { name: 'Insert into Order note' })).toBeDisabled()
+
+    scrolls.length = 0
+    await act(async () => {
+      fireEvent.click(show)
+      await flush()
+    })
+    expect(onShowTarget).toHaveBeenCalledWith(undefined, BOX_KEY)
+    // Only the longest matching prefix was called.
+    expect(calls).toEqual([`long:${BOX_KEY}`])
+    expect(screen.getByLabelText('box-Order note')).toBeInTheDocument()
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    expect(document.activeElement).toBe(box)
+    expect(scrolls).toContain(box)
+    expect(screen.getByRole('button', { name: 'Insert into Order note' })).not.toBeDisabled()
+    await clickInAct('Insert into Order note')
+    expect(box.value).toBe('kept words')
+  })
+
+  it('treats a box inside [hidden] as not visible: Show is offered, Insert waits, and Show reveals it', async () => {
+    const view = render(harnessTree({ onShowTarget, children: <Panel /> }))
+    await dictateKept()
+    expect(screen.getByRole('button', { name: 'Insert into Order note' })).not.toBeDisabled()
+
+    await clickInAct('Hide panel')
+    // The provider sees the change on its next render, as in the workspace when the view switches.
+    await act(async () => {
+      view.rerender(harnessTree({ onShowTarget, children: <Panel /> }))
+      await flush()
+    })
+    // Still mounted under [hidden]: it must count as not visible for the header and for Insert.
+    expect(screen.getByLabelText('box-Order note')).toBeInTheDocument()
+    expect(barNow().target?.visible).toBe(false)
+    expect(screen.getByRole('button', { name: 'Insert into Order note' })).toBeDisabled()
+
+    scrolls.length = 0
+    const show = screen.getByRole('button', { name: 'Show Order note' })
+    await act(async () => {
+      fireEvent.click(show)
+      await flush()
+    })
+    expect(calls).toEqual([`long:${BOX_KEY}`])
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    expect(box.closest('[hidden]')).toBeNull()
+    expect(document.activeElement).toBe(box)
+    expect(scrolls).toContain(box)
+    expect(screen.getByRole('button', { name: 'Insert into Order note' })).not.toBeDisabled()
+  })
+
+  it('counts a box with no client rects as not visible when the page has layout', async () => {
+    // jsdom has no layout; pretend the page does and this box has no rect, as display:none would.
+    vi.spyOn(document.documentElement, 'getClientRects').mockReturnValue([
+      { width: 10, height: 10 },
+    ] as unknown as DOMRectList)
+    const view = render(harnessTree({ onShowTarget, children: <Panel /> }))
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    const rectSpy = vi.spyOn(box, 'getClientRects').mockReturnValue([] as unknown as DOMRectList)
+    fireEvent.focus(box)
+    expect(barNow().target?.visible).toBe(false)
+    expect(screen.getByRole('button', { name: 'Show Order note' })).toBeInTheDocument()
+    expect(screen.queryByText('Dictate into Order note')).toBeNull()
+
+    // Given a rect again, the box counts as visible on the next render.
+    rectSpy.mockReturnValue([{ width: 100, height: 20 }] as unknown as DOMRectList)
+    await act(async () => {
+      view.rerender(harnessTree({ onShowTarget, children: <Panel /> }))
+      await flush()
+    })
+    expect(barNow().target?.visible).toBe(true)
+    expect(screen.getByText('Dictate into Order note')).toBeInTheDocument()
+  })
+
+  it('waits for a box that registers a little after the revealer says it will open', async () => {
+    vi.useFakeTimers()
+    render(harnessTree({ onShowTarget, children: <Panel revealDelayMs={30} /> }))
+    focusBox()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Fold panel' }))
+      await flush()
+    })
+    expect(screen.queryByLabelText('box-Order note')).toBeNull()
+    scrolls.length = 0
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show Order note' }))
+      await flush()
+    })
+    expect(calls).toEqual([`long:${BOX_KEY}`])
+    // Not there yet: the provider waits up to about a second.
+    expect(screen.queryByLabelText('box-Order note')).toBeNull()
+    await act(async () => {
+      vi.advanceTimersByTime(40)
+      await flush()
+    })
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    expect(document.activeElement).toBe(box)
+    expect(scrolls).toContain(box)
+  })
+
+  it('gives up after about a second and does not focus a box that mounts later', async () => {
+    vi.useFakeTimers()
+    render(harnessTree({ onShowTarget, children: <Panel mountLater /> }))
+    focusBox()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Fold panel' }))
+      await flush()
+    })
+    scrolls.length = 0
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show Order note' }))
+      await flush()
+    })
+    expect(calls).toEqual([`long:${BOX_KEY}`])
+    await act(async () => {
+      vi.advanceTimersByTime(1100)
+      await flush()
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Mount box' }))
+      await flush()
+    })
+    const box = screen.getByLabelText('box-Order note') as HTMLTextAreaElement
+    expect(document.activeElement).not.toBe(box)
+    expect(scrolls).not.toContain(box)
+  })
+
+  it('does nothing more when the revealer says the item is gone', async () => {
+    render(harnessTree({ onShowTarget, children: <Panel revealResult={false} /> }))
+    focusBox()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Fold panel' }))
+      await flush()
+    })
+    scrolls.length = 0
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show Order note' }))
+      await flush()
+    })
+    expect(calls.at(-1)).toBe(`long:${BOX_KEY}`)
+    expect(screen.queryByLabelText('box-Order note')).toBeNull()
+    expect(scrolls).toHaveLength(0)
+  })
+})

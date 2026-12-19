@@ -139,4 +139,10 @@ export const dictationWords: UiCatalogue = {
 
   // Shown when dictation is switched off while the bar still holds text or gaps (R3 NEW-1, OP M3).
   'dictation.bar.switched_off': { en: 'Dictation is switched off.', hi: 'बोलकर लिखना बंद है।' },
+
+  // OP M3: Insert is held back because the target box is disabled.
+  'dictation.bar.box_unavailable': {
+    en: 'This box is unavailable right now.',
+    hi: 'यह बॉक्स अभी उपलब्ध नहीं है।',
+  },
 }
