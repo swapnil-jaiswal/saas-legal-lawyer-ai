@@ -96,6 +96,25 @@ describe('DictationReviewBar', () => {
     for (const bar of up) expect((bar as HTMLElement).style.height).not.toBe('0%')
   })
 
+  it('says Starting the microphone, with no timer, until recording really begins, then Listening', () => {
+    const view = renderBar(makeBar({ elapsedMs: 0, micStarting: true }), { force: true })
+    const status = view.container.querySelector('.dictation-bar__listening')
+    expect(status).toHaveTextContent('Starting the microphone…')
+    expect(screen.queryByText('Listening…')).toBeNull()
+    expect(view.container.querySelector('.dictation-bar__timer')).toBeNull()
+    // Screen readers hear the same starting line, not Listening.
+    expect(screen.getByRole('status')).toHaveTextContent('Starting the microphone…')
+
+    view.rerender(
+      <DictationBarContext.Provider value={makeBar({ elapsedMs: 0, micStarting: false })}>
+        <DictationReviewBar force />
+      </DictationBarContext.Provider>,
+    )
+    expect(screen.getByText('Listening…')).toBeInTheDocument()
+    expect(view.container.querySelector('.dictation-bar__timer')).toHaveTextContent('0:00')
+    expect(screen.getByRole('status')).toHaveTextContent('Listening')
+  })
+
   it('hides the sound bars after Stop, keeps the frozen timer and shows Writing outside the textarea', () => {
     const view = renderBar(makeBar({ phase: 'writing', elapsedMs: 19_000 }), { force: true })
     expect(view.container.querySelector('.dictation-bar__bars')).toBeNull()

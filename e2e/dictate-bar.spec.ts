@@ -281,6 +281,9 @@ test.describe('phone browser whose sound engine never resumes', () => {
           resume() { return new Promise(() => {}); }
           close() { return new Promise(() => {}); }
         };
+        const md = navigator.mediaDevices;
+        const real = md.getUserMedia.bind(md);
+        md.getUserMedia = (c) => new Promise((res, rej) => setTimeout(() => real(c).then(res, rej), 1500));
       })();`);
     const world = await fakeDictationRelay(page);
     await openFactsStep(page, 'Invented never resumes');
@@ -291,6 +294,9 @@ test.describe('phone browser whose sound engine never resumes', () => {
     await facts.click();
     await headerDictate(page).click();
 
+    // While the permission is pending the bar says the microphone is starting, with no frozen timer.
+    await expect(bar.getByText('Starting the microphone…')).toBeVisible({ timeout: 5_000 });
+    await expect(bar.locator('.dictation-bar__timer')).toHaveCount(0);
     await expect(header.getByRole('button', { name: STOP, exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(bar.getByText('Listening…')).toBeVisible({ timeout: 10_000 });
     await expect(bar.locator('.dictation-bar__timer')).toHaveText('0:01', { timeout: 10_000 });
