@@ -65,7 +65,11 @@ const mount = (o: { onClose: () => void; uiLang?: 'en' | 'hi' }) =>
 const dictateOnce = async (label: string, trigger: string): Promise<void> => {
   speech.autoText = 'dictated words'
   const facts = screen.getByLabelText(label) as HTMLTextAreaElement
-  fireEvent.focus(facts)
+  // A box's focus listener is attached in an effect after it first renders; focus again until the header names it.
+  await waitFor(() => {
+    fireEvent.focus(facts)
+    expect(document.querySelector('.dictation-toolbar__target')?.textContent ?? '').toContain(label)
+  })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: trigger }))
     await flush()

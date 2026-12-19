@@ -115,7 +115,8 @@ it('SectionCard instruction: dictated text lands at the cursor once, stays in th
   const onInstruction = vi.fn()
   withProvider(<InstructionHarness onInstruction={onInstruction} />)
   const box = screen.getByRole('textbox', { name: 'Revision instruction' }) as HTMLTextAreaElement
-  await dictateInto(box, 'Revision instruction', 'please', 13)
+  // PB1: the bar's name for a section's instruction box carries the section title, so one screen's boxes differ.
+  await dictateInto(box, 'Grounds: revision instruction', 'please', 13)
   const expected = 'Make it short please'
   expect(onInstruction).toHaveBeenCalledTimes(1)
   expect(onInstruction).toHaveBeenCalledWith(expected)
@@ -161,7 +162,8 @@ it('ParagraphEditor: dictated text saves once, survives the save and Undo brings
   withProvider(<ParagraphHarness onSave={onSave} onUndo={onUndo} />)
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
   const box = screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement
-  await dictateInto(box, 'Paragraph text', 'there', 5)
+  // PB1: the bar names a paragraph's box by its number in the draft ("Paragraph 1" here).
+  await dictateInto(box, 'Paragraph 1', 'there', 5)
   expect(box.value).toBe('Hello there')
   expect(document.activeElement).toBe(box)
   expect(onSave).not.toHaveBeenCalled()
@@ -388,16 +390,17 @@ it('CaseDiaryPanel: note and to-do take dictated text once through the store, an
   const onUndo = vi.fn()
   withProvider(<DiaryHarness onChange={onChange} onUndo={onUndo} />)
   fireEvent.click(screen.getByRole('button', { name: 'Case diary' }))
-  const fields: [string, keyof DiaryEntryPatch][] = [
-    ['Order in short', 'orderNote'],
-    ['What is to be done', 'toDo'],
+  // PB2: the diary's boxes carry their date ahead of the field name in the bar's label.
+  const fields: [string, string, keyof DiaryEntryPatch][] = [
+    ['Order in short', '2026-04-02: Order in short', 'orderNote'],
+    ['What is to be done', '2026-04-02: What is to be done', 'toDo'],
   ]
-  for (const [label, key] of fields) {
+  for (const [label, barLabel, key] of fields) {
     onChange.mockClear()
     const box = screen.getByRole('textbox', { name: label }) as HTMLTextAreaElement
     const before = box.value
     const expected = `${before} dictated words`
-    await dictateInto(box, label, 'dictated words', before.length, before.length)
+    await dictateInto(box, barLabel, 'dictated words', before.length, before.length)
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith('e1', { [key]: expected })
     expect(box.value).toBe(expected)

@@ -27,13 +27,20 @@ when the office has switched dictation on. This page says what it does, the rule
   another one while dictation is recording or holds text not yet inserted asks first, with "Go back" and
   "Close anyway".
 
+## Where the words go
+
+- Dictation goes into these boxes: the section instruction, the paragraph editor, each fact, each chronology
+  event, each question answer, the bare facts, each interview answer, the interim relief, and the diary's order
+  note and to-do. No box carries its own Dictate strip. The one header button works for whichever of these boxes
+  was focused last, and the review bar says "Insert into <label>" with that box's name.
+
 ## What it does
 
 - The browser records the speech in pieces and sends each piece to the relay at `/v1/dictate`. The relay checks
   the piece, counts its seconds against the day's allowance, sends it to the speech service and returns the text.
 - The text appears in the review bar's editable text area. Only "Insert" puts it into the draft; "Discard" throws
   it away.
-- The language choice sits in the review bar: "English", "Hindi (beta)" or "Mixed". It waits while the microphone
+- One language choice sits in the review bar: it offers "English", "Hindi (beta)" or "Mixed". It waits while the microphone
   is on. The choice starts with the language of the draft and is remembered on the device.
 
 ## The rules
@@ -86,8 +93,13 @@ when the office has switched dictation on. This page says what it does, the rule
   reminder "Check numbers, dates, sections and names." kept in the dictation notice text.
 - A piece that could not be turned into text is listed in the bar as "0:12–0:19 missing" with "Retry (counts
   again)" and "Type instead". Insert waits until every missing part is retried or left out.
-- The first press of "Dictate" on a device that has not seen the notice opens it in the old strip; the single bar
-  starts recording directly, and the same notice text is kept in the interface words.
+- The first press of "Dictate" on the single bar starts recording directly: the bar asks no first-use notice
+  before the microphone starts. The notice text is kept in the interface words, and the old strip shows it where
+  the single bar is switched off. The notice reads: "Your speech is sent in short parts through Arzi's server to
+  Cloudflare's speech service to be turned into text. Arzi does not store the sound. Names you speak are not
+  masked in the sound. Personal words you save for dictation are kept in this browser for this account and sent
+  with each dictated piece to help the speech service in English and Hindi. Arzi's server counts the seconds used
+  each day. Cloudflare handles the sound under its own terms for that service. Please check the text."
 
 ### Nothing stored or logged
 

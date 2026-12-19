@@ -2,7 +2,7 @@
 // account binding (so a token for another account sends nothing), and the one Dictate button of the draft header
 // sits there while dictation is on and is gone while it is off. The microphone and the relay client are fakes.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import { DEVICE, NOW, fakeStore, record } from '../../app/appFakes'
 import { MatterWorkspace } from '../../app/MatterWorkspace'
@@ -59,7 +59,11 @@ const mount = (o: { token: string | null; accountKey: string; dictation?: { enab
 
 const dictateOnce = async (): Promise<void> => {
   const facts = screen.getByLabelText('Bare facts') as HTMLTextAreaElement
-  fireEvent.focus(facts)
+  // A box's focus listener is attached in an effect after it first renders; focus again until the header names it.
+  await waitFor(() => {
+    fireEvent.focus(facts)
+    expect(screen.getByText('Dictate into Bare facts')).toBeTruthy()
+  })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
     await flush()
