@@ -319,7 +319,15 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       }
       const recorder = recorderRef.current;
       recorderRef.current = null;
-      if (recorder !== null) void recorder.stop().catch(() => undefined);
+      if (recorder !== null) {
+        // The marker stays until this recorder's stop() has settled: a rotated session and the active session
+        // can both be reported on the stopped generation, readable or unreadable, in any order.
+        const stopped = stoppedAsFailedRef.current;
+        const release = (): void => {
+          if (stopped !== null && stoppedAsFailedRef.current === stopped) stoppedAsFailedRef.current = null;
+        };
+        void recorder.stop().then(release, release);
+      }
       syncDraining();
     },
     [clearTimer, syncDraining],
@@ -418,9 +426,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       if (generationRef.current !== generation) {
         const stopped = stoppedAsFailedRef.current;
         if (stopped !== null && stopped.generation === generation) {
-          // One final piece per stopped recording: take the refusal marker once, as enqueuePiece does for a
-          // readable tail, so the same piece is never recorded as failed twice.
-          stoppedAsFailedRef.current = null;
+          // The marker stays until the stopped recorder's stop() settles, so every piece reported on this
+          // generation becomes its own failed part, as it does for a readable tail in enqueuePiece.
           if (aliveRef.current || closingRef.current) {
             // An unreadable final piece of a recording stopped by a queue-stopping refusal becomes a failed
             // part, like a readable tail on the same path, never a silent loss.
@@ -483,9 +490,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       if (generationRef.current !== generation) {
         const stopped = stoppedAsFailedRef.current;
         if (stopped !== null && stopped.generation === generation) {
-          // One final piece per stopped recording: take the refusal marker once, so the same piece is never
-          // recorded as failed twice, and a later start cannot lose it either.
-          stoppedAsFailedRef.current = null;
+          // The marker stays until the stopped recorder's stop() settles, so a later piece on this generation
+          // (readable or unreadable) is kept as a failed part too, never silently dropped.
           if (aliveRef.current || closingRef.current) {
             // The final piece of a recording stopped by a queue-stopping refusal: kept as a failed part.
             const stoppedStart = timelineRef.current.get(generation) ?? 0;
@@ -576,6 +582,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           // The recorder cleans up its own media; a failure here does not hide the text already sent.
           if (pendingTailRef.current === tailGeneration) pendingTailRef.current = null;
         }
+        // A refusal during this stop (the recorder was already taken) kept its marker for the pieces this
+        // recorder handed over: stop has settled now, so clear it like stopQueuedSends does.
+        if (stoppedAsFailedRef.current?.generation === tailGeneration) stoppedAsFailedRef.current = null;
       }
       await chainRef.current.catch(() => undefined);
       syncDraining();

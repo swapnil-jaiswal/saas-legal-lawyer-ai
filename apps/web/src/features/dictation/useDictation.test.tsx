@@ -1398,6 +1398,7 @@ describe('useDictation', () => {
 
   it('records a stopped recording\'s last piece as failed once when a new recording starts before it arrives', async () => {
     let oldOnPiece: ((audio: AudioPiece) => void) | null = null;
+    let releaseStop: (() => void) | null = null;
     const send = vi.fn(async (audio: AudioPiece): Promise<DictationPieceResult> => {
       if (audio.bytes[0] === 5) return ok('fresh', 30);
       return { ok: false, error: 'signed_out' };
@@ -1405,14 +1406,20 @@ describe('useDictation', () => {
     const host = makeRecorderHost();
     const timers = makeTimers();
     const finalPiece = piece(4);
+    let stopCalls = 0;
     const deps: UseDictationDeps = {
       createRecorder: (options) => {
         const inner = host.createRecorder(options);
         return {
           mime: inner.mime,
           start: inner.start,
-          stop: vi.fn(async () => {
-            oldOnPiece = options.onPiece;
+          stop: vi.fn(() => {
+            stopCalls += 1;
+            if (stopCalls > 1) return Promise.resolve();
+            return new Promise<void>((resolve) => {
+              oldOnPiece = options.onPiece;
+              releaseStop = resolve;
+            });
           }),
         };
       },
@@ -1431,14 +1438,12 @@ describe('useDictation', () => {
     });
     expect(result.current.state).toBe('error');
     expect(result.current.failedCount).toBe(2);
-    // A new recording starts before the stopped recorder has handed over its final piece.
+    // A new recording starts before the stopped recorder's stop() has settled and handed over its final piece.
     await act(async () => {
       await result.current.start();
     });
     expect(result.current.state).toBe('recording');
     await act(async () => {
-      oldOnPiece?.(finalPiece);
-      // A repeated hand-over of the same stopped piece is never recorded twice.
       oldOnPiece?.(finalPiece);
       await flush();
     });
@@ -1446,6 +1451,17 @@ describe('useDictation', () => {
     expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(3);
     expect(result.current.parts.every((part) => part.error === 'signed_out')).toBe(true);
     expect(Array.from(finalPiece.bytes)).toEqual([4, 4, 4, 4]);
+    // Once that stop() has settled, a further report on the stopped generation is dropped, never recorded twice.
+    await act(async () => {
+      releaseStop?.();
+      await flush();
+    });
+    await act(async () => {
+      oldOnPiece?.(finalPiece);
+      await flush();
+    });
+    expect(result.current.failedCount).toBe(3);
+    expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(3);
     // The new recording goes on normally.
     await act(async () => {
       host.emit(piece(5));
@@ -1773,7 +1789,9 @@ describe('useDictation', () => {
     expect(result.current.error).toBe('still_recording');
   });
 
-  it('keeps an unreadable final piece as a failed part when a refusal stops the queue', async () => {
+  // SL-opus NEW MEDIUM 2: the recorder can report two pieces on the stopped generation (a rotated session whose
+  // read stalled and the active session). Every one of them is kept as a failed part, in spoken order.
+  const refusalPiecesCase = async (report: (host: RecorderHost) => void) => {
     const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: 'paused', secondsLeft: 0 }));
     const host = makeRecorderHost();
     const timers = makeTimers();
@@ -1788,9 +1806,7 @@ describe('useDictation', () => {
       await result.current.start();
     });
     host.stop.mockImplementation(async () => {
-      host.emitPieceFailed(2_000);
-      // A repeated report of the same stopped piece is never recorded twice.
-      host.emitPieceFailed(2_000);
+      report(host);
       return undefined;
     });
     await act(async () => {
@@ -1799,14 +1815,69 @@ describe('useDictation', () => {
     });
     expect(send).toHaveBeenCalledTimes(1);
     expect(result.current.state).toBe('paused');
-    expect(result.current.failedCount).toBe(2);
     const gaps = result.current.parts.filter((part) => part.state === 'failed');
-    expect(gaps).toHaveLength(2);
+    expect(gaps.length).toBe(result.current.failedCount);
     expect(gaps.every((part) => part.error === 'paused')).toBe(true);
-    expect(gaps[1]).toMatchObject({ startMs: 5_000, endMs: 7_000, error: 'paused' });
+    return { gaps, result };
+  };
+
+  it('keeps an unreadable then a readable piece reported after a refusal stops the queue as failed parts', async () => {
+    const readable = piece(2, 3_000);
+    const { gaps } = await refusalPiecesCase((host) => {
+      host.emitPieceFailed(2_000);
+      host.emit(readable);
+    });
+    expect(gaps.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 5_000],
+      [5_000, 7_000],
+      [7_000, 10_000],
+    ]);
+    expect(Array.from(readable.bytes)).toEqual([2, 2, 2, 2]);
   });
 
-  it('drops an unreadable final piece reported after the advocate discarded or the queue was halted', async () => {
+  it('keeps two readable pieces reported after a refusal stops the queue as failed parts in order', async () => {
+    const first = piece(2, 3_000);
+    const second = piece(3, 2_000);
+    const { gaps } = await refusalPiecesCase((host) => {
+      host.emit(first);
+      host.emit(second);
+    });
+    expect(gaps.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 5_000],
+      [5_000, 8_000],
+      [8_000, 10_000],
+    ]);
+    expect(Array.from(first.bytes)).toEqual([2, 2, 2, 2]);
+    expect(Array.from(second.bytes)).toEqual([3, 3, 3, 3]);
+  });
+
+  it('keeps a readable then an unreadable piece reported after a refusal stops the queue as failed parts', async () => {
+    const readable = piece(2, 3_000);
+    const { gaps } = await refusalPiecesCase((host) => {
+      host.emit(readable);
+      host.emitPieceFailed(2_000);
+    });
+    expect(gaps.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 5_000],
+      [5_000, 8_000],
+      [8_000, 10_000],
+    ]);
+    expect(Array.from(readable.bytes)).toEqual([2, 2, 2, 2]);
+  });
+
+  it('keeps two unreadable pieces reported after a refusal stops the queue as failed parts', async () => {
+    const { gaps } = await refusalPiecesCase((host) => {
+      host.emitPieceFailed(2_000);
+      host.emitPieceFailed(3_000);
+    });
+    expect(gaps.map((part) => [part.startMs, part.endMs])).toEqual([
+      [0, 5_000],
+      [5_000, 7_000],
+      [7_000, 10_000],
+    ]);
+  });
+
+  it('drops an unreadable or readable final piece reported after the advocate discarded or the queue was halted', async () => {
     for (const act_ of ['discard', 'halt'] as const) {
       const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: 'signed_out' }));
       const host = makeRecorderHost();
@@ -1833,6 +1904,7 @@ describe('useDictation', () => {
       });
       await act(async () => {
         host.emitPieceFailed(2_000);
+        host.emit(piece(2, 3_000));
         await flush();
       });
       expect(result.current.failedCount).toBe(act_ === 'discard' ? 0 : 1);
