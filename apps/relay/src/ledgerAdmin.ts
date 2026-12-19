@@ -12,11 +12,13 @@
 //   adminDone:<idempotencyId>        {response, kvStep, outcome, atMs, bodyHash, seq?}
 //   adminAllowLatest:<email>         {idempotencyId, change, atMs, seq}: the latest allow-list change finished ok
 //   adminAllowSeq:<email>            number: the last order number given to a change of the email
-//   adminAllowBusy:<email>           {idempotencyId, seq, atMs}: the one allow-list change in flight for the email
-//                                    (younger than 60 s: another change's first allowStart is refused 'busy') (SG7)
-//   SG8: no allow:<email> KV write ever happens unless the writing request holds that email's lock. The route's
-//   own step runs between allowStart and allowFinish; a repair (conflict with latest) takes the lock under the
-//   superseded request's own id and releases it with allowRepairDone (only when that id still holds it).
+//   adminAllowBusy:<email>           {idempotencyId, seq, atMs, token}: the one allow-list REQUEST in flight for
+//                                    the email (younger than 60 s: any other request, even a copy of the same
+//                                    idempotencyId, is refused 'busy') (SG7, SG9)
+//   SG8/SG9: no allow:<email> KV write ever happens unless the writing request holds that email's lock. The DO
+//   grants the lock with a random per-request token (crypto.randomUUID) and returns it to the route in the
+//   allowStart ok or conflict answer; allowFinish and allowRepairDone carry it and release only when it matches.
+//   A request whose token does not match gets busy and writes nothing.
 // A stored value of the wrong shape, negative or not a safe integer makes the op throw and write nothing.
 // Every answer carries counts and emails only: never a matter id, a document id or a grant.
 import type { Limits, MonthKey } from '@arzi/core/types'
@@ -250,7 +252,10 @@ function readAllowLatest(values: ReadonlyMap<string, unknown>, read: AllowLatest
   const latest = findLatestAllowChange(values, read.email)
   return { ok: true, value: { latest } } as unknown as ReadResult
 }
-type Refusal = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' | 'conflict' | 'busy'; latest?: LatestAllow }
+type Refusal = {
+  ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' | 'conflict' | 'busy';
+  latest?: LatestAllow; lockToken?: string
+}
 const refused = (reason: Refusal['reason'], latest?: LatestAllow): { result: Refusal; writes: Map<string, unknown> } =>
   ({ result: latest === undefined ? { ok: false, reason } : { ok: false, reason, latest }, writes: new Map() })
 
@@ -276,40 +281,62 @@ function doneSeq(done: { seq?: unknown }): number {
 }
 
 /**
- * SG7: true when another allow-list change holds this email's in-flight lock (adminAllowBusy:<email>) and the lock
- * is still younger than ALLOW_BUSY_MS. A first allowStart (or a retry of another change) then answers refusal 'busy'
- * and writes nothing, never touching KV. After ALLOW_BUSY_MS the lock is stale and the existing seq order plus the
- * route's supersede-and-repair stay as the second line (the stale change is older by seq).
+ * SG7/SG9: true when this email's in-flight lock (adminAllowBusy:<email>) is still younger than ALLOW_BUSY_MS.
+ * The lock belongs to one REQUEST: any other request for the email, including a retry copy of the same
+ * idempotencyId, is refused 'busy' while a fresh lock is held. Only the lock's own token (allowFinish,
+ * allowRepairDone) or a takeover after ALLOW_BUSY_MS may use it.
  */
-function allowBusy(values: ReadonlyMap<string, unknown>, email: string, idempotencyId: string, nowMs: number): boolean {
-  const lock = findAllowBusy(values, email)
-  return lock !== null && lock.idempotencyId !== idempotencyId && nowMs - lock.atMs < ALLOW_BUSY_MS
+function lockFresh(lock: { atMs: number } | null, nowMs: number): boolean {
+  return lock !== null && nowMs - lock.atMs < ALLOW_BUSY_MS
+}
+
+/** SG9: the random token of one lock grant (one request). */
+function newLockToken(): string {
+  return crypto.randomUUID()
+}
+
+/** SG9: the lock token a request carries on allowFinish / allowRepairDone, or null when absent or malformed. */
+function carriedToken(act: AdminAct): string | null {
+  const raw = act as unknown as { token?: unknown }
+  return typeof raw.token === 'string' && raw.token.length > 0 ? raw.token : null
+}
+
+/** SG9: the stored lock record a grant writes. */
+function lockRecord(idempotencyId: string, seq: number, nowMs: number, token: string) {
+  return { idempotencyId, seq, atMs: nowMs, token }
 }
 
 /**
- * SG8: the repair path must hold the email's lock too. When an older change's allowStart retry or allowFinish is
- * answered conflict, the request first checks the lock: while another change holds it fresh, the answer is busy
- * (no repair, nothing written). Otherwise the conflict takes the lock under the superseded request's own id (own
- * seq, now as atMs; a lock it already holds is kept) and returns conflict with the latest completed change. The
- * route then does the repair KV write(s) and fence, and calls allowRepairDone to release the lock.
+ * SG8/SG9: the repair path must hold the email's lock too. When an older change's allowStart retry or allowFinish
+ * is answered conflict, the request first checks the lock: while a fresh lock is held by another request (another
+ * token) the answer is busy (no repair, nothing written). A request that already holds the lock (its token matches)
+ * keeps it. Otherwise the conflict takes the lock under the superseded request's own id and seq with a NEW random
+ * token, returned to the route, which does the repair KV write(s) and fence and releases it with allowRepairDone.
  */
 function conflictWithLock(values: ReadonlyMap<string, unknown>, email: string, idempotencyId: string, ownSeq: number,
-  latest: LatestAllow, nowMs: number): { result: Refusal; writes: Map<string, unknown> } {
-  if (allowBusy(values, email, idempotencyId, nowMs)) return refused('busy')
-  const writes = new Map<string, unknown>()
+  latest: LatestAllow, nowMs: number, presentedToken: string | null): { result: Refusal; writes: Map<string, unknown> } {
   const lock = findAllowBusy(values, email)
-  if (lock === null || lock.idempotencyId !== idempotencyId) {
-    writes.set(adminAllowBusyKey(email), { idempotencyId, seq: ownSeq >= 1 ? ownSeq : 1, atMs: nowMs })
+  const heldByThis = lock !== null && presentedToken !== null && lock.token === presentedToken
+  if (lockFresh(lock, nowMs) && !heldByThis) return refused('busy')
+  const writes = new Map<string, unknown>()
+  let token: string
+  if (heldByThis) {
+    token = lock.token
+  } else {
+    token = newLockToken()
+    writes.set(adminAllowBusyKey(email), lockRecord(idempotencyId, ownSeq >= 1 ? ownSeq : 1, nowMs, token))
   }
-  return { result: { ok: false, reason: 'conflict', latest }, writes }
+  return { result: { ok: false, reason: 'conflict', latest, lockToken: token }, writes }
 }
 
 /** The shared AdminAct union does not name allowRepairDone; the route casts the act and this file handles it. */
-type AllowRepairDoneAct = { act: 'allowRepairDone'; email: string }
+type AllowRepairDoneAct = { act: 'allowRepairDone'; email: string; token?: unknown }
 function asRepairDone(act: AdminAct): AllowRepairDoneAct | null {
-  const raw = act as unknown as { act?: unknown; email?: unknown }
+  const raw = act as unknown as { act?: unknown; email?: unknown; token?: unknown }
   if (raw.act !== 'allowRepairDone') return null
-  return { act: 'allowRepairDone', email: typeof raw.email === 'string' ? raw.email : '' }
+  const done: AllowRepairDoneAct = { act: 'allowRepairDone', email: typeof raw.email === 'string' ? raw.email : '' }
+  if (raw.token !== undefined) done.token = raw.token
+  return done
 }
 
 /**
@@ -408,8 +435,13 @@ const actUse = (act: AdminAct): GateUse => {
 const auditActionOf = (change: 'add' | 'remove'): AuditAction => change === 'add' ? 'allow-add' : 'allow-remove'
 const kvStepOf = (change: 'add' | 'remove'): KvStep => change === 'add' ? 'put' : 'delete'
 
-function okAct(value: AdminActResponse<number | boolean>, kvStep: KvStep, writes: Map<string, unknown>) {
-  return { result: { ok: true as const, value, kvStep }, writes }
+/** SG9: an ok answer may carry the lock token this request was granted (allowStart ok). */
+function okAct(value: AdminActResponse<number | boolean>, kvStep: KvStep, writes: Map<string, unknown>,
+  lockToken?: string) {
+  const result = lockToken === undefined
+    ? { ok: true as const, value, kvStep }
+    : { ok: true as const, value, kvStep, lockToken }
+  return { result, writes }
 }
 
 function applyGiveBonus(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'giveBonus' }>,
@@ -487,8 +519,10 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   const seq = readCounter(values, adminAllowSeqKey(act.email)) + 1
   if (!Number.isSafeInteger(seq)) throw unreadable(adminAllowSeqKey(act.email))
   writes.set(adminAllowSeqKey(act.email), seq)
-  // SG7: the change takes the email's in-flight lock; allowFinish of this holder (ok or kv_failed) releases it.
-  writes.set(adminAllowBusyKey(act.email), { idempotencyId, seq, atMs: nowMs })
+  // SG7/SG9: the change takes the email's in-flight lock, granted with this request's own random token. allowFinish
+  // of this holder (ok or kv_failed) releases it only while the token it carries matches.
+  const token = newLockToken()
+  writes.set(adminAllowBusyKey(act.email), lockRecord(idempotencyId, seq, nowMs, token))
   // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: 'started',
@@ -497,7 +531,7 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   for (const [key, value] of auditWrites.writes) writes.set(key, value)
   const response: AdminActResponse<boolean> = { result: 'applied', before, after }
   writes.set(adminDoneKey(idempotencyId), { response, kvStep, outcome: 'started', atMs: nowMs, bodyHash, seq })
-  return okAct(response, kvStep, writes)
+  return okAct(response, kvStep, writes, token)
 }
 
 function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'allowFinish' }>,
@@ -507,16 +541,20 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   const done = findDone(values, idempotencyId)
   if (done === null) return refused('bad_request')
   const ownSeq = doneSeq(done as { seq?: unknown })
-  if (done.outcome !== 'ok') {
-    const latest = supersedingChange(values, act.email, ownSeq)
-    // SG8: the repair holds the lock, so it is refused busy while another fresh change holds it.
-    if (latest !== null) return conflictWithLock(values, act.email, idempotencyId, ownSeq, latest, nowMs)
-  }
   const response = done.response
   if (done.outcome === 'ok') {
-    // Already finished: a repeat of the finish answers what the first one did.
+    // Already finished: a repeat of the finish answers what the first one did (no write, no lock needed).
     return okAct({ ...response, result: 'repeat' }, null, new Map(gateWrites))
   }
+  // SG9: the lock belongs to one request. A finish whose token is not the lock's token (absent, replaced after a
+  // stale takeover, or released) gets busy and writes nothing: no done change, no audit row, no latest, no lock.
+  const lock = findAllowBusy(values, act.email)
+  const token = carriedToken(act)
+  if (lock === null || token === null || lock.token !== token) return refused('busy')
+  const latest = supersedingChange(values, act.email, ownSeq)
+  // SG8/SG9: the repair holds the lock, so it is refused busy while another fresh request holds it; this request
+  // keeps its own lock and token for the repair.
+  if (latest !== null) return conflictWithLock(values, act.email, idempotencyId, ownSeq, latest, nowMs, token)
   const kvStep: KvStep = act.outcome === 'ok' ? null : (done.kvStep ?? kvStepOf(act.change))
   const writes = new Map(gateWrites)
   const auditWrites = appendAudit(values, {
@@ -529,23 +567,24 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   if (act.outcome === 'ok') {
     writes.set(adminAllowLatestKey(act.email), { idempotencyId, change: act.change, atMs: nowMs, seq: ownSeq })
   }
-  // SG7: allowFinish (ok or kv_failed) of the lock holder releases the email's in-flight lock. A finish of an older
-  // change never releases a newer holder's lock.
-  const lock = findAllowBusy(values, act.email)
-  if (lock !== null && lock.idempotencyId === idempotencyId) writes.set(adminAllowBusyKey(act.email), null)
+  // SG7/SG9: allowFinish (ok or kv_failed) of the lock's own request releases the email's in-flight lock.
+  writes.set(adminAllowBusyKey(act.email), null)
   return okAct({ ...response, result: 'applied' }, kvStep, writes)
 }
 
 /**
- * SG8: releases the email's in-flight lock after a repair (conflict with latest) only when the superseded request's
- * own id still holds it; writes nothing else (no audit row, no done change, no latest, no KV). A lost release
- * leaves the lock to go stale after ALLOW_BUSY_MS.
+ * SG8/SG9: releases the email's in-flight lock after a repair (conflict with latest) only when the token the
+ * request carries is the lock's own token; a request whose token does not match gets busy and writes nothing. An
+ * allowed release writes nothing else (no audit row, no done change, no latest, no KV). A lost release leaves the
+ * lock to go stale after ALLOW_BUSY_MS.
  */
 function applyAllowRepairDone(values: ReadonlyMap<string, unknown>, act: AllowRepairDoneAct, idempotencyId: string,
   done: NonNullable<ReturnType<typeof findDone>>, gateWrites: Map<string, unknown>) {
-  const writes = new Map(gateWrites)
   const lock = findAllowBusy(values, act.email)
-  if (lock !== null && lock.idempotencyId === idempotencyId) writes.set(adminAllowBusyKey(act.email), null)
+  const token = carriedToken(act as unknown as AdminAct)
+  if (lock === null || token === null || lock.token !== token) return refused('busy')
+  const writes = new Map(gateWrites)
+  writes.set(adminAllowBusyKey(act.email), null)
   return okAct({ ...done.response, result: 'repeat' }, null, writes)
 }
 
@@ -588,26 +627,23 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
       const ownSeq = doneSeq(done as { seq?: unknown })
       const latest = supersedingChange(values, act.email, ownSeq)
       if (latest !== null) {
+        // SG9: a retry carries no token; a repair lock is granted only when the lock is free or stale.
         return stampPinned(
-          conflictWithLock(values, act.email, op.idempotencyId, ownSeq, latest, op.nowMs),
+          conflictWithLock(values, act.email, op.idempotencyId, ownSeq, latest, op.nowMs, null),
           gate.writes, op.session.email,
         )
       }
-      // SG7: the retry of an unfinished change runs under the email's in-flight lock so no other change's KV step
-      // can race its outstanding one. The holder keeps its lock (and its start time); a retry of a change whose
-      // lock was released takes the lock when it is free or stale, and is refused busy while another fresh change
-      // holds it.
-      if (allowBusy(values, act.email, op.idempotencyId, op.nowMs)) return refused('busy')
+      // SG7/SG9: the retry of an unfinished change runs under the email's in-flight lock so no other request's KV
+      // step can race its outstanding one. The lock belongs to one request: any fresh lock, even one held under this
+      // same idempotencyId by another copy, is refused busy. A retry that finds the lock free or stale takes it
+      // with a new random token and returns that token to its route.
       const lock = findAllowBusy(values, act.email)
+      if (lockFresh(lock, op.nowMs)) return refused('busy')
       const writes = new Map(gate.writes)
-      if (lock === null || lock.idempotencyId !== op.idempotencyId) {
-        const ownSeq = doneSeq(done as { seq?: unknown })
-        writes.set(adminAllowBusyKey(act.email), {
-          idempotencyId: op.idempotencyId, seq: ownSeq >= 1 ? ownSeq : 1, atMs: op.nowMs,
-        })
-      }
+      const token = newLockToken()
+      writes.set(adminAllowBusyKey(act.email), lockRecord(op.idempotencyId, ownSeq >= 1 ? ownSeq : 1, op.nowMs, token))
       return stampPinned(
-        okAct({ ...done.response, result: 'repeat' }, done.kvStep, writes),
+        okAct({ ...done.response, result: 'repeat' }, done.kvStep, writes, token),
         gate.writes, op.session.email,
       )
     }
@@ -617,9 +653,9 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
       gate.writes, op.session.email,
     )
   }
-  // SG7: a first allowStart for an email whose in-flight lock another change holds (younger than ALLOW_BUSY_MS) is
+  // SG7/SG9: a first allowStart for an email whose in-flight lock any request holds (younger than ALLOW_BUSY_MS) is
   // refused busy before any write or counter: nothing stored, nothing audited, no order number.
-  if (act.act === 'allowStart' && allowBusy(values, act.email, op.idempotencyId, op.nowMs)) return refused('busy')
+  if (act.act === 'allowStart' && lockFresh(findAllowBusy(values, act.email), op.nowMs)) return refused('busy')
   // 3. The rate counters, only for a first call.
   const rate = rateCheck(values, { sub: op.session.sub, nowMs: op.nowMs, use: actUse(act) })
   if (!rate.result.ok) return refused(rate.result.reason)

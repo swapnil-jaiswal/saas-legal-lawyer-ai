@@ -570,9 +570,11 @@ describe('handleAdminRoute: pause', () => {
 })
 
 describe('handleAdminRoute: allow-add and allow-remove', () => {
+  /** SG9: the lock token the fake DO grants to each request (a real DO returns crypto.randomUUID()). */
+  const LOCK_TOKEN = '11111111-1111-4111-8111-111111111111'
   const kvStepAct = (kvStep: KvStep, value: AdminActResponse<boolean> = { result: 'applied', before: false, after: true }): AdminLedger['act'] =>
     async (_session, _nowMs, _idempotencyId, act) => act.act === 'allowStart'
-      ? { ok: true, value, kvStep }
+      ? { ok: true, value, kvStep, lockToken: LOCK_TOKEN }
       : { ok: true, value: { result: 'applied', before: false, after: true }, kvStep: null }
 
   it('allow-add audits started, puts allow:<email> with the word approved, then records ok', async () => {
@@ -585,7 +587,9 @@ describe('handleAdminRoute: allow-add and allow-remove', () => {
     expect(mem.store.get(('allow:new' + '@' + 'example.com'))).toBe('approved')
     expect(ledger.act.mock.calls.map((c) => (c[3] as { act: string }).act)).toEqual(['allowStart', 'allowFinish'])
     expect(ledger.act.mock.calls[0]?.[3]).toEqual({ act: 'allowStart', change: 'add', email: ('new' + '@' + 'example.com'), account: null })
-    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: ('new' + '@' + 'example.com'), outcome: 'ok' })
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({
+      act: 'allowFinish', change: 'add', email: ('new' + '@' + 'example.com'), outcome: 'ok', token: LOCK_TOKEN,
+    })
     expect(ledger.removeAccess).not.toHaveBeenCalled()
   })
 
@@ -593,7 +597,7 @@ describe('handleAdminRoute: allow-add and allow-remove', () => {
     const mem = memoryKv(baseEntries({ [('allow:new' + '@' + 'example.com')]: 'approved' }))
     const ledger = fakeLedger({
       act: async (_s, _n, _id, act) => act.act === 'allowStart'
-        ? { ok: true, value: { result: 'repeat', before: false, after: true }, kvStep: 'put' }
+        ? { ok: true, value: { result: 'repeat', before: false, after: true }, kvStep: 'put', lockToken: LOCK_TOKEN }
         : { ok: true, value: { result: 'repeat', before: false, after: true }, kvStep: null },
     })
     const res = await handleAdminRoute(
@@ -633,7 +637,9 @@ describe('handleAdminRoute: allow-add and allow-remove', () => {
     expect(await res.json()).toEqual({ result: 'applied', before: true, after: true })
     expect(mem.store.get('allow:' + ADVOCATE)).toBe(JSON.stringify({ sub: ADVOCATE_SUB }))
     expect(ledger.act.mock.calls.map((c) => (c[3] as { act: string }).act)).toEqual(['allowStart', 'allowFinish'])
-    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: ADVOCATE, outcome: 'ok' })
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({
+      act: 'allowFinish', change: 'add', email: ADVOCATE, outcome: 'ok', token: LOCK_TOKEN,
+    })
   })
 
   it('a failed KV put answers 503 and records kv_failed', async () => {
@@ -644,7 +650,9 @@ describe('handleAdminRoute: allow-add and allow-remove', () => {
       post('allow-add', { email: ('new' + '@' + 'example.com'), idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
     expect(res.status).toBe(503)
     expect(await errorCode(res)).toBe('upstream_unavailable')
-    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: ('new' + '@' + 'example.com'), outcome: 'kv_failed' })
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({
+      act: 'allowFinish', change: 'add', email: ('new' + '@' + 'example.com'), outcome: 'kv_failed', token: LOCK_TOKEN,
+    })
     expect(mem.store.has(('allow:new' + '@' + 'example.com'))).toBe(false)
   })
 
@@ -652,7 +660,7 @@ describe('handleAdminRoute: allow-add and allow-remove', () => {
     const mem = memoryKv(baseEntries())
     const ledger = fakeLedger({
       act: async (_s, _n, _id, act) => act.act === 'allowStart'
-        ? { ok: true, value: { result: 'applied', before: true, after: false }, kvStep: 'delete' }
+        ? { ok: true, value: { result: 'applied', before: true, after: false }, kvStep: 'delete', lockToken: LOCK_TOKEN }
         : { ok: true, value: { result: 'applied', before: true, after: false }, kvStep: null },
     })
     const res = await handleAdminRoute(
@@ -664,7 +672,9 @@ describe('handleAdminRoute: allow-add and allow-remove', () => {
     expect(mem.store.has('allow:' + ADVOCATE)).toBe(false)
     expect(mem.store.get('bind:' + ADVOCATE)).toBe(JSON.stringify({ sub: ADVOCATE_SUB }))
     expect(ledger.act.mock.calls[0]?.[3]).toEqual({ act: 'allowStart', change: 'remove', email: ADVOCATE, account: ADVOCATE_SUB })
-    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'remove', email: ADVOCATE, outcome: 'ok' })
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({
+      act: 'allowFinish', change: 'remove', email: ADVOCATE, outcome: 'ok', token: LOCK_TOKEN,
+    })
   })
 
   it('a removeAccess failure answers 503 and leaves the KV approval alone for the retry', async () => {
@@ -1116,7 +1126,9 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     expect(mem.puts()).toBe(putsWhileHeld)
     expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
     expect(values.has('adminDone:' + OTHER_ID)).toBe(false)
-    expect(values.get('adminAllowBusy:' + NEW_ADVOCATE)).toEqual({ idempotencyId: ID, seq: 1, atMs: NOW_MS })
+    expect(values.get('adminAllowBusy:' + NEW_ADVOCATE)).toEqual({
+      idempotencyId: ID, seq: 1, atMs: NOW_MS, token: expect.any(String),
+    })
     // 3. The add completes; KV equals the latest completed change and the lock is released.
     hold.release()
     const add = await addP
@@ -1243,7 +1255,9 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     const retryP = handleAdminRoute(
       post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
     await holdRepair.reached
-    expect(values.get('adminAllowBusy:' + GAP)).toEqual({ idempotencyId: ID, seq: 1, atMs: NOW_MS })
+    expect(values.get('adminAllowBusy:' + GAP)).toEqual({
+      idempotencyId: ID, seq: 1, atMs: NOW_MS, token: expect.any(String),
+    })
     // 4. Decision (SG8): the repair now holds the lock, so a newer add C is refused busy (before SG8 it started).
     const blockedC = await handleAdminRoute(
       post('allow-add', { email: GAP, idempotencyId: THIRD_ID }),
@@ -1386,8 +1400,9 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     const mem = memoryKv(entries())
     const hkv = holdNthKv(mem.kv)
     const { ledger, values } = pureLedger()
-    // Get #1 of allow:<email> is the route's advocateRef read; a post-finish re-apply get would be #2 (held here).
-    const hold = hkv.arm('get', 2, 'allow:' + NEW_ADVOCATE)
+    // Get #1 of allow:<email> is the route's advocateRef read; get #2 is the SG9 re-read taken under the lock
+    // before the put; a post-finish re-apply get would be #3 (held here).
+    const hold = hkv.arm('get', 3, 'allow:' + NEW_ADVOCATE)
     const addP = handleAdminRoute(
       post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(hkv.kv, ledger), 'allow-add')
     const first = await Promise.race([addP.then(() => 'done' as const), hold.reached.then(() => 'held' as const)])
@@ -1488,7 +1503,9 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     expect(retry.status).toBe(409)
     expect(await errorCode(retry)).toBe('conflict')
     expect(mem.store.has('allow:' + GAP)).toBe(false)
-    expect(values.get('adminAllowBusy:' + GAP)).toEqual({ idempotencyId: ID, seq: 1, atMs: NOW_MS })
+    expect(values.get('adminAllowBusy:' + GAP)).toEqual({
+      idempotencyId: ID, seq: 1, atMs: NOW_MS, token: expect.any(String),
+    })
     // 4. At 59 s a new change is refused busy.
     clock = NOW_MS + 59_000
     const blocked = await handleAdminRoute(
@@ -1519,6 +1536,195 @@ describe('handleAdminRoute: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     expect([a.status, r.status, a2.status]).toEqual([200, 200, 200])
     expect(mem.store.get('allow:' + NEW_ADVOCATE)).toBe('approved')
     expect(values.get('adminAllowLatest:' + NEW_ADVOCATE)).toMatchObject({ idempotencyId: THIRD_ID, change: 'add', seq: 3 })
+    expect(values.has('adminAllowBusy:' + NEW_ADVOCATE)).toBe(false)
+  })
+
+  // ---- SG9: the skip decided under the lock (MEDIUM D); the lock belongs to one request (MEDIUM E / HIGH 1) ----
+
+  /** Holds the first act call matching kind and idempotencyId until released, never hanging other calls. */
+  function holdAct(ledger: AdminLedger, kind: string, idempotencyId: string) {
+    const target = ledger as unknown as { act: AdminLedger['act'] }
+    const base = target.act.bind(ledger)
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let arrived: () => void = () => undefined
+    const reached = new Promise<void>((resolve) => { arrived = resolve })
+    let armed = true
+    target.act = async (session, nowMs, id, act, bodyHash) => {
+      if (armed && (act as unknown as { act?: unknown }).act === kind && id === idempotencyId) {
+        armed = false
+        arrived()
+        await gate
+      }
+      return base(session, nowMs, id, act, bodyHash)
+    }
+    return { reached, release: () => release() }
+  }
+
+  it('S1 (SG9 MEDIUM D): an add that read an existing allow record before a remove puts it back under the lock', async () => {
+    const mem = memoryKv(entries())
+    mem.store.set('allow:' + NEW_ADVOCATE, 'approved')
+    const { ledger, values } = pureLedger()
+    // The add reads allow:<email> present (alreadyAllowed true), then is held before its allowStart.
+    const hold = holdAct(ledger, 'allowStart', ID)
+    const addP = handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    await hold.reached
+    // A remove runs whole in the gap: 200 and allow:<email> is absent.
+    const remove = await handleAdminRoute(
+      post('allow-remove', { email: NEW_ADVOCATE, idempotencyId: OTHER_ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(remove.status).toBe(200)
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    // The add is released: it takes the lock, re-reads allow:<email> (absent) and puts it.
+    hold.release()
+    const add = await addP
+    expect(add.status).toBe(200)
+    expect(await add.json()).toEqual({ result: 'applied', before: true, after: true })
+    expect(mem.store.get('allow:' + NEW_ADVOCATE)).toBe('approved')
+    expect(values.get('adminAllowLatest:' + NEW_ADVOCATE)).toMatchObject({ idempotencyId: ID, change: 'add', seq: 2 })
+    expect(values.has('adminAllowBusy:' + NEW_ADVOCATE)).toBe(false)
+  })
+
+  it('R3 (SG9 HIGH 1): a duplicate retry of a superseded repair is answered busy and releases nothing', async () => {
+    const GAP = ('gap-r3' + '@' + 'example.com')
+    const GAP_SUB = 'sub-gap-r3'
+    const mem = memoryKv(baseEntries({ ['bind:' + GAP]: JSON.stringify({ sub: GAP_SUB }) }))
+    const ckv = controlledKv(mem.kv)
+    const { ledger, values } = pureLedger()
+    // Older add A loses its KV put: done outstanding (seq 1), lock released.
+    mem.failWrites()
+    const add = await handleAdminRoute(
+      post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    expect(add.status).toBe(503)
+    mem.allowWrites()
+    // Remove R completes: latest R (seq 2), lock free, KV absent.
+    const remove = await handleAdminRoute(
+      post('allow-remove', { email: GAP, idempotencyId: OTHER_ID }), env, depsFor(ckv.kv, ledger), 'allow-remove')
+    expect(remove.status).toBe(200)
+    expect(mem.store.has('allow:' + GAP)).toBe(false)
+    // Copy 1 of A's retry: conflict(R) takes the repair lock; its repair delete is held in flight.
+    const holdRepair = ckv.armHold('delete')
+    const copy1P = handleAdminRoute(
+      post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    await holdRepair.reached
+    expect(values.get('adminAllowBusy:' + GAP)).toMatchObject({ idempotencyId: ID, seq: 1 })
+    // Copy 2 of the same retry (same idempotencyId): the lock is held fresh by copy 1's token: busy, no writes.
+    const putsBefore = mem.puts()
+    const copy2 = await handleAdminRoute(
+      post('allow-add', { email: GAP, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    expect(copy2.status).toBe(409)
+    expect(await errorCode(copy2)).toBe('busy')
+    expect(mem.puts()).toBe(putsBefore)
+    expect(mem.store.has('allow:' + GAP)).toBe(false)
+    expect(values.get('adminAllowBusy:' + GAP)).toMatchObject({ idempotencyId: ID, seq: 1 })
+    // Copy 1 finishes: repairs to the latest remove, answers 409 and releases its own lock.
+    holdRepair.release()
+    const copy1 = await copy1P
+    expect(copy1.status).toBe(409)
+    expect(await errorCode(copy1)).toBe('conflict')
+    expect(mem.store.has('allow:' + GAP)).toBe(false)
+    expect(values.get('adminAllowLatest:' + GAP)).toMatchObject({ idempotencyId: OTHER_ID, change: 'remove', seq: 2 })
+    expect(values.has('adminAllowBusy:' + GAP)).toBe(false)
+  })
+
+  it('R4 (SG9 HIGH 1): two copies of the same in-flight add: the duplicate is busy, KV equals the latest completed change', async () => {
+    const mem = memoryKv(entries())
+    const ckv = controlledKv(mem.kv)
+    const { ledger, values } = pureLedger()
+    // Copy 1 of the add starts (lock token T1) and its KV put is held in flight.
+    const holdPut = ckv.armHold('put')
+    const copy1P = handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    await holdPut.reached
+    const lockWhileHeld = values.get('adminAllowBusy:' + NEW_ADVOCATE)
+    // Copy 2 (same idempotencyId) arrives while copy 1's lock is fresh: busy, no KV write, no second lock.
+    const putsBefore = mem.puts()
+    const copy2 = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(ckv.kv, ledger), 'allow-add')
+    expect(copy2.status).toBe(409)
+    expect(await errorCode(copy2)).toBe('busy')
+    expect(mem.puts()).toBe(putsBefore)
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    expect(values.get('adminAllowBusy:' + NEW_ADVOCATE)).toEqual(lockWhileHeld)
+    // Copy 1's put lands and it finishes 200: KV equals the latest completed change.
+    holdPut.release()
+    const copy1 = await copy1P
+    expect(copy1.status).toBe(200)
+    expect(mem.store.get('allow:' + NEW_ADVOCATE)).toBe('approved')
+    expect(values.get('adminAllowLatest:' + NEW_ADVOCATE)).toMatchObject({ idempotencyId: ID, change: 'add', seq: 1 })
+    expect(values.has('adminAllowBusy:' + NEW_ADVOCATE)).toBe(false)
+    // A later remove completes: KV stays equal to the latest completed change (absent).
+    const remove = await handleAdminRoute(
+      post('allow-remove', { email: NEW_ADVOCATE, idempotencyId: OTHER_ID }), env, depsFor(ckv.kv, ledger), 'allow-remove')
+    expect(remove.status).toBe(200)
+    expect(values.get('adminAllowLatest:' + NEW_ADVOCATE)).toMatchObject({ idempotencyId: OTHER_ID, change: 'remove', seq: 2 })
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+  })
+
+  it('SJR-opus overlapping same-id retry (SG9 MEDIUM E): an in-flight remove retry is busy, no removeAccess, KV matches latest', async () => {
+    const mem = memoryKv(entries())
+    const { ledger, removed, values } = pureLedger()
+    // X1 removes: its KV delete runs, then its allowFinish is held in flight (lock token T1 fresh, removeAccess done).
+    const hold = holdFinish(ledger, ID)
+    const x1P = handleAdminRoute(
+      post('allow-remove', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    await hold.reached
+    expect(removed).toEqual([NEW_SUB])
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    const putsBefore = mem.puts()
+    // X2, a retry with the same idempotencyId while X1's lock is fresh: busy, no second removeAccess, no KV write.
+    const x2 = await handleAdminRoute(
+      post('allow-remove', { email: NEW_ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(x2.status).toBe(409)
+    expect(await errorCode(x2)).toBe('busy')
+    expect(removed).toEqual([NEW_SUB])
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    expect(putsBefore).toBe(0)
+    // X1 finishes 200, releases its lock: KV equals the latest completed change (the remove).
+    hold.release()
+    const x1 = await x1P
+    expect(x1.status).toBe(200)
+    expect(mem.store.has('allow:' + NEW_ADVOCATE)).toBe(false)
+    expect(values.get('adminAllowLatest:' + NEW_ADVOCATE)).toMatchObject({ idempotencyId: ID, change: 'remove', seq: 1 })
+    expect(values.has('adminAllowBusy:' + NEW_ADVOCATE)).toBe(false)
+  })
+
+  it('SG9: a lost finish retried after 61 s takes a new token and completes; while fresh the retry is busy', async () => {
+    const mem = memoryKv(entries())
+    const { ledger, values } = pureLedger()
+    let clock = NOW_MS
+    const deps = () => depsAt(mem.kv, ledger, () => clock)
+    // The first request's allowFinish is lost on the wire: 503, lock stays with its token, KV put already landed.
+    const realAct = ledger.act.bind(ledger)
+    let loseFinish = true
+    ;(ledger as unknown as { act: AdminLedger['act'] }).act = async (s, n, id, a, bodyHash) => {
+      if (loseFinish && (a as unknown as { act?: unknown }).act === 'allowFinish' && id === ID) {
+        loseFinish = false
+        throw new Error('do unreachable')
+      }
+      return realAct(s, n, id, a, bodyHash)
+    }
+    const first = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, deps(), 'allow-add')
+    expect(first.status).toBe(503)
+    expect(mem.store.get('allow:' + NEW_ADVOCATE)).toBe('approved')
+    const firstLock = values.get('adminAllowBusy:' + NEW_ADVOCATE) as { token?: string }
+    expect(firstLock).toMatchObject({ idempotencyId: ID, seq: 1, atMs: NOW_MS })
+    expect(typeof firstLock.token).toBe('string')
+    // At 1 s the lock is still fresh: the retry is answered busy and changes nothing.
+    clock = NOW_MS + 1000
+    const busy = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, deps(), 'allow-add')
+    expect(busy.status).toBe(409)
+    expect(await errorCode(busy)).toBe('busy')
+    expect(values.get('adminAllowBusy:' + NEW_ADVOCATE)).toEqual(firstLock)
+    // At 61 s the lock is stale: the retry takes a new token (the lock note is rewritten) and completes 200.
+    clock = NOW_MS + 61_000
+    const retry = await handleAdminRoute(
+      post('allow-add', { email: NEW_ADVOCATE, idempotencyId: ID }), env, deps(), 'allow-add')
+    expect(retry.status).toBe(200)
+    expect(mem.store.get('allow:' + NEW_ADVOCATE)).toBe('approved')
+    expect(values.get('adminAllowLatest:' + NEW_ADVOCATE)).toMatchObject({ idempotencyId: ID, change: 'add', seq: 1 })
     expect(values.has('adminAllowBusy:' + NEW_ADVOCATE)).toBe(false)
   })
 })

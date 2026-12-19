@@ -7,9 +7,12 @@
 // already completed: the DO took the email's lock under this request's id, this route re-applies the latest
 // change's KV step under that lock and releases it with allowRepairDone (SG8), then answers 409. A 409 busy means
 // nothing was written at all.
-// SG8: no allow:<email> KV write ever happens unless the writing request holds that email's lock in the DO. The
-// route's own step runs between allowStart and allowFinish (which releases the lock); there is no post-finish
-// re-apply. A repair (conflict with latest) is written only while the DO has taken the lock for it.
+// SG8/SG9: no allow:<email> KV write ever happens unless the writing request holds that email's lock in the DO.
+// The DO grants the lock with a random per-request token (returned in the allowStart ok or conflict answer); the
+// route carries that token on allowFinish and allowRepairDone, which release only when it matches. The route's own
+// step runs between allowStart and allowFinish; there is no post-finish re-apply. A repair (conflict with latest)
+// is written only while the DO has taken the lock for it. A request without the lock's token gets busy and writes
+// nothing to KV and runs no removeAccess.
 // Answers carry counts, emails and flags only: never a matter id, a document id, a grant or a token.
 //
 // Fix AF1 (shared contract): /nonce answers a stateless signed nonce and writes nothing anywhere; sign-out asks the DO
@@ -274,6 +277,12 @@ async function mirrorPinOnce(answer: { pinnedNow?: boolean }, kv: KVNamespace, s
 /** The latest completed allow-list change a DO conflict refusal carries (SFR N1); seq is its order (SG6). */
 type ConflictLatest = { idempotencyId: string; change: 'add' | 'remove'; atMs: number; seq: number }
 type ActAnswer = Awaited<ReturnType<AdminLedger['act']>>
+/** SG9: the lock token the DO grants a request on its allowStart ok or conflict answer (the shared answer type does
+ *  not name it yet, so it is checked field by field). Anything else reads null. */
+function lockTokenOf(answer: ActAnswer): string | null {
+  const raw = answer as unknown as { lockToken?: unknown }
+  return typeof raw.lockToken === 'string' && raw.lockToken.length > 0 ? raw.lockToken : null
+}
 /** A conflict refusal may carry the latest completed change; the shared AdminRefused type does not name it, so it is
  *  checked field by field here. Anything else (or an older DO client) reads null. */
 function conflictLatest(answer: ActAnswer): ConflictLatest | null {
@@ -481,6 +490,8 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
   }
   // Fix AF1 (Opus M4, Fable M6): an address already allowed (allow:<email> exists, maybe carrying a pinned sub) is
   // not rewritten. The DO still checks the session and records the act; the answer says before true, after true.
+  // SG9 (MEDIUM D): this first read only shapes the before/after words; whether to put is decided under the lock
+  // (a remove completing between this read and allowStart must not make the add skip its write).
   const alreadyAllowed = change === 'add' && advocate.allowed
   // Only a first application is rewritten to before true/after true; a repeat keeps its stored first answer
   // (fix AF1: Opus M4, Fable M6).
@@ -515,14 +526,14 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     }
   }
   /**
-   * SG8: the DO took the email's lock under this request's id when it answered conflict, so the repair writes run
-   * under that lock. allowRepairDone releases it only while this id still holds it and writes nothing else. A lost
-   * release is not retried: the lock then goes stale after 60 s (ALLOW_BUSY_MS).
+   * SG8/SG9: the DO took the email's lock for this request when it answered conflict and returned that request's
+   * lock token, so the repair writes run under that lock. allowRepairDone carries the token and releases the lock
+   * only when it matches. A lost release is not retried: the lock then goes stale after 60 s (ALLOW_BUSY_MS).
    */
-  const releaseRepairLock = async (): Promise<void> => {
+  const releaseRepairLock = async (token: string): Promise<void> => {
     try {
       await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
-        act: 'allowRepairDone', email: parsed.email,
+        act: 'allowRepairDone', email: parsed.email, token,
       } as unknown as AdminAct, hash)
     } catch {
       // A lost release leaves the lock to go stale after 60 s.
@@ -531,8 +542,12 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
   const conflictAnswer = async (answer: ActAnswer): Promise<Response> => {
     let latest = conflictLatest(answer)
     if (latest === null) return refused(answer.ok ? 'conflict' : (answer.reason as RefusalReason))
+    const token = lockTokenOf(answer)
+    // SG9: a repair writes KV only under a lock this request holds; a conflict answer without its token gets 503
+    // and writes nothing, so the outstanding step stays for a retry.
+    if (token === null) return fail('upstream_unavailable', MESSAGES.upstream)
     const settled = async (response: Response): Promise<Response> => {
-      await releaseRepairLock()
+      await releaseRepairLock(token)
       return response
     }
     for (let pass = 0; pass < 2; pass += 1) {
@@ -554,60 +569,89 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     return settled(fail('upstream_unavailable', MESSAGES.upstream))
   }
 
-  let started: Awaited<ReturnType<AdminLedger['act']>>
+  let answer: Awaited<ReturnType<AdminLedger['act']>>
   try {
-    started = await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
+    answer = await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
       act: 'allowStart', change, email: parsed.email, account: advocate.account,
     }, hash)
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
   }
-  if (!started.ok) {
-    return conflictLatest(started) !== null ? conflictAnswer(started) : refused(started.reason as RefusalReason)
-  }
-  // The DO answered ok: mirror the first-use pin to KV only if the DO wrote it on this call, best effort (fix AF5).
-  await mirrorPinOnce(started, deps.kv, session)
-  if (started.kvStep === null) {
-    return deps.respond(200, withBeforeAfter(started.value as AdminAllowResponse))
-  }
-
-  if (change === 'remove' && advocate.account !== null) {
-    // Access ends first: the sessions and the grant are removed before the approval itself goes.
-    try {
-      await ledger.removeAccess(advocate.account)
-    } catch {
-      return fail('upstream_unavailable', MESSAGES.upstream)
+  // At most two grants: the first allowStart, plus one more when allowFinish reports (SG9) that this request's
+  // token no longer matches the lock because it went stale and was released or taken over while the KV step was in
+  // flight. That second allowStart either answers conflict (superseded: repair with its token, then 409) or grants
+  // a fresh token for the same id so this request repeats its KV step once and finishes.
+  for (let grant = 0; grant < 2; grant += 1) {
+    if (!answer.ok) {
+      return conflictLatest(answer) !== null ? conflictAnswer(answer) : refused(answer.reason as RefusalReason)
     }
-  }
+    // The DO answered ok: mirror the first-use pin to KV only if the DO wrote it on this call, best effort (fix AF5).
+    await mirrorPinOnce(answer, deps.kv, session)
+    if (answer.kvStep === null) {
+      return deps.respond(200, withBeforeAfter(answer.value as AdminAllowResponse))
+    }
+    // SG9: the KV step runs only under the lock this request was granted; without its token nothing is written and
+    // removeAccess does not run (the change stays outstanding for a retry).
+    const token = lockTokenOf(answer)
+    if (token === null) return fail('upstream_unavailable', MESSAGES.upstream)
 
-  let kvOk = true
-  if (alreadyAllowed && started.kvStep === 'put') {
-    // Nothing is written: the existing allow: record (with its sub, when it has one) stays as it is.
-  } else {
+    if (change === 'remove' && advocate.account !== null) {
+      // Access ends first: the sessions and the grant are removed before the approval itself goes.
+      try {
+        await ledger.removeAccess(advocate.account)
+      } catch {
+        return fail('upstream_unavailable', MESSAGES.upstream)
+      }
+    }
+
+    let kvOk = true
     try {
-      if (started.kvStep === 'put') await deps.kv.put('allow:' + parsed.email, ALLOW_VALUE)
-      else await deps.kv.delete('allow:' + parsed.email)
+      if (answer.kvStep === 'put') {
+        // SG9 (MEDIUM D): the skip is decided under the lock. The first read above may be stale (a remove completed
+        // between the read and allowStart), so re-read allow:<email> and put 'approved' only when it is absent; an
+        // existing record (maybe carrying a pinned sub) is never overwritten.
+        if (await deps.kv.get('allow:' + parsed.email) === null) {
+          await deps.kv.put('allow:' + parsed.email, ALLOW_VALUE)
+        }
+      } else {
+        await deps.kv.delete('allow:' + parsed.email)
+      }
     } catch {
       kvOk = false
     }
-  }
 
-  let finished: Awaited<ReturnType<AdminLedger['act']>> | null
-  try {
-    finished = await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
-      act: 'allowFinish', change, email: parsed.email, outcome: kvOk ? 'ok' : 'kv_failed',
-    }, hash)
-  } catch {
-    finished = null
+    let finished: Awaited<ReturnType<AdminLedger['act']>> | null
+    try {
+      finished = await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
+        act: 'allowFinish', change, email: parsed.email, outcome: kvOk ? 'ok' : 'kv_failed', token,
+      } as unknown as AdminAct, hash)
+    } catch {
+      finished = null
+    }
+    if (!kvOk) return fail('upstream_unavailable', MESSAGES.upstream)
+    if (finished === null) return fail('upstream_unavailable', MESSAGES.upstream)
+    if (finished.ok) {
+      // Decision (SG8): the post-finish re-apply is deleted. The change's own KV step ran between allowStart and
+      // allowFinish, under the email's lock, so no KV write happens after the lock is released.
+      return deps.respond(200, withBeforeAfter(finished.value as AdminActResponse<boolean>))
+    }
+    if (conflictLatest(finished) !== null) return conflictAnswer(finished)
+    const reason = (finished as unknown as { reason?: unknown }).reason
+    if (grant === 0 && reason === 'busy') {
+      // SG9: this request's token no longer matches the email's lock (it went stale and was released or taken over
+      // after the KV step began). Ask the DO for the lock again under the same idempotencyId, once.
+      try {
+        answer = await actOf(ledger)(session, nowMs, parsed.idempotencyId, {
+          act: 'allowStart', change, email: parsed.email, account: advocate.account,
+        }, hash)
+      } catch {
+        return fail('upstream_unavailable', MESSAGES.upstream)
+      }
+      continue
+    }
+    return refused(finished.reason as RefusalReason)
   }
-  if (!kvOk) return fail('upstream_unavailable', MESSAGES.upstream)
-  if (finished === null) return fail('upstream_unavailable', MESSAGES.upstream)
-  if (!finished.ok) {
-    return conflictLatest(finished) !== null ? conflictAnswer(finished) : refused(finished.reason as RefusalReason)
-  }
-  // Decision (SG8): the post-finish re-apply is deleted. The change's own KV step ran between allowStart and
-  // allowFinish, under the email's lock, so no KV write happens after the lock is released.
-  return deps.respond(200, withBeforeAfter(finished.value as AdminActResponse<boolean>))
+  return fail('upstream_unavailable', MESSAGES.upstream)
 }
 
 /** The HandleAdmin entry point (its AdminOperation union names the eight core paths); router uses handleAdminRoute. */

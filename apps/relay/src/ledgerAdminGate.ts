@@ -427,14 +427,17 @@ export function findLatestAllowChange(values: ReadonlyMap<string, unknown>, emai
 // ---- the per-email in-flight allow-list lock (SG7) ---------------------------------------------------------------
 
 /**
- * What `adminAllowBusy:<email>` keeps: the one allow-list change currently in flight for the email, its order number
- * and the moment it took the lock. A first allowStart of another change while this lock is younger than
- * ALLOW_BUSY_MS answers refusal 'busy' and writes nothing, so two changes of one email are never in flight at once.
+ * What `adminAllowBusy:<email>` keeps: the one allow-list REQUEST currently in flight for the email, its order
+ * number, the moment it took the lock and its own lock token (SG9, crypto.randomUUID). A request while this lock is
+ * younger than ALLOW_BUSY_MS answers refusal 'busy' and writes nothing, so two changes of one email (even two
+ * copies of the same idempotencyId) are never in flight at once; allowFinish and allowRepairDone release only when
+ * the token they carry matches.
  */
 export interface AllowBusyLock {
   idempotencyId: string
   seq: number
   atMs: number
+  token: string
 }
 
 /** Reads the in-flight lock of an email; null when none is stored; throws when damaged. */
@@ -443,13 +446,15 @@ export function findAllowBusy(values: ReadonlyMap<string, unknown>, email: strin
   const raw = values.get(key)
   if (raw === undefined) return null
   if (!isRecord(raw)) throw unreadable(key)
-  const { idempotencyId, seq, atMs } = raw
+  const { idempotencyId, seq, atMs, token } = raw
   if (typeof idempotencyId !== 'string' || idempotencyId.length === 0 || idempotencyId.includes(':')) {
     throw unreadable(key)
   }
   if (!isAmount(seq) || seq < 1) throw unreadable(key)
   if (!isAmount(atMs)) throw unreadable(key)
-  return { idempotencyId, seq, atMs }
+  // SG9: a lock without its per-request token is damaged state (nothing is live yet, so no migration).
+  if (typeof token !== 'string' || token.length === 0 || token.includes(':')) throw unreadable(key)
+  return { idempotencyId, seq, atMs, token }
 }
 
 // ---- the sweep: audit rows and done keys kept 12 months, expired nonces and day-old rate keys cleared --------

@@ -464,22 +464,30 @@ describe('the latest completed allow-list change per email (SOLC PR 46 MEDIUM)',
   })
 })
 
-describe('the per-email in-flight allow-list lock (SG7)', () => {
-  it('names adminAllowBusy:<email>, reads the lock and reads null when none is stored', () => {
+describe('the per-email in-flight allow-list lock (SG7, SG9)', () => {
+  const TOKEN = '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b'
+  it('names adminAllowBusy:<email>, reads the lock with its request token and reads null when none is stored', () => {
     expect(adminAllowBusyKey(EMAIL)).toBe(`adminAllowBusy:${EMAIL}`)
     const data = new Map<string, unknown>()
     expect(findAllowBusy(data, EMAIL)).toBeNull()
-    data.set(adminAllowBusyKey(EMAIL), { idempotencyId: 'id-1', seq: 2, atMs: AT })
-    expect(findAllowBusy(data, EMAIL)).toEqual({ idempotencyId: 'id-1', seq: 2, atMs: AT })
+    data.set(adminAllowBusyKey(EMAIL), { idempotencyId: 'id-1', seq: 2, atMs: AT, token: TOKEN })
+    expect(findAllowBusy(data, EMAIL)).toEqual({ idempotencyId: 'id-1', seq: 2, atMs: AT, token: TOKEN })
     expect(findAllowBusy(data, OTHER_EMAIL)).toBeNull()
   })
 
   it('a damaged lock record throws instead of guessing', () => {
     for (const bad of [
-      'not a record', { idempotencyId: '', seq: 1, atMs: AT }, { idempotencyId: 'id:1', seq: 1, atMs: AT },
-      { idempotencyId: 'id-1', seq: 0, atMs: AT }, { idempotencyId: 'id-1', atMs: AT },
-      { idempotencyId: 'id-1', seq: 1 }, { idempotencyId: 'id-1', seq: 1, atMs: -1 },
-      { idempotencyId: 'id-1', seq: 1.5, atMs: AT }, { idempotencyId: 'id-1', seq: '1', atMs: AT },
+      'not a record', { idempotencyId: '', seq: 1, atMs: AT, token: TOKEN },
+      { idempotencyId: 'id:1', seq: 1, atMs: AT, token: TOKEN },
+      { idempotencyId: 'id-1', seq: 0, atMs: AT, token: TOKEN },
+      { idempotencyId: 'id-1', atMs: AT, token: TOKEN },
+      { idempotencyId: 'id-1', seq: 1, token: TOKEN },
+      { idempotencyId: 'id-1', seq: 1, atMs: -1, token: TOKEN },
+      { idempotencyId: 'id-1', seq: 1.5, atMs: AT, token: TOKEN },
+      { idempotencyId: 'id-1', seq: '1', atMs: AT, token: TOKEN },
+      // SG9: a lock without its per-request token (or with a malformed one) is damaged state.
+      { idempotencyId: 'id-1', seq: 1, atMs: AT }, { idempotencyId: 'id-1', seq: 1, atMs: AT, token: '' },
+      { idempotencyId: 'id-1', seq: 1, atMs: AT, token: 'a:b' }, { idempotencyId: 'id-1', seq: 1, atMs: AT, token: 7 },
     ]) {
       const data = new Map<string, unknown>([[adminAllowBusyKey(EMAIL), bad]])
       expect(() => findAllowBusy(data, EMAIL)).toThrow()
