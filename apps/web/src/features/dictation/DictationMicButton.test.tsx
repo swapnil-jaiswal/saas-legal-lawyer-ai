@@ -160,6 +160,17 @@ describe('dictation below the laptop width', () => {
     expect(screen.getByText('Click in a box in the draft first, then press Dictate.')).toBeInTheDocument()
   })
 
+  it('on a wide touch screen Stop stands in the bar while listening, and Dictate again in review', () => {
+    stubScreen(false, true)
+    const view = render(tree(makeBar({ phase: 'listening' })))
+    const stops = screen.getAllByRole('button', { name: 'Stop' })
+    expect(stops).toHaveLength(1)
+    expect(stops[0]).toHaveClass('dictation-bar__stop')
+    view.rerender(tree(makeBar({ phase: 'review', text: 'Words' })))
+    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate' })
+    expect(again).toHaveClass('dictation-bar__dictate')
+  })
+
   it('puts the mic at the foot of a wide touch screen too (an iPad on its side)', () => {
     stubScreen(false, true)
     const bar = makeBar()
@@ -272,6 +283,20 @@ describe('where the mic stands', () => {
     setViewport(844)
     addNav(60, 56)
     expect(readFootOffset()).toEqual({ px: 0, keyboard: false })
+  })
+
+  it('stands over a draft\'s step footer stuck to the foot of a wide screen', () => {
+    setViewport(844)
+    addNav(60, 56)
+    const foot = document.createElement('div')
+    foot.className = 'entry-steps__foot'
+    foot.getBoundingClientRect = () => ({ top: 780, height: 64, bottom: 844, left: 0, right: 820, width: 820, x: 0, y: 780, toJSON: () => ({}) }) as DOMRect
+    document.body.appendChild(foot)
+    expect(readFootOffset()).toEqual({ px: 64, keyboard: false })
+    // The same footer further down the page, not yet at the window's foot, does not lift the mic.
+    foot.getBoundingClientRect = () => ({ top: 900, height: 64, bottom: 964, left: 0, right: 820, width: 820, x: 0, y: 900, toJSON: () => ({}) }) as DOMRect
+    expect(readFootOffset()).toEqual({ px: 0, keyboard: false })
+    foot.remove()
   })
 
   it('keeps its place while the listening bar hides the navigation', () => {

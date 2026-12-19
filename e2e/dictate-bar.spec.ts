@@ -462,10 +462,11 @@ test.describe('landscape phone 844x390', () => {
 
 // A tablet on its side with no mouse (1180x820, touch only): the mic stands at the foot as on a phone, because the
 // header's Dictate scrolls out of a thumb's reach (owner, 19 Dec 2026).
-test.describe('wide touch tablet 1180x820', () => {
-  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+for (const size of [{ width: 1180, height: 820 }, { width: 1024, height: 768 }] as const) {
+test.describe(`wide touch tablet ${size.width}x${size.height}`, () => {
+  test.use({ viewport: size, hasTouch: true, isMobile: true });
 
-  test('the mic stands at the foot and Stop takes its place', async ({ page }) => {
+  test('the mic stands at the foot, clear of the step footer, and Stop takes its place', async ({ page }) => {
     test.setTimeout(90_000);
     await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
     await fakeDictationRelay(page);
@@ -474,15 +475,24 @@ test.describe('wide touch tablet 1180x820', () => {
     await expect(headerDictate(page)).toBeHidden();
     const mic = footMic(page);
     await expect(mic).toBeVisible();
-    const box = (await mic.boundingBox())!;
-    expect(box.y + box.height, 'the mic ends inside the window').toBeLessThanOrEqual(820);
     await page.mouse.wheel(0, 1500);
     await expect(mic).toBeInViewport();
+    await page.waitForTimeout(300);
+    const box = (await mic.boundingBox())!;
+    expect(box.y + box.height, 'the mic ends inside the window').toBeLessThanOrEqual(size.height);
+    // Nothing the advocate presses in the step footer lies under the mic (Back stands at bottom left).
+    for (const button of await page.locator('.entry-steps__foot button').all()) {
+      if (!(await button.isVisible())) continue;
+      const b = (await button.boundingBox())!;
+      const overlap = b.x < box.x + box.width && box.x < b.x + b.width && b.y < box.y + box.height && box.y < b.y + b.height;
+      expect(overlap, `the mic stays clear of ${(await button.textContent())?.trim()}`).toBe(false);
+    }
     await mic.tap();
     const stop = stopFor(page, true);
     await expect(stop).toBeVisible({ timeout: 10_000 });
     const stopBox = (await stop.boundingBox())!;
-    expect(stopBox.y + stopBox.height, 'Stop ends inside the window').toBeLessThanOrEqual(820);
-    await expectNoHorizontalScroll(page, 1180, 'Dictate on a wide touch tablet');
+    expect(stopBox.y + stopBox.height, 'Stop ends inside the window').toBeLessThanOrEqual(size.height);
+    await expectNoHorizontalScroll(page, size.width, 'Dictate on a wide touch tablet');
   });
 });
+}

@@ -49,6 +49,9 @@ export const useFootMic = (): boolean => {
 // A visual viewport this much shorter than the window, at no zoom, means the on-screen keyboard is open.
 const KEYBOARD_MIN_PX = 80
 
+/** Bars that can stand at the window's foot under the mic. */
+export const FOOT_BARS = '.app-layout__nav, .entry-steps__foot'
+
 export interface FootOffset {
   /** Pixels between the window's foot and the place the mic stands on. */
   px: number
@@ -70,15 +73,20 @@ export const readFootOffset = (last: FootOffset = { px: 0, keyboard: false }): F
     if (!zoomed && gap > KEYBOARD_MIN_PX) return { px: Math.round(gap), keyboard: true }
   }
   const nav = document.querySelector('.app-layout__nav')
-  if (nav === null) return { px: 0, keyboard: false }
-  const rect = nav.getBoundingClientRect()
-  if (rect.height === 0) {
+  if (nav !== null && nav.getBoundingClientRect().height === 0 && document.body.dataset.dictationBar === 'open') {
     // Hidden while the listening bar is open: keep the last place rather than reading it as gone.
-    return document.body.dataset.dictationBar === 'open' ? { px: last.px, keyboard: false } : { px: 0, keyboard: false }
+    return { px: last.px, keyboard: false }
   }
-  // Only a navigation stuck to the foot of the window counts; on a tablet it stands at the top.
-  if (rect.top > window.innerHeight / 2 && rect.top < window.innerHeight) {
-    return { px: Math.round(window.innerHeight - rect.top), keyboard: false }
+  let px = 0
+  for (const bar of Array.from(document.querySelectorAll(FOOT_BARS))) {
+    const rect = bar.getBoundingClientRect()
+    if (rect.height === 0) continue
+    // Only a bar standing in the lower half and reaching the window's foot counts: the phone's navigation, or a
+    // draft's sticky step footer on a wide screen (its Back button sits where the mic would). On a tablet the
+    // navigation stands at the top; a footer still in the page flow, below the window, does not count.
+    const atFoot = rect.top > window.innerHeight / 2 && rect.top < window.innerHeight
+    const reachesFoot = bar === nav || rect.bottom >= window.innerHeight - 1
+    if (atFoot && reachesFoot) px = Math.max(px, Math.round(window.innerHeight - rect.top))
   }
-  return { px: 0, keyboard: false }
+  return { px, keyboard: false }
 }

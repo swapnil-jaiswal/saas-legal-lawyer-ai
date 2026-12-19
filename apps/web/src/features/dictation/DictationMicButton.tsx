@@ -9,7 +9,7 @@ import type { CSSProperties, FC } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../i18n/language'
 import { useDictationBar } from './dictationBar'
-import { readFootOffset, useTouchScreen } from './dictationScreen'
+import { FOOT_BARS, readFootOffset, useTouchScreen } from './dictationScreen'
 import type { FootOffset } from './dictationScreen'
 
 const NUDGE_MS = 4000
@@ -52,9 +52,8 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     const bodyWatch =
       typeof MutationObserver === 'function' ? new MutationObserver(update) : null
     bodyWatch?.observe(document.body, { attributes: true, attributeFilter: ['data-dictation-bar'] })
-    const nav = document.querySelector('.app-layout__nav')
-    const navWatch = typeof ResizeObserver === 'function' && nav !== null ? new ResizeObserver(update) : null
-    if (nav !== null) navWatch?.observe(nav)
+    const navWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null
+    for (const footBar of Array.from(document.querySelectorAll(FOOT_BARS))) navWatch?.observe(footBar)
     return () => {
       if (frame !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
       viewport?.removeEventListener('resize', update)
