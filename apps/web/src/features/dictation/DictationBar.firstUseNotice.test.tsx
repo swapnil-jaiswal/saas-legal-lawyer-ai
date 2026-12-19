@@ -66,11 +66,21 @@ describe('the first-use notice with the single Dictate bar', () => {
     focusOne()
 
     await clickInAct('Dictate')
-    // The same words as the per-box DictateButton notice.
-    expect(screen.getByText(NOTICE_TITLE)).toBeInTheDocument()
-    expect(screen.getByText(/Names you speak are not masked in the sound\./)).toBeInTheDocument()
+    // A modal card over a dimmed page, named by its heading, with three short lines; the full words of the per-box
+    // notice open in place under Read more.
+    const dialog = screen.getByRole('dialog', { name: NOTICE_TITLE })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(document.querySelector('.dictation-notice__backdrop')).not.toBeNull()
+    expect(screen.getByText('Arzi does not keep the sound.')).toBeInTheDocument()
+    const full = screen.getByText(/Names you speak are not masked in the sound\./)
+    expect(full).not.toBeVisible()
+    const more = screen.getByRole('button', { name: 'Read more' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    await clickInAct('Read more')
+    expect(full).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument()
     // No microphone request before Continue, and the button is still Dictate.
     expect(speech.startCount).toBe(0)
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
@@ -96,7 +106,7 @@ describe('the first-use notice with the single Dictate bar', () => {
     expect(speech.startCount).toBe(2)
   })
 
-  it('gates Ctrl+Shift+Y with the same notice, and Cancel starts nothing and remembers nothing', async () => {
+  it('gates Ctrl+Shift+Y with the same notice, and Not now starts nothing and remembers nothing', async () => {
     render(harnessTree({ children: <Box /> }))
     focusOne()
 
@@ -105,7 +115,7 @@ describe('the first-use notice with the single Dictate bar', () => {
     expect(speech.startCount).toBe(0)
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
 
-    await clickInAct('Cancel')
+    await clickInAct('Not now')
     expect(screen.queryByText(NOTICE_TITLE)).toBeNull()
     expect(speech.startCount).toBe(0)
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
@@ -141,7 +151,36 @@ describe('the first-use notice with the single Dictate bar', () => {
     await clickInAct(/बोलकर लिखें/)
     expect(screen.getByText('शुरू करने से पहले')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'आगे बढ़ें' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'रद्द करें' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'अभी नहीं' })).toBeInTheDocument()
+    expect(screen.getByText('Arzi आवाज़ नहीं रखता।')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'और पढ़ें' })).toBeInTheDocument()
     expect(speech.startCount).toBe(0)
+  })
+
+  it('takes focus to its heading, keeps Tab inside, closes on Escape and gives focus back to the box', async () => {
+    render(harnessTree({ children: <Box /> }))
+    const box = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    box.focus()
+    fireEvent.focus(box)
+    await clickInAct('Dictate')
+    const dialog = screen.getByRole('dialog', { name: NOTICE_TITLE })
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: NOTICE_TITLE }))
+
+    // Tab from the last button wraps to the first; Shift+Tab from the first wraps to the last.
+    const notNow = screen.getByRole('button', { name: 'Not now' })
+    notNow.focus()
+    fireEvent.keyDown(notNow, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Read more' }))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(notNow)
+
+    await act(async () => {
+      fireEvent.keyDown(dialog, { key: 'Escape' })
+      await flush()
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(speech.startCount).toBe(0)
+    expect(window.localStorage.getItem(NOTICE_KEY)).toBeNull()
+    expect(document.activeElement).toBe(box)
   })
 })

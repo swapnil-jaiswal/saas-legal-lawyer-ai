@@ -308,3 +308,52 @@ test.describe('phone browser whose sound engine never resumes', () => {
     expect(world.dictateCalls).toHaveLength(1);
   });
 });
+
+// A touch phone (owner, 19 Dec 2026): the first-use notice is a card over a dimmed page with Continue and Not now
+// inside the screen above the bottom bar, the Ctrl+Shift+Y badge is gone and the hint says Tap.
+test.describe('touch phone 390x844: notice card and touch wording', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the notice is a modal card with its buttons on screen; no shortcut badge; Tap wording', async ({ page }) => {
+    test.setTimeout(90_000);
+    const world = await fakeDictationRelay(page);
+    await openFactsStep(page, 'Invented touch notice');
+
+    const header = page.locator('.draft-header');
+    await expect(header.getByText('Tap where you want the words to go.')).toBeVisible();
+    await expect(page.locator('.dictation-toolbar__shortcut')).toHaveCount(0);
+
+    await page.getByRole('textbox', { name: FIELD_LABEL, exact: true }).tap();
+    await headerDictate(page).tap();
+
+    const dialog = page.getByRole('dialog', { name: 'Before you start' });
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('.dictation-notice__backdrop')).toBeVisible();
+    const cont = dialog.getByRole('button', { name: 'Continue', exact: true });
+    const notNow = dialog.getByRole('button', { name: 'Not now', exact: true });
+    for (const button of [cont, notNow]) {
+      const box = (await button.boundingBox())!;
+      expect(box.y + box.height, 'the button ends inside the screen').toBeLessThanOrEqual(844);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    // The card stands above the bottom navigation: the point at the middle of Continue is Continue itself.
+    const hit = await cont.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return at !== null && (at === el || el.contains(at));
+    });
+    expect(hit, 'nothing covers Continue').toBe(true);
+    await expectNoHorizontalScroll(page, 390, 'notice card on a touch phone');
+    expect(world.dictateCalls).toHaveLength(0);
+
+    // Read more opens the full words inside the card, and Continue stays on screen.
+    await dialog.getByRole('button', { name: 'Read more' }).tap();
+    await expect(dialog.getByText(/Names you speak are not masked in the sound\./)).toBeVisible();
+    const after = (await cont.boundingBox())!;
+    expect(after.y + after.height).toBeLessThanOrEqual(844);
+
+    await cont.tap();
+    await expect(dialog).toHaveCount(0);
+    await expect(header.getByRole('button', { name: STOP, exact: true })).toBeVisible({ timeout: 10_000 });
+  });
+});
