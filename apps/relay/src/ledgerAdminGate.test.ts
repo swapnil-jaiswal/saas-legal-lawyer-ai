@@ -13,6 +13,7 @@ import {
 import {
   AUDIT_SEQ,
   adminAddsKey,
+  adminAllowBusyKey,
   adminAllowLatestKey,
   adminDayOf,
   adminDoneKey,
@@ -24,6 +25,7 @@ import {
   auditKey,
   DONE_AT_MS_UNKNOWN,
   DONE_BODY_HASH_UNKNOWN,
+  findAllowBusy,
   findDone,
   findLatestAllowChange,
   gateCheck,
@@ -458,6 +460,29 @@ describe('the latest completed allow-list change per email (SOLC PR 46 MEDIUM)',
     ]) {
       const data = new Map<string, unknown>([[adminAllowLatestKey(EMAIL), bad]])
       expect(() => findLatestAllowChange(data, EMAIL)).toThrow()
+    }
+  })
+})
+
+describe('the per-email in-flight allow-list lock (SG7)', () => {
+  it('names adminAllowBusy:<email>, reads the lock and reads null when none is stored', () => {
+    expect(adminAllowBusyKey(EMAIL)).toBe(`adminAllowBusy:${EMAIL}`)
+    const data = new Map<string, unknown>()
+    expect(findAllowBusy(data, EMAIL)).toBeNull()
+    data.set(adminAllowBusyKey(EMAIL), { idempotencyId: 'id-1', seq: 2, atMs: AT })
+    expect(findAllowBusy(data, EMAIL)).toEqual({ idempotencyId: 'id-1', seq: 2, atMs: AT })
+    expect(findAllowBusy(data, OTHER_EMAIL)).toBeNull()
+  })
+
+  it('a damaged lock record throws instead of guessing', () => {
+    for (const bad of [
+      'not a record', { idempotencyId: '', seq: 1, atMs: AT }, { idempotencyId: 'id:1', seq: 1, atMs: AT },
+      { idempotencyId: 'id-1', seq: 0, atMs: AT }, { idempotencyId: 'id-1', atMs: AT },
+      { idempotencyId: 'id-1', seq: 1 }, { idempotencyId: 'id-1', seq: 1, atMs: -1 },
+      { idempotencyId: 'id-1', seq: 1.5, atMs: AT }, { idempotencyId: 'id-1', seq: '1', atMs: AT },
+    ]) {
+      const data = new Map<string, unknown>([[adminAllowBusyKey(EMAIL), bad]])
+      expect(() => findAllowBusy(data, EMAIL)).toThrow()
     }
   })
 })

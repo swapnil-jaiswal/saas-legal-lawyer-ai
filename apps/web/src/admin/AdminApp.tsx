@@ -21,6 +21,7 @@ const newId = (): string | null => {
 };
 
 const codeMessage = (code: string, status: number): string => {
+  if (code === 'busy') return 'Another change for this advocate is still finishing. Try again in a minute.';
   if (code === 'rate_limited') return 'Too many changes in a short time. Try again later.';
   if (code === 'bonus_cap_reached') return 'That extra allowance is past the cap, or too many advocates have one this month.';
   if (code === 'service_paused') return 'That service is paused.';

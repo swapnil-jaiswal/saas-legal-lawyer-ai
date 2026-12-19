@@ -71,6 +71,20 @@ vi.mock('./ledgerAdminGate', () => {
     adminAddsKey: (sub: string, day: string) => `adminAdds:${sub}:${day}`,
     adminAllowLatestKey: (email: string) => `adminAllowLatest:${email}`,
     adminAllowSeqKey: (email: string) => `adminAllowSeq:${email}`,
+    adminAllowBusyKey: (email: string) => `adminAllowBusy:${email}`,
+    findAllowBusy: (values: ReadonlyMap<string, unknown>, email: string) => {
+      const key = `adminAllowBusy:${email}`
+      const raw = values.get(key)
+      if (raw === undefined) return null
+      const isAmt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+      if (typeof raw !== 'object' || raw === null) throw new Error('usage ledger storage is unreadable: ' + key)
+      const rec = raw as Record<string, unknown>
+      if (typeof rec.idempotencyId !== 'string' || rec.idempotencyId === '' || rec.idempotencyId.includes(':')
+        || !isAmt(rec.seq) || rec.seq < 1 || !isAmt(rec.atMs)) {
+        throw new Error('usage ledger storage is unreadable: ' + key)
+      }
+      return { idempotencyId: rec.idempotencyId, seq: rec.seq, atMs: rec.atMs }
+    },
     findLatestAllowChange: (values: ReadonlyMap<string, unknown>, email: string) => {
       const raw = values.get(`adminAllowLatest:${email}`)
       if (raw === undefined) return null
@@ -673,16 +687,17 @@ describe('ledgerAdmin: allow-list ordering (SOLC PR 46 MEDIUM)', () => {
     step(values, 'id-add', 'hash-add', { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW)
     // No finish at all: the done record is still 'started'.
     expect(values.get('adminDone:id-add')).toMatchObject({ outcome: 'started', kvStep: 'put' })
-    step(values, 'id-rm', 'hash-rm', { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }, NOW + 1)
-    step(values, 'id-rm', 'hash-rm', { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' }, NOW + 2)
+    // SG7: the add's lock is held for 60 s; the later remove may start once the lock is stale (61 s).
+    step(values, 'id-rm', 'hash-rm', { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }, NOW + 61_000)
+    step(values, 'id-rm', 'hash-rm', { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' }, NOW + 61_002)
 
     const before = new Map(values)
     const retry = applyAdminOp(values, {
-      op: 'adminAct', session, nowMs: NOW + 3, idempotencyId: 'id-add', bodyHash: 'hash-add',
+      op: 'adminAct', session, nowMs: NOW + 61_003, idempotencyId: 'id-add', bodyHash: 'hash-add',
       act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
     })
     expect(retry.result).toEqual({
-      ok: false, reason: 'conflict', latest: { idempotencyId: 'id-rm', change: 'remove', atMs: NOW + 2, seq: 2 },
+      ok: false, reason: 'conflict', latest: { idempotencyId: 'id-rm', change: 'remove', atMs: NOW + 61_002, seq: 2 },
     })
     expect(retry.writes.size).toBe(0)
     expect(values).toEqual(before)
@@ -839,5 +854,113 @@ describe('ledgerAdmin: per-email allow-list order (SG6)', () => {
     })
     expect(other).toContain('adminAllowSeq:' + OTHER_EMAIL)
     expect(other).not.toContain('adminAllowSeq:' + EMAIL)
+  })
+})
+
+describe('ledgerAdmin: one allow change in flight per email (SG7)', () => {
+  const OTHER_EMAIL = ('other-advocate' + '@' + 'example.com')
+
+  function step(values: Map<string, unknown>, id: string, hash: string, act: AdminAct, nowMs: number) {
+    return apply(values, { op: 'adminAct', session, nowMs, idempotencyId: id, bodyHash: hash, act })
+  }
+
+  it('a first allowStart takes the lock; a second change is refused busy and writes nothing', () => {
+    const values = seeded()
+    const started = step(values, 'id-a', 'hash-a', { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW)
+    expect(started.result.ok).toBe(true)
+    expect(values.get('adminAllowBusy:' + EMAIL)).toEqual({ idempotencyId: 'id-a', seq: 1, atMs: NOW })
+
+    const before = new Map(values)
+    const busy = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 1000, idempotencyId: 'id-b', bodyHash: 'hash-b',
+      act: { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC },
+    })
+    expect(busy.result).toEqual({ ok: false, reason: 'busy' })
+    expect(busy.writes.size).toBe(0)
+    expect(values).toEqual(before)
+    // Nothing was given to the refused change: no order number, no audit row, no done record.
+    expect(values.get('adminAllowSeq:' + EMAIL)).toBe(1)
+    expect(values.has('adminDone:id-b')).toBe(false)
+    expect(values.get('auditSeq')).toBe(1)
+
+    // Another email's change is not blocked by this email's lock.
+    const other = step(values, 'id-o', 'hash-o',
+      { act: 'allowStart', change: 'add', email: OTHER_EMAIL, account: null }, NOW + 1000)
+    expect(other.result.ok).toBe(true)
+    expect(values.get('adminAllowBusy:' + OTHER_EMAIL)).toEqual({ idempotencyId: 'id-o', seq: 1, atMs: NOW + 1000 })
+  })
+
+  it('a lost finish retried by its holder keeps the lock and still completes; finish ok releases the lock', () => {
+    const values = seeded()
+    const start: AdminAct = { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }
+    step(values, 'id-a', 'hash-a', start, NOW)
+    // The finish never reached the DO: the retry of the holder keeps the same lock and its start time.
+    const retry = step(values, 'id-a', 'hash-a', start, NOW + 1000)
+    expect(retry.result).toEqual({ ok: true, kvStep: 'put', value: { result: 'repeat', before: false, after: true } })
+    expect(values.get('adminAllowBusy:' + EMAIL)).toEqual({ idempotencyId: 'id-a', seq: 1, atMs: NOW })
+    const finished = step(values, 'id-a', 'hash-a', { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' }, NOW + 2000)
+    expect(finished.result).toEqual({ ok: true, kvStep: null, value: { result: 'applied', before: false, after: true } })
+    expect(values.has('adminAllowBusy:' + EMAIL)).toBe(false)
+    expect(values.get('adminAllowLatest:' + EMAIL)).toEqual({ idempotencyId: 'id-a', change: 'add', atMs: NOW + 2000, seq: 1 })
+  })
+
+  it('allowFinish kv_failed releases the lock so a new change may start', () => {
+    const values = seeded()
+    const start: AdminAct = { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }
+    step(values, 'id-a', 'hash-a', start, NOW)
+    const failed = step(values, 'id-a', 'hash-a', { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'kv_failed' }, NOW + 1000)
+    expect(failed.result.ok).toBe(true)
+    expect(values.has('adminAllowBusy:' + EMAIL)).toBe(false)
+    // A new change may start once the lock is released.
+    const other = step(values, 'id-b', 'hash-b', { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW + 2000)
+    expect(other.result.ok).toBe(true)
+    expect(values.get('adminAllowBusy:' + EMAIL)).toEqual({ idempotencyId: 'id-b', seq: 2, atMs: NOW + 2000 })
+    // Finishing that change releases the lock again.
+    const done = step(values, 'id-b', 'hash-b', { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' }, NOW + 3000)
+    expect(done.result.ok).toBe(true)
+    expect(values.has('adminAllowBusy:' + EMAIL)).toBe(false)
+  })
+
+  it('after 60 s the lock is stale and a new change may start', () => {
+    const values = seeded()
+    step(values, 'id-a', 'hash-a', { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW)
+    // One millisecond short of 60 s is still busy.
+    const blocked = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 59_999, idempotencyId: 'id-b', bodyHash: 'hash-b',
+      act: { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC },
+    })
+    expect(blocked.result).toEqual({ ok: false, reason: 'busy' })
+    expect(blocked.writes.size).toBe(0)
+    // At 61 s the lock is stale: the new change starts, takes the lock and the next order number.
+    const started = step(values, 'id-b', 'hash-b',
+      { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }, NOW + 61_000)
+    expect(started.result.ok).toBe(true)
+    expect(values.get('adminAllowBusy:' + EMAIL)).toEqual({ idempotencyId: 'id-b', seq: 2, atMs: NOW + 61_000 })
+    expect(values.get('adminAllowSeq:' + EMAIL)).toBe(2)
+  })
+
+  it('a retry of a change whose lock another fresh change holds is refused busy, writing nothing', () => {
+    const values = seeded()
+    step(values, 'id-a', 'hash-a', { act: 'allowStart', change: 'add', email: EMAIL, account: ACC }, NOW)
+    step(values, 'id-a', 'hash-a', { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'kv_failed' }, NOW + 1000)
+    step(values, 'id-b', 'hash-b', { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC }, NOW + 2000)
+    const before = new Map(values)
+    const retry = applyAdminOp(values, {
+      op: 'adminAct', session, nowMs: NOW + 3000, idempotencyId: 'id-a', bodyHash: 'hash-a',
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    })
+    expect(retry.result).toEqual({ ok: false, reason: 'busy' })
+    expect(retry.writes.size).toBe(0)
+    expect(values).toEqual(before)
+  })
+
+  it('adminKeys names the busy lock key for allowStart and allowFinish', () => {
+    for (const act of [
+      { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+      { act: 'allowFinish', change: 'add', email: EMAIL, outcome: 'ok' },
+    ] as AdminAct[]) {
+      const keys = adminKeys({ op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-k', bodyHash: 'hash-k', act })
+      expect(keys).toContain('adminAllowBusy:' + EMAIL)
+    }
   })
 })

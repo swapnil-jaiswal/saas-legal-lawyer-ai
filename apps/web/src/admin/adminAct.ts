@@ -50,6 +50,8 @@ export interface ActFailure {
 }
 
 const refusedText = (code: string): string => {
+  // SG7: one allow-list change in flight per email; the relay answers 409 busy while another is still finishing.
+  if (code === 'busy') return 'Another change for this advocate is still finishing. Try again in a minute.';
   if (code === 'bonus_cap_reached') return 'That is more extra allowance than can be given. Choose a smaller amount.';
   if (code === 'rate_limited') return 'Too many changes in a short time. Wait a while, then try again.';
   if (code === 'bad_request') return 'The relay did not accept these values. Check them and try again.';

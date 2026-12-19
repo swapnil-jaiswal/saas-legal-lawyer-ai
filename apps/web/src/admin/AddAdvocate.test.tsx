@@ -120,6 +120,21 @@ describe('AddAdvocate', () => {
     expect(allowAdd).toHaveBeenLastCalledWith({ email: ('third' + '@' + 'example.com'), idempotencyId: 'id-3' });
   });
 
+  it('says another change is still finishing when the relay answers 409 busy, and offers no Retry', async () => {
+    const { client, allowAdd } = makeClient();
+    allowAdd.mockResolvedValue({
+      ok: false, kind: 'refused', status: 409, code: 'busy',
+    } as unknown as AdminCall<AdminAllowResponse>);
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Another change for this advocate is still finishing. Try again in a minute.',
+    );
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('says when the page is no longer available and offers no Retry', async () => {
     const { client, allowAdd } = makeClient();
     allowAdd.mockResolvedValue({ ok: false, kind: 'gone' });

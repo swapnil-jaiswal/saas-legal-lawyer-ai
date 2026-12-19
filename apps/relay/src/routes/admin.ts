@@ -1,9 +1,10 @@
 // Admin page v1, piece P5 with fix round AF1: POST /v1/admin/{nonce, overview, preview-bonus, give-bonus, pause,
 // allow-add, allow-remove, audit, sign-out}. The gate (admin/adminAuth.ts) runs first and every failure there is 404.
 // After the gate a bad body is 400 bad_request, a DO rule refusal is its own code (404 no_session, 429 rate_limited,
-// 409 bonus_cap_reached, 409 conflict for a superseded allow-list retry), and a DO client that is missing or rejects
+// 409 bonus_cap_reached, 409 conflict for a superseded allow-list retry, 409 busy while another allow-list change
+// for the same email is still in flight), and a DO client that is missing or rejects
 // is 503 upstream_unavailable with nothing changed. A 409 conflict means a later allow-list change for that email
-// already completed, so the older retry writes nothing to KV.
+// already completed, so the older retry writes nothing to KV. A 409 busy means nothing was written at all.
 // Answers carry counts, emails and flags only: never a matter id, a document id, a grant or a token.
 //
 // Fix AF1 (shared contract): /nonce answers a stateless signed nonce and writes nothing anywhere; sign-out asks the DO
@@ -39,12 +40,14 @@ const MESSAGES = {
   rateLimited: 'Too many changes in a short time. Wait a while, then try again.',
   bonusCap: 'That is more extra allowance than can be given. Choose a smaller amount.',
   conflict: 'A newer change to this address has already finished. Start the change again.',
+  busy: 'Another change for this advocate is still finishing. Try again in a minute.',
   upstream: 'A service the relay needs could not be reached.',
   internal: 'The relay could not answer this request.',
 } as const satisfies Record<string, string>
 
-/** The refusal reasons the route can answer; conflict is the DO's superseded allow-list retry (SOLC PR 46 MEDIUM). */
-type RefusalReason = AdminRefused['reason'] | 'conflict'
+/** The refusal reasons the route can answer; conflict is the DO's superseded allow-list retry (SOLC PR 46 MEDIUM);
+ *  busy is the DO's per-email in-flight allow-list lock (SG7). */
+type RefusalReason = AdminRefused['reason'] | 'conflict' | 'busy'
 
 /** Where a refused DO answer goes. no_session is the expired or bound-elsewhere session: 404 like every gate failure. */
 const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCode, string]>> = {
@@ -311,6 +314,10 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
       // dictation_piece_charged at 409), so it is answered directly rather than through ERROR_STATUS.
       return deps.respond(409, { error: { code: 'conflict', message: MESSAGES.conflict } })
     }
+    if (reason === 'busy') {
+      // 409 busy (SG7): another allow-list change for this email is still finishing. Nothing was written.
+      return deps.respond(409, { error: { code: 'busy', message: MESSAGES.busy } })
+    }
     const [code, message] = REFUSAL[reason]
     return fail(code, message)
   }
@@ -574,6 +581,18 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
   if (finished === null) return fail('upstream_unavailable', MESSAGES.upstream)
   if (!finished.ok) {
     return conflictLatest(finished) !== null ? conflictAnswer(finished) : refused(finished.reason as RefusalReason)
+  }
+  // SG7: the DO has recorded this change as the latest completed one. Re-apply its own KV step once (add: put
+  // 'approved' only while allow:<email> is absent; remove: delete) so a stale write that landed while this change
+  // was in flight cannot leave KV different from the latest completed change. Best effort: the answer stays 200.
+  try {
+    if (change === 'add') {
+      if (await deps.kv.get('allow:' + parsed.email) === null) await deps.kv.put('allow:' + parsed.email, ALLOW_VALUE)
+    } else {
+      await deps.kv.delete('allow:' + parsed.email)
+    }
+  } catch {
+    // Ignored: the change is already recorded ok; the next change or repair writes KV.
   }
   return deps.respond(200, withBeforeAfter(finished.value as AdminActResponse<boolean>))
 }

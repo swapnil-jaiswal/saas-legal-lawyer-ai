@@ -9,8 +9,11 @@
 //   admin:pause                      PauseFlags                             (written here, read by P1's pausedFor)
 //   audit:<month>:<seq>              AuditRow; seq is the global audit number, month is the month of row.atMs
 //   auditSeq                         the last seq written (a number; {seq} is accepted too)
-//   adminDone:<idempotencyId>        {response, kvStep, outcome, atMs}
-//   adminAllowLatest:<email>         {idempotencyId, change, atMs}: the latest allow-list change finished ok
+//   adminDone:<idempotencyId>        {response, kvStep, outcome, atMs, bodyHash, seq?}
+//   adminAllowLatest:<email>         {idempotencyId, change, atMs, seq}: the latest allow-list change finished ok
+//   adminAllowSeq:<email>            number: the last order number given to a change of the email
+//   adminAllowBusy:<email>           {idempotencyId, seq, atMs}: the one allow-list change in flight for the email
+//                                    (younger than 60 s: another change's first allowStart is refused 'busy') (SG7)
 // A stored value of the wrong shape, negative or not a safe integer makes the op throw and write nothing.
 // Every answer carries counts and emails only: never a matter id, a document id or a grant.
 import type { Limits, MonthKey } from '@arzi/core/types'
@@ -29,8 +32,9 @@ import {
   PAUSE_KEY, bonusAccountsKey, bonusKey, dictationBonusKey, effectiveLimits, pausedFor, readBonus,
 } from './ledgerBonus'
 import {
-  AUDIT_SEQ, adminAddsKey, adminAllowLatestKey, adminAllowSeqKey, adminDoneKey, adminNonceKey, adminOwnerKey,
-  adminRateKey, appendAudit, auditKey, DONE_BODY_HASH_UNKNOWN, findDone, findLatestAllowChange, gateCheck, rateCheck,
+  AUDIT_SEQ, adminAddsKey, adminAllowBusyKey, adminAllowLatestKey, adminAllowSeqKey, adminDoneKey, adminNonceKey,
+  adminOwnerKey, adminRateKey, appendAudit, auditKey, DONE_BODY_HASH_UNKNOWN, findAllowBusy, findDone,
+  findLatestAllowChange, gateCheck, rateCheck,
 } from './ledgerAdminGate'
 import { grantKey, sessionKey } from './grantOps'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
@@ -39,6 +43,8 @@ import type {
 } from './signaturesAdmin'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+/** SG7: the per-email in-flight allow-list lock is stale after this long; a new change may then start. */
+const ALLOW_BUSY_MS = 60_000
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove']
@@ -241,7 +247,7 @@ function readAllowLatest(values: ReadonlyMap<string, unknown>, read: AllowLatest
   const latest = findLatestAllowChange(values, read.email)
   return { ok: true, value: { latest } } as unknown as ReadResult
 }
-type Refusal = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' | 'conflict'; latest?: LatestAllow }
+type Refusal = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request' | 'conflict' | 'busy'; latest?: LatestAllow }
 const refused = (reason: Refusal['reason'], latest?: LatestAllow): { result: Refusal; writes: Map<string, unknown> } =>
   ({ result: latest === undefined ? { ok: false, reason } : { ok: false, reason, latest }, writes: new Map() })
 
@@ -264,6 +270,17 @@ function supersedingChange(values: ReadonlyMap<string, unknown>, email: string, 
 /** SG6: the order number stored in an allow-list done record; missing reads 0 (older records, other actions). */
 function doneSeq(done: { seq?: unknown }): number {
   return typeof done.seq === 'number' ? done.seq : 0
+}
+
+/**
+ * SG7: true when another allow-list change holds this email's in-flight lock (adminAllowBusy:<email>) and the lock
+ * is still younger than ALLOW_BUSY_MS. A first allowStart (or a retry of another change) then answers refusal 'busy'
+ * and writes nothing, never touching KV. After ALLOW_BUSY_MS the lock is stale and the existing seq order plus the
+ * route's supersede-and-repair stay as the second line (the stale change is older by seq).
+ */
+function allowBusy(values: ReadonlyMap<string, unknown>, email: string, idempotencyId: string, nowMs: number): boolean {
+  const lock = findAllowBusy(values, email)
+  return lock !== null && lock.idempotencyId !== idempotencyId && nowMs - lock.atMs < ALLOW_BUSY_MS
 }
 
 /**
@@ -440,6 +457,8 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   const seq = readCounter(values, adminAllowSeqKey(act.email)) + 1
   if (!Number.isSafeInteger(seq)) throw unreadable(adminAllowSeqKey(act.email))
   writes.set(adminAllowSeqKey(act.email), seq)
+  // SG7: the change takes the email's in-flight lock; allowFinish of this holder (ok or kv_failed) releases it.
+  writes.set(adminAllowBusyKey(act.email), { idempotencyId, seq, atMs: nowMs })
   // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: 'started',
@@ -479,6 +498,10 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   if (act.outcome === 'ok') {
     writes.set(adminAllowLatestKey(act.email), { idempotencyId, change: act.change, atMs: nowMs, seq: ownSeq })
   }
+  // SG7: allowFinish (ok or kv_failed) of the lock holder releases the email's in-flight lock. A finish of an older
+  // change never releases a newer holder's lock.
+  const lock = findAllowBusy(values, act.email)
+  if (lock !== null && lock.idempotencyId === idempotencyId) writes.set(adminAllowBusyKey(act.email), null)
   return okAct({ ...response, result: 'applied' }, kvStep, writes)
 }
 
@@ -509,6 +532,23 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
     if (act.act === 'allowStart' && done.outcome !== 'ok') {
       const latest = supersedingChange(values, act.email, doneSeq(done as { seq?: unknown }))
       if (latest !== null) return refused('conflict', latest)
+      // SG7: the retry of an unfinished change runs under the email's in-flight lock so no other change's KV step
+      // can race its outstanding one. The holder keeps its lock (and its start time); a retry of a change whose
+      // lock was released takes the lock when it is free or stale, and is refused busy while another fresh change
+      // holds it.
+      if (allowBusy(values, act.email, op.idempotencyId, op.nowMs)) return refused('busy')
+      const lock = findAllowBusy(values, act.email)
+      const writes = new Map(gate.writes)
+      if (lock === null || lock.idempotencyId !== op.idempotencyId) {
+        const ownSeq = doneSeq(done as { seq?: unknown })
+        writes.set(adminAllowBusyKey(act.email), {
+          idempotencyId: op.idempotencyId, seq: ownSeq >= 1 ? ownSeq : 1, atMs: op.nowMs,
+        })
+      }
+      return stampPinned(
+        okAct({ ...done.response, result: 'repeat' }, done.kvStep, writes),
+        gate.writes, op.session.email,
+      )
     }
     const kvStep: KvStep = done.outcome === 'ok' ? null : done.kvStep
     return stampPinned(
@@ -516,6 +556,9 @@ function applyAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminOp, { o
       gate.writes, op.session.email,
     )
   }
+  // SG7: a first allowStart for an email whose in-flight lock another change holds (younger than ALLOW_BUSY_MS) is
+  // refused busy before any write or counter: nothing stored, nothing audited, no order number.
+  if (act.act === 'allowStart' && allowBusy(values, act.email, op.idempotencyId, op.nowMs)) return refused('busy')
   // 3. The rate counters, only for a first call.
   const rate = rateCheck(values, { sub: op.session.sub, nowMs: op.nowMs, use: actUse(act) })
   if (!rate.result.ok) return refused(rate.result.reason)
@@ -652,7 +695,9 @@ export const adminKeys: AdminKeys = (op, first) => {
     keys.push(bonusKey(month, act.advocate.account), dictationBonusKey(day, act.advocate.account), bonusAccountsKey(month))
   }
   if (act.act === 'pause') keys.push(PAUSE_KEY)
-  if (act.act === 'allowStart' || act.act === 'allowFinish') keys.push(adminAllowLatestKey(act.email))
+  if (act.act === 'allowStart' || act.act === 'allowFinish') {
+    keys.push(adminAllowLatestKey(act.email), adminAllowBusyKey(act.email))
+  }
   if (act.act === 'allowStart') keys.push(adminAllowSeqKey(act.email))
   return dedupe(keys)
 }

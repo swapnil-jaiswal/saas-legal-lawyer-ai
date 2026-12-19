@@ -57,6 +57,8 @@ export const adminAddsKey = (sub: string, day: string): string => `adminAdds:${s
 export const adminAllowLatestKey = (email: string): string => `adminAllowLatest:${email}`
 /** The last allow-list order number given to a change of an email (SG6): seq = stored + 1 at allowStart. */
 export const adminAllowSeqKey = (email: string): string => `adminAllowSeq:${email}`
+/** The per-email in-flight allow-list lock (SG7): one change per email at a time hold it while its KV step is owed. */
+export const adminAllowBusyKey = (email: string): string => `adminAllowBusy:${email}`
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -420,6 +422,34 @@ export function findLatestAllowChange(values: ReadonlyMap<string, unknown>, emai
   // SG6: a record without a valid order number is damaged state (nothing is live yet, so no migration).
   if (!isAmount(seq) || seq < 1) throw unreadable(key)
   return { idempotencyId, change, atMs, seq }
+}
+
+// ---- the per-email in-flight allow-list lock (SG7) ---------------------------------------------------------------
+
+/**
+ * What `adminAllowBusy:<email>` keeps: the one allow-list change currently in flight for the email, its order number
+ * and the moment it took the lock. A first allowStart of another change while this lock is younger than
+ * ALLOW_BUSY_MS answers refusal 'busy' and writes nothing, so two changes of one email are never in flight at once.
+ */
+export interface AllowBusyLock {
+  idempotencyId: string
+  seq: number
+  atMs: number
+}
+
+/** Reads the in-flight lock of an email; null when none is stored; throws when damaged. */
+export function findAllowBusy(values: ReadonlyMap<string, unknown>, email: string): AllowBusyLock | null {
+  const key = adminAllowBusyKey(requireKeyPart(email, 'email'))
+  const raw = values.get(key)
+  if (raw === undefined) return null
+  if (!isRecord(raw)) throw unreadable(key)
+  const { idempotencyId, seq, atMs } = raw
+  if (typeof idempotencyId !== 'string' || idempotencyId.length === 0 || idempotencyId.includes(':')) {
+    throw unreadable(key)
+  }
+  if (!isAmount(seq) || seq < 1) throw unreadable(key)
+  if (!isAmount(atMs)) throw unreadable(key)
+  return { idempotencyId, seq, atMs }
 }
 
 // ---- the sweep: audit rows and done keys kept 12 months, expired nonces and day-old rate keys cleared --------
