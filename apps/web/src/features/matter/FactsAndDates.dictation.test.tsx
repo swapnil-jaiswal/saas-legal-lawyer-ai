@@ -12,13 +12,14 @@ import { PasteEntry } from './PasteEntry';
 import { Interview } from './Interview';
 
 vi.mock('../dictation/BoxDictation', () => ({
-  BoxDictation: (props: { placement?: string; label?: string; maxLength?: number }) =>
+  BoxDictation: (props: { placement?: string; label?: string; tab?: string; maxLength?: number }) =>
     createElement(
       'div',
       {
         className: props.placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation',
         'data-placement': props.placement ?? 'under',
         'data-label': props.label ?? '',
+        'data-tab': props.tab ?? '',
         'data-max': props.maxLength === undefined ? '' : String(props.maxLength),
       },
       createElement('button', { type: 'button' }, 'Dictate'),
@@ -67,6 +68,13 @@ describe('FactsAndDates Dictate placement', () => {
       .toBe(eventRow.firstElementChild);
     const eventBox = screen.getByRole('textbox', { name: 'Event' });
     expect(eventBox.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false);
+    // DDEC 2: every box on the facts step names the stage it lives on, and its label is never empty or repeated.
+    const all = Array.from(document.querySelectorAll('.box-dictation'));
+    const labels = all.map((el) => el.getAttribute('data-label') ?? '');
+    expect(labels).toEqual(['Fact 1', 'Fact 2', 'Event 1']);
+    for (const el of all) expect(el).toHaveAttribute('data-tab', 'brief');
+    expect(new Set(labels).size).toBe(labels.length);
+    for (const label of labels) expect(label.trim()).not.toBe('');
   });
 
   it('names facts and events with their numbers in Hindi', () => {
@@ -97,6 +105,7 @@ describe('PasteEntry Dictate placement', () => {
     expect(dictation).not.toHaveClass('box-dictation--bar');
     expect(dictation).toHaveAttribute('data-placement', 'under');
     expect(dictation).toHaveAttribute('data-label', 'Bare facts');
+    expect(dictation).toHaveAttribute('data-tab', 'brief');
     expect(document.querySelectorAll('.box-dictation')).toHaveLength(1);
   });
 
@@ -123,7 +132,12 @@ describe('Interview Dictate placement', () => {
     const relief = screen.getByRole('textbox', { name: 'Interim relief' });
     expect(relief.nextElementSibling).toHaveClass('box-dictation');
     expect(relief.nextElementSibling).toHaveAttribute('data-label', 'Interim relief');
-    expect(document.querySelectorAll('.box-dictation')).toHaveLength(8);
+    const all = Array.from(document.querySelectorAll('.box-dictation'));
+    expect(all).toHaveLength(8);
+    const labels = all.map((el) => el.getAttribute('data-label') ?? '');
+    for (const el of all) expect(el).toHaveAttribute('data-tab', 'brief');
+    expect(new Set(labels).size).toBe(labels.length);
+    for (const label of labels) expect(label.trim()).not.toBe('');
   });
 
   it('names the answer and relief boxes in Hindi', () => {

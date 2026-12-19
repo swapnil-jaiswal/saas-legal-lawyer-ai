@@ -74,7 +74,7 @@ const DictatedTextarea = ({ id, rows, value, onChange, label, boxKey, below, row
         onChange={(event) => onChange(event.target.value)}
       />
       {below}
-      {row(<BoxDictation boxRef={ref} value={value} onChange={onChange} boxKey={boxKey} placement="bar" label={label} />)}
+      {row(<BoxDictation boxRef={ref} value={value} onChange={onChange} boxKey={boxKey} placement="bar" label={label} tab="brief" />)}
     </>
   );
 };
