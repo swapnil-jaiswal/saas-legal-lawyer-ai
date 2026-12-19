@@ -42,19 +42,21 @@ export interface OverrideFormProps {
 /** (12) On the admin page: one text field (maxLength ANNOUNCEMENT_MAX_CHARS), an optional date field "Show until"
  *  (type date, an IST calendar day; empty = shown until removed), Set and Clear. The text is checked with
  *  announcementText before sending; an invalid text shows "Plain text on one line, no links." and sends nothing.
+ *  A chosen day is checked against today through ANNOUNCEMENT_UNTIL_MAX_DAYS_AHEAD days ahead (IST) before sending.
  *  currentUntil: the stored end instant of the current announcement (epoch ms) shown beside it, or undefined for
- *  "No end date". */
+ *  "No end date". now: the clock for that window check; Date.now by default. */
 export interface AnnouncementFormProps {
   current: string;
   currentUntil?: number;
   onAnnounce(req: AdminAnnounceRequest): Promise<AdminCall<AdminAnnounceResponse>>;
   newId?(): string;
+  now?(): number;
 }
 
 /** Extra optional props AL-5 adds to AdminApp (ErrorCounts and AnnouncementForm sections) and AdvocateDrawer
  *  (RefusalHistory and OverrideForm, filled from laterClient.refusals). Absent: those sections do not render, so v1's
- *  tests stand unchanged. main.tsx creates the later client next to the v1 client and passes it to both. The current
- *  announcement text the form starts from is '' (the admin page does not read /v1/me). */
+ *  tests stand unchanged. main.tsx creates the later client next to the v1 client and passes it to both. AdminApp
+ *  opens the announcement editor with the stored {text, until} its errors read already carries (no extra request). */
 export interface AdminAppLaterProps { laterClient?: AdminLaterClient }
 export interface AdvocateDrawerLaterProps { laterClient?: AdminLaterClient }
 

@@ -6,6 +6,7 @@ import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
 import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
+import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps } from '../contractAdminLater';
 import {
@@ -415,7 +416,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
                 <section aria-labelledby="admin-override-title">
                   <h3 id="admin-override-title">Limits</h3>
                   <p className="admin-quiet">
-                    {`Overrides may be up to ${later.view.overrideMaxFactor}× the base limit; at most ${later.view.overrideAccountsMax} accounts can hold one.`}
+                    {translate('en', 'admin.override.limits_line', {
+                      factor: later.view.overrideMaxFactor, max: later.view.overrideAccountsMax,
+                    })}
                   </p>
                   <OverrideForm
                     email={email}

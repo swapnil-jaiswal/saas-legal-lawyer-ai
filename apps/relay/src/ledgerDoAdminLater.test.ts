@@ -155,7 +155,8 @@ describe('createAdminLaterLedger and the later ops in UsageLedgerDO', () => {
       .toEqual({ ok: false, reason: 'bad_request' })
     // One write on a fresh ledger armed the alarm once, and the session read does not arm another.
     expect(fake.alarms.sets).toEqual([NOW + DAY_MS])
-    expect(await later.read(session, NOW, { view: 'errors' })).toEqual({ ok: true, value: { days: [] } })
+    expect(await later.read(session, NOW, { view: 'errors' }))
+      .toEqual({ ok: true, value: { days: [], announcement: { text: 'Relay maintenance on Sunday morning.' } } })
     expect(fake.alarms.sets).toEqual([NOW + DAY_MS])
     // A refusal (no_session) writes nothing.
     const snapshot = new Map(data)

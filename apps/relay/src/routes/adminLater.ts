@@ -23,7 +23,7 @@ import {
  *  OVERRIDE_FIELDS and each value a non-negative safe integer; announce {text, idempotencyId} or
  *  {text, idempotencyId, until} with text passing announcementText (packages/core/src/announcement.ts, which also
  *  trims it) and until a positive safe integer (its allowed day is checked against the request clock in
- *  handleAdminLater). email is lowercased; idempotencyId a UUID. */
+ *  handleAdminLater; a clear, text '', ignores and drops until). email is lowercased; idempotencyId a UUID. */
 export type LaterBody =
   | { path: 'refusals'; email: string }
   | { path: 'errors' }
@@ -74,6 +74,8 @@ export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody |
       }
       const text = announcementText(body.text)
       if (text === null) return null
+      // A clear (text '') ignores until: no end date is stored with it and none is handed to the ledger.
+      if (text === '') return { path: 'announce', text, idempotencyId }
       return until === undefined
         ? { path: 'announce', text, idempotencyId }
         : { path: 'announce', text, idempotencyId, until }
@@ -110,8 +112,9 @@ export async function handleAdminLater(
   if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
   const nowMs = deps.auth.nowMs()
   // An end date must be the last millisecond of an IST day from today through 366 days ahead; a bad one is refused
-  // like any other bad body, before the ledger is called.
-  if (parsed.path === 'announce' && parsed.until !== undefined && !announcementUntilAllowed(parsed.until, nowMs)) {
+  // like any other bad body, before the ledger is called. A clear carries no until (parseLaterBody drops it).
+  if (parsed.path === 'announce' && parsed.text !== '' && parsed.until !== undefined
+    && !announcementUntilAllowed(parsed.until, nowMs)) {
     return fail('bad_request', MESSAGES.badRequest)
   }
 

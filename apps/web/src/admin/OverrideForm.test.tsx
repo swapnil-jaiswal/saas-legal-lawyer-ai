@@ -26,6 +26,36 @@ describe('OverrideForm', () => {
     expect(onSave).toHaveBeenCalledWith({ email: EMAIL, override: { draftsPerMonth: 20 }, idempotencyId: ID0 });
   });
 
+  it('does not send a hidden dictation field value when dictation limits are absent', async () => {
+    const onSave = vi.fn(async () => ({
+      ok: true as const,
+      value: { result: 'applied' as const, before: { secondsPerDayPerAccount: 600 },
+        after: { draftsPerMonth: 20, secondsPerDayPerAccount: 600 } },
+    }));
+    const baseWithoutDictation = { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000 };
+    render(<OverrideForm email={EMAIL} current={{ secondsPerDayPerAccount: 600 }} base={baseWithoutDictation}
+      onSave={onSave} onSaved={onSaved} newId={newId} />);
+    expect(screen.queryByLabelText('Dictation seconds a day')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({
+      email: EMAIL, override: { draftsPerMonth: 20 }, idempotencyId: ID0,
+    }));
+  });
+
+  it('names both causes when the relay answers bonus_cap_reached', async () => {
+    const onSave = vi.fn(async () => ({
+      ok: false as const, kind: 'refused' as const, status: 409, code: 'bonus_cap_reached' as const,
+    }));
+    render(<OverrideForm email={EMAIL} current={{}} base={BASE} onSave={onSave} onSaved={onSaved} newId={newId} />);
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    const message = await screen.findByText('That value is above the cap, or the list of advocates who may hold an override is full.');
+    expect(message).toBeInTheDocument();
+  });
+
   it('a refused answer keeps the same id for Retry; Clear all sends {}', async () => {
     const onSave = vi.fn()
       .mockResolvedValueOnce({ ok: false, kind: 'network' })

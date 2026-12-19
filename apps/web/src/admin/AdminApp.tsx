@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
-import type { ErrorDay } from '@arzi/core/apiAdminLater';
+import type { AdminAnnouncementStored, ErrorDay } from '@arzi/core/apiAdminLater';
 import type { AdminAppLaterProps } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
 import { AnnouncementForm } from './AnnouncementForm';
@@ -52,6 +52,8 @@ export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
 export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.now, renderAdvocates, laterClient }) => {
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [errorDays, setErrorDays] = useState<ErrorDay[] | null>(null);
+  // The stored announcement the errors read carries (text and end instant), so a reload opens the editor with it.
+  const [announcement, setAnnouncement] = useState<AdminAnnouncementStored | null>(null);
   const [errorsError, setErrorsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -108,6 +110,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (goneRef.current) return;
     if (answer.ok) {
       setErrorDays(answer.value.days);
+      setAnnouncement(answer.value.announcement ?? null);
       return;
     }
     if (answer.kind === 'gone') {
@@ -238,9 +241,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                     <h2 className="admin-section__title">Announcement</h2>
                   </div>
                   <AnnouncementForm
-                    current=""
+                    current={announcement?.text ?? ''}
+                    currentUntil={announcement?.until}
                     onAnnounce={(req) => laterClient.announce(req)}
                     newId={secureId}
+                    now={now}
                   />
                 </section>
                 <section className="admin-section" aria-label="Errors">

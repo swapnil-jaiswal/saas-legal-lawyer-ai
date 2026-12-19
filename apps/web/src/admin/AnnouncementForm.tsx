@@ -4,7 +4,10 @@
 // shows its message and sends nothing. The end date beside the current announcement is read from currentUntil (or
 // the last applied set), else "No end date".
 import { useEffect, useRef, useState, type FC } from 'react';
-import { ANNOUNCEMENT_MAX_CHARS, announcementUntilOfDay, type AdminAnnounceResponse } from '@arzi/core/apiAdminLater';
+import {
+  ANNOUNCEMENT_MAX_CHARS, ANNOUNCEMENT_UNTIL_MAX_DAYS_AHEAD, announcementUntilAllowed, announcementUntilOfDay,
+  type AdminAnnounceResponse,
+} from '@arzi/core/apiAdminLater';
 import { announcementText } from '@arzi/core/announcement';
 import { indiaDayOf, toIndiaTime } from '@arzi/core/indiaTime';
 import { translate } from '@arzi/core/i18n';
@@ -13,7 +16,6 @@ import type { AnnouncementFormProps } from '../contractAdminLater';
 import { newIdempotencyId } from './adminAct';
 
 const INVALID_TEXT = 'Plain text on one line, no links.';
-const INVALID_DATE = 'Enter a real date, or leave Show until empty.';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 /** `16 Jan 2030`, the IST calendar day of an end instant (23:59:59.999 IST). */
@@ -41,7 +43,9 @@ interface Failure {
   retryDay: string;
 }
 
-export const AnnouncementForm: FC<AnnouncementFormProps> = ({ current, currentUntil, onAnnounce, newId = newIdempotencyId }) => {
+export const AnnouncementForm: FC<AnnouncementFormProps> = ({
+  current, currentUntil, onAnnounce, newId = newIdempotencyId, now = Date.now,
+}) => {
   const [text, setText] = useState(current);
   const [untilDate, setUntilDate] = useState(dayInputValue(currentUntil));
   const [shownText, setShownText] = useState(current);
@@ -72,7 +76,16 @@ export const AnnouncementForm: FC<AnnouncementFormProps> = ({ current, currentUn
       const end = announcementUntilOfDay(day);
       if (end === null) {
         setMessage(null);
-        setFailure({ text: INVALID_DATE, retryText: null, retryDay: '' });
+        setFailure({ text: translate('en', 'admin.announcement.invalid_date'), retryText: null, retryDay: '' });
+        return;
+      }
+      // Same window as the relay: today through ANNOUNCEMENT_UNTIL_MAX_DAYS_AHEAD days ahead on India's clock.
+      if (!announcementUntilAllowed(end, now())) {
+        setMessage(null);
+        setFailure({
+          text: translate('en', 'admin.announcement.until_out_of_range', { days: ANNOUNCEMENT_UNTIL_MAX_DAYS_AHEAD }),
+          retryText: null, retryDay: '',
+        });
         return;
       }
       until = end;

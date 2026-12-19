@@ -15,6 +15,7 @@ import {
   OVERRIDE_ACCOUNTS_MAX,
   OVERRIDE_FIELDS,
   OVERRIDE_MAX_FACTOR,
+  type AdminErrorsResponse,
   type AdminRefusalsResponse,
   type LimitOverride,
   type OverrideField,
@@ -77,6 +78,13 @@ function readAnnouncement(values: ReadonlyMap<string, unknown>): Announcement | 
   if (until === undefined) return { id, text }
   if (!isAmount(until) || until === 0) throw unreadable(ANNOUNCEMENT_KEY)
   return { id, text, until }
+}
+
+/** The stored announcement as the admin editor opens it: text and, when set, the end instant (epoch ms). */
+function storedAnnouncement(values: ReadonlyMap<string, unknown>): { text: string; until?: number } | null {
+  const stored = readAnnouncement(values)
+  if (stored === null) return null
+  return stored.until === undefined ? { text: stored.text } : { text: stored.text, until: stored.until }
 }
 
 // ---- overrideAccounts: the accounts that hold an override --------------------------------------------------------
@@ -192,8 +200,12 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
   if (!gate.result.ok) return refused(gate.result.reason)
   const read = op.read
   if (read.view === 'errors') {
+    // The errors read also carries the stored announcement (text and end instant), so the admin editor opens with it.
+    const value: AdminErrorsResponse = {
+      days: readErrorDays(values, op.nowMs), announcement: storedAnnouncement(values),
+    }
     return stampPinned(
-      { result: { ok: true, value: { days: readErrorDays(values, op.nowMs) } }, writes: new Map(gate.writes) },
+      { result: { ok: true, value }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
     )
   }
@@ -380,7 +392,8 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
       const account = op.read.advocate.account
       if (account !== null) keys.push(...refusalDayKeys(account, op.nowMs), overrideKey(account))
     } else {
-      keys.push(...errorDayKeys(op.nowMs))
+      // The errors read also carries the stored announcement (text and end instant), so the admin editor opens with it.
+      keys.push(...errorDayKeys(op.nowMs), ANNOUNCEMENT_KEY)
     }
     return dedupe(keys)
   }

@@ -180,7 +180,7 @@ describe('reads and the tally', () => {
         base: { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000,
           secondsPerDayPerAccount: 600 }, overrideMaxFactor: 4, overrideAccountsMax: 25 } })
     expect(s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } }))
-      .toEqual({ ok: true, value: { days: [{ day: DAY, counts: { quota_exceeded: 1, internal: 1 } }] } })
+      .toEqual({ ok: true, value: { days: [{ day: DAY, counts: { quota_exceeded: 1, internal: 1 } }], announcement: null } })
   })
 
   it('a session bound to another token is no_session and nothing is written', () => {

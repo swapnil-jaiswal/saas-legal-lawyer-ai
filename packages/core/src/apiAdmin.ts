@@ -80,7 +80,9 @@ export interface AdvocateRow { email: string; bound: boolean; counts: AdvocateCo
 export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove' | 'set-override' | 'announce'
 /** applied: one step that changed the DO. started / ok / kv_failed: the three rows of an allow-list change. */
 export type AuditOutcome = 'applied' | 'started' | 'ok' | 'kv_failed'
-/** One audit row. id is `<month>:<seq>`. by is the admin's email. Only the fields of its action are non-null. */
+/** One audit row. id is `<month>:<seq>`. by is the admin's email. Only the fields of its action are non-null.
+ *  amount is the bonus amount for give-bonus, and for an announce row it is epoch ms: the end instant of the
+ *  announcement when one was set, else null (the text itself is never copied into a row). */
 export interface AuditRow {
   id: string; atMs: number; by: string; action: AuditAction; outcome: AuditOutcome
   email: string | null; service: AdminService | null; kind: BonusKind | null; amount: number | null; paused: boolean | null

@@ -85,6 +85,18 @@ describe('handleAdminLater: announce until', () => {
     expect('until' in (body as object)).toBe(false)
   })
 
+  it('a clear (text "") ignores until: no window check and no until reaches the ledger', async () => {
+    for (const until of [endOf(2030, 1, 14), endOf(2030, 1, 16), dayAhead(367)]) {
+      const { ledger, act } = makeLedger()
+      const res = await post({ text: '', idempotencyId: ID, until }, ledger)
+      expect(res.status, String(until)).toBe(200)
+      expect(act).toHaveBeenCalledTimes(1)
+      const [, , , body] = act.mock.calls[0] as unknown as [AdminSessionClaim, number, string, AdminLaterAct, string]
+      expect(body).toEqual({ act: 'announce', text: '' })
+      expect('until' in (body as object)).toBe(false)
+    }
+  })
+
   it('a past day, more than 366 days ahead, or not the end of an IST day is 400 bad_request and calls no ledger',
     async () => {
       const bad = [

@@ -63,4 +63,18 @@ describe('admin announcement words', () => {
     expect(translate('hi', 'admin.announcement.shown_until', { date: '16 Jan 2030' }))
       .toMatch(/[\u0900-\u097F]/)
   })
+
+  it('holds the date and override messages in English and Hindi', () => {
+    expect(translate('en', 'admin.announcement.invalid_date')).toBe('Enter a real date, or leave Show until empty.')
+    expect(translate('hi', 'admin.announcement.invalid_date')).toMatch(/[\u0900-\u097F]/)
+    expect(translate('en', 'admin.announcement.until_out_of_range', { days: 366 }))
+      .toBe('Choose a date from today up to 366 days ahead.')
+    expect(translate('hi', 'admin.announcement.until_out_of_range', { days: 366 })).toMatch(/[\u0900-\u097F]/)
+    expect(translate('en', 'admin.override.cap_reached'))
+      .toBe('That value is above the cap, or the list of advocates who may hold an override is full.')
+    expect(translate('hi', 'admin.override.cap_reached')).toMatch(/[\u0900-\u097F]/)
+    expect(translate('en', 'admin.override.limits_line', { factor: 4, max: 25 }))
+      .toBe('Overrides may be up to 4× the base limit; at most 25 accounts can hold one.')
+    expect(translate('hi', 'admin.override.limits_line', { factor: 4, max: 25 })).toMatch(/[\u0900-\u097F]/)
+  })
 })

@@ -51,6 +51,12 @@ const ERRORS: AdminErrorsResponse = {
   ],
 };
 
+const ANNOUNCED_UNTIL = Date.UTC(2030, 0, 16, 18, 29, 59, 999);
+const ERRORS_ANNOUNCED: AdminErrorsResponse = {
+  days: ERRORS.days,
+  announcement: { text: 'Office closed on Monday.', until: ANNOUNCED_UNTIL },
+};
+
 const REFUSALS: AdminRefusalsResponse = {
   email: EMAIL,
   days: [
@@ -106,6 +112,19 @@ describe('AdminApp: later sections', () => {
     await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
     await waitFor(() => expect(l.errors).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
+  });
+
+  it('opens the announcement editor with the stored text and end date from the errors read, with no extra request', async () => {
+    const c = makeClient();
+    const l = makeLater({ errors: vi.fn((): Promise<AdminCall<AdminErrorsResponse>> => ok(ERRORS_ANNOUNCED)) });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
+    const input = await screen.findByRole('textbox', { name: 'Announcement' });
+    await waitFor(() => expect(input).toHaveValue('Office closed on Monday.'));
+    expect(screen.getByLabelText('Show until')).toHaveValue('2030-01-16');
+    expect(screen.getByText(/Shown until 16 Jan 2030/)).toBeInTheDocument();
+    expect(screen.queryByText('No announcement set')).toBeNull();
+    expect(l.errors).toHaveBeenCalledTimes(1);
+    expect(l.refusals).not.toHaveBeenCalled();
   });
 
   it('without the later client renders no Errors section, no Announcement form and asks for nothing', async () => {

@@ -71,9 +71,14 @@ export interface AdminRefusalsResponse {
  *  aggregate over all callers, no account. */
 export const ERROR_KEEP_DAYS = 30 as const
 export interface ErrorDay { day: string; counts: Partial<Record<ErrorCode, number>> }
-/** POST /v1/admin/errors {}: newest day first, at most ERROR_KEEP_DAYS rows, empty days left out. */
+/** The stored announcement line as the admin editor opens it: the text the admin set and, when one was set, the end
+ *  instant (epoch ms, 23:59:59.999 IST of a day). */
+export interface AdminAnnouncementStored { text: string; until?: number }
+/** POST /v1/admin/errors {}: newest day first, at most ERROR_KEEP_DAYS rows, empty days left out. announcement: the
+ *  stored announcement (null when none), read in the same call so the admin page opens its editor with the live text
+ *  and end date; the relay always sends it, optional here so a fake written before the field still typechecks. */
 export type AdminErrorsRequest = Record<string, never>
-export interface AdminErrorsResponse { days: ErrorDay[] }
+export interface AdminErrorsResponse { days: ErrorDay[]; announcement?: AdminAnnouncementStored | null }
 
 // ---- (12) the announcement line --------------------------------------------------------------------------------
 

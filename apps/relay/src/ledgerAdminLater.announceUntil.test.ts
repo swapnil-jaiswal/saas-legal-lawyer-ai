@@ -65,6 +65,21 @@ describe('announcement end date in the ledger', () => {
       .toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}$/), text: 'Short notice.' })
   })
 
+  it('the errors read carries the stored announcement text and until, so the admin editor opens with it', () => {
+    const s = store()
+    const readErrors = () => s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } })
+    const shown = (r: ReturnType<typeof readErrors>): unknown => (r as { ok: true; value: { announcement?: unknown } }).value.announcement
+    expect(shown(readErrors())).toBeNull()
+    s.run(act(ID(6), { act: 'announce', text: 'Office closed on Monday.', until: UNTIL }))
+    expect(shown(readErrors())).toEqual({ text: 'Office closed on Monday.', until: UNTIL })
+    s.run(act(ID(7), { act: 'announce', text: 'Short notice.' }))
+    const without = shown(readErrors()) as Record<string, unknown>
+    expect(without).toEqual({ text: 'Short notice.' })
+    expect('until' in without).toBe(false)
+    s.run(act(ID(8), { act: 'announce', text: '' }))
+    expect(shown(readErrors())).toBeNull()
+  })
+
   it('reads an old stored value without the until field, and clearing removes the whole value', () => {
     const s = store({ [ANNOUNCEMENT_KEY]: { id: '1a2b3c4d', text: 'Old notice.' } })
     expect(s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY }).announcement)
