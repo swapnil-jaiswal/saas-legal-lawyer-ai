@@ -1271,6 +1271,60 @@ describe('repair R3: dictation switched off keeps what was said in review (NEW-1
     expect(guardRef.current?.hasPending()).toBe(false)
   })
 
+  it('keeps a paid reply that lands after dictation is switched off while its piece is in flight (PR 48 b)', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui, { guardRef })
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    expect(fake.sends).toHaveLength(1)
+
+    // Switch off before the relay replies: the piece already reached the relay and may be charged.
+    view.rerender(barTree(ui, { guardRef, status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().enabled).toBe(false)
+
+    await reply(0, ok('paid words'))
+    expect(bar().text).toBe('paid words')
+    expect(bar().phase).toBe('review')
+    expect(bar().canInsert).toBe(true)
+
+    await click('Insert dictated text')
+    expect((screen.getByLabelText('box-p1') as HTMLTextAreaElement).value).toBe('Hello world paid words')
+  })
+
+  it('keeps an unsent piece as a retryable gap when the bar is switched off (PR 48 b)', async () => {
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui)
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await emit()
+    expect(fake.sends).toHaveLength(1)
+
+    view.rerender(barTree(ui, { status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    // The second piece never reached the relay: no new dispatch after switch-off, and its sound is a gap.
+    expect(fake.sends).toHaveLength(1)
+    expect(bar().gaps).toHaveLength(1)
+    expect(bar().gaps[0]?.retryable).toBe(true)
+  })
+
   it('clears the guard through Discard while disabled when the bar holds text', async () => {
     const guardRef = createRef<DictationDraftGuard | null>()
     const ui = (

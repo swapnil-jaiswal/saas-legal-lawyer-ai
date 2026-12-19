@@ -145,6 +145,16 @@ describe('createAdminClient', () => {
     await expect(client.overview()).resolves.toEqual({ ok: false, kind: 'refused', status: 400, code: 'internal' });
   });
 
+  it('passes the relay\'s 409 busy code through as it came (SG7 one change in flight per email)', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(409, { error: { code: 'busy', message: 'Another change for this advocate is still finishing.' } }),
+    );
+    const { client } = setup({ fetchImpl });
+    await expect(client.allowAdd({ email: 'advocate@example.com', idempotencyId: 'id-busy' })).resolves.toEqual({
+      ok: false, kind: 'refused', status: 409, code: 'busy',
+    });
+  });
+
   it('returns network when fetch throws', async () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error('offline');

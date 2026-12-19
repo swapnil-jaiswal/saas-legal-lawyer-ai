@@ -4,6 +4,7 @@
 import { useRef, useState, type FC } from 'react';
 import type { AdminAllowResponse } from '@arzi/core/apiAdmin';
 import type { AdminCall, AdminClient } from '../contractAdmin';
+import { addKey, PENDING_CHANGE_TEXT, usePendingStore, type PendingStore } from './adminPending';
 import { actFailure, newIdempotencyId, type ActFailure } from './adminAct';
 
 export interface AddAdvocateProps {
@@ -12,11 +13,14 @@ export interface AddAdvocateProps {
   onAdded(): void;
   /** A new idempotency id; crypto.randomUUID by default. */
   newId?: () => string;
+  /** Where ids of changes whose answer was lost are kept; AdminApp's memory by default (a local store alone). */
+  pending?: PendingStore;
 }
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = newIdempotencyId }) => {
+export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = newIdempotencyId, pending: givenPending }) => {
+  const pending = usePendingStore(givenPending);
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,23 +37,35 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
       setResult(null);
       return;
     }
+    const storeKey = addKey(clean);
+    const local = pendingRef.current;
+    if ((local === null || local.email !== clean) && pending.get(storeKey) !== null) {
+      // Decision (SF3, SOLC PR 46): this email has an id whose answer was lost; ask for a Refresh before a new one.
+      setFailure({ text: PENDING_CHANGE_TEXT, retryable: false });
+      setResult(null);
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     setFailure(null);
-    const pending = pendingRef.current;
-    const id = pending !== null && pending.email === clean ? pending.id : newId();
+    const id = local !== null && local.email === clean ? local.id : newId();
     pendingRef.current = { email: clean, id };
+    pending.keep(storeKey, id);
     const res: AdminCall<AdminAllowResponse> = await client.allowAdd({ email: clean, idempotencyId: id });
     busyRef.current = false;
     setBusy(false);
     if (res.ok) {
       pendingRef.current = null;
+      pending.settle(storeKey);
       setResult(res.value.result === 'repeat' ? `Already allowed: ${clean}.` : `Added ${clean}.`);
       setEmail('');
       onAdded();
     } else {
       const next = actFailure(res);
-      if (!next.retryable) pendingRef.current = null;
+      if (!next.retryable) {
+        pendingRef.current = null;
+        pending.settle(storeKey);
+      }
       setFailure(next);
       setResult(null);
     }

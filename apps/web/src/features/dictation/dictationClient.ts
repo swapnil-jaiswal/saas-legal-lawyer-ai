@@ -169,14 +169,23 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getWords = deps.getWords ?? storedWordsForRequest;
 
-  const attempt = async (piece: AudioPiece): Promise<DictationPieceResult> => {
+  interface AttemptOutcome {
+    result: DictationPieceResult;
+    /**
+     * True when the relay answered 200 but its body could not be read in time or at all: the piece may already
+     * be charged, so it is tried once more with the SAME pieceId and the relay's repeat answer is used (PR 48 a).
+     */
+    repeatSamePiece?: boolean;
+  }
+
+  const attempt = async (piece: AudioPiece): Promise<AttemptOutcome> => {
     let token: string | null;
     try {
       token = deps.getIdToken();
     } catch {
-      return { ok: false, error: 'signed_out' };
+      return { result: { ok: false, error: 'signed_out' } };
     }
-    if (token === null || token === '') return { ok: false, error: 'signed_out' };
+    if (token === null || token === '') return { result: { ok: false, error: 'signed_out' } };
 
     let words: string;
     try {
@@ -199,61 +208,83 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
     // A timed-out request may already have reached the relay and been counted, so it is its own kind,
     // 'timed_out', never sent again by itself; Retry keeps the same pieceId, so the relay answers
     // piece_pending or the charged text, never a second charge (OP H1).
-    let response: Response;
+    // One deadline covers both the answer headers and its body: a stalled body after a 200 is just as much a
+    // timed-out piece, and since the relay already settled it, it is retried once with the same pieceId.
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
     let timedOut = false;
+    let expire!: () => void;
+    const expired = new Promise<'timeout'>((resolve) => {
+      expire = () => resolve('timeout');
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller?.abort();
+      expire();
+    }, PIECE_TIMEOUT_MS);
     try {
-      const request = fetchImpl(url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(body),
-        ...(controller === null ? {} : { signal: controller.signal }),
-      });
-      const expired = new Promise<'timeout'>((resolve) => {
-        timer = setTimeout(() => {
-          timedOut = true;
-          controller?.abort();
-          resolve('timeout');
-        }, PIECE_TIMEOUT_MS);
-      });
-      const outcome = await Promise.race([
-        request.then((value) => ({ kind: 'response' as const, value })),
-        expired.then(() => ({ kind: 'timeout' as const })),
-      ]);
-      if (outcome.kind === 'timeout') return { ok: false, error: 'timed_out' };
-      response = outcome.value;
-    } catch {
-      // A request aborted at its timeout is timed_out; otherwise the network threw and never reached the relay.
-      // The thrown error may quote the request, so it is not passed on.
-      return { ok: false, error: timedOut ? 'timed_out' : 'offline' };
-    } finally {
-      if (timer !== null) clearTimeout(timer);
-    }
+      let response: Response;
+      try {
+        const request = fetchImpl(url, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(body),
+          ...(controller === null ? {} : { signal: controller.signal }),
+        });
+        const outcome = await Promise.race([
+          request.then((value) => ({ kind: 'response' as const, value })),
+          expired.then(() => ({ kind: 'timeout' as const })),
+        ]);
+        if (outcome.kind === 'timeout') return { result: { ok: false, error: 'timed_out' } };
+        response = outcome.value;
+      } catch {
+        // A request aborted at its timeout is timed_out; otherwise the network threw and never reached the relay.
+        // The thrown error may quote the request, so it is not passed on.
+        return { result: { ok: false, error: timedOut ? 'timed_out' : 'offline' } };
+      }
 
-    const parsed = await readJson(response);
-    if (response.ok) {
-      // The relay answered 200: it may already have counted this part, but its text did not arrive.
-      if (!isAnswer(parsed)) return { ok: false, error: 'body_unreadable' };
-      return { ok: true, text: parsed.text, secondsLeftToday: parsed.secondsLeftToday };
+      let parsed: unknown;
+      try {
+        const bodyOutcome = await Promise.race([
+          readJson(response).then((value) => ({ kind: 'json' as const, value })),
+          expired.then(() => ({ kind: 'timeout' as const })),
+        ]);
+        if (bodyOutcome.kind === 'timeout') {
+          // The relay answered 200, so the piece may be charged: repeat with the same id only.
+          return { result: { ok: false, error: 'timed_out' }, repeatSamePiece: true };
+        }
+        parsed = bodyOutcome.value;
+      } catch {
+        return { result: { ok: false, error: 'body_unreadable' }, repeatSamePiece: response.ok };
+      }
+      if (response.ok) {
+        // The relay answered 200: it may already have counted this part, but its text did not arrive.
+        if (!isAnswer(parsed)) return { result: { ok: false, error: 'body_unreadable' }, repeatSamePiece: true };
+        return { result: { ok: true, text: parsed.text, secondsLeftToday: parsed.secondsLeftToday } };
+      }
+      const secondsLeft = refusalSeconds(parsed);
+      const error = kindForFailure(response.status, parsed);
+      return { result: secondsLeft === undefined ? { ok: false, error } : { ok: false, error, secondsLeft } };
+    } finally {
+      clearTimeout(timer);
     }
-    const secondsLeft = refusalSeconds(parsed);
-    const error = kindForFailure(response.status, parsed);
-    return secondsLeft === undefined ? { ok: false, error } : { ok: false, error, secondsLeft };
   };
 
   const send = async (piece: AudioPiece): Promise<DictationPieceResult> => {
-    let result: DictationPieceResult;
+    let outcome: AttemptOutcome;
     try {
-      result = await attempt(piece);
+      outcome = await attempt(piece);
     } catch {
-      result = { ok: false, error: 'failed' };
+      outcome = { result: { ok: false, error: 'failed' } };
     }
-    if (result.ok || result.error !== 'offline') return result;
-    // Only a request that surely never reached the relay (the network threw) goes again by itself. The same
-    // pieceId goes with it, so the relay can answer a repeat without charging twice.
+    const result = outcome.result;
+    if (result.ok) return result;
+    // A request that surely never reached the relay (the network threw) goes again by itself. A 200 whose body
+    // broke or stalled after the relay settled the piece also goes again once, with the SAME pieceId, so the
+    // relay's repeat answer decides: its text, or piece_charged when the transcript cannot be recovered
+    // (PR 48 a). No new piece id is ever made here, so the same audio cannot be charged twice.
+    if (result.error !== 'offline' && outcome.repeatSamePiece !== true) return result;
     try {
-      return await attempt(piece);
+      return (await attempt(piece)).result;
     } catch {
       return { ok: false, error: 'failed' };
     }

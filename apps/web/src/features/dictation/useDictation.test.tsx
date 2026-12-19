@@ -1148,6 +1148,62 @@ describe('useDictation', () => {
     expect(result.current.failedCount).toBe(0);
   });
 
+  it('keeps the same piece id when a retry follows a 200 whose body broke (PR 48 a)', async () => {
+    const broken = () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => {
+        throw new Error('stream broke');
+      },
+    });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(broken())
+      .mockResolvedValueOnce(broken())
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => JSON.stringify({ text: 'recovered', secondsLeftToday: 40 }),
+      });
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client,
+      secondsLeftToday: 60,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(result.current.error).toBe('body_unreadable');
+    await act(async () => {
+      await result.current.stop();
+      await result.current.retryFailed();
+      await flush();
+    });
+    expect(result.current.text).toBe('recovered');
+    const ids = fetchImpl.mock.calls.map((call) => {
+      const init = (call as unknown as [string, RequestInit])[1];
+      return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+    });
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(1);
+  });
+
   it('does not retry a part the relay refused as too long', async () => {
     const send = vi
       .fn()
