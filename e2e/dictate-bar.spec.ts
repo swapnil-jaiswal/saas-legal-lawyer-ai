@@ -491,6 +491,9 @@ test.describe(`wide touch tablet ${size.width}x${size.height}`, () => {
     ).toBe(true);
     const box = (await mic.boundingBox())!;
     expect(box.y + box.height, 'the mic ends inside the window').toBeLessThanOrEqual(size.height);
+    // The mic stands on top of the stuck step footer, not over it, so whichever buttons it holds stay free.
+    const foot = (await page.locator('.entry-steps__foot').first().boundingBox())!;
+    expect(box.y + box.height, 'the mic stands above the stuck step footer').toBeLessThanOrEqual(foot.y + 1);
     // Nothing the advocate presses in the step footer lies under the mic (Back stands at bottom left).
     for (const button of await page.locator('.entry-steps__foot button').all()) {
       if (!(await button.isVisible())) continue;
