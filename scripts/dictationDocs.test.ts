@@ -66,8 +66,13 @@ describe('docs/DICTATION.md', () => {
     expect(text).not.toContain('load every claim record of the day')
   })
 
-  it('quotes the first-use notice as the app now shows it', () => {
-    expect(flat(dictation)).toContain(
+  it('says the bar shows the first-use notice before the first start on a device, and quotes it', () => {
+    const text = flat(dictation)
+    // The single bar and the old strip show the same first-use notice before the microphone starts.
+    expect(text).toContain('shows the first-use notice before the microphone starts')
+    expect(text).not.toContain('starts recording directly')
+    expect(text).not.toContain('asks no first-use notice')
+    expect(text).toContain(
       'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be turned into text. '
       + 'Arzi does not store the sound. Names you speak are not masked in the sound. '
       + 'Personal words you save for dictation are kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi. '

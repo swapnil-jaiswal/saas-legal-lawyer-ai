@@ -93,9 +93,10 @@ when the office has switched dictation on. This page says what it does, the rule
   reminder "Check numbers, dates, sections and names." kept in the dictation notice text.
 - A piece that could not be turned into text is listed in the bar as "0:12–0:19 missing" with "Retry (counts
   again)" and "Type instead". Insert waits until every missing part is retried or left out.
-- The first press of "Dictate" on the single bar starts recording directly: the bar asks no first-use notice
-  before the microphone starts. The notice text is kept in the interface words, and the old strip shows it where
-  the single bar is switched off. The notice reads: "Your speech is sent in short parts through Arzi's server to
+- The first press of "Dictate" on a device that has not seen the notice, from the header button or Ctrl+Shift+Y,
+  shows the first-use notice before the microphone starts, with "Continue" and "Cancel": no microphone is asked
+  for before "Continue", "Continue" is remembered on the device, and "Cancel" starts nothing. It is the same
+  notice the old strip shows. The notice reads: "Your speech is sent in short parts through Arzi's server to
   Cloudflare's speech service to be turned into text. Arzi does not store the sound. Names you speak are not
   masked in the sound. Personal words you save for dictation are kept in this browser for this account and sent
   with each dictated piece to help the speech service in English and Hindi. Arzi's server counts the seconds used
