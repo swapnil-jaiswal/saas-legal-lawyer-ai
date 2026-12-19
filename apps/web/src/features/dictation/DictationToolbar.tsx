@@ -4,7 +4,7 @@
 // - one Dictate button that becomes Stop while listening; mousedown prevents default so focus stays in the box;
 // - "Dictate into <label>", "Click where you want the words to go." or "Show <label>" as a button;
 // - the shortcut is fixed Ctrl+Shift+Y (Cmd+Shift+Y on a Mac) with aria-keyshortcuts, and Escape never acts;
-// - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
+// - nothing renders without a provider, when dictation is disabled or while idle.
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FC } from 'react'
 import { DictationMicButton } from './DictationMicButton'
@@ -12,7 +12,6 @@ import { DictationNoticeSheet } from './DictationNoticeSheet'
 import { useFootMic, useTouchScreen } from './dictationScreen'
 import { useT } from '../../i18n/language'
 import {
-  DICTATION_BAR_ON,
   DICTATION_SHORTCUT,
   DICTATION_SHORTCUT_LABEL,
   useDictationBar,
@@ -22,7 +21,7 @@ import { useDictationFirstUseNotice } from './dictationBarProvider'
 import './dictationBar.css'
 
 export interface DictationToolbarProps {
-  /** Tests only: renders even while the build-time switch DICTATION_BAR_ON is false. */
+  /** Tests only: accepted and ignored; the header button always renders when the bar has state. */
   force?: boolean
 }
 
@@ -36,7 +35,7 @@ const isMac = (): boolean => {
 
 const NUDGE_MS = 4000
 
-export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) => {
+export const DictationToolbar: FC<DictationToolbarProps> = () => {
   const bar = useDictationBar()
   const firstUse = useDictationFirstUseNotice()
   const t = useT()
@@ -81,8 +80,7 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
   stopRef.current = bar === null ? null : bar.stop
 
   // R3 NEW-1 + OP M3: switched off with text or gaps held, the header keeps its target line and notice in review.
-  const visible =
-    bar !== null && (bar.enabled || bar.phase === 'review') && (DICTATION_BAR_ON || force)
+  const visible = bar !== null && (bar.enabled || bar.phase === 'review')
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const enabledRef = useRef(bar?.enabled ?? false)

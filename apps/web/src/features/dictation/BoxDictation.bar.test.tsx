@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
 import { UiLangProvider } from '../../i18n/language'
 import { BoxDictation, BoxDictationProvider } from './BoxDictation'
 import type { DictationDraftGuard } from './BoxDictation'
-import { DICTATION_BAR_ON, useDictationBar, useDictationTarget } from './dictationBar'
+import { useDictationBar, useDictationTarget } from './dictationBar'
 import type { DictationBar } from './dictationBar'
 import { RecorderStartError } from './recorder'
 import type { AudioPiece, RecorderOptions } from './recorder'
@@ -166,7 +166,6 @@ const bar = (): DictationBar => {
 }
 
 type BarOptions = {
-  barOn?: boolean
   status?: { enabled: boolean; secondsLeftToday: number }
   lang?: 'en' | 'hi'
   accountKey?: string
@@ -185,7 +184,6 @@ const barTree = (ui: ReactNode, o: BarOptions = {}) => (
       relayBaseUrl="https://relay.example.test"
       accountKey={o.accountKey ?? 'acct-1'}
       draftKey={o.draftKey ?? 'draft-1'}
-      barOn={o.barOn ?? true}
       {...(o.tab === undefined ? {} : { tab: o.tab })}
       {...(o.onShowTarget === undefined ? {} : { onShowTarget: o.onShowTarget })}
       {...(o.guardRef === undefined ? {} : { guardRef: o.guardRef })}
@@ -248,15 +246,12 @@ afterEach(() => {
 })
 
 describe('switch and registration', () => {
-  it('turns the bar on by the build switch even without barOn, and draws no per-box strip', () => {
-    // The single Dictate bar is switched on (DICTATION_BAR_ON true), so the provider mounts it without barOn.
-    expect(DICTATION_BAR_ON).toBe(true)
+  it('always hosts the single bar and draws no per-box strip', () => {
     renderBar(
       <>
         <Probe />
         <BoxDictation boxKey="plain" label="Plain" boxRef={createRef()} value="" onChange={() => undefined} />
       </>,
-      { barOn: false },
     )
     expect(latest).not.toBeNull()
     expect(document.querySelector('.box-dictation')).toBeNull()
@@ -377,7 +372,6 @@ describe('target registry (DDEC 2)', () => {
           relayBaseUrl="https://relay.example.test"
           accountKey="acct-1"
           draftKey="draft-1"
-          barOn
           tab="questions"
         >
           <Probe />
@@ -398,7 +392,6 @@ describe('target registry (DDEC 2)', () => {
           relayBaseUrl="https://relay.example.test"
           accountKey="acct-1"
           draftKey="draft-1"
-          barOn
           tab="questions"
         >
           <Probe />
@@ -770,7 +763,6 @@ describe('language, errors and account switch', () => {
           relayBaseUrl="https://relay.example.test"
           accountKey="acct-2"
           draftKey="draft-1"
-          barOn
         >
           <Probe />
           <BarBox boxKey="p1" label="Paragraph 1" />
@@ -847,15 +839,14 @@ describe('draft guard reads bar state (DDEC 7)', () => {
   })
 })
 
-describe('per-box strips are gone with the bar on', () => {
+describe('per-box strips are gone', () => {
   it('draws no per-box Dictate button or language select under any box', () => {
-    // With DICTATION_BAR_ON true every BoxDictation only registers its box; the one button is in the header.
+    // Every BoxDictation only registers its box; the one button is in the header.
     renderBar(
       <>
         <Probe />
         <BarBox boxKey="plain" label="Plain" />
       </>,
-      { barOn: false },
     )
     focusBox('plain')
     expect(bar().target).not.toBeNull()

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { UiLangProvider } from '../../i18n/language'
 import { englishLeft } from '../../i18n/testing'
-import { DICTATION_BAR_ON, DictationBarContext } from './dictationBar'
+import { DictationBarContext } from './dictationBar'
 import type { DictationBar } from './dictationBar'
 import { DictationReviewBar } from './DictationReviewBar'
 import { readFootOffset } from './dictationScreen'
@@ -44,7 +44,7 @@ const renderBar = (bar: DictationBar | null, props: { force?: boolean } = {}) =>
   )
 
 describe('DictationReviewBar', () => {
-  it('renders nothing without a provider, when disabled, for idle and asking, and with the switch on shows without force', () => {
+  it('renders nothing without a provider, when disabled, for idle and asking, and shows without force', () => {
     const none = render(
       <DictationBarContext.Provider value={null}>
         <DictationReviewBar force />
@@ -66,8 +66,7 @@ describe('DictationReviewBar', () => {
       view.unmount()
     }
 
-    // The single Dictate bar is switched on (DICTATION_BAR_ON true), so the review bar renders without force.
-    expect(DICTATION_BAR_ON).toBe(true)
+    // The review bar renders without force; force is still accepted for older test call sites.
     const live = renderBar(makeBar())
     expect(live.container.firstChild).not.toBeNull()
     live.unmount()

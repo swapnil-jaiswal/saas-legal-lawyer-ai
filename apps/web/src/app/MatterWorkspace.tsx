@@ -111,8 +111,7 @@ import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { CaseDiaryPanel } from '../features/diary/CaseDiaryPanel';
-import { BoxDictationProvider, DictationLanguageSelect } from '../features/dictation/BoxDictation';
-import { DICTATION_BAR_ON } from '../features/dictation/dictationBar';
+import { BoxDictationProvider } from '../features/dictation/BoxDictation';
 import { DictationToolbar } from '../features/dictation/DictationToolbar';
 import { DictationReviewBar } from '../features/dictation/DictationReviewBar';
 import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
@@ -2258,9 +2257,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         onMenuClosed={p.onMenuClosed} t={t}>
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
-        {/* The one language every Dictate button of this draft listens in: in the header, never inside a menu. */}
-        {/* While the single Dictate button is switched off, the language select stays here; once on, it lives in the review bar. */}
-        {DICTATION_BAR_ON ? <DictationToolbar /> : <DictationLanguageSelect />}
+        {/* The single Dictate button: the one language of the draft lives in the review bar. */}
+        <DictationToolbar />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />
       </DraftHeader>
 

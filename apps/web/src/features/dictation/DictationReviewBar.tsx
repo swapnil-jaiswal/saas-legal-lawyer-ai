@@ -11,13 +11,12 @@
 // - Retry says it counts again; Retry and Type instead are disabled while listening or writing;
 // - on a phone the bar replaces the bottom nav (body[data-dictation-bar="open"]) and is positioned from
 //   window.visualViewport so it sits above the keyboard;
-// - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
+// - nothing renders without a provider, when dictation is disabled, or while idle and asking.
 // - Undo insert lives in the header, not in the bar (DS L8).
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ChangeEvent, CompositionEvent, FC, UIEvent } from 'react'
 import { useT } from '../../i18n/language'
 import {
-  DICTATION_BAR_ON,
   useDictationBar,
 } from './dictationBar'
 import type { DictationBarLanguage, DictationBarPhase } from './dictationBar'
@@ -27,7 +26,7 @@ import type { FootOffset } from './dictationScreen'
 import './dictationBar.css'
 
 export interface DictationReviewBarProps {
-  /** Tests only: renders even while the build-time switch DICTATION_BAR_ON is false. */
+  /** Tests only: accepted and ignored; the bar always renders when it has state to show. */
   force?: boolean
 }
 
@@ -60,7 +59,7 @@ const clampLevel = (level: number): number => {
   return Math.min(1, Math.max(0, level))
 }
 
-export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false }) => {
+export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
   const bar = useDictationBar()
   const composition = useDictationComposition()
   const t = useT()
@@ -85,7 +84,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const phase: DictationBarPhase = bar?.phase ?? 'idle'
   const listening = phase === 'listening'
   // R3 NEW-1 + OP M3: switched off with text or gaps held, the bar stays in review so Insert or Discard can clear it.
-  const shown = bar !== null && (bar.enabled || phase === 'review') && (DICTATION_BAR_ON || force)
+  const shown = bar !== null && (bar.enabled || phase === 'review')
   const visible = shown && SHOWN_PHASES.has(phase)
   const errorMessage =
     bar === null

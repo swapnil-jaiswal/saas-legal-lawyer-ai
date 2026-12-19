@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { partMarker } from './DictateButton'
+import { partMarker } from './dictationText'
 import { BoxDictation, insertDictatedText } from './BoxDictation'
 import type { DictationDraftGuard } from './BoxDictation'
 import {
@@ -57,14 +57,12 @@ const Box = ({
   initial = 'Hello world',
   disabled = false,
   maxLength,
-  placement,
 }: {
   label?: string
   boxKey?: string
   initial?: string
   disabled?: boolean
   maxLength?: number
-  placement?: 'under' | 'bar'
 }) => {
   const [value, setValue] = useState(initial)
   const ref = useRef<HTMLTextAreaElement | null>(null)
@@ -85,7 +83,6 @@ const Box = ({
         label={label}
         disabled={disabled}
         maxLength={maxLength}
-        placement={placement}
       />
       <output data-testid={`value-${label}`}>{value}</output>
     </>
@@ -548,14 +545,14 @@ describe('the recorder, the screen and the account', () => {
     expect(screen.getByLabelText('Dictated text to check')).toHaveValue('still here')
   })
 
-  it('draws no per-box class or button whatever the placement, and the header names the focused box', async () => {
+  it('draws no per-box class or button, and the header names the focused box', async () => {
     mount(
       <>
         <button type="button" onClick={() => undefined}>
           Hide box
         </button>
         <Box label="Fact 1" />
-        <Box label="Fact 2" placement="bar" />
+        <Box label="Fact 2" />
       </>,
     )
     expect(document.querySelectorAll('.box-dictation')).toHaveLength(0)
