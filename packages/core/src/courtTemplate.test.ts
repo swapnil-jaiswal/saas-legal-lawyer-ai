@@ -127,11 +127,13 @@ describe('parseCourtTemplate', () => {
 })
 
 describe('unconfirmedPaths', () => {
-  it('lists every leaf of the shipped data as unconfirmed, sorted', () => {
+  it('lists every unconfirmed leaf of the shipped data as unconfirmed, sorted', () => {
     const t = expectOk(COURT_TEMPLATE_DATA[0])
     const u = unconfirmedPaths(t)
-    for (const p of ['margins.topMm', 'body.fontFamily', 'body.spaceAfterPt', 'paper.defaultSize', 'annexures.labelPattern',
+    // Decision: the paper default was confirmed by a practising advocate, so the paper leaves are covered.
+    for (const p of ['margins.topMm', 'body.fontFamily', 'body.spaceAfterPt', 'annexures.labelPattern',
       'components.index', 'causeTitle.versus', 'pageNumbers.place']) expect(u).toContain(p)
+    for (const p of ['paper.defaultSize', 'paper.options.0.widthMm']) expect(u).not.toContain(p)
     expect([...u].sort()).toEqual(u)
     expect(u.some((p) => p.startsWith('provenance'))).toBe(false)
   })
