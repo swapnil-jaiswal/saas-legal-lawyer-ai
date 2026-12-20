@@ -34,6 +34,14 @@ describe('stage 4 contract', () => {
     expect(t.paper.options.map((o) => o.size).sort()).toEqual(PAPER_OPTIONS.map((o) => o.value).sort())
   })
 
+  it('uses legal paper by default at the Lucknow Bench and keeps A4 available', () => {
+    expect(t.paper.defaultSize).toBe('legal')
+    expect(t.paper.options.map((o) => o.size)).toContain('A4')
+    expect(t.provenance.paper?.note).toBe(
+      'Legal size used at the Lucknow Bench, per a practising advocate (Dec 2026); A4 remains selectable',
+    )
+  })
+
   it('every top-level group has provenance and nothing is marked confirmed', () => {
     const groups = Object.keys(t).filter((k) => !['kind', 'version', 'id', 'name', 'revision', 'provenance'].includes(k))
     for (const g of groups) expect(Object.keys(t.provenance).some((p) => p === g || p.startsWith(`${g}.`))).toBe(true)

@@ -561,10 +561,12 @@ function footerPartXml(t: CourtTemplateV1, withPageField = true): string {
 const printsLines = (block: CourtTemplateV1['header']): boolean =>
   block !== null && block.lines.some((line) => line !== '');
 
-// The paper the file is set on: what the document asks for, else the template's default, else its first option.
+// The paper the file is set on: what the document asks for. A document with no stored paper size stays on A4, never
+// the template's default (which is for new documents); else the template's default, else its first option.
 function paperSpec(doc: CaseDocument, t: CourtTemplateV1): PaperSpec | null {
   const options = t.paper.options;
   return options.find((option) => option.size === doc.paperSize)
+    ?? options.find((option) => option.size === 'A4')
     ?? options.find((option) => option.size === t.paper.defaultSize)
     ?? options[0]
     ?? null;
