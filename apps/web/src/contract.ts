@@ -14,6 +14,7 @@ import type { SectionSpec } from '@arzi/core/matter';
 import type { extractQuotations } from '@arzi/core/quotation';
 import type * as K from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
+import type { ManualConfirmationEntry } from '@arzi/core/manualCitation';
 import type { DocTypeChoice, T } from './contractNext';
 
 export type RelayResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ErrorCode | 'network'; message: string };
@@ -295,7 +296,9 @@ export interface AuthoritiesPanelProps { entries: C.AuthorityEntry[]; attributio
   // no party name, so no query could be masked and no search is offered. Absent: the search box is shown as before.
   registerHasParty?: boolean;
   onSearch(q: string, page: number): Promise<CallResult<IkSearchResponse>>; onAddHit(h: IkSearchHit): Promise<void>;
-  onAddLink(url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode }>; onRemove(authorityId: string): void; onOpen(authorityId: string): void }
+  onAddLink(url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode }>; onRemove(authorityId: string): void; onOpen(authorityId: string): void;
+  // Q5: confirm a judgment that is not on Indian Kanoon by hand. Absent: the manual section is not shown.
+  onManualConfirm?(citation: string, entry: ManualConfirmationEntry): void }
 export interface JudgmentViewerProps { authority: C.Authority; text: string | null;
   status: 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
   passages: C.AuthorityPassage[]; attribution: IkAttribution | null; onMark(start: number, end: number): void;

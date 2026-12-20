@@ -217,6 +217,15 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       continue;
     }
 
+    // Q5: a judgment the advocate confirmed by hand is not on Indian Kanoon. No lookup is made for it, and this
+    // screen never claims the app checked it.
+    if (entry.authority.ikDocId.trim() === '') {
+      rows.push({ identity: 'not_checked', quotation: 'not_checked', support: NEVER_CHECKED,
+        laterTreatment: NEVER_CHECKED, occurrence: marker, proposition, differingFields: [], firstDifferenceAt: null,
+        supportReason: null, supportOutcome: 'not_run', passageStatus: 'available' });
+      continue;
+    }
+
     const doc = await load(entry.authority.ikDocId);
     if (stopped()) return rows;
     const identity = deps.core.identityFromMeta({ title: entry.authority.title, citation: entry.authority.citation,

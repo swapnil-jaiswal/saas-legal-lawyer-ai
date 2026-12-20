@@ -21,7 +21,7 @@ const manualEntry: AuthorityEntry = {
 
 describe('AuthoritiesPanel manual confirmation', () => {
   it('marks the authority Confirmed by advocate and shows the source link safely', () => {
-    render(<AuthoritiesPanel entries={[manualEntry]} attribution={null} onSearch={vi.fn(async () => ({ ok: true,
+    render(<AuthoritiesPanel entries={[manualEntry]} attribution={null} onSearch={vi.fn(async () => ({ ok: true as const,
       data: { attribution: { text: 't', url: 'https://example.com/terms' }, costMicroUsd: 0,
         permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [] } }))}
       onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
