@@ -87,18 +87,19 @@ describe('editing a paragraph by hand', () => {
     const p = setup();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     await userEvent.clear(box());
-    fireEvent.change(box(), { target: { value: 'First paragraph.\n\nSecond paragraph.' } });
+    // The words keep the paragraph's citation mark: Save stops one that drops it (citeGuard, tested below).
+    fireEvent.change(box(), { target: { value: 'First paragraph {{cite:au1#p1}}.\n\nSecond paragraph.' } });
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
-    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'First paragraph.\n\nSecond paragraph.');
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'First paragraph {{cite:au1#p1}}.\n\nSecond paragraph.');
   });
 
   it('saves with Ctrl and Enter, and leaves with Escape changing nothing', async () => {
     const p = setup();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     await userEvent.clear(box());
-    await userEvent.type(box(), 'Kept as I say.');
+    await userEvent.type(box(), 'Kept as I say {{{{cite:au1#p1}}.');
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
-    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Kept as I say.');
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Kept as I say {{cite:au1#p1}}.');
 
     // Stage 6 review: Escape is Cancel, so typed words raise the same choice instead of vanishing; Discard changes
     // is the answer that leaves, changing nothing.
@@ -167,14 +168,14 @@ describe('editing a paragraph by hand', () => {
   it('keeps unfinished words across a tab switch, ready to save or cancel', async () => {
     const first = setup();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
-    fireEvent.change(box(), { target: { value: 'Unfinished words kept across tabs' } });
+    fireEvent.change(box(), { target: { value: 'Unfinished words kept across tabs {{cite:au1#p1}}' } });
     first.unmount();
     const p = setup();
-    expect(box().value).toBe('Unfinished words kept across tabs');
+    expect(box().value).toBe('Unfinished words kept across tabs {{cite:au1#p1}}');
     expect(card('Grounds').getByRole('button', { name: 'Save' })).toBeInTheDocument();
     expect(card('Grounds').getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
-    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Unfinished words kept across tabs');
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Unfinished words kept across tabs {{cite:au1#p1}}');
     expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
   });
 
@@ -214,7 +215,7 @@ describe('editing a paragraph by hand', () => {
     const edit = card('Grounds').getByRole('button', { name: 'Edit' });
     await userEvent.click(edit);
     await userEvent.clear(box());
-    await userEvent.type(box(), 'My own words.');
+    await userEvent.type(box(), 'My own words {{{{cite:au1#p1}}.');
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Undo' }));
     expect(p.onUndoParagraphEdit).toHaveBeenCalledTimes(1);
@@ -232,19 +233,45 @@ describe('editing a paragraph by hand', () => {
     const p = setup({ onEditParagraph: vi.fn(() => coreBefore) });
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     await userEvent.clear(box());
-    fireEvent.change(box(), { target: { value: 'First paragraph.\n\nSecond paragraph.' } });
+    fireEvent.change(box(), { target: { value: 'First paragraph {{cite:au1#p1}}.\n\nSecond paragraph.' } });
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Undo' }));
     expect(p.onUndoParagraphEdit).toHaveBeenCalledWith('grounds', 'g1', coreBefore);
   });
 
   it('offers no undo when the core refused the save', async () => {
-    setup({ onEditParagraph: vi.fn(() => null) });
+    const p = setup({ onEditParagraph: vi.fn(() => null) });
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     await userEvent.clear(box());
-    await userEvent.type(box(), 'My own words.');
+    await userEvent.type(box(), 'My own words {{{{cite:au1#p1}}.');
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    // The save reached the core, which refused it.
+    expect(p.onEditParagraph).toHaveBeenCalledTimes(1);
     expect(card('Grounds').queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a save that drops a citation mark (phone round, item 6)', () => {
+  it('stops Save, Ctrl+Enter and Save changes alike, until Save without is chosen', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Kept as I say.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    box().focus();
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save changes' }));
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+    expect(box().value).toBe('Kept as I say.');
+    const guard = within(card('Grounds').getByRole('group', { name: 'Not saved. Check the citations in this paragraph:' }));
+    expect(guard.getByRole('listitem')).toHaveTextContent(
+      '(2001) 1 INV 1: its citation code is no longer whole in the box.');
+    // Review 16: the guard never changes the words; Save without stores exactly what the box holds and closes it.
+    await userEvent.click(guard.getByRole('button', { name: 'Save without (2001) 1 INV 1' }));
+    expect(p.onEditParagraph).toHaveBeenCalledTimes(1);
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Kept as I say.');
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
   });
 });
 
@@ -284,11 +311,11 @@ describe('an unfinished edit and Cancel (decision 6.6)', () => {
     const p = setup();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     await userEvent.clear(box());
-    await userEvent.type(box(), 'Words I keep.');
+    await userEvent.type(box(), 'Words I keep {{{{cite:au1#p1}}.');
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Save changes' }));
     expect(p.onEditParagraph).toHaveBeenCalledTimes(1);
-    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Words I keep.');
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Words I keep {{cite:au1#p1}}.');
     expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
     expect(card('Grounds').queryByRole('group', { name: 'You have an unfinished edit.' })).not.toBeInTheDocument();
   });

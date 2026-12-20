@@ -45,7 +45,7 @@ const answeredItemStyle: CSSProperties = {
 
 const textStyle: CSSProperties = { margin: '0 0 8px', overflowWrap: 'anywhere', wordBreak: 'break-word' };
 
-const smallTextStyle: CSSProperties = { fontSize: 13, margin: '0 0 8px' };
+const smallTextStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)', margin: '0 0 8px' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -293,7 +293,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         </p>
       ) : null}
       {nearLimit ? (
-        <p role="status" className="callout callout--danger" style={{ fontSize: 13, margin: '0 0 8px' }}>
+        <p role="status" className="callout callout--danger" style={{ fontSize: 'var(--small-text, 13px)', margin: '0 0 8px' }}>
           {t(leftKey, { left: Math.max(0, left) })}
         </p>
       ) : null}

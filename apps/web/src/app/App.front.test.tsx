@@ -282,7 +282,10 @@ describe('a view in front of an open draft', () => {
     renderApp();
     await openDraft();
     await goTo('Due');
-    expect(screen.getByText(`Still open: ${TITLE}`)).toBeVisible();
+    // Phone round, item 9 (changed on purpose): Continue names the open draft here, so it is the one way back and the
+    // "Still open" bar is not drawn on Due.
+    expect(screen.queryByText(`Still open: ${TITLE}`)).toBeNull();
+    expect(screen.getByRole('button', { name: `Continue: ${TITLE}` })).toBeVisible();
     expectNotOnScreen(screen.queryByLabelText('Bare facts'));
 
     await userEvent.click(screen.getByRole('button', { name: TITLE }));
@@ -385,14 +388,42 @@ describe('closing the draft', () => {
     expect(opener).toHaveFocus();
   });
 
-  it('puts the focus on the drafts heading when the row that opened the draft is gone', async () => {
+  // Phone round, item 8 (changed on purpose): a draft opened from Due goes back to Due, where the row that opened it
+  // still is, so the keyboard returns to that row instead of the Drafts heading.
+  it('returns a draft opened from Due to Due, with the focus on the row that opened it', async () => {
     renderApp();
     await screen.findByRole('button', { name: 'Connect Google Drive' });
     await goTo('Due');
-    await userEvent.click(await screen.findByRole('button', { name: TITLE }));
+    const row = await screen.findByRole('button', { name: TITLE });
+    await userEvent.click(row);
     await screen.findByLabelText('Bare facts');
 
-    // Closing the draft shows the drafts view, which replaces the Due view the opener belonged to.
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Due' }));
+    const heading = await screen.findByRole('heading', { name: 'Due' });
+    expect(heading).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Drafts' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: TITLE })).toHaveFocus());
+  });
+
+  // The fallback kept from before the phone round: when the row that opened the draft is gone by the time the draft
+  // closes, reading starts at the heading of the list the close returned to, which takes the focus as a target.
+  it('puts the focus on the drafts heading when the row that opened the draft is gone', async () => {
+    renderApp();
+    await goTo('Drafts');
+    const opener = await screen.findByRole('button', { name: TITLE });
+    await userEvent.click(opener);
+    await screen.findByLabelText('Bare facts');
+
+    // While the draft is folded, the Drafts view changes to its Tracker: the list row that opened the draft is gone.
+    await goTo('Drafts');
+    await userEvent.click(await screen.findByRole('button', { name: 'Tracker' }));
+    await screen.findByRole('table');
+    expect(opener.isConnected).toBe(false);
+
+    // Continue brings the same draft back; its Back still returns to Drafts.
+    await goTo('Due');
+    await userEvent.click(screen.getByRole('button', { name: `Continue: ${TITLE}` }));
+    await screen.findByLabelText('Bare facts');
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     const heading = await screen.findByRole('heading', { name: 'Drafts' });
     await waitFor(() => expect(heading).toHaveFocus());

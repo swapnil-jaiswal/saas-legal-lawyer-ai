@@ -57,7 +57,7 @@ const addedStyle: CSSProperties = {
   color: 'var(--ok)', padding: '0 1px',
 }
 const signStyle: CSSProperties = { textDecoration: 'none', fontWeight: 700, marginRight: 1 }
-const noteStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13 }
+const noteStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }
 const buttonStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '8px 12px', fontSize: 15, marginTop: 8 }
 const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 14, color: 'var(--ink)' }
 

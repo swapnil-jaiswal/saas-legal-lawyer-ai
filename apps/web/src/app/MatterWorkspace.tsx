@@ -266,6 +266,8 @@ export interface MatterWorkspaceProps {
   headerActions?: ReactNode;
   /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
   onMenuClosed?(): void;
+  /** The list the draft was opened from, where its Back returns (Due or Drafts). Absent: Drafts, as before. */
+  backTo?: 'due' | 'drafts';
   /**
    * Hands the autosave flush of this open draft to the app, so Connect Google Drive and Sign in again can write any
    * pending text before the page leaves for Google. Called with null when the workspace goes away.
@@ -327,13 +329,17 @@ const indianTime = (value: string | null, lang: UiLang): string | null => {
   }
 };
 
+/** 10:58 pm on the clock in India: a time with the widest hour, for the room the save words keep (DraftHeader). */
+const SAVE_ROOM_TIME = '2000-01-01T17:28:00Z';
+
 /**
  * The header of an open draft (decisions 10, F-B, A-29): "‹ Drafts" above its title, its type and court in small words,
  * the quiet saved words and the "More" menu that holds the draft's own actions (Delete). On a
  * laptop it stays at the top of the screen and on a phone title and Close share one row; both come from the shared
  * stylesheet.
  */
-function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, onWhy, actions, onClose, onMenuClosed, t, children }: {
+function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, onWhy, actions, onClose, onMenuClosed, backTo = 'drafts', t,
+  children }: {
   headerRef?: Ref<HTMLDivElement>;
   title: string;
   typeName: string;
@@ -344,6 +350,8 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
   actions?: ReactNode;
   onClose(): void;
   onMenuClosed?(): void;
+  /** The list Back returns to: the one the draft was opened from. Absent: Drafts, as before. */
+  backTo?: 'due' | 'drafts';
   t: T;
   children?: ReactNode;
 }) {
@@ -351,6 +359,13 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
   const menuId = useId();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // The save words change on every typing pause (Saving, then Saved and the time). On a phone they share the title's
+  // row, so the room they take is held at the width of the longer of the two (with a two-digit hour): the title keeps
+  // its width, the header its height, and the page below never moves while the advocate types or reads. The words are
+  // only sizes in draftHeader.css (hidden, no height), never read out.
+  const uiLang = useUiLang();
+  const roomSaving = t('design_u.save.saving');
+  const roomSaved = t('design_u.save.saved_at', { time: indianTime(SAVE_ROOM_TIME, uiLang) ?? '' });
   // Every way the menu closes tells its owner, so a question asked inside the menu is never left standing alone.
   const closeMenu = useCallback((): void => {
     setOpen(false);
@@ -380,19 +395,23 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
   return (
     <div className="draft-header" ref={headerRef} style={draftHeaderStyle} onKeyDown={onKeyDown}>
       {/* "‹ Drafts": a quiet 13 px link above the title. Its name says where it goes; on a phone only "‹" is shown. */}
-      <button type="button" className="draft-header__back" aria-label={t('polish_shell.back_drafts_label')} onClick={onClose}>
+      <button type="button" className="draft-header__back" onClick={onClose}
+        aria-label={t(backTo === 'due' ? 'design_m.back_due_label' : 'polish_shell.back_drafts_label')}>
         <span aria-hidden="true">‹</span>
-        <span aria-hidden="true" className="draft-header__back-word">{t('polish_shell.back_drafts')}</span>
+        <span aria-hidden="true" className="draft-header__back-word">
+          {t(backTo === 'due' ? 'design_m.back_due' : 'polish_shell.back_drafts')}
+        </span>
       </button>
-      <div style={draftHeaderRowStyle}>
-        <div style={draftHeaderMainStyle}>
+      {/* On a phone draftHeader.css lays Back, the title, the save status and More out as one row (item 8). */}
+      <div className="draft-header__row" style={draftHeaderRowStyle}>
+        <div className="draft-header__main" style={draftHeaderMainStyle}>
           <h1 id="workspace-heading" className="view-heading draft-header__title" style={titleStyle}>{title}</h1>
           <p className="muted" style={draftMetaStyle}>{typeName}{court === '' ? null : <> · {court}</>}</p>
           {children}
         </div>
         <div className="draft-header__tools" style={draftHeaderToolsStyle}>
           {/* Saved reads as quiet grey words with a tick, not a pill (the look lives in theme.css .draft-header__saved). */}
-          <span className="draft-header__saved">
+          <span className="draft-header__saved" data-room-saving={roomSaving} data-room-saved={roomSaved}>
             <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
           </span>
           <div ref={menuRef} style={{ position: 'relative', minWidth: 0 }}>
@@ -670,6 +689,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [draftView, setDraftView] = useState<DraftView>(wide ? 'sheet' : 'cards');
   const [questionsOpen, setQuestionsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  // A word typed into the send sheet's "Word or name to hide" and not yet hidden outlives the sheet: system Back,
+  // Cancel and Close shut it, and reopening it for this matter brings the word back with Confirm and send still off.
+  // Held in memory only, for the account it was typed under: never sent, never hidden by itself. It goes when the box
+  // is cleared, when the word is hidden, after a send, or when the account changes.
+  const [heldSendWord, setHeldSendWord] = useState<{ account: string; word: string }>({ account: accountKey, word: '' });
+  const sendWordHeld = heldSendWord.account === accountKey ? heldSendWord.word : '';
   const [factNonce, setFactNonce] = useState(0);
   const [partyFocusNonce, setPartyFocusNonce] = useState(0);
   // Bumped whenever a link (a repair, Continue, a status-line jump) asks for a step to be revealed, even when that
@@ -2333,7 +2358,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <div style={sectionStyle}>
         <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
           saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={onClose}
-          onMenuClosed={p.onMenuClosed} t={t} />
+          onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t} />
         <p ref={unreadableNoticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{t('workspace.unreadable')}</p>
         {autosave.conflictCopyId === null ? null : (
           <p ref={conflictNoteRef} tabIndex={-1} role="status" style={noticeStyle}>{t('workspace.conflict_copy_kept')}</p>
@@ -2349,7 +2374,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <div style={sectionStyle}>
         <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
           saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={onClose}
-          onMenuClosed={p.onMenuClosed} t={t} />
+          onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t} />
         <p role="alert" style={noticeStyle}>{t('doctype.unknown_readonly', { doc_type: docType })}</p>
       </div>
     );
@@ -2435,7 +2460,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
         saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={() => guard(close)}
-        onMenuClosed={p.onMenuClosed} t={t}>
+        onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t}>
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
@@ -2581,6 +2606,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onEditParagraph={onEditParagraph}
               onUndoParagraphEdit={onUndoParagraphEdit}
               undoOf={undoOf}
+              authorities={matter.authorities}
               hasConfirmedFact={hasConfirmedFact}
               onOpenEntry={openFacts}
               focusParagraph={focusParagraph}
@@ -2617,6 +2643,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onCloseParagraph={(sectionId, paragraphId) => onEditorOpen(sectionId, paragraphId, false)}
               undoOf={undoOf}
               isListedAuthority={isListedAuthority}
+              authorities={matter.authorities}
               onOpenAuthority={onOpenCitedAuthority}
               onOpenSection={(sectionId) => {
                 setDraftView('cards');
@@ -2803,7 +2830,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           onHideWord={onHideWord}
           onShowWord={onShowWord}
           holdsWord={holdsWord}
-          onConfirm={() => { setPreviewOpen(false); runExtraction(); }}
+          heldWord={sendWordHeld}
+          onHeldWord={(word) => setHeldSendWord({ account: accountKey, word })}
+          onConfirm={() => { setHeldSendWord({ account: accountKey, word: '' }); setPreviewOpen(false); runExtraction(); }}
           onCancel={() => setPreviewOpen(false)}
           onAddName={onAddName}
           onRefresh={() => setPreviewStale(false)}

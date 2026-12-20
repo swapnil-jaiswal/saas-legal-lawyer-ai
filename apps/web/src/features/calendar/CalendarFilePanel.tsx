@@ -58,7 +58,7 @@ const section: CSSProperties = {
   padding: 16, boxSizing: 'border-box',
 };
 const heading: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, fontSize: 16, overflowWrap: 'anywhere' };
-const note: CSSProperties = { margin: 0, fontSize: 13, overflowWrap: 'anywhere' };
+const note: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 const group: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.25rem', margin: 0, padding: 0, border: 0 };
 const legend: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' };
 // A radio or a check row is at least 44 px tall and its label covers the row, so a thumb that lands beside the box
@@ -69,7 +69,7 @@ const choiceWords: CSSProperties = { fontSize: 15, overflowWrap: 'anywhere' };
 const saveButton: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '6px 10px', fontSize: 15, alignSelf: 'flex-start',
 };
-const done: CSSProperties = { margin: 0, fontSize: 13, overflowWrap: 'anywhere' };
+const done: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
 /** The key of one offered date: one case and one day make one event. */
 const keyOf = (item: CalendarDateItem): string => `${item.caseId}\u0000${item.date}`;

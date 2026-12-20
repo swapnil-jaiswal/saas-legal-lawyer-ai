@@ -87,7 +87,7 @@ const numberStyle: CSSProperties = {
 }
 
 const noteStyle: CSSProperties = {
-  boxSizing: 'border-box', maxWidth: '100%', margin: '12px 0 0', fontSize: 13,
+  boxSizing: 'border-box', maxWidth: '100%', margin: '12px 0 0', fontSize: 'var(--small-text, 13px)',
   overflowWrap: 'anywhere',
 }
 

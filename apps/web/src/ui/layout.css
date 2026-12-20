@@ -194,7 +194,7 @@
   }
 
   .app-layout__email {
-    font-size: 0.8125rem;
+    font-size: var(--small-text, 13px);
     text-align: right;
   }
 
@@ -221,7 +221,7 @@
     background: transparent;
     border-color: transparent;
     border-radius: 0;
-    font-size: 0.8125rem;
+    font-size: var(--small-text, 13px);
     line-height: 1.4;
   }
 
@@ -460,7 +460,7 @@
     gap: 2px;
     min-height: 56px;
     padding: 6px 2px;
-    font-size: 13px;
+    font-size: var(--small-text, 13px);
     line-height: 1.2;
     text-align: center;
   }
@@ -474,6 +474,12 @@
 /* A phone: the account's address is read in Settings, under Account; the header keeps the wordmark and Sign out. */
 @media (max-width: 639.98px) {
   .app-layout__email {
+    display: none;
+  }
+
+  /* Phone round, item 8: inside a draft the case header is the top of the screen. The "Arzi / Sign out" bar is not
+     drawn; Sign out stays in Settings, under Account (App draws it there below 640 px). */
+  .app-layout.app-layout--draft-front > .app-layout__header {
     display: none;
   }
 }

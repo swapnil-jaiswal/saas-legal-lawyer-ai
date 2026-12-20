@@ -343,11 +343,11 @@ describe('the Download of an export', () => {
     expect(button.nextElementSibling).toBe(reason)
   })
 
-  it('shows the file name under the button in 13 px grey', () => {
+  it('shows the file name under the button in 13 px grey, 14 px on a phone (--small-text)', () => {
     render(<DownloadAction canExport busy={false} onExport={vi.fn()} fileName="zorvan-quillfeather-petition.docx" />)
     const name = screen.getByText('zorvan-quillfeather-petition.docx')
     expect(name).toHaveClass('download-file-name')
-    expect(name.style.fontSize).toBe('13px')
+    expect(name.style.fontSize).toBe('var(--small-text, 13px)')
     expect(name.style.color).toBe('var(--ink-soft)')
   })
 

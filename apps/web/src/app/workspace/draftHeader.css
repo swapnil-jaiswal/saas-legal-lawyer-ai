@@ -10,7 +10,7 @@
   margin: -10px 0 -6px -8px;
   padding: 0 8px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--small-text, 13px);
   font-weight: 500;
   color: var(--accent);
   background: transparent;
@@ -38,14 +38,42 @@
   border-color: transparent;
 }
 
-/* A phone: the title wraps at 20 px and is never cut with an ellipsis; Back is "‹" alone (its name says
-   "Back to drafts"); the stages are one row that scrolls sideways inside itself, never the page. */
+/* A phone (phone round, item 8): the case header is one row: a 48 px Back, the title in the serif face at 18 px that
+   wraps and is never cut with an ellipsis, then the save status and More. Back is "‹" alone (its name says where it
+   goes). The type and court, the dictation line and the four stages run full width under that row. The row and the
+   title column give their parts to the header's grid (display: contents), so the parts keep their order in the code. */
 @media (max-width: 639.98px) {
   .draft-header {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 4px;
     padding: 0.5rem 0.75rem;
   }
 
+  .draft-header > .draft-header__row,
+  .draft-header .draft-header__main {
+    display: contents !important;
+  }
+
+  .draft-header .draft-header__main > * {
+    grid-column: 1 / -1;
+  }
+
+  /* The four stages run to both edges of the header band, so each column has room for its whole name at 360 px. */
+  .draft-header .draft-header__main > .stage-stepper {
+    max-width: none;
+    margin-inline: -0.75rem;
+  }
+
   .draft-header .draft-header__back {
+    grid-column: 1;
+    grid-row: 1;
+    justify-content: center;
+    min-height: 48px;
+    min-width: 48px;
+    margin: 0;
+    padding: 0;
     font-size: 20px;
   }
 
@@ -53,8 +81,58 @@
     display: none;
   }
 
+  .draft-header .draft-header__main > h1.draft-header__title {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  /* The save status and More may stack inside their column when large text leaves no room beside each other. */
+  .draft-header .draft-header__tools {
+    grid-column: 3;
+    grid-row: 1;
+    justify-content: flex-end;
+    gap: 4px !important;
+  }
+
+  /* The save words keep one width: the room of the longer of "Saving" and "Saved <time>" (data-room-* in
+     MatterWorkspace), laid in the same cell, hidden and with no height. A save that comes and goes while the advocate
+     types then never narrows the title, so the header keeps its height and the page below does not move. When large
+     text leaves no room, the sizes give way (overflow hidden lets them shrink) and the words wrap as before. */
+  .draft-header .draft-header__saved {
+    display: inline-grid;
+    justify-items: end;
+  }
+
+  .draft-header .draft-header__saved > *,
+  .draft-header .draft-header__saved::before,
+  .draft-header .draft-header__saved::after {
+    grid-area: 1 / 1;
+  }
+
+  .draft-header .draft-header__saved::before,
+  .draft-header .draft-header__saved::after {
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    padding-inline-start: calc(16px + 0.25rem);
+    border: 1px solid transparent;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+  }
+
+  .draft-header .draft-header__saved::before {
+    content: attr(data-room-saving);
+  }
+
+  .draft-header .draft-header__saved::after {
+    content: attr(data-room-saved);
+  }
+
   .draft-header h1.draft-header__title {
-    font-size: 20px;
+    font-family: var(--font-serif);
+    font-size: 18px;
     line-height: 1.3;
     white-space: normal;
     overflow: visible;

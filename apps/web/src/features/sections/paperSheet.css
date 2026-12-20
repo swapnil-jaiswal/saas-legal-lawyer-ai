@@ -108,14 +108,14 @@
 
 .paper-sheet__dates th {
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--small-text, 13px);
   font-weight: 600;
 }
 
 .paper-sheet__label {
   margin: 0 0 16px;
   max-width: none;
-  font-size: 13px;
+  font-size: var(--small-text, 13px);
   color: var(--ink-soft);
 }
 
@@ -198,7 +198,7 @@
 .paper-sheet__para-label {
   font-family: inherit;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--small-text, 13px);
   line-height: 1.6;
   color: var(--ink-soft);
   text-align: right;
@@ -246,9 +246,57 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 0;
+  padding: 0;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
+}
+
+/* Each Outline row is a button that jumps to its section: the row's look and words, a 48 px target. */
+.paper-sheet__outline-jump {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.paper-sheet__outline-jump:hover:not(:disabled) {
+  background: var(--tint);
+}
+
+/* "Review <section>": the way to the first section that waits for approval, a plain button above the words. */
+.paper-sheet__review {
+  min-height: 48px;
+  margin: 0 0 16px;
+}
+
+/* Approve pressed while a paragraph of the section is open: the line that asks to save or cancel it first. */
+.paper-sheet__approve-ask {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.paper-sheet__approve-ask-line {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* The notes under a paragraph box: 12 px on a laptop as before, 14 px on a phone. */
+.paragraph-editor__note {
+  font-size: 12px;
 }
 
 .paper-sheet__outline-title {
@@ -257,7 +305,7 @@
 }
 
 .paper-sheet__outline-status {
-  font-size: 13px;
+  font-size: var(--small-text, 13px);
   color: var(--ink-soft);
 }
 
@@ -271,6 +319,32 @@
   background: var(--tint);
   border-color: var(--accent);
   font-weight: 600;
+}
+
+/* Phones: the sheet runs edge to edge (the page's 16 px side padding is taken back), with 16 px of its own a side.
+   The type stays 17 px. */
+@media (max-width: 639.98px) {
+  .paper-sheet-layout[data-wide='false'] .paper-sheet {
+    width: calc(100% + 32px);
+    max-width: none;
+    margin: 0 -16px;
+    padding: 24px 16px;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+
+  .paragraph-editor__note {
+    font-size: 14px;
+  }
+
+  /* No 13 px text on a phone: the small labels of the reading view take --small-text (14 px) here. */
+  .paper-sheet__dates th,
+  .paper-sheet__label,
+  .paper-sheet__para-label,
+  .paper-sheet__outline-status {
+    font-size: var(--small-text, 14px);
+  }
 }
 
 @media print {

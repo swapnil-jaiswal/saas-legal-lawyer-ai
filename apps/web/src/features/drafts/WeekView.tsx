@@ -36,9 +36,9 @@ const titleButtonStyle: CSSProperties = {
   wordBreak: 'break-word',
 };
 
-const badgeStyle: CSSProperties = { marginLeft: 6, fontSize: 12 };
-const noteStyle: CSSProperties = { marginTop: 4, fontSize: 13, overflowWrap: 'anywhere' };
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 13 };
+const badgeStyle: CSSProperties = { marginLeft: 6, fontSize: 'var(--small-text, 13px)' };
+const noteStyle: CSSProperties = { marginTop: 4, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)' };
 
 // The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
 type OpenDraft = (id: string, opener?: HTMLElement | null) => void;

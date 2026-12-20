@@ -15,7 +15,7 @@ describe('final polish of the shell (CSS)', () => {
     const css = await readCss('./layout.css');
     const block = css.slice(css.indexOf('.app-layout.app-layout--rail-compact'));
     expect(block).toMatch(/--rail:\s*64px/);
-    expect(block).toMatch(/font-size:\s*13px/);
+    expect(block).toMatch(/font-size: var\(--small-text, 13px\);/);
     const height = /min-height:\s*(\d+)px/.exec(block);
     expect(Number(height?.[1])).toBeGreaterThanOrEqual(44);
   });
@@ -25,26 +25,53 @@ describe('final polish of the shell (CSS)', () => {
     expect(css).toMatch(/@media \(max-width: 639\.98px\) \{\s*\.app-layout__email \{\s*display: none;/);
   });
 
-  it('marks the current stage with a 3 px brass rule and no pill, 16 px words, one row on a phone', async () => {
+  it('draws no "Arzi / Sign out" bar inside a draft on a phone, on a laptop it stays', async () => {
+    const css = await readCss('./layout.css');
+    const phone = css.slice(css.indexOf('@media (max-width: 639.98px) {\n  .app-layout__email'));
+    expect(phone).toMatch(/\.app-layout\.app-layout--draft-front > \.app-layout__header \{\s*display: none;/);
+    // Outside a phone media query the class hides nothing: the laptop keeps its bar.
+    const before = css.slice(0, css.indexOf('@media (max-width: 639.98px) {\n  .app-layout__email'));
+    expect(before).not.toMatch(/app-layout--draft-front/);
+  });
+
+  // Phone round, item 8 (changed on purpose): on a phone the four stages are four equal columns that always fit,
+  // instead of one row that scrolls sideways and cut "Download" at 360 px.
+  it('marks the current stage with a 3 px brass rule and no pill, 16 px words, four equal columns on a phone', async () => {
     const css = await readCss('../app/workspace/stageStepper.css');
     expect(css).toMatch(/\[aria-selected='true'\]::after \{[^}]*height: 3px;[^}]*background: var\(--brass\);/);
     expect(css).not.toMatch(/var\(--tint\)/);
     expect(css).toMatch(/font-size: 16px/);
     expect(css).toMatch(/min-height: 48px/);
-    expect(css).toMatch(/@media \(max-width: 639\.98px\) \{\s*\.stage-stepper \{\s*flex-wrap: nowrap;\s*overflow-x: auto;/);
+    const phone = css.slice(css.indexOf('@media (max-width: 639.98px)'));
+    expect(phone).toMatch(/^@media \(max-width: 639\.98px\) \{\s*\.stage-stepper \{\s*display: grid;\s*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
+    expect(phone).not.toMatch(/overflow-x: auto/);
+    expect(phone).not.toMatch(/white-space: nowrap/);
+    // No word under 14 px, and the tab keeps its 48 px target from the rule above.
+    expect(phone).toMatch(/\.stage-stepper__tab \{[^}]*font-size: 14px;/);
+    // A name wider than its column (200% text, Hindi) breaks inside the column instead of widening the page.
+    expect(phone).toMatch(/\.stage-stepper__tab \{[^}]*overflow-wrap: anywhere;/);
     expect(css).toMatch(/content: attr\(data-short\)/);
     expect(css).toMatch(/:focus-visible \{\s*outline: 3px solid var\(--accent\)/);
   });
 
-  it('draws "‹ Drafts" at 13 px with a 44 px target, quiet saved words, and a wrapping 20 px phone title', async () => {
+  // Phone round, item 8 (changed on purpose): the phone header is one row, a 48 px Back, an 18 px serif title that
+  // wraps, then the save status and More.
+  it('draws "‹ Drafts" at 13 px with a 44 px target, quiet saved words, and a one-row phone header with an 18 px serif title', async () => {
     const css = await readCss('../app/workspace/draftHeader.css');
     const back = css.slice(css.indexOf('.draft-header .draft-header__back {'));
-    expect(back).toMatch(/font-size: 13px/);
+    expect(back).toMatch(/font-size: var\(--small-text, 13px\);/);
     expect(back).toMatch(/min-height: 44px/);
     expect(css).toMatch(/\.draft-header__back:focus-visible \{\s*outline: 3px solid var\(--accent\)/);
     expect(css).toMatch(/\.draft-header__saved \.badge--ok[^{]*\{[^}]*background: transparent;[^}]*\}/);
     const phone = css.slice(css.indexOf('@media (max-width: 639.98px)'));
-    expect(phone).toMatch(/h1\.draft-header__title \{[^}]*font-size: 20px;[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
+    expect(phone).toMatch(/h1\.draft-header__title \{[^}]*font-family: var\(--font-serif\);[^}]*font-size: 18px;[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
+    expect(phone).toMatch(/\.draft-header \{[^}]*display: grid;[^}]*grid-template-columns: 48px minmax\(0, 1fr\) auto;/);
+    expect(phone).toMatch(/\.draft-header__back \{[^}]*grid-row: 1;[^}]*min-height: 48px;[^}]*min-width: 48px;/);
+    expect(phone).toMatch(/\.draft-header__tools \{[^}]*grid-column: 3;[^}]*grid-row: 1;/);
+    // The save status and More may stack at large text: the row never forces the page wider.
+    expect(phone).not.toMatch(/flex-wrap: nowrap/);
+    // The four stages run to both edges of the header band, so "Authorities" fits whole at 360 px.
+    expect(phone).toMatch(/> \.stage-stepper \{[^}]*max-width: none;[^}]*margin-inline: -0\.75rem;/);
     expect(phone).not.toMatch(/text-overflow: ellipsis/);
     expect(phone).toMatch(/\.draft-header__back-word \{\s*display: none;/);
   });

@@ -53,7 +53,7 @@ const EMPTY_INPUT: DiaryEntryInput = {
 const panel: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0, padding: 16 }
 const toggle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 16, alignSelf: 'flex-start',
   display: 'inline-flex', alignItems: 'center', gap: 6 }
-const notice: CSSProperties = { margin: 0, fontSize: 13, overflowWrap: 'anywhere' }
+const notice: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' }
 // minHeight keeps the list a box of its own while it holds no row: without it an empty list is a zero height element,
 // which a screen reader and a browser test both report as not there, and the empty message below looks unattached.
 const list: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, minHeight: 8, display: 'flex', flexDirection: 'column',
@@ -65,7 +65,7 @@ const fieldBox: CSSProperties = { display: 'flex', flexDirection: 'column', gap:
 // The two lines a name or a step goes on need the room of a whole row at phone width: their words wrap, where a date
 // never does, so a narrow column would hide the end of the line until the advocate scrolled inside the box.
 const wideFieldBox: CSSProperties = { ...fieldBox, flex: '1 1 12rem' }
-const label: CSSProperties = { fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }
+const label: CSSProperties = { fontSize: 'var(--small-text, 13px)', fontWeight: 600, overflowWrap: 'anywhere' }
 const control: CSSProperties = { width: '100%', boxSizing: 'border-box', minWidth: 0, minHeight: 32,
   padding: '4px 6px', fontSize: 16, overflowWrap: 'anywhere' }
 const legacyWords: CSSProperties = { margin: 0, fontWeight: 600, overflowWrap: 'anywhere' }

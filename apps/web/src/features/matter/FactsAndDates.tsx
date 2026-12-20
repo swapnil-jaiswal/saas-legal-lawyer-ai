@@ -151,7 +151,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   };
 
   return (
-    <div className="card" style={{ ...stack, padding: 16 }}>
+    <div className="card entry-flush-phone" style={{ ...stack, padding: 16 }}>
       <section aria-labelledby={factsLabelId}>
         <h3 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }} id={factsLabelId}>
           <Icon name="calendar-days" size={18} />

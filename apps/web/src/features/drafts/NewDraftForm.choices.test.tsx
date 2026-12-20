@@ -42,6 +42,8 @@ describe('NewDraftForm choices and draft language', () => {
   it('chooses English to begin with and hands the picked draft language to onCreate', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
+    // Item 12: the paper and language radios sit behind the closed "More choices" fold.
+    await userEvent.click(screen.getByRole('button', { name: 'More choices' }));
     expect(screen.getByRole('radio', { name: 'English' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'हिन्दी' })).not.toBeChecked();
 
@@ -67,6 +69,8 @@ describe('NewDraftForm choices and draft language', () => {
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented legal stay');
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
+    // Item 12: the paper and language radios sit behind the closed "More choices" fold.
+    await userEvent.click(screen.getByRole('button', { name: 'More choices' }));
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
     await userEvent.click(screen.getByRole('radio', { name: 'हिन्दी' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -94,13 +98,16 @@ describe('NewDraftForm choices and draft language', () => {
     expect(buttons.filter((button) => button.getAttribute('type') === 'submit')).toHaveLength(1);
   });
 
-  it('reads the choices and the draft language in Hindi when the catalogue is bound to Hindi', () => {
-    const hi = (key: string) => translate('hi', key);
+  it('reads the choices and the draft language in Hindi when the catalogue is bound to Hindi', async () => {
+    const hi = (key: string, params?: Record<string, string | number>) => translate('hi', key, params);
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} t={hi} />);
     expect(screen.getByRole('group', { name: hi('doctype.label') })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: hi('stagesix_home.type.petition') })).toBeChecked();
     expect(screen.getByRole('radio', { name: hi('stagesix_home.type.stay') })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: hi('stagesix_home.type.other') })).toBeInTheDocument();
+    // Item 12: the summary and the radios it names read in Hindi too; the fold opens to show the radios.
+    expect(screen.getByText(`A4 · भाषा: ${hi('settings.lang.en')}`)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: hi('polish_due_drafts.form.more_choices') }));
     expect(screen.getByRole('group', { name: hi('settings.draft_language') })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: hi('settings.lang.en') })).toBeChecked();
     expect(screen.getByRole('radio', { name: hi('settings.lang.hi') })).toBeInTheDocument();

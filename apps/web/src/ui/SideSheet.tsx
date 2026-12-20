@@ -4,10 +4,18 @@
 // focus goes back to the element that had it before opening.
 // Below 1024 px the sheet is modal: aria-modal is true, everything behind it is inert, Tab stays inside, and a sheet
 // whose opener becomes hidden closes. On a wide screen it is not modal and the page behind stays reachable.
-import { useEffect, useId, useRef, useState } from 'react';
+// Below 1024 px the sheet also covers the whole screen, so it adds one history entry: the phone's Back closes it as its
+// Close button does, and the page behind stays as it was.
+// A sheet has a foot outside its scrolling body: content that must stay in reach (the send sheet's buttons) is drawn
+// there through SheetFootContext, so it never covers what scrolls above it.
+import { createContext, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { pushSheetEntry } from '../app/navHistory';
 import { useWide } from './useWide';
 import './sideSheet.css';
+
+/** The element at the foot of the open sheet, outside its scrolling body; null outside a sheet. */
+export const SheetFootContext = createContext<HTMLElement | null>(null);
 
 export interface SideSheetProps {
   open: boolean;
@@ -20,6 +28,8 @@ export interface SideSheetProps {
 }
 
 const closeStyle: CSSProperties = { flex: '0 0 auto', minHeight: 44, minWidth: 44, padding: '8px 12px' };
+// The foot holds nothing of its own: empty, it takes no room; what is drawn into it brings its own border and padding.
+const footStyle: CSSProperties = { flex: '0 0 auto', minWidth: 0, maxWidth: '100%' };
 
 const FOCUSABLE = 'a[href], area[href], button, input, select, textarea, [tabindex], [contenteditable="true"]';
 
@@ -54,6 +64,14 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
   // Top of the sheet in the viewport: the bottom of the app bar, measured when the sheet opens. Without an app bar
   // (or without layout, as in jsdom) it starts at the top of the window.
   const [top, setTop] = useState(0);
+  const [foot, setFoot] = useState<HTMLDivElement | null>(null);
+
+  // Below 1024 px the open sheet has its own history entry: Back closes it and goes nowhere else. Closed any other way,
+  // the entry is stepped back over, so the trail keeps no dead step.
+  useEffect(() => {
+    if (!open || wide) return undefined;
+    return pushSheetEntry(() => onCloseRef.current());
+  }, [open, wide]);
 
   // Below 1024 px everything behind the modal sheet is inert: every sibling branch from the sheet up to <body>.
   // A branch that was already inert is left alone.
@@ -178,7 +196,10 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
         <h2 id={headingId} ref={headingRef} tabIndex={-1} className="side-sheet__title">{title}</h2>
         <button type="button" className="side-sheet__close" style={closeStyle} onClick={onClose}>{closeLabel}</button>
       </div>
-      <div className="side-sheet__body">{children}</div>
+      <SheetFootContext.Provider value={foot}>
+        <div className="side-sheet__body">{children}</div>
+      </SheetFootContext.Provider>
+      <div ref={setFoot} className="side-sheet__foot" style={footStyle} />
     </div>
   );
 }

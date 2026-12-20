@@ -15,6 +15,8 @@ import { useId, useState } from 'react'
 import type { CSSProperties, FC } from 'react'
 import type { HindiSoundToggleProps } from '../../contractHindiSound'
 import { Fold } from '../../ui/Fold'
+import { SideSheet } from '../../ui/SideSheet'
+import { usePhone } from '../entry/usePhone'
 
 const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 },
@@ -47,6 +49,47 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
   const exampleId = `${id}-example`
   const tableId = `${id}-table`
   const [open, setOpen] = useState(false)
+  // Phone rules (below 640 px): the sound key is opened in a sheet, so its thirty rows do not stretch the order
+  // step. A laptop or tablet keeps the table inside the step as before.
+  const inSheet = usePhone()
+
+  // The sound key's table and the rules it follows, drawn inside the step on a laptop and in the sheet on a phone.
+  const help = (
+    <div>
+      <div className="card" style={styles.boxed}>
+        <table id={tableId} className="table" style={styles.table}>
+          <thead>
+            <tr>
+              <th scope="col" style={styles.head}>
+                {t('hindi.help.typed')}
+              </th>
+              <th scope="col" style={styles.head}>
+                {t('hindi.help.result')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {scheme.rows.map((row) => (
+              <tr key={row.typed}>
+                <td style={styles.cell}>{row.typed}</td>
+                <td style={styles.cell} lang="hi">
+                  {row.result}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p style={styles.rulesTitle}>{t('hindi.help.rules')}</p>
+      <ul style={styles.rules}>
+        {scheme.about.map((rule) => (
+          <li key={rule} style={styles.rule}>
+            {t(`hindi.help.rule.${rule}`)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 
   return (
     <section style={styles.panel} aria-label={t('stagesix_entry.hindi_switch_label')}>
@@ -103,52 +146,28 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
           type="button"
           aria-expanded={open}
           aria-controls={open ? tableId : undefined}
+          aria-haspopup={inSheet ? 'dialog' : undefined}
           onClick={() => {
             setOpen((was) => was === false)
           }}
           style={styles.open}
         >
-          {open ? t('hindi.help.close') : t('hindi.help.open')}
+          {!inSheet && open ? t('hindi.help.close') : t('hindi.help.open')}
         </button>
 
         {/* Closed means out of the document, not hidden: a screenshot and a screen reader see the panel only when asked. */}
-        {open ? (
-          <div>
-            <div className="card" style={styles.boxed}>
-              <table id={tableId} className="table" style={styles.table}>
-                <thead>
-                  <tr>
-                    <th scope="col" style={styles.head}>
-                      {t('hindi.help.typed')}
-                    </th>
-                    <th scope="col" style={styles.head}>
-                      {t('hindi.help.result')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {scheme.rows.map((row) => (
-                    <tr key={row.typed}>
-                      <td style={styles.cell}>{row.typed}</td>
-                      <td style={styles.cell} lang="hi">
-                        {row.result}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p style={styles.rulesTitle}>{t('hindi.help.rules')}</p>
-            <ul style={styles.rules}>
-              {scheme.about.map((rule) => (
-                <li key={rule} style={styles.rule}>
-                  {t(`hindi.help.rule.${rule}`)}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        {!inSheet && open ? help : null}
       </Fold>
+
+      {/* Phone: the sound key opens in a sheet (full screen below 1024 px), so it covers nothing of the step behind it. */}
+      {inSheet ? (
+        <SideSheet open={open} title={t('hindi.help.open')} closeLabel={t('hindi.help.close')}
+          onClose={() => {
+            setOpen(false)
+          }}>
+          {help}
+        </SideSheet>
+      ) : null}
     </section>
   )
 }

@@ -31,6 +31,12 @@ const papersByType =
 const customWords = (lang: 'en' | 'hi'): string =>
   translate(lang, 'drafts.form.set_custom_paper', { set: 'Invented Custom Pages', width: 203, height: 330 });
 
+// Item 12 of the phone review: "More choices" starts closed, so the paper and draft language radios are opened
+// before a test reads or picks one, as an advocate does.
+const openMore = async (): Promise<void> => {
+  await userEvent.click(screen.getByRole('button', { name: 'More choices' }));
+};
+
 describe('NewDraftForm and the paper of the default set', () => {
   it('starts on the paper of the default set of the type and moves with the type', async () => {
     render(
@@ -41,6 +47,7 @@ describe('NewDraftForm and the paper of the default set', () => {
       />,
     );
 
+    await openMore();
     expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
 
@@ -78,6 +85,7 @@ describe('NewDraftForm and the paper of the default set', () => {
       />,
     );
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented writ on A4');
+    await openMore();
     await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -99,6 +107,7 @@ describe('NewDraftForm and the paper of the default set', () => {
         setPaperFor={papersByType({ petition: LEGAL_SET, stay: LEGAL_SET })}
       />,
     );
+    await openMore();
     await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
 
@@ -118,6 +127,7 @@ describe('NewDraftForm and the paper of the default set', () => {
 
     expect(screen.getByText(customWords('en'))).toBeInTheDocument();
     // No paper of the list is what the set prints on, so none of them is shown as chosen.
+    await openMore();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Legal' })).not.toBeChecked();
 
@@ -139,6 +149,7 @@ describe('NewDraftForm and the paper of the default set', () => {
       />,
     );
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented custom writ on legal');
+    await openMore();
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
@@ -164,8 +175,9 @@ describe('NewDraftForm and the paper of the default set', () => {
     expect(screen.getByText(customWords('hi'))).toBeInTheDocument();
   });
 
-  it('keeps the standard paper when the type has no default set', () => {
+  it('keeps the standard paper when the type has no default set', async () => {
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} setPaperFor={papersByType({})} />);
+    await openMore();
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
   });
 });

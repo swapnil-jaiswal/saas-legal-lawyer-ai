@@ -50,6 +50,11 @@ export interface AppLayoutFrameProps extends AppLayoutProps {
    * so the bar the frame draws anew when the window crosses 640 px is inert too, not only the one there at opening.
    */
   navInert?: boolean;
+  /**
+   * Whether an open draft is the page in front. On a phone (below 640 px) the "Arzi / Sign out" bar is then not drawn:
+   * the case header is the top of the screen, and Sign out stays in Settings, under Account. A laptop keeps its bar.
+   */
+  draftFront?: boolean;
 }
 
 /**
@@ -60,7 +65,7 @@ export interface AppLayoutFrameProps extends AppLayoutProps {
  * It also draws the one polite live region of the app (#app-announcer, ui/announce.ts writes into it).
  */
 export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, children,
-  currentKind = 'page', railCompact = false, navInert = false }: AppLayoutFrameProps) {
+  currentKind = 'page', railCompact = false, navInert = false, draftFront = false }: AppLayoutFrameProps) {
   const t = useT();
   const navRef = useRef<HTMLElement>(null);
   const wide = useWideFrame();
@@ -115,7 +120,8 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
   );
 
   return (
-    <div className={railCompact ? 'app-layout app-layout--rail-compact' : 'app-layout'}>
+    <div className={['app-layout', railCompact ? 'app-layout--rail-compact' : '', draftFront ? 'app-layout--draft-front' : '']
+      .filter((name) => name !== '').join(' ')}>
       <header className="app-layout__header">
         <span className="app-layout__brand">Arzi</span>
         <div className="app-layout__actions">

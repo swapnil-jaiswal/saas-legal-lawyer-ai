@@ -11,7 +11,7 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 
 const itemStyle: CSSProperties = { marginBottom: 12, minWidth: 0, maxWidth: '100%' };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -22,9 +22,9 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
-const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: 'var(--danger)' };
+const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' };
 
-const noticeStyle: CSSProperties = { margin: '12px 0 0', fontSize: 13, color: 'var(--ink-soft)' };
+const noticeStyle: CSSProperties = { margin: '12px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--ink-soft)' };
 
 // The one thing to say about a field, or null when there is nothing to say. A missing required field comes first:
 // it is empty or not a date, so its own status would only repeat that.

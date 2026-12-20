@@ -16,7 +16,7 @@ import { PageValuesForm } from './PageValuesForm'
 
 const styles = {
   box: { boxSizing: 'border-box', maxWidth: '100%', padding: 16 },
-  label: { display: 'block', fontSize: 13, marginBottom: 4 },
+  label: { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4 },
   select: { boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, padding: '4px 8px', fontSize: 15 },
   line: { margin: '8px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' },
   quiet: { margin: '4px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' },

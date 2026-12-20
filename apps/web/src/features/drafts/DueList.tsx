@@ -1,13 +1,18 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
-import type { DraftMeta } from '@arzi/core/types';
+import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DueListProps } from '../../contract';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { useT, useUiLang } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { EmptyState } from '../../ui/EmptyState';
+import { SideSheet } from '../../ui/SideSheet';
+import { DraftDatesFields } from './DraftDatesFields';
+import type { DraftDatesPatch, DraftDatesValues } from './DraftDatesFields';
+import { useDueDatesPending } from './dueDatesPending';
+import type { DueDatesPending } from './dueDatesPending';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -29,8 +34,14 @@ const rowStyle: CSSProperties = {
 const whenStyle: CSSProperties = { boxSizing: 'border-box', flex: '1 1 220px', minWidth: 0, maxWidth: '100%' };
 const matterStyle: CSSProperties = { boxSizing: 'border-box', flex: '1 1 260px', minWidth: 0, maxWidth: '100%' };
 
-// The bold lead of the row: the next event and the day it falls on, in words, at 16 px.
+// Phone round, item 9: one date line a row, "Work due 24 December 2026 · in 4 days", bold at 16 px; a hearing has a line
+// of its own under it.
 const leadStyle: CSSProperties = { display: 'block', fontSize: 16, fontWeight: 600, lineHeight: '22px', overflowWrap: 'anywhere' };
+const hearingStyle: CSSProperties = { fontSize: 14, marginTop: 4, overflowWrap: 'anywhere' };
+const sheetSaveRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 };
+const sheetNoticeStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '16px 0 0', overflowWrap: 'anywhere' };
+const sheetStatusStyle: CSSProperties = { margin: '12px 0 0', fontSize: 'var(--small-text, 13px)', minHeight: 20 };
+const sheetButtonStyle: CSSProperties = { minHeight: 48, padding: '10px 16px', maxWidth: '100%' };
 
 const groupHeadingStyle: CSSProperties = { margin: '16px 0 8px', fontSize: '1rem' };
 const groupStyle: CSSProperties = { minWidth: 0 };
@@ -74,14 +85,15 @@ const daysBetween = (from: string, to: string): number | null => {
   return Math.round((end - start) / DAY_MS);
 };
 
-// Each sign is one whole sentence from the catalogue. A date that is not a date is shown as it came, never as words.
-const dueLabel = (dueDate: string, today: string, t: T): { text: string; overdue: boolean } => {
+// How near the due day is, said after the date on the row's one line: "in 4 days", "tomorrow", "today", or Overdue
+// (a red badge with its word). A date that is not a date has no such words.
+const dueLabel = (dueDate: string, today: string, t: T): { text: string; overdue: boolean } | null => {
   const days = daysBetween(today, dueDate);
-  if (days === null) return { text: dueDate, overdue: false };
+  if (days === null) return null;
   if (days < 0) return { text: t('frame.due.overdue'), overdue: true };
-  if (days === 0) return { text: t('frame.due.today'), overdue: false };
-  if (days === 1) return { text: t('frame.due.tomorrow'), overdue: false };
-  return { text: t('frame.due.in_days', { days }), overdue: false };
+  if (days === 0) return { text: t('design_m.due_today'), overdue: false };
+  if (days === 1) return { text: t('design_m.due_tomorrow'), overdue: false };
+  return { text: t('design_m.due_in_days', { days }), overdue: false };
 };
 
 // Item 13: the two labelled dates of a row, always in words, never YYYY-MM-DD. A value that is not a real date is
@@ -96,12 +108,6 @@ const eventDateOf = (item: DraftMeta): string | null => {
   if (due === null) return next;
   if (next === null) return due;
   return next < due ? next : due;
-};
-
-// Whether that next event is the court date (a hearing) rather than the day the work is due.
-const eventIsHearing = (item: DraftMeta): boolean => {
-  const next = item.nextDate ?? null;
-  return next !== null && eventDateOf(item) === next && (item.dueDate ?? null) !== next;
 };
 
 // The short label of a draft's document type. A draft made before document types existed is a petition. A type this
@@ -140,6 +146,9 @@ const groupOf = (item: DraftMeta, today: string): GroupId => {
 
 const GROUP_ORDER: readonly GroupId[] = ['overdue', 'today', 'this_week', 'later', 'nodate'];
 
+// The drafts not deleted, in the order the shell holds them.
+const liveOf = (items: readonly DraftMeta[]): DraftMeta[] => items.filter((item) => !item.deleted);
+
 // The draft the Continue card offers: the most recently edited, chosen the way the home screen chooses it.
 const continueIdOf = (rows: readonly DraftMeta[]): string | null => {
   let last: DraftMeta | null = null;
@@ -152,18 +161,134 @@ const continueIdOf = (rows: readonly DraftMeta[]): string | null => {
 // The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
 type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
 
-// continueDated: the Continue card above shows the most recently edited draft with both its labelled dates and its
-// Urgent mark. Only then is that draft left out of Later; otherwise its dated row stays, so a date is never traded for
-// an undated link. Today and This week keep the row: it also says how near the due day is and the court and type,
-// which the card does not.
-export const DueList = ({ items, today, onOpen, continueDated = false }: Omit<DueListProps, 'onOpen'> & {
+// The fields of a draft the Dates sheet edits, read from its meta.
+const datesOf = (item: DraftMeta): DraftDatesValues => ({
+  status: item.status,
+  dueDate: item.dueDate ?? null,
+  urgent: item.urgent === true,
+  nextDate: item.nextDate ?? null,
+  orderNote: typeof item.orderNote === 'string' ? item.orderNote : '',
+});
+
+// continueDated: a caller whose Continue card shows the most recently edited draft with its dates. Only then is that
+// draft left out of Later; otherwise its dated row stays, so a date is never traded for an undated link. The shell's
+// card shows no dates now (phone round, item 9), so the shell leaves this off.
+// onUpdateMeta and statuses: with them "Add date" (and "Change dates" on a row that has a date or a hearing) opens the
+// Dates form the Drafts list has, in a sheet, and every change is written as it is made, as the Drafts list's form
+// does: nothing waits for a Save, so Close and the system Back lose nothing. Without them "Add date" opens the draft,
+// as before. onUpdateMeta may answer whether the change was stored: false (or a throw) keeps the sheet open with what
+// was typed and says so.
+export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateMeta, statuses, pending }: Omit<DueListProps, 'onOpen'> & {
   onOpen: OpenDraft;
   continueDated?: boolean;
+  onUpdateMeta?: (id: string, patch: DraftDatesPatch) => void | boolean | Promise<void | boolean>;
+  statuses?: readonly DraftStatus[];
+  /** The shell's holder of typed dates and failed writes (useDueDatesPending), kept above its view switch. */
+  pending?: DueDatesPending;
 }) => {
   const t = useT();
   const lang = useUiLang();
   const baseId = useId();
-  const rows = items.filter((item) => !item.deleted).sort(byNextEvent);
+  // The draft whose Dates sheet is open.
+  const [datesFor, setDatesFor] = useState<string | null>(null);
+  // The row as it stood when its sheet opened: it keeps its place in the list while the sheet is open, so a date
+  // written from the sheet never moves (and so unmounts) the row the sheet returns to. It moves when the sheet closes.
+  const [heldPlace, setHeldPlace] = useState<DraftMeta | null>(null);
+  // What was typed in a draft's sheet, shown over the row's own values until it is known to be stored, with the
+  // writes on their way and the failed ones. The shell holds it above its view switch (pending), so Back and a move
+  // away while a write is on its way lose nothing; a list drawn alone holds its own.
+  const ownPending = useDueDatesPending('', onUpdateMeta);
+  const store = pending ?? ownPending;
+  const datesForRef = useRef(datesFor);
+  datesForRef.current = datesFor;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  // After the sheet closes the row moves to its group: the keyboard follows it to its title when the button that
+  // opened the sheet went with the old place.
+  const [focusTitleOf, setFocusTitleOf] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusTitleOf === null) return;
+    setFocusTitleOf(null);
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active.isConnected) return;
+    const title = Array.from(document.querySelectorAll<HTMLElement>('[data-due-title]'))
+      .find((element) => element.getAttribute('data-due-title') === focusTitleOf);
+    title?.focus();
+  }, [focusTitleOf]);
+  const sheetItem = datesFor === null ? null : (liveOf(items).find((item) => item.id === datesFor) ?? null);
+  const canEditDates = onUpdateMeta !== undefined && statuses !== undefined;
+
+  // A write that fails while this list is drawn brings its sheet back open with what was typed. A failure from before
+  // this list was drawn (Back, then a move away) opens nothing by itself: its row says it was not saved, and its
+  // sheet shows the values and Try again when the advocate opens it.
+  const seenFailure = useRef(store.failure?.count ?? 0);
+  const { failure, setOpen } = store;
+  useEffect(() => {
+    if (failure === null || failure.count === seenFailure.current) return;
+    seenFailure.current = failure.count;
+    if (datesForRef.current !== null) return;
+    const row = liveOf(itemsRef.current).find((item) => item.id === failure.id) ?? null;
+    if (row === null) return;
+    setHeldPlace(row);
+    setDatesFor(failure.id);
+    setOpen(failure.id);
+  }, [failure, setOpen]);
+  // The list going away (Back to another view) leaves no sheet open in the holder.
+  useEffect(() => () => { setOpen(null); }, [setOpen]);
+
+  const openDates = (item: DraftMeta): void => {
+    setHeldPlace(item);
+    setDatesFor(item.id);
+    store.setOpen(item.id);
+  };
+  const closeDates = (): void => {
+    const id = datesFor;
+    setDatesFor(null);
+    setHeldPlace(null);
+    if (id === null) return;
+    // Every change was written as it was made. What is still on its way stays held until it is stored; a change that
+    // was not stored stays held too, and comes back with the sheet.
+    store.close(id);
+    setFocusTitleOf(id);
+  };
+
+  const notSaved = sheetItem !== null && store.failedOf(sheetItem.id);
+  // Try again was pressed (or a change typed) and that write is still on its way: it already carries what was typed,
+  // so Discard waits, saying Saving…, and comes back if the write fails again.
+  const retrying = notSaved && store.writingOf(sheetItem.id);
+  const savingNoteId = `${baseId}-dates-saving`;
+  const datesSheet = sheetItem === null || !canEditDates ? null : (
+    <SideSheet open title={t('design_m.dates_title', { title: sheetItem.title })} onClose={closeDates}
+      closeLabel={t('design_m.dates_close')}>
+      <DraftDatesFields fieldId={`${baseId}-dates`}
+        values={{ ...datesOf(sheetItem), ...store.typedOf(sheetItem.id) } as DraftDatesValues}
+        statuses={statuses} onChange={(patch) => store.write(sheetItem.id, patch)} t={t} />
+      {notSaved ? (
+        <div role="alert" className="callout callout--danger" style={sheetNoticeStyle}>
+          <p style={{ margin: 0 }}>{t('design_g2.dates_not_saved')}</p>
+          <div style={sheetSaveRowStyle}>
+            <button type="button" className="btn-primary" style={sheetButtonStyle} onClick={() => store.write(sheetItem.id, {})}>
+              {t('design_g2.dates_try_again')}
+            </button>
+            {/* The one way to let go of what was typed: the stored dates show again. */}
+            <button type="button" style={sheetButtonStyle} disabled={retrying}
+              aria-describedby={retrying ? savingNoteId : undefined}
+              onClick={() => { store.discard(sheetItem.id); }}>
+              {t('design_m.dates_discard')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <p role="status" className="muted" style={sheetStatusStyle}>
+        {retrying ? <span id={savingNoteId}>{t('workspace.saving')}</span>
+          : !notSaved && store.saved === sheetItem.id ? t('design_g2.dates_saved') : ''}
+      </p>
+    </SideSheet>
+  );
+
+  // While a Dates sheet is open its row is placed by the dates it had when the sheet opened (see heldPlace).
+  const placeOf = (item: DraftMeta): DraftMeta => (heldPlace !== null && item.id === heldPlace.id ? heldPlace : item);
+  const rows = liveOf(items).sort((a, b) => byNextEvent(placeOf(a), placeOf(b)));
 
   if (rows.length === 0) {
     return (
@@ -184,7 +309,7 @@ export const DueList = ({ items, today, onOpen, continueDated = false }: Omit<Du
   const grouped = GROUP_ORDER.map((id) => ({
     id,
     title: groupTitle[id],
-    rows: rows.filter((item) => groupOf(item, today) === id),
+    rows: rows.filter((item) => groupOf(placeOf(item), today) === id),
   }));
 
   // The Continue card at the top already offers the most recently edited draft with its date: it is not said a second
@@ -199,6 +324,7 @@ export const DueList = ({ items, today, onOpen, continueDated = false }: Omit<Du
   ));
 
   return (
+    <>
     <div className="due-list">
       {groups.map((group) => {
         if (group.rows.length === 0) return null;
@@ -211,55 +337,51 @@ export const DueList = ({ items, today, onOpen, continueDated = false }: Omit<Du
             <ul className="row-list" style={listStyle}>
               {group.rows.map((item) => {
                 const eventDate = eventDateOf(item);
+                // The button's word reads the dates as typed too: a hearing typed (or a date) makes it "Change dates",
+                // and a write that was not stored makes it say so until it is stored or discarded.
+                const rowTyped = canEditDates ? store.typedOf(item.id) : undefined;
+                const rowEventDate = rowTyped === undefined ? eventDate : eventDateOf({ ...item, ...rowTyped } as DraftMeta);
+                const rowNotSaved = canEditDates && store.failedOf(item.id);
                 const label = item.dueDate ? dueLabel(item.dueDate, today, t) : null;
-                // The leading line names the earliest event: the hearing when it comes first, else the due day.
-                const eventWord = eventIsHearing(item)
-                  ? t('polish_due_drafts.due.event_next')
-                  : t('polish_due_drafts.due.event_due');
                 const typeShort = docTypeShort(item.docType, t);
                 const court = typeof item.court === 'string' ? item.court.trim() : '';
                 const metaParts = [court, typeShort].filter((part): part is string => part !== null && part !== '');
                 return (
                   <li key={item.id} className="due-row" style={rowStyle}>
                     <div className="due-row__when" style={whenStyle}>
-                      {eventDate === null ? null : (
-                        <strong style={leadStyle}>
-                          {wordsOf(eventDate, lang)} · {eventWord}
-                        </strong>
-                      )}
-                      {label ? (
-                        <div style={{ fontSize: 14, marginTop: 4 }}>
-                          {label.overdue ? (
-                            // Overdue in red with the word; its date follows in words, never as YYYY-MM-DD.
-                            <span className="badge badge--danger" style={{ fontSize: 13 }}>
-                              <Icon name="triangle-alert" size={18} />
-                              {label.text}
-                            </span>
-                          ) : (
-                            <span className="muted">{label.text}</span>
-                          )}
-                        </div>
-                      ) : null}
-                      {/* Item 13: the two labelled dates in words, in the interface language. */}
+                      {/* Item 9: one date line, "Work due 24 December 2026 · in 4 days"; Overdue keeps its red badge
+                          and its word. Dates are always in words in the interface language, never YYYY-MM-DD. */}
                       {item.dueDate ? (
-                        <div style={{ fontSize: 14, marginTop: 4 }}>
-                          {t('stagesix_home.due.work_due_by', { date: wordsOf(item.dueDate, lang) })}
-                        </div>
+                        <strong className="due-row__date" style={leadStyle}>
+                          {t('design_m.due_work', { date: wordsOf(item.dueDate, lang) })}
+                          {label === null ? null : label.overdue ? (
+                            <>
+                              {' · '}
+                              <span className="badge badge--danger" style={{ fontSize: 'var(--small-text, 13px)', fontWeight: 400 }}>
+                                <Icon name="triangle-alert" size={18} />
+                                {label.text}
+                              </span>
+                            </>
+                          ) : <> · {label.text}</>}
+                        </strong>
                       ) : null}
+                      {/* The hearing on a line of its own. */}
                       {item.nextDate ? (
-                        <div style={{ fontSize: 14, marginTop: 2 }}>
+                        <div className="due-row__hearing" style={item.dueDate ? hearingStyle : { ...hearingStyle, marginTop: 0 }}>
                           {t('stagesix_home.due.next_court_date', { date: wordsOf(item.nextDate, lang) })}
                         </div>
                       ) : null}
                       {item.urgent ? (
-                        <div className="badge badge--danger" style={{ fontSize: 13, marginTop: 4 }}>
+                        <div className="badge badge--danger" style={{ fontSize: 'var(--small-text, 13px)', marginTop: 4 }}>
                           {t('frame.due.urgent')}
                         </div>
                       ) : null}
                     </div>
                     <div className="due-row__matter" style={matterStyle}>
                       {/* The title is the advocate's own words: shown as they came. */}
-                      <button type="button" className="title-link" style={titleButtonStyle} onClick={(event) => onOpen(item.id, event.currentTarget)}>
+                      <button type="button" className="title-link" style={titleButtonStyle} data-due-title={item.id}
+                        id={`${baseId}-title-${item.id}`}
+                        onClick={(event) => onOpen(item.id, event.currentTarget)}>
                         {item.title}
                       </button>
                       {metaParts.length === 0 ? null : (
@@ -267,10 +389,29 @@ export const DueList = ({ items, today, onOpen, continueDated = false }: Omit<Du
                           {metaParts.join(' · ')}
                         </div>
                       )}
-                      {eventDate === null ? (
-                        <button type="button" className="title-link" style={addDateStyle} onClick={(event) => onOpen(item.id, event.currentTarget)}>
-                          {t('polish_due_drafts.due.add_date')}
+                      {/* "Add date" on a row with no date, "Change dates" on one that has a date or a hearing: one button
+                          either way, so a date written from the sheet changes its word and never takes it away. */}
+                      {canEditDates || eventDate === null ? (
+                        <button type="button" className="title-link" style={addDateStyle}
+                          aria-describedby={rowNotSaved ? `${baseId}-title-${item.id} ${baseId}-unsaved-${item.id}`
+                            : `${baseId}-title-${item.id}`}
+                          onClick={(event) => {
+                            // Item 9: the Dates form the Drafts list has, in a sheet; without it, the draft opens.
+                            if (canEditDates) {
+                              openDates(item);
+                            } else {
+                              onOpen(item.id, event.currentTarget);
+                            }
+                          }}>
+                          {rowNotSaved ? t('design_g8.due_row_not_saved')
+                            : rowEventDate === null ? t('polish_due_drafts.due.add_date') : t('design_g2.change_dates')}
                         </button>
+                      ) : null}
+                      {/* The short word on the row, the full sentence read with it: open to try again. */}
+                      {rowNotSaved ? (
+                        <span id={`${baseId}-unsaved-${item.id}`} className="visually-hidden">
+                          {t('design_m.due_row_not_saved')}
+                        </span>
                       ) : null}
                     </div>
                   </li>
@@ -281,5 +422,7 @@ export const DueList = ({ items, today, onOpen, continueDated = false }: Omit<Du
         );
       })}
     </div>
+    {datesSheet}
+    </>
   );
 };

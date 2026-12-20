@@ -141,7 +141,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
 
   return (
     <section
-      className={embedded ? undefined : 'card'}
+      className={embedded ? 'import-panel import-panel--embedded' : 'card'}
       style={embedded ? { ...sectionStyle, padding: 0 } : sectionStyle}
       aria-label={embedded ? t('annexures.import.heading') : undefined}
       aria-labelledby={embedded ? undefined : ids.heading}
@@ -152,9 +152,9 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           {t('annexures.import.heading')}
         </h2>
       )}
-      <p className="muted">{t('annexures.import.intro')}</p>
+      <p className="muted import-panel__intro">{t('annexures.import.intro')}</p>
 
-      <div style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16 }}>
+      <div className="import-panel__paste" style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16 }}>
         <label style={labelStyle} htmlFor={ids.paste}>
           {t('annexures.import.paste_label')}
         </label>
@@ -165,7 +165,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           aria-describedby={ids.pasteHint}
           onChange={(event) => setPasted(event.target.value)}
         />
-        <span id={ids.pasteHint} className="muted" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
+        <span id={ids.pasteHint} className="muted" style={{ display: 'block', fontSize: 'var(--small-text, 13px)', marginTop: 4 }}>
           {t('annexures.import.paste_hint')}
         </span>
         <div style={actionRowStyle}>
@@ -182,7 +182,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
         </div>
       </div>
 
-      <div style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }}>
+      <div className="import-panel__choose" style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }}>
         <FileButton
           id={ids.file}
           label={t('annexures.import.choose_file')}
@@ -191,7 +191,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           inputRef={hidePickerInput}
           onChange={pickFile}
         />
-        <span id={ids.fileHint} className="muted" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
+        <span id={ids.fileHint} className="muted" style={{ display: 'block', fontSize: 'var(--small-text, 13px)', marginTop: 4 }}>
           {t('annexures.import.accepted_types', { types: accept.filter((type) => type.startsWith('.')).join(', ') })}
         </span>
       </div>
