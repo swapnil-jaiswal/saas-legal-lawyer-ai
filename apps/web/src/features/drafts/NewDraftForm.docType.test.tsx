@@ -51,7 +51,7 @@ describe('NewDraftForm document type', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented stay');
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented stay', paperSize: 'A4', docType: 'stay', draftLanguage: 'en' });
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented stay', paperSize: 'legal', docType: 'stay', draftLanguage: 'en' });
   });
 
   it('hands the type chosen through "Other document types" to onCreate', async () => {
@@ -62,7 +62,7 @@ describe('NewDraftForm document type', () => {
     await userEvent.selectOptions(screen.getByLabelText('Document type', { selector: 'select' }), 'notice_tpa_106');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledWith({
-      title: 'Invented notice', paperSize: 'A4', docType: 'notice_tpa_106', draftLanguage: 'en',
+      title: 'Invented notice', paperSize: 'legal', docType: 'notice_tpa_106', draftLanguage: 'en',
     });
   });
 
@@ -71,7 +71,7 @@ describe('NewDraftForm document type', () => {
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented petition');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'A4', docType: 'petition', draftLanguage: 'en' });
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'legal', docType: 'petition', draftLanguage: 'en' });
   });
 
   it('shows the badge while the chosen type is unconfirmed, and clears it for a confirmed one', async () => {
@@ -94,7 +94,7 @@ describe('NewDraftForm document type', () => {
     expect(screen.queryByLabelText('Document type', { selector: 'select' })).not.toBeInTheDocument();
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented petition');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'A4', draftLanguage: 'en' });
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'legal', draftLanguage: 'en' });
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('docType');
   });
 

@@ -135,7 +135,7 @@ describe('NewDraftForm and the paper of the default set', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     // Nothing was picked: the draft keeps the set's own paper, and the form names no paper of its own.
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented custom writ', paperSize: 'A4', docType: 'petition', draftLanguage: 'en' });
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented custom writ', paperSize: 'legal', docType: 'petition', draftLanguage: 'en' });
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('ownPaper');
   });
 
@@ -178,6 +178,7 @@ describe('NewDraftForm and the paper of the default set', () => {
   it('keeps the standard paper when the type has no default set', async () => {
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} setPaperFor={papersByType({})} />);
     await openMore();
-    expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
   });
 });
