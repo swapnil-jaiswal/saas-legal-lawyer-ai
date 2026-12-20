@@ -59,6 +59,14 @@ const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
     kind: 'yes_no' },
 ]
 
+// An interim relief application is filed in a pending case: the advocate says which case, what relief is sought and
+// why it cannot wait. The urgency reuses the v1 interview question, as early hearing does.
+const INTERIM_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
+  { key: 'main_case', label: 'In which pending case is this application filed?', interviewKey: null },
+  { key: 'interim_relief', label: 'What interim relief is sought?', interviewKey: null },
+  { key: 'urgency', label: 'Why is the interim relief urgent?', interviewKey: 'urgency' },
+]
+
 // The interim relief application prays in its own numbered paragraph, so it carries a prayer section before the
 // affidavit. The prayer is model-written, unsworn and numbered in arabic numerals like the application.
 const INTERIM_SECTIONS = [
@@ -119,6 +127,6 @@ export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
     kind: 'arzi-doctype', version: 1, id: 'interim_relief_application', title: 'Interim relief application',
     family: 'application', forum: 'high_court', confirmed: false, parent: null,
     parties: SIDES, sections: INTERIM_SECTIONS, layout: INTERIM_LAYOUT,
-    questions: MISC_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INTERIM_NUMBERING,
+    questions: INTERIM_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INTERIM_NUMBERING,
   },
 ]

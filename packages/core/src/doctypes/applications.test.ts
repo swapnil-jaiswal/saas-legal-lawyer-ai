@@ -1,6 +1,7 @@
 // Piece N-3-doctype-applications. Fails today: APPLICATION_DEFINITIONS is empty.
 import { describe, expect, it } from 'vitest'
 import type { DocTypeDefinition } from '../doctype'
+import { translate } from '../i18n'
 import { APPLICATION_DEFINITIONS } from './applications'
 import { paragraphLabels } from '../paragraphLabels'
 import { emptyMatter } from '../matterOps'
@@ -145,7 +146,12 @@ describe('application definitions', () => {
     expect(d.limitationCheck).toBe(false)
     expect(d.dateFields).toEqual([])
     // Decision (p2-filed-under): every application asks the provision it is filed under first.
-    expect(d.questions.map((q) => q.key)).toEqual(['filed_under'])
+    expect(d.questions).toEqual([
+      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null },
+      { key: 'main_case', label: 'In which pending case is this application filed?', interviewKey: null },
+      { key: 'interim_relief', label: 'What interim relief is sought?', interviewKey: null },
+      { key: 'urgency', label: 'Why is the interim relief urgent?', interviewKey: 'urgency' },
+    ])
     expect(d.sections.map((s) => s.key)).toEqual(['application', 'interim_prayer', 'application_affidavit'])
     const prayer = d.sections.find((s) => s.key === 'interim_prayer')!
     expect(prayer.source).toBe('model')
@@ -154,6 +160,18 @@ describe('application definitions', () => {
     expect(d.layout.flatMap((slot) => (slot.kind === 'model' ? [slot.section] : [])))
       .toEqual(['application', 'interim_prayer', 'application_affidavit'])
     expect(d.numbering.interim_prayer).toEqual({ group: 'interim_prayer', style: 'arabic' })
+  })
+
+  it('interim relief asks for the pending case, the relief and its urgency in English and in Hindi', () => {
+    const d = byId('interim_relief_application')
+    for (const q of d.questions) {
+      const generic = `doctype.question.${q.key}`
+      const typed = `doctype.question.${d.id}.${q.key}`
+      const key = translate('en', typed) !== typed ? typed : generic
+      expect(translate('en', key), q.key).toBe(q.label)
+      expect(translate('hi', key), q.key).toMatch(/[\u0900-\u097F]/)
+      expect(translate('hi', key), q.key).not.toBe(q.label)
+    }
   })
 
   it('amendment asks for the proposed amendment; early hearing asks why it is urgent', () => {
