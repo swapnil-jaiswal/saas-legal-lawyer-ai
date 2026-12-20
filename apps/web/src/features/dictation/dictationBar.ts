@@ -59,9 +59,16 @@ export interface DictationBarState {
   canUndo: boolean;
   // Counts Inserts, so a second Insert in a row (canUndo stays true) is still seen as new. Optional for fakes.
   undoSerial?: number;
+  // The undo record's box: its label (for the foot Undo's accessible name) and whether its element is still
+  // connected to the page. Optional for fakes.
+  undoLabel?: string | null;
+  undoBoxConnected?: boolean;
   language: DictationBarLanguage;
   // A plain-words message for the advocate (refusal, no microphone, minutes used up); null when none.
   errorText: string | null;
+  // The catalogue key errorText was made from; null for a message built at the moment (too long). The review bar
+  // decides "nothing heard" from this key, never by comparing translated strings. Optional for fakes.
+  errorKey?: string | null;
 }
 
 export interface DictationBarActions {

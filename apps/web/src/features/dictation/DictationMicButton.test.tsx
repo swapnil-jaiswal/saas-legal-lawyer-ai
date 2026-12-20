@@ -170,6 +170,46 @@ describe('dictation below the laptop width', () => {
     view.unmount()
   })
 
+  it('names the foot Undo for the box it undoes, so a phone has no two controls with the same name', () => {
+    stubScreen(true, true)
+    render(tree(makeBar({ canUndo: true, undoSerial: 1, undoLabel: 'Paragraph 4' })))
+    const foot = document.querySelector('.dictation-mic__undo')!
+    expect(foot).toHaveAccessibleName('Undo insert into Paragraph 4')
+    // Visible text stays short; the header keeps the plain name and is the only control with it.
+    expect(foot).toHaveTextContent('Undo insert')
+    expect(screen.getAllByRole('button', { name: 'Undo insert' })).toHaveLength(1)
+  })
+
+  it('moves focus to the mic when the foot Undo goes away while it has keyboard focus', () => {
+    stubScreen(true, true)
+    const undo = vi.fn()
+    const view = render(tree(makeBar({ canUndo: true, undoSerial: 1, undo })))
+    const foot = document.querySelector('.dictation-mic__undo') as HTMLButtonElement
+    foot.focus()
+    expect(foot).toHaveFocus()
+    act(() => {
+      vi.advanceTimersByTime(5100)
+    })
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Dictate' })).toHaveFocus()
+
+    // A keyboard press (click while focused) hands focus to the mic too, never to <body>.
+    view.rerender(tree(makeBar({ canUndo: true, undoSerial: 2, undo })))
+    const again = document.querySelector('.dictation-mic__undo') as HTMLButtonElement
+    again.focus()
+    fireEvent.click(again)
+    expect(undo).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Dictate' })).toHaveFocus()
+    view.unmount()
+  })
+
+  it('draws no foot Undo when the undo record box is no longer on the page', () => {
+    stubScreen(true, true)
+    render(tree(makeBar({ canUndo: true, undoSerial: 1, undoLabel: 'Paragraph 4', undoBoxConnected: false })))
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+  })
+
   it('says it in Hindi', () => {
     stubScreen(true, true)
     render(tree(makeBar({ target: null }), 'hi'))
@@ -207,6 +247,31 @@ describe('dictation below the laptop width', () => {
     expect(bar.start).not.toHaveBeenCalled()
     expect(document.querySelector('.dictation-toolbar__target--nudge')).not.toBeNull()
     expect(screen.getByText('Click in a box in the draft first, then press Dictate.')).toBeInTheDocument()
+  })
+
+  it('on a laptop the header Dictate refuses to start into an earlier box while focus is in a field it cannot write in', () => {
+    stubScreen(false, false)
+    const bar = makeBar()
+    const view = render(tree(bar))
+    const other = document.createElement('input')
+    other.type = 'text'
+    view.container.appendChild(other)
+    other.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(bar.start).not.toHaveBeenCalled()
+    expect(document.querySelector('.dictation-toolbar [role="status"]')).toHaveTextContent(
+      'Dictate does not write in this box.',
+    )
+    expect(document.querySelector('.dictation-toolbar__target--nudge')).not.toBeNull()
+    // The fixed shortcut says the same and starts nothing.
+    fireEvent.keyDown(document, { key: 'y', ctrlKey: true, shiftKey: true })
+    expect(bar.start).not.toHaveBeenCalled()
+    // A field Dictate can write in starts as usual.
+    dictationBoxes.add(other)
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(bar.start).toHaveBeenCalledTimes(1)
+    other.remove()
+    view.unmount()
   })
 
   it('on a laptop the shortcut with no box chosen nudges too, and starts nothing', () => {

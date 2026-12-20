@@ -171,6 +171,7 @@ interface CaretSnapshot {
 
 interface UndoRecord {
   boxKey: string
+  label: string
   before: string
   after: string
   caret: number
@@ -1079,14 +1080,23 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   // and render once more when it changed; the second pass matches and stops.
   const renderedVisibleRef = useRef<boolean>(false)
   renderedVisibleRef.current = targetVisible
+  const renderedUndoConnectedRef = useRef<boolean>(false)
   useEffect(() => {
-    if (target === null) return
-    const entry = entriesRef.current.get(target.boxKey)
-    const shown =
-      entry !== undefined &&
-      (tab === undefined || target.tab === undefined || target.tab === tab) &&
-      isBoxShown(entry.registration.ref.current ?? entry.element)
-    if (shown !== renderedVisibleRef.current) bump()
+    if (target !== null) {
+      const entry = entriesRef.current.get(target.boxKey)
+      const shown =
+        entry !== undefined &&
+        (tab === undefined || target.tab === undefined || target.tab === tab) &&
+        isBoxShown(entry.registration.ref.current ?? entry.element)
+      if (shown !== renderedVisibleRef.current) bump()
+    }
+    // The undo record's box can leave the page without unregistering (its element is detached); the foot Undo
+    // must not stand beside the mic for a box that is no longer there.
+    const undoNow = undoRef.current
+    const undoEntryNow = undoNow === null ? undefined : entriesRef.current.get(undoNow.boxKey)
+    const undoElNow = undoEntryNow?.registration.ref.current ?? undoEntryNow?.element ?? null
+    const connectedNow = undoNow !== null && undoElNow !== null && undoElNow.isConnected
+    if (connectedNow !== renderedUndoConnectedRef.current) bump()
   })
 
   // Inserting text already in the bar needs no service, so Insert stays open after dictation is switched off
@@ -1112,6 +1122,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     undo !== null &&
     undoEntry !== undefined &&
     (undoIsNew || boxValueNow(undoEntry) === undo.after)
+  const undoElement =
+    undoEntry === undefined ? null : (undoEntry.registration.ref.current ?? undoEntry.element)
+  const undoBoxConnected = undo !== null && undoElement !== null && undoElement.isConnected
+  renderedUndoConnectedRef.current = undoBoxConnected
+  const undoLabel = undo === null ? null : undo.label
 
   // Undo is offered only while the box still holds exactly the inserted value (DDEC 6). The box's input/change
   // listeners clear it on typing; this after-commit pass catches a mismatch the render that created the record
@@ -1150,7 +1165,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     }
     setTooLongError(null)
     setInsertUnavailable(false)
-    const record = { boxKey: currentTarget.boxKey, before: current, after: result.value, caret: at.start }
+    const record = { boxKey: currentTarget.boxKey, label: entry.registration.label, before: current, after: result.value, caret: at.start }
     undoRef.current = record
     undoSerialRef.current += 1
     setUndo(record)
@@ -1281,27 +1296,36 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
 
   // ---- error words ----------------------------------------------------------------------------------------
   let errorText: string | null = null
+  let errorKey: string | null = null
+  const setErrorWord = (key: string): void => {
+    errorKey = key
+    errorText = t(key)
+  }
   if (!enabled) {
     // R3 NEW-1: the bar stays in review with what was said; say why nothing new can be dictated.
-    if (phase === 'review') errorText = t('dictation.bar.switched_off')
+    if (phase === 'review') setErrorWord('dictation.bar.switched_off')
   } else {
     if (tooLongError !== null) errorText = tooLongError
-    else if (insertUnavailable && phase === 'review') errorText = t('dictation.bar.box_unavailable')
-    else if (dict.state === 'paused' || dict.error === 'paused') errorText = t('dictation.error.paused')
-    else if (dict.error === 'offline') errorText = t('dictation.error.offline')
-    else if (dict.error === 'signed_out') errorText = t('dictation.error.signed_out')
-    else if (dict.error === 'not_allowed') errorText = t('dictation.error.not_allowed')
-    else if (dict.error === 'too_long') errorText = t('dictation.error.too_long')
-    else if (dict.error === 'service_busy') errorText = t('dictation.error.service_busy')
-    else if (dict.error === 'not_configured') errorText = t('dictation.error.unavailable')
-    else if (dict.error === 'still_recording') errorText = t('dictation.error.still_recording')
-    else if (dict.state === 'error' && startErrorRef.current === 'mic_denied') errorText = t('dictation.error.mic_denied')
-    else if (dict.state === 'error' && startErrorRef.current === 'no_microphone') {
-      errorText = t('dictation.error.no_microphone')
+    else if (insertUnavailable && phase === 'review') setErrorWord('dictation.bar.box_unavailable')
+    else if (dict.state === 'paused' || dict.error === 'paused') setErrorWord('dictation.error.paused')
+    else if (dict.error === 'offline') setErrorWord('dictation.error.offline')
+    else if (dict.error === 'signed_out') setErrorWord('dictation.error.signed_out')
+    else if (dict.error === 'not_allowed') setErrorWord('dictation.error.not_allowed')
+    else if (dict.error === 'too_long') setErrorWord('dictation.error.too_long')
+    else if (dict.error === 'service_busy') setErrorWord('dictation.error.service_busy')
+    else if (dict.error === 'not_configured') setErrorWord('dictation.error.unavailable')
+    else if (dict.error === 'still_recording') setErrorWord('dictation.error.still_recording')
+    else if (dict.state === 'error' && startErrorRef.current === 'mic_denied') {
+      setErrorWord('dictation.error.mic_denied')
+    } else if (dict.state === 'error' && startErrorRef.current === 'no_microphone') {
+      setErrorWord('dictation.error.no_microphone')
     } else if (dict.state === 'error' && startErrorRef.current === 'unsupported') {
-      errorText = t('dictation.error.unsupported')
-    } else if (dict.state === 'error' && dict.failedCount === 0) errorText = t('dictation.error.unavailable')
-    else if (dict.noSpeech && dict.failedCount === 0 && text.trim() === '') errorText = t('dictation.error.no_speech')
+      setErrorWord('dictation.error.unsupported')
+    } else if (dict.state === 'error' && dict.failedCount === 0) {
+      setErrorWord('dictation.error.unavailable')
+    } else if (dict.noSpeech && dict.failedCount === 0 && text.trim() === '') {
+      setErrorWord('dictation.error.no_speech')
+    }
     // OP M3: Insert is held back because the target box is disabled; say why.
     else if (
       phase === 'review' &&
@@ -1310,7 +1334,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       targetInfo.visible &&
       textToInsert(text).trim() !== ''
     ) {
-      errorText = t('dictation.bar.box_unavailable')
+      setErrorWord('dictation.bar.box_unavailable')
     }
   }
 
@@ -1330,8 +1354,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       canInsert,
       canUndo,
       undoSerial,
+      undoLabel,
+      undoBoxConnected,
       language: toBarLanguage(language),
       errorText,
+      errorKey,
       start,
       stop,
       insert,
@@ -1357,8 +1384,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       canInsert,
       canUndo,
       undoSerial,
+      undoLabel,
+      undoBoxConnected,
       language,
       errorText,
+      errorKey,
       start,
       stop,
       insert,

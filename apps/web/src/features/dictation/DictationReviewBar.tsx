@@ -47,7 +47,7 @@ const LANGUAGES: readonly { value: DictationBarLanguage; key: string }[] = [
 // Bar heights as a share of the strip at full level; at level 0 every bar is down (height 0%).
 const BAR_ROWS = [0.4, 0.7, 1, 0.8, 0.5] as const
 
-// On a phone, after Insert the foot mic shows "Undo insert" beside it for a few seconds (design item 10).
+// On a phone, after Insert the foot mic shows its Undo beside it for a few seconds (design item 10).
 
 const formatClock = (totalMs: number): string => {
   const safe = Math.max(0, Math.floor(totalMs / 1000))
@@ -245,9 +245,10 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
   if (!listening) editorShownRef.current = false
   else if (shownText !== '' || composing) editorShownRef.current = true
   const showEditor = !listening || editorShownRef.current
-  // A recording that heard nothing keeps the bar up for its error line only: no empty words' box to check.
+  // A recording that heard nothing keeps the bar up for its error line only: no empty words' box to check. Read
+  // from the error key, never by comparing translated strings (HR-opus L2 / deepseek L3).
   const nothingHeard =
-    phase === 'error' && bar.errorText === t('dictation.error.no_speech') && text === '' && bar.gaps.length === 0
+    phase === 'error' && bar.errorKey === 'dictation.error.no_speech' && text === '' && bar.gaps.length === 0
   // Below the laptop width the header's Stop and Dictate are hidden: Stop stands here while listening, where the
   // mic was, and Dictate stands beside Insert and Discard once the words are back, to say more (PH H2).
   const stopHere = narrow && listening

@@ -18,6 +18,7 @@ import {
 } from './dictationBar'
 import type { DictationBarPhase } from './dictationBar'
 import { useDictationFirstUseNotice } from './dictationBarProvider'
+import { typingInOtherField } from './dictationFields'
 import './dictationBar.css'
 
 export interface DictationToolbarProps {
@@ -45,8 +46,8 @@ export const DictationToolbar: FC<DictationToolbarProps> = () => {
   const touch = useTouchScreen()
   // Below the laptop width the mic stands at the foot of the screen instead of the header button.
   const narrow = useFootMic()
-  // A press with no box chosen says so for a few seconds instead of doing nothing.
-  const [nudge, setNudge] = useState(false)
+  // A press with no box chosen, or from a field Dictate cannot write in, says so for a few seconds.
+  const [nudge, setNudge] = useState<false | 'no_box' | 'not_a_box'>(false)
   const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(
     () => () => {
@@ -58,8 +59,8 @@ export const DictationToolbar: FC<DictationToolbarProps> = () => {
   useEffect(() => {
     if (hasTarget) setNudge(false)
   }, [hasTarget])
-  const showNudge = useCallback((): void => {
-    setNudge(true)
+  const showNudge = useCallback((kind: 'no_box' | 'not_a_box'): void => {
+    setNudge(kind)
     if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
     nudgeTimer.current = setTimeout(() => {
       setNudge(false)
@@ -101,9 +102,13 @@ export const DictationToolbar: FC<DictationToolbarProps> = () => {
       const phase = phaseRef.current
       if (phase === 'listening' || phase === 'asking') stopRef.current?.()
       else if (phase === 'writing') return
-      // The shortcut with no box chosen says what to do, as the button does.
-      else if (!hasTargetRef.current) showNudgeRef.current()
-      else startRef.current?.()
+      else {
+        // The shortcut with no box chosen, or with the focus in a field Dictate cannot write in, says what to do as
+        // the button does, never starting into an earlier box (deepseek L2).
+        const otherField = typingInOtherField()
+        if (!hasTargetRef.current || otherField) showNudgeRef.current(otherField ? 'not_a_box' : 'no_box')
+        else startRef.current?.()
+      }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => {
@@ -134,6 +139,12 @@ export const DictationToolbar: FC<DictationToolbarProps> = () => {
   const targetLabel = target === null ? null : target.label === '' ? t('dictation.bar.this_box') : target.label
   const dictateInto = targetLabel === null ? null : t('dictation.bar.dictate_into', { label: targetLabel })
   const showTarget = targetLabel === null ? null : t('dictation.bar.show_target', { label: targetLabel })
+  const nudgeText =
+    nudge === 'not_a_box'
+      ? t('dictation.mic.not_a_box')
+      : nudge === 'no_box'
+        ? t(touch ? 'dictation.mic.no_box_header_touch' : 'dictation.mic.no_box')
+        : ''
 
   return (
     <div className="dictation-toolbar" role="group" aria-label={t('dictation.button.dictate')}>
@@ -160,8 +171,9 @@ export const DictationToolbar: FC<DictationToolbarProps> = () => {
                 return
               }
               if (writing) return
-              if (bar.target === null) {
-                showNudge()
+              const otherField = typingInOtherField()
+              if (bar.target === null || otherField) {
+                showNudge(otherField ? 'not_a_box' : 'no_box')
                 return
               }
               bar.start()
@@ -205,15 +217,18 @@ export const DictationToolbar: FC<DictationToolbarProps> = () => {
         ) : null}
 
         {target === null ? (
-          <span className={nudge ? 'dictation-toolbar__target dictation-toolbar__target--nudge' : 'dictation-toolbar__target'}>
+          <span className={nudge === 'no_box' ? 'dictation-toolbar__target dictation-toolbar__target--nudge' : 'dictation-toolbar__target'}>
             {t(touch ? 'dictation.bar.choose_target_touch' : 'dictation.bar.choose_target')}
+          </span>
+        ) : null}
+        {nudge === 'not_a_box' ? (
+          <span className="dictation-toolbar__target dictation-toolbar__target--nudge" aria-hidden="true">
+            {nudgeText}
           </span>
         ) : null}
         {/* Always there and empty until a nudge, so screen readers hear the words when they come. */}
         <span className="visually-hidden" role="status">
-          {nudge && target === null && !narrow
-            ? t(touch ? 'dictation.mic.no_box_header_touch' : 'dictation.mic.no_box')
-            : ''}
+          {nudge !== false && !narrow ? nudgeText : ''}
         </span>
 
         {bar.canUndo ? (
