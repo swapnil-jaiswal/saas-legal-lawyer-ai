@@ -22,6 +22,10 @@ export const doctypeWords: UiCatalogue = {
     en: 'Substitution application',
     hi: 'प्रतिस्थापन आवेदन (Substitution application)',
   },
+  'doctype.title.interim_relief_application': {
+    en: 'Interim relief application',
+    hi: 'अंतरिम राहत आवेदन (Interim relief application)',
+  },
   'doctype.title.notice_tpa_106': {
     en: 'Notice under section 106 of the Transfer of Property Act',
     hi: 'संपत्ति अंतरण अधिनियम की धारा 106 का नोटिस (Notice under section 106 of the Transfer of Property Act)',
@@ -52,6 +56,7 @@ export const doctypeWords: UiCatalogue = {
   'doctype.short.early_hearing_application': { en: 'Early hearing', hi: 'शीघ्र सुनवाई (Early hearing)' },
   'doctype.short.amendment_application': { en: 'Amendment', hi: 'संशोधन (Amendment)' },
   'doctype.short.substitution_application': { en: 'Substitution', hi: 'प्रतिस्थापन (Substitution)' },
+  'doctype.short.interim_relief_application': { en: 'Interim relief', hi: 'अंतरिम राहत (Interim relief)' },
   'doctype.short.notice_tpa_106': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
   'doctype.short.notice_ni_138': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
   'doctype.short.replication': { en: 'Replication', hi: 'प्रत्युत्तर (Replication)' },

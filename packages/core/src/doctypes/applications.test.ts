@@ -1,7 +1,7 @@
 // Piece N-3-doctype-applications. Fails today: APPLICATION_DEFINITIONS is empty.
 import { describe, expect, it } from 'vitest'
 import type { DocTypeDefinition } from '../doctype'
-import { APPLICATION_DEFINITIONS } from './applications'
+import { APPLICATION_DEFINITIONS, applicationTitle } from './applications'
 
 const KEY = /^[a-z][a-z0-9_]{0,39}$/
 // The structural rules every definition keeps, checked here without the registry so this file stands alone.
@@ -48,9 +48,10 @@ const byId = (id: string): DocTypeDefinition => {
 }
 
 describe('application definitions', () => {
-  it('are the five applications, in this order', () => {
+  it('are the six applications, in this order', () => {
     expect(APPLICATION_DEFINITIONS.map((d) => d.id)).toEqual(['misc_application', 'condonation_application',
-      'early_hearing_application', 'amendment_application', 'substitution_application'])
+      'early_hearing_application', 'amendment_application', 'substitution_application',
+      'interim_relief_application'])
   })
 
   it('are well formed, unconfirmed neutral placeholders in a court', () => {
@@ -96,8 +97,37 @@ describe('application definitions', () => {
     const d = byId('substitution_application')
     expect(d.limitationCheck).toBe(true)
     expect(d.dateFields.map((f) => f.key)).toEqual(['death_date', 'knowledge_date'])
-    expect(d.questions.map((q) => q.key)).toEqual(['deceased_party', 'legal_representatives'])
+    expect(d.questions.map((q) => q.key)).toEqual([
+      'deceased_party', 'legal_representatives', 'setting_aside_abatement'])
     for (const q of d.questions) expect(q.interviewKey).toBeNull()
+  })
+
+  it('substitution asks whether setting aside of abatement is also sought, and uses the longer title on yes', () => {
+    const d = byId('substitution_application')
+    const q = d.questions.find((question) => question.key === 'setting_aside_abatement')
+    expect(q).toMatchObject({
+      key: 'setting_aside_abatement',
+      label: 'Is setting aside of abatement also sought?',
+      interviewKey: null,
+      kind: 'yes_no',
+    })
+    // A yes answer changes the title; any other answer, or no answer, keeps the base title.
+    expect(applicationTitle(d, { setting_aside_abatement: 'yes' }))
+      .toBe('Application for substitution and for setting aside abatement')
+    expect(applicationTitle(d, { setting_aside_abatement: 'no' })).toBe('Substitution application')
+    expect(applicationTitle(d, {})).toBe('Substitution application')
+    expect(applicationTitle(byId('misc_application'), { setting_aside_abatement: 'yes' }))
+      .toBe('Miscellaneous application')
+  })
+
+  it('interim relief is for a pending case and its prayer is a numbered paragraph in arabic', () => {
+    const d = byId('interim_relief_application')
+    expect(d.title).toBe('Interim relief application')
+    expect(d.limitationCheck).toBe(false)
+    expect(d.dateFields).toEqual([])
+    expect(d.sections.map((s) => s.key)).toEqual(['application', 'application_affidavit'])
+    expect(d.numbering.application).toEqual({ group: 'application', style: 'arabic' })
+    expect(d.questions.map((q) => [q.key, q.interviewKey])).toEqual([['pending_case', null], ['interim_relief', null]])
   })
 
   it('amendment asks for the proposed amendment; early hearing asks why it is urgent', () => {
