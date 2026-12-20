@@ -21,9 +21,12 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
     if (said !== '') return said
   }
   const details = m.caseDetails as Record<string, unknown> | undefined
-  for (const key of ['filedUnder', 'filed_under']) {
-    const value = details?.[key]
-    if (typeof value === 'string' && value.trim() !== '') return value.trim()
+  if (details !== undefined && details !== null && typeof details === 'object') {
+    for (const key of ['filedUnder', 'filed_under']) {
+      if (!Object.prototype.hasOwnProperty.call(details, key)) continue
+      const value = details[key]
+      if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    }
   }
   const label = definition.questions.find((question) => question.key === FILED_UNDER_KEY)?.label ?? ''
   for (const question of m.questions) {
