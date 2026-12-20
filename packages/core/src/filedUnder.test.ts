@@ -1,0 +1,210 @@
+// Piece p2-filed-under: every application, appeal and notice asks the provision it is filed under, and the built
+// document prints it as a centred UNDER line under the case-number line (or the opening heading of a notice).
+// Decisions: the question key and label are the reviewing advocate's; an empty answer prints the app's blank and
+// warns placeholder_missing, never an invented provision; the writ petition and stay files do not change.
+import { describe, expect, it } from 'vitest'
+import { APPLICATION_DEFINITIONS } from './doctypes/applications'
+import { APPEAL_DEFINITIONS } from './doctypes/appeals'
+import { NOTICE_DEFINITIONS } from './doctypes/notices'
+import { V1_DEFINITIONS } from './doctypes/v1'
+import { ALL_DEFINITIONS } from './doctypes'
+import { buildCaseDocument } from './buildDocument'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { buildPart, BLANK_DETAIL } from './parts'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import { emptyMatter, parseMatterBody } from './matterOps'
+import { exportGate } from './exportGate'
+import { validateDefinition } from './doctypeRegistry'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { CaseDocument, DocBlock } from './document'
+import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
+import type { DocTypeDefinition, DocQuestion } from './doctype'
+import type { AnnexureReport, ExportGateItemId, PartValues } from './export'
+
+const NOW = '2031-04-05T09:00:00.000Z'
+const LABEL = 'Filed under (section, order or rule, and the Act)'
+const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null,
+  caseNumber: null, deponent: null }
+
+const def = (id: string): DocTypeDefinition => {
+  const found = ALL_DEFINITIONS.find((d) => d.id === id)
+  if (found === undefined) throw new Error(`no definition ${id}`)
+  return found
+}
+const para = (id: string, text: string): Paragraph => ({ id, text, factIds: [], basis: null })
+const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
+  ({ sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, paragraphs, instruction: null, model: null, promptVersion: null }] })
+const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterBodyV1 => {
+  const sections: Record<string, SectionDraft> = {}
+  for (const section of d.sections) {
+    sections[section.key] = sec(section.key, [para(`${section.key}-p1`, `Invented ${section.key} text.`)])
+  }
+  return { ...emptyMatter(), sections, caseDetails: { court: 'Invented Court', bench: 'Invented Bench',
+    caseNumber: 'Invented Case 1' }, ...over }
+}
+function build(m: MatterBodyV1, document: string, tpl: CourtTemplateV1 = template()): CaseDocument {
+  let n = 0
+  return buildCaseDocument({
+    matter: m, document, template: tpl, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    title: 'Invented filing', labels: new Map(), values, now: NOW, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+}
+const completeAnnexures: AnnexureReport = { items: [], complete: true }
+const gateOf = (m: MatterBodyV1, id: string) => exportGate({
+  matter: m, documentId: id, template: template(), unconfirmed: [],
+  citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: completeAnnexures,
+  importPending: false, defects: [],
+})
+const gateItem = (g: ReturnType<typeof exportGate>, id: ExportGateItemId) => g.items.find((item) => item.id === id)
+const blocksOf = (doc: CaseDocument): DocBlock[] => doc.sections.flatMap((section) => section.blocks)
+const textOf = (block: DocBlock): string =>
+  block.kind === 'table' || block.kind === 'pageBreak' ? '' : block.runs.map((run) => run.text).join('')
+const parasOf = (doc: CaseDocument) => blocksOf(doc).filter((b) => b.kind === 'paragraph' || b.kind === 'heading')
+
+describe('the filed_under question and its UNDER line', () => {
+  it('is asked with the same key and label on every application, appeal and notice', () => {
+    for (const d of [...APPLICATION_DEFINITIONS, ...APPEAL_DEFINITIONS, ...NOTICE_DEFINITIONS]) {
+      const question = d.questions.find((q) => q.key === 'filed_under')
+      expect(question, d.id).toEqual({ key: 'filed_under', label: LABEL, interviewKey: null })
+    }
+  })
+
+  it('is not asked by the writ petition or its stay application', () => {
+    for (const d of V1_DEFINITIONS) expect(d.questions.some((q) => q.key === 'filed_under'), d.id).toBe(false)
+  })
+
+  it.each([
+    ['condonation_application', 'Section 5 of the Invented Limitation Act'],
+    ['first_appeal', 'Section 96 of the Invented Code of Civil Procedure'],
+  ] as const)('prints UNDER <answer>, centred, directly below the case-number line in %s', (id, answer) => {
+    const m = filled(def(id), { interview: [{ key: 'filed_under', answer, notApplicable: false, answeredAt: NOW }] })
+    const doc = build(m, id)
+    const paras = parasOf(doc)
+    const at = paras.findIndex((p) => textOf(p) === `UNDER ${answer}`)
+    expect(at).toBeGreaterThan(0)
+    const found = paras[at]!
+    expect(found.kind).toBe('paragraph')
+    expect((found as { align: string }).align).toBe('center')
+    // Directly below the case-number line.
+    expect(textOf(paras[at - 1]!)).toBe('Invented Case 1')
+  })
+
+  it('prints UNDER <answer> in a notice under its opening heading', () => {
+    const answer = 'Section 106 of the Transfer of Property Act'
+    const m = filled(def('notice_tpa_106'), { interview: [{ key: 'filed_under', answer, notApplicable: false,
+      answeredAt: NOW }] })
+    const doc = build(m, 'notice_tpa_106')
+    const paras = parasOf(doc)
+    const at = paras.findIndex((p) => textOf(p) === `UNDER ${answer}`)
+    expect(at).toBeGreaterThan(0)
+    expect((paras[at] as { align: string }).align).toBe('center')
+    expect(paras[at - 1]!.kind).toBe('heading')
+  })
+
+  it('prints the missing-answer blank and warns instead of inventing a provision', () => {
+    for (const id of ['condonation_application', 'first_appeal', 'notice_tpa_106']) {
+      const doc = build(filled(def(id)), id)
+      const texts = parasOf(doc).map(textOf)
+      expect(texts, id).toContain(`UNDER ${BLANK_DETAIL}`)
+      expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under'), id).toBe(true)
+    }
+  })
+
+  it('leaves the writ petition file without any UNDER line', () => {
+    const petition = def('petition')
+    const sections: Record<string, SectionDraft> = {}
+    for (const section of petition.sections) {
+      sections[section.key] = sec(section.key, [para(`${section.key}-p1`, `Invented ${section.key} text.`)])
+    }
+    const m: MatterBodyV1 = { ...emptyMatter(), sections, docTypeId: 'petition',
+      caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Case 1' } }
+    const doc = build(m, 'petition')
+    expect(parasOf(doc).some((p) => textOf(p).startsWith('UNDER '))).toBe(false)
+    expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under')).toBe(false)
+  })
+
+  it('prints the UNDER line for every application, appeal and notice definition', () => {
+    const answer = 'Section 1 of the Invented Act'
+    for (const d of [...APPLICATION_DEFINITIONS, ...APPEAL_DEFINITIONS, ...NOTICE_DEFINITIONS]) {
+      const m = filled(d, { interview: [{ key: 'filed_under', answer, notApplicable: false, answeredAt: NOW }] })
+      const paras = parasOf(build(m, d.id))
+      const found = paras.find((p) => textOf(p) === `UNDER ${answer}`)
+      expect(found, d.id).toBeDefined()
+      expect((found as { align: string }).align, d.id).toBe('center')
+    }
+  })
+
+  it('inserts the UNDER line after the built case-number blocks when a court line expands to many blocks', () => {
+    const answer = 'Section 1 of the Invented Act'
+    const t = template()
+    // A party-list court line expands to one built paragraph per party, so counting raw template lines misplaces the
+    // UNDER line above the case number.
+    ;(t.causeTitle as unknown as { courtLines: string[] }).courtLines = ['{{petitioners}}']
+    const parties: MatterBodyV1['parties'] = [
+      { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ]
+    const m = { ...filled(def('condonation_application'), {
+      interview: [{ key: 'filed_under' as const, answer, notApplicable: false, answeredAt: NOW }],
+    }), parties }
+    const paras = parasOf(build(m, 'condonation_application', t))
+    const at = paras.findIndex((p) => textOf(p) === `UNDER ${answer}`)
+    expect(at).toBeGreaterThan(0)
+    expect(textOf(paras[at - 1]!)).toBe('Invented Case 1')
+    expect(paras.slice(0, at).map(textOf).join('\n')).toContain('Zorvan Quillfeather')
+  })
+
+  it('parseMatterBody accepts and keeps the filed_under answer', () => {
+    const answer = 'Section 96 of the Invented Code of Civil Procedure'
+    const raw = filled(def('first_appeal'), {
+      interview: [{ key: 'filed_under', answer, notApplicable: false, answeredAt: NOW }],
+    })
+    const read = parseMatterBody(JSON.parse(JSON.stringify(raw)) as Record<string, unknown>)
+    expect(read.ok).toBe(true)
+    if (read.ok) {
+      expect(read.matter.interview).toEqual([{ key: 'filed_under', answer, notApplicable: false, answeredAt: NOW }])
+    }
+  })
+
+  it('the registry accepts a question whose interviewKey is filed_under and still rejects an unknown key', () => {
+    const good: DocQuestion = { key: 'filed_under', label: LABEL, interviewKey: 'filed_under' }
+    expect(validateDefinition({ ...def('first_appeal'), questions: [good] }).ok).toBe(true)
+    const bad = { key: 'filed_under', label: LABEL, interviewKey: 'not_a_key' }
+    expect(validateDefinition({ ...def('first_appeal'), questions: [bad] }).ok).toBe(false)
+  })
+})
+
+describe('the export gate blocks a document whose filed_under is missing', () => {
+  it('blocks an application, an appeal and a notice when filed_under is empty and passes once answered', () => {
+    for (const id of ['condonation_application', 'first_appeal', 'notice_tpa_106', 'misc_application', 'notice_ni_138']) {
+      const missing = gateOf(filled(def(id)), id)
+      expect(gateItem(missing, 'filed_under_missing')?.status, id).toBe('block')
+      expect(missing.canExport, id).toBe(false)
+      expect(missing.blockedBy, id).toContain('filed_under_missing')
+      const answer = 'Section 1 of the Invented Act'
+      const answered = gateOf(filled(def(id), {
+        interview: [{ key: 'filed_under', answer, notApplicable: false, answeredAt: NOW }],
+      }), id)
+      expect(gateItem(answered, 'filed_under_missing')?.status, id).toBe('pass')
+      expect(answered.blockedBy, id).not.toContain('filed_under_missing')
+    }
+  })
+
+  it('does not block the writ petition or the stay application, which do not ask filed_under', () => {
+    for (const d of V1_DEFINITIONS) {
+      const g = gateOf(filled(d), d.id)
+      expect(gateItem(g, 'filed_under_missing')?.status, d.id).toBe('pass')
+      expect(g.blockedBy, d.id).not.toContain('filed_under_missing')
+    }
+  })
+
+  it('names the missing field in the gate detail and never echoes matter text', () => {
+    const g = gateOf(filled(def('notice_ni_138')), 'notice_ni_138')
+    expect(gateItem(g, 'filed_under_missing')).toEqual({
+      id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
+    })
+  })
+})

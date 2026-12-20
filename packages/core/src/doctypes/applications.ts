@@ -30,25 +30,28 @@ const SIDES = [
 const ORDER_DATE: readonly DateFieldDef[] = [{ key: 'order_date', label: 'Date of the order', required: true }]
 const KNOWLEDGE_DATES: readonly DateFieldDef[] = [{ key: 'knowledge_date', label: 'Date of knowledge', required: false }]
 
-const MISC_QUESTIONS: readonly DocQuestion[] = []
+// The provision this document is filed under. The reviewing advocate asked for it on every application, appeal
+// and notice; the answer is printed as a centred UNDER line under the case-number line and is never invented.
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+const MISC_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER]
 
 const CONDONATION_DATES: readonly DateFieldDef[] = [...ORDER_DATE, ...KNOWLEDGE_DATES,
   { key: 'filing_date', label: 'Date of filing', required: false }]
-const CONDONATION_QUESTIONS: readonly DocQuestion[] = [
+const CONDONATION_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'delay', label: 'What has held up the filing?', interviewKey: 'delay' },
 ]
 
-const EARLY_HEARING_QUESTIONS: readonly DocQuestion[] = [
+const EARLY_HEARING_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'urgency', label: 'Why should the hearing be brought forward?', interviewKey: 'urgency' },
 ]
 
-const AMENDMENT_QUESTIONS: readonly DocQuestion[] = [
+const AMENDMENT_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'proposed_amendment', label: 'What change is proposed to the filing?', interviewKey: null },
 ]
 
 const SUBSTITUTION_DATES: readonly DateFieldDef[] = [
   { key: 'death_date', label: 'Date of death', required: true }, ...KNOWLEDGE_DATES]
-const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [
+const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'deceased_party', label: 'Which party has died?', interviewKey: null },
   { key: 'legal_representatives', label: 'Who should take the place of that party?', interviewKey: null },
 ]

@@ -10,7 +10,7 @@ import { ALL_DEFINITIONS } from '../doctypes';
 // Every id the type holds, written out once here: a test cannot read a union, and a change to the union is meant to
 // fail this list.
 const IDS: readonly ExportGateItemId[] = [
-  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing', 'sections_missing',
+  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing', 'filed_under_missing', 'sections_missing',
   'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'registry_defects',
   'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
 ];

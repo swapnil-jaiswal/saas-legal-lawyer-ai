@@ -20,10 +20,11 @@ import type { PrintedText } from './printedTexts';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
+import { asksFiledUnder, filedUnderAnswer, FILED_UNDER_DETAIL } from './filedUnder';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed',
+  'details_missing', 'filed_under_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
@@ -361,7 +362,12 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   // A document type this build has no definition for cannot be laid out at all: no filing order, no sections, no
   // file. The download is refused before it is built, with an item of its own whose message says what to do, and its
   // detail names the type. No template is at fault, so the template item is left out of it.
-  const unknownType = definitionFor(document) === null;
+  const definition = definitionFor(document);
+  const unknownType = definition === null;
+  // An application, appeal or notice must say which provision it is filed under: the builder prints the same answer
+  // as a centred UNDER line, and an empty one leaves a blank line in the filed document. Petitions do not ask it.
+  const filedUnderMissing = definition !== null && asksFiledUnder(definition)
+    && filedUnderAnswer(input.matter, definition) === '';
   const sworn = swornWithoutBasis(input.matter, document);
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
@@ -394,6 +400,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     annexures: { status: annexures.gap ? 'warn' : 'pass', detail: annexures.detail },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
     details_missing: { status: details.length > 0 ? 'warn' : 'pass', detail: details },
+    // The provision a document is filed under is required on every application, appeal and notice: the file would
+    // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
+    filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',
+      detail: filedUnderMissing ? [FILED_UNDER_DETAIL] : [] },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },

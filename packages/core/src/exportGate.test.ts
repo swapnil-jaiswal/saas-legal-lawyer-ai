@@ -10,7 +10,7 @@ import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
-  'party_role_missing',
+  'filed_under_missing', 'party_role_missing',
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
@@ -1077,6 +1077,9 @@ describe('exportGate: the dates the document type asks for', () => {
     ...matter({ notice_subject: section('notice_subject', [para('ns-1', null)]),
       notice_body: section('notice_body', [para('nb-1', null)]) }),
     docTypeId: 'notice_ni_138',
+    // Decision (p2-filed-under): every notice requires the provision it is issued under; the gate blocks without it.
+    interview: [{ key: 'filed_under', answer: 'Section 138 of the Negotiable Instruments Act',
+      notApplicable: false, answeredAt: AT }],
     ...over,
   })
   const gateFor = (m: MatterBodyV1, documentId: 'notice_ni_138' | 'petition' = 'notice_ni_138') =>

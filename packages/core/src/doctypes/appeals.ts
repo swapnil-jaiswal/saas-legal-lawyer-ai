@@ -60,6 +60,9 @@ const orderDates = (): DateFieldDef[] => [
   ...copyDates(),
 ]
 
+// The provision this appeal is filed under, asked on every appeal and printed under the case-number line.
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+
 const decisionQuestion = (what: 'decree' | 'order'): DocQuestion => ({
   key: `${what}_under_appeal`,
   label: what === 'decree' ? 'Which decree is under appeal?' : 'Which order is under appeal?',
@@ -114,7 +117,7 @@ export const APPEAL_DEFINITIONS: readonly DocTypeDefinition[] = [
     forum: 'appellate_court',
     dateFields: decreeDates(),
     sections: firstAppealSections(),
-    questions: [decisionQuestion('decree'), earlierProceedingsQuestion()],
+    questions: [FILED_UNDER, decisionQuestion('decree'), earlierProceedingsQuestion()],
   }),
   appeal({
     id: 'second_appeal',
@@ -122,7 +125,7 @@ export const APPEAL_DEFINITIONS: readonly DocTypeDefinition[] = [
     forum: 'high_court',
     dateFields: decreeDates(),
     sections: secondAppealSections(),
-    questions: [decisionQuestion('decree'), questionsOfLawQuestion(), earlierProceedingsQuestion()],
+    questions: [FILED_UNDER, decisionQuestion('decree'), questionsOfLawQuestion(), earlierProceedingsQuestion()],
   }),
   appeal({
     id: 'fafo',
@@ -130,7 +133,7 @@ export const APPEAL_DEFINITIONS: readonly DocTypeDefinition[] = [
     forum: 'appellate_court',
     dateFields: orderDates(),
     sections: firstAppealSections(),
-    questions: [decisionQuestion('order'), earlierProceedingsQuestion()],
+    questions: [FILED_UNDER, decisionQuestion('order'), earlierProceedingsQuestion()],
   }),
   appeal({
     id: 'special_appeal',
@@ -138,6 +141,6 @@ export const APPEAL_DEFINITIONS: readonly DocTypeDefinition[] = [
     forum: 'high_court',
     dateFields: orderDates(),
     sections: firstAppealSections(),
-    questions: [decisionQuestion('order'), earlierProceedingsQuestion()],
+    questions: [FILED_UNDER, decisionQuestion('order'), earlierProceedingsQuestion()],
   }),
 ]
