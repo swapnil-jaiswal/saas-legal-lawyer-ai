@@ -206,18 +206,22 @@ for (const viewport of VIEWPORTS) {
           .toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
       }
 
+      // Below 640 px the header leaves out its target line (the foot nudge and the review bar name the box).
+      const headerLines = viewport.width >= 640;
+      const seen = (locator: ReturnType<Page['locator']>) =>
+        headerLines ? expect(locator).toBeVisible() : expect(locator).toBeHidden();
       // Before a box is focused the header asks the advocate to pick one.
-      await expect(header.getByText('Click where you want the words to go.')).toBeVisible();
+      await seen(header.getByText('Click where you want the words to go.'));
       await facts.click();
       // The header names the focused box.
-      await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+      await seen(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true }));
       // The impugned order box is a dictation target too (Chrome on Android, 20 Dec 2026): the header follows it.
       const order = page.getByRole('textbox', { name: 'Impugned order', exact: true });
       if (await order.count() === 1 && await order.isVisible()) {
         await order.click();
-        await expect(header.getByText('Dictate into Impugned order', { exact: true })).toBeVisible();
+        await seen(header.getByText('Dictate into Impugned order', { exact: true }));
         await facts.click();
-        await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+        await seen(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true }));
       }
 
       // No per-box Dictate strips: no wrapper, no per-box button, no per-box language select under the boxes.
@@ -243,7 +247,8 @@ for (const viewport of VIEWPORTS) {
       // Focus the box so the header names it, then press the one Dictate control.
       await facts.fill('');
       await facts.click();
-      await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+      // Below 640 px the header's target line is left out; it is still there for the mic's description.
+      await expect(header.getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeAttached();
       await dictateFor(page, phone).click();
 
       // Listening: Stop shows (in the header on a laptop, in the bar on a phone), the bar shows Listening and keeps
@@ -354,7 +359,7 @@ test.describe('touch phone 390x844: notice card and touch wording', () => {
     await openFactsStep(page, 'Invented touch notice');
 
     const header = page.locator('.draft-header');
-    await expect(header.getByText('Tap where you want the words to go.')).toBeVisible();
+    await expect(header.getByText('Tap where you want the words to go.')).toBeAttached();
     await expect(page.locator('.dictation-toolbar__shortcut')).toHaveCount(0);
 
     // A tap on the mic before any box is chosen says what to do, and starts nothing.

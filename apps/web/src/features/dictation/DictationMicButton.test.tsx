@@ -280,7 +280,14 @@ describe('the foot mic while the draft is in front', () => {
     delete document.body.dataset.dictationMic
   })
 
-  it('draws nothing until the draft is in front, and follows the body attribute', async () => {
+  it('keeps the mic when the page sets no draft mark at all', () => {
+    delete document.body.dataset.draftFront
+    render(tree(makeBar()))
+    expect(document.querySelector('.dictation-mic__button')).not.toBeNull()
+  })
+
+  it('draws nothing while the draft is folded, and follows the body attribute', async () => {
+    document.body.dataset.draftFront = 'off'
     const bar = makeBar()
     render(tree(bar))
     expect(screen.queryByRole('button', { name: 'Dictate' })).toBeNull()
@@ -295,7 +302,7 @@ describe('the foot mic while the draft is in front', () => {
     expect(document.querySelector('.dictation-mic__button')).not.toBeNull()
     expect(document.body.dataset.dictationMic).toBe('on')
     act(() => {
-      delete document.body.dataset.draftFront
+      document.body.dataset.draftFront = 'off'
     })
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))

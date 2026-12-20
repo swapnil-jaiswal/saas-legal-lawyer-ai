@@ -15,9 +15,12 @@ import type { FootOffset } from './dictationScreen'
 
 const NUDGE_MS = 4000
 
-/** App.tsx marks the body while the draft page is in front; the foot mic belongs to the draft only. */
+/**
+ * App.tsx marks the body "on" while the draft page is in front and "off" while it is folded behind Due, Backup or
+ * Settings; the foot mic belongs to the draft only. No mark at all (a page that does not set it) keeps the mic.
+ */
 const readDraftFront = (): boolean =>
-  typeof document !== 'undefined' && document.body.dataset.draftFront === 'on'
+  typeof document !== 'undefined' && document.body.dataset.draftFront !== 'off'
 
 /**
  * True when the focus is in a field the advocate types in that is not a Dictate box: the mic was tapped from a box

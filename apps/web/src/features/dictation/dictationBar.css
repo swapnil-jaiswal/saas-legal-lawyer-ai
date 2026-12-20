@@ -579,3 +579,13 @@ body[data-dictation-mic="on"] .app-layout__main {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* A phone (below 640 px): the foot nudge and the review bar name the box, and the bar shows the minutes, so the
+   header's target line and minutes line are left out (phone design review, item 8). They stay in the DOM for the
+   mic's description. */
+@media (max-width: 639.98px) {
+  .dictation-toolbar__target,
+  .dictation-toolbar__minutes {
+    display: none;
+  }
+}
