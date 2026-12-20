@@ -172,4 +172,55 @@ describe('the Shusha keys listener', () => {
     expect(hook.result.current.on).toBe(false)
     expect(hook.result.current.onKeyDown({ key: 'j', altKey: false, ctrlKey: false, metaKey: false })).toBe(false)
   })
+
+  it('takes one Shusha conversion back with Ctrl+Z or Backspace, once', () => {
+    const store = createHindiShushaStore(memory())
+    const hook = renderHook(() => useHindiShusha(store))
+    const el = field('')
+    el.focus()
+    act(() => {
+      hook.result.current.setOn(true)
+    })
+    act(() => {
+      el.value = 'iktaba '
+      el.dispatchEvent(new Event('input', { bubbles: true, inputType: 'insertText' } as InputEventInit))
+    })
+    expect(el.value).toBe('किताब ')
+
+    act(() => {
+      fireEvent.keyDown(el, { key: 'z', ctrlKey: true })
+    })
+    expect(el.value).toBe('iktaba ')
+    // A second press is answered with nothing; the letters stay as the advocate asked.
+    act(() => {
+      fireEvent.keyDown(el, { key: 'z', ctrlKey: true })
+    })
+    expect(el.value).toBe('iktaba ')
+
+    // Backspace also restores one conversion, and typing after the restore does not resurrect it.
+    act(() => {
+      el.value = ''
+      el.dispatchEvent(new Event('focusin', { bubbles: true }))
+    })
+    act(() => {
+      el.value = 'rama '
+      el.dispatchEvent(new Event('input', { bubbles: true, inputType: 'insertText' } as InputEventInit))
+    })
+    expect(el.value).toBe('राम ')
+    act(() => {
+      fireEvent.keyDown(el, { key: 'Backspace' })
+    })
+    expect(el.value).toBe('rama ')
+  })
+
+  it('let the caller coordinate the shortcut toggle with the other typing mode', () => {
+    const hook = renderHook(() => useHindiShusha(createHindiShushaStore(memory())))
+    const toggle = vi.fn()
+    act(() => {
+      expect(hook.result.current.onKeyDown({ key: 'j', altKey: true, ctrlKey: false, metaKey: false }, toggle)).toBe(true)
+    })
+    expect(toggle).toHaveBeenCalledWith(true)
+    // The hook's own state did not move: the coordinated setter owns both modes.
+    expect(hook.result.current.on).toBe(false)
+  })
 })

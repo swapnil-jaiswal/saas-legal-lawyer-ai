@@ -17,6 +17,15 @@ export interface HindiShushaTyping {
   convertLastField(): boolean
 }
 
+/** One conversion that an undo straight after it can take back (same one-step undo as the by-sound hook). */
+interface Undoable {
+  before: string
+  caretBefore: number
+  after: string
+  baseBefore: string
+  restored?: boolean
+}
+
 const isPlainTextarea = (field: unknown): field is HTMLTextAreaElement => {
   if (field === null || typeof field !== 'object') return false
   if (typeof HTMLTextAreaElement !== 'undefined' && field instanceof HTMLTextAreaElement) return true
@@ -80,6 +89,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
   const composingRef = useRef(false)
   const writingRef = useRef(false)
   const baseOf = useRef(new WeakMap<HTMLTextAreaElement, string>())
+  const undoOf = useRef(new WeakMap<HTMLTextAreaElement, Undoable>())
   const lastField = useRef<HTMLTextAreaElement | null>(null)
 
   const setOn = useCallback(
@@ -101,8 +111,15 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
 
   const mayConvert = useCallback((): boolean => onRef.current === true && composingRef.current === false, [])
 
-  const writeField = useCallback((field: HTMLTextAreaElement, text: string, caret: number) => {
+  const writeField = useCallback((field: HTMLTextAreaElement, text: string, caret: number, focus: boolean) => {
     writeValue(field, text)
+    if (focus) {
+      try {
+        if (typeof document !== 'undefined' && document.activeElement !== field) field.focus({ preventScroll: true })
+      } catch {
+        // A field from another document cannot be focused here; the text is still converted.
+      }
+    }
     try {
       field.setSelectionRange(caret, caret)
     } catch {
@@ -129,8 +146,10 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         const caret = caretOf(field)
         const step = shushaCommit(text, base, caret, { final })
         if (step.changed === false || step.text === text) return
-        baseOf.current.set(field, beforeCaretWord(step.text, step.caret))
-        writeField(field, step.text, step.caret)
+        const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
+        baseOf.current.set(field, beforeCaretWord(step.text, place))
+        undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, baseBefore: base })
+        writeField(field, step.text, place, final === false)
       } catch {
         // A hostile field keeps its text.
       }
@@ -147,7 +166,8 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         const edit = shushaEdit(before, caretOf(field))
         if (edit.changed === false || edit.text === before) return
         baseOf.current.set(field, edit.text)
-        writeField(field, edit.text, edit.caret)
+        undoOf.current.delete(field)
+        writeField(field, edit.text, edit.caret, true)
       } catch {
         // A hostile field keeps its text.
       }
@@ -191,6 +211,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       const field = event.target
       if (isField(field) === false) return
       lastField.current = field
+      undoOf.current.delete(field)
       if (/paste|drop|yank|dictation|replacement/.test(inputType)) {
         baseOf.current.set(field, field.value)
         return
@@ -206,30 +227,62 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       commit(field, false)
     }
 
+    /** One conversion straight after it can be taken back once: Ctrl+Z, or Backspace. */
+    const onKeyDownRestore = (event: KeyboardEvent): void => {
+      if (writingRef.current === true) return
+      if (mayConvert() === false) return
+      const field = event.target
+      if (isField(field) === false) return
+      const record = undoOf.current.get(field)
+      if (record === undefined) return
+      if (field.value !== record.after && field.value !== record.before) {
+        undoOf.current.delete(field)
+        return
+      }
+      const undo = (event.key === 'z' || event.key === 'Z') && event.ctrlKey === true &&
+        event.shiftKey !== true && event.altKey !== true && event.metaKey !== true
+      const backspace = event.key === 'Backspace' && event.ctrlKey !== true && event.altKey !== true &&
+        event.metaKey !== true
+      if (undo === false && backspace === false) return
+      try {
+        event.preventDefault()
+        if (record.restored === true) return
+        undoOf.current.set(field, { ...record, restored: true })
+        baseOf.current.set(field, record.baseBefore)
+        writeField(field, record.before, Math.min(record.caretBefore, record.before.length), true)
+      } catch {
+        // A field that refuses the text keeps what it has.
+      }
+    }
+
     const onFocusIn = (event: Event): void => {
       const field = event.target
       if (isField(field) === false) return
       lastField.current = field
       if (mayConvert() === false) return
       baseOf.current.set(field, field.value)
+      undoOf.current.delete(field)
     }
 
     const onFocusOut = (event: Event): void => {
       const field = event.target
       if (isField(field) === false || mayConvert() === false) return
       commit(field, true)
+      undoOf.current.delete(field)
     }
 
     const onCompositionStart = (): void => { composingRef.current = true }
     const onCompositionEnd = (): void => { composingRef.current = false }
 
     document.addEventListener('input', onInput)
+    document.addEventListener('keydown', onKeyDownRestore, true)
     document.addEventListener('focusin', onFocusIn)
     document.addEventListener('focusout', onFocusOut)
     document.addEventListener('compositionstart', onCompositionStart, true)
     document.addEventListener('compositionend', onCompositionEnd, true)
     return () => {
       document.removeEventListener('input', onInput)
+      document.removeEventListener('keydown', onKeyDownRestore, true)
       document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('focusout', onFocusOut)
       document.removeEventListener('compositionstart', onCompositionStart, true)
