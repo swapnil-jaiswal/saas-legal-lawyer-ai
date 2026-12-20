@@ -310,10 +310,10 @@
   },
   "provenance": {
     "paper": {
-      "origin": "plan",
-      "source": "docs/BUILD_PLAN.md section 6",
-      "checkedOn": null,
-      "confirmed": false,
+      "origin": "lawyer",
+      "source": "Practising advocate at the Lucknow Bench, December 2026",
+      "checkedOn": "2026-12-20",
+      "confirmed": true,
       "note": "Legal size used at the Lucknow Bench, per a practising advocate (Dec 2026); A4 remains selectable"
     },
     "margins": {
