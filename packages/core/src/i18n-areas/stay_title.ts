@@ -47,7 +47,7 @@ export const stayTitleWords: UiCatalogue = {
     hi: 'प्रतिवादी, हर एक अपनी पंक्ति में',
   },
   'stay_title.unknown_placeholder': {
-    en: 'This title does not fill {token}. It will print as a blank line.',
-    hi: 'यह शीर्षक {token} को नहीं भरता। वह खाली स्थान के रूप में छपेगा।',
+    en: 'This title does not fill {token}. It will print as underscores that you complete by hand.',
+    hi: 'यह शीर्षक {token} को नहीं भरता। वह हाथ से भरने के लिए रेखाओं के रूप में छपेगा।',
   },
 }
