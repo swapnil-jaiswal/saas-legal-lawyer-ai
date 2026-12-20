@@ -92,6 +92,7 @@ import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
+import { DocTypeLabels } from '../features/doctype/DocTypeLabels';
 import { docTypeName } from '../features/doctype/docTypeName';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
@@ -535,6 +536,7 @@ function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepa
         {t('doctype.label')}: <strong>{docTypeName(definition.id, t)}</strong>
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
+      <DocTypeLabels definition={definition} />
 
       <PaperField
         id="doctype-paper"

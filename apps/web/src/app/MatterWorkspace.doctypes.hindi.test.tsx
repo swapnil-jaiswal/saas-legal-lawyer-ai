@@ -13,8 +13,8 @@ const NOTICE = 'notice_tpa_106';
 const NOTICE_TITLE = 'Notice under section 106 of the Transfer of Property Act';
 const hi = (key: string) => translate('hi', key);
 
-const mount = (uiLang: UiLang) => {
-  const { store } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, { ...emptyMatter() })]);
+const mount = (uiLang: UiLang, docType: string = NOTICE) => {
+  const { store } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType }, { ...emptyMatter() })]);
   render(
     <MatterWorkspace draftId="d1" store={store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
       relayBaseUrl="https://relay.example.com" getIdToken={() => 'fake-id-token'} accountKey="sub-0001"
@@ -34,6 +34,23 @@ describe('document type names in the workspace', () => {
     const exportPanel = document.getElementById('panel-check') as HTMLElement;
     expect(await within(exportPanel).findByText(hi(`doctype.title.${NOTICE}`))).toBeTruthy();
     expect(within(exportPanel).getByText(new RegExp(`^${hi('doctype.label')}:`))).toBeTruthy();
+    cleanup();
+  });
+
+  it('shows the Hindi labels of the type’s questions, particulars and annexure on the Export screen', async () => {
+    mount('hi', 'first_appeal');
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'मसौदा' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: 'जाँच और डाउनलोड' }));
+    const exportPanel = document.getElementById('panel-check') as HTMLElement;
+    for (const key of [
+      'doctype.question.filed_under',
+      'doctype.question.appeal_late',
+      'doctype.field.court_fee',
+      'doctype.annexure.impugned_decree',
+    ]) {
+      expect(await within(exportPanel).findByText(hi(key))).toBeTruthy();
+    }
+    expect(within(exportPanel).queryByText('Court fee paid on the memo of appeal')).toBeNull();
     cleanup();
   });
 
