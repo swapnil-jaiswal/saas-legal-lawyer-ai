@@ -50,4 +50,60 @@ describe('runReading: the optional focus of a summary', () => {
     expect(approve).not.toHaveBeenCalled()
     expect(t.post).not.toHaveBeenCalled()
   })
+
+  it('masks both full names in a shared-surname focus and leaves the shared surname for the ticked preview', async () => {
+    const sharedDoc: ReadDocument = { name: 'plaint.pdf', source: 'pdf', pages: [
+      { ref: { kind: 'page', n: 1 }, status: 'read', text: 'Ram Kumar and Sita Kumar disputed the land.' }] }
+    const sharedMap = buildMaskMap(['Ram Kumar', 'Sita Kumar'])
+    const { t, sent } = transport({ points: [] })
+    const focus = 'Dispute between Ram Kumar and Sita Kumar over the Kumar land'
+    const out = await runReading({ ...base, doc: sharedDoc, map: sharedMap, task: 'summary', focus },
+      { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: true })
+    const sentFocus = sent[0]?.focus ?? ''
+    expect(sentFocus).not.toContain('Ram Kumar')
+    expect(sentFocus).not.toContain('Sita Kumar')
+    expect(sentFocus).toContain('[[PARTY_1]]')
+    expect(sentFocus).toContain('[[PARTY_2]]')
+    // A word two parties share cannot be hidden by rule: the preview shows it and asks for a tick.
+    expect(sentFocus).toContain('Kumar')
+  })
+
+  it('refuses a focus that fits 300 characters before masking but not after a short name is masked', async () => {
+    const shortDoc: ReadDocument = { name: 'plaint.pdf', source: 'pdf', pages: [
+      { ref: { kind: 'page', n: 1 }, status: 'read', text: 'Notice to Ram Kumar was served.' }] }
+    const shortMap = buildMaskMap(['Ram Kumar'])
+    const focus = `Ram ${'f'.repeat(291)}`
+    expect(focus.length).toBeLessThanOrEqual(300)
+    expect(focus.replace('Ram', '[[PARTY_1]]').length).toBeGreaterThan(300)
+    const { t } = transport({ points: [] })
+    const approve = vi.fn(async () => true)
+    const out = await runReading({ ...base, doc: shortDoc, map: shortMap, task: 'summary', focus },
+      { transport: t, approve })
+    expect(out).toMatchObject({ ok: false, stage: 'refused', code: 'focus_too_long' })
+    expect(approve).not.toHaveBeenCalled()
+    expect(t.post).not.toHaveBeenCalled()
+  })
+
+  it('masks a word hidden for this document in the focus too', async () => {
+    const docWithPlace: ReadDocument = { name: 'j.pdf', source: 'pdf', pages: [
+      { ref: { kind: 'page', n: 1 }, status: 'read', text: `${NAME} owned land at Chandpur.` }] }
+    const { t, sent } = transport({ points: [] })
+    const focus = 'The land at Chandpur was sold by the tenant'
+    const out = await runReading({ ...base, doc: docWithPlace, docHidden: ['Chandpur'], task: 'summary', focus },
+      { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: true })
+    expect(sent[0]?.focus).toBeDefined()
+    expect(sent[0]?.focus).not.toContain('Chandpur')
+    expect(sent[0]?.focus).toContain('[[PARTY_')
+  })
+
+  it('masks a registered name in the focus with the party token', async () => {
+    const map2 = buildMaskMap([NAME])
+    const { t, sent } = transport({ points: [] })
+    const out = await runReading({ ...base, map: map2, task: 'summary', focus: `Eviction against ${NAME}` },
+      { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: true })
+    expect(sent[0]?.focus).not.toContain(NAME)
+  })
 })

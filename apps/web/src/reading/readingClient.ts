@@ -15,6 +15,7 @@ import { MAX_FOCUS_CHARS, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } 
 import { maskDocument, maskQuestion, pickPartForQuestion, planParts } from '@arzi/core/reading/docMask'
 import { checkPoints, parseReadingOutput, readingOutputState } from '@arzi/core/reading/readingResult'
 import type { RunReading, RunReadingOutcome } from '../contractReading'
+import { maskFocus } from './focusMask'
 
 // The wire name of each task. A follow-up has its own task, and a join is never a task of its own from the caller.
 const WIRE: Readonly<Record<'summary' | 'review' | 'followup', ReadingWireTask>> = {
@@ -145,14 +146,18 @@ export const runReading: RunReading = async (args, deps) => {
   }
   const partIndex = task === 'followup' ? pickPartForQuestion(parts, ask) : 0
   const chosen: MaskedPage[] = task === 'followup' ? (parts[partIndex] ?? first) : []
-  // The advocate's optional focus on a summary: masked with the same register map as the pages and read again by the
-  // guard, so a hidden name never leaves in it. Absent (or another task) and nothing below changes.
+  // The advocate's optional focus on a summary: masked with the same register map as the pages and read through
+  // the full masked result — unmasked hits, doubtful name parts, visible name parts and number warnings — before
+  // approval. The panel shows those warnings and waits for its tick; here the guard refuses an unmasked hit and a
+  // masked text past the relay's cap, so nothing is sent after approval that the relay would refuse.
   const rawFocus = task === 'summary' && typeof args.focus === 'string' ? args.focus.trim() : ''
   let maskedFocus: string | null = null
   if (rawFocus.length > 0) {
     if (rawFocus.length > MAX_FOCUS_CHARS) return refused('focus_too_long', REFUSED.focus_too_long)
-    maskedFocus = maskQuestion(rawFocus, masked.map).text
-    if (findUnmasked(maskedFocus, masked.map).length > 0) return refused('unmasked', REFUSED.unmasked)
+    const focus = maskFocus(rawFocus, masked.map)
+    if (focus.unmaskedHits.length > 0) return refused('unmasked', REFUSED.unmasked)
+    if (focus.tooLong) return refused('focus_too_long', REFUSED.focus_too_long)
+    maskedFocus = focus.masked
   }
   const focusField = maskedFocus === null ? {} : { focus: maskedFocus }
   // Every page that would be sent, in the order it would be sent, before the first call.

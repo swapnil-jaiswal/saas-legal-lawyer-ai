@@ -53,6 +53,22 @@ export const readingWords: UiCatalogue = {
     hi: 'वैकल्पिक, अधिकतम {max} अक्षर। देने पर सारांश इस बिंदु पर निर्णायक आधार से शुरू होता है।',
   },
   'reading.focus_preview': { en: 'Your case (masked)', hi: 'आपका मामला (छिपा हुआ)' },
+  'reading.focus_warn.doubtful': {
+    en: 'These words in your case note could name a person: {words}. Tick that you have checked them, or hide them with the word box.',
+    hi: 'आपके मामला नोट में ये शब्द किसी व्यक्ति का नाम हो सकते हैं: {words}। निशान लगाएँ कि आपने इन्हें जाँच लिया है, या शब्द वाले बॉक्स से इन्हें छिपाएँ।',
+  },
+  'reading.focus_warn.visible': {
+    en: "Parts of a party's name are still visible in your case note: {words}. Tick that you have checked them before sending.",
+    hi: 'आपके मामला नोट में किसी पक्ष के नाम के कुछ हिस्से अभी दिख रहे हैं: {words}। भेजने से पहले निशान लगाएँ कि आपने इन्हें जाँच लिया है।',
+  },
+  'reading.focus_warn.phone': {
+    en: 'The description of your case contains a phone number.',
+    hi: 'आपका मामला बताने वाला विवरण में एक फ़ोन नंबर है।',
+  },
+  'reading.focus_warn.aadhaar_like': {
+    en: 'The description of your case contains an Aadhaar-like number.',
+    hi: 'आपका मामला बताने वाला विवरण में आधार जैसा नंबर है।',
+  },
 
   // Decision 10: an optional second paper under Review only, compared with the first. The Hindi waits for a check by
   // a native speaker, as every other key in this area does.
@@ -149,6 +165,11 @@ export const readingWords: UiCatalogue = {
   'reading.error.reference_too_long': {
     en: 'The second paper is longer than the limit for a comparison. Choose a shorter second paper, or leave it out.',
     hi: 'दूसरा काग़ज़ तुलना की सीमा से बड़ा है। छोटा दूसरा काग़ज़ चुनें, या उसे छोड़ दें।',
+  },
+  // P7: the focus of a summary became longer than the relay's cap once names were hidden.
+  'reading.error.focus_too_long': {
+    en: 'The description of your case is too long after names are hidden. Shorten it before sending.',
+    hi: 'नाम छिपाने के बाद आपका मामला बताने वाला विवरण बहुत लंबा हो गया है। भेजने से पहले इसे छोटा करें।',
   },
 
   // A reading that was asked for and did not come back. Added by the wiring piece (S1-11), in this area.
