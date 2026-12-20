@@ -252,7 +252,8 @@ const moveShortI = (cps: string[]): string[] => {
       ) {
         cursor += 2
       }
-      out.push(...cps.slice(index + 1, cursor), 'ि')
+      for (let k = index + 1; k < cursor; k += 1) out.push(cps[k] ?? '')
+      out.push('ि')
       index = cursor
       continue
     }

@@ -22,6 +22,7 @@ describe('Shusha hostile inputs', () => {
       'ik'.repeat(20000),
       '🙂'.repeat(20000),
       '-'.repeat(20000),
+      'i' + 'k\\'.repeat(100000),
     ]
     const started = Date.now()
     for (const input of cases) {
