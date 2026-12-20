@@ -22,6 +22,8 @@ import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import { effectivePageValues, readDraftPageSettings } from '@arzi/core/pageSets';
 import { applyStayTitleOverride, readStayTitleOverride } from '@arzi/core/stayTitle';
 import { parseDefectChecklist } from '@arzi/core/defects';
+import { activeBuiltInDefects } from '@arzi/core/defectSettings';
+import { useDefectSettings } from '../lib/defectSettingsStore';
 import { deponentOnRegister } from '@arzi/core/filingChoices';
 import { formatNumber } from '@arzi/core/numbering';
 import { messageFor } from '@arzi/core/messages';
@@ -208,13 +210,15 @@ export const useExport = (o: ExportOptions): ExportState => {
     : null;
 
   // The registry-defect list ships empty; an unreadable one is reported as no checks rather than invented.
+  // A built-in check the advocate switched off in Settings is left out; the shipped entry itself is unchanged.
+  const defectSettings = useDefectSettings();
   const defects = useMemo<readonly DefectCheck[]>(() => {
     try {
-      return parseDefectChecklist(DEFECT_CHECKLIST_DATA).checks;
+      return activeBuiltInDefects(defectSettings, parseDefectChecklist(DEFECT_CHECKLIST_DATA).checks);
     } catch {
       return [];
     }
-  }, []);
+  }, [defectSettings]);
 
   const unconfirmed = useMemo(() => (printed === null ? [] : unconfirmedPaths(printed)), [printed]);
 
