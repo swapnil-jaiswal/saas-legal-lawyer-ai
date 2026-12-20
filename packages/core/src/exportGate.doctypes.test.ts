@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
 import { ALL_DEFINITIONS } from './doctypes'
 import { listsAnnexures } from './indexPlan'
+import { suggestedAnnexuresFor } from './doctypes/appeals'
 import type { ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1, SectionDraft } from './matter'
@@ -39,7 +40,11 @@ describe.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as
     const index = definition.layout.some((slot) => slot.kind === 'part' && slot.part === 'index')
     const chronology: MatterBodyV1['chronology'] = [{ id: 'c1', date: null, dateText: 'made-up date', event: PLAIN,
       factIds: [], annexureId: null, quote: null, status: 'confirmed' }]
-    const annexures: MatterBodyV1['annexures'] = [{ id: 'x1', label: 'Made-up 1', description: PLAIN, date: null,
+    // Decision (review r21): an appeal's index lists only its impugned order or decree, so its annexure is
+    // described as one to be printed; a document of any other kind keeps the citation as the whole description.
+    const suggested = suggestedAnnexuresFor(id)[0]?.description
+    const description = suggested === undefined ? PLAIN : `${suggested}, ${PLAIN}`
+    const annexures: MatterBodyV1['annexures'] = [{ id: 'x1', label: 'Made-up 1', description, date: null,
       attached: true, scanned: false }]
     expect(status(gate(id, { chronology }), 'citations')?.status).toBe(dates ? 'block' : 'pass')
     expect(status(gate(id, { annexures }), 'citations')?.status).toBe(index && listsAnnexures(id) ? 'block' : 'pass')
