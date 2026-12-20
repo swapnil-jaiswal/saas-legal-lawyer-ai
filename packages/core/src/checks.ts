@@ -170,8 +170,10 @@ export const propositionFor: PropositionForFn = (paragraphText, markerStart) => 
 
 // SHA-256 over the UTF-8 bytes, lowercase hex. WebCrypto, so the same call works in the browser and in tests.
 export const sha256Hex: Sha256HexFn = async (text) => {
+  const subtle = typeof globalThis.crypto === 'undefined' ? undefined : globalThis.crypto.subtle;
+  if (subtle === undefined) throw new Error('WebCrypto is not available in this context.');
   const bytes = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = await subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 };
 
