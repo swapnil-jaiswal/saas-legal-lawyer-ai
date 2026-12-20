@@ -2471,6 +2471,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         t={t}
         annexures={matter.annexures}
         docType={docType}
+        document={document}
         onAnnexureChange={(next) => edit({ ...matter, annexures: next })}
         settings={readFilingSettings(matter)}
         onChange={(next) => edit(withFilingSettings(matter, next))}

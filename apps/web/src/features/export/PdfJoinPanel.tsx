@@ -246,6 +246,8 @@ type ReaderWithSignal = (key: string, name: string, type: string, bytes: Uint8Ar
 export interface PdfJoinPanelApplicationProps extends PdfJoinPanelProps {
   /** The draft's document type; absent reads as the main petition. */
   docType?: string;
+  /** The export document chosen in the draft, so a petition's stay document reads as a stay draft here. */
+  document?: string;
   /** Writes the annexures with their chosen application; optional where the caller keeps them read-only. */
   onAnnexureChange?(annexures: Annexure[]): void;
 }
@@ -261,6 +263,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   join = joinPdfs,
   device,
   docType,
+  document,
   onAnnexureChange,
 }) => {
   const id = useId();
@@ -302,9 +305,10 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     [settings],
   );
 
-  const applicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
-  const defaultApplication = defaultApplicationFor(docType);
-  const mainApplication = effectiveApplication(current.mainApplication, docType);
+  const effectiveDocType = docType === 'petition' && document === 'stay' ? 'stay' : docType;
+  const applicationIds = useMemo(() => applicationIdsFor(effectiveDocType), [effectiveDocType]);
+  const defaultApplication = defaultApplicationFor(effectiveDocType);
+  const mainApplication = effectiveApplication(current.mainApplication, effectiveDocType);
   const applicationLabel = (id: string): string => {
     if (id === MAIN_PART_KEY) return t('pdf_join.main_petition');
     const own = `pdf_join.application.${id}`;
@@ -338,12 +342,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       if (fileFacts === undefined) continue;
       rows.push({
         key: annexure.id, kind: 'annexure', label: annexure.label, title: annexure.description,
-        annexureId: annexure.id, application: effectiveApplication(annexure.application, docType),
+        annexureId: annexure.id, application: effectiveApplication(annexure.application, effectiveDocType),
         pages: fileFacts.pages, bytes: fileFacts.bytes,
       });
     }
     return rows;
-  }, [facts, ordered, draftTitle, mainApplication, docType]);
+  }, [facts, ordered, draftTitle, mainApplication, effectiveDocType]);
 
   const plan = useMemo(() => planFiling(rowInputs, annexures, current), [rowInputs, annexures, current]);
 
@@ -940,7 +944,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                   >
                     <h3 className="section-title" style={rowHeadingStyle}>{annexure.label}</h3>
                     {annexure.description === '' ? null : <p style={lineStyle}>{annexure.description}</p>}
-                    {applicationSelect(annexure.id, effectiveApplication(annexure.application, docType),
+                    {applicationSelect(annexure.id, effectiveApplication(annexure.application, effectiveDocType),
                       (next) => sendAnnexureApplication(annexure.id, next))}
                     {fileBox(annexure.id, t('pdf_join.annexure_file', { label: annexure.label }))}
                     {facts[annexure.id] === undefined

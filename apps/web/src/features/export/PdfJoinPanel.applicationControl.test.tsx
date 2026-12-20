@@ -32,14 +32,16 @@ const file = (name: string) => new File([new Uint8Array([37, 80, 68, 70])], name
 const a1: Annexure = { id: 'a1', label: 'Annexure A-1', description: 'Notice', date: null, attached: true, scanned: false }
 const a2: Annexure = { ...a1, id: 'a2', label: 'Annexure A-2', description: 'Reply', application: 'stay' }
 
-function setup(options: { annexures?: Annexure[]; docType?: string; settings?: FilingSettings } = {}) {
+function setup(options: { annexures?: Annexure[]; docType?: string; document?: string;
+  settings?: FilingSettings } = {}) {
   const onChange = vi.fn<(next: FilingSettings | null) => void>()
   const onAnnexureChange = vi.fn<(next: Annexure[]) => void>()
   const join = vi.fn(async (_input: JoinInput) => [{ fileName: 'joined.pdf', bytes: new Uint8Array([1, 2, 3]) }])
   const read = vi.fn(async (key: string) => facts(key))
   render(<PdfJoinPanel t={makeT('en')} annexures={options.annexures ?? [a1, a2]}
     settings={options.settings ?? DEFAULTS} onChange={onChange} onAnnexureChange={onAnnexureChange}
-    docType={options.docType ?? 'petition'} draftTitle="Petition, Zorvan"
+    docType={options.docType ?? 'petition'} document={options.document}
+    draftTitle="Petition, Zorvan"
     save={vi.fn()} read={read} join={join} device="laptop" />)
   return { onChange, onAnnexureChange, join }
 }
@@ -115,6 +117,28 @@ describe('PdfJoinPanel, filed with', () => {
     await userEvent.selectOptions(annexure, 'main')
     expect(onAnnexureChange.mock.calls.at(-1)![0].map((entry) => [entry.id, entry.application]))
       .toEqual([['a1', 'main']])
+    cleanup()
+  })
+
+  it('treats a petition draft switched to the stay document as a stay draft in the PDF panel', async () => {
+    const { join } = setup({
+      annexures: [a1],
+      docType: 'petition',
+      document: 'stay',
+      settings: { ...DEFAULTS, onePerApplication: true },
+    })
+    await open()
+    const main = within(rowOf('Petition, Zorvan')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    const annexure = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    expect(main.value).toBe('stay')
+    expect(annexure.value).toBe('stay')
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('stay.pdf'))
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), file('a1.pdf'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    const input = join.mock.calls[0]![0] as JoinInput
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'stay']])
     cleanup()
   })
 
