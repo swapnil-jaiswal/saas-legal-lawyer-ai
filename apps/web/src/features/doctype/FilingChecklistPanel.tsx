@@ -23,7 +23,7 @@ const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%',
 
 const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px', overflowWrap: 'anywhere' };
 
-const noticeStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', fontSize: 13,
+const noticeStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', fontSize: 'var(--small-text, 13px)',
   overflowWrap: 'anywhere' };
 
 // The count of citations the advocate checked himself: one quiet line, beside the reminder and above the points.

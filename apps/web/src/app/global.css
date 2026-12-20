@@ -423,6 +423,53 @@ video {
   color: var(--danger);
 }
 
+@media (max-width: 639.98px) {
+  :root {
+    /* A labelled radio, link or button the thumb lands on (Astra 15): 48 px, never 44 under a finger on a phone. */
+    --tap-min: 48px;
+    /* A labelled radio row: the whole row takes 48 px so the word beside the radio is part of the target too. */
+    --tap-row: 48px;
+    /* Small print a senior advocate reads at arm's length: 14 px, never 12 or 13. */
+    --small-text: 14px;
+    /* Remove in the party sheet takes a line of its own under Move up and Move down. */
+    --party-remove-basis: 100%;
+  }
+
+  /* A field under 16 px makes iOS Safari zoom the page when it is tapped and leave it zoomed (missing D). The
+     paragraph box (textarea.sheet-text) is left out: it keeps the paper's 17 px, already above the floor, so the
+     words do not change size when the advocate taps Edit (review 15). */
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea:not(.sheet-text) {
+    font-size: 16px !important;
+  }
+
+  /* Sign-in (m01): About and Privacy are 48 px targets, standing 12 px under the sign-in button. */
+  .sign-in__pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.25rem;
+    margin-top: 12px;
+  }
+
+  .sign-in__pages a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    min-width: 48px;
+  }
+
+  /* An authority's extract on a phone (m14): three lines until "More" opens it in full. A laptop shows it whole. */
+  .authorities-snippet--clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
 /* The quiet bar at the top of the page when the Google sign-in has ended. */
 .sign-in-again-bar {
   display: flex;

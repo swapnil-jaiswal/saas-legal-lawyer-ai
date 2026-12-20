@@ -69,6 +69,12 @@ const storedRecord = (store: DraftStore) => {
   return record;
 };
 
+// Item 12 of the phone review: "More choices" starts closed, so the paper radios are opened before they are read
+// or picked, the way an advocate does.
+const openMore = async (): Promise<void> => {
+  await userEvent.click(screen.getByRole('button', { name: 'More choices' }));
+};
+
 const create = async (title: string): Promise<void> => {
   await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), title);
   await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -89,7 +95,9 @@ describe('the new draft form and the paper of the default set', () => {
     renderApp(store);
     await goToDrafts();
 
-    // What the screen says is the paper the draft is made on.
+    // What the screen says is the paper the draft is made on: closed, the summary names it; opened, the radio is ticked.
+    expect(screen.getByText('Legal · English')).toBeInTheDocument();
+    await openMore();
     expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
 
@@ -112,6 +120,7 @@ describe('the new draft form and the paper of the default set', () => {
     await goToDrafts();
 
     await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented writ on A4');
+    await openMore();
     await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -133,6 +142,8 @@ describe('the new draft form and the paper of the default set', () => {
     renderApp(store);
     await goToDrafts();
 
+    expect(screen.getByText('Legal · English')).toBeInTheDocument();
+    await openMore();
     expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
     // The stay application is one of the named rows of the new-draft form.
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
@@ -155,6 +166,7 @@ describe('the new draft form and the paper of the default set', () => {
     renderApp(store);
     await goToDrafts();
 
+    await openMore();
     expect(
       screen.getByText(
         translate('en', 'drafts.form.set_custom_paper', { set: 'Invented Custom Pages', width: 203, height: 330 }),
@@ -175,6 +187,7 @@ describe('the new draft form and the paper of the default set', () => {
     const { store } = fakeStore();
     renderApp(store);
     await goToDrafts();
+    await openMore();
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
 
     await create('Invented petition');

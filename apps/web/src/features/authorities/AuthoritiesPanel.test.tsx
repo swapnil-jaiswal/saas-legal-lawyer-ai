@@ -7,7 +7,7 @@
 // false; a list "Authorities" with one item per entry showing its title, an identity badge ("Checking", "Found",
 // "Details differ", "Not found", "Lookup failed" plus a "Retry" button) and buttons "Open" and "Remove".
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType } from 'react';
 import type { AuthoritiesPanelProps, CallResult } from '../../contract';
@@ -35,6 +35,53 @@ async function search(text = 'transfer') {
   await userEvent.click(screen.getByRole('button', { name: 'Search' }));
 }
 const authItem = (i: number) => within(within(screen.getByRole('list', { name: 'Authorities' })).getAllByRole('listitem')[i]!);
+
+// A stand-in for the phone's rendered box, which jsdom does not compute: a folded extract is three lines tall
+// (63 px) whatever its full height, and the short extract named here needs four lines (84 px) when it wraps.
+const THREE_LINES_PX = 63;
+const FOUR_LINES_PX = 84;
+function installFoldLayout(wrapping: { on: boolean }, wrapsText: string): () => void {
+  const fullHeight = (el: HTMLElement): number =>
+    (el.tagName === 'P' && el.textContent === wrapsText && wrapping.on ? FOUR_LINES_PX : THREE_LINES_PX);
+  const savedClient = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  const savedScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      const height = fullHeight(this);
+      return this.classList.contains('authorities-snippet--clamped') ? Math.min(height, THREE_LINES_PX) : height;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return fullHeight(this);
+    },
+  });
+  return () => {
+    if (savedClient === undefined) delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+    else Object.defineProperty(HTMLElement.prototype, 'clientHeight', savedClient);
+    if (savedScroll === undefined) delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+    else Object.defineProperty(HTMLElement.prototype, 'scrollHeight', savedScroll);
+  };
+}
+
+// A stand-in for the browser's font set, so the test can announce a late font load.
+function installFonts(): { fire: (type: string) => void; restore: () => void } {
+  const saved = Object.getOwnPropertyDescriptor(document, 'fonts');
+  const target = new EventTarget();
+  Object.defineProperty(document, 'fonts', { configurable: true, value: target });
+  return {
+    fire: (type) => { target.dispatchEvent(new Event(type)); },
+    restore: () => {
+      if (saved === undefined) delete (document as unknown as Record<string, unknown>).fonts;
+      else Object.defineProperty(document, 'fonts', saved);
+    },
+  };
+}
+
+const shortWrapHit = (snippet: string) => vi.fn(async () => ({ ok: true as const, data: { attribution, costMicroUsd: 0,
+  permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [{ ...hit, snippet }] } }));
 
 describe('AuthoritiesPanel', () => {
   it('searches page 0, shows hits with the attribution', async () => {
@@ -195,5 +242,174 @@ describe('AuthoritiesPanel', () => {
     await search();
     await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
     expect(await screen.findByText('No results on this page.')).toBeInTheDocument();
+  });
+
+  // ---- item 14 of the phone review: the keyboard closes and the results heading comes to the top --------------
+
+  it('closes the keyboard and scrolls Search results to the top after a search that found judgments', async () => {
+    const scrolled: Element[] = [];
+    const original = HTMLElement.prototype.scrollIntoView;
+    const had = Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'scrollIntoView');
+    const spy = vi.fn(function (this: HTMLElement) { scrolled.push(this); });
+    HTMLElement.prototype.scrollIntoView = spy as unknown as typeof original;
+    try {
+      setup();
+      const box = screen.getByRole('searchbox', { name: 'Search Indian Kanoon' });
+      // Submitted with the focus in the field, as the phone's Go key does: the keyboard is up when the answer lands.
+      fireEvent.change(box, { target: { value: 'transfer' } });
+      box.focus();
+      fireEvent.submit(box.closest('form')!);
+      const heading = await screen.findByRole('heading', { name: 'Search results' });
+      expect(document.activeElement, 'the field lets the keyboard go').toBe(document.body);
+      expect(scrolled).toEqual([heading]);
+      expect(spy).toHaveBeenCalledWith({ block: 'start' });
+    } finally {
+      if (had) HTMLElement.prototype.scrollIntoView = original;
+      else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    }
+  });
+
+  it('lands Search results on a whole pixel when scrollIntoView leaves it a fraction past the top', async () => {
+    const original = HTMLElement.prototype.scrollIntoView;
+    const had = Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'scrollIntoView');
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    HTMLElement.prototype.scrollIntoView = vi.fn() as unknown as typeof original;
+    // The heading stands 0.4375 px above the screen's top edge after scrollIntoView, as a phone browser left it.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const top = this.tagName === 'H3' || this.tagName === 'H2' ? -0.4375 : 0;
+      return { top, bottom: top + 20, left: 0, right: 100, x: 0, y: top, width: 100, height: 20, toJSON: () => ({}) } as DOMRect;
+    };
+    try {
+      setup();
+      const box = screen.getByRole('searchbox', { name: 'Search Indian Kanoon' });
+      fireEvent.change(box, { target: { value: 'transfer' } });
+      box.focus();
+      fireEvent.submit(box.closest('form')!);
+      await screen.findByRole('heading', { name: 'Search results' });
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenCalledWith(0, Math.floor(window.scrollY - 0.4375));
+    } finally {
+      scrollTo.mockRestore();
+      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      if (had) HTMLElement.prototype.scrollIntoView = original;
+      else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    }
+  });
+
+  it('leaves the page alone after a search that found nothing', async () => {
+    const spy = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    const had = Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'scrollIntoView');
+    HTMLElement.prototype.scrollIntoView = spy as unknown as typeof original;
+    try {
+      setup({ onSearch: vi.fn(async () => ({ ok: true as const, data: { attribution, costMicroUsd: 0,
+        permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [] } })) });
+      const box = screen.getByRole('searchbox', { name: 'Search Indian Kanoon' });
+      box.focus();
+      fireEvent.change(box, { target: { value: 'unusual words' } });
+      fireEvent.submit(box.closest('form')!);
+      await screen.findByText('No judgment was found. Try fewer or other words.');
+      expect(spy).not.toHaveBeenCalled();
+      expect(document.activeElement, 'the field keeps the keyboard up for another try').toBe(box);
+    } finally {
+      if (had) HTMLElement.prototype.scrollIntoView = original;
+      else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    }
+  });
+
+  // ---- item 14: an extract folded to three lines, with More and Less ------------------------------------------
+
+  it('folds a long extract to three lines and opens it with More, then closes it with Less', async () => {
+    const longSnippet = Array.from({ length: 24 }, (_, i) => `word${i}`).join(' ');
+    expect(longSnippet.length).toBeGreaterThan(120);
+    const longHit = { ...hit, snippet: longSnippet };
+    setup({ onSearch: vi.fn(async () => ({ ok: true as const, data: { attribution, costMicroUsd: 0,
+      permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [longHit] } })) });
+    await search();
+    const results = await screen.findByRole('list', { name: 'Search results' });
+    const extract = within(results).getByText(longSnippet);
+    expect(extract.className).toContain('authorities-snippet--clamped');
+    const more = within(results).getByRole('button', { name: 'More' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(more);
+    expect(extract.className).not.toContain('authorities-snippet--clamped');
+    expect(within(results).getByRole('button', { name: 'Less' })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(within(results).getByRole('button', { name: 'Less' }));
+    expect(extract.className).toContain('authorities-snippet--clamped');
+  });
+
+  it('leaves a short extract without a More button, and keeps the attribution link as it was', async () => {
+    setup();
+    await search();
+    const results = await screen.findByRole('list', { name: 'Search results' });
+    expect(within(results).getByText(hit.snippet).className).not.toContain('authorities-snippet--clamped');
+    expect(within(results).queryByRole('button', { name: 'More' })).toBeNull();
+    expect(within(results).getByRole('button', { name: 'Add' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: attribution.text })).toHaveAttribute('href', attribution.url);
+    // The results heading is not turned into a link by the scroll: it is the same plain heading.
+    const heading = screen.getByRole('heading', { name: 'Search results' });
+    expect(heading.tagName).toBe('H3');
+  });
+
+  // Review 15: a short extract can wrap past three lines on a phone. The fold is measured from the box, and More is
+  // drawn on the same overflow, so a short extract is never cut with no way to open it.
+  it('folds a short extract that wraps to four lines on a phone, with More, and opens it', async () => {
+    const shortWrap = 'A short extract that still wraps across more than three lines on a narrow phone panel.';
+    expect(shortWrap.length).toBeLessThanOrEqual(120);
+    const wrapping = { on: true };
+    const restore = installFoldLayout(wrapping, shortWrap);
+    try {
+      setup({ onSearch: shortWrapHit(shortWrap) });
+      await search();
+      const results = await screen.findByRole('list', { name: 'Search results' });
+      const extract = within(results).getByText(shortWrap);
+      expect(extract.className).toContain('authorities-snippet--clamped');
+      const more = within(results).getByRole('button', { name: 'More' });
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+      await userEvent.click(more);
+      expect(extract.className).not.toContain('authorities-snippet--clamped');
+      expect(within(results).getByRole('button', { name: 'Less' })).toHaveAttribute('aria-expanded', 'true');
+      await userEvent.click(within(results).getByRole('button', { name: 'Less' }));
+      expect(extract.className).toContain('authorities-snippet--clamped');
+      expect(within(results).getByRole('button', { name: 'More' })).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      restore();
+    }
+  });
+
+  it('re-checks the fold on resize and after a late font load, and never folds an extract that fits', async () => {
+    const shortWrap = 'A short extract that still wraps across more than three lines on a narrow phone panel.';
+    const wrapping = { on: false };
+    const restoreLayout = installFoldLayout(wrapping, shortWrap);
+    const fonts = installFonts();
+    try {
+      setup({ onSearch: shortWrapHit(shortWrap) });
+      await search();
+      const results = await screen.findByRole('list', { name: 'Search results' });
+      const extract = within(results).getByText(shortWrap);
+      const more = () => within(results).queryByRole('button', { name: 'More' });
+      // It fits in three lines: shown whole, no fold, no More.
+      expect(extract.className).not.toContain('authorities-snippet--clamped');
+      expect(more()).toBeNull();
+      // A narrower panel wraps it to four lines: re-checked on resize, the fold and More appear together.
+      wrapping.on = true;
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      expect(extract.className).toContain('authorities-snippet--clamped');
+      expect(more()).not.toBeNull();
+      // Wider again: it fits, so the fold and More go together.
+      wrapping.on = false;
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      expect(extract.className).not.toContain('authorities-snippet--clamped');
+      expect(more()).toBeNull();
+      // A late font load widens the text with no resize: re-checked, the fold and More appear.
+      wrapping.on = true;
+      act(() => { fonts.fire('loadingdone'); });
+      expect(extract.className).toContain('authorities-snippet--clamped');
+      expect(more()).not.toBeNull();
+    } finally {
+      fonts.restore();
+      restoreLayout();
+    }
   });
 });

@@ -1,13 +1,14 @@
 // Authorities: search Indian Kanoon, add a hit or a pasted link, and keep the
 // matter's authority list with its identity status. The panel is controlled: it
 // holds no store and makes no request of its own, every action is a prop.
-import { useId, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { AuthoritiesPanelProps, CallResult } from '../../contract';
 import type { T } from '../../contractNext';
 import type { IkAttribution, IkSearchResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { showInLang, useT } from '../../i18n/language';
+import { useWide } from '../../ui/useWide';
 import { IkCreditMark } from './IkNotice';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
@@ -86,9 +87,22 @@ const sectionHeadingStyle: CSSProperties = { margin: '20px 0 8px', display: 'fle
 
 const titleStyle: CSSProperties = { fontWeight: 600, overflowWrap: 'anywhere' };
 
-const metaStyle: CSSProperties = { fontSize: 13, overflowWrap: 'anywhere' };
+const metaStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
+// An extract on a phone is three lines until the advocate asks for the rest (item 14); "More" opens it in full.
+// The folding itself is the phone-only .authorities-snippet--clamped rule in global.css, so a laptop is unchanged.
 const snippetStyle: CSSProperties = { margin: '4px 0', overflowWrap: 'anywhere' };
+// About three lines of the extract at the width of a phone panel. The fold is decided from the rendered box; this
+// length is only the fallback where no box can be measured (jsdom reports zero heights), so a test still sees More
+// on a long extract and none on a short one.
+const SNIPPET_MORE_AT = 120;
+
+/** Whether two measured overflow maps say the same thing; a re-check that changes nothing keeps the old state. */
+const sameOverflow = (a: Readonly<Record<string, boolean>>, b: Readonly<Record<string, boolean>>): boolean => {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => a[key] === b[key]);
+};
 
 const badgeStyle: CSSProperties = { marginRight: 8 };
 
@@ -177,6 +191,19 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
 }: AuthoritiesHeldProps) => {
   const t = useT();
   const ids = { query: useId(), link: useId(), results: useId(), list: useId(), hint: useId() };
+  // True on a laptop; false on a phone, where item 14's keyboard and scroll apply.
+  const wide = useWide('(min-width: 640px)');
+  const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const queryRef = useRef<HTMLInputElement>(null);
+  // Each search that found judgments raises this count, so the same scroll and blur run after every one of them.
+  const [landAtResults, setLandAtResults] = useState(0);
+  const landedAt = useRef(0);
+  // The extracts the advocate opened with "More", by judgment id. A new search keeps what is already open.
+  const [openSnippets, setOpenSnippets] = useState<Readonly<Record<string, boolean>>>({});
+  // On a phone, whether each closed extract overflows the three-line fold, by judgment id, as measured from the
+  // rendered box. Missing while unmeasured; false once it is known to fit, which removes the fold and draws no More.
+  const [snippetOverflow, setSnippetOverflow] = useState<Readonly<Record<string, boolean>>>({});
+  const resultsListRef = useRef<HTMLUListElement>(null);
 
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -204,6 +231,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       if (answer.ok) {
         setResults(answer.data);
         setPage(wantedPage);
+        if (answer.data.hits.length > 0) setLandAtResults((count) => count + 1);
       } else {
         setSearchError(searchErrorLine(answer));
       }
@@ -213,6 +241,71 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       setSearching(false);
     }
   };
+
+  // Item 14: after a search that found judgments on a phone, the keyboard goes down (the field that had the focus
+  // lets it go) and the "Search results" heading comes to the top, so the first authority is on the screen. On a
+  // laptop the results already stand beside the search box and the page stays where it is.
+  useEffect(() => {
+    if (landAtResults === 0 || landAtResults === landedAt.current || wide) return;
+    landedAt.current = landAtResults;
+    const heading = resultsHeadingRef.current;
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      document.activeElement.blur();
+    } else {
+      queryRef.current?.blur();
+    }
+    if (heading === null || typeof heading.scrollIntoView !== 'function') return;
+    heading.scrollIntoView({ block: 'start' });
+    // The page lands on a whole pixel: a heading whose top falls between two pixels is otherwise scrolled a fraction
+    // of a pixel past the top edge, and its first line is cut by that fraction. It goes back down to the pixel above.
+    const top = heading.getBoundingClientRect().top;
+    if (top < 0 && top > -1) {
+      try {
+        window.scrollTo(0, Math.floor(window.scrollY + top));
+      } catch {
+        // A browser that will not scroll keeps the heading where scrollIntoView put it.
+      }
+    }
+  }, [landAtResults, wide]);
+
+  // Item 14, measured: a phone folds an extract to three lines only when it really overflows three lines, and "More"
+  // is drawn on that same overflow, so a short extract that wraps past three lines is never cut with no way to open.
+  // While a closed extract is still unmeasured it carries the fold so its full height can be read; a closed extract
+  // that fits has no fold, so the read puts it on for that turn only. Where no box can be measured (jsdom reports
+  // zero heights) the length of about three lines decides. Resize, a late font load, a language switch and new
+  // results all re-check, because text size and width both move the line count.
+  useLayoutEffect(() => {
+    const measure = (): void => {
+      if (wide) return;
+      const list = resultsListRef.current;
+      if (list === null) return;
+      const next: Record<string, boolean> = {};
+      list.querySelectorAll<HTMLParagraphElement>('p[data-snippet]').forEach((el) => {
+        const docId = el.dataset.snippet;
+        if (docId === undefined) return;
+        if (el.dataset.snippetOpen === 'true') {
+          // An open extract keeps its "Less" control; once it closes, the next measure reads its fold afresh.
+          next[docId] = true;
+          return;
+        }
+        const fold = 'authorities-snippet--clamped';
+        const added = !el.classList.contains(fold);
+        if (added) el.classList.add(fold);
+        next[docId] = el.clientHeight > 0 ? el.scrollHeight > el.clientHeight
+          : (el.textContent ?? '').length > SNIPPET_MORE_AT;
+        if (added) el.classList.remove(fold);
+      });
+      setSnippetOverflow((prev) => (sameOverflow(prev, next) ? prev : next));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const fonts = (document as Document & { fonts?: EventTarget }).fonts;
+    fonts?.addEventListener?.('loadingdone', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      fonts?.removeEventListener?.('loadingdone', measure);
+    };
+  }, [results, wide, openSnippets, t]);
 
   const addLink = async (): Promise<void> => {
     const url = link.trim();
@@ -279,6 +372,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
               aria-describedby, and Search sits below so a phone never cuts the field or the button short. */}
           <input
             id={ids.query}
+            ref={queryRef}
             style={searchFieldStyle}
             type="search"
             aria-label={t('authorities.search.heading')}
@@ -321,7 +415,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
 
       {results && !(searchError && results.hits.length === 0) ? (
         <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.results}-heading`}>
-          <h3 id={`${ids.results}-heading`} className="section-title" style={sectionHeadingStyle}>
+          <h3 id={`${ids.results}-heading`} ref={resultsHeadingRef} className="section-title" style={sectionHeadingStyle}>
             <Icon name="file-text" size={18} />
             {t('authorities.search.results')}
           </h3>
@@ -331,15 +425,29 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           <Attribution attribution={results.attribution} />
           {results.permissions.allowModelTransfer ? null : <p className="muted" style={metaStyle}>{t('authorities.search.model_blocked')}</p>}
           {results.permissions.allowSessionCache ? null : <p className="muted" style={metaStyle}>{t('authorities.search.not_cached')}</p>}
-          <ul aria-label={t('authorities.search.results')} className="row-list" style={rowListStyle}>
+          <ul ref={resultsListRef} aria-label={t('authorities.search.results')} className="row-list" style={rowListStyle}>
             {results.hits.map((hit) => {
               const listed = entries.some((entry) => entry.authority.ikDocId.trim() !== ''
                 && entry.authority.ikDocId.trim() === hit.docId.trim());
+              const open = openSnippets[hit.docId] === true;
+              // A phone folds an extract to three lines when it really overflows, and "More" opens it in full.
+              // Missing means the measurement has not run yet: the fold stands ready to be measured, and More is
+              // drawn as soon as the overflow is known, so a folded extract always has a way to open it.
+              const overflow = snippetOverflow[hit.docId];
+              const longExtract = !wide && overflow === true;
+              const clamped = !wide && !open && overflow !== false;
               return (
               <li key={hit.docId} style={rowItemStyle}>
                 <div style={titleStyle}>{hit.title}</div>
                 <div className="muted figures" style={metaStyle}>{[hit.court, hit.date, hit.citation].filter(Boolean).join(' · ')}</div>
-                <p style={snippetStyle}>{hit.snippet}</p>
+                <p data-snippet={hit.docId} data-snippet-open={open ? 'true' : undefined}
+                  className={clamped ? 'authorities-snippet--clamped' : undefined} style={snippetStyle}>{hit.snippet}</p>
+                {longExtract ? (
+                  <button type="button" aria-expanded={open}
+                    onClick={() => setOpenSnippets((prev) => ({ ...prev, [hit.docId]: !open }))}>
+                    {t(open ? 'design_m.less' : 'design_m.more')}
+                  </button>
+                ) : null}
                 <button type="button" onClick={() => {
                   if (listed) {
                     setHitNotice({ key: 'authorities.link.duplicate' });

@@ -152,7 +152,7 @@ for (const width of [375, 1280]) {
     const results = page.getByRole('list', { name: 'Search results' });
     await expect(results).toContainText(docMeta.title);
     await expectNoHorizontalScroll(page, width, 'Authorities');
-    await results.getByRole('button').first().click();
+    await results.getByRole('button', { name: 'Add' }).first().click();
     await expect(page.getByRole('list', { name: 'Authorities' })).toContainText(docMeta.title);
     await expect(page.getByRole('region', { name: 'Citation checks' })).toBeVisible();
     for (const s of relay.sent) for (const n of NAME_PARTS) expect(s.body).not.toContain(n);

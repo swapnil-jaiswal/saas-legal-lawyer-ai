@@ -69,11 +69,11 @@ describe('PartyRegister', () => {
     expect(screen.queryByText(/unmask|do not mask|don't mask/i)).not.toBeInTheDocument();
   });
 
-  it('says "masked" in 12 px grey on the row and shows the code assigns, by order, only in the sheet', async () => {
+  it('says "masked" in small grey (13 px, 14 px on a phone; review 18) on the row and shows the code assigns, by order, only in the sheet', async () => {
     setup();
     for (const item of items()) {
       const masked = within(item).getByText('masked');
-      expect(masked.style.fontSize).toBe('12px');
+      expect(masked.style.fontSize).toBe('var(--small-text, 13px)');
       expect(masked.style.color).toBe('var(--ink-soft)');
       expect(within(item).queryByText(/\[\[PARTY_/)).not.toBeInTheDocument();
       expect(item.style.minHeight).toBe('64px');
@@ -306,6 +306,28 @@ describe('PartyRegister', () => {
     view.rerender(<PartyRegister parties={last()} onChange={onChange} />);
     expect(within(items()[1]!).getByText('Role not chosen')).toBeInTheDocument();
     expect(within(items()[1]!).queryByText(/Other person/)).not.toBeInTheDocument();
+  });
+
+  // Review 15: focus in Name only while adding. A party added and left without a name is an old party once its sheet
+  // closes: Edit opens it with the focus on the sheet, not in the name.
+  it('does not put the focus in Name when an old party with an empty name is opened with Edit', async () => {
+    const Harness = () => {
+      const [parties, setParties] = useState<Party[]>([zorvan, mirel]);
+      return <PartyRegister parties={parties} onChange={setParties} />;
+    };
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add party' }));
+    const added = await screen.findByRole('dialog', { name: 'New party' });
+    expect(within(added).getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    await userEvent.click(within(added).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await userEvent.click(within(items()[2]!).getByRole('button', { name: 'Edit' }));
+    const box = await screen.findByRole('dialog', { name: 'New party' });
+    const name = within(box).getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveValue('');
+    expect(name).not.toHaveFocus();
+    expect(document.activeElement).not.toBe(name);
   });
 
   it('opens the sheet on the new party after Add, with focus in Name', async () => {

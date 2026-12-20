@@ -1,6 +1,8 @@
 /* Stage 6: owned by piece R; nobody else edits this file. */
 /* The Brief stage as steps (decision 6.1): a 240 px sticky rail and one pane at 1024 px and up; stacked folds below
-   it. Colours come from the tokens on :root in app/global.css. */
+   it. Colours come from the tokens on :root in app/global.css.
+   Phone rules (below 640 px) live at the foot of this file: the order and facts cards drop their inner card, the
+   order box is three lines and grows, and the order step's upload panel keeps only its notices. */
 
 .entry-steps {
   min-width: 0;
@@ -152,5 +154,36 @@
 
   .entry-steps__foot {
     position: static;
+  }
+}
+
+/* Phone rules, below 640 px (the breakpoint of theme.css and layout.css). */
+@media (max-width: 639.98px) {
+  /* The order and facts steps already sit inside the fold's own card: the inner card is dropped so the boxes gain
+     the 34 px its frame took (16 px padding and a 1 px border on each side). The class stays for tests and for the
+     fold's white ground. */
+  .entry-flush-phone {
+    margin-block: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* The order box is three lines (its rows are set below 640 px) and grows with its text; a very long order scrolls
+     inside the box rather than pushing the step past a phone screen. */
+  .paste-entry__order-box {
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+
+  /* Inside the order step "Upload the order" opens the phone's own file chooser, so the panel's second paste box,
+     its intro and its own choose-file button stay out of sight. Its notices, the waiting question and Keep and
+     Discard still show. */
+  .import-panel--embedded .import-panel__intro,
+  .import-panel--embedded .import-panel__paste,
+  .import-panel--embedded .import-panel__choose {
+    display: none;
   }
 }

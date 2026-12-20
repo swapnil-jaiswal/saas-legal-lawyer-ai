@@ -2,7 +2,7 @@
 // inside the .due-list. Overdue stays a danger badge with the word; the date itself is in words (item 13), never
 // YYYY-MM-DD, and the next court date is a second labelled date in words.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DraftMeta } from '@arzi/core/types';
 import { DueList } from './DueList';
@@ -24,6 +24,10 @@ const meta = (id: string, title: string, dueDate: string | null, nextDate: strin
 });
 
 const ISO = /\d{4}-\d{2}-\d{2}/;
+
+// The one date line of a row (phone round, item 9).
+const dateLineOf = (title: string): HTMLElement | null =>
+  screen.getByRole('button', { name: title }).closest('li')?.querySelector<HTMLElement>('.due-row__date') ?? null;
 
 const sectionOf = (heading: string): HTMLElement => {
   const h = screen.getByRole('heading', { name: heading });
@@ -81,7 +85,10 @@ describe('DueList', () => {
     const badge = overdue.querySelector('.badge--danger');
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe('Overdue');
-    expect(within(overdue).getByText('Work due by 10 December 2026')).toBeInTheDocument();
+    // Item 9: the badge stands at the end of the row's one date line, after its date in words.
+    expect(dateLineOf('Invented bail plea')?.textContent).toBe('Work due 10 December 2026 · Overdue');
+    expect(dateLineOf('Invented bail plea')?.contains(badge as Node)).toBe(true);
+    expect(within(overdue).getAllByText(/10 December 2026/)).toHaveLength(1);
     expect(screen.getByRole('heading', { name: 'Overdue' })).toBeInTheDocument();
   });
 
@@ -93,8 +100,8 @@ describe('DueList', () => {
         onOpen={vi.fn()}
       />,
     );
-    expect(screen.getByText('Work due by 10 December 2026')).toBeInTheDocument();
-    expect(screen.getByText('Work due by 15 December 2026')).toBeInTheDocument();
+    expect(dateLineOf('Invented bail plea')?.textContent).toBe('Work due 10 December 2026 · Overdue');
+    expect(dateLineOf('Invented appeal')?.textContent).toBe('Work due 15 December 2026 · in 3 days');
     // Item 13: the dates of the cause list are words, never an ISO date in the text.
     expect(container.textContent).not.toMatch(ISO);
   });
@@ -139,14 +146,17 @@ describe('DueList', () => {
     expect(onOpen).toHaveBeenCalledWith('d2', add);
   });
 
-  it('leads each row with a bold 16 px date and event, then the serif 18 px title and a grey court line', () => {
-    render(
+  // Phone round, item 9 (changed on purpose): the bold 16 px lead is now the row's one date line, "Work due <date> ·
+  // <how near>", and the date is said once in the row.
+  it('leads each row with one bold 16 px date line, then the serif 18 px title and a grey court line', () => {
+    const { container } = render(
       <DueList items={[{ ...meta('d1', 'Invented bail plea', '2026-12-12'), court: 'Invented High Court' }]} today="2026-12-12" onOpen={vi.fn()} />,
     );
-    const lead = screen.getByText(/12 December 2026 · Due/);
+    const lead = screen.getByText('Work due 12 December 2026 · today');
     expect(lead.tagName).toBe('STRONG');
     expect(lead.style.fontSize).toBe('16px');
-    expect(lead.textContent).toContain('Due');
+    expect(container.querySelectorAll('.due-row__date')).toHaveLength(1);
+    expect(container.textContent?.match(/12 December 2026/g)).toHaveLength(1);
     const title = screen.getByRole('button', { name: 'Invented bail plea' });
     expect(title.style.fontFamily).toBe('var(--font-serif)');
     expect(title.style.fontSize).toBe('18px');
@@ -200,9 +210,89 @@ describe('DueList', () => {
     // Soonest first within the group: the hearing tomorrow before the work due in three days.
     const titlesInWeek = within(week).getAllByRole('button').map((button) => button.textContent);
     expect(titlesInWeek).toEqual(['Invented hearing writ', 'Invented week appeal']);
-    // The lead line names the hearing, the event that comes first, with its date in words.
-    const lead = within(week).getAllByRole('listitem')[0]!.querySelector('strong');
-    expect(lead?.textContent).toBe('13 December 2026 · Next hearing');
-    expect(lead?.textContent).not.toMatch(ISO);
+    // Item 9 (changed on purpose): the row's date line is the work's due day; the hearing that put it under This week
+    // stands on a line of its own under it, both in words.
+    const first = within(week).getAllByRole('listitem')[0]!;
+    expect(first.querySelector('.due-row__date')?.textContent).toBe('Work due 20 January 2027 · in 39 days');
+    expect(first.querySelector('.due-row__hearing')?.textContent).toBe('Next court date: 13 December 2026');
+    expect(first.textContent).not.toMatch(ISO);
+  });
+
+  it('gives a draft with only a hearing its hearing line and no work line', () => {
+    const { container } = render(
+      <DueList items={[meta('h', 'Invented hearing only', null, '2026-12-14')]} today="2026-12-12" onOpen={vi.fn()} />,
+    );
+    expect(container.querySelector('.due-row__date')).toBeNull();
+    expect(container.querySelector('.due-row__hearing')?.textContent).toBe('Next court date: 14 December 2026');
+    expect(container.textContent?.match(/14 December 2026/g)).toHaveLength(1);
+  });
+
+  it('says tomorrow and in N days on the date line, never Due by and never the date twice', () => {
+    const { container } = render(
+      <DueList items={[meta('a', 'Invented tomorrow plea', '2026-12-13'), meta('b', 'Invented far plea', '2026-12-16')]}
+        today="2026-12-12" onOpen={vi.fn()} />,
+    );
+    expect(dateLineOf('Invented tomorrow plea')?.textContent).toBe('Work due 13 December 2026 · tomorrow');
+    expect(dateLineOf('Invented far plea')?.textContent).toBe('Work due 16 December 2026 · in 4 days');
+    expect(container.textContent).not.toMatch(/Work due by|Due in|· Due/);
+  });
+
+  describe('Add date opens the Dates form in a sheet', () => {
+    const items = [meta('d1', 'Invented dated plea', '2026-12-12'), meta('d2', 'Invented undated plea', null)];
+    const statuses = ['in_progress', 'filed'] as const;
+
+    it('shows the same fields as the Drafts list, and opens no draft', async () => {
+      const onOpen = vi.fn();
+      const onUpdateMeta = vi.fn();
+      render(<DueList items={items} today="2026-12-12" onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={[...statuses]} />);
+      const add = within(sectionOf('No date set')).getByRole('button', { name: 'Add date' });
+      expect(add).toHaveAccessibleDescription('Invented undated plea');
+      await userEvent.click(add);
+      const sheet = screen.getByRole('dialog', { name: 'Dates: Invented undated plea' });
+      for (const label of ['Status', 'Due date', 'Urgent', 'Next date', 'Note']) {
+        expect(within(sheet).getByLabelText(new RegExp(`^${label}`))).toBeInTheDocument();
+      }
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(onUpdateMeta).not.toHaveBeenCalled();
+    });
+
+    // Review 15 (changed on purpose): there is no Save step. Each change is written as it is made, as the Drafts list's
+    // form writes it, so nothing typed waits in the sheet for a press that Back or Close would skip.
+    it('writes each change as it is made, with no Save step, and stays open', async () => {
+      const onUpdateMeta = vi.fn(async () => true);
+      render(<DueList items={items} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={onUpdateMeta} statuses={[...statuses]} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Add date' }));
+      const sheet = screen.getByRole('dialog');
+      expect(within(sheet).queryByRole('button', { name: 'Save dates' })).toBeNull();
+      fireEvent.change(within(sheet).getByLabelText(/^Due date/), { target: { value: '2026-12-20' } });
+      await waitFor(() => expect(onUpdateMeta).toHaveBeenCalledTimes(1));
+      expect(onUpdateMeta).toHaveBeenLastCalledWith('d2', { dueDate: '2026-12-20' });
+      await userEvent.click(within(sheet).getByLabelText(/^Urgent/));
+      await waitFor(() => expect(onUpdateMeta).toHaveBeenCalledTimes(2));
+      // Each write carries everything typed in this sheet so far, so a later write that is stored stores it all.
+      expect(onUpdateMeta).toHaveBeenLastCalledWith('d2', { dueDate: '2026-12-20', urgent: true });
+      expect(screen.getByRole('dialog')).toBe(sheet);
+      await waitFor(() => expect(within(sheet).getByRole('status')).toHaveTextContent('Saved'));
+    });
+
+    it('has written what was typed by the time the sheet is closed with Close', async () => {
+      const onUpdateMeta = vi.fn(async () => true);
+      render(<DueList items={items} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={onUpdateMeta} statuses={[...statuses]} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Add date' }));
+      const sheet = screen.getByRole('dialog');
+      await userEvent.type(within(sheet).getByLabelText(/^Note/), 'Invented order note');
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await waitFor(() => expect(onUpdateMeta).toHaveBeenLastCalledWith('d2', { orderNote: 'Invented order note' }));
+    });
+
+    it('marks a next date written in the sheet as the advocate\'s own', async () => {
+      const onUpdateMeta = vi.fn(async () => true);
+      render(<DueList items={items} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={onUpdateMeta} statuses={[...statuses]} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Add date' }));
+      const sheet = screen.getByRole('dialog');
+      fireEvent.change(within(sheet).getByLabelText(/^Next date/), { target: { value: '2026-12-21' } });
+      await waitFor(() => expect(onUpdateMeta).toHaveBeenCalledWith('d2', { nextDate: '2026-12-21', nextDateFrom: 'advocate' }));
+    });
   });
 });

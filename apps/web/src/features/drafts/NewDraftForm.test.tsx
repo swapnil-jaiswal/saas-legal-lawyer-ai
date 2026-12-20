@@ -6,6 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { NewDraftForm } from './NewDraftForm';
 import { Fold } from '../../ui/Fold';
 
+// Item 12 of the phone review: "More choices" starts closed, so a test that reads or picks a paper or a draft
+// language opens it first, the way an advocate does.
+const openMore = async (): Promise<void> => {
+  await userEvent.click(screen.getByRole('button', { name: 'More choices' }));
+};
+
 describe('NewDraftForm', () => {
   it('requires a title', async () => {
     const onCreate = vi.fn();
@@ -19,15 +25,32 @@ describe('NewDraftForm', () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} />);
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented petition');
+    await openMore();
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     // The paper the advocate picks travels as their own paper as well: it is what wins over a set's paper.
     expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'legal', draftLanguage: 'en', ownPaper: 'legal' });
   });
 
-  it('checks A4 by default', () => {
+  it('checks A4 by default', async () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
+    await openMore();
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
+  });
+
+  // Item 12 of the phone review: "More choices" starts closed with a one-line summary of what the draft will be.
+  it('starts with More choices closed and names the paper and language in its summary', async () => {
+    render(<NewDraftForm onCreate={vi.fn()} />);
+    const more = screen.getByRole('button', { name: 'More choices' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('A4 · English')).toBeInTheDocument();
+    // Closed, the body is hidden; opened, the picks are there and the summary follows them.
+    expect(screen.queryByRole('radio', { name: 'Legal' })).toBeNull();
+    await openMore();
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'हिन्दी' }));
+    expect(screen.getByText('Legal · हिन्दी')).toBeInTheDocument();
   });
 
   // Version 1.5: the view switch that follows the form sits against Create and open draft, so the form keeps room below it.

@@ -277,3 +277,50 @@ test('pasted text blocks the download until it is kept', async ({ page }) => {
   expect(await entryText(zip, 'word/document.xml')).not.toBeNull();
   expect(relay.sent).toHaveLength(0);
 });
+
+// Phone round, item 3 (390 x 844): the red panel names the blocker with its 48 px repair button, the notes card
+// folds behind its count while anything blocks, Download stays off, and the laptop screen keeps its old layout.
+test('a phone names the blocker in the red panel and folds the notes while Download is off', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const relay = await fakeGoogleAndRelay(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented phone check writ');
+  // A named party with no role blocks the file: the red panel names it and offers the way to Brief.
+  await addParty(page, NAME_A);
+  await openTab(page, 'Check and download');
+
+  const download = page.getByRole('button', { name: 'Download Word file' });
+  await expect(download).toBeDisabled();
+  const verdict = page.locator('.check-verdict');
+  await expect(verdict).toHaveClass(/callout--danger/);
+  await expect(verdict).toContainText('1 thing to fix before download');
+  const blockers = verdict.getByRole('list', { name: 'To fix before Download' });
+  await expect(blockers).toContainText('Party roles');
+  const repair = blockers.getByRole('button', { name: 'Repair in Brief' });
+  await expect(repair).toBeVisible();
+  const box = await repair.boundingBox();
+  expect(box?.height ?? 0, 'the repair button is a 48 px target').toBeGreaterThanOrEqual(48);
+
+  // While anything blocks, the notes card is folded behind its count.
+  const notesFold = page.getByRole('button', { name: /^\d+ optional items?$/ });
+  await expect(notesFold).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText(/items? to review/)).toBeHidden();
+  await notesFold.click();
+  await expect(notesFold).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText(/items? to review/)).toBeVisible();
+
+  // The repair clears the blocker: Download comes on and the notes are no longer folded.
+  await repair.click();
+  await expect(page.getByRole('heading', { name: 'Party register', level: 3 })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit' }).last().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('combobox', { name: 'Choose the role' }).selectOption({ label: 'Petitioner' });
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  await openTab(page, 'Check and download');
+  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /optional items?$/ })).toHaveCount(0);
+  await expect(page.getByText(/items? to review/)).toBeVisible();
+  expect(relay.sent).toHaveLength(0);
+});

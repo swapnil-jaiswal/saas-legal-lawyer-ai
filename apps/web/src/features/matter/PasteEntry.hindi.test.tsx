@@ -158,18 +158,33 @@ describe('PasteEntry in Hindi', () => {
   });
 
   // Final polish: the heading, "Upload the order" inside the order box and the note above the send button in Hindi.
-  it('shows Upload the order and the nothing-sent note in Hindi and draws the order file only while open', async () => {
-    const { container } = renderHindi(<PasteEntry {...propsOf({})} orderFile={<p>फ़ाइल स्थान</p>} />);
-    expect(screen.getByRole('heading', { name: hi('stagesix_entry.heading') })).toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
-    const upload = screen.getByRole('button', { name: hi('polish_entry.upload_order') });
-    expect(screen.getByText(hi('polish_entry.nothing_sent'))).toBeInTheDocument();
-    expect(screen.queryByText('फ़ाइल स्थान')).not.toBeInTheDocument();
-    await userEvent.click(upload);
-    expect(screen.getByText('फ़ाइल स्थान')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue(ORDER);
-    await userEvent.click(upload);
-    expect(screen.queryByText('फ़ाइल स्थान')).not.toBeInTheDocument();
-    expect(englishLeft(container, DATA)).toEqual([]);
+  it('shows Upload the order and the nothing-sent note in Hindi and opens the order file on it', async () => {
+    // A phone screen (max-width: 639.98px): "Upload the order" asks for the file chooser itself and the panel stays.
+    const own = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    const media = (query: string): MediaQueryList => ({
+      matches: query === '(max-width: 639.98px)', media: query, onchange: null,
+      addListener: () => undefined, removeListener: () => undefined,
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList;
+    Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: media });
+    try {
+      const { container } = renderHindi(<PasteEntry {...propsOf({})} orderFile={<p>फ़ाइल स्थान</p>} />);
+      expect(screen.getByRole('heading', { name: hi('stagesix_entry.heading') })).toBeInTheDocument();
+      expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+      const upload = screen.getByRole('button', { name: hi('polish_entry.upload_order') });
+      expect(screen.getByText(hi('polish_entry.nothing_sent'))).toBeInTheDocument();
+      expect(screen.queryByText('फ़ाइल स्थान')).not.toBeInTheDocument();
+      await userEvent.click(upload);
+      expect(screen.getByText('फ़ाइल स्थान')).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue(ORDER);
+      // Phone rules (item 11): another press asks for the file chooser again, so the panel stays in place.
+      await userEvent.click(upload);
+      expect(screen.getByText('फ़ाइल स्थान')).toBeInTheDocument();
+      expect(englishLeft(container, DATA)).toEqual([]);
+    } finally {
+      if (own === undefined) Reflect.deleteProperty(window, 'matchMedia');
+      else Object.defineProperty(window, 'matchMedia', own);
+    }
   });
 });

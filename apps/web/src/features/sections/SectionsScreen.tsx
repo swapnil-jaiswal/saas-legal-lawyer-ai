@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
+import type { AuthorityEntry } from '@arzi/core/citations';
 import type { SectionsScreenProps } from '../../contract';
 import { tabIndexOf, tabStop } from '../../app/tabKeys';
 import { useT } from '../../i18n/language';
@@ -35,7 +36,7 @@ const toolbarStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8,
 
 const errorStyle: CSSProperties = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' };
 
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 13 };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)' };
 
 const actionStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
 
@@ -58,6 +59,8 @@ export interface SectionsScreenEditProps {
   onUndoParagraphEdit?(sectionId: SectionSpec['id'], paragraphId: string, before: ParagraphSnapshot): void;
   /** The one step of Undo of a paragraph, when the workspace holds it for the paper and the cards alike. */
   undoOf?(sectionId: string, paragraphId: string): ParagraphSnapshot | null;
+  /** The draft's authorities, for the citation check on a paragraph's Save (review 16). Absent: not checked. */
+  authorities?: readonly AuthorityEntry[];
 }
 
 /**
@@ -121,6 +124,7 @@ export const SectionsScreen = ({
   onEditParagraph,
   onUndoParagraphEdit,
   undoOf,
+  authorities,
   hasConfirmedFact,
   onOpenEntry,
   contradictionsFound = null,
@@ -316,6 +320,7 @@ export const SectionsScreen = ({
               onUndoParagraphEdit={onUndoParagraphEdit === undefined ? undefined
                 : (paragraphId, before) => onUndoParagraphEdit(spec.id, paragraphId, before)}
               {...(undoOf === undefined ? {} : { undoOf: (paragraphId: string) => undoOf(spec.id, paragraphId) })}
+              {...(authorities === undefined ? {} : { authorities })}
               {...(openEditors === undefined || onEditorOpen === undefined ? {} : {
                 openParagraphs: openEditors.filter((open) => open.sectionId === spec.id).map((open) => open.paragraphId),
                 onParagraphOpen: (paragraphId: string, open: boolean) => onEditorOpen(spec.id, paragraphId, open),

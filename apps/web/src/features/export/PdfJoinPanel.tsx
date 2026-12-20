@@ -56,11 +56,11 @@ const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px' };
 
 const rowHeadingStyle: CSSProperties = { fontSize: 15, margin: '0 0 6px', overflowWrap: 'anywhere' };
 
-const lineStyle: CSSProperties = { margin: '0 0 6px', fontSize: 13, overflowWrap: 'anywhere' };
+const lineStyle: CSSProperties = { margin: '0 0 6px', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
 const fieldStyle: CSSProperties = { ...pageStyle, marginBottom: 10 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4, overflowWrap: 'anywhere' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4, overflowWrap: 'anywhere' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',

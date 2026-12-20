@@ -68,7 +68,7 @@ const listItemStyle: CSSProperties = {
 
 const questionStyle: CSSProperties = { margin: '0 0 4px', fontSize: 15 };
 
-const lookAtStyle: CSSProperties = { margin: '0 0 6px', fontSize: 13 };
+const lookAtStyle: CSSProperties = { margin: '0 0 6px', fontSize: 'var(--small-text, 13px)' };
 
 export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
   report,

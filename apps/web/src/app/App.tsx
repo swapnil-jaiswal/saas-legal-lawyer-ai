@@ -29,6 +29,7 @@ import { AppLayout } from '../ui/AppLayout';
 import { SyncStatus } from '../ui/SyncStatus';
 import { UsageMeter } from '../ui/UsageMeter';
 import { AnnouncementLine } from '../ui/AnnouncementLine';
+import { useWide } from '../ui/useWide';
 import { safeStorage } from '../auth/safeStorage';
 import { isDictationUrl, secondsLeftFromDictationAnswer } from './dictationSeconds';
 import { clearStoredWords, trackPersonalWordsAccount } from '../features/dictation/personalWords';
@@ -38,6 +39,7 @@ import { SignInAgainBar } from '../components/SignInAgainBar';
 import type { OneSignIn, OneSignInScreenProps } from '../contractAuth';
 import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
+import { useDueDatesPending } from '../features/drafts/dueDatesPending';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
 import { useDraftPanelOpen } from '../features/drafts/draftPanel';
 import { TrackerFilters } from '../features/drafts/TrackerFilters';
@@ -119,6 +121,8 @@ const NAV: { id: View; labelKey: string }[] = [
 
 // Every view the address may name, and every tab of an open draft, in the order they are shown.
 const VIEW_IDS: readonly View[] = ['due', 'drafts', 'backup', 'settings', 'credits'];
+// The phone frame of the app (layout.css): below 640 px.
+const PHONE_QUERY = '(max-width: 639.98px)';
 const STAGE_LABEL_KEYS: Record<Stage, string> = {
   brief: 'stagesix_header.stage.brief',
   draft: 'stagesix_header.stage.draft',
@@ -447,6 +451,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // Bumped on every explicit open from a list or the Continue card, the draft already open included: the workspace
   // then starts on its Overview step even though it never unmounted. Back, Forward and "Back to the draft" leave it.
   const [openNonce, setOpenNonce] = useState(0);
+  // Phone round, item 8: the list a draft was opened from (Due or Drafts). The draft's Back returns there. A draft
+  // brought in by Back or Forward, or made with New draft, returns to Drafts as before.
+  const [backTo, setBackTo] = useState<'due' | 'drafts'>('drafts');
+  const backToRef = useRef<'due' | 'drafts'>('drafts');
+  backToRef.current = backTo;
+  // The list a press in a list asks from, kept until the switch it asked for shows the draft.
+  const openFromRef = useRef<'due' | 'drafts'>('drafts');
+  // Item 9: the stage each draft was last on in this session, by account and draft id, so Continue opens a draft
+  // where the advocate left it rather than on Overview. Only stage ids are held, never a word of the draft.
+  const lastStageRef = useRef<Map<string, Stage>>(new Map());
   // The new-draft form is closed once drafts exist; it opens on the button beside the heading.
   const [newDraftOpen, setNewDraftOpen] = useState(false);
   const [persistence, setPersistence] = useState<PersistState>('unknown');
@@ -909,6 +923,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // --- The open draft, the view in front of it, and the question that deletes it. Every hook lives here, above the
   // early returns, so the order of the hooks is the same whatever the account is doing.
 
+  // What was typed in Due's Dates sheet and not yet stored, and the writes that failed: held here, above the view
+  // switch and keyed by account and draft, so Back and a move away while a write is on its way lose nothing.
+  const duePending = useDueDatesPending(sessionSub ?? '', drafts.updateMeta);
+
   // The control that opened the open draft, so closing it puts the keyboard back where it came from.
   const openerRef = useRef<HTMLElement | null>(null);
   // The control pressed while another draft was open with pending dictation, kept until the notice is answered.
@@ -1036,6 +1054,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             openerRef.current = opener;
             pendingOpenerRef.current = null;
             setOpenNonce((nonce) => nonce + 1);
+            setBackTo(openFromRef.current);
+          } else {
+            setBackTo('drafts');
           }
           returnFocusToOpener.current = false;
           if (id !== from) openById(id);
@@ -1113,9 +1134,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // previous control), so a list passes the row that was pressed. Without one, the focused control opened it.
       const active = document.activeElement;
       const opener = clicked ?? (active instanceof HTMLElement ? active : null);
+      openFromRef.current = view === 'due' ? 'due' : 'drafts';
       switchToDraft(id, 'brief', opener, 'list');
     },
-    [switchToDraft],
+    [switchToDraft, view],
   );
 
   // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go. It starts on the tab
@@ -1155,6 +1177,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       openById(id);
       setWorkspaceStage(stage);
       if (by === 'list') setOpenNonce((nonce) => nonce + 1);
+      setBackTo(by === 'list' ? openFromRef.current : 'drafts');
       bringDraftToFront();
     });
   }, [pendingOpenId, flushOpenDraft, openById, bringDraftToFront]);
@@ -1188,7 +1211,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (pendingOpenId !== null) goBackButtonRef.current?.focus();
   }, [pendingOpenId]);
 
-  // Closing a draft puts the drafts view in front: the status row and the list are what the advocate works from next.
+  // Closing a draft puts the list it was opened from in front (Due or Drafts): the status row and that list are what
+  // the advocate works from next.
   const closeDraft = useCallback((): void => {
     switchSeq.current += 1;
     setDeleteAsking(false);
@@ -1197,7 +1221,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     openById(null);
     setWorkspaceStage('brief');
     void reload();
-    setView('drafts');
+    setView(backToRef.current);
+    setBackTo('drafts');
     returnFocusToOpener.current = true;
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -1237,8 +1262,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // Closing the draft returns the keyboard to the row that opened it, once the view holding it is in front again.
   // This effect is declared after the scroll-to-top above, so the scroll runs first and the browser's own scroll to the
   // focused row is the last word: the focused row stays in sight instead of being scrolled off the top of the page.
-  // When the opener is gone (the draft was opened from Due, whose view the close leaves), reading starts at the
-  // drafts heading.
+  // When the opener is gone, reading starts at the heading of the list the close returned to (Due or Drafts).
   useEffect(() => {
     if (draftInFront || !returnFocusToOpener.current) return;
     returnFocusToOpener.current = false;
@@ -1247,7 +1271,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       opener.focus();
       return;
     }
-    const heading = document.getElementById('drafts-heading');
+    const heading = document.getElementById(viewRef.current === 'due' ? 'due-heading' : 'drafts-heading');
     if (heading !== null) {
       heading.setAttribute('tabindex', '-1');
       heading.focus();
@@ -1475,7 +1499,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         urgent: last.urgent === true,
       };
   }, [rows]);
-  const continueDated = lastDraft !== null && (lastDraft.dueDate !== null || lastDraft.nextDate !== null);
   // The list is null while the account's store is read, and after a read that failed.
   const loading = drafts.drafts === null && drafts.notice === null;
   const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
@@ -1487,6 +1510,40 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
+
+  // Below 640 px: the phone frame, where Settings carries Sign out (item 8). jsdom without matchMedia is not a phone.
+  const phoneFrame = useWide(PHONE_QUERY);
+
+  // The Dictate session reads body[data-draft-front] to draw its foot mic only while the draft is the page in front:
+  // "on" while the draft is in front, "off" while it is folded (Due, Backup and Settings in front carry no mic) or no
+  // draft is open. The mark is never removed while the app is up, so a reader never sees it flicker away between the
+  // two; only the app's unmount takes it off (agreed with the Dictate session).
+  useEffect(() => {
+    document.body.dataset.draftFront = draftShown ? 'on' : 'off';
+  }, [draftShown]);
+  useEffect(() => () => { delete document.body.dataset.draftFront; }, []);
+
+  // Item 9: one resume control. When the Continue card names the open draft, Continue brings it back where it was
+  // (its stage, step and scroll kept), as "Back to the draft" did. Any other draft opens on the stage it was last on in
+  // this session, else on Brief; its Back returns to Due.
+  const continueDraft = useCallback((id: string): void => {
+    if (openRecord !== null && openRecord.meta.id === id) {
+      setDeleteAsking(false);
+      bringDraftToFront();
+      return;
+    }
+    const stage = sessionSub === null ? undefined : lastStageRef.current.get(`${sessionSub}\u0000${id}`);
+    setDeleteAsking(false);
+    const active = document.activeElement;
+    openFromRef.current = 'due';
+    switchToDraft(id, stage ?? 'brief', active instanceof HTMLElement ? active : null, 'list');
+  }, [openRecord, sessionSub, bringDraftToFront, switchToDraft]);
+
+  // Item 9: the stage the open draft is on, kept for Continue.
+  useEffect(() => {
+    if (drafts.openId === null || sessionSub === null) return;
+    lastStageRef.current.set(`${sessionSub}\u0000${drafts.openId}`, workspaceStage);
+  }, [drafts.openId, sessionSub, workspaceStage]);
 
   // The place the address holds: the view, the draft's own random id when a draft is in front, and its tab. Never a
   // title, a name or any word of the draft. A draft place read on first load keeps its address while it waits.
@@ -1867,6 +1924,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // When the "Draft actions" menu closes (a press outside, Escape, the menu button), the delete question it held is
     // cleared too. The workspace calls this optional prop; it is passed through this spread until the workspace has it.
     onMenuClosed: () => { setDeleteAsking(false); },
+    backTo,
   };
   // The switch beside the fields of the draft is handed down only while the draft is in front. A view in front of it
   // shows the one on the settings screen instead, so the page never holds two boxes that say the same state, and a
@@ -1916,8 +1974,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The bar at the top that says the draft is still open while a view is in front of it, with the one press that
   // brings it back. It is not the drafts view and not the draft: it is the way between them.
+  // Item 9: on Due, when the Continue card names the open draft, Continue is the one way back to it, so the bar is not
+  // drawn there.
+  const continueIsOpen = openRecord !== null && lastDraft !== null && lastDraft.id === openRecord.meta.id;
   const stillOpenBar =
-    openRecord === null || draftShown ? null : (
+    openRecord === null || draftShown || (view === 'due' && continueIsOpen) ? null : (
       <div className="app-banner" role="status">
         <p style={{ margin: 0 }}>{t('drafts.still_open', { title: openRecord.meta.title })}</p>
         <button type="button" className="btn-primary" onClick={bringDraftToFront}>
@@ -1952,10 +2013,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       <section aria-labelledby="settings-heading">
         <h1 id="settings-heading" className="view-heading">{t('nav.settings')}</h1>
         {/* On a phone the header leaves the account's address out; it is read here, under Account. */}
-        {session.email === '' ? null : (
+        {/* Phone round, item 8: on a phone the bar at the top is not drawn inside a draft, so Sign out is here too,
+            under Account. A laptop keeps Sign out in its bar alone and this section as it was. */}
+        {session.email === '' && !phoneFrame ? null : (
           <section aria-labelledby="settings-account-heading" className="settings-account">
             <h2 id="settings-account-heading">{t('polish_shell.account_heading')}</h2>
-            <p style={{ margin: 0, overflowWrap: 'anywhere' }}>{t('polish_shell.signed_in_as', { email: session.email })}</p>
+            {session.email === '' ? null : (
+              <p style={{ margin: 0, overflowWrap: 'anywhere' }}>{t('polish_shell.signed_in_as', { email: session.email })}</p>
+            )}
+            {phoneFrame ? (
+              <button type="button" className="settings-account__signout" style={{ marginTop: 8, minHeight: 48 }} onClick={signOut}>
+                {t('frame.layout.sign_out')}
+              </button>
+            ) : null}
           </section>
         )}
         {/* The full usage meter and the Drive card live here; Due and Drafts carry only one quiet status row. */}
@@ -2109,10 +2179,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
         <ContinueCard
           last={lastDraft}
-          onContinue={openDraft}
+          onContinue={continueDraft}
           onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
         />
-        {loading ? loadingDrafts : <DueList items={rows} today={day} onOpen={openDraft} continueDated={continueDated} />}
+        {loading ? loadingDrafts : (
+          <DueList items={rows} today={day} onOpen={openDraft} onUpdateMeta={drafts.updateMeta} statuses={STATUSES}
+            pending={duePending} />
+        )}
       </section>
     );
 
@@ -2177,6 +2250,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       onSignOut={signOut}
       banner={banner}
       railCompact={draftShown}
+      draftFront={draftShown}
       navInert={draftPanelOpen}
       {...layoutExtra}
     >
