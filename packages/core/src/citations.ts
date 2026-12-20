@@ -557,10 +557,16 @@ export const citationReport = (citation: string): CitationReport | null => {
   if (typeof citation !== 'string') return null
   const key = citationKey(citation).trim()
   if (key === '') return null
-  // A field that carries parallel citations is classified by the first citation it names, matching the way the
-  // order reads a shelf of authorities from left to right.
+  // A field that carries parallel citations is classified by the first citation it names whose report this list
+  // knows, reading left to right, so an unknown first reporter does not hide a later known report.
   const found = findCitations(citation)
-  if (found.length >= 2) return reportOfKey(citationKey(found[0]?.text ?? '').trim())
+  if (found.length >= 2) {
+    for (const span of found) {
+      const report = reportOfKey(citationKey(span.text).trim())
+      if (report !== null) return report
+    }
+    return reportOfKey(key)
+  }
   return reportOfKey(key)
 }
 export const reportName = citationReport

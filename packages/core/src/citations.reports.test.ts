@@ -139,4 +139,18 @@ describe('citationReport', () => {
     expect(citationReport(`${sccCit}; ${neutralCit}`)).toBe('SCC')
     expect(citationReport(`${neutralCit}; ${sccCit}`)).toBe('neutral')
   })
+
+  it('falls through to the first later citation that names a known report', () => {
+    const sccCit = scc(2024, 5, 123)
+    const airCit = air(2024, 'SC', 45)
+    const unknownCit = join('(2031)', 4, 'SCR', 77)
+    // A first citation with an unknown reporter must not hide a later known one.
+    expect(citationReport(`${unknownCit}; ${airCit}`)).toBe('AIR')
+    expect(citationReport(`${unknownCit}; ${sccCit}`)).toBe('SCC')
+    expect(citationReport(`${sccCit} : ${airCit}`)).toBe('SCC')
+    expect(citationReport(`${airCit} : ${sccCit}`)).toBe('AIR')
+    expect(citationReport(`${unknownCit} : ${airCit}`)).toBe('AIR')
+    expect(citationReport(`${airCit} : ${unknownCit}`)).toBe('AIR')
+    expect(citationReport(`${unknownCit}; ${unknownCit}`)).toBeNull()
+  })
 })
