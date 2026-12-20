@@ -178,7 +178,9 @@ const POST: readonly (readonly [string, string])[] = [
   ['ंॅ', 'ँ'],
 ]
 
-const CONS = 'कखगघङचछजझञटठडढणतथदधनपफबभमयरलळवशषसहक़ख़ग़ज़ड़ढ़फ़'
+// Precomposed nukta letters (U+0958-U+095F) are emitted by the key map, while the literal above holds
+// the decomposed forms; both are consonants to the short-i and reph reordering.
+const CONS = 'कखगघङचछजझञटठडढणतथदधनपफबभमयरलळवशषसहक़ख़ग़ज़ड़ढ़फ़\u0958\u0959\u095A\u095B\u095C\u095D\u095E\u095F'
 const IS_CONS = new Set(Array.from(CONS))
 const VOWEL_SIGNS = new Set(Array.from('ािीुूृेैोौ'))
 const MATRA_OR_NASAL = new Set(Array.from('ािीुूृेैोौंँ'))
@@ -252,6 +254,12 @@ const moveShortI = (cps: string[]): string[] => {
       }
       out.push(...cps.slice(index + 1, cursor), 'ि')
       index = cursor
+      continue
+    }
+    // Any other short i (a lone i or one not followed by a consonant) becomes the matra here.
+    if (cps[index] === 'i') {
+      out.push('ि')
+      index += 1
       continue
     }
     out.push(cps[index] ?? '')

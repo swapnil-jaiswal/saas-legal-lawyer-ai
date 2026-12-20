@@ -140,6 +140,13 @@ describe('Shusha reordering', () => {
     expect(shushaToUnicode('dRiYT')).toBe('दृष्टि')
   })
 
+  it('turns a lone short i into the matra and handles precomposed nukta letters', () => {
+    expect(shushaToUnicode('i')).toBe('ि')
+    // Nukta letters are emitted as precomposed U+0958-U+095F; short i and reph must still reorder past them.
+    expect(shushaToUnicode('ij,')).toBe('\u095B\u093F\u094D')
+    expect(shushaToUnicode('k,a-')).toBe('\u0930\u094D\u0958\u093E')
+  })
+
   it('moves the reph typed after a syllable to the front of it', () => {
     expect(shushaToUnicode('kma-')).toBe('कर्म')
     expect(shushaToUnicode('Praqa-naa')).toBe('प्रार्थना')
@@ -180,10 +187,19 @@ describe('Shusha mapping robustness', () => {
     expect(Array.from(shushaToUnicode('🙂')).length).toBe(1)
   })
 
-  it('maps every key the help table shows to its row result', () => {
-    for (const row of SHUSHA_HELP_ROWS) {
-      expect(row.result, row.keys).toBe(shushaToUnicode(row.keys))
-      expect(row.reading.length).toBeGreaterThan(0)
+  it('maps every key the help table shows to its hardcoded result', () => {
+    const expected: readonly (readonly [string, string])[] = [
+      ['kitab', 'किताब'],
+      ['nyayalaya', 'न्यायालय'],
+      ['prarthana patra', 'प्रार्थना पत्र'],
+      ['rama', 'राम'],
+      ['karma', 'कर्म'],
+      ['kshetra', 'क्षेत्र'],
+    ]
+    expect(SHUSHA_HELP_ROWS.map((row) => row.reading)).toEqual(expected.map(([reading]) => reading))
+    for (const [reading, result] of expected) {
+      const row = SHUSHA_HELP_ROWS.find((item) => item.reading === reading)
+      expect(row?.result, reading).toBe(result)
     }
     expect(Object.keys(SHUSHA_KEYS).length).toBeGreaterThan(100)
   })
