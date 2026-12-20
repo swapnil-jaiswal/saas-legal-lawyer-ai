@@ -15,10 +15,21 @@
 // Piece PB1 (the single Dictate bar): the box names itself by the paragraph's label ("Paragraph 4") and gives the
 // Draft stage as its tab, so the bar can bring it on screen. Escape asks first while the bar is dictating into this
 // box as well, because closing the box would take away the target the dictated text is waiting for.
-import { useContext, useEffect, useId, useRef, useState } from 'react';
+//
+// Phone round (items 5 and 6): below 640 px the box grows to its text, from six rows to the space above the keyboard,
+// and its notes read at 14 px (paperSheet.css). The marks the box holds are listed under it by their short names.
+// Review 16: Save checks the citations of the box (citeGuard.ts): a stored mark no longer whole, citation code that is
+// unclosed or brace-damaged, or a new whole mark naming no known passage of the draft stops the save, keeps the box
+// open and lists each problem. The guard never changes the advocate's text by itself: "Keep editing" focuses the box
+// (selecting the first broken code), "Undo my changes to this paragraph" asks once and then puts the stored text
+// back exactly, and "Save without <name>", only when nothing in the box is broken or unknown, saves exactly what the
+// box holds. Review 17: only suspect spans new or changed against the stored text count, and what is left of a stored
+// mark after a cut ("{{cte:au1#p1}}", "s1}}") or a brace too many around one counts as broken.
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
+import type { AuthorityEntry } from '@arzi/core/citations';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { UnsavedChoice } from '../../ui/UnsavedChoice';
@@ -26,6 +37,10 @@ import { UnsavedEditsContext, useReportUnsaved } from '../../app/unsavedEdits';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { useDictationBar } from '../dictation/dictationBar';
 import type { DictationBarPhase } from '../dictation/dictationBar';
+import { useWide } from '../../ui/useWide';
+import { authorityOf, citeMarks, citeProblems, hasCiteProblems, knownPassages, mayDropGone } from './citeGuard';
+import type { CiteProblems } from './citeGuard';
+import './paperSheet.css';
 
 // Phases in which the bar holds a dictation session for its target: the microphone is on, pieces are being written,
 // or the text waits for Insert. A session in 'error' with text stays in 'review', so it is covered too.
@@ -40,7 +55,7 @@ const textRowStyle: CSSProperties = {
 
 const textRowNoLabelStyle: CSSProperties = { ...textRowStyle, gridTemplateColumns: 'minmax(0, 1fr)' };
 
-const labelStyle: CSSProperties = { fontWeight: 600, fontSize: 13, color: 'var(--ink-soft)', textAlign: 'right' };
+const labelStyle: CSSProperties = { fontWeight: 600, fontSize: 'var(--small-text, 13px)', color: 'var(--ink-soft)', textAlign: 'right' };
 
 const bodyStyle: CSSProperties = { minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 
@@ -50,9 +65,38 @@ const boxStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, padding: '6px 8px',
 };
 
-const noteStyle: CSSProperties = { margin: '2px 0 0', fontSize: 12 };
+// The notes' size is in paperSheet.css (.paragraph-editor__note): 12 px on a laptop, 14 px on a phone.
+const noteStyle: CSSProperties = { margin: '2px 0 0' };
 
-const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: 'var(--danger)' };
+const citeListStyle: CSSProperties = { margin: '2px 0 0', paddingInlineStart: 24 };
+
+const problemListStyle: CSSProperties = { margin: '4px 0 0', paddingInlineStart: 24 };
+
+/** Below 640 px: the phone rules of the box (it grows to its text) apply. */
+export const PHONE_QUERY = '(max-width: 639.98px)';
+
+/** Rows of a box on a phone before it grows: at least six lines are always in sight. */
+export const PHONE_MIN_ROWS = 6;
+
+/**
+ * Fits a phone's box to its text: never shorter than its six rows, never taller than the space between the box's top
+ * and the bottom of the visual viewport (the top of the keyboard), less a margin, and scrolling inside once its words
+ * need more. A box opened low on the screen so never runs under the keyboard (review 15).
+ */
+const fitToText = (box: HTMLTextAreaElement): void => {
+  box.style.height = 'auto';
+  const floor = box.offsetHeight;
+  const want = box.scrollHeight + (box.offsetHeight - box.clientHeight);
+  const visual = typeof window === 'undefined' ? null : window.visualViewport ?? null;
+  const view = typeof window === 'undefined' ? 0 : visual?.height ?? window.innerHeight;
+  // The visual viewport's bottom and the box's top, both from the top of the layout viewport.
+  const bottom = (visual?.offsetTop ?? 0) + view;
+  const top = box.getBoundingClientRect().top;
+  const room = view > 0 ? Math.min(view, bottom - top) - 24 : want;
+  box.style.height = `${String(Math.max(floor, Math.min(want, room)))}px`;
+};
+
+const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' };
 
 const choiceStyle: CSSProperties = { marginTop: 8 };
 
@@ -138,11 +182,16 @@ export interface ParagraphEditorProps {
    * and unmounts it). null: nothing to undo. Absent: the editor keeps the snapshot of its own last save, as before.
    */
   undoSnapshot?: ParagraphSnapshot | null;
+  /**
+   * The draft's authorities, so Save can tell a whole mark that names no known passage (review 16). Absent: the list
+   * is not available here, and every whole, well-formed mark is taken as valid.
+   */
+  authorities?: readonly AuthorityEntry[];
 }
 
 export const ParagraphEditor = ({
   paragraph, label, sectionId, sectionTitle, position, closing, openSignal, render, disabled, onSave, onUndo,
-  open, onOpenChange, focusOnOpen = false, onFocused, undoSnapshot,
+  open, onOpenChange, focusOnOpen = false, onFocused, undoSnapshot, authorities,
 }: ParagraphEditorProps) => {
   const t = useT();
   const fieldId = useId();
@@ -188,6 +237,18 @@ export const ParagraphEditor = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [problem, setProblem] = useState(false);
+  // The citation problems Save found in the box, and the exact words they were found in: the save waits for a choice.
+  // `undoAsk`: "Undo my changes to this paragraph" was chosen and asks once before it replaces the words (review 17).
+  const [citeAsk, setCiteAsk] = useState<{ problems: CiteProblems; value: string; undoAsk?: boolean } | null>(null);
+  const undoKeepRef = useRef<HTMLButtonElement | null>(null);
+  // True once "Undo my changes to this paragraph" put the stored words back, for a status line until the words change.
+  const [citeUndone, setCiteUndone] = useState(false);
+  // The passages the draft knows, or null when the list is not available here.
+  const known = useMemo(() => (authorities === undefined ? null : knownPassages(authorities)), [authorities]);
+  // What the box selects once it is focused again by "Keep editing": the first broken code, if any.
+  const selectAfter = useRef<{ start: number; end: number } | null>(null);
+  // Phone rules below 640 px; a laptop keeps its rows as before.
+  const phone = useWide(PHONE_QUERY);
   // One step of undo: the words this box last replaced, held only until the next save or a reload of the card. When
   // the workspace holds it (undoSnapshot given), that one is used and this one stays empty.
   const [ownUndo, setUndo] = useState<ParagraphSnapshot | null>(null);
@@ -265,6 +326,8 @@ export const ParagraphEditor = ({
   // Cancel and Discard: the stored words come back on the screen and the unfinished words in the browser are dropped.
   const discard = (): void => {
     setProblem(false);
+    setCiteAsk(null);
+    setCiteUndone(false);
     unsavedStore?.report(unsavedId, null);
     pendingEdits.delete(key);
     setAsking(false);
@@ -275,8 +338,10 @@ export const ParagraphEditor = ({
   // Stores the words as typed, keeping the box open: only the ends are trimmed, and blank words are refused here, so
   // an edit never empties a paragraph the file has to print. It answers whether the words are stored (or needed no
   // storing): a refusal keeps the box and its words open, so a guarded change of stage or Close does not go ahead.
-  const store = (): boolean => {
-    if (typing === null) return true;
+  // dropGone: the advocate chose "Save without": marks of the stored paragraph that went may stay out, and nothing
+  // else is let through (broken code and unknown marks still stop it).
+  const store = (value: string | null = typing, dropGone = false): boolean => {
+    if (value === null) return true;
     // While the section is busy (being drafted or redrafted) Save is disabled, and every way of saving (Ctrl+Enter,
     // the unsaved choice, a guarded change of stage) refuses the same way: an edit stored now would go into the
     // revision the reply is about to replace. The words stay in the box, and a status line says why.
@@ -284,18 +349,28 @@ export const ParagraphEditor = ({
       setRefusedBusy(true);
       return false;
     }
-    const text = typing.trim();
+    const text = value.trim();
     if (text === '') {
       setProblem(true);
       return false;
     }
     if (text === paragraph.text) {
       setProblem(false);
+      setCiteAsk(null);
       pendingEdits.delete(key);
       return true;
     }
+    // A stored mark no longer whole, broken citation code, or a new mark naming no known passage stops every way of
+    // saving until the advocate chooses; the words stay exactly as they are.
+    const problems = citeProblems(paragraph.text, value, known);
+    if (hasCiteProblems(problems) && !(dropGone && mayDropGone(problems))) {
+      setCiteAsk({ problems, value });
+      setCiteUndone(false);
+      return false;
+    }
+    setCiteAsk(null);
     // The core edit decides the ids of new parts and returns the snapshot for Undo; the box never works them out.
-    const returned = onSave?.(paragraph.id, typing);
+    const returned = onSave?.(paragraph.id, value);
     // The workspace refused the write: the words stay in the box and nothing is reported as saved.
     if (returned === null) return false;
     const before = returned === undefined
@@ -309,8 +384,9 @@ export const ParagraphEditor = ({
   };
 
   // Save stores the words and closes the box.
-  const save = (): boolean => {
-    if (!store()) return false;
+  const save = (value: string | null = typing, dropGone = false): boolean => {
+    if (!store(value, dropGone)) return false;
+    setCiteUndone(false);
     unsavedStore?.report(unsavedId, null);
     setAsking(false);
     setTyping(null);
@@ -320,7 +396,76 @@ export const ParagraphEditor = ({
 
   // Report the unfinished words so the workspace can guard a change of stage or Close; nothing is reported once the
   // words match the stored ones again or the card leaves the screen.
-  useReportUnsaved(unsavedId, pending ? { save, discard } : null);
+  useReportUnsaved(unsavedId, pending ? { save: () => save(), discard } : null);
+
+  // Keep editing: the box takes the focus, with the first broken code (else the first unknown mark) selected so the
+  // advocate can mend it by hand. Nothing in the box changes.
+  const keepEditing = (): void => {
+    if (citeAsk === null) return;
+    const first = citeAsk.problems.malformed[0] ?? citeAsk.problems.unknown[0];
+    setCiteAsk(null);
+    const box = textRef.current;
+    if (box === null) return;
+    box.focus();
+    if (first !== undefined) box.setSelectionRange(first.start, first.end);
+  };
+
+  // Undo my changes to this paragraph asks once first (review 17, Opus n3): every word typed in the box since it was
+  // stored goes, and cannot be had back. Keep editing there is the guard's own Keep editing.
+  const askUndo = (): void => {
+    if (citeAsk === null) return;
+    setCiteAsk({ ...citeAsk, undoAsk: true });
+  };
+  const undoAsking = citeAsk?.undoAsk === true;
+  useEffect(() => {
+    if (undoAsking) undoKeepRef.current?.focus();
+  }, [undoAsking]);
+
+  // Undo, once asked: the stored words go back in the box exactly, the box stays open, and nothing is saved (they are
+  // the stored words already).
+  const undoChanges = (): void => {
+    setCiteAsk(null);
+    selectAfter.current = { start: 0, end: 0 };
+    setTyping(paragraph.text);
+    pendingEdits.delete(key);
+    setCiteUndone(true);
+  };
+
+  // Save without: offered only when marks went and nothing in the box is broken or unknown. It saves exactly the
+  // words the problems were found in.
+  const saveWithout = (): void => {
+    if (citeAsk === null || typing !== citeAsk.value) return;
+    if (!save(typing, true)) textRef.current?.focus();
+  };
+
+  // Phone: the box grows to its text whenever the words change, and again when the keyboard opens or closes.
+  useLayoutEffect(() => {
+    const box = textRef.current;
+    if (box === null) return;
+    if (!phone) {
+      box.style.height = '';
+      return;
+    }
+    fitToText(box);
+  }, [phone, typing]);
+  useEffect(() => {
+    const view = typeof window === 'undefined' ? undefined : window.visualViewport;
+    if (!phone || view === undefined || view === null) return undefined;
+    const refit = (): void => {
+      if (textRef.current !== null) fitToText(textRef.current);
+    };
+    view.addEventListener('resize', refit);
+    return () => view.removeEventListener('resize', refit);
+  }, [phone]);
+  // After Undo, the box takes the focus once it holds the stored words again, with the caret at its start.
+  useEffect(() => {
+    const at = selectAfter.current;
+    const box = textRef.current;
+    if (at === null || box === null) return;
+    selectAfter.current = null;
+    box.focus();
+    box.setSelectionRange(at.start, at.end);
+  }, [typing]);
 
   const edited = paragraph.editedBy === 'advocate';
   // The draft's own text as the card shows it, and the mark that says whose words these are.
@@ -366,6 +511,18 @@ export const ParagraphEditor = ({
     );
   }
 
+  // The whole citation marks the box holds now, listed under it.
+  const marksHeld = citeMarks(typing);
+  // The short name of an authority that broken code names: read from a whole mark of it in the stored paragraph, else
+  // from a known passage of it; null when neither says what it is (the code alone is shown then).
+  const authorityName = (authorityId: string | null): string | null => {
+    if (authorityId === null) return null;
+    const stored = citeMarks(paragraph.text).find(({ mark }) => mark.startsWith(`{{cite:${authorityId}#`));
+    if (stored !== undefined) return render(stored.mark);
+    const passage = known?.get(authorityId)?.values().next().value;
+    return passage === undefined ? null : render(`{{cite:${authorityId}#${passage}}}`);
+  };
+
   return (
     <div>
       <div style={label === undefined ? textRowNoLabelStyle : textRowStyle}>
@@ -382,7 +539,7 @@ export const ParagraphEditor = ({
         ref={textRef}
         className="sheet-text"
         style={boxStyle}
-        rows={Math.min(12, Math.max(3, Math.ceil(typing.length / 60)))}
+        rows={phone ? PHONE_MIN_ROWS : Math.min(12, Math.max(3, Math.ceil(typing.length / 60)))}
         value={typing}
         // While the section is busy (its request in flight) an open box is read-only, not merely unsaveable: a reply
         // that brings new paragraph ids would otherwise strand words typed now. Words typed before Confirm and send
@@ -393,6 +550,9 @@ export const ParagraphEditor = ({
           const value = event.target.value;
           setTyping(value);
           pendingEdits.set(key, value);
+          // Changed words answer the question about a citation afresh: the next Save reads them again.
+          setCiteAsk(null);
+          setCiteUndone(false);
         }}
         onKeyDown={(event) => {
           // Escape is Cancel: with unfinished words or dictation in progress it raises the choice, otherwise it
@@ -410,7 +570,16 @@ export const ParagraphEditor = ({
           }
         }}
       />
-      <p style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
+      <p className="paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
+      {marksHeld.length === 0 ? null : (
+        // Each mark the box holds, by the short name the paper shows, so a code in the box has a meaning.
+        <div className="paragraph-editor__note paragraph-editor__cites" data-cites="">
+          <p id={`${fieldId}-cites`} style={noteStyle}>{t('design_m.cites_in_paragraph')}</p>
+          <ol aria-labelledby={`${fieldId}-cites`} style={citeListStyle}>
+            {marksHeld.map(({ mark, start }) => <li key={`${mark}-${String(start)}`}>{render(mark)}</li>)}
+          </ol>
+        </div>
+      )}
       <div style={rowStyle}>
         <BoxDictation
           boxRef={textRef}
@@ -424,7 +593,7 @@ export const ParagraphEditor = ({
           label={dictationLabel}
           tab="draft"
         />
-        <button type="button" className="btn-primary" onClick={save} disabled={disabled}>
+        <button type="button" className="btn-primary" onClick={() => save()} disabled={disabled}>
           {t('paragraph_edit.save')}
         </button>
         <button type="button" onClick={() => { if (atRisk) { setAsking(true); return; } discard(); }} disabled={disabled}>
@@ -452,10 +621,67 @@ export const ParagraphEditor = ({
           />
         </div>
       ) : null}
+      {citeAsk === null ? null : (
+        // Save stopped: each citation problem in plain words. Nothing is saved, and nothing in the box changes, until
+        // the advocate chooses.
+        <div role="group" aria-labelledby={`${fieldId}-cite-check`} className="callout callout--warn" style={choiceStyle}
+          data-cite-guard="">
+          <p id={`${fieldId}-cite-check`} role="alert" style={{ margin: 0 }}>{t('design_m.cite_check')}</p>
+          <ul style={problemListStyle} data-cite-problems="">
+            {citeAsk.problems.gone.map((mark, index) => (
+              <li key={`gone-${String(index)}`}>{t('design_m.cite_problem_gone', { name: render(mark) })}</li>
+            ))}
+            {citeAsk.problems.malformed.map((span) => {
+              const name = authorityName(authorityOf(span.text));
+              return (
+                <li key={`bad-${String(span.start)}`}>
+                  {name === null
+                    ? t('design_m.cite_problem_malformed', { code: span.text })
+                    : t('design_m.cite_problem_malformed_named', { name, code: span.text })}
+                </li>
+              );
+            })}
+            {citeAsk.problems.unknown.map((entry) => (
+              <li key={`unknown-${String(entry.start)}`}>
+                {entry.authorityKnown
+                  ? t('design_m.cite_problem_unknown_passage', { name: render(entry.mark), code: entry.mark })
+                  : t('design_m.cite_problem_unknown_authority', { code: entry.mark })}
+              </li>
+            ))}
+          </ul>
+          {citeAsk.undoAsk === true ? (
+            // The one question before Undo replaces the words: Undo, or Keep editing (the safe choice, focused).
+            <div role="group" aria-labelledby={`${fieldId}-cite-undo`} data-cite-undo-ask="">
+              <p id={`${fieldId}-cite-undo`} style={{ margin: 0 }}>{t('design_m.cite_undo_ask')}</p>
+              <div style={rowStyle}>
+                <button type="button" onClick={undoChanges}>{t('paragraph_edit.undo')}</button>
+                <button type="button" className="btn-primary" ref={undoKeepRef} onClick={keepEditing}>
+                  {t('design_m.cite_keep_editing')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={rowStyle}>
+              <button type="button" className="btn-primary" onClick={keepEditing}>{t('design_m.cite_keep_editing')}</button>
+              <button type="button" onClick={askUndo}>{t('design_m.cite_undo_changes')}</button>
+              {mayDropGone(citeAsk.problems) && typing === citeAsk.value ? (
+                <button type="button" onClick={saveWithout}>
+                  {t('design_m.cite_save_without', { name: citeAsk.problems.gone.map((mark) => render(mark)).join(', ') })}
+                </button>
+              ) : null}
+            </div>
+          )}
+        </div>
+      )}
+      {citeUndone ? (
+        <p role="status" className="paragraph-editor__note" style={noteStyle} data-cite-undone="">
+          {t('design_m.cite_undone')}
+        </p>
+      ) : null}
       {problem ? <p role="alert" style={problemStyle}>{t('paragraph_edit.blank')}</p> : null}
-      {refusedBusy && disabled ? <p role="status" style={noteStyle}>{t('design_v.save_refused_busy')}</p> : null}
-      <p className="muted" style={noteStyle}>{t('paragraph_edit.marks_kept')}</p>
-      <p className="muted" style={noteStyle}>{t('paragraph_edit.lapse_note')}</p>
+      {refusedBusy && disabled ? <p role="status" className="paragraph-editor__note" style={noteStyle}>{t('design_v.save_refused_busy')}</p> : null}
+      <p className="muted paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.marks_kept')}</p>
+      <p className="muted paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.lapse_note')}</p>
     </div>
   );
 };

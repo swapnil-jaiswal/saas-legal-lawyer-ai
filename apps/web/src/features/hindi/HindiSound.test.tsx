@@ -324,3 +324,63 @@ describe('the switch words of stage 6', () => {
     expect(screen.queryByRole('checkbox', { name: 'Type Hindi by sound' })).toBeNull()
   })
 })
+
+// Phone rules, item 11: below 640 px (max-width: 639.98px) the sound key opens in a sheet instead of stretching the
+// order step; a laptop (640 px and wider) keeps the table inside the step as before.
+describe('the sound key on a phone and on a laptop', () => {
+  const mediaWith = (matches: (query: string) => boolean): typeof window.matchMedia =>
+    ((query: string): MediaQueryList => ({
+      matches: matches(query), media: query, onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList) as typeof window.matchMedia
+  const withMedia = (media: typeof window.matchMedia, run: () => void): void => {
+    const own = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+    Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: media })
+    try {
+      run()
+    } finally {
+      if (own === undefined) Reflect.deleteProperty(window, 'matchMedia')
+      else Object.defineProperty(window, 'matchMedia', own)
+    }
+  }
+
+  it('on a phone opens the sound key in a sheet, the table inside it, and closes it from the sheet', () => {
+    withMedia(mediaWith((query) => query === '(max-width: 639.98px)'), () => {
+      render(<HindiSoundToggle t={t} on={false} onToggle={() => undefined} scheme={HINDI_SOUND_SCHEME} />)
+      fireEvent.click(screen.getByRole('button', { name: '[design_h.hindi.options]' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '[hindi.help.open]' }))
+      const sheet = screen.getByRole('dialog', { name: '[hindi.help.open]' })
+      expect(sheet).toBeDefined()
+      expect(sheet).toHaveAttribute('aria-modal', 'true')
+      expect(sheet.querySelector('table')).not.toBeNull()
+      expect(sheet).toHaveTextContent('[hindi.help.rules]')
+      expect(sheet).toHaveTextContent('[hindi.help.rule.consonants]')
+      // The inline copy is not drawn beside the sheet: the table lives in the sheet alone.
+      expect(screen.getAllByRole('table')).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: '[hindi.help.close]' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByRole('table')).toBeNull()
+    })
+  })
+
+  it('on a laptop keeps the table in the step, with no sheet, and the button closes it again', () => {
+    withMedia(mediaWith((query) => query.startsWith('(min-width')), () => {
+      render(<HindiSoundToggle t={t} on={false} onToggle={() => undefined} scheme={HINDI_SOUND_SCHEME} />)
+      fireEvent.click(screen.getByRole('button', { name: '[design_h.hindi.options]' }))
+      const open = screen.getByRole('button', { name: '[hindi.help.open]' })
+      expect(open).not.toHaveAttribute('aria-haspopup')
+      fireEvent.click(open)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByRole('table')).toBeDefined()
+      const close = screen.getByRole('button', { name: '[hindi.help.close]' })
+      expect(close).toBe(open)
+      fireEvent.click(close)
+      expect(screen.queryByRole('table')).toBeNull()
+    })
+  })
+})

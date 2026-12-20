@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent, ReactNode } from 'react';
 import type { PasteEntryProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { usePhone } from '../entry/usePhone';
 import { ImportEmbeddedContext } from './ImportPanel';
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
@@ -61,9 +62,14 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileHostRef = useRef<HTMLDivElement | null>(null);
+  // Below 640 px (phone rules) the order box is three lines and grows with its text, and "Upload the order" opens the
+  // phone's own file chooser directly instead of a panel with a second paste box (the phone query of entry.css).
+  const phone = usePhone();
   // "Upload the order" sits inside the order box (final polish) and opens the file reader under it; the box itself
-  // stays mounted either way, so nothing typed is lost.
+  // stays mounted either way, so nothing typed is lost. On a phone the press asks for the file chooser itself.
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [pickRequest, setPickRequest] = useState(0);
   const orderId = `${fieldId}-order`;
   const factsId = `${fieldId}-facts`;
   const hintId = `${fieldId}-hint`;
@@ -72,11 +78,38 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   const noteId = `${fieldId}-nothing-sent`;
   const t = useT();
 
+  // The order box grows with what is typed on a phone: three lines at first, then as tall as the words need.
+  useEffect(() => {
+    if (!phone) return;
+    const box = orderRef.current;
+    if (box === null) return;
+    box.style.height = 'auto';
+    // A real browser reports a height; jsdom (no layout) reports 0, and leaves the box to its rows.
+    if (box.scrollHeight > 0) box.style.height = `${box.scrollHeight + 2}px`;
+  }, [orderText, phone]);
+
+  // A phone press on "Upload the order" opens the panel (for its notices and Keep question) and opens the file
+  // chooser itself, once the panel's file input is in the page.
+  useEffect(() => {
+    if (pickRequest === 0 || !uploadOpen) return;
+    const input = fileHostRef.current?.querySelector<HTMLInputElement>('input[type="file"]') ?? null;
+    if (input !== null) input.click();
+  }, [pickRequest, uploadOpen]);
+
+  const uploadPress = (): void => {
+    if (!phone) {
+      setUploadOpen((open) => !open);
+      return;
+    }
+    setUploadOpen(true);
+    setPickRequest((request) => request + 1);
+  };
+
   const canSend = registerHasParty && !busy && !stalePreview;
   const describedBy = [noteId, registerHasParty ? null : hintId, stalePreview ? staleId : null].filter(Boolean).join(' ');
 
   return (
-    <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+    <div className="card entry-flush-phone" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="copy" size={18} />
         {t('stagesix_entry.heading')}
@@ -105,7 +138,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           </label>
           {orderFile === undefined ? null : (
             <button type="button" className="btn-quiet" style={linkButtonStyle} aria-expanded={uploadOpen}
-              aria-controls={uploadId} onClick={() => setUploadOpen((open) => !open)}>
+              aria-controls={uploadId} onClick={uploadPress}>
               <Icon name="upload" size={16} />
               {t('polish_entry.upload_order')}
             </button>
@@ -114,8 +147,9 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         <textarea
           id={orderId}
           ref={orderRef}
+          className="paste-entry__order-box"
           style={controlStyle}
-          rows={8}
+          rows={phone ? 3 : 8}
           value={orderText}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange({ orderText: event.target.value })}
         />
@@ -128,7 +162,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           tab="brief"
         />
         {uploadOpen && orderFile !== undefined ? (
-          <div id={uploadId} style={orderFileStyle}>
+          <div id={uploadId} ref={fileHostRef} style={orderFileStyle}>
             <ImportEmbeddedContext.Provider value={true}>{orderFile}</ImportEmbeddedContext.Provider>
           </div>
         ) : null}

@@ -15,6 +15,7 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
 import { useS2T } from '../authorities/s2Words';
+import { usePhone } from './phoneScreen';
 import './checkDownload.css';
 
 /**
@@ -188,6 +189,19 @@ const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
 /** More empty case-detail fields than this fold behind their count, so a long list never fills the panel. */
 const LONG_DETAILS = 3;
 
+/** The screen a blocked check is repaired on, and the Brief fold where that screen has one. */
+interface Repair {
+  target: string;
+  fold?: string;
+}
+
+/** The repair of a blocked check, shared by the checks row and the phone's red verdict panel. */
+export const repairOf = (id: ExportGateItemId): Repair | undefined => {
+  const target = REPAIR_TARGET[id];
+  if (target === undefined) return undefined;
+  return { target, fold: target === 'entry' ? REPAIR_FOLD[id] : undefined };
+};
+
 const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
 
 const pathStyle: CSSProperties = { ...pageStyle, display: 'block', overflowWrap: 'anywhere' };
@@ -216,7 +230,8 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+// 13 px on a wider screen, 14 px on a phone (--small-text): no 13 px text below 640 px.
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4 };
 
 /**
  * One row of the checks. A blocked or warning check says its name and its status word on one line, then the step to
@@ -235,8 +250,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
   const tone = item.status === 'block' ? 'callout callout--danger' : item.status === 'warn' ? 'callout callout--warn' : '';
   const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
   const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
-  const target = item.status === 'block' ? REPAIR_TARGET[item.id] : undefined;
-  const fold = target === 'entry' ? REPAIR_FOLD[item.id] : undefined;
+  const repair = item.status === 'block' ? repairOf(item.id) : undefined;
   const detailList = placesKey !== undefined && item.detail.length > 0 ? (
     <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
       {item.detail.map((label) => (
@@ -273,14 +287,14 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
             {detailList}
           </Fold>
         ) : detailList}
-        {target !== undefined && onRepair !== undefined ? (
-          <button
-            type="button"
-            style={linkButtonStyle}
-            onClick={() => { if (fold === undefined) onRepair(target); else onRepair(target, fold); }}
-          >
-            {t('design_x.export.fix_in', { tab: t(`workspace.tab.${target}`) })}
-          </button>
+        {repair !== undefined && onRepair !== undefined ? (
+        <button
+          type="button"
+          style={linkButtonStyle}
+          onClick={() => { if (repair.fold === undefined) onRepair(repair.target); else onRepair(repair.target, repair.fold); }}
+        >
+          {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
+        </button>
         ) : null}
       </div>
     </li>
@@ -304,14 +318,35 @@ const verdictLinkStyle: CSSProperties = {
   cursor: 'pointer',
 };
 
+// On a phone the red panel names each blocker under the count, with its repair button beside the name.
+const countStyle: CSSProperties = { margin: 0, font: 'inherit', lineHeight: 'inherit' };
+
+const blockerListStyle: CSSProperties = { ...listStyle, marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 };
+
+const blockerItemStyle: CSSProperties = {
+  ...pageStyle,
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 8,
+};
+
+const blockerNameStyle: CSSProperties = { ...pageStyle, flex: '1 1 auto', fontWeight: 600, fontSize: 16 };
+
+/** A repair button of the phone's red panel: a full 48 px target, never the quiet link the row below uses. */
+const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
+
 /**
  * The verdict line of the screen: ready with the count of things to look at first, or the number of blocked checks.
  * It stands at the very top of the check and download screen (Fable 2 = Astra 6), in serif 22 px.
+ * On a phone the red panel also names each blocker with its repair button (item 3 of the phone round); the laptop
+ * screen keeps its line alone.
  */
-export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string }> = ({
-  gate, notesCount = 0, checksId,
-}) => {
+export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
+  onRepair?(target: string, fold?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
   const t = useT();
+  const phone = usePhone();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
   const verdict = ready
@@ -335,14 +370,40 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
     if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
     target.focus({ preventScroll: true });
   };
+  if (ready) {
+    return <p className="check-verdict callout callout--ok">{verdict}</p>;
+  }
+  const countLine = link ? (
+    <button type="button" className="check-verdict__link" style={verdictLinkStyle} onClick={goToChecks}>
+      {verdict}
+    </button>
+  ) : verdict;
+  if (!phone) {
+    return <p className="check-verdict callout callout--danger">{countLine}</p>;
+  }
   return (
-    <p className={`check-verdict callout ${ready ? 'callout--ok' : 'callout--danger'}`}>
-      {link ? (
-        <button type="button" className="check-verdict__link" style={verdictLinkStyle} onClick={goToChecks}>
-          {verdict}
-        </button>
-      ) : verdict}
-    </p>
+    <div className="check-verdict check-verdict--blocked callout callout--danger">
+      <p className="check-verdict__count" style={countStyle}>{countLine}</p>
+      <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
+        {blocked.map((item) => {
+          const repair = repairOf(item.id);
+          return (
+            <li key={item.id} style={blockerItemStyle}>
+              <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+              {repair === undefined || onRepair === undefined ? null : (
+                <button
+                  type="button"
+                  style={repairButtonStyle}
+                  onClick={() => { if (repair.fold === undefined) onRepair(repair.target); else onRepair(repair.target, repair.fold); }}
+                >
+                  {t('design_m.repair_in', { tab: t(`workspace.tab.${repair.target}`) })}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 };
 
@@ -386,7 +447,7 @@ export const ExportChecks: FC<{
   return (
     <>
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
-      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} />}
+      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} onRepair={onRepair} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
@@ -540,7 +601,7 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
       {/* The file name goes with the button: 13 px, grey, quiet (Fable 2). */}
       {fileName === undefined || fileName === ''
         ? null
-        : <p className="download-file-name" style={{ ...lineStyle, marginTop: 4, fontSize: 13, color: 'var(--ink-soft)' }}>{fileName}</p>}
+        : <p className="download-file-name" style={{ ...lineStyle, marginTop: 4, fontSize: 'var(--small-text, 13px)', color: 'var(--ink-soft)' }}>{fileName}</p>}
     </>
   );
 };

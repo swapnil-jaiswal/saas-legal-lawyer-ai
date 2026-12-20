@@ -83,11 +83,11 @@ interface LocalText {
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0 };
 const legendStyle: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 8 };
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, lineHeight: '20px', marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', lineHeight: '20px', marginBottom: 4 };
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, padding: '6px 8px', fontSize: 16,
 };
-const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: 'var(--danger)' };
+const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' };
 const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
 const pairStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, minWidth: 0 };
 const pairFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 120px' };

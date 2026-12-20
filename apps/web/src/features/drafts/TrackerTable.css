@@ -41,7 +41,7 @@
     content: attr(data-label);
     display: block;
     margin-bottom: 2px;
-    font-size: 12px;
+    font-size: var(--small-text, 13px);
     font-weight: 600;
     color: var(--ink-soft);
   }

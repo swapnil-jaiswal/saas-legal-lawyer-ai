@@ -40,7 +40,7 @@ const rowMainStyle: CSSProperties = {
 
 const nameStyle: CSSProperties = { fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' };
 
-const maskStyle: CSSProperties = { fontSize: 12, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
+const maskStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)', color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
 
 const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -107,6 +107,8 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   const t = useT();
   const ordered = byOrder(parties);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // The party Add just made, while its sheet is open: only that sheet puts the focus in the name.
+  const [addingId, setAddingId] = useState<string | null>(null);
   const editRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const returnFocusId = useRef<string | null>(null);
   const focusAdd = useRef(false);
@@ -156,11 +158,13 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
 
   const openEdit = (id: string) => {
     returnFocusId.current = null;
+    setAddingId(null);
     setEditingId(id);
   };
 
   const closeEdit = () => {
     returnFocusId.current = editingId;
+    setAddingId(null);
     setEditingId(null);
   };
 
@@ -173,6 +177,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
       roleChosen: false };
     emit([...ordered, added]);
     returnFocusId.current = null;
+    setAddingId(id);
     setEditingId(id);
   };
 
@@ -197,7 +202,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
         <Icon name="users" size={18} />
         {t('design_m.party_register')}
       </h3>
-      <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>
+      <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>
         {t('parties.register.mask_note')}
       </p>
       {ordered.length === 0 ? (
@@ -223,6 +228,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
         open={editing !== null}
         party={editing}
         roleChosen={editingRoleChosen}
+        adding={editing !== null && editing.id === addingId}
         onPatch={(change) => {
           if (editing !== null) patch(editing.id, change);
         }}

@@ -12,7 +12,7 @@ describe('SignInScreen', () => {
     expect(renderGoogleButton.mock.calls[0]?.[0]).toBeInstanceOf(HTMLDivElement);
   });
 
-  it('states that names are masked before anything leaves this computer, and the Google button is navy', () => {
+  it('states that names are masked before anything leaves this device, and the Google button is navy', () => {
     render(
       <SignInScreen
         status="signed_out"
@@ -20,7 +20,8 @@ describe('SignInScreen', () => {
         oneSignIn={{ notice: null, onBegin: vi.fn(), onChoose: vi.fn() }}
       />,
     );
-    expect(screen.getByText('Names are masked before anything leaves this computer.')).toBeInTheDocument();
+    // Astra 15: the line says "this device", not "this computer".
+    expect(screen.getByText('Names are masked before anything leaves this device.')).toBeInTheDocument();
     const google = screen.getByRole('button', { name: 'Continue with Google' });
     expect(google.getAttribute('style')).toContain('background: var(--accent)');
     const card = document.querySelector('main.sign-in');

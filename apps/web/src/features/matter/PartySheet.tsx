@@ -30,7 +30,7 @@ const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: 
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -168,6 +168,9 @@ export interface PartySheetProps {
   /** Moving and removing live in the sheet (final polish); absent, the sheet draws no such buttons. */
   onMove?(by: -1 | 1): void;
   onRemove?(): void;
+  /** True only for the party Add just made: then, and only then, opening the sheet puts the focus in the name. An old
+   *  party opened with Edit never gets the keyboard, even when its name is still empty. */
+  adding?: boolean;
 }
 
 const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
@@ -175,7 +178,7 @@ const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
 
 export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
-  canMoveDown = false, onMove, onRemove }: PartySheetProps) => {
+  canMoveDown = false, onMove, onRemove, adding = false }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
   const nameLabelId = useId();
@@ -189,9 +192,14 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode
   // Without the prop the stored party decides: an older draft has no flag, so its role reads as chosen.
   const chosen = roleChosen ?? party?.roleChosen !== false;
 
-  // Opening the sheet puts the focus in the name, including right after "Add party".
+  // Opening the sheet puts the focus in the name only for a party being added, where the name is the first thing to
+  // type. Opening a party to look at it or to change anything else leaves the focus on the sheet's heading, so the
+  // keyboard does not rise over the sheet (Astra 13). Being added is said by the caller (adding), never guessed from
+  // an empty name: an old party whose name was left empty, opened with Edit, is not being added.
+  const addingRef = useRef(false);
+  addingRef.current = adding;
   useEffect(() => {
-    if (open && partyId !== null) nameRef.current?.focus();
+    if (open && partyId !== null && addingRef.current) nameRef.current?.focus();
   }, [open, partyId]);
 
   useEffect(() => {
@@ -341,7 +349,10 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode
               </>
             )}
             {onRemove === undefined ? null : (
-              <button type="button" style={buttonStyle} ref={removeRef} onClick={() => { setConfirmingRemove(true); }}>
+              // On a phone Remove drops to its own line under Move up and Move down (item 12); on a laptop it stands
+              // in the same row as before. flexBasis is read from --party-remove-basis, set for phones only.
+              <button type="button" style={{ ...buttonStyle, flexBasis: 'var(--party-remove-basis, auto)' }} ref={removeRef}
+                onClick={() => { setConfirmingRemove(true); }}>
                 <Icon name="trash-2" size={16} />
                 {t('parties.register.remove')}
               </button>

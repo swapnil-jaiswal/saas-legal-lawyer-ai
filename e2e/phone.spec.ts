@@ -240,6 +240,22 @@ const editFirstParty = async (page: Page, spellings: string[], description?: str
   await expect(sheet).toBeHidden();
 };
 
+/** Reads the order through "Upload the order": a phone opens the file chooser itself, a wider screen pastes text. */
+const importOrder = async (page: Page, width: number, text: string): Promise<void> => {
+  if (width < 640) {
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: 'Upload the order' }).click(),
+    ]);
+    await chooser.setFiles({ name: 'invented-order.txt', mimeType: 'text/plain', buffer: Buffer.from(text) });
+  } else {
+    await page.getByRole('button', { name: 'Upload the order' }).click();
+    await page.getByLabel('Paste text').fill(text);
+    await page.getByRole('button', { name: 'Import pasted text' }).click();
+  }
+  await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
+};
+
 /** Entry, interview and preview, then the extraction; the answer makes one fact, which is confirmed. */
 const sendMatter = async (page: Page): Promise<void> => {
   await openStep(page, 'The order and the facts');
@@ -465,14 +481,16 @@ for (const size of SIZES) {
     await page.getByLabel('Attached', { exact: true }).last().check();
 
     // The import panel sits behind "Upload the order" inside the order box; it asks a question before keeping text.
-    await page.getByRole('button', { name: 'Upload the order' }).click();
-    await page.getByLabel('Paste text').fill(`${NAME_B} signed the invented order.`);
-    await page.getByRole('button', { name: 'Import pasted text' }).click();
-    await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
+    // On a phone the press opens the file chooser itself, with no second paste box (item 11 of the mobile review).
+    await importOrder(page, size.width, `${NAME_B} signed the invented order.`);
 
     await expectPhoneScreen(page, size.width, `Entry ${size.label}`);
     await expectFocusReachable(page, page.getByLabel('Bare facts'), `Entry ${size.label}`);
-    await expectFocusReachable(page, page.getByLabel('Paste text'), `Entry ${size.label} lower down`);
+    if (size.width < 640) {
+      await expectFocusReachable(page, page.getByLabel('Impugned order'), `Entry ${size.label} upload`);
+    } else {
+      await expectFocusReachable(page, page.getByLabel('Paste text'), `Entry ${size.label} lower down`);
+    }
   });
 }
 
@@ -722,10 +740,7 @@ for (const size of SIZES) {
     await page.getByRole('button', { name: 'Add annexure' }).click();
     await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
-    await page.getByRole('button', { name: 'Upload the order' }).click();
-    await page.getByLabel('Paste text').fill(`${NAME_B} signed the invented order.`);
-    await page.getByRole('button', { name: 'Import pasted text' }).click();
-    await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
+    await importOrder(page, size.width, `${NAME_B} signed the invented order.`);
     await walk('Entry');
     // The imported text is kept, so the export gate below has nothing left to wait for.
     await page.getByRole('button', { name: 'Keep imported text' }).click();

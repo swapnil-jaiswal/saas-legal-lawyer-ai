@@ -6,9 +6,15 @@
 // document's sections in catalogue order, with every paragraph text passed through `render` and its label from
 // `labels`, as the section cards draw them. Only a model-built section offers "Draft this section": the sections
 // put together by code say where they come from instead.
+//
+// Phone round (item 4 and 5): "Review <section>" at the top takes the reader to the first section that waits for
+// approval, with the keyboard closed; each Outline row is a 48 px button that jumps to its section; below 640 px the
+// sheet runs edge to edge (paperSheet.css). While an editor of a section is open, its Approve is a quiet button that
+// asks to save or cancel first.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
+import type { AuthorityEntry } from '@arzi/core/citations';
 import type { Basis, MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { CourtTemplateV1, IndexColumnKey } from '@arzi/core/courtFormat';
@@ -126,6 +132,8 @@ export interface PaperSheetProps extends PaperCitationLinkProps {
    * citation into navy underlined words that open the authority; a marker of an authority not on the list stays text.
    */
   isListedAuthority?(authorityId: string): boolean;
+  /** The draft's authorities, for the citation check on a paragraph's Save (review 16). Absent: not checked. */
+  authorities?: readonly AuthorityEntry[];
 }
 
 /**
@@ -206,6 +214,24 @@ const focusOnPaper = (root: HTMLElement, key: string, sectionId: string): void =
   target.focus();
 };
 
+/**
+ * Takes the reader to a section of the paper: any open keyboard closes (the focused box lets go), the section's top
+ * comes into view and its heading (or, for a one-row empty section, the section) takes the focus without a scroll of
+ * its own, so a screen reader lands there too.
+ */
+const jumpToSection = (root: HTMLElement | null, sectionId: string): void => {
+  if (root === null) return;
+  const section = Array.from(root.querySelectorAll<HTMLElement>('[data-paper-section]'))
+    .find((el) => el.dataset.paperSection === sectionId);
+  if (section === undefined) return;
+  const active = globalThis.document.activeElement;
+  if (active instanceof HTMLElement && active !== globalThis.document.body) active.blur();
+  const target = section.querySelector<HTMLElement>('[data-return-section]') ?? section;
+  if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+  if (typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
+  target.focus({ preventScroll: true });
+};
+
 const statusKey = (draft: SectionDraft | undefined, hasText: boolean): string => {
   if (!hasText) return 'stagesix_paper.status_not_drafted';
   if (draft?.status === 'approved') return 'sections.approved';
@@ -215,7 +241,7 @@ const statusKey = (draft: SectionDraft | undefined, hasText: boolean): string =>
 export function PaperSheet({
   catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, chronology, listOfDates, onAddDates,
   onApprove, onSetBasis, onOpenAuthority, isListedAuthority, busy = null, returnTo = null,
-  onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf,
+  onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf, authorities,
 }: PaperSheetProps) {
   const t = useT();
   // Catalogue order is the order on the page: filter, never sort.
@@ -264,6 +290,16 @@ export function PaperSheet({
   useEffect(() => {
     if (focusEditor !== null && !focusEditorShown) setFocusEditor(null);
   }, [focusEditor, focusEditorShown]);
+  // The section whose Approve was pressed while one of its paragraphs was open in its editor: a line asks to save or
+  // cancel that paragraph first. It goes once no editor of that section is open.
+  const [approveAsk, setApproveAsk] = useState<string | null>(null);
+  const sectionEditing = (sectionId: string): boolean => onEditParagraph !== undefined
+    && editing.some((open) => open.sectionId === sectionId);
+  // The question goes with the last open editor of its section, so a later editor never brings an old one back.
+  const askStands = approveAsk !== null && sectionEditing(approveAsk);
+  useEffect(() => {
+    if (approveAsk !== null && !askStands) setApproveAsk(null);
+  }, [approveAsk, askStands]);
   useEffect(() => {
     const root = sheetRef.current;
     if (refocus === null || root === null) return;
@@ -280,8 +316,12 @@ export function PaperSheet({
           const hasText = hasTextOf(spec);
           return (
             <li key={spec.id} className="paper-sheet__outline-item">
-              <span className="paper-sheet__outline-title">{titleInLang(t, spec.title)}</span>
-              <span className="paper-sheet__outline-status">{t(statusKey(sections[spec.id], hasText))}</span>
+              {/* A 48 px button that jumps to its section on the paper; its words are the row's, as before. */}
+              <button type="button" className="paper-sheet__outline-jump" style={{ minHeight: 48 }}
+                data-outline={spec.id} onClick={() => jumpToSection(sheetRef.current, spec.id)}>
+                <span className="paper-sheet__outline-title">{titleInLang(t, spec.title)}</span>
+                <span className="paper-sheet__outline-status">{t(statusKey(sections[spec.id], hasText))}</span>
+              </button>
             </li>
           );
         })}
@@ -298,6 +338,13 @@ export function PaperSheet({
       )}
       <article ref={sheetRef} className="paper-sheet" aria-label={t('stagesix_paper.view_reading')}>
         <p className="paper-sheet__label">{t('stagesix_paper.reading_label')}</p>
+        {firstAwaiting === undefined ? null : (
+          // The way to the words that wait for approval: a plain button, so the section's Approve stays the one navy.
+          <button type="button" className="paper-sheet__review" style={{ minHeight: 48 }}
+            data-review={firstAwaiting.id} onClick={() => jumpToSection(sheetRef.current, firstAwaiting.id)}>
+            {t('design_m.review_section', { section: titleInLang(t, firstAwaiting.title) })}
+          </button>
+        )}
         {next === undefined ? null : (
           <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
             style={{ minHeight: 44 }}
@@ -317,7 +364,7 @@ export function PaperSheet({
           if (paragraphs.length === 0 && spec.source === 'model') {
             return (
               <section key={spec.id} className="paper-sheet__section paper-sheet__empty-row" aria-label={title}
-                style={{ minHeight: 56 }}>
+                data-paper-section={spec.id} style={{ minHeight: 56 }}>
                 <p className="paper-sheet__empty">{t('polish_paper.section_not_drafted', { section: title })}</p>
                 <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 44 }}
                   data-return={`${spec.id}:`} onClick={() => onOpenSection(spec.id)}>
@@ -345,8 +392,8 @@ export function PaperSheet({
               </div>
             );
             return (
-              <section key={spec.id} className="paper-sheet__section" aria-label={title}>
-                <h2 className="paper-sheet__heading">{heading}</h2>
+              <section key={spec.id} className="paper-sheet__section" aria-label={title} data-paper-section={spec.id}>
+                <h2 className="paper-sheet__heading" data-return-section={spec.id}>{heading}</h2>
                 {dates.rows.length === 0 ? (waiting ?? (
                   <div className="paper-sheet__empty-row" style={{ minHeight: 56 }}>
                     <p className="paper-sheet__empty">{t('polish_paper.no_dates')}</p>
@@ -389,7 +436,7 @@ export function PaperSheet({
           all.forEach((p, at) => { if (p.text.trim() !== '') lastPrinted = at; });
           const sectionHasLabels = all.some((p) => labels.has(p.id));
           return (
-            <section key={spec.id} className="paper-sheet__section" aria-label={title}>
+            <section key={spec.id} className="paper-sheet__section" aria-label={title} data-paper-section={spec.id}>
               <h2 className="paper-sheet__heading" data-return-section={spec.id}>{title}</h2>
               {paragraphs.length === 0 ? (
                 <p className="paper-sheet__empty">{t('stagesix_paper.code_section_note')}</p>
@@ -442,6 +489,7 @@ export function PaperSheet({
                         onUndo={onUndoParagraphEdit === undefined ? undefined
                           : (paragraphId, before) => onUndoParagraphEdit(spec.id, paragraphId, before)}
                         {...(undoOf === undefined ? {} : { undoSnapshot: undoOf(spec.id, paragraph.id) })}
+                        {...(authorities === undefined ? {} : { authorities })}
                         open
                         focusOnOpen={focusEditor === rowKey}
                         onFocused={() => setFocusEditor((current) => (current === rowKey ? null : current))}
@@ -518,9 +566,15 @@ export function PaperSheet({
                   {draft?.status === 'approved' ? (
                     <span className="paper-sheet__approved">{t('sections.approved')}</span>
                   ) : (
-                    <button type="button" className={firstAwaiting?.id === spec.id ? 'btn-primary' : undefined}
-                      style={{ minHeight: 44 }} disabled={busy === spec.id}
-                      onClick={() => onApprove(spec.id)}>
+                    // While an editor of this section is open, Approve is a quiet outline button and asks first.
+                    <button type="button"
+                      className={firstAwaiting?.id === spec.id && !sectionEditing(spec.id) ? 'btn-primary' : undefined}
+                      style={{ minHeight: 44 }} disabled={busy === spec.id} data-approve={spec.id}
+                      onClick={() => {
+                        if (sectionEditing(spec.id)) { setApproveAsk(spec.id); return; }
+                        setApproveAsk(null);
+                        onApprove(spec.id);
+                      }}>
                       {t('polish_paper.approve_named', { section: title })}
                     </button>
                   )}
@@ -528,6 +582,19 @@ export function PaperSheet({
                     onClick={() => onOpenSection(spec.id)}>
                     {t('polish_paper.change_section')}
                   </button>
+                  {approveAsk === spec.id && sectionEditing(spec.id) && draft?.status !== 'approved' ? (
+                    <div className="paper-sheet__approve-ask">
+                      <p role="alert" className="paper-sheet__approve-ask-line">
+                        {t('design_m.approve_wait_editor', { section: title })}
+                      </p>
+                      <button type="button" style={{ minHeight: 44 }} onClick={() => {
+                        const root = sheetRef.current;
+                        if (root !== null) focusOnPaper(root, `${spec.id}:`, spec.id);
+                      }}>
+                        {t('design_m.go_to_open_paragraph')}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </section>

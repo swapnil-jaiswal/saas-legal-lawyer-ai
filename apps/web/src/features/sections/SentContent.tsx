@@ -30,10 +30,10 @@ const itemStyle: CSSProperties = { ...textStyle, margin: '0 0 6px' };
 const sourceStyle: CSSProperties = {
   display: 'block', margin: '2px 0 0', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere',
 };
-// The exact body, in the box the preview has always shown: 13px, a small scroll area, wrapping inside the sheet.
+// The exact body, in the box the preview has always shown: var(--small-text) (13 px on a laptop, 14 on a phone), a small scroll area, wrapping inside the sheet.
 const technicalStyle: CSSProperties = {
   margin: 0, padding: 8, maxHeight: 240, overflow: 'auto', maxWidth: '100%',
-  overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', fontSize: 13, background: 'var(--neutral-bg)',
+  overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', fontSize: 'var(--small-text, 13px)', background: 'var(--neutral-bg)',
 };
 
 type Rec = Record<string, unknown>;

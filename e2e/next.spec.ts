@@ -433,7 +433,9 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   const title = 'Invented Hindi notice';
   await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   await pickDocType(page, NOTICE);
-  // The new-draft form now carries the draft language itself and starts on English: Hindi is chosen here.
+  // The new-draft form now carries the draft language itself and starts on English: Hindi is chosen here, in the
+  // "More choices" fold, which starts closed (item 12 of the phone review).
+  await page.getByRole('button', { name: 'More choices' }).click();
   await page.getByRole('radio', { name: 'हिन्दी', exact: true }).check();
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');

@@ -134,11 +134,11 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
         <Icon name="shield-check" size={18} />
         {t('sections.preview.heading')}
       </h3>
-      <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>
+      <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>
         {t('sections.preview.masked_note')}
       </p>
       {/* A Hindi draft asks the model for Hindi text. The advocate is told in plain words, before anything is sent. */}
-      {hindi ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>{t('sections.preview.language_hi')}</p> : null}
+      {hindi ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.language_hi')}</p> : null}
       {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {numbers.length === 0 ? null : (

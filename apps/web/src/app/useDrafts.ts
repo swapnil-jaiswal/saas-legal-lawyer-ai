@@ -109,7 +109,8 @@ export interface DraftsApi {
   isOpen(store: DraftStore): boolean;
   /** Writes a new draft and answers its id once the list holds it; null when it was not written. */
   createDraft(input: NewDraftInput): Promise<string | null>;
-  updateMeta(id: string, patch: MetaPatch): Promise<void>;
+  /** Writes the change; answers true once it is stored, false when it was not (the notice then says why). */
+  updateMeta(id: string, patch: MetaPatch): Promise<boolean>;
   removeDraft(id: string): Promise<void>;
   connectDrive(): void;
   syncNow(): void;
@@ -376,9 +377,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   );
 
   const updateMeta = useCallback(
-    async (id: string, patch: MetaPatch): Promise<void> => {
+    async (id: string, patch: MetaPatch): Promise<boolean> => {
       const current = accountRef.current;
-      if (current === null) return;
+      if (current === null) return false;
       setUnsaved(null);
 
       // The versions the row in the list was loaded with; the first try writes
@@ -388,16 +389,16 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       for (let tries = 0; tries < MAX_WRITE_ATTEMPTS; tries += 1) {
         try {
           const loaded: DraftRecord | null = await current.store.get(id);
-          if (accountRef.current?.generation !== current.generation) return;
+          if (accountRef.current?.generation !== current.generation) return false;
 
           // The draft this tab still shows is gone or deleted: the change is never reported
           // as saved. The list is refreshed and the typed text stays on screen to be copied.
           if (loaded === null || loaded.meta.deleted) {
             await reload();
-            if (accountRef.current?.generation !== current.generation) return;
+            if (accountRef.current?.generation !== current.generation) return false;
             setUnsaved(describePatch(patch));
             setNotice(DRAFT_DELETED_ELSEWHERE);
-            return;
+            return false;
           }
 
           const next: DraftRecord = {
@@ -408,21 +409,22 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
             tries === 0 && loadedVersions !== undefined ? { ...loadedVersions } : { ...loaded.meta.versions };
 
           const written = await current.store.replaceIf(id, expected, next);
-          if (accountRef.current?.generation !== current.generation) return;
+          if (accountRef.current?.generation !== current.generation) return false;
           if (written) {
             setNotice(null);
             setUnsaved(null);
             await reload();
-            return;
+            return true;
           }
           // Someone else saved first: read the fresh record and apply the same change to it.
         } catch {
           if (accountRef.current?.generation === current.generation) setNotice(CHANGE_NOT_SAVED);
-          return;
+          return false;
         }
       }
 
       setNotice(CHANGE_NOT_SAVED);
+      return false;
     },
     [now, reload],
   );
