@@ -21,6 +21,7 @@ import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
+import { matchingTitleVariant } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -243,6 +244,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   if (definition === null) throw new Error(`unknown document type: ${i.document}`);
   const slots: readonly ResolvedSlot[] = resolveSlots(definition);
   const sectionDefs = new Map(definition.sections.map((section) => [section.key, section]));
+  const titleVariant = matchingTitleVariant(definition, m.docAnswers);
 
   // Applications, appeals and notices print the provision they are filed under as a centred line UNDER <answer>.
   // The answer is the advocate's own: when it is empty the line prints the app's blank and warns, and no provision
@@ -781,6 +783,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     version: 1,
     document: i.document,
     title: i.title,
+    ...(titleVariant === null ? {} : { documentTitle: titleVariant.title }),
     templateId: t.id,
     templateRevision: t.revision,
     paperSize: i.paperSize,

@@ -710,7 +710,7 @@ function rootRelsXml(custom: boolean): string {
 // typed), the language is the file's own, and created and modified are the time the file was built. The author stays
 // empty: no person's name and no model's name is written here or anywhere else in the package.
 function corePropsXml(doc: CaseDocument, language: DraftLanguageSettings | null): string {
-  const title = definitionFor(doc.document)?.title ?? doc.document;
+  const title = doc.documentTitle ?? definitionFor(doc.document)?.title ?? doc.document;
   const lang = language !== null && language.language === 'hi' ? 'hi-IN' : 'en-IN';
   const time = escapeXml(doc.builtAt);
   return `${XML_DECL}<cp:coreProperties xmlns:cp="${CORE_NS}" xmlns:dc="${DC_NS}" xmlns:dcterms="${DCTERMS_NS}"`
