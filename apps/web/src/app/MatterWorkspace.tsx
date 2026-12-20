@@ -90,7 +90,8 @@ import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
-import { docTypeName } from '../features/doctype/docTypeName';
+import { docTypeName, docTypeDisplayTitle } from '../features/doctype/docTypeName';
+import { DocQuestionsPanel } from '../features/doctype/DocQuestionsPanel';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { sectionName } from '../features/questions/questionGroups';
@@ -475,10 +476,11 @@ const V1_DOCUMENT_KEYS: readonly { id: DocumentId; labelKey: string }[] = [
 ];
 
 /** The document tabs of one draft: a petition keeps both version 1 documents, any other type has only itself. */
-const documentsFor = (docType: DocumentId, t: T): readonly DocumentChoice[] => {
+const documentsFor = (docType: DocumentId, t: T, answers?: Readonly<Record<string, string | boolean>>):
+  readonly DocumentChoice[] => {
   if (docType === 'petition') return V1_DOCUMENT_KEYS.map((entry) => ({ id: entry.id, label: t(entry.labelKey) }));
   const definition = definitionFor(docType);
-  return definition === null ? [] : [{ id: definition.id, label: docTypeName(definition.id, t) }];
+  return definition === null ? [] : [{ id: definition.id, label: docTypeDisplayTitle(definition, answers, t) }];
 };
 
 /** The stored interface language, read once when the workspace opens. A browser that refuses storage reads English. */
@@ -519,15 +521,16 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair }: { t: T;
-  definition: DocTypeDefinition; exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair }: { t: T;
+  definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
+  exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
   onRepair?(target: string, fold?: string): void }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
-        {t('doctype.label')}: <strong>{docTypeName(definition.id, t)}</strong>
+        {t('doctype.label')}: <strong>{docTypeDisplayTitle(definition, answers, t)}</strong>
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
 
@@ -1222,7 +1225,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [document, guard, isAsking, setStage]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
-  const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
+  const documentChoices = useMemo(() => documentsFor(docType, t, matter.docAnswers),
+    [docType, t, matter.docAnswers]);
   // The stay application of a petition draft is the one other file of the same draft: it keeps its own before-filing
   // ticks. Any other type's one document, including a draft filed as a stay application, keeps them in filingChecks.
   const stayDocument = document === 'stay' && docType === 'petition';
@@ -1983,7 +1987,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const target = order.find((el) => el !== null && el.isConnected && el.closest('[hidden]') === null);
     target?.focus();
   }, [autosave.notice, autosave.conflictCopyId]);
-  const headerType = docTypeName(docType, t);
+  const headerType = definition === null ? docTypeName(docType, t) : docTypeDisplayTitle(definition, matter.docAnswers, t);
   const headerCourt = (matter.caseDetails?.court ?? initial.meta.court ?? '').trim();
   const saveWhy = saveState === 'not_saved' ? focusSaveWhy : undefined;
   const viewerEntry = authorities.viewer.authorityId === null ? null
@@ -2272,17 +2276,29 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       id: 'questions' as const,
       status: stepStatusOf('questions', matter, extraStatus),
       content: (
-        <Interview
-          answers={matter.interview}
-          mode={matter.entryMode}
-          onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
-          onAnswer={(answer) => edit({
-            ...matter,
-            interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
-          })}
-          stay={matter.stay}
-          onStayChange={(stay) => edit({ ...matter, stay })}
-        />
+        <>
+          <Interview
+            answers={matter.interview}
+            mode={matter.entryMode}
+            onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
+            onAnswer={(answer) => edit({
+              ...matter,
+              interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
+            })}
+            stay={matter.stay}
+            onStayChange={(stay) => edit({ ...matter, stay })}
+          />
+          {definition === null ? null : (
+            <DocQuestionsPanel
+              definition={definition}
+              answers={matter.docAnswers ?? {}}
+              onChange={(key, value) => edit({
+                ...matter,
+                docAnswers: { ...(matter.docAnswers ?? {}), [key]: value },
+              })}
+            />
+          )}
+        </>
       ),
     },
     {
@@ -2838,7 +2854,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             />
           ) : (
             <>
-              <DocTypeExport t={t} definition={definition} exporter={exporter}
+              <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review

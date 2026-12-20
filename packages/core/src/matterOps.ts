@@ -56,7 +56,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'draftLanguage', 'draftNumerals',
-  'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
+  'docAnswers', 'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -467,6 +467,20 @@ const parseDateValues = (value: unknown): Record<string, string> | null => {
   return out
 }
 
+// Answers to a document type's questions (DocQuestion, doctype.ts). A value is text or true or false; a malformed
+// key or value is dropped on its own and never refuses the matter, so a draft saved in a later build still opens.
+// An absent field writes nothing, so a draft saved before it saves back exactly as it was.
+const parseDocAnswers = (value: unknown): Record<string, string | boolean> | null => {
+  if (!isRecord(value)) return null
+  const out: Record<string, string | boolean> = {}
+  for (const [key, held] of Object.entries(value)) {
+    if (GUARDED_KEYS.has(key)) continue
+    if (typeof held !== 'string' && typeof held !== 'boolean') continue
+    out[key] = held
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
+
 // The ticks of the "Before filing" checklist. A tick is kept only when the checklist of this matter's document type
 // names it, so a stored tick that names nothing is dropped here; a duplicate, a value that is not text and everything
 // past the cap are dropped too. The field is never refused: a body that opens is worth more than a tick of a list
@@ -545,6 +559,8 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (isDocTypeId(body.docTypeId)) matter.docTypeId = body.docTypeId
   const dateValues = parseDateValues(body.dateValues)
   if (dateValues !== null) matter.dateValues = dateValues
+  const docAnswers = parseDocAnswers(body.docAnswers)
+  if (docAnswers !== null) matter.docAnswers = docAnswers
   if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
   // The ticks are read against the type this matter is filed as, which the docTypeId check above has settled: a matter
