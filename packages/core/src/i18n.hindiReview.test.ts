@@ -15,6 +15,7 @@ const EXPECTED: Record<string, string> = {
   'defect_checks.built_in_heading': 'अंतर्निहित जाँचें',
   'defect_checks.built_in_empty': 'इस संस्करण में कोई अंतर्निहित जाँच नहीं है।',
   'defect_checks.list_label': 'रजिस्ट्री दोषों की जाँचें',
+  'defect_checks.own_list_label': 'आपकी अपनी दोषों की जाँचें',
   'stay_title.ph_application_number': 'स्थगन आवेदन की अपनी संख्या',
   'stay_title.ph_case_number': 'मुख्य वाद की संख्या',
   'stay_title.unknown_placeholder': 'यह शीर्षक {token} को नहीं भरता। वह खाली पंक्ति के रूप में छपेगा।',

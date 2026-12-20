@@ -27,5 +27,5 @@ export const defectChecksWords: UiCatalogue = {
   'defect_checks.enabled': { en: 'Show in the checklist', hi: 'सूची में दिखाएँ' },
   'defect_checks.title_required': { en: 'Enter a short title first.', hi: 'पहले एक छोटा शीर्षक लिखें।' },
   'defect_checks.list_label': { en: 'Registry defect checks', hi: 'रजिस्ट्री दोषों की जाँचें' },
-  'defect_checks.own_list_label': { en: 'Your own defect checks', hi: 'आपकी अपनी दोष जाँचें' },
+  'defect_checks.own_list_label': { en: 'Your own defect checks', hi: 'आपकी अपनी दोषों की जाँचें' },
 }
