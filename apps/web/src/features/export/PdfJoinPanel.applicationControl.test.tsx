@@ -82,6 +82,42 @@ describe('PdfJoinPanel, filed with', () => {
     cleanup()
   })
 
+  it('keeps an annexure without a field on the draft default when the main part is filed elsewhere', async () => {
+    const { join } = setup({
+      annexures: [a1],
+      docType: 'petition',
+      settings: { ...DEFAULTS, mainApplication: 'stay' },
+    })
+    await open()
+    const main = within(rowOf('Petition, Zorvan')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    const annexure = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    expect(main.value).toBe('stay')
+    expect(annexure.value).toBe('main')
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('matter.pdf'))
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), file('a1.pdf'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    const input = join.mock.calls[0]![0] as JoinInput
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'main']])
+    cleanup()
+  })
+
+  it('keeps a stay draft annexure on the stay default when the main part was changed to Main petition', async () => {
+    const { onAnnexureChange } = setup({
+      annexures: [a1],
+      docType: 'stay',
+      settings: { ...DEFAULTS, mainApplication: 'main' },
+    })
+    await open()
+    const annexure = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    expect(annexure.value).toBe('stay')
+    await userEvent.selectOptions(annexure, 'main')
+    expect(onAnnexureChange.mock.calls.at(-1)![0].map((entry) => [entry.id, entry.application]))
+      .toEqual([['a1', 'main']])
+    cleanup()
+  })
+
   it('defaults the main document and an annexure with no field to the stay application on a stay draft', async () => {
     const { join } = setup({ annexures: [a1], docType: 'stay' })
     await open()

@@ -93,7 +93,7 @@ describe('the main filing part keeps its application in the filing settings', ()
     expect(parsed.dropped).toBe(1)
   })
 
-  it('lets an annexure without its own field inherit the main part application of an application draft', () => {
+  it('files an annexure without its own field in the main petition, never in the main part application', () => {
     const rows = [
       { key: 'main', kind: 'main' as const, label: null, title: 'Stay file', annexureId: null, application: 'stay',
         pages: 1, bytes: 10 },
@@ -101,6 +101,6 @@ describe('the main filing part keeps its application in the filing settings', ()
         pages: 1, bytes: 10 },
     ]
     const plan = planFiling(rows, [annexure()], defaults)
-    expect(plan.rows.map((row) => row.application)).toEqual(['stay', 'stay'])
+    expect(plan.rows.map((row) => row.application)).toEqual(['stay', MAIN_PART_KEY])
   })
 })
