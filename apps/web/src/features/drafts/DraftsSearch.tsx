@@ -59,7 +59,7 @@ const filtersGridStyle: CSSProperties = {
   gap: 12,
   maxWidth: '100%',
 }
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, lineHeight: '20px', marginBottom: 4 }
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', lineHeight: '20px', marginBottom: 4 }
 
 // 44 px high: a thumb on a phone hits the whole control, and a field and a select on one row stay level.
 const controlStyle: CSSProperties = {
@@ -102,8 +102,8 @@ const filtersPanelStyle: CSSProperties = {
   padding: 16,
 }
 
-const hintStyle: CSSProperties = { display: 'block', fontSize: 13, marginTop: 4 }
-const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 }
+const hintStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginTop: 4 }
+const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }
 
 const docTypeOf = (meta: DraftMeta): string => {
   const stored = typeof meta.docType === 'string' ? meta.docType.trim() : ''

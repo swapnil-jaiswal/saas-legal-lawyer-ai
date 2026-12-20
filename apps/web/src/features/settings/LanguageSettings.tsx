@@ -24,9 +24,10 @@ const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', padding: 16 },
   group: { margin: '0 0 16px', maxWidth: '100%', border: 'none', padding: 0 },
   legend: { display: 'inline-flex', alignItems: 'center', gap: 6, margin: '0 0 6px', fontSize: 15, fontWeight: 600 },
-  option: { display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', minWidth: 0 },
+  // One radio row: 48 px high on a phone (--tap-row, set for phones only), so the whole labelled row is the target.
+  option: { display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', minWidth: 0, minHeight: 'var(--tap-row, 0px)' },
   input: { margin: 0, flex: '0 0 auto' },
-  label: { minWidth: 0, overflowWrap: 'anywhere' },
+  label: { display: 'inline-flex', alignItems: 'center', minWidth: 0, minHeight: 'var(--tap-row, 0px)', overflowWrap: 'anywhere' },
   note: { margin: '0 0 16px', maxWidth: '100%', overflowWrap: 'anywhere' },
   sound: { margin: '0 0 16px', maxWidth: '100%', minWidth: 0 },
 } as const satisfies Record<string, CSSProperties>;

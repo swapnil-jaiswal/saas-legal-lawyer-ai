@@ -612,7 +612,9 @@ test('closing a draft opened from the week view returns the keyboard to the week
   await expectFocusOnScreen(page, LONG_HI_TITLE, 'Laptop 1280x860 week view');
 });
 
-test('closing a draft opened from Due puts the keyboard on the Drafts heading (375x812)', async ({ page }) => {
+// Phone round, item 8 (changed on purpose): a draft opened from Due goes back to Due, where the row that opened it
+// still stands, so the keyboard returns to that row (before, Back went to Drafts and the Drafts heading took it).
+test('closing a draft opened from Due returns to Due with the keyboard on the row that opened it (375x812)', async ({ page }) => {
   test.setTimeout(120_000);
   await seed(page, SIZES[1], FOUR);
 
@@ -622,15 +624,16 @@ test('closing a draft opened from Due puts the keyboard on the Drafts heading (3
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
 
-  // Back to drafts replaces the Due view, so the button that opened the draft is gone: the heading takes the focus.
-  const back = page.getByRole('button', { name: 'Back to drafts' });
+  const back = page.getByRole('button', { name: 'Back to Due' });
   await back.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toHaveCount(0);
   await expect.poll(() => page.evaluate<string>(`(() => {
     const el = document.activeElement;
-    return el === null ? '' : el.tagName + '#' + el.id;
-  })()`), { message: 'the Drafts heading takes the focus when the Due row is gone' }).toBe('H1#drafts-heading');
+    return el === null ? '' : el.tagName + ':' + (el.textContent || '').trim();
+  })()`), { message: 'the Due row that opened the draft takes the focus back' }).toBe(`BUTTON:${OVERDUE_TITLE}`);
+  await expectFocusOnScreen(page, OVERDUE_TITLE, 'Phone 375x812 back to Due');
 });
 
 // Check 2 — a one-word case title is a button much narrower than 44 px.

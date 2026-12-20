@@ -134,7 +134,8 @@ describe('SentContent', () => {
     const pre = screen.getByLabelText('Body to be sent');
     expect(pre.tagName).toBe('PRE');
     expect(pre.textContent).toBe(json);
-    expect(pre).toHaveStyle({ fontSize: '13px', maxHeight: '240px', overflow: 'auto' });
+    expect(pre.style.fontSize).toBe('var(--small-text, 13px)');
+    expect(pre).toHaveStyle({ maxHeight: '240px', overflow: 'auto' });
     // A second press closes it again.
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');

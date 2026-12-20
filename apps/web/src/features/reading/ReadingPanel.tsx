@@ -64,7 +64,7 @@ const actionRowStyle: CSSProperties = { ...panelStyle, display: 'flex', flexWrap
 
 const lineStyle: CSSProperties = { ...panelStyle, margin: '0 0 8px', overflowWrap: 'anywhere' }
 
-const hintStyle: CSSProperties = { ...panelStyle, display: 'block', fontSize: 13, marginTop: 4, overflowWrap: 'anywhere' }
+const hintStyle: CSSProperties = { ...panelStyle, display: 'block', fontSize: 'var(--small-text, 13px)', marginTop: 4, overflowWrap: 'anywhere' }
 
 const alertStyle: CSSProperties = { ...lineStyle, fontWeight: 600 }
 

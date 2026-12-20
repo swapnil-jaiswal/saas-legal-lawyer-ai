@@ -27,7 +27,7 @@ const panelStyle: CSSProperties = {
 
 const metaStyle: CSSProperties = {
   margin: '0 0 8px',
-  fontSize: 13,
+  fontSize: 'var(--small-text, 13px)',
   overflowWrap: 'anywhere',
 };
 
@@ -80,7 +80,7 @@ const excerptStyle: CSSProperties = {
   color: 'var(--ink)',
 };
 
-const hintStyle: CSSProperties = { margin: '8px 0 0', fontSize: 13 };
+const hintStyle: CSSProperties = { margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' };
 
 const noticeStyle: CSSProperties = { margin: '0 0 8px', fontSize: 15, color: 'var(--ink)' };
 

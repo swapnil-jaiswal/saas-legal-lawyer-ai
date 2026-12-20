@@ -29,7 +29,7 @@ const panelStyle: CSSProperties = {
 const headingStyle: CSSProperties = { margin: '0 0 6px', fontSize: 18, wordBreak: 'break-word',
   display: 'flex', alignItems: 'center', gap: 6 };
 
-const noteStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, maxWidth: '100%' };
+const noteStyle: CSSProperties = { margin: '0 0 8px', fontSize: 'var(--small-text, 13px)', maxWidth: '100%' };
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -44,7 +44,7 @@ const itemStyle: CSSProperties = {
 
 const detailStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0, overflowWrap: 'anywhere' };
 
-const fromStyle: CSSProperties = { display: 'block', fontSize: 13, overflowWrap: 'anywhere' };
+const fromStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
 // A target a thumb can hit on a phone: the brief asks for 44 px, and the panel is read on one.
 const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '8px 12px', fontSize: 15 };

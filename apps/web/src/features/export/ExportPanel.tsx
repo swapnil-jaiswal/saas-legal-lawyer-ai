@@ -11,6 +11,8 @@ import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
 import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, PaperField } from './ExportChecks';
 import { DownloadReceipt } from './DownloadReceipt';
+import { Fold } from '../../ui/Fold';
+import { usePhone } from './phoneScreen';
 
 /** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
 const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
@@ -28,7 +30,8 @@ const lineStyle: CSSProperties = { margin: '0 0 6px', overflowWrap: 'anywhere' }
 
 const fieldStyle: CSSProperties = { ...pageStyle, marginBottom: 12 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+// 13 px on a wider screen, 14 px on a phone (--small-text): no 13 px text below 640 px.
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -146,6 +149,7 @@ export const ExportPanel: FC<ExportPanelProps & {
 
   const t = useT();
   const lang = useUiLang();
+  const phone = usePhone();
   const synced = driveSynced ?? storedDriveSynced();
   // The receipt belongs to the download that was just made: a last export from an earlier visit shows its date alone.
   const [receipt, setReceipt] = useState<{ fileName: string; at: string } | null>(null);
@@ -163,8 +167,20 @@ export const ExportPanel: FC<ExportPanelProps & {
       {/* Fable 2 = Astra 6: the screen opens with the verdict, then the notes, the document picker, then the one
           filled Download with its file name, the PDF and page settings links, and one quiet backup line after the
           download. The verdict names the checks card it links to when a check blocks the file. */}
-      <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} />
-      {notes}
+      <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} onRepair={onRepair} />
+      {/* On a phone, while anything blocks the file, the notes card folds behind its count: the red panel and the way
+          to fix it stand first, and the optional notes stay one tap away. The laptop keeps the notes in sight. */}
+      {phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null ? (
+        <div className="check-notes-fold">
+          <Fold
+            title={t((notesCount ?? 0) === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many',
+              { count: String(notesCount ?? 0) })}
+            defaultOpen={false}
+          >
+            {notes}
+          </Fold>
+        </div>
+      ) : notes}
 
       {/* The picker sits above Download, so the right document is chosen before the file is made. */}
       <div style={{ ...fieldStyle, marginTop: 12 }}>

@@ -71,28 +71,38 @@
   overflow-wrap: anywhere;
 }
 
+/* A phone (phone round, item 8): the four stages are four equal columns that always fit the header, so no stage is cut
+   and nothing scrolls sideways, down to 360 px. A name too long for its column (a Hindi stage name, or 200% text)
+   breaks onto a second line, between words first and inside a word only when one word alone is wider than its
+   column; it is never cut and never widens the page. */
 @media (max-width: 639.98px) {
   .stage-stepper {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: thin;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    overflow: visible;
   }
 
   .stage-stepper__tab {
-    flex: 0 0 auto;
-    padding: 0 0.625rem;
-    white-space: nowrap;
-    overflow-wrap: normal;
+    justify-content: center;
+    min-width: 0;
+    padding: 0 2px;
+    font-size: 14px;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    hyphens: none;
   }
 
   .stage-stepper .stage-stepper__tab[aria-selected='true']::after {
-    left: 0.625rem;
-    right: 0.625rem;
+    left: 4px;
+    right: 4px;
   }
 
   .stage-stepper__label {
-    overflow-wrap: normal;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .stage-stepper__tab--short .stage-stepper__full {

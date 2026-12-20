@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
 import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
+import type { AuthorityEntry } from '@arzi/core/citations';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { sectionAsksBasis, sectionRequiresFacts, swornTextsReading } from '@arzi/core/buildDocument';
 import { SectionParagraphEditor, paragraphOfBoxKey } from './ParagraphEditor';
@@ -53,7 +54,7 @@ const titleStyle: CSSProperties = {
 // On the paper the heading stands in the middle of its own line, as on a filed petition.
 const paperTitleStyle: CSSProperties = { ...titleStyle, textAlign: 'center', flex: '1 1 100%' };
 
-const staleStyle: CSSProperties = { margin: 0, fontSize: 13, minWidth: 0 };
+const staleStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', minWidth: 0 };
 
 const paragraphListStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -70,7 +71,7 @@ const paragraphTextStyle: CSSProperties = {
 
 const paragraphTextNoLabelStyle: CSSProperties = { ...paragraphTextStyle, gridTemplateColumns: 'minmax(0, 1fr)' };
 
-const paragraphLabelStyle: CSSProperties = { fontWeight: 600, fontSize: 13, color: 'var(--ink-soft)', textAlign: 'right' };
+const paragraphLabelStyle: CSSProperties = { fontWeight: 600, fontSize: 'var(--small-text, 13px)', color: 'var(--ink-soft)', textAlign: 'right' };
 
 const paragraphBodyStyle: CSSProperties = {
   minWidth: 0,
@@ -95,7 +96,7 @@ const controlStyle: CSSProperties = {
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 13 };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)' };
 
 export interface SectionCardProps {
   spec: SectionSpec;
@@ -135,6 +136,8 @@ export interface SectionCardProps {
    * in both views). Absent: each editor keeps the snapshot of its own last save, as before.
    */
   undoOf?(paragraphId: string): ParagraphSnapshot | null;
+  /** The draft's authorities, for the citation check on a paragraph's Save (review 16). Absent: not checked. */
+  authorities?: readonly AuthorityEntry[];
 }
 
 // One section of the document. Controlled from the workspace: every action is a prop and nothing
@@ -160,6 +163,7 @@ export const SectionCard = ({
   openParagraphs,
   onParagraphOpen,
   undoOf,
+  authorities,
 }: SectionCardProps) => {
   const fieldId = useId();
   const instructionRef = useRef<HTMLTextAreaElement | null>(null);
@@ -171,6 +175,11 @@ export const SectionCard = ({
   const [showVersions, setShowVersions] = useState(false);
   // Piece Q2: raised when the Dictate bar's revealer opens a paragraph's editor; a new number opens it again.
   const [openSignals, setOpenSignals] = useState<Readonly<Record<string, number>>>({});
+  // Phone round, item 5: the paragraphs whose editor is open on this card when each editor keeps its own open state
+  // (the workspace's list is used when it holds them). While one is open, Approve is quiet and asks first.
+  const [ownOpen, setOwnOpen] = useState<readonly string[]>([]);
+  const [approveAsk, setApproveAsk] = useState(false);
+  const paragraphsRef = useRef<HTMLUListElement | null>(null);
 
   const approved = draft !== undefined && draft.status === 'approved';
   const stale = draft !== undefined && draft.status === 'stale';
@@ -201,6 +210,14 @@ export const SectionCard = ({
   const primary: 'generate' | 'approve' | null = draft === undefined ? 'generate' : approved ? null : 'approve';
 
   const sectionTitle = titleInLang(t, spec.title);
+  const controlled = openParagraphs !== undefined && onParagraphOpen !== undefined;
+  const openHere = controlled ? openParagraphs : ownOpen;
+  const editorOpen = onEditParagraph !== undefined && current !== null
+    && current.paragraphs.some((paragraph) => openHere.includes(paragraph.id));
+  // The question goes once no editor of the card is open, so a later editor never brings an old one back.
+  useEffect(() => {
+    if (approveAsk && !editorOpen) setApproveAsk(false);
+  }, [approveAsk, editorOpen]);
 
   // Piece Q2: the last paragraph that prints text, as the numbering rule reads a closing prayer, and whether this
   // section has any numbered paragraph to tell it apart from an unnumbered section such as Synopsis.
@@ -295,7 +312,7 @@ export const SectionCard = ({
         ) : (
           <>
             {basisAll}
-            <ul style={paragraphListStyle}>
+            <ul ref={paragraphsRef} style={paragraphListStyle}>
               {current === null
                 ? null
                 : current.paragraphs.map((paragraph, index) => (
@@ -326,7 +343,13 @@ export const SectionCard = ({
                           onSave={onEditParagraph}
                           onUndo={onUndoParagraphEdit}
                           {...(undoOf === undefined ? {} : { undoSnapshot: undoOf(paragraph.id) })}
-                          {...(openParagraphs === undefined || onParagraphOpen === undefined ? {} : {
+                          {...(authorities === undefined ? {} : { authorities })}
+                          {...(openParagraphs === undefined || onParagraphOpen === undefined ? {
+                            // Each editor keeps its own open state; the card only follows it for its Approve.
+                            onOpenChange: (next: boolean) => setOwnOpen((was) => (next
+                              ? (was.includes(paragraph.id) ? was : [...was, paragraph.id])
+                              : was.filter((id) => id !== paragraph.id))),
+                          } : {
                             open: openParagraphs.includes(paragraph.id),
                             onOpenChange: (next: boolean) => onParagraphOpen(paragraph.id, next),
                           })}
@@ -442,8 +465,14 @@ export const SectionCard = ({
             >
               {t('polish_paper.redraft')}
             </button>
-            <button type="button" onClick={onApprove} disabled={busy}
-              className={primary === 'approve' ? 'btn-primary' : undefined}
+            {/* While a paragraph of this section is open in its editor, Approve is a quiet button that asks first. */}
+            <button type="button" disabled={busy}
+              onClick={() => {
+                if (editorOpen && !approved) { setApproveAsk(true); return; }
+                setApproveAsk(false);
+                onApprove();
+              }}
+              className={primary === 'approve' && !editorOpen ? 'btn-primary' : undefined}
               style={approved ? iconButtonStyle : undefined}>
               {approved ? (
                 <>
@@ -453,6 +482,21 @@ export const SectionCard = ({
               ) : t('sections.approve')}
             </button>
           </div>
+          {approveAsk && editorOpen && !approved ? (
+            <div style={{ ...buttonRowStyle, marginTop: 8 }}>
+              <p role="alert" style={{ margin: 0, fontSize: 15 }}>
+                {t('design_m.approve_wait_editor', { section: sectionTitle })}
+              </p>
+              <button type="button" onClick={() => {
+                const box = paragraphsRef.current?.querySelector<HTMLTextAreaElement>('textarea') ?? null;
+                if (box === null) return;
+                if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ block: 'center' });
+                box.focus();
+              }}>
+                {t('design_m.go_to_open_paragraph')}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

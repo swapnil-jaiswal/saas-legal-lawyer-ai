@@ -2,14 +2,20 @@
 // masked span highlighted at its own offset. The real text is never rendered here.
 // The component is controlled: the workspace owns the preview, the register and the
 // request; every action leaves through a prop.
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { FC, ReactNode } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, FC, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { Party, PartyRole } from '@arzi/core/matter';
 import type { MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { SheetFootContext } from '../../ui/SideSheet';
+import { useWide } from '../../ui/useWide';
+
+/** A phone: below 640 px the Confirm row moves to the sheet's foot. Wider screens keep their layout. */
+const PHONE_QUERY = '(max-width: 639.98px)';
 import { CheckedTick, useChecked } from './CheckedTick';
 
 /** The register as the notice reads it: which party a word belongs to, by name. The role and order, when given,
@@ -72,6 +78,15 @@ export interface HideNamePartProps {
   onHidePart?(partyId: string, word: string): void;
 }
 
+/** The word waiting in "Word or name to hide", kept by the caller while the sheet is shut. System Back, Cancel or
+ *  Close unmount the sheet; reopened for the same matter it starts with the word still waiting (held in memory only:
+ *  never sent, never hidden by itself), so Confirm and send stays off until it is hidden or the box is cleared. */
+export interface HeldWordProps {
+  heldWord?: string;
+  /** Called with every change of the box: '' when it is cleared, when the word is hidden, or after a send. */
+  onHeldWord?(word: string): void;
+}
+
 /** A warning names the kind of number, never the digits themselves. Each kind is one whole sentence in the catalogue. */
 export const warningKeys: Record<MaskPreviewData['warnings'][number], string> = {
   phone: 'masking.warning.phone',
@@ -127,6 +142,14 @@ const styles = {
     display: 'flex', flexWrap: 'wrap', gap: 8, margin: '16px 0 0', position: 'sticky', bottom: 0, zIndex: 1,
     background: 'var(--card)', paddingTop: 12, paddingBottom: 4, borderTop: '1px solid var(--line)',
   },
+  // On a phone, inside a side sheet, the Confirm row is the sheet's own foot, outside the part that scrolls, so it
+  // covers nothing.
+  footActions: {
+    display: 'flex', flexWrap: 'wrap', gap: 8, boxSizing: 'border-box', maxWidth: '100%',
+    background: 'var(--card)', padding: '12px 16px', borderTop: '1px solid var(--line)',
+  },
+  // Why Confirm and send is off while a word waits in the box: a whole line of its own above the buttons.
+  waitsLine: { flex: '1 0 100%', margin: 0, fontSize: 15, overflowWrap: 'anywhere' },
   // No colour here: the style classes btn-primary and btn-quiet own their own.
   button: { boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: 15, minWidth: 0, maxWidth: '100%',
     display: 'inline-flex', alignItems: 'center', gap: 6 },
@@ -192,7 +215,7 @@ const problemKeys: Record<HideProblem, string> = {
 const wordStyles = {
   section: { margin: '16px 0 0', maxWidth: '100%' } as const,
   field: { boxSizing: 'border-box', flex: '1 1 220px', minWidth: 0, maxWidth: '100%' } as const,
-  label: { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' } as const,
+  label: { display: 'block', fontSize: 'var(--small-text, 13px)', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' } as const,
   input: { boxSizing: 'border-box', width: '100%', minWidth: 0, minHeight: 44, padding: '6px 8px', fontSize: 16 } as const,
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8 } as const,
   button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: 15, maxWidth: '100%',
@@ -324,7 +347,7 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
   );
 };
 
-export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
+export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProps> = ({
   preview,
   suggestedNotInRegister,
   suggestedPlaces = [],
@@ -339,13 +362,19 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   visibleParts,
   parties,
   onHidePart,
-}: MaskPreviewProps & HideNamePartProps) => {
+  heldWord,
+  onHeldWord,
+}: MaskPreviewProps & HideNamePartProps & HeldWordProps) => {
   const t = useT();
   const headingId = useId();
   const suggestionsId = useId();
   const hideId = useId();
   const placesId = useId();
   const hiddenId = useId();
+  const waitsId = useId();
+  const sheetFoot = useContext(SheetFootContext);
+  const phone = useWide(PHONE_QUERY);
+  const foot = phone ? sheetFoot : null;
   const wordRef = useRef<HTMLInputElement>(null);
   // Set when the advocate adds a name: from then on this very preview may no longer
   // match the register, so it may not be sent until a new one arrives.
@@ -353,7 +382,14 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   // The preview a word was hidden on or shown on. The very same object means no new preview has arrived yet, so this
   // one may not be sent. Its words are not the sign of that: a word this text did not hold changes none of them.
   const [changedOn, setChangedOn] = useState<MaskPreviewData | null>(null);
-  const [word, setWord] = useState('');
+  // The box starts with the word the caller held for this matter, if any; every change is handed back to be held.
+  const [word, setWordHere] = useState(heldWord ?? '');
+  const onHeldWordRef = useRef(onHeldWord);
+  onHeldWordRef.current = onHeldWord;
+  const setWord = (next: string): void => {
+    setWordHere(next);
+    onHeldWordRef.current?.(next);
+  };
   const [problem, setProblem] = useState<HideProblem | null>(null);
   // The word hidden at the last press, and whether this text held it: the advocate is told plainly when it did not.
   const [hidden, setHidden] = useState<{ word: string; found: boolean } | null>(null);
@@ -364,7 +400,10 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   const leaks = preview.unmaskedHits.length > 0;
   const checked = useChecked((visibleParts?.length ?? 0) + preview.warnings.length === 0 ? null
     : JSON.stringify([signature, visibleParts ?? []]));
-  const blocked = stale || leaks || checked.waits;
+  // A word typed into the box and not yet hidden would leave with the text: nothing is sent until it is hidden or the
+  // box is cleared.
+  const wordWaits = word.trim() !== '';
+  const blocked = stale || leaks || checked.waits || wordWaits;
   const partyList = parties ?? NO_PARTIES;
   const labels = useMemo(() => tokenLabels(partyList, t), [partyList, t]);
 
@@ -422,6 +461,35 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
     setProblem(null);
   };
 
+  const actions = (
+    <div style={(foot === null ? styles.actions : styles.footActions) as CSSProperties} data-send-actions="">
+      {wordWaits ? (
+        <p id={waitsId} role="status" style={styles.waitsLine}>{t('design_m.word_waits')}</p>
+      ) : null}
+      <button
+        type="button"
+        className="btn-primary"
+        style={styles.button}
+        aria-describedby={wordWaits ? waitsId : undefined}
+        onClick={() => {
+          if (blocked) return;
+          onConfirm();
+        }}
+        disabled={blocked}
+      >
+        {t('masking.confirm')}
+      </button>
+      {stale && refreshTried === signature ? (
+        <button type="button" className="btn-quiet" style={styles.button} onClick={() => setRefreshTried(null)}>
+          {t('polish_q5.try_again')}
+        </button>
+      ) : null}
+      <button type="button" className="btn-quiet" style={styles.button} onClick={onCancel}>
+        {t('masking.cancel')}
+      </button>
+    </div>
+  );
+
   return (
     <div className="card" style={{ padding: 16 }}>
       {/* The first line names the receiving service, then what is sent and what the advocate should check. */}
@@ -465,6 +533,12 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
               onChange={(event) => {
                 setWord(event.target.value);
                 setProblem(null);
+              }}
+              onKeyDown={(event) => {
+                // Enter presses "Hide this word", never while a Hindi word is still being composed.
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                event.preventDefault();
+                hideWord(word);
               }}
             />
           </div>
@@ -598,28 +672,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
       <CheckedTick state={checked} t={t} />
 
-      <div style={styles.actions}>
-        <button
-          type="button"
-          className="btn-primary"
-          style={styles.button}
-          onClick={() => {
-            if (blocked) return;
-            onConfirm();
-          }}
-          disabled={blocked}
-        >
-          {t('masking.confirm')}
-        </button>
-        {stale && refreshTried === signature ? (
-          <button type="button" className="btn-quiet" style={styles.button} onClick={() => setRefreshTried(null)}>
-            {t('polish_q5.try_again')}
-          </button>
-        ) : null}
-        <button type="button" className="btn-quiet" style={styles.button} onClick={onCancel}>
-          {t('masking.cancel')}
-        </button>
-      </div>
+      {foot === null ? actions : createPortal(actions, foot)}
     </div>
   );
 };

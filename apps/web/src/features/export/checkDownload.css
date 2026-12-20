@@ -44,10 +44,10 @@
   color: var(--ink-soft);
 }
 
-/* The file name under the download button: 13 px, grey. */
+/* The file name under the download button: 13 px, grey; 14 px on a phone (--small-text). */
 .download-file-name {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--small-text, 13px);
   color: var(--ink-soft);
   overflow-wrap: anywhere;
 }
@@ -62,4 +62,25 @@
   border: 1px solid var(--ok-line);
   border-radius: var(--radius);
   overflow-wrap: anywhere;
+}
+
+/* Phone verdict: the blocker names and their repair buttons read in the sans of the screen, not in the verdict's
+   serif, so each name and its button stay one calm row. */
+.check-verdict__blockers,
+.check-verdict__blockers button {
+  font-family: 'Arzi Sans', system-ui, -apple-system, 'Segoe UI', 'Nirmala UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  line-height: 1.4;
+}
+
+/* The notes card folded inside the panel on a phone: one card edge, not a card inside a card. */
+.check-notes-fold .fold__body {
+  padding: 0 !important;
+}
+
+.check-notes-fold .fold__body .notes-before-download {
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
 }

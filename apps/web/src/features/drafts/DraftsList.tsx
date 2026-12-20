@@ -6,10 +6,8 @@ import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { useT, useUiLang } from '../../i18n/language';
-import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
+import { DraftDatesFields } from './DraftDatesFields';
 import { Icon } from '../../ui/Icon';
-
-const NOTE_MAX = 280;
 
 // The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
 type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
@@ -64,33 +62,6 @@ const openButtonStyle: CSSProperties = {
   zIndex: 0,
 };
 
-const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
-
-const labelStyle: CSSProperties = {
-  display: 'block',
-  fontSize: 13,
-  // A whole-pixel line box: a label's height is then a whole number, so a long screen above another one never leaves
-  // it a fraction of a pixel off, which is what makes a browser scroll a focused field just past the top edge.
-  lineHeight: '20px',
-  marginBottom: 4,
-};
-
-// The urgent row is a target in its own right: a 24 px box on a row at least 32 px tall, and a label that covers the
-// row, so a thumb that lands beside the word still marks the draft.
-const checkRowStyle: CSSProperties = { ...fieldStyle, display: 'flex', alignItems: 'stretch', gap: 8, minHeight: 32 };
-const checkBoxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
-const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignItems: 'center', minHeight: 24,
-  marginBottom: 0, padding: '4px 0', cursor: 'pointer' };
-
-const controlStyle: CSSProperties = {
-  boxSizing: 'border-box',
-  display: 'block',
-  width: '100%',
-  minWidth: 0,
-  padding: '6px 8px',
-  fontSize: 16,
-};
-
 // The read-only line the row shows: the title, then the facts of the draft as plain words.
 const readStyle: CSSProperties = { minWidth: 0, paddingRight: 72, overflowWrap: 'anywhere' };
 
@@ -106,7 +77,7 @@ const titleTextStyle: CSSProperties = {
 // The title, and beside it the words that say what state the draft is in.
 const titleRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' };
 
-const dueBadgeStyle: CSSProperties = { fontSize: 13 };
+const dueBadgeStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)' };
 
 const metaRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 16px',
   marginTop: 4, fontSize: 14 };
@@ -171,8 +142,6 @@ const DraftRow = ({
   lang: UiLang;
 }) => {
   const fieldId = useId();
-  const dueId = `${fieldId}-due`;
-  const nextId = `${fieldId}-next`;
   const typeShort = docTypeShort(draft.docType, t);
   const court = typeof draft.court === 'string' ? draft.court.trim() : '';
   const edited = editedWords(draft.updatedAt, today, t);
@@ -188,7 +157,7 @@ const DraftRow = ({
         <div style={titleRowStyle}>
           <span id={titleId} style={titleTextStyle}>{draft.title}</span>
           {draft.status === 'archived' ? (
-            <span className="badge" style={{ fontSize: 13 }}> {t('status.archived')}</span>
+            <span className="badge" style={{ fontSize: 'var(--small-text, 13px)' }}> {t('status.archived')}</span>
           ) : null}
           {isOverdue(draft.dueDate, today) ? (
             <span className="badge badge--danger" style={dueBadgeStyle}>
@@ -200,7 +169,7 @@ const DraftRow = ({
         {/* Item 13: a cause-list row reads title, then the type, the court and when it was last edited. */}
         <div style={metaRowStyle}>
           {typeShort === null ? null : (
-            <span className="badge" style={{ fontSize: 13 }}>{typeShort}</span>
+            <span className="badge" style={{ fontSize: 'var(--small-text, 13px)' }}>{typeShort}</span>
           )}
           {court === '' ? null : <span style={metaItemStyle}>{court}</span>}
           {edited === null ? null : <span style={{ ...metaItemStyle, color: 'var(--ink-soft)' }}>{edited}</span>}
@@ -216,7 +185,7 @@ const DraftRow = ({
           ) : null}
           {draft.urgent ? (
             <div style={{ ...metaItemStyle, alignSelf: 'center' }}>
-              <span className="badge badge--danger" style={{ fontSize: 13 }}>{t('drafts.field.urgent')}</span>
+              <span className="badge badge--danger" style={{ fontSize: 'var(--small-text, 13px)' }}>{t('drafts.field.urgent')}</span>
             </div>
           ) : null}
           {draft.nextDate ? (
@@ -262,84 +231,9 @@ const DraftRow = ({
 
       <div id={datesBodyId} role="region" aria-labelledby={datesButtonId} className="span-all" style={datesBodyStyle} hidden={!datesOpen}>
         <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 14 }}>
-          <div className="form-grid form-grid--narrow">
-            <div style={fieldStyle}>
-              <label style={labelStyle} htmlFor={`${fieldId}-status`}>
-                {t('drafts.field.status')}
-              </label>
-              <select
-                id={`${fieldId}-status`}
-                style={controlStyle}
-                value={draft.status}
-                onChange={(event) => onUpdateMeta(draft.id, { status: event.target.value as DraftStatus })}
-              >
-                {statuses.map((status) => (
-                  <option key={status} value={status}>
-                    {t(`status.${status}`)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div style={fieldStyle}>
-              <label style={labelStyle} htmlFor={dueId}>
-                {t('drafts.field.due_date')}
-              </label>
-              <input
-                id={dueId}
-                style={controlStyle}
-                type="date"
-                value={draft.dueDate ?? ''}
-                aria-describedby={dateBoxDescribedBy(dueId, draft.dueDate ?? '')}
-                onChange={(event) => onUpdateMeta(draft.id, { dueDate: event.target.value || null })}
-              />
-              <DateWords id={dueId} value={draft.dueDate ?? ''} />
-            </div>
-
-            <div className="check-cell" style={checkRowStyle}>
-              <input
-                id={`${fieldId}-urgent`}
-                type="checkbox"
-                style={checkBoxStyle}
-                checked={draft.urgent}
-                onChange={(event) => onUpdateMeta(draft.id, { urgent: event.target.checked })}
-              />
-              <label style={checkLabelStyle} htmlFor={`${fieldId}-urgent`}>
-                {t('drafts.field.urgent')}
-              </label>
-            </div>
-
-            <div style={fieldStyle}>
-              <label style={labelStyle} htmlFor={nextId}>
-                {t('drafts.field.next_date')}
-              </label>
-              <input
-                id={nextId}
-                style={controlStyle}
-                type="date"
-                value={draft.nextDate ?? ''}
-                aria-describedby={dateBoxDescribedBy(nextId, draft.nextDate ?? '')}
-                onChange={(event) =>
-                  onUpdateMeta(draft.id, { nextDate: event.target.value || null, nextDateFrom: 'advocate' })
-                }
-              />
-              <DateWords id={nextId} value={draft.nextDate ?? ''} />
-            </div>
-
-            <div style={{ ...fieldStyle, marginBottom: 0 }}>
-              <label style={labelStyle} htmlFor={`${fieldId}-note`}>
-                {t('drafts.field.note')}
-              </label>
-              <input
-                id={`${fieldId}-note`}
-                style={controlStyle}
-                type="text"
-                maxLength={NOTE_MAX}
-                value={draft.orderNote}
-                onChange={(event) => onUpdateMeta(draft.id, { orderNote: event.target.value })}
-              />
-            </div>
-          </div>
+          {/* The Dates form; Due opens the same one in a sheet from "Add date". */}
+          <DraftDatesFields fieldId={fieldId} values={draft} statuses={statuses}
+            onChange={(patch) => onUpdateMeta(draft.id, patch)} t={t} />
         </div>
       </div>
     </li>

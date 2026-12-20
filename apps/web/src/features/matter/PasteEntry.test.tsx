@@ -25,6 +25,30 @@ function setup(over: Partial<Props> = {}) {
 }
 const review = () => screen.getByRole('button', { name: 'Check what will be sent' });
 
+// The phone rules (item 11) ask matchMedia the phone query (max-width: 639.98px); a test stands in for a phone or
+// a laptop by answering that query true or false, the way a real screen does.
+const PHONE_QUERY = '(max-width: 639.98px)';
+const mediaWith = (matches: (query: string) => boolean): typeof window.matchMedia =>
+  ((query: string): MediaQueryList => ({
+    matches: matches(query), media: query, onchange: null,
+    addListener: () => undefined, removeListener: () => undefined,
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }) as unknown as MediaQueryList) as typeof window.matchMedia;
+const withMedia = async (media: typeof window.matchMedia, run: () => void | Promise<void>): Promise<void> => {
+  const own = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: media });
+  try {
+    await run();
+  } finally {
+    if (own === undefined) Reflect.deleteProperty(window, 'matchMedia');
+    else Object.defineProperty(window, 'matchMedia', own);
+  }
+};
+const asPhone = (run: () => void | Promise<void>): Promise<void> => withMedia(mediaWith((q) => q === PHONE_QUERY), run);
+const asLaptop = (run: () => void | Promise<void>): Promise<void> =>
+  withMedia(mediaWith((q) => q.startsWith('(min-width')), run);
+
 describe('PasteEntry', () => {
   it('shows both texts as given', () => {
     setup();
@@ -130,19 +154,95 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
     expect(order.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('keeps the one order box mounted and draws the order file only while Upload the order is open', async () => {
-    setup({ orderFile: <p>Order file slot</p> });
-    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
-    expect(screen.queryByText('Order file slot')).not.toBeInTheDocument();
-    const upload = screen.getByRole('button', { name: 'Upload the order' });
-    await userEvent.click(upload);
-    expect(upload).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Order file slot')).toBeInTheDocument();
-    expect(document.getElementById(upload.getAttribute('aria-controls')!)).toContainElement(screen.getByText('Order file slot'));
-    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
-    await userEvent.click(upload);
-    expect(screen.queryByText('Order file slot')).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+  it('on a phone keeps the one order box mounted and opens the order file on Upload the order, where it stays', async () => {
+    await asPhone(async () => {
+      setup({ orderFile: <p>Order file slot</p> });
+      expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+      expect(screen.queryByText('Order file slot')).not.toBeInTheDocument();
+      const upload = screen.getByRole('button', { name: 'Upload the order' });
+      await userEvent.click(upload);
+      expect(upload).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByText('Order file slot')).toBeInTheDocument();
+      expect(document.getElementById(upload.getAttribute('aria-controls')!)).toContainElement(screen.getByText('Order file slot'));
+      expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+      // Phone rules (item 11): a second press opens the file chooser again, so the panel and its notice stay.
+      await userEvent.click(upload);
+      expect(upload).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByText('Order file slot')).toBeInTheDocument();
+    });
+  });
+
+  it("on a phone Upload the order asks the panel's own file input for the file chooser directly, not a second paste box", async () => {
+    await asPhone(async () => {
+      const onFileClick = vi.fn();
+      setup({ orderFile: <input type="file" aria-label="Order file" onClick={onFileClick} /> });
+      const upload = screen.getByRole('button', { name: 'Upload the order' });
+      await userEvent.click(upload);
+      expect(onFileClick).toHaveBeenCalledTimes(1);
+      // Pressing it again asks the chooser again, and the order box is the one box still mounted.
+      await userEvent.click(upload);
+      expect(onFileClick).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+    });
+  });
+
+  it('on a laptop Upload the order toggles the order file panel open and closed, without asking for the chooser', async () => {
+    await asLaptop(async () => {
+      const onFileClick = vi.fn();
+      setup({ orderFile: <input type="file" aria-label="Order file" onClick={onFileClick} /> });
+      expect(screen.queryByLabelText('Order file')).not.toBeInTheDocument();
+      const upload = screen.getByRole('button', { name: 'Upload the order' });
+      await userEvent.click(upload);
+      expect(upload).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByLabelText('Order file')).toBeInTheDocument();
+      expect(document.getElementById(upload.getAttribute('aria-controls')!)).toContainElement(screen.getByLabelText('Order file'));
+      expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+      expect(onFileClick).not.toHaveBeenCalled();
+      await userEvent.click(upload);
+      expect(upload).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByLabelText('Order file')).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Impugned order' })).toBeInTheDocument();
+    });
+  });
+
+  it('on a phone the order box is three lines and grows to its text; on a laptop it keeps its eight rows', async () => {
+    // jsdom has no layout, so the content height is given: the order box must grow to it on a phone.
+    const scrollHeight = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'scrollHeight');
+    let contentHeight = 130;
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', { configurable: true, get: () => contentHeight });
+    try {
+      await asPhone(() => {
+        const Harness = () => {
+          const [orderText, setOrderText] = useState('Order passed against Zorvan Quillfeather.');
+          return (
+            <PasteEntry
+              orderText={orderText} bareFacts="Mirel Tandakar served notice." suggestedNames={[]} registerHasParty
+              changedSinceSnapshot={false} stalePreview={false} busy={false}
+              onChange={(change) => { if (change.orderText !== undefined) setOrderText(change.orderText); }}
+              onAddName={vi.fn()} onSubmit={vi.fn()} onRefreshPreview={vi.fn()}
+            />
+          );
+        };
+        render(<Harness />);
+        const box = screen.getByRole('textbox', { name: 'Impugned order' }) as HTMLTextAreaElement;
+        expect(box).toHaveAttribute('rows', '3');
+        expect(box.style.height).toBe('132px');
+        // More words make the box grow: the effect runs again on the new text and takes the new content height.
+        contentHeight = 240;
+        fireEvent.change(box, { target: { value: 'A longer order' } });
+        expect(box.style.height).toBe('242px');
+      });
+    } finally {
+      if (scrollHeight === undefined) Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight');
+      else Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', scrollHeight);
+    }
+    // A laptop (640 px and wider) keeps the eight rows and no scripted height.
+    await asLaptop(() => {
+      setup();
+      const wideBox = screen.getAllByRole('textbox', { name: 'Impugned order' }).at(-1) as HTMLTextAreaElement;
+      expect(wideBox).toHaveAttribute('rows', '8');
+      expect(wideBox.style.height).toBe('');
+    });
   });
 
   it('offers no Upload the order when no orderFile is given, and still shows the order box', () => {

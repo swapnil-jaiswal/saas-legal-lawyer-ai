@@ -57,7 +57,7 @@ const titleButtonStyle: CSSProperties = {
   wordBreak: 'break-word',
 };
 
-const badgeStyle: CSSProperties = { fontSize: 12, marginTop: 2 };
+const badgeStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)', marginTop: 2 };
 
 // A due date already gone reads in the alert colour, and one that is today is picked out without adding a word.
 const dueCellStyle = (row: TrackerRow, today: IsoDate): CSSProperties => {

@@ -68,9 +68,10 @@ const controlStyle: CSSProperties = {
 // The radio of a 56 px row (item 11): the whole row is the label, so a thumb anywhere on it chooses the row.
 const choiceRowStyle: CSSProperties = { lineHeight: '20px', minHeight: 56 };
 
-// One option of a short radio group (a paper, a draft language): a 44 px target with its word beside the radio.
-const optionRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
-const optionLabelStyle: CSSProperties = { ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 };
+// One option of a short radio group (a paper, a draft language): a 44 px target on a laptop and 48 px on a phone
+// (--tap-min is set for phones only, in global.css), with its word beside the radio.
+const optionRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 'var(--tap-min, 44px)' };
+const optionLabelStyle: CSSProperties = { ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 'var(--tap-min, 44px)' };
 
 // Every word comes from the catalogue; an English form without a `t` reads exactly as version 1 did. The parameters
 // travel too, so a sentence with the set's name and its size is filled in on the default reader as well.
@@ -254,6 +255,13 @@ export const NewDraftForm = ({
     setOwnLanguage(null);
   };
 
+  // The one line a closed "More choices" fold keeps in sight (item 12): the paper and the draft language, e.g.
+  // "A4 · English". A set that prints on its own size has no paper of the list to name, so only the language shows.
+  const paperLabel = shownPaper === null ? null : PAPER_OPTIONS.find((option) => option.value === shownPaper)?.label ?? null;
+  const languageLabel = t(draftLanguage === 'en' ? 'settings.lang.en' : 'settings.lang.hi');
+  const moreSummary = paperLabel === null ? languageLabel
+    : t('design_m.more_choices_summary', { paper: paperLabel, language: languageLabel });
+
   const typeRows: readonly { id: TypeChoice; labelKey: string }[] = [
     ...(hasPetition ? [{ id: 'petition' as const, labelKey: 'stagesix_home.type.petition' }] : []),
     ...(hasStay ? [{ id: 'stay' as const, labelKey: 'stagesix_home.type.stay' }] : []),
@@ -321,7 +329,9 @@ export const NewDraftForm = ({
         </div>
       ) : null}
 
-      <Fold title={t('polish_due_drafts.form.more_choices')} defaultOpen level={3}>
+      {/* Item 12: closed to begin with, so Create stands on the screen above the keyboard once a title is typed; the
+          summary line keeps the paper and the draft language in sight while it is closed. */}
+      <Fold title={t('polish_due_drafts.form.more_choices')} summary={moreSummary} level={3}>
       <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0 }}>
         <legend style={{ ...labelStyle, padding: 0 }}>{t('drafts.form.paper_size')}</legend>
         {PAPER_OPTIONS.map((option) => (
@@ -341,7 +351,7 @@ export const NewDraftForm = ({
         ))}
         {setOwnSize !== null && setPaper !== null ? (
           // A set that prints on its own size is said in plain words, with that size: no paper of the list is its paper.
-          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13, lineHeight: '20px' }}>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
             {t('drafts.form.set_custom_paper', {
               set: setPaper.setName,
               width: setOwnSize.widthMm,
@@ -373,7 +383,7 @@ export const NewDraftForm = ({
       </Fold>
 
       {error !== null ? (
-        <p role="alert" className="span-all" style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--danger)' }}>
+        <p role="alert" className="span-all" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' }}>
           {error}
         </p>
       ) : null}

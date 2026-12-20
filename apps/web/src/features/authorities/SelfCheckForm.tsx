@@ -54,7 +54,7 @@ const subjectStyle: CSSProperties = {
 };
 const citationStyle: CSSProperties = { margin: 0, fontSize: 15, lineHeight: '22px', overflowWrap: 'anywhere' };
 const placeStyle: CSSProperties = {
-  margin: '4px 0 0', fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere',
+  margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', lineHeight: '20px', overflowWrap: 'anywhere',
 };
 const alertStyle: CSSProperties = {
   boxSizing: 'border-box', margin: '0 0 16px', padding: '8px 10px',
@@ -63,13 +63,17 @@ const alertStyle: CSSProperties = {
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0, maxWidth: '100%' };
 const legendStyle: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 8 };
 const fieldStyle: CSSProperties = { marginBottom: 16, minWidth: 0, maxWidth: '100%' };
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, lineHeight: '20px', marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', lineHeight: '20px', marginBottom: 4 };
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, maxWidth: '100%', padding: '8px',
   fontSize: 16,
 };
-const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 8, minHeight: 44 };
-const choiceLabelStyle: CSSProperties = { ...labelStyle, marginBottom: 0, fontSize: 15, lineHeight: '22px' };
+// A labelled radio row: 44 px on a laptop and 48 px on a phone (--tap-min, set for phones only).
+const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 8, minHeight: 'var(--tap-min, 44px)' };
+const choiceLabelStyle: CSSProperties = {
+  ...labelStyle, marginBottom: 0, fontSize: 15, lineHeight: '22px', display: 'inline-flex', alignItems: 'center',
+  minHeight: 'var(--tap-min, 44px)',
+};
 const buttonsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' };
 const primaryStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,

@@ -21,7 +21,7 @@ const gridStyle: CSSProperties = {
 
 const fieldStyle: CSSProperties = { flex: '1 1 180px', minWidth: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',

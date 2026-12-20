@@ -41,7 +41,7 @@ const legendStyle: CSSProperties = {
 
 const labelStyle: CSSProperties = {
   display: 'block',
-  fontSize: 13,
+  fontSize: 'var(--small-text, 13px)',
   fontWeight: 600,
   marginBottom: 4,
   overflowWrap: 'anywhere',
@@ -70,7 +70,7 @@ const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignIt
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 };
 
-const progressStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 };
+const progressStyle: CSSProperties = { margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' };
 
 // Item 12: one topic per screen on a wide screen. Topic as a quiet heading, the real question at 18px semibold, the
 // topic names as a short row above it and the two ways out under the answer box.

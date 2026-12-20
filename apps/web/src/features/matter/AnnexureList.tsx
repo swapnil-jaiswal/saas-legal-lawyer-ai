@@ -26,7 +26,7 @@ const cardStyle: CSSProperties = {
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -45,7 +45,7 @@ const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSiz
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 };
 
-const noteStyle: CSSProperties = { margin: '8px 0', fontSize: 13, overflowWrap: 'anywhere' };
+const noteStyle: CSSProperties = { margin: '8px 0', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
 const placeListStyle: CSSProperties = { margin: '4px 0 8px', paddingLeft: 20, overflowWrap: 'anywhere' };
 

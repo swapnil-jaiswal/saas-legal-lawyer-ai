@@ -1,5 +1,6 @@
-// U11-FRAME and decision 6.13 (item 13): the due list in Hindi. The days-to-due signs are whole sentences in Hindi,
-// the two labelled dates read in Hindi words ("काम पूरा करने की तारीख ...", "अगली पेशी: ...") and never as YYYY-MM-DD,
+// U11-FRAME and decision 6.13 (item 13): the due list in Hindi. Phone round, item 9: one date line a row, the work's
+// due day and how near it is ("काम की अंतिम तारीख ... · 3 दिन में"), and the hearing on its own line ("अगली पेशी: ..."),
+// all in Hindi words and never as YYYY-MM-DD,
 // the titles stay as they are, and a row opens the same draft whichever language it is read in.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -38,6 +39,14 @@ const TOMORROW = 'Rovan Selk petition';
 const LATER = 'Zorvan Quillfeather review';
 const data = [LATE, TODAY, TOMORROW, LATER, hi('doctype.short.petition')];
 
+// The one date line of the row whose title is `title`.
+const dateLineOf = (title: string): string => {
+  const row = screen.getByRole('button', { name: title }).closest('li');
+  return row?.querySelector('.due-row__date')?.textContent ?? '';
+};
+const workLine = (iso: string, when: string): string =>
+  `${hi('design_m.due_work', { date: dateInWords(iso, 'hi') ?? '' })} · ${when}`;
+
 describe('DueList in Hindi', () => {
   it('says nothing is due in Hindi', () => {
     const { container } = renderHindi(<DueList items={[]} today="2026-12-12" onOpen={vi.fn()} />);
@@ -60,15 +69,14 @@ describe('DueList in Hindi', () => {
     );
     const badge = container.querySelector('.badge--danger');
     expect(badge?.textContent).toBe(hi('frame.due.overdue'));
-    expect(screen.getByText(hi('frame.due.today'))).toBeInTheDocument();
-    expect(screen.getByText(hi('frame.due.tomorrow'))).toBeInTheDocument();
-    // Three days is more than one, and the sentence says what it says in English, in Hindi.
-    expect(screen.getByText(translate('hi', 'frame.due.in_days', { days: 3 }))).toBeInTheDocument();
+    // One date line a row, in Hindi words: the due day, then how near it is.
+    expect(dateLineOf(LATE)).toBe(workLine('2026-12-10', hi('frame.due.overdue')));
+    expect(dateLineOf(TODAY)).toBe(workLine('2026-12-12', hi('design_m.due_today')));
+    expect(dateLineOf(TOMORROW)).toBe(workLine('2026-12-13', hi('design_m.due_tomorrow')));
+    // Three days is more than one, and the words say what they say in English, in Hindi.
+    expect(dateLineOf(LATER)).toBe(workLine('2026-12-15', translate('hi', 'design_m.due_in_days', { days: 3 })));
     expect(screen.getByText(hi('frame.due.urgent'))).toBeInTheDocument();
-    // Item 13: both labelled dates are Hindi words, never YYYY-MM-DD.
-    expect(screen.getByText(hi('stagesix_home.due.work_due_by', { date: dateInWords('2026-12-10', 'hi') ?? '' })))
-      .toBeInTheDocument();
-    expect(screen.getAllByText(/^काम पूरा करने की तारीख/)).toHaveLength(4);
+    expect(container.querySelectorAll('.due-row__date')).toHaveLength(4);
     expect(screen.getByText(hi('stagesix_home.due.next_court_date', { date: dateInWords('2027-02-10', 'hi') ?? '' })))
       .toBeInTheDocument();
     expect(container.textContent).not.toMatch(ISO);
@@ -106,12 +114,11 @@ describe('DueList in Hindi', () => {
     const { rerender } = render(<Screen lang="en" />);
     // The danger badge is the row's own word; the heading is the group's.
     expect(document.querySelector('.badge--danger')?.textContent).toBe('Overdue');
-    expect(screen.getByText('Work due by 10 December 2026')).toBeInTheDocument();
+    expect(dateLineOf(LATE)).toBe('Work due 10 December 2026 · Overdue');
     expect(screen.getByRole('heading', { name: 'Overdue' })).toBeInTheDocument();
     rerender(<Screen lang="hi" />);
     expect(document.querySelector('.badge--danger')?.textContent).toBe(hi('frame.due.overdue'));
-    expect(screen.getByText(hi('stagesix_home.due.work_due_by', { date: dateInWords('2026-12-10', 'hi') ?? '' })))
-      .toBeInTheDocument();
+    expect(dateLineOf(LATE)).toBe(workLine('2026-12-10', hi('frame.due.overdue')));
     expect(screen.getByRole('heading', { name: hi('design_d.due.group_overdue') })).toBeInTheDocument();
     // The row is the same row, with the same draft on it.
     expect(screen.getByRole('button', { name: LATE })).toBeInTheDocument();

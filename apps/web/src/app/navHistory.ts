@@ -81,6 +81,135 @@ const posOf = (state: unknown): number => {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0;
 };
 
+// ---- A full-screen sheet's own history entry -----------------------------------------------------------------------
+// Below 1024 px a side sheet covers the whole screen, so the phone's Back is the way out of it. Opening such a sheet
+// adds one entry at the same address (the same place, the same position); Back from it closes the sheet and the page
+// behind stays as it was: the pop is never handed to the app as a move. A sheet closed by its own buttons steps back
+// over its entry, so the trail holds no dead step.
+
+const SHEET_FIELD = 'arziSheet';
+/** How long the step back over a closed sheet's entry is waited for before the trail is taken as settled. */
+export const SHEET_BACK_MS = 1000;
+
+const sheetIdOf = (state: unknown): number | null => {
+  if (typeof state !== 'object' || state === null) return null;
+  const value = (state as Record<string, unknown>)[SHEET_FIELD];
+  return typeof value === 'number' ? value : null;
+};
+
+/** Whether the entry the browser is on is a sheet's own entry. */
+export const isSheetEntry = (state: unknown): boolean => sheetIdOf(state) !== null;
+
+interface OpenSheet { id: number; href: string; onBack: () => void }
+let sheetSeq = 0;
+// The sheet whose entry is in the trail, while it is open.
+let openSheet: OpenSheet | null = null;
+// A closed sheet whose entry waits to be stepped back over (a sheet opened at once after it takes the entry instead).
+let releasing: { id: number; timer: ReturnType<typeof setTimeout> } | null = null;
+// The step back over a closed sheet's entry, once asked of the browser: its pop is not a move of the advocate.
+let backPending: { href: string; timer: ReturnType<typeof setTimeout> } | null = null;
+// Work that waits for that step back to land: a sheet opened meanwhile, an address write of the app.
+const afterBack: Array<() => void> = [];
+let lastPop: { event: Event; took: boolean } | null = null;
+let sheetListening = false;
+// The address of the sheet entry the browser is on (open or already closed), or null on any other entry.
+let sheetHere: string | null = null;
+
+const settleBack = (): void => {
+  if (backPending !== null) clearTimeout(backPending.timer);
+  backPending = null;
+  for (const run of afterBack.splice(0)) run();
+};
+
+/**
+ * Whether this pop belongs to a sheet and not to the app: the step back over a closed sheet's entry, or the Back that
+ * leaves an open sheet's entry for the page behind it (the sheet is closed here). Asked by every popstate listener, it
+ * answers each event once and gives the same answer again to the next listener.
+ */
+export const takeSheetPop = (event: Event): boolean => {
+  if (lastPop !== null && lastPop.event === event) return lastPop.took;
+  const was = sheetHere;
+  const href = window.location.href;
+  sheetHere = isSheetEntry(window.history.state) ? href : null;
+  let took = false;
+  if (backPending !== null) {
+    took = href === backPending.href;
+    settleBack();
+  } else if (openSheet !== null && sheetIdOf(window.history.state) !== openSheet.id) {
+    const sheet = openSheet;
+    openSheet = null;
+    took = href === sheet.href;
+    sheet.onBack();
+  } else if (was !== null && was === href) {
+    // Back from the entry of a sheet already closed, to the page it stood on: the place does not change.
+    took = true;
+  }
+  lastPop = { event, took };
+  return took;
+};
+
+/** Runs once the step back over a closed sheet's entry has landed, or at once when none is under way. */
+export const whenSheetSettled = (run: () => void): void => {
+  if (backPending === null) run();
+  else afterBack.push(run);
+};
+
+/** Whether a step back over a closed sheet's entry is under way. */
+export const sheetBackPending = (): boolean => backPending !== null;
+
+/** The app wrote a new place over a sheet's entry: that entry is gone, so nothing steps back over it. */
+export const sheetEntryOverwritten = (): void => {
+  if (releasing !== null) clearTimeout(releasing.timer);
+  releasing = null;
+  sheetHere = null;
+};
+
+const stepBackOver = (id: number): void => {
+  releasing = null;
+  if (sheetIdOf(window.history.state) !== id) return;
+  backPending = { href: window.location.href, timer: setTimeout(settleBack, SHEET_BACK_MS) };
+  window.history.back();
+};
+
+/**
+ * Adds one history entry for a full-screen sheet at the address shown. Back from it calls onBack (the sheet's close)
+ * and changes nothing else. The answer releases the entry when the sheet closes in any other way: the browser then
+ * steps back over it, unless a sheet opened at once after takes it, or the app wrote a new place over it.
+ */
+export const pushSheetEntry = (onBack: () => void): (() => void) => {
+  if (!sheetListening) {
+    sheetListening = true;
+    window.addEventListener('popstate', (event) => { takeSheetPop(event); });
+  }
+  const id = ++sheetSeq;
+  let live = true;
+  const claim = (): void => {
+    if (!live) return;
+    const state: unknown = window.history.state;
+    const base = typeof state === 'object' && state !== null ? state as Record<string, unknown> : {};
+    const entry = { ...base, [SHEET_FIELD]: id };
+    if (releasing !== null && sheetIdOf(state) === releasing.id) {
+      // The entry of a sheet that has just closed is still in the trail: this sheet takes it over.
+      clearTimeout(releasing.timer);
+      releasing = null;
+      window.history.replaceState(entry, '', window.location.href);
+    } else {
+      window.history.pushState(entry, '', window.location.href);
+    }
+    openSheet = { id, href: window.location.href, onBack };
+    sheetHere = window.location.href;
+  };
+  whenSheetSettled(claim);
+  return () => {
+    live = false;
+    if (openSheet === null || openSheet.id !== id) return;
+    openSheet = null;
+    if (releasing !== null) clearTimeout(releasing.timer);
+    // The step back waits a turn, so an address write or a sheet that opens in the same render goes first.
+    releasing = { id, timer: setTimeout(() => stepBackOver(id), 0) };
+  };
+};
+
 /**
  * Keeps the address in step with the place shown: a new place pushes one history entry (the first one replaces), and
  * Back or Forward calls onPlace with the place of that entry. Same place twice pushes nothing.
@@ -256,7 +385,19 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       shownPosRef.current = currentPos();
       return;
     }
-    if (lastHashRef.current === null || replaceNextRef.current) {
+    if (sheetBackPending()) {
+      // The browser is still stepping back over a closed sheet's entry: the new place is written once it has landed,
+      // so the step back cannot carry the new entry away.
+      whenSheetSettled(() => setWriteTick((tick) => tick + 1));
+      return;
+    }
+    if (isSheetEntry(window.history.state)) {
+      // A new place while the browser is on a sheet's entry takes that entry over, one step after the page behind it.
+      const next = currentPos() + 1;
+      window.history.replaceState({ [POS_FIELD]: next }, '', hash);
+      posRef.current = next;
+      sheetEntryOverwritten();
+    } else if (lastHashRef.current === null || replaceNextRef.current) {
       window.history.replaceState(window.history.state, '', hash);
     } else {
       const next = currentPos() + 1;
@@ -270,7 +411,12 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   }, [view, draft, tab, writeTick]);
 
   useEffect(() => {
-    const onPop = (): void => {
+    const onPop = (event: PopStateEvent): void => {
+      // A pop that closes a sheet, or steps over a closed sheet's entry, is not a move: the place shown stays.
+      if (takeSheetPop(event)) {
+        posRef.current = posOf(window.history.state);
+        return;
+      }
       posRef.current = posOf(window.history.state);
       const expected = ignorePopRef.current;
       if (expected !== null) {
@@ -294,6 +440,8 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       } catch {
         return;
       }
+      // Forward onto the entry a closed sheet left, at the place still shown: nothing moves.
+      if (isSheetEntry(window.history.state) && hash === lastHashRef.current) return;
       // Remember the entry we are now on so the effect above does not push it again.
       firstHashRef.current = null;
       lastHashRef.current = hash;

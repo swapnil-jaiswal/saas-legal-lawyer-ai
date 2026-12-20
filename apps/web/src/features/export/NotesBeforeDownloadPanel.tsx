@@ -31,7 +31,7 @@ const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, p
 
 const itemStyle: CSSProperties = { ...pageStyle, padding: '6px 0', borderBottom: '1px solid var(--line)' }
 
-const placeStyle: CSSProperties = { ...pageStyle, display: 'block', fontSize: 13, overflowWrap: 'anywhere' }
+const placeStyle: CSSProperties = { ...pageStyle, display: 'block', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' }
 
 /** A control is 44 px high whatever the text around it does, and it never sets a colour of its own. */
 const buttonStyle: CSSProperties = {

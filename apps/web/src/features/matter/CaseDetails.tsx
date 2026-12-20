@@ -64,7 +64,7 @@ const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', mi
 
 const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 6 };
 
-const introStyle: CSSProperties = { ...pageStyle, padding: 0, margin: '0 0 12px', fontSize: 13, overflowWrap: 'anywhere' };
+const introStyle: CSSProperties = { ...pageStyle, padding: 0, margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
 const fieldStyle: CSSProperties = { ...pageStyle, padding: 0, marginBottom: 12 };
 
@@ -95,9 +95,9 @@ const choiceLabelStyle: CSSProperties = {
 
 const radioStyle: CSSProperties = { minWidth: 20, minHeight: 20, margin: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
 
-const hintStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4, overflowWrap: 'anywhere' };
+const hintStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4, overflowWrap: 'anywhere' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
