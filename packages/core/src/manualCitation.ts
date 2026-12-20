@@ -21,6 +21,17 @@ export interface ManualConfirmationEntry {
 export type ManualConfirmationProblem = 'passage' | 'passage_too_long' | 'paragraph' | 'source_url' | 'not_affirmed'
 export type ManualConfirmationVerdict = { ok: true; entry: ManualConfirmationEntry } | { ok: false; problem: ManualConfirmationProblem }
 
+// Counts whole code points, so an emoji is one character and a combining mark is one character of its own.
+const codePointLength = (text: string): number => {
+  let count = 0
+  for (let at = 0; at < text.length;) {
+    const cp = text.codePointAt(at) as number
+    at += cp > 0xffff ? 2 : 1
+    count += 1
+  }
+  return count
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -54,7 +65,7 @@ export const validateManualConfirmation = (raw: unknown): ManualConfirmationVerd
   if (!isObject(raw)) return { ok: false, problem: 'passage' }
   const passage = typeof raw.passage === 'string' ? raw.passage.trim() : ''
   if (passage === '') return { ok: false, problem: 'passage' }
-  if (passage.length > MAX_MANUAL_PASSAGE) return { ok: false, problem: 'passage_too_long' }
+  if (codePointLength(passage) > MAX_MANUAL_PASSAGE) return { ok: false, problem: 'passage_too_long' }
   const paragraphNumber = typeof raw.paragraphNumber === 'string' ? raw.paragraphNumber.trim() : ''
   if (paragraphNumber === '' || paragraphNumber.length > MAX_MANUAL_PARAGRAPH || LINE_BREAKS.test(paragraphNumber)) {
     return { ok: false, problem: 'paragraph' }
