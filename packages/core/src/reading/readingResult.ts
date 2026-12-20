@@ -100,21 +100,26 @@ const readRefQuote = (value: unknown): string | null => {
   return cut(value, MAX_QUOTE_CHARS)
 }
 
-/** Decision 10, review only: refPage | refPara (one whole place from 1) and refQuote together, or no reference. */
-const readReference = (raw: unknown): { refAt: PlaceRef; refQuote: string } | null => {
+/** Points whose reference field was present but not a valid reference; they fail the check and go to notFound.
+ *  Kept in a WeakSet so the point keeps its four keys: a damaged point is never mistaken for a plain one. */
+const damagedRefs = new WeakSet<ReadingPoint>()
+
+/** Decision 10, review only: refPage | refPara (one whole place from 1) and refQuote together, or no reference.
+ *  A point that names any reference field without a valid reference is 'damaged', never 'none'. */
+type ReferenceRead = { state: 'none' } | { state: 'damaged' } | { state: 'good'; refAt: PlaceRef; refQuote: string }
+
+const readReference = (raw: unknown): ReferenceRead => {
   const page = field(raw, 'refPage')
   const para = field(raw, 'refPara')
-  if (page !== undefined && para !== undefined) return null
+  const rawQuote = field(raw, 'refQuote')
+  if (page === undefined && para === undefined && rawQuote === undefined) return { state: 'none' }
+  if (page !== undefined && para !== undefined) return { state: 'damaged' }
   const refAt = page !== undefined ? placeFrom('page', page) : para !== undefined ? placeFrom('para', para) : null
-  if (refAt === null) return null
-  const refQuote = readRefQuote(field(raw, 'refQuote'))
-  if (refQuote === null) return null
-  return { refAt, refQuote }
+  if (refAt === null) return { state: 'damaged' }
+  const refQuote = readRefQuote(rawQuote)
+  if (refQuote === null) return { state: 'damaged' }
+  return { state: 'good', refAt, refQuote }
 }
-
-/** A point with its reference fields added only when it really carries one, so a plain point keeps its four keys. */
-const withReference = (base: ReadingPoint, reference: { refAt: PlaceRef; refQuote: string } | null): ReadingPoint =>
-  reference === null ? base : { ...base, refAt: reference.refAt, refQuote: reference.refQuote }
 
 const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   if (!isRecord(raw)) return null
@@ -128,7 +133,11 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   if (ref === null) return null
   const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
     quote: cut(quote, MAX_QUOTE_CHARS) }
-  return withReference(base, task === 'review' ? readReference(raw) : null)
+  if (task !== 'review') return base
+  const reference = readReference(raw)
+  if (reference.state === 'good') return { ...base, refAt: reference.refAt, refQuote: reference.refQuote }
+  if (reference.state === 'damaged') damagedRefs.add(base)
+  return base
 }
 
 /** The list and how many entries of it to read. A damaged array, or a length that throws, reads as no entries. */
@@ -251,6 +260,7 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
     if (ref === null) return null
     const base: ReadingPoint = { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote }
     if (task !== 'review') return { point: base, refFailed: false }
+    if (damagedRefs.has(point)) return { point: base, refFailed: true }
     const rawAt = point.refAt
     const rawQuote = point.refQuote
     if (rawAt === undefined && rawQuote === undefined) return { point: base, refFailed: false }
@@ -426,10 +436,11 @@ const notePlace = (ref: PlaceRef): string => describeRefs([ref])
 /** One line of the note: white space, a line break or a tab inside a sentence can never start a new line. */
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
-const noteLine = (point: ReadingPoint): string[] => {
+const noteLine = (language: UiLang, point: ReadingPoint): string[] => {
   const lines = [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${oneLine(point.quote)}`]
   if (point.refAt !== undefined && point.refQuote !== undefined) {
-    lines.push(`  In the second paper: ${notePlace(point.refAt)}, quote: ${oneLine(point.refQuote)}`)
+    const place = translate(language, 'reading_result.reference_place', { places: notePlace(point.refAt) })
+    lines.push(`  ${place}, quote: ${oneLine(point.refQuote)}`)
   }
   return lines
 }
@@ -448,7 +459,7 @@ const noteSections = (language: UiLang, task: ReadingTask, points: readonly Read
       continue
     }
     lines.push('', headingWord(language, heading))
-    for (const point of ofHeading) lines.push(...noteLine(point))
+    for (const point of ofHeading) lines.push(...noteLine(language, point))
   }
   return lines
 }
@@ -469,7 +480,7 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   else lines.push(...sections)
   if (result.notFound.length > 0) {
     lines.push('', translate(language, 'reading_result.not_found'))
-    for (const point of result.notFound) lines.push(...noteLine(point))
+    for (const point of result.notFound) lines.push(...noteLine(language, point))
   }
   return lines.join('\n')
 }
