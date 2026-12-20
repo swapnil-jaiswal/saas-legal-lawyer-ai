@@ -1,7 +1,17 @@
 // Piece N-5-doctype-appeals. Fails today: APPEAL_DEFINITIONS is empty.
 import { describe, expect, it } from 'vitest'
 import type { DocTypeDefinition } from '../doctype'
-import { APPEAL_DEFINITIONS } from './appeals'
+import type { MatterBodyV1 } from '../matter'
+import { appealFieldsOf, appealParticularsView, suggestedAnnexuresFor, suggestedApplicationsFor,
+  APPEAL_DEFINITIONS } from './appeals'
+import { buildCaseDocument } from '../buildDocument'
+import { buildPart } from '../parts'
+import { buildIndexPlan, listedAnnexures } from '../indexPlan'
+import { resolveExportRefs } from '../exportRefs'
+import { COURT_TEMPLATE_DATA } from '../templateData'
+import type { CourtTemplateV1 } from '../courtFormat'
+import type { CaseDocument } from '../document'
+import type { PartValues } from '../export'
 
 const KEY = /^[a-z][a-z0-9_]{0,39}$/
 // The structural rules every definition keeps, checked here without the registry so this file stands alone.
@@ -96,5 +106,87 @@ describe('appeal definitions', () => {
 
   it('hold no sworn section (an affidavit for delay is a separate application)', () => {
     for (const d of APPEAL_DEFINITIONS) expect(sworn(d)).toEqual([])
+  })
+
+  it('state the court fee as a required field with its own label', () => {
+    for (const d of APPEAL_DEFINITIONS) {
+      const fee = appealFieldsOf(d.id).find((f) => f.key === 'court_fee')
+      expect(fee).toEqual({ key: 'court_fee', label: 'Court fee paid on the memo of appeal', required: true })
+    }
+  })
+
+  it('keep valuation, other proceedings and maintainability optional, never required', () => {
+    for (const d of APPEAL_DEFINITIONS) {
+      const fields = appealFieldsOf(d.id)
+      for (const key of ['valuation', 'other_proceedings', 'maintainability']) {
+        const field = fields.find((f) => f.key === key)
+        expect(field, `${d.id}.${key}`).toBeDefined()
+        expect(field?.required, `${d.id}.${key}`).toBe(false)
+      }
+    }
+  })
+
+  it('shows a required court fee as missing until it is typed, and prints the field label with its value', () => {
+    const view = appealParticularsView('first_appeal', undefined)
+    expect(view.missingRequired).toEqual(['court_fee'])
+    const filled = appealParticularsView('first_appeal', { court_fee: 'Rs 5,000', valuation: 'Rs 1,00,000' })
+    expect(filled.missingRequired).toEqual([])
+    expect(filled.lines.map((line) => line.text)).toEqual([
+      'Court fee paid on the memo of appeal: Rs 5,000', 'Valuation of the appeal: Rs 1,00,000',
+    ])
+  })
+
+  it('suggests only the impugned order or decree as an annexure for an appeal', () => {
+    for (const id of ['first_appeal', 'second_appeal']) {
+      expect(suggestedAnnexuresFor(id)).toEqual([{ description: 'Impugned decree' }])
+    }
+    for (const id of ['fafo', 'special_appeal']) {
+      expect(suggestedAnnexuresFor(id)).toEqual([{ description: 'Impugned order' }])
+    }
+  })
+
+  it('asks whether the appeal is late and suggests condonation only when the answer is yes', () => {
+    for (const d of APPEAL_DEFINITIONS) {
+      expect(d.questions.find((q) => q.key === 'appeal_late')).toEqual({
+        key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: null,
+      })
+    }
+    const matter = (answer: string | null): MatterBodyV1 => ({
+      kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [],
+      interview: answer === null ? [] : [{ key: 'appeal_late' as never, answer, notApplicable: false,
+        answeredAt: '2099-01-01T10:00:00.000Z' }],
+      sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+    })
+    expect(suggestedApplicationsFor('first_appeal', matter('Yes'))).toEqual(['condonation_application'])
+    expect(suggestedApplicationsFor('first_appeal', matter('No'))).toEqual([])
+    expect(suggestedApplicationsFor('first_appeal', matter(null))).toEqual([])
+    expect(suggestedApplicationsFor('petition', matter('Yes'))).toEqual([])
+  })
+
+  it('prints the court fee where the appeal particulars print, and lists only one annexure for an appeal', () => {
+    const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+      kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [],
+      interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+      docTypeId: 'first_appeal', fieldValues: { court_fee: 'Rs 5,000' }, ...over,
+    })
+    const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+    const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
+    let n = 0
+    const doc: CaseDocument = buildCaseDocument({
+      matter: matter(), document: 'first_appeal', template: template(), usedFallback: false, unconfirmed: [],
+      paperSize: 'A4', title: 'Invented draft', labels: new Map(), values, now: '2099-01-01T10:00:00.000Z',
+      newId: () => `id-${++n}`,
+    }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+    const text = doc.sections.flatMap((section) => section.blocks.flatMap((block) => (block.kind === 'paragraph'
+      ? [block.runs.map((run) => run.text).join('')] : []))).join('\n')
+    expect(text).toContain('Court fee paid on the memo of appeal: Rs 5,000')
+
+    const ann = (id: string) => ({ id, label: `Annexure ${id}`, description: `Made-up ${id}`, date: null,
+      attached: true, scanned: false })
+    expect(listedAnnexures('first_appeal', [ann('a'), ann('b')]).map((a) => a.id)).toEqual(['a'])
+    expect(listedAnnexures('petition', [ann('a'), ann('b')]).map((a) => a.id)).toEqual(['a', 'b'])
+    expect(doc.warnings.some((w) => w.code === 'section_not_printed')).toBe(false)
   })
 })

@@ -14,6 +14,7 @@ import { affidavitVerificationClause, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
+import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
@@ -707,10 +708,31 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     warnings.push({ code: 'annexures_not_listed', detail: null });
   }
 
+  // The typed particulars of an appeal print under the memo of parties, label and value as the advocate typed them.
+  // A blank optional field prints nothing; a field type with no particulars has none.
+  const appealParticularsSection = (): DocSection | null => {
+    const view = appealParticularsView(definition.id, m.fieldValues)
+    if (view.lines.length === 0) return null
+    const blocks: DocBlock[] = view.lines.map((line) => ({
+      kind: 'paragraph',
+      id: i.newId(),
+      label: null,
+      runs: [runFor(referencesOf(line.text).text, null, null)],
+      align: t.body.alignment,
+      keepWithNext: false,
+      bookmark: null,
+    }))
+    return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks }
+  };
+
   const body: DocSection[] = [];
   for (const slot of slots) {
     const section = slotSection(slot);
     if (section !== null) body.push(section);
+    if (slot.kind === 'part' && slot.part === 'memo_of_parties') {
+      const particulars = appealParticularsSection();
+      if (particulars !== null) body.push(particulars);
+    }
   }
 
   // Applications, appeals and notices print the provision they are filed under as a centred line UNDER <answer>
