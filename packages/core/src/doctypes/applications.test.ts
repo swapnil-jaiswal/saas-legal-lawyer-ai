@@ -48,9 +48,10 @@ const byId = (id: string): DocTypeDefinition => {
 }
 
 describe('application definitions', () => {
-  it('are the five applications, in this order', () => {
+  it('are the six applications, in this order', () => {
     expect(APPLICATION_DEFINITIONS.map((d) => d.id)).toEqual(['misc_application', 'condonation_application',
-      'early_hearing_application', 'amendment_application', 'substitution_application'])
+      'early_hearing_application', 'amendment_application', 'substitution_application',
+      'interim_relief_application'])
   })
 
   it('are well formed, unconfirmed neutral placeholders in a court', () => {
@@ -97,8 +98,37 @@ describe('application definitions', () => {
     expect(d.limitationCheck).toBe(true)
     expect(d.dateFields.map((f) => f.key)).toEqual(['death_date', 'knowledge_date'])
     // Decision (p2-filed-under): every application asks the provision it is filed under first.
-    expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'deceased_party', 'legal_representatives'])
+    expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'deceased_party', 'legal_representatives',
+      'setting_aside_abatement'])
     for (const q of d.questions) expect(q.interviewKey).toBeNull()
+  })
+
+  it('substitution asks a yes/no question about setting aside abatement and changes its title when yes', () => {
+    const d = byId('substitution_application')
+    const q = d.questions.find((x) => x.key === 'setting_aside_abatement')
+    expect(q?.label).toBe('Is setting aside of abatement also sought?')
+    expect(q?.kind).toBe('yes_no')
+    expect(d.titleVariants).toEqual([{
+      question: 'setting_aside_abatement',
+      answer: true,
+      title: 'Application for substitution and for setting aside abatement',
+    }])
+  })
+
+  it('interim relief applies in a pending case and prays in a numbered paragraph', () => {
+    const d = byId('interim_relief_application')
+    expect(d.title).toBe('Interim relief application')
+    expect(d.limitationCheck).toBe(false)
+    expect(d.dateFields).toEqual([])
+    expect(d.questions).toEqual([])
+    expect(d.sections.map((s) => s.key)).toEqual(['application', 'prayer', 'application_affidavit'])
+    const prayer = d.sections.find((s) => s.key === 'prayer')!
+    expect(prayer.source).toBe('model')
+    expect(prayer.sworn).toBe(false)
+    expect(prayer.required).toBe(true)
+    expect(d.layout.flatMap((slot) => (slot.kind === 'model' ? [slot.section] : [])))
+      .toEqual(['application', 'prayer', 'application_affidavit'])
+    expect(d.numbering.prayer).toEqual({ group: 'prayer', style: 'arabic' })
   })
 
   it('amendment asks for the proposed amendment; early hearing asks why it is urgent', () => {

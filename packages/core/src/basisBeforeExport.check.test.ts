@@ -380,7 +380,7 @@ describe('9 every document type: what a printed sworn text reads, and what its c
   })
   it('every application type asks a basis on its application section, and its affidavit reads it', () => {
     for (const id of ['misc_application', 'condonation_application', 'early_hearing_application',
-      'amendment_application', 'substitution_application'] as const) {
+      'amendment_application', 'substitution_application', 'interim_relief_application'] as const) {
       expect(sectionAsksBasis(id, 'application'), id).toBe(true)
     }
     let m = base()
