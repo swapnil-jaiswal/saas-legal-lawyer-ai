@@ -34,6 +34,8 @@ describe('AuthoritiesPanel manual confirmation', () => {
     expect(link).toHaveAttribute('href', URL);
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
     expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
+    // A manually confirmed judgment has no Indian Kanoon text, so Open is not offered for it.
+    expect(item.queryByRole('button', { name: authoritiesWords['authorities.open']!.en })).not.toBeInTheDocument();
   });
 
   it('shows the refusal message when the citation belongs to an Indian Kanoon entry', async () => {

@@ -599,9 +599,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   ) : null}
                 </div>
                 <div style={rowStyle}>
-                  <button type="button" onClick={() => onOpen(entry.authority.id)}>
-                    {t('authorities.open')}
-                  </button>
+                  {confirmed === null ? (
+                    <button type="button" onClick={() => onOpen(entry.authority.id)}>
+                      {t('authorities.open')}
+                    </button>
+                  ) : null}
                   <button type="button" onClick={() => onRemove(entry.authority.id)}>
                     {t('authorities.remove')}
                   </button>
