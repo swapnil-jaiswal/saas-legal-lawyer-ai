@@ -1,4 +1,5 @@
-// Applications: miscellaneous with affidavit, condonation of delay, early hearing, amendment, substitution (piece N-3-doctype-applications). Data only.
+// Applications: miscellaneous with affidavit, condonation of delay, early hearing, amendment, substitution and
+// interim relief (piece N-3-doctype-applications, extended by n21/q2-interim-abatement). Data only.
 // Neutral unconfirmed placeholders: no statutory period, no rule number, no court format value and no sample wording.
 // The app shows the date fields and the limitation notice where one is marked; it never computes a period from them.
 import type { DateFieldDef, DocQuestion, DocTypeDefinition } from '../doctype'
@@ -54,7 +55,32 @@ const SUBSTITUTION_DATES: readonly DateFieldDef[] = [
 const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'deceased_party', label: 'Which party has died?', interviewKey: null },
   { key: 'legal_representatives', label: 'Who should take the place of that party?', interviewKey: null },
+  { key: 'setting_aside_abatement', label: 'Is setting aside of abatement also sought?', interviewKey: null,
+    kind: 'yes_no' },
 ]
+
+// The interim relief application prays in its own numbered paragraph, so it carries a prayer section before the
+// affidavit. The prayer is model-written, unsworn and numbered in arabic numerals like the application.
+const INTERIM_SECTIONS = [
+  { key: 'application', title: 'Application', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [] },
+  { key: 'prayer', title: 'Prayer', source: 'model', sworn: false, required: true, requiresFacts: true,
+    contextFrom: ['application'] },
+  { key: 'application_affidavit', title: 'Affidavit in support', source: 'model', sworn: true, required: true,
+    requiresFacts: true, contextFrom: ['application', 'prayer'] },
+] as const
+const INTERIM_NUMBERING = {
+  application: { group: 'application', style: 'arabic' },
+  prayer: { group: 'prayer', style: 'arabic' },
+  application_affidavit: { group: 'application_affidavit', style: 'arabic' },
+}
+const INTERIM_LAYOUT = [
+  { kind: 'part', part: 'cause_title', sectionId: null },
+  { kind: 'model', section: 'application' },
+  { kind: 'model', section: 'prayer' },
+  { kind: 'model', section: 'application_affidavit' },
+  { kind: 'part', part: 'verification_block', sectionId: null },
+  { kind: 'part', part: 'advocate_block', sectionId: null },
+] as const
 
 export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
@@ -83,8 +109,16 @@ export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
   },
   {
     kind: 'arzi-doctype', version: 1, id: 'substitution_application', title: 'Substitution application',
+    titleVariants: [{ question: 'setting_aside_abatement', answer: true,
+      title: 'Application for substitution and for setting aside abatement' }],
     family: 'application', forum: 'high_court', confirmed: false, parent: null,
     parties: SIDES, sections: SECTIONS, layout: APPLICATION_LAYOUT,
     questions: SUBSTITUTION_QUESTIONS, dateFields: SUBSTITUTION_DATES, limitationCheck: true, numbering: NUMBERING,
+  },
+  {
+    kind: 'arzi-doctype', version: 1, id: 'interim_relief_application', title: 'Interim relief application',
+    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    parties: SIDES, sections: INTERIM_SECTIONS, layout: INTERIM_LAYOUT,
+    questions: MISC_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INTERIM_NUMBERING,
   },
 ]
