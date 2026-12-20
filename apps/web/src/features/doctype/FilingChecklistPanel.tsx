@@ -111,6 +111,9 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
           {own.map((item, index) => {
             const boxId = `${prefix}-own-${index}`;
             const tickId = ownDefectTickId(item.id);
+            const descId = `${boxId}-desc`;
+            const tagId = `${boxId}-tag`;
+            const describedBy = item.description === '' ? tagId : `${descId} ${tagId}`;
             return (
               <li key={tickId} style={rowStyle}>
                 <input
@@ -118,15 +121,16 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
                   type="checkbox"
                   style={boxStyle}
                   aria-label={item.title}
+                  aria-describedby={describedBy}
                   checked={checked.includes(tickId)}
                   onChange={(event) => setTick(tickId, event.target.checked)}
                 />
                 <label style={ownLabelStyle} htmlFor={boxId}>
                   <span>{item.title}</span>
                   {item.description === '' ? null : (
-                    <span className="muted" style={ownDetailStyle}>{item.description}</span>
+                    <span id={descId} className="muted" style={ownDetailStyle}>{item.description}</span>
                   )}
-                  <span className="muted" style={ownTagStyle}>{t('filing.own_tag')}</span>
+                  <span id={tagId} className="muted" style={ownTagStyle}>{t('filing.own_tag')}</span>
                 </label>
               </li>
             );
