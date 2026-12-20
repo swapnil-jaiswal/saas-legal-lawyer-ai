@@ -63,6 +63,9 @@ const KIND_WORDS: Readonly<Record<CalendarKind, string>> = {
   due_date: 'Due date',
 }
 
+/** The alarm words for each kind of date, so a screen can name the kind in its own language. */
+export type CalendarAlarmWords = Readonly<Record<CalendarKind, string>>
+
 const pad = (n: number, width: number): string => String(n).padStart(width, '0')
 
 /** The UTF-8 length of one code point, so a fold counts octets and never splits a character. */
@@ -166,6 +169,7 @@ export const buildCalendar = (
   mode: CalendarNameMode,
   stamp: IsoDateTime,
   reminder: CalendarReminder = 'none',
+  alarmWords: CalendarAlarmWords = KIND_WORDS,
 ): string => {
   const stampText = icsStamp(stamp)
   const known = new Map(cases.map((item) => [item.id, item]))
@@ -209,11 +213,12 @@ export const buildCalendar = (
       `DTEND;VALUE=DATE:${icsDate(nextDay(item.date))}`,
       `SUMMARY:${escapeIcsText(summaryOf(source, mode))}`,
       `DESCRIPTION:${escapeIcsText(descriptionOf(item, court(item.caseId)))}`,
-      // The alarm's own text is only the kind of date. A calendar's alert usually shows the event's title (SUMMARY)
-      // instead, which holds the party names only when the advocate chose them.
+      // The alarm's own text is only the kind of date, in the words the caller gives (today's English when none
+      // are). A calendar's alert usually shows the event's title (SUMMARY) instead, which holds the party names
+      // only when the advocate chose them.
       ...(reminder === 'day_before_9am'
         ? ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER;RELATED=START:${DAY_BEFORE_9AM_TRIGGER}`,
-            `DESCRIPTION:${escapeIcsText(KIND_WORDS[item.kind])}`, 'END:VALARM']
+            `DESCRIPTION:${escapeIcsText(alarmWords[item.kind])}`, 'END:VALARM']
         : []),
       'END:VEVENT',
     )
