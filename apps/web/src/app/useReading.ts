@@ -45,6 +45,8 @@ const RUN_MONTH_USED_UP = 'reading.month_used_up_plain'
 // The workspace's own words for a register moved elsewhere while the text was waiting; the same sentence the model
 // and lookup senders show when their check refuses.
 const RUN_REGISTER_MOVED = 'workspace.msg.register_moved'
+// Decision 10: the second paper of a review is over the comparison limit, refused in this browser before approval.
+const RUN_REFERENCE_TOO_LONG = 'reading.error.reference_too_long'
 
 /** True when the stored register held a name the text was not masked with, so the post was refused here. */
 const registerMovedNow = (outcome: Extract<RunReadingOutcome, { ok: false }>): boolean =>
@@ -145,9 +147,9 @@ export interface ReadingController {
   /** How many questions left before the screen warns, from /v1/me. */
   warnAt: number
   readFile(file: File): Promise<ReadOutcome>
-  preview(doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[];
-    maskMap: MaskMap }
-  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review' }): void
+  preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[]; unmaskedHits: string[];
+    surnameWords: string[]; maskMap: MaskMap }
+  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument }): void
   onAsk(question: string): void
   onCopy(text: string): void
   onDownload(record: ReadingRecord, result: ReadingResult): void
@@ -179,6 +181,8 @@ interface LiveReading {
   docHidden: string[]
   /** The snapshot of the masked pages and their warnings that were approved, or null when never approved. */
   approved: string | null
+  /** Decision 10: the second paper of a review, kept beside the first for this sitting only, never in the record. */
+  refDoc?: ReadDocument
 }
 
 interface QuestionState {
@@ -268,6 +272,7 @@ const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): string =
   const code = outcome.code ?? ''
   if (code === 'unmasked') return RUN_UNMASKED
   if (code === DOCUMENT_USED_UP) return RUN_DOCUMENT_USED_UP
+  if (code === 'reference_too_long') return RUN_REFERENCE_TOO_LONG
   return RUN_FAILED
 }
 
@@ -306,7 +311,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const [fault, setFault] = useState<RelayFault | null>(null)
   // The last run or question, so Try again repeats that one call and no other. It repeats only when pressed.
   const lastAction = useRef<null
-    | { kind: 'run'; doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; ticked: string | null }
+    | { kind: 'run'; doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; ticked: string | null;
+      refDoc?: ReadDocument }
     | { kind: 'ask'; live: LiveReading; record: ReadingRecord; asked: string;
       docHidden: string[]; checked: string }
   >(null)
@@ -448,18 +454,25 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     return readDocument({ name: file.name, type: file.type, bytes }, { maxPages, maxBytes: MAX_DOCUMENT_BYTES })
   }, [readDocument, maxPages])
 
-  const preview = useCallback((doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[];
-    surnameWords: string[]; maskMap: MaskMap } => {
-    const masked = snapshotDocument(maskMap, doc, docHidden)
+  const preview = useCallback((doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[];
+    unmaskedHits: string[]; surnameWords: string[]; maskMap: MaskMap } => {
+    // The second paper is masked from the first paper's extended map when one is given, exactly as the send masks it.
+    const masked = snapshotDocument(baseMap ?? maskMap, doc, docHidden)
     // The surnames that still stand alone: listed beside the preview, never hidden by themselves. The map that masks
     // them goes with the preview, so its own number warnings read hidden words too.
     return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: masked.surnameWords,
       maskMap: masked.maskMap }
   }, [maskMap])
 
-  /** The snapshot of this document and its warnings, for send and for Try again. */
-  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[]): string | null =>
-    documentSnapshotWith(maskMapRef.current, doc, docHidden)?.signature ?? null, [])
+  /** The snapshot of this document and its warnings, for send and for Try again. With a second paper of a review, one
+   *  snapshot covers both papers, because the one tick in the panel covered both. */
+  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument): string | null => {
+    const main = documentSnapshotWith(maskMapRef.current, doc, docHidden)
+    if (main === null) return null
+    if (refDoc === undefined) return main.signature
+    const ref = documentSnapshotWith(main.maskMap, refDoc, docHidden)
+    return ref === null ? null : JSON.stringify([main.signature, ref.signature])
+  }, [])
 
   /**
    * The question and the selected pages as they would leave now. The pages are still the approved ones while the
@@ -482,8 +495,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     return { qs, pages, signature: JSON.stringify([qs.signature, pagesSig]), choice }
   }, [])
 
-  const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review' }): void => {
+  const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
+    refDoc?: ReadDocument }): void => {
     if (busyRef.current) return
+    // Decision 10: the second paper goes with a review and nothing else; summary and follow-up never see it.
+    const reference = args.task === 'review' ? args.refDoc : undefined
     // A document that was already counted may be tried again after a fault, also on the last unit of the month.
     const again = lastRun.current !== null && lastRun.current.doc === args.doc && lastRun.current.failed
     if (!again && monthUsedUp(readingShared.get())) {
@@ -496,8 +512,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     setFault(null)
     readingShared.update({ failed: false })
-    const ticked = runSnapshot(args.doc, args.docHidden)
-    lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked }
+    // The first paper's own snapshot is what a later follow-up compares its page approval with; the ticked snapshot
+    // covers both papers of a review when there is a second one.
+    const approved = runSnapshot(args.doc, args.docHidden)
+    const ticked = reference === undefined ? approved : runSnapshot(args.doc, args.docHidden, reference)
+    lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked,
+      ...(reference === undefined ? {} : { refDoc: reference }) }
     askFlow.clear()
     // One document is one docId, and one unit of the month, whatever the number of parts. A run that failed is
     // started again on the same document, in the same sitting, with the same id: the retry of a document costs no
@@ -509,10 +529,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const map = maskMapRef.current
     void runReading({
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
+      ...(reference === undefined ? {} : { refDoc: reference }),
       ...(language === undefined ? {} : { language }),
     }, {
       transport: transportFor(map),
-      // The advocate approved exactly these pages in the panel before onRun was called; nothing else is asked.
+      // The advocate approved exactly these pages in the panel before onRun was called, both papers under the one
+      // tick; nothing else is asked. Approve receives both page sets when there is a second paper.
       approve: async (): Promise<boolean> => true,
     }).then((outcome) => {
       if (!outcome.ok) {
@@ -533,7 +555,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         return
       }
       readingShared.update({ failed: false, retryDoc: null })
-      currentDoc.current = { id: docId, doc: args.doc, docHidden, approved: ticked }
+      // The second paper stays in memory beside the first for this sitting only; the record never holds it.
+      currentDoc.current = { id: docId, doc: args.doc, docHidden, approved,
+        ...(reference === undefined ? {} : { refDoc: reference }) }
+      // One record: no second paper, no reference text. Only the result may name a reference place and quote.
       const record: ReadingRecord = {
         id: docId, name: args.doc.name, createdAt: now(), docHidden,
         results: [outcome.result], followUps: outcome.followUps,
@@ -692,9 +717,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     if (last === null) return
     if (last.kind === 'run') {
-      const now = runSnapshot(last.doc, last.docHidden)
+      const now = runSnapshot(last.doc, last.docHidden, last.refDoc)
       if (now !== null && now === last.ticked) {
-        onRun({ doc: last.doc, docHidden: last.docHidden, task: last.task })
+        onRun({ doc: last.doc, docHidden: last.docHidden, task: last.task,
+          ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }) })
         return
       }
       setOpen(true)

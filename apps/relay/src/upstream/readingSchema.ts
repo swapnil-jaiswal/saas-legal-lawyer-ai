@@ -1,5 +1,7 @@
 // S1-7 ROUTE. The output schema of the reading tasks: { points: [{ heading, text, page | para, quote }] } with the
-// headings of reading/contract.ts for the task; reading_join answers the same shape.
+// headings of reading/contract.ts for the task; reading_join answers the same shape. A review that carried a second
+// paper (decision 10) also accepts refPage | refPara with refQuote on a point, and so does the join of that review;
+// without a second paper the schema is as before.
 //
 // The schema is structure only: the tool name and the description come from the caller, and the description is the
 // KV record's toolDescription, never text from this file. Every object in the tree matches exactly (all properties
@@ -12,7 +14,9 @@
 import type { ReadingWireTask } from '@arzi/core/apiReading'
 import type { AnthropicTool } from '../signatures'
 
-export type ReadingTool = (task: ReadingWireTask, description: string) => AnthropicTool
+/** Decision 10 (reading/contract.ts): a review that carries a second paper may also name a place and quote in it. */
+export interface ReadingToolOptions { reference?: boolean }
+export type ReadingTool = (task: ReadingWireTask, description: string, options?: ReadingToolOptions) => AnthropicTool
 
 type Schema = Record<string, unknown>
 
@@ -59,17 +63,28 @@ const strictObject = (properties: Schema): Schema => ({
  * The provider accepts no number limits in an output schema and refuses the whole request for one, so "from 1" is not
  * written here. The browser's reader (reading/readingResult.ts) drops a point whose place is below 1.
  */
-const pointSchema = (headings: readonly string[]): Schema => {
-  const head = (): Schema => ({ type: 'string', enum: [...headings] })
-  const pagePoint = strictObject({ heading: head(), text: text(), page: { type: 'integer' }, quote: text() })
-  const paraPoint = strictObject({ heading: head(), text: text(), para: { type: 'integer' }, quote: text() })
-  return { anyOf: [pagePoint, paraPoint] }
+const pointSchema = (task: ReadingWireTask, reference: boolean): Schema => {
+  const head = (): Schema => ({ type: 'string', enum: [...headingsFor(task)] })
+  const fields = (place: 'page' | 'para'): Schema => ({ heading: head(), text: text(), [place]: { type: 'integer' },
+    quote: text() })
+  const pagePoint = strictObject(fields('page'))
+  const paraPoint = strictObject(fields('para'))
+  // Without a second paper the choices are exactly today's two. With one, the point may also carry its reference
+  // place and quote (both or neither), so every form is listed: page or para in the paper, with or without the second.
+  // A join of a review allows them too: its parts came from a review that carried a second paper, so the join keeps
+  // the reference place each part named (the join request itself never carries `reference`).
+  if (!reference || (task !== 'reading_review' && task !== 'reading_join')) return { anyOf: [pagePoint, paraPoint] }
+  const withRef = (place: 'page' | 'para', refPlace: 'refPage' | 'refPara'): Schema =>
+    strictObject({ ...fields(place), [refPlace]: { type: 'integer' }, refQuote: text() })
+  return { anyOf: [pagePoint, paraPoint,
+    withRef('page', 'refPage'), withRef('page', 'refPara'),
+    withRef('para', 'refPage'), withRef('para', 'refPara')] }
 }
 
-export const readingTool: ReadingTool = (task, description) => ({
+export const readingTool: ReadingTool = (task, description, options) => ({
   name: 'arzi_' + task,
   description,
   inputSchema: strictObject({
-    points: { type: 'array', items: pointSchema(headingsFor(task)) },
+    points: { type: 'array', items: pointSchema(task, options?.reference === true) },
   }),
 })
