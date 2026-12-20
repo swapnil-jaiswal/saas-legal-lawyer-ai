@@ -76,6 +76,14 @@ describe('document type questions in the workspace', () => {
     expect(stored).toBeTruthy();
     expect((stored?.body as Record<string, unknown>).docAnswers)
       .toEqual({ setting_aside_abatement: true });
+
+    // Every title surface follows the variant: the draft header and the export tab's Document type line too.
+    fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
+    await tick(20);
+    const exportPanel = document.getElementById('panel-check') as HTMLElement;
+    expect(await within(exportPanel).findByText(VARIANT)).toBeTruthy();
+    expect(within(exportPanel).getByText(/^Document type:/).textContent).toContain(VARIANT);
+    expect(screen.getAllByText(VARIANT).length).toBeGreaterThanOrEqual(2);
   });
 
   it('opens an older draft without the answers field unchanged and shows the plain title', async () => {
