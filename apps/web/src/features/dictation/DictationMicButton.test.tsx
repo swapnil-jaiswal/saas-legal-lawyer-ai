@@ -68,12 +68,14 @@ describe('dictation below the laptop width', () => {
   let before: typeof window.matchMedia
   beforeEach(() => {
     before = window.matchMedia
+    document.body.dataset.draftFront = 'on'
     vi.useFakeTimers()
   })
   afterEach(() => {
     window.matchMedia = before
     vi.useRealTimers()
     delete document.body.dataset.dictationMic
+    delete document.body.dataset.draftFront
   })
 
   it('puts the mic at the foot of the screen in place of the header button, and a tap starts', () => {
@@ -146,6 +148,28 @@ describe('dictation below the laptop width', () => {
     view.unmount()
   })
 
+  it('stands Undo insert beside the mic for a few seconds after an Insert, and it calls the provider undo', () => {
+    stubScreen(true, true)
+    const undo = vi.fn()
+    const view = render(tree(makeBar({ canUndo: false, undo })))
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+    view.rerender(tree(makeBar({ canUndo: true, undoSerial: 1, undo })))
+    fireEvent.click(document.querySelector('.dictation-mic__undo')!)
+    expect(undo).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+
+    view.rerender(tree(makeBar({ canUndo: true, undoSerial: 2, undo })))
+    expect(document.querySelector('.dictation-mic__undo')!).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(5100)
+    })
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+    // AJ M1: a second Insert in a row keeps canUndo true; the new record still brings Undo back.
+    view.rerender(tree(makeBar({ canUndo: true, undoSerial: 3, undo })))
+    expect(document.querySelector('.dictation-mic__undo')).not.toBeNull()
+    view.unmount()
+  })
+
   it('says it in Hindi', () => {
     stubScreen(true, true)
     render(tree(makeBar({ target: null }), 'hi'))
@@ -201,7 +225,7 @@ describe('dictation below the laptop width', () => {
     expect(stops).toHaveLength(1)
     expect(stops[0]).toHaveClass('dictation-bar__stop')
     view.rerender(tree(makeBar({ phase: 'review', text: 'Words' })))
-    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate' })
+    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate more' })
     expect(again).toHaveClass('dictation-bar__dictate')
   })
 
@@ -228,7 +252,7 @@ describe('dictation below the laptop width', () => {
     const bar = makeBar({ phase: 'review', text: 'Words', canInsert: true })
     render(tree(bar))
     // In a browser the foot mic is hidden while the bar is open (CSS); jsdom keeps it, so look inside the bar.
-    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate' })
+    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate more' })
     expect(again).toHaveClass('dictation-bar__dictate')
     expect(fireEvent.mouseDown(again)).toBe(false)
     fireEvent.click(again)
@@ -266,6 +290,50 @@ describe('dictation below the laptop width', () => {
   })
 })
 
+describe('the foot mic while the draft is in front', () => {
+  let before: typeof window.matchMedia
+  beforeEach(() => {
+    before = window.matchMedia
+    stubScreen(true, true)
+  })
+  afterEach(() => {
+    window.matchMedia = before
+    delete document.body.dataset.draftFront
+    delete document.body.dataset.dictationMic
+  })
+
+  it('keeps the mic when the page sets no draft mark at all', () => {
+    delete document.body.dataset.draftFront
+    render(tree(makeBar()))
+    expect(document.querySelector('.dictation-mic__button')).not.toBeNull()
+  })
+
+  it('draws nothing while the draft is folded, and follows the body attribute', async () => {
+    document.body.dataset.draftFront = 'off'
+    const bar = makeBar()
+    render(tree(bar))
+    expect(screen.queryByRole('button', { name: 'Dictate' })).toBeNull()
+    expect(document.querySelector('.dictation-mic')).toBeNull()
+    expect(document.body.dataset.dictationMic).toBeUndefined()
+    act(() => {
+      document.body.dataset.draftFront = 'on'
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(document.querySelector('.dictation-mic__button')).not.toBeNull()
+    expect(document.body.dataset.dictationMic).toBe('on')
+    act(() => {
+      document.body.dataset.draftFront = 'off'
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(document.querySelector('.dictation-mic')).toBeNull()
+    expect(document.body.dataset.dictationMic).toBeUndefined()
+  })
+})
+
 describe('focus from the bar\'s Dictate', () => {
   let before: typeof window.matchMedia
   beforeEach(() => {
@@ -278,7 +346,7 @@ describe('focus from the bar\'s Dictate', () => {
   it('moves to Stop when the bar\'s Dictate is pressed from the keyboard', () => {
     stubScreen(true, false)
     const view = render(tree(makeBar({ phase: 'review', text: 'Words' })))
-    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate' })
+    const again = within(screen.getByRole('region', { name: 'Dictate' })).getByRole('button', { name: 'Dictate more' })
     again.focus()
     fireEvent.click(again)
     view.rerender(tree(makeBar({ phase: 'listening', text: 'Words' })))
@@ -303,11 +371,14 @@ describe('where the mic stands', () => {
   }
   beforeEach(() => {
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    document.body.dataset.draftFront = 'on'
   })
   afterEach(() => {
     Object.defineProperty(window, 'visualViewport', { configurable: true, value: realViewport })
     document.querySelectorAll('.app-layout__nav, .entry-steps__foot, .app-layout__main').forEach((n) => n.remove())
     delete document.body.dataset.dictationBar
+    delete document.body.dataset.draftFront
+    delete document.body.dataset.dictationMic
   })
 
   it('stands over a navigation stuck to the foot', () => {

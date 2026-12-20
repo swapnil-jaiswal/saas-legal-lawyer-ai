@@ -47,6 +47,8 @@ const LANGUAGES: readonly { value: DictationBarLanguage; key: string }[] = [
 // Bar heights as a share of the strip at full level; at level 0 every bar is down (height 0%).
 const BAR_ROWS = [0.4, 0.7, 1, 0.8, 0.5] as const
 
+// On a phone, after Insert the foot mic shows "Undo insert" beside it for a few seconds (design item 10).
+
 const formatClock = (totalMs: number): string => {
   const safe = Math.max(0, Math.floor(totalMs / 1000))
   const minutes = Math.floor(safe / 60)
@@ -224,7 +226,8 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
     }
   }, [visible, composition])
 
-  if (bar === null || !shown) return null
+
+  if (bar === null) return null
 
   // One empty polite live region stays mounted while the bar is idle or shown; the first message is written into
   // that same node after it mounts.
@@ -327,6 +330,8 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
       ? t('dictation.preview.insert')
       : t('dictation.bar.insert_into', { label: targetLabel })
 
+  if (!shown) return null
+
   const style = { '--dictation-bar-bottom': `${bottom}px` } as CSSProperties
 
   return (
@@ -377,6 +382,10 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
       {errorMessage !== null ? <p className="dictation-bar__error">{errorMessage}</p> : null}
 
       {phase === 'writing' ? <p className="dictation-bar__writing">{t('dictation.bar.writing')}</p> : null}
+
+      {narrow && targetLabel !== null ? (
+        <p className="dictation-bar__into">{t('dictation.bar.into', { label: targetLabel })}</p>
+      ) : null}
 
       {nothingHeard ? null : (
         <div className="dictation-bar__editor" hidden={!showEditor}>
@@ -467,6 +476,50 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
           >
             <span className="dictation-bar__stop-square" aria-hidden="true" />
             {t('dictation.button.stop')}
+          </button>
+        </div>
+      ) : narrow ? (
+        <div className="dictation-bar__actions dictation-bar__actions--phone">
+          <button
+            type="button"
+            className="dictation-bar__btn"
+            disabled={listening}
+            onClick={() => {
+              bar.discard()
+            }}
+          >
+            {t('dictation.preview.discard')}
+          </button>
+          {dictateHere ? (
+            <button
+              type="button"
+              className="dictation-bar__btn dictation-bar__dictate"
+              disabled={bar.target === null}
+              onMouseDown={(event) => {
+                event.preventDefault()
+              }}
+              onClick={(event) => {
+                dictateHadFocusRef.current = document.activeElement === event.currentTarget
+                bar.start()
+              }}
+            >
+              <svg className="dictation-toolbar__mic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7" fill="none" />
+              </svg>
+              {t('dictation.bar.dictate_more')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="dictation-bar__btn dictation-bar__btn--primary"
+            aria-label={insertLabel}
+            disabled={!bar.canInsert}
+            onClick={() => {
+              bar.insert()
+            }}
+          >
+            {t('dictation.preview.insert')}
           </button>
         </div>
       ) : (

@@ -310,9 +310,12 @@ describe('the notice card as a modal', () => {
     beforeEach(() => {
       before = window.matchMedia
       window.matchMedia = touchMatchMedia as typeof window.matchMedia
+      document.body.dataset.draftFront = 'on'
     })
     afterEach(() => {
       window.matchMedia = before
+      delete document.body.dataset.draftFront
+      delete document.body.dataset.dictationMic
     })
 
     it('hides the shortcut badge, says Tap, and does not put the focus back into the box', async () => {

@@ -126,6 +126,9 @@ export const dictationWords: UiCatalogue = {
   'dictation.bar.retry_gap': { en: 'Retry (counts again)', hi: 'फिर कोशिश करें (फिर गिना जाएगा)' },
   'dictation.bar.type_instead': { en: 'Type instead', hi: 'इसके बजाय टाइप करें' },
   'dictation.bar.insert_into': { en: 'Insert into {label}', hi: '{label} में जोड़ें' },
+  // Phone review bar: one short line above the transcript, one short row, and Undo at the foot after Insert.
+  'dictation.bar.into': { en: 'Into {label}', hi: '{label} में' },
+  'dictation.bar.dictate_more': { en: 'Dictate more', hi: 'और बोलकर लिखें' },
   'dictation.bar.undo_insert': { en: 'Undo insert', hi: 'जोड़ना वापस लें' },
   'dictation.bar.jump_latest': { en: 'Jump to latest', hi: 'नवीनतम पर जाएँ' },
   'dictation.bar.text_label': { en: 'Dictated text to check', hi: 'जाँचने के लिए बोलकर लिखा पाठ' },
