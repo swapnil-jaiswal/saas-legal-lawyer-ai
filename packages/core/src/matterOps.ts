@@ -547,8 +547,9 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   }
 
   if (body.templateId !== undefined) {
-    const templateId = readText(body.templateId, 'templateId', errors)
-    if (templateId !== '') matter.templateId = templateId
+    // A stored templateId written as anything but a non-empty string is damaged data: it is dropped so the draft
+    // still opens on the default court template and is never refused for a field that only picks a layout.
+    if (typeof body.templateId === 'string' && body.templateId !== '') matter.templateId = body.templateId
   }
   if (body.authorities !== undefined && !Array.isArray(body.authorities)) errors.push('authorities is not a list')
   if (body.confirmations !== undefined && !Array.isArray(body.confirmations)) errors.push('confirmations is not a list')
