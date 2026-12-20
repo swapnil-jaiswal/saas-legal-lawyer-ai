@@ -3,6 +3,8 @@ import type { CSSProperties, FormEvent } from 'react';
 import type { PaperSize } from '@arzi/core/types';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { DEFAULT_TEMPLATE, PAPER_OPTIONS } from '@arzi/core/template';
+import { DEFAULT_COURT_TEMPLATE_ID, DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
@@ -78,6 +80,13 @@ const optionLabelStyle: CSSProperties = { ...labelStyle, marginBottom: 0, displa
 const englishT: T = (key, params) => translate('en', key, params);
 
 type TypeChoice = 'petition' | 'stay' | 'other';
+
+// The court templates a writ petition may be filed in. Lucknow Bench is first and the default, so a draft that keeps
+// it writes no template id at all. The labels come from the catalogue in English and Hindi.
+const COURT_CHOICES: readonly { id: CourtTemplateId; labelKey: string }[] = [
+  { id: DEFAULT_COURT_TEMPLATE_ID, labelKey: 'stagesix_home.court.lucknow' },
+  { id: DELHI_HC_COURT_TEMPLATE_ID, labelKey: 'stagesix_home.court.delhi_hc' },
+];
 
 // The id the draft gets for a first choice: the two named types keep their own ids ('petition' is the writ petition,
 // 'stay' the stay application); any other type is offered under "Other document types" and travels as its own id.
@@ -206,6 +215,9 @@ export const NewDraftForm = ({
   // advocate picks one it is the saved drafting language, so a Hindi default is never silently overridden.
   const [ownLanguage, setOwnLanguage] = useState<'en' | 'hi' | null>(null);
   const draftLanguage = ownLanguage ?? defaultDraftLanguage;
+  // The court template of a writ petition, Lucknow Bench to begin with. Stay and other documents keep no court choice.
+  const [courtTemplate, setCourtTemplate] = useState<CourtTemplateId>(DEFAULT_COURT_TEMPLATE_ID);
+  const showCourt = docType === undefined || docType === 'petition';
 
   const pickType = (choice: TypeChoice): void => {
     setTypeChoice(choice);
@@ -226,7 +238,9 @@ export const NewDraftForm = ({
 
   // The paper the default set of the chosen type prints on, asked again on every change of the type. Until the
   // advocate picks a paper this is the paper the control shows; a set that prints on its own size has no radio here.
-  const setPaper = setPaperFor === undefined ? null : setPaperFor(docType);
+  const setPaper = setPaperFor === undefined
+    ? null
+    : setPaperFor(docType, showCourt ? courtTemplate : DEFAULT_COURT_TEMPLATE_ID);
   const setSize = setPaper?.paper?.size;
   const setNamed = setSize === undefined || setSize === 'custom' ? null : setSize;
   const setOwnSize = setPaper?.paper !== undefined && setSize === 'custom' ? setPaper.paper : null;
@@ -246,13 +260,17 @@ export const NewDraftForm = ({
     // No picker means the version 1 form: the type key is absent rather than a guessed 'petition'. ownPaper travels
     // only when the advocate chose a paper, so a draft on its set's paper is not given a paper it does not own.
     const picked = ownPaper === null ? {} : { ownPaper };
+    // The default court writes no template id, so a Lucknow petition is stored exactly as before; another court
+    // travels as the draft's own template choice.
+    const court = showCourt && courtTemplate !== DEFAULT_COURT_TEMPLATE_ID ? { templateId: courtTemplate } : {};
     onCreate(docType === undefined
-      ? { title: trimmed, paperSize, draftLanguage, ...picked }
-      : { title: trimmed, paperSize, docType, draftLanguage, ...picked });
+      ? { title: trimmed, paperSize, draftLanguage, ...picked, ...court }
+      : { title: trimmed, paperSize, docType, draftLanguage, ...picked, ...court });
     setTitle('');
     setError(null);
     // The next draft starts again on the saved default, not on this draft's override.
     setOwnLanguage(null);
+    setCourtTemplate(DEFAULT_COURT_TEMPLATE_ID);
   };
 
   // The one line a closed "More choices" fold keeps in sight (item 12): the paper and the draft language, e.g.
@@ -327,6 +345,27 @@ export const NewDraftForm = ({
         <div style={{ ...fieldStyle, lineHeight: '20px' }}>
           <DocTypePicker t={t} choices={offerChoices ? otherChoices : docTypeChoices} value={docType ?? ''} onChange={setDocType} />
         </div>
+      ) : null}
+
+      {showCourt ? (
+        <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
+          <legend style={{ ...labelStyle, padding: 0 }}>{t('stagesix_home.court.label')}</legend>
+          {COURT_CHOICES.map((choice) => (
+            <div key={choice.id} style={optionRowStyle}>
+              <input
+                id={`${fieldId}-court-${choice.id}`}
+                type="radio"
+                name={`${fieldId}-court`}
+                value={choice.id}
+                checked={courtTemplate === choice.id}
+                onChange={() => setCourtTemplate(choice.id)}
+              />
+              <label style={optionLabelStyle} htmlFor={`${fieldId}-court-${choice.id}`}>
+                {t(choice.labelKey)}
+              </label>
+            </div>
+          ))}
+        </fieldset>
       ) : null}
 
       {/* Item 12: closed to begin with, so Create stands on the screen above the keyboard once a title is typed; the
