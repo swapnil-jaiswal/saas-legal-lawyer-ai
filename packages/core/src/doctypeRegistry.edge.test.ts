@@ -183,3 +183,112 @@ describe('resolveSlots leaves component off a part that has none', () => {
     expect(Object.prototype.hasOwnProperty.call(second, 'component')).toBe(false)
   })
 })
+
+describe('a question kind is checked against the kinds the definition contract names', () => {
+  const withKind = (kind: unknown): unknown => {
+    const d = base()
+    return { ...d, questions: [{ ...d.questions[0], kind }] }
+  }
+
+  it('accepts text, yes_no and an omitted kind', () => {
+    for (const kind of ['text', 'yes_no', undefined]) expect(errorsOf(withKind(kind))).toEqual([])
+    expect(errorsOf(base())).toEqual([])
+  })
+
+  it.each(['number', 'boolean', 'YES_NO', 'yes-no', 'yes no', '', '__proto__', 'constructor'])(
+    'refuses the kind %j', (kind) => {
+      expect(errorsOf(withKind(kind))).toContain('invalid doctype: questions.0.kind (unexpected value)')
+    })
+
+  it.each([null, 7, true, false, {}, [], ['yes_no'], { kind: 'yes_no' }])(
+    'refuses a kind that is not a string (%j)', (kind) => {
+      expect(errorsOf(withKind(kind))).toContain('invalid doctype: questions.0.kind (unexpected value)')
+    })
+
+  it('refuses a bad kind on a later question too, naming that question only', () => {
+    const d = base()
+    const questions = [...d.questions, { key: 'second', label: 'Second?', interviewKey: null, kind: 'number' }]
+    expect(errorsOf({ ...d, questions })).toEqual(['invalid doctype: questions.1.kind (unexpected value)'])
+  })
+})
+
+describe('title variants must name a yes/no question of the same definition and a boolean answer', () => {
+  const YES_NO = { key: 'setting_aside_abatement', label: 'Is setting aside of abatement also sought?',
+    interviewKey: null, kind: 'yes_no' } as const
+  const variant = { question: 'setting_aside_abatement', answer: true, title: 'Application with abatement' }
+  const withVariants = (titleVariants: unknown, questions: DocTypeDefinition['questions'] = [YES_NO]): unknown =>
+    ({ ...base(), questions, titleVariants })
+
+  it('accepts a variant on a yes/no question of this definition', () => {
+    expect(errorsOf(withVariants([variant]))).toEqual([])
+    expect(errorsOf(withVariants([{ ...variant, answer: false }]))).toEqual([])
+    expect(errorsOf(withVariants([]))).toEqual([])
+    expect(errorsOf(base())).toEqual([])
+  })
+
+  it.each([null, 'setting_aside_abatement', 7, true, {}, { question: 'setting_aside_abatement' }])(
+    'refuses titleVariants that is not a list (%j)', (titleVariants) => {
+      expect(errorsOf(withVariants(titleVariants))).toEqual(['invalid doctype: titleVariants (not a list)'])
+    })
+
+  it.each([null, 'x', 7, [], [variant]])(
+    'refuses a variant that is not an object (%j)', (bad) => {
+      expect(errorsOf(withVariants([bad]))).toContain('invalid doctype: titleVariants.0 (not a title variant)')
+    })
+
+  it.each(['no_such_question', 'urgency', 'filed_under', 'constructor'])(
+    'refuses a variant naming the unknown question %j', (question) => {
+      const errors = errorsOf(withVariants([{ ...variant, question }]))
+      expect(errors).toContain('invalid doctype: titleVariants.0.question (unknown question)')
+    })
+
+  it.each(['__proto__', 'sample-application', 'Setting_Aside', '', '1st', 7, null, undefined, {}, []])(
+    'refuses a variant whose question is not a key (%j)', (question) => {
+      expect(errorsOf(withVariants([{ ...variant, question }])))
+        .toContain('invalid doctype: titleVariants.0.question (not a key)')
+    })
+
+  it('refuses a variant on a question that is not yes/no, including a question with no kind', () => {
+    const textQuestion = { key: 'why', label: 'Why?', interviewKey: null }
+    const errors = errorsOf(withVariants([{ ...variant, question: 'why' }], [textQuestion]))
+    expect(errors).toEqual(['invalid doctype: titleVariants.0.question (not a yes/no question)'])
+    const explicitText = { ...textQuestion, kind: 'text' as const }
+    expect(errorsOf(withVariants([{ ...variant, question: 'why' }], [explicitText])))
+      .toEqual(['invalid doctype: titleVariants.0.question (not a yes/no question)'])
+  })
+
+  it.each(['true', 'yes', 'no', 1, 0, null, undefined, {}, []])(
+    'refuses the answer %j, which is not a boolean', (answer) => {
+      expect(errorsOf(withVariants([{ ...variant, answer }])))
+        .toContain('invalid doctype: titleVariants.0.answer (not a boolean)')
+    })
+
+  it.each([null, 7, true, undefined, {}, []])(
+    'refuses the title %j, which is not a string', (title) => {
+      expect(errorsOf(withVariants([{ ...variant, title }])))
+        .toContain('invalid doctype: titleVariants.0.title (not a string)')
+    })
+
+  it('names each bad variant by its own place in the list', () => {
+    const bad = { question: 'setting_aside_abatement', answer: 'yes', title: 'A title' }
+    const errors = errorsOf(withVariants([variant, bad]))
+    expect(errors).toEqual(['invalid doctype: titleVariants.1.answer (not a boolean)'])
+  })
+
+  it('refuses a variant that names a prototype key without polluting a prototype', () => {
+    const raw = JSON.parse(`{"question":"__proto__","answer":true,"title":"A title","__proto__":{"polluted":true}}`) as unknown
+    const errors = errorsOf(withVariants([raw]))
+    expect(errors).toContain('invalid doctype: titleVariants.0.question (not a key)')
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(Object.keys(Object.prototype)).toEqual([])
+  })
+
+  it('buildRegistry refuses a definition carrying a malformed variant and keeps the good ones', () => {
+    const good = base({ id: 'good_type', questions: [YES_NO], titleVariants: [variant] })
+    const bad: unknown = { ...base({ id: 'bad_type', questions: [YES_NO] }),
+      titleVariants: [{ ...variant, answer: 'yes', title: 'Bad title' }] }
+    const r = buildRegistry([good, bad])
+    expect(r.definitions.map((d) => d.id)).toEqual(['good_type'])
+    expect(r.rejected).toEqual([{ index: 1, errors: ['invalid doctype: titleVariants.0.answer (not a boolean)'] }])
+  })
+})

@@ -4,7 +4,7 @@
 import type { InterviewKey, PartyRole } from './matter'
 import type { StandardPartId } from './export'
 import type {
-  BuildRegistryFn, CatalogueOfFn, DefinitionByIdFn, DocFamily, DocSectionDef, DocSectionSpec, DocSlot,
+  BuildRegistryFn, CatalogueOfFn, DefinitionByIdFn, DocFamily, DocQuestionKind, DocSectionDef, DocSectionSpec, DocSlot,
   DocTypeDefinition, DocTypeId, DocTypeRegistry, ForumKind, RequiredSectionsOfFn, ResolvedSlot,
   ResolveSlotsFn, SectionKey, StandardPartsOfFn, SwornSectionsOfFn, ValidateDefinitionFn,
 } from './doctype'
@@ -22,6 +22,8 @@ const FORUM_KINDS: readonly ForumKind[] = ['high_court', 'district_court', 'trib
 const DOC_FAMILIES: readonly DocFamily[] = ['petition', 'application', 'notice', 'pleading', 'affidavit', 'appeal']
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const SOURCES: readonly Source[] = ['code', 'model']
+// The kinds of answer a question takes; an omitted kind means 'text'.
+const QUESTION_KINDS: readonly DocQuestionKind[] = ['text', 'yes_no']
 const INTERVIEW_KEYS: readonly InterviewKey[] = ['territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay',
   'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority', 'filed_under', 'appeal_late']
 // Ranges from export.ts, written out here because only types cross the contract boundary.
@@ -165,6 +167,8 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
   }
 
   const questions = raw.questions
+  // The kind each question takes, by key: a title variant may only be selected by a yes/no question of this definition.
+  const questionKinds = new Map<string, DocQuestionKind>()
   if (!Array.isArray(questions)) out.push(fault('questions', 'not a list'))
   else {
     const keys = new Set<string>()
@@ -180,7 +184,29 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
       if (question.interviewKey !== null) {
         oneOf<InterviewKey>(out, at(p, 'interviewKey'), question.interviewKey, INTERVIEW_KEYS)
       }
+      if (question.kind !== undefined) oneOf<DocQuestionKind>(out, at(p, 'kind'), question.kind, QUESTION_KINDS)
+      if (isStr(question.key) && !questionKinds.has(question.key)) {
+        questionKinds.set(question.key, question.kind === 'yes_no' ? 'yes_no' : 'text')
+      }
     })
+  }
+
+  // A title variant is taken when one of this definition's yes/no questions is answered with its boolean answer.
+  if (raw.titleVariants !== undefined) {
+    if (!Array.isArray(raw.titleVariants)) out.push(fault('titleVariants', 'not a list'))
+    else {
+      raw.titleVariants.forEach((variant, i) => {
+        const p = at('titleVariants', i)
+        if (!isObj(variant)) { out.push(fault(p, 'not a title variant')); return }
+        if (keyField(out, at(p, 'question'), variant.question)) {
+          const kind = questionKinds.get(variant.question as string)
+          if (kind === undefined) out.push(fault(at(p, 'question'), 'unknown question'))
+          else if (kind !== 'yes_no') out.push(fault(at(p, 'question'), 'not a yes/no question'))
+        }
+        boolField(out, at(p, 'answer'), variant.answer)
+        strField(out, at(p, 'title'), variant.title)
+      })
+    }
   }
 
   const dateFields = raw.dateFields

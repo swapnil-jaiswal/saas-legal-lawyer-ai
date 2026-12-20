@@ -178,6 +178,14 @@ export const doctypeWords: UiCatalogue = {
     en: 'Which reply this answers',
     hi: 'यह किस उत्तर का जवाब है (Which reply this answers)',
   },
+  'doctype.question.main_case': {
+    en: 'In which pending case is this application filed?',
+    hi: 'यह आवेदन किस लंबित वाद में दायर है? (In which pending case is this application filed?)',
+  },
+  'doctype.question.interim_relief': {
+    en: 'What interim relief is sought?',
+    hi: 'क्या अंतरिम राहत माँगी गई है? (What interim relief is sought?)',
+  },
   // Questions whose label differs from another type sharing the same key.
   'doctype.question.first_appeal.earlier_proceedings': {
     en: 'Are there earlier proceedings between the parties?',
@@ -202,6 +210,10 @@ export const doctypeWords: UiCatalogue = {
   'doctype.question.early_hearing_application.urgency': {
     en: 'Why should the hearing be brought forward?',
     hi: 'सुनवाई पहले क्यों मँगाई जानी चाहिए? (Why should the hearing be brought forward?)',
+  },
+  'doctype.question.interim_relief_application.urgency': {
+    en: 'Why is the interim relief urgent?',
+    hi: 'अंतरिम राहत क्यों तात्कालिक है? (Why is the interim relief urgent?)',
   },
   'doctype.question.counter_affidavit.reply_being_answered': {
     en: 'Which writ petition this answers',
