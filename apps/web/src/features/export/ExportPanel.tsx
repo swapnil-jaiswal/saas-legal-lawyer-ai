@@ -10,9 +10,17 @@ import type { DocumentId } from '@arzi/core/matter';
 import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
 import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, PaperField } from './ExportChecks';
+import { NotesFramingContext } from './NotesBeforeDownloadPanel';
+import type { NotesFraming } from './NotesBeforeDownloadPanel';
 import { DownloadReceipt } from './DownloadReceipt';
 import { Fold } from '../../ui/Fold';
 import { usePhone } from './phoneScreen';
+
+// The notes are framed by the screen around them: plain while the download is open, headed as optional items while
+// anything blocks it, and inside the phone's fold without a heading of their own, where the fold title is the heading.
+const NOTES_OPEN: NotesFraming = { blocked: false, headingInFold: false };
+const NOTES_BLOCKED: NotesFraming = { blocked: true, headingInFold: false };
+const NOTES_BLOCKED_FOLD: NotesFraming = { blocked: true, headingInFold: true };
 
 /** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
 const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
@@ -169,18 +177,21 @@ export const ExportPanel: FC<ExportPanelProps & {
           download. The verdict names the checks card it links to when a check blocks the file. */}
       <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} onRepair={onRepair} />
       {/* On a phone, while anything blocks the file, the notes card folds behind its count: the red panel and the way
-          to fix it stand first, and the optional notes stay one tap away. The laptop keeps the notes in sight. */}
-      {phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null ? (
-        <div className="check-notes-fold">
-          <Fold
-            title={t((notesCount ?? 0) === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many',
-              { count: String(notesCount ?? 0) })}
-            defaultOpen={false}
-          >
-            {notes}
-          </Fold>
-        </div>
-      ) : notes}
+          to fix it stand first, and the optional notes stay one tap away. On a laptop the notes stay in sight, headed
+          with the same count of optional items as the phone's fold (final design check, item 3). */}
+      <NotesFramingContext.Provider value={!gate.canExport ? (phone ? NOTES_BLOCKED_FOLD : NOTES_BLOCKED) : NOTES_OPEN}>
+        {phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null ? (
+          <div className="check-notes-fold">
+            <Fold
+              title={t((notesCount ?? 0) === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many',
+                { count: String(notesCount ?? 0) })}
+              defaultOpen={false}
+            >
+              {notes}
+            </Fold>
+          </div>
+        ) : notes}
+      </NotesFramingContext.Provider>
 
       {/* The picker sits above Download, so the right document is chosen before the file is made. */}
       <div style={{ ...fieldStyle, marginTop: 12 }}>

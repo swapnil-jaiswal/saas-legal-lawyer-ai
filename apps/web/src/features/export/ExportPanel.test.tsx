@@ -11,7 +11,9 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
+import type { DownloadNote } from '@arzi/core/notesBeforeDownload'
 import { ExportPanel } from './ExportPanel'
+import { NotesBeforeDownloadPanel } from './NotesBeforeDownloadPanel'
 
 const ids: ExportGateItemId[] = ['citations', 'sworn_basis', 'annexures', 'details_missing', 'format_unconfirmed',
   'import_pending', 'registry_defects', 'template_invalid']
@@ -34,7 +36,13 @@ const renderPanel = (over: Partial<Parameters<typeof ExportPanel>[0]> = {}) => {
   return props
 }
 /** The row a check stands in: a blocked or warning check, or one that passed after the quiet button was pressed. */
-const rowOf = (id: ExportGateItemId): HTMLElement => screen.getByText(nameOf(id)).closest('li') as HTMLElement
+const rowOf = (id: ExportGateItemId): HTMLElement => {
+  // The red panel names a blocked check too; the row read here is the one in the checks list, never the verdict.
+  const hit = screen.getAllByText(nameOf(id)).find((node) => node.closest('.check-verdict') === null)
+  const row = hit?.closest('li')
+  if (row === null || row === undefined) throw new Error(`no check row for ${id}`)
+  return row as HTMLElement
+}
 /** Presses the quiet button that unfolds the rows that passed. */
 const unfoldPassed = async (): Promise<void> => {
   await userEvent.click(screen.getByRole('button', { name: /^Show \d+ passed checks?$/ }))
@@ -385,6 +393,22 @@ describe('the check and download layout (decision 6.9)', () => {
     expect(verdict).toHaveClass('check-verdict', 'callout--ok')
     expect((pane as HTMLElement).firstElementChild).toBe(verdict)
     expect((verdict.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true)
+  })
+
+  it('heads the notes as optional items while anything blocks, and with the review heading once download is open', () => {
+    // Final design check, item 3: on a laptop the notes card under the red panel says "optional items" while the panel
+    // blocks, the same words as the phone's fold, never "You can still download" beside a closed Download.
+    const note: DownloadNote = {
+      key: 'n1', kind: 'part_missing', place: 'Verification', sectionId: 'verification', itemId: null,
+      detail: 'verification', fingerprint: '0123'.repeat(4), document: 'petition',
+    }
+    const notesView = <NotesBeforeDownloadPanel notes={[note]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()}
+      onRestore={vi.fn()} />
+    const view = render(<ExportPanel {...PANEL} gate={mixedGate} notesCount={1} notes={notesView} />)
+    expect(screen.getByRole('heading', { name: '1 optional item' })).toBeInTheDocument()
+    expect(screen.queryByText(/items? to review/)).toBeNull()
+    view.rerender(<ExportPanel {...PANEL} gate={passGate} notesCount={1} notes={notesView} />)
+    expect(screen.getByRole('heading', { name: '1 item to review · You can still download' })).toBeInTheDocument()
   })
 
   it('shows the receipt after a download, with the file name, and not before', () => {
