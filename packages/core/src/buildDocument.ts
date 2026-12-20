@@ -10,7 +10,7 @@ import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevis
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
-import { revisionInForce } from './sections';
+import { affidavitVerificationClause, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
@@ -594,10 +594,54 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId: null, part: 'earlier_proceedings', startOnNewPage: false, blocks };
   };
 
+  // The closing verification of an affidavit that holds no drafted verification section of its own (stay, the
+  // applications, the rejoinder): the sworn model affidavit section this document lays out. The clause is built from
+  // that affidavit's own paragraphs and the basis the advocate chose for each, and printed through the same
+  // verification block as the petition's: heading, clause, Place, Date, DEPONENT.
+  const closingAffidavit = (): SectionKey | null => {
+    const found = definition.sections.filter((section) => section.source === 'model' && section.sworn
+      && section.key.endsWith('_affidavit')
+      && slots.some((slot) => slot.kind === 'model' && slot.section === section.key)
+      && sectionHasText(m, section.key));
+    return found.length === 0 ? null : found[found.length - 1]!.key;
+  };
+  const affidavitVerificationSection = (affidavitKey: SectionKey): DocSection | null => {
+    const revision = revisionInForce(m.sections[affidavitKey]);
+    if (revision === null) return null;
+    const clause = affidavitVerificationClause(revision.paragraphs,
+      (paragraph, at) => labels.get(paragraph.id) ?? String(at + 1));
+    if (clause === null) return null;
+    const blocks: DocBlock[] = partBlocks('verification_block');
+    const drafted: DocParagraph = {
+      kind: 'paragraph', id: i.newId(), label: null,
+      runs: [runFor(clause, null, 'verification')], align: t.body.alignment, keepWithNext: false,
+      bookmark: claimBookmark('verification_clause'),
+    };
+    const at = blocks.findIndex((block) => block.kind === 'heading');
+    if (at >= 0) blocks.splice(at + 1, 0, drafted);
+    else {
+      const title = headingTitle('verification');
+      const head = title === null ? [] : [heading(title, 'verification', 'verification_heading')];
+      blocks.splice(0, 0, ...head, drafted);
+    }
+    // The signature follows the clause and the template's own lines, as it does in the petition's verification.
+    blocks.push(...partBlocks('deponent_signature'));
+    keepSignatureTogether(blocks, drafted);
+    return { id: i.newId(), sectionId: null, part: 'verification_block', startOnNewPage: false, blocks };
+  };
+
   // Nothing is sworn that the advocate did not draft: the verification prints only where the matter holds written text
-  // for the verification of this document. The stay file's slot names no such section, so it never prints one.
+  // for the verification of this document. A closing block with no section of its own swears to the affidavit of this
+  // document and prints only when that affidavit states a basis for at least one of its paragraphs.
   const verificationSection = (sectionId: SectionId | null): DocSection | null => {
-    if (sectionId === null || !carriesModelText(sectionId) || !sectionHasText(m, sectionId)) {
+    if (sectionId === null) {
+      const affidavitKey = closingAffidavit();
+      const built = affidavitKey === null ? null : affidavitVerificationSection(affidavitKey);
+      if (built !== null) return built;
+      warnings.push({ code: 'verification_empty', detail: null });
+      return null;
+    }
+    if (!carriesModelText(sectionId) || !sectionHasText(m, sectionId)) {
       warnings.push({ code: 'verification_empty', detail: null });
       return null;
     }
