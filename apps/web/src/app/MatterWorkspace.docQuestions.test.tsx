@@ -72,12 +72,15 @@ describe('document type questions in the workspace', () => {
     expect(await within(documents).findByRole('tab', { name: VARIANT })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: 'Substitution application' })).toBeNull();
     // The stored record was the one the workspace really wrote, not only a map the test read.
-    expect(await store.get('d1')).toBeTruthy();
+    const stored = await store.get('d1');
+    expect(stored).toBeTruthy();
+    expect((stored?.body as Record<string, unknown>).docAnswers)
+      .toEqual({ setting_aside_abatement: true });
   });
 
   it('opens an older draft without the answers field unchanged and shows the plain title', async () => {
     const body = { ...emptyMatter() };
-    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented older', docType: SUBSTITUTION }, body)]);
+    const { store } = fakeStore([record({ id: 'd1', title: 'Invented older', docType: SUBSTITUTION }, body)]);
     mount(store);
     await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull());
     fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
@@ -86,6 +89,23 @@ describe('document type questions in the workspace', () => {
     fireEvent.click(editSections);
     const documents = screen.getByRole('tablist', { name: 'Document' });
     expect(await within(documents).findByRole('tab', { name: 'Substitution application' })).toBeTruthy();
-    expect((rows.get('d1')?.body as Record<string, unknown>)).not.toHaveProperty('docAnswers');
+
+    // An unrelated edit and a flush save the draft: the old body must not gain an empty docAnswers map.
+    fireEvent.click(screen.getByRole('tab', { name: 'Brief' }));
+    fireEvent.change(await screen.findByLabelText('Bare facts'), { target: { value: 'Invented typed facts.' } });
+    fireEvent.blur(screen.getAllByRole('tab')[0]!);
+    await tick(300);
+    let storedBody: Record<string, unknown> | undefined;
+    await waitFor(async () => {
+      const saved = await store.get('d1');
+      storedBody = saved?.body as Record<string, unknown> | undefined;
+      expect(storedBody?.bareFacts).toBe('Invented typed facts.');
+    }, { timeout: 5000 });
+    expect(storedBody).toBeTruthy();
+    expect(Object.hasOwn(storedBody!, 'docAnswers')).toBe(false);
+    for (const [key, value] of Object.entries(body)) {
+      if (key === 'bareFacts') continue;
+      expect(storedBody![key]).toEqual(value);
+    }
   });
 });
