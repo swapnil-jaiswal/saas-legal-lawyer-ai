@@ -341,6 +341,30 @@ describe('SentContent', () => {
     expect(heading.parentElement?.textContent).not.toContain('x1');
   });
 
+  it('names a section added by a document type definition by its title in English', () => {
+    const json = JSON.stringify({
+      sectionId: 'para_wise_reply',
+      context: [{ sectionId: 'para_wise_reply', paragraphs: [{ text: 'Invented context paragraph.' }] }],
+    });
+    render(<SentContent json={json} />);
+    expect(screen.getByText('Para-wise reply to the writ petition')).toBeInTheDocument();
+    expect(screen.queryByText('para_wise_reply')).toBeNull();
+    expect(screen.getByRole('heading', { level: 3,
+      name: 'Other section, for context: Para-wise reply to the writ petition' })).toBeInTheDocument();
+  });
+
+  it('names a section added by a document type definition by its title in Hindi', () => {
+    const json = JSON.stringify({
+      sectionId: 'para_wise_reply',
+      context: [{ sectionId: 'para_wise_reply', paragraphs: [{ text: 'Invented context paragraph.' }] }],
+    });
+    renderHindi(<SentContent json={json} />);
+    expect(screen.getByText('रिट याचिका का पैरा-वार उत्तर')).toBeInTheDocument();
+    expect(screen.queryByText('para_wise_reply')).toBeNull();
+    expect(screen.getByRole('heading', { level: 3,
+      name: 'संदर्भ के लिए अन्य खंड: रिट याचिका का पैरा-वार उत्तर' })).toBeInTheDocument();
+  });
+
   it('reads the new headings in Hindi', () => {
     const json = JSON.stringify({ matter: { reliefSought: 'quash', stay: { sought: true, interimRelief: 'stay' } },
       extra: 'more' });
