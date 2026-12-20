@@ -31,6 +31,7 @@ import { UsageMeter } from '../ui/UsageMeter';
 import { AnnouncementLine } from '../ui/AnnouncementLine';
 import { useWide } from '../ui/useWide';
 import { safeStorage } from '../auth/safeStorage';
+import { createLastStageStore } from '../storage/lastStages';
 import { isDictationUrl, secondsLeftFromDictationAnswer } from './dictationSeconds';
 import { clearStoredWords, trackPersonalWordsAccount } from '../features/dictation/personalWords';
 import { BackupPanel } from '../features/backup/BackupPanel';
@@ -459,8 +460,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The list a press in a list asks from, kept until the switch it asked for shows the draft.
   const openFromRef = useRef<'due' | 'drafts'>('drafts');
   // Item 9: the stage each draft was last on in this session, by account and draft id, so Continue opens a draft
-  // where the advocate left it rather than on Overview. Only stage ids are held, never a word of the draft.
+  // where the advocate left it rather than on Overview. Only stage ids are held, never a word of the draft. The same
+  // stage is kept on this device (storage/lastStages.ts) so a reload resumes there too; a browser that blocks site
+  // data still resumes within the session from this map.
   const lastStageRef = useRef<Map<string, Stage>>(new Map());
+  // A draft opened from the Drafts list on Brief, a glance (review 25): its kept stage is not overwritten until the
+  // advocate moves to a stage. Null otherwise; any other draft opened ends it.
+  const glanceRef = useRef<string | null>(null);
   // The new-draft form is closed once drafts exist; it opens on the button beside the heading.
   const [newDraftOpen, setNewDraftOpen] = useState(false);
   const [persistence, setPersistence] = useState<PersistState>('unknown');
@@ -932,7 +938,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The control pressed while another draft was open with pending dictation, kept until the notice is answered.
   const pendingOpenerRef = useRef<HTMLElement | null>(null);
   const returnFocusToOpener = useRef(false);
-  const openById = drafts.open;
+  // The account (its sub and the store generation) that opened the open workspace. The stage the workspace is on is
+  // kept only for that owner: on an account switch there is a render where the new sub and the old open draft meet,
+  // and nothing of the old draft may be written under the new account (review 23).
+  const workspaceOwnerRef = useRef<{ sub: string; generation: number; id: string } | null>(null);
+  const ownerSubRef = useRef(sessionSub);
+  ownerSubRef.current = sessionSub;
+  const ownerAccountRef = useRef(account);
+  ownerAccountRef.current = account;
+  const { open: openDraftId } = drafts;
+  const openById = useCallback((id: string | null): void => {
+    const sub = ownerSubRef.current;
+    const generation = ownerAccountRef.current?.generation;
+    workspaceOwnerRef.current = id === null || sub === null || generation === undefined ? null : { sub, generation, id };
+    if (id !== glanceRef.current) glanceRef.current = null;
+    openDraftId(id);
+  }, [openDraftId]);
   // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it.
   const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
@@ -1006,11 +1027,30 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setHeldPlace(null);
     if (restoreFront) setDraftInFront(held.front);
   }, []);
-  const askUnsaved = useCallback((proceed: () => void, refuse: () => void, by: 'list' | 'place' = 'list'): void => {
+  // Answers false when the press was refused because the question was already open: the caller then changes nothing
+  // of its own. `accepted` runs once the press is taken (at once, before the question opens or the action runs), so a
+  // caller's own state change (the list a draft was opened from, a closed delete question) never follows a refused
+  // press (review 23).
+  const askUnsaved = useCallback((proceed: () => void, refuse: () => void, by: 'list' | 'place' = 'list',
+    accepted?: () => void): boolean => {
     const handle = unsavedGuard.current;
+    // The unsaved-words question is already open (review 20, review 23): the first question stays and this press is
+    // refused before anything else happens, even when no edit is pending any more. No sheet closes, no place is held,
+    // the draft is not brought in front; the guard says to answer the open question first (on screen and aloud). A
+    // refused Back or Forward takes the browser back to the entry of the place still shown, as Keep editing would, so
+    // the address keeps following the app; the move the first question will replay is left as it was.
+    if (handle !== null && handle.isAsking()) {
+      if (!handle.guard(proceed, refuse)) {
+        if (by === 'place') navHandleRef.current?.returnToShown(true);
+        refuse();
+        return false;
+      }
+      return true;
+    }
+    accepted?.();
     if (handle === null || handle.pending().length === 0) {
       proceed();
-      return;
+      return true;
     }
     // A phone's full-width sheet would cover the question and make everything behind it inert: it closes first.
     closeModalSheets();
@@ -1020,18 +1060,26 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         heldRef.current = { place: shown, front: frontNowRef.current };
         setHeldPlace(shown);
       }
-      navHandleRef.current?.returnToShown();
+      // The move this question replays on Save or Discard is its own, captured now: a later refused move cannot
+      // change it.
+      const replay = navHandleRef.current?.returnToShown() ?? null;
       if (!frontNowRef.current) setDraftInFront(true);
       handle.guard(() => {
-        void (navHandleRef.current?.goAgain() ?? Promise.resolve()).then(() => { proceed(); });
+        // The move runs only once the browser is back on the very entry the question held (review 25): when it went
+        // anywhere else, or never moved, nothing runs and the place still shown stays, as Keep editing leaves it.
+        void (navHandleRef.current?.goAgain(replay) ?? Promise.resolve(true)).then((arrived) => {
+          if (arrived) proceed();
+          else endHold(true);
+        });
       }, () => { endHold(true); });
-      return;
+      return true;
     }
     if (!frontNowRef.current) setDraftInFront(true);
     handle.guard(proceed, () => {
       refuse();
       focusWorkspaceIfLost();
     });
+    return true;
   }, [endHold]);
 
   // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
@@ -1040,12 +1088,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // tab; otherwise the open draft's newest words are flushed first, and a refused write keeps the current draft and
   // place instead of leaving words behind. Dictation started while the flush waits is asked about in the same way
   // before the switch leaves.
+  // `origin` is the list a press in a list was made from (Due or Drafts): the switch's own, held in this closure, so a
+  // refused press while a question is open cannot change where the accepted switch returns (review 23). `accepted`
+  // is the caller's own state change, made only once the press is taken.
   const switchToDraft = useCallback(
-    (id: string, stage: Stage, opener: HTMLElement | null, by: 'list' | 'place', replaceAddress = false): void => {
+    (id: string, stage: Stage, opener: HTMLElement | null, by: 'list' | 'place', replaceAddress = false,
+      origin: 'due' | 'drafts' = 'drafts', accepted?: () => void): void => {
       const from = drafts.openId;
       const run = (): void => {
         const seq = ++switchSeq.current;
         setListPressRefused(false);
+        // Kept for "Close anyway" of the dictation question this switch may still ask.
+        if (by === 'list') openFromRef.current = origin;
         const show = (): void => {
           if (seq !== switchSeq.current) return;
           endHold(false);
@@ -1054,7 +1108,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             openerRef.current = opener;
             pendingOpenerRef.current = null;
             setOpenNonce((nonce) => nonce + 1);
-            setBackTo(openFromRef.current);
+            setBackTo(origin);
           } else {
             setBackTo('drafts');
           }
@@ -1119,25 +1173,43 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       };
       // Another draft abandons the open one: unfinished edits are answered first, then dictation, then the flush. The
       // same draft pressed again in a list (or its Continue) starts it over on its first step, so it asks too.
-      askUnsaved(run, () => undefined, by);
+      askUnsaved(run, () => undefined, by, accepted);
     },
     [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t, askUnsaved, endHold],
   );
 
-  // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. It starts on
-  // the Brief stage.
+  // The stage a draft was last on: in this session first, else the one kept on this device, else Brief. Never read
+  // from the draft's saved meta: the stage is per device and is never synced, so moving between stages writes nothing
+  // to the draft (follow-up after the phone round, review 20).
+  const stageStore = useMemo(
+    () => (sessionSub === null ? null : createLastStageStore(sessionSub, safeStorage('local'))),
+    [sessionSub],
+  );
+  const resumeStageOf = useCallback((id: string): Stage => {
+    const inSession = sessionSub === null ? undefined : lastStageRef.current.get(`${sessionSub}\u0000${id}`);
+    return inSession ?? stageStore?.load(id) ?? 'brief';
+  }, [sessionSub, stageStore]);
+
+  // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. The Due
+  // list hands the stage the draft was last on (follow-up after the phone round); any other list starts on Brief.
+  // That Brief is a glance, not a choice (review 25): the stage kept for the draft stays until the advocate picks a
+  // stage, so Continue and Due still resume where the draft was left.
   const openDraft = useCallback(
-    (id: string, clicked?: HTMLElement | null): void => {
-      // A question asked about one draft is never left open on another.
-      setDeleteAsking(false);
+    (id: string, clicked?: HTMLElement | null, resume?: Stage): void => {
       // A pointer click does not move focus to a button in every browser (Safari leaves the keyboard on the
       // previous control), so a list passes the row that was pressed. Without one, the focused control opened it.
       const active = document.activeElement;
       const opener = clicked ?? (active instanceof HTMLElement ? active : null);
-      openFromRef.current = view === 'due' ? 'due' : 'drafts';
-      switchToDraft(id, 'brief', opener, 'list');
+      // A question asked about one draft is never left open on another; a press refused while the unsaved-words
+      // question is open closes nothing.
+      switchToDraft(id, resume ?? 'brief', opener, 'list', false, view === 'due' ? 'due' : 'drafts',
+        () => {
+          setDeleteAsking(false);
+          // Another draft opened on Brief without a kept stage handed in: its kept stage is left as it is.
+          glanceRef.current = resume === undefined && id !== drafts.openId ? id : null;
+        });
     },
-    [switchToDraft, view],
+    [switchToDraft, view, drafts.openId],
   );
 
   // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go. It starts on the tab
@@ -1158,9 +1230,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // A Back or Forward the question held: the browser goes to the entry that was asked for (no entry is rewritten),
     // so the place opens on its own entry and the trail on both sides of it stays.
     const there = by === 'place' && ghost === null ? navHandleRef.current?.goAgain() : undefined;
-    void Promise.all([flushOpenDraft(), there]).then(([stored]) => {
+    void Promise.all([flushOpenDraft(), there]).then(([stored, arrived]) => {
       if (seq !== switchSeq.current) return;
-      if (!stored) {
+      // A held move whose entry the browser did not reach opens nothing, as a refused write does.
+      if (!stored || arrived === false) {
         // The current draft and place stay; the browser goes back to the entry of the place still shown.
         if (by === 'place') navHandleRef.current?.returnToShown();
         return;
@@ -1426,6 +1499,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const id = drafts.openId;
     if (id === null || account === null) return;
     const store = account.store;
+    const stages = stageStore;
+    const sub = sessionSub;
     void drafts.removeDraft(id).then(async () => {
       let gone: boolean;
       try {
@@ -1446,12 +1521,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // Whatever the deleted draft kept in the browser for Keep or Discard goes with it.
       forgetWaitingImport(id);
       forgetPastedImport(id);
+      // So does the stage it was last on, in this session and on this device (review 23).
+      if (sub !== null) lastStageRef.current.delete(`${sub}\u0000${id}`);
+      stages?.forget(id);
       setView('drafts');
       setDraftInFront(false);
       focusDraftsNext.current = true;
       setTopSignal((count) => count + 1);
     });
-  }, [account, drafts, isOpen]);
+  }, [account, drafts, isOpen, stageStore, sessionSub]);
 
   // The court whose annexure checks the settings screen changes: the open draft's own court, else the default one. The
   // rules are kept on this device for that court, so the same library serves every draft filed in it. Kept above the
@@ -1524,26 +1602,49 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   useEffect(() => () => { delete document.body.dataset.draftFront; }, []);
 
   // Item 9: one resume control. When the Continue card names the open draft, Continue brings it back where it was
-  // (its stage, step and scroll kept), as "Back to the draft" did. Any other draft opens on the stage it was last on in
-  // this session, else on Brief; its Back returns to Due.
+  // (its stage, step and scroll kept), as "Back to the draft" did. Any other draft opens on the stage it was last on
+  // in this session, else on the stage kept on this device (surviving a reload), else on Brief; its Back returns to
+  // Due.
   const continueDraft = useCallback((id: string): void => {
     if (openRecord !== null && openRecord.meta.id === id) {
       setDeleteAsking(false);
       bringDraftToFront();
       return;
     }
-    const stage = sessionSub === null ? undefined : lastStageRef.current.get(`${sessionSub}\u0000${id}`);
-    setDeleteAsking(false);
     const active = document.activeElement;
-    openFromRef.current = 'due';
-    switchToDraft(id, stage ?? 'brief', active instanceof HTMLElement ? active : null, 'list');
-  }, [openRecord, sessionSub, bringDraftToFront, switchToDraft]);
+    switchToDraft(id, resumeStageOf(id), active instanceof HTMLElement ? active : null, 'list', false, 'due',
+      () => { setDeleteAsking(false); });
+  }, [openRecord, resumeStageOf, bringDraftToFront, switchToDraft]);
 
-  // Item 9: the stage the open draft is on, kept for Continue.
+  // Item 9: the stage the open draft is on, kept for Continue, and on this device so a reload resumes there. Only the
+  // stage id is kept, never a word of the draft, and never in the draft itself: a stage change writes nothing to the
+  // draft store, moves no version count and uploads nothing.
+  // Skipped until the workspace's owner (the account and store generation that opened it) is the active session.
   useEffect(() => {
-    if (drafts.openId === null || sessionSub === null) return;
+    if (drafts.openId === null || sessionSub === null || account === null) return;
+    const owner = workspaceOwnerRef.current;
+    if (owner === null || owner.id !== drafts.openId || owner.sub !== sessionSub || owner.generation !== account.generation) {
+      return;
+    }
+    // A draft opened from the Drafts list starts on Brief without choosing it (review 25): nothing is kept, so the
+    // stage it was left on stays, until the advocate moves to a stage.
+    if (glanceRef.current === drafts.openId) {
+      if (workspaceStage === 'brief') return;
+      glanceRef.current = null;
+    }
     lastStageRef.current.set(`${sessionSub}\u0000${drafts.openId}`, workspaceStage);
-  }, [drafts.openId, sessionSub, workspaceStage]);
+    stageStore?.save(drafts.openId, workspaceStage);
+  }, [drafts.openId, sessionSub, account, stageStore, workspaceStage]);
+
+  // The Continue card says the stage its draft opens on: the open draft's own stage while it is open, else the stage
+  // it was last on.
+  const continueLast = useMemo(
+    () => (lastDraft === null ? null : {
+      ...lastDraft,
+      stage: lastDraft.id === drafts.openId ? workspaceStage : resumeStageOf(lastDraft.id),
+    }),
+    [lastDraft, drafts.openId, workspaceStage, resumeStageOf],
+  );
 
   // The place the address holds: the view, the draft's own random id when a draft is in front, and its tab. Never a
   // title, a name or any word of the draft. A draft place read on first load keeps its address while it waits.
@@ -1560,6 +1661,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // the draft's own heading and top when one does. A draft that is deleted or not in the list leaves no ghost: it is
   // closed and the Drafts view shows, with #/drafts in the address.
   const applyPlace = useCallback((next: NavPlace): void => {
+    // While the unsaved-words question is open (review 25), a second Back or Forward goes through the guard before
+    // anything here: no question is closed, no switch is cancelled and the same-stage shortcut below never releases
+    // the held place. The guard refuses it and the browser returns to the entry of the place still shown, so the
+    // first question's own move is the one its answer replays.
+    if (unsavedGuard.current?.isAsking() === true) {
+      askUnsaved(() => undefined, () => undefined, 'place');
+      return;
+    }
     const nextView = VIEW_IDS.find((id) => id === next.view) ?? 'due';
     setDeleteAsking(false);
     setPendingOpenId(null);
@@ -1567,6 +1676,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     switchSeq.current += 1;
     if (next.draft === null) {
       setPendingPlace(null);
+      // A view reached by the advocate's own move while a held move was still on its way there: the view is shown, the
+      // hold is over.
+      endHold(false);
       setView(nextView);
       setDraftInFront(false);
       focusViewHeadingNext.current = true;
@@ -2178,13 +2290,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       <section aria-labelledby="due-heading">
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
         <ContinueCard
-          last={lastDraft}
+          last={continueLast}
           onContinue={continueDraft}
           onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
         />
         {loading ? loadingDrafts : (
           <DueList items={rows} today={day} onOpen={openDraft} onUpdateMeta={drafts.updateMeta} statuses={STATUSES}
-            pending={duePending} />
+            pending={duePending} stageOf={resumeStageOf} />
         )}
       </section>
     );

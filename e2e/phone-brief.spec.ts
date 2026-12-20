@@ -10,7 +10,7 @@
 //
 // Every name is made up; only the world outside the browser is faked (fixtures/flow.ts).
 import { expect, test, type Page } from '@playwright/test';
-import { fakeWorld, openNewDraft, openTab, signIn } from './fixtures/flow';
+import { addParty, fakeWorld, NAME_A, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
 
 const PHONE = { width: 390, height: 844 } as const;
 
@@ -219,4 +219,86 @@ test('phone order and facts: no inner card, the order box is three lines and gro
   expect(factsCard.cardWidth).toBeGreaterThanOrEqual(320);
   // A new fact carries the brass rule of the focused fact row (4 px + 8 px), so its box is that much narrower.
   expect(factsCard.boxWidth).toBeGreaterThanOrEqual(factsCard.cardWidth - 26);
+});
+
+// Item 10 of the final design check: the party register shows masking as a small brass chip with the crossed-eye icon
+// and the word "Masked"; Edit sits on the name row at the right; on a phone the inner card around the register is
+// dropped so the rows gain its width. The masking itself is unchanged.
+const registerInfo = (page: Page) => page.evaluate(`(() => {
+  const register = document.querySelector('#party-register');
+  const row = register.querySelector('li.party-row');
+  const chip = row.querySelector('.party-row__masked');
+  const name = row.querySelector('.party-row__name');
+  const edit = row.querySelector('button');
+  const rs = getComputedStyle(register);
+  const cs = getComputedStyle(chip);
+  const rr = register.getBoundingClientRect();
+  const cr = chip.getBoundingClientRect();
+  const nr = name.getBoundingClientRect();
+  const er = edit.getBoundingClientRect();
+  return {
+    className: register.className,
+    padding: rs.paddingLeft + ' ' + rs.paddingRight,
+    border: rs.borderTopWidth + ' ' + rs.borderLeftWidth,
+    shadow: rs.boxShadow,
+    chipText: (chip.textContent || '').trim(),
+    chipHasIcon: chip.querySelector('svg') !== null,
+    chipColor: cs.color,
+    chipBorder: cs.borderTopWidth + ' ' + cs.borderTopColor,
+    chipOnNameLine: cr.top < nr.bottom && cr.bottom > nr.top,
+    editOnNameLine: er.top < nr.bottom && er.bottom > nr.top,
+    editRight: Math.round(rr.right - er.right),
+    editHeight: Math.round(er.height),
+    noSideScroll: document.documentElement.scrollWidth <= window.innerWidth,
+  };
+})()`) as Promise<Record<string, unknown>>;
+
+test('item 10 on a phone: the party register drops its inner card, shows the brass Masked chip and puts Edit on the name row at the right', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPhone(page, 'Invented phone parties writ');
+  await addParty(page, NAME_A, 'Petitioner');
+  await openStep(page, 'Parties');
+
+  const info = await registerInfo(page);
+  expect(info.className).toContain('card');
+  expect(info.className).toContain('party-register');
+  // No inner card on a phone: no padding, border or shadow (the fold's own card is the one around it).
+  expect(info.padding).toBe('0px 0px');
+  expect(info.border).toBe('0px 0px');
+  expect(info.shadow).toBe('none');
+  // Masking is a small brass chip carrying the crossed-eye icon and its word, never colour alone.
+  expect(info.chipText).toBe('Masked');
+  expect(info.chipHasIcon).toBe(true);
+  expect(info.chipColor).toBe('rgb(138, 90, 0)');
+  expect(info.chipBorder).toBe('1px rgb(138, 90, 0)');
+  // Edit is on the name's row at the right, with a 44 px target, and the page still has no sideways scroll.
+  expect(info.editOnNameLine).toBe(true);
+  expect(info.chipOnNameLine).toBe(true);
+  expect(info.editRight).toBeLessThanOrEqual(1);
+  expect(info.editHeight).toBeGreaterThanOrEqual(44);
+  expect(info.noSideScroll).toBe(true);
+});
+
+test('item 10 on a laptop: the party register keeps its inner card and shows the same brass chip with Edit on the name row', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented laptop parties writ');
+  await addParty(page, NAME_A, 'Petitioner');
+  await openStep(page, 'Parties');
+
+  const info = await registerInfo(page);
+  expect(info.className).toContain('card');
+  expect(info.padding).toBe('16px 16px');
+  expect(info.border).toBe('1px 1px');
+  expect(info.chipText).toBe('Masked');
+  expect(info.chipHasIcon).toBe(true);
+  expect(info.chipColor).toBe('rgb(138, 90, 0)');
+  expect(info.editOnNameLine).toBe(true);
+  expect(info.chipOnNameLine).toBe(true);
+  expect(info.editRight).toBeLessThanOrEqual(17);
+  expect(info.editHeight).toBeGreaterThanOrEqual(44);
+  expect(info.noSideScroll).toBe(true);
 });

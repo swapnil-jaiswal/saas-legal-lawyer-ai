@@ -125,8 +125,11 @@ describe('PaperSheet: a delayed redraft and an edit opened on the paper', () => 
     expect(edits).toEqual([]);
     // The words stay in the box: nothing was stored and nothing was thrown away; the paper says why.
     expect(paper.getByRole('textbox', { name: 'Paragraph text' })).toHaveValue('My own words.');
-    // Review 10 (X1, item 6): the exact sentence, as the card's test below asserts it.
-    expect(paper.getByRole('status')).toHaveTextContent('Arzi is drafting this section. Save when it finishes.');
+    // Review 10 (X1, item 6): the exact sentence, as the card's test below asserts it, and as a status. Review 20: the
+    // refused-save line is then the one status with words (the read-only reason's status stays mounted, empty).
+    const spoken = paper.getAllByRole('status').filter((line) => (line.textContent ?? '') !== '');
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0]).toHaveTextContent('Arzi is drafting this section. Save when it finishes.');
     act(() => { releaseRedraft?.(); });
     expect(edits).toEqual([]);
     // The reply is in force and the advocate's words are still in the open box, to be saved, now into the new
@@ -176,14 +179,22 @@ describe('ParagraphEditor: every save path refuses while Save is disabled', () =
     await userEvent.type(box, ' More.');
     expect(card.queryByText('Arzi is drafting this section. Save when it finishes.')).not.toBeInTheDocument();
     rerender(<SectionsScreen {...screenProps} busy="grounds" onEditParagraph={onEditParagraph} />);
-    // Busy alone says nothing new: the line comes with a refused save.
-    expect(card.queryByRole('status')).not.toBeInTheDocument();
+    // Follow-up after the phone round: busy alone now fills the read-only status under the open box; the refused-save
+    // line still comes only with a refused save.
+    const spoken = () => card.getAllByRole('status').filter((line) => (line.textContent ?? '') !== '');
+    expect(spoken()).toHaveLength(1);
+    expect(spoken()[0]).toHaveTextContent('Arzi is drafting this section. You can type again when it finishes.');
+    expect(card.queryByText('Arzi is drafting this section. Save when it finishes.')).not.toBeInTheDocument();
     box.focus();
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
     expect(onEditParagraph).not.toHaveBeenCalled();
-    expect(card.getByRole('status')).toHaveTextContent('Arzi is drafting this section. Save when it finishes.');
+    // Review 20: the refused-save line is then the one status with words; the read-only reason empties.
+    expect(spoken()).toHaveLength(1);
+    expect(spoken()[0]).toHaveTextContent('Arzi is drafting this section. Save when it finishes.');
     rerender(<SectionsScreen {...screenProps} busy={null} onEditParagraph={onEditParagraph} />);
     expect(card.queryByText('Arzi is drafting this section. Save when it finishes.')).not.toBeInTheDocument();
+    expect(card.queryByText('Arzi is drafting this section. You can type again when it finishes.')).not.toBeInTheDocument();
+    expect(spoken()).toHaveLength(0);
     expect(box).toHaveValue('The ground as drafted. More.');
   });
 

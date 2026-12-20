@@ -65,7 +65,10 @@ describe('PartyRegister in Hindi', () => {
     expect(first.getByText('याचिकाकर्ता 1')).toBeInTheDocument();
     expect(first.getByText('Zorvan Quillfeather')).toBeInTheDocument();
     expect(first.getByRole('button', { name: 'संपादित करें' })).toBeEnabled();
-    expect(first.getByText('छिपाया गया')).toBeInTheDocument();
+    const chip = first.getByText('छिपाया गया');
+    expect(chip.className).toContain('party-row__masked');
+    expect(chip.style.color).toBe('var(--brass)');
+    expect(chip.querySelector('svg')).not.toBeNull();
 
     const box = await openEdit(items()[0]!, 'संपादित करें');
     expect(within(box).getByText('[[PARTY_1]] के रूप में भेजा जाता है')).toBeInTheDocument();

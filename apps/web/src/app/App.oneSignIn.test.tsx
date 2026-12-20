@@ -719,7 +719,8 @@ describe('a renewed token, an ended token, sign out and disconnecting Drive', ()
   it('sign out stops the sync session and never withdraws the permission at Google', async () => {
     const one = fakeOneSignIn({ mode: 'redirect', granted: true, current: sessionA });
     const { sync } = renderApp({ auth: one.auth });
-    await screen.findByText('Invented bail plea');
+    // Review 20: the Continue card shows the title too, so the draft's row is found by its button.
+    await screen.findByText('Invented bail plea', { selector: 'button' });
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(one.auth.signOut).toHaveBeenCalled();
     await vi.waitFor(() => expect(sync.last().session.stop).toHaveBeenCalled());

@@ -18,6 +18,11 @@ import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, recor
 const TITLE = 'Invented bail plea';
 const OTHER = 'Invented older writ';
 const TYPED = 'Invented facts typed before the view changed.';
+const continueCard = (): HTMLElement => {
+  const card = document.querySelector('.continue-card');
+  if (!(card instanceof HTMLElement)) throw new Error('no continue card');
+  return card;
+};
 
 const approvals = () => {
   const allowed = new Map<string, string>();
@@ -149,7 +154,7 @@ describe('body[data-draft-front] follows the draft in front', () => {
     expect(document.body.dataset.draftFront).toBe('off');
 
     // Brought back by Continue: the mark is "on" again.
-    await userEvent.click(screen.getByRole('button', { name: `Continue: ${TITLE}` }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue · Brief' }));
     expect(document.body.dataset.draftFront).toBe('on');
   });
 
@@ -179,7 +184,7 @@ describe('body[data-draft-front] follows the draft in front', () => {
     await screen.findByRole('heading', { name: 'Due' });
     await openFromDrafts();
     await goTo('Due');
-    await userEvent.click(screen.getByRole('button', { name: `Continue: ${TITLE}` }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue · Brief' }));
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await screen.findByRole('heading', { name: 'Drafts' });
     watch.disconnect();
@@ -259,10 +264,13 @@ describe('Continue is the one resume control on Due (item 9)', () => {
     expect(selectedStage()).toBe('Draft');
     await goTo('Due');
     // Continue names the open draft: it is the one way back, so the bar is not drawn on Due.
-    expect(screen.getByRole('button', { name: `Continue: ${TITLE}` })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue · Draft' })).toBeVisible();
+    // Review 20: the card shows the draft's title, and the button is described by it.
+    expect(within(continueCard()).getByText(TITLE)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue · Draft' })).toHaveAccessibleDescription(TITLE);
     expect(screen.queryByText(`Still open: ${TITLE}`)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to the draft' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: `Continue: ${TITLE}` }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue · Draft' }));
     // Where it was: the same stage, not Brief.
     expect(selectedStage()).toBe('Draft');
     expect(document.getElementById('workspace-heading')).toBeVisible();
@@ -274,7 +282,7 @@ describe('Continue is the one resume control on Due (item 9)', () => {
     const field = screen.getByLabelText('Bare facts');
     fireEvent.change(field, { target: { value: TYPED } });
     await goTo('Due');
-    await userEvent.click(screen.getByRole('button', { name: `Continue: ${TITLE}` }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue · Brief' }));
     expect(screen.getByLabelText('Bare facts')).toBe(field);
     expect(screen.getByLabelText('Bare facts')).toHaveValue(TYPED);
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
@@ -287,7 +295,11 @@ describe('Continue is the one resume control on Due (item 9)', () => {
     expect(screen.getByText(`Still open: ${OTHER}`)).toBeVisible();
     await goTo('Due');
     // Continue names the most recently edited draft, not the open one: the bar stays the way back.
-    expect(screen.getByRole('button', { name: `Continue: ${TITLE}` })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue · Brief' })).toBeVisible();
+    // Review 20: the card shows that draft's title, not the open one's, and the button is described by it.
+    expect(within(continueCard()).getByText(TITLE)).toBeVisible();
+    expect(within(continueCard()).queryByText(OTHER)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription(TITLE);
     expect(screen.getByText(`Still open: ${OTHER}`)).toBeVisible();
   });
 
@@ -299,7 +311,7 @@ describe('Continue is the one resume control on Due (item 9)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await screen.findByRole('heading', { name: 'Drafts' });
     await goTo('Due');
-    await userEvent.click(await screen.findByRole('button', { name: `Continue: ${TITLE}` }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue · Draft' }));
     await waitFor(() => expect(document.getElementById('workspace-heading')).toBeVisible());
     expect(selectedStage()).toBe('Draft');
     // Opened from Due by Continue: Back returns to Due.
@@ -310,7 +322,7 @@ describe('Continue is the one resume control on Due (item 9)', () => {
   it('opens a draft never opened in this session on Brief', async () => {
     renderApp(fakeStore([record({ id: 'd1', title: TITLE }, {})]));
     await goTo('Due');
-    await userEvent.click(await screen.findByRole('button', { name: `Continue: ${TITLE}` }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue · Brief' }));
     await screen.findByLabelText('Bare facts');
     expect(selectedStage()).toBe('Brief');
   });

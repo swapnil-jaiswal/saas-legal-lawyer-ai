@@ -67,6 +67,8 @@ const boxStyle: CSSProperties = {
 
 // The notes' size is in paperSheet.css (.paragraph-editor__note): 12 px on a laptop, 14 px on a phone.
 const noteStyle: CSSProperties = { margin: '2px 0 0' };
+// An empty status line takes no room.
+const emptyNoteStyle: CSSProperties = { margin: 0 };
 
 const citeListStyle: CSSProperties = { margin: '2px 0 0', paddingInlineStart: 24 };
 
@@ -570,6 +572,13 @@ export const ParagraphEditor = ({
           }
         }}
       />
+      {/* The read-only reason. Its status container stays mounted and is filled when the box turns read-only, so a
+          screen reader announces the words (text already present when a live region is inserted is often not read).
+          Once a refused save says why, that line is the one status shown and this one empties. */}
+      <p role="status" className="paragraph-editor__note" style={disabled && !refusedBusy ? noteStyle : emptyNoteStyle}
+        data-drafting-note="">
+        {disabled && !refusedBusy ? t('design_n.drafting_section_type_again') : ''}
+      </p>
       <p className="paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
       {marksHeld.length === 0 ? null : (
         // Each mark the box holds, by the short name the paper shows, so a code in the box has a meaning.

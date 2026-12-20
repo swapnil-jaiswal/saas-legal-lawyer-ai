@@ -200,24 +200,27 @@ test('item 9: one resume control, one date line a row, no date on the card, and 
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
   const card = page.locator('.continue-card');
-  await expect(card.getByRole('button', { name: `Continue: ${TITLE}` })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Continue · Brief' })).toBeVisible();
+  // Review 20: the card names the draft Continue opens; its long title wraps inside the card at phone width.
+  await expect(card.getByText(TITLE, { exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription(TITLE);
   expect(await card.innerText()).not.toMatch(/\d{4}|January|February|March|April|May|June|July|August|September|October|November|December/);
   await expectNoHorizontalScroll(page, 390, 'due');
 
   // Continue opens the draft on the stage it was last on; when it names the open draft, it is the one way back.
-  await card.getByRole('button', { name: `Continue: ${TITLE}` }).click();
+  await card.getByRole('button', { name: 'Continue · Brief' }).click();
   await page.getByRole('tab', { name: 'Draft', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
   await goDue(page);
   await expect(page.getByText(`Still open: ${TITLE}`)).toBeHidden();
   await expect(page.getByRole('button', { name: 'Back to the draft' })).toBeHidden();
-  await page.locator('.continue-card').getByRole('button', { name: `Continue: ${TITLE}` }).click();
+  await page.locator('.continue-card').getByRole('button', { name: 'Continue · Draft' }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   // Closed, then Continue again: it opens on Draft, its last stage, not on Brief, and Back returns to Due.
   await page.getByRole('button', { name: 'Back to Due' }).click();
   await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();
-  await page.locator('.continue-card').getByRole('button', { name: `Continue: ${TITLE}` }).click();
+  await page.locator('.continue-card').getByRole('button', { name: 'Continue · Draft' }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Back to Due' }).click();
   await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();

@@ -263,7 +263,10 @@ describe('the citation marks on Save', () => {
     expect(saves).toEqual([]);
     expect(box().value).toBe(STORED);
     expect(box()).toHaveFocus();
-    expect(screen.getByRole('status')).toHaveTextContent('The paragraph is back as it was saved.');
+    // Review 20: the read-only reason's status stays mounted, empty; the one status with words is asserted.
+    const spoken = screen.getAllByRole('status').filter((line) => (line.textContent ?? '') !== '');
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0]).toHaveTextContent('The paragraph is back as it was saved.');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([]);
     expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).toBeNull();

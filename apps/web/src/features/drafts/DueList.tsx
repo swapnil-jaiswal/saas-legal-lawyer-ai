@@ -9,10 +9,12 @@ import { useT, useUiLang } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { EmptyState } from '../../ui/EmptyState';
 import { SideSheet } from '../../ui/SideSheet';
+import type { Stage } from '../../app/stages';
 import { DraftDatesFields } from './DraftDatesFields';
 import type { DraftDatesPatch, DraftDatesValues } from './DraftDatesFields';
 import { useDueDatesPending } from './dueDatesPending';
 import type { DueDatesPending } from './dueDatesPending';
+import './dueList.css';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -63,6 +65,8 @@ const titleButtonStyle: CSSProperties = {
 // The one grey line under the title: the court and the kind of document, at 14 px.
 const metaStyle: CSSProperties = { marginTop: 4, fontSize: 14, lineHeight: '20px', overflowWrap: 'anywhere' };
 
+// Final design check, item 5(d): the date links are 15 px sans, not bold serif, so the case title is the only
+// serif link in a row.
 const addDateStyle: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
@@ -71,10 +75,16 @@ const addDateStyle: CSSProperties = {
   marginTop: 2,
   background: 'none',
   border: 'none',
+  fontFamily: "'Arzi Sans', system-ui, sans-serif",
+  fontWeight: 400,
   fontSize: 15,
+  color: 'var(--accent)',
   textDecoration: 'underline',
   cursor: 'pointer',
 };
+
+// Final design check, item 5(c): the relative phrase ("in 4 days", Hindi "4 दिन में") stays on one line.
+const relativeStyle: CSSProperties = { whiteSpace: 'nowrap' };
 
 // Days from `from` to `to`, both YYYY-MM-DD, compared as UTC midnights so the browser's time
 // zone cannot shift the result by a day.
@@ -158,8 +168,10 @@ const continueIdOf = (rows: readonly DraftMeta[]): string | null => {
   return last === null ? null : last.id;
 };
 
-// The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
-type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
+// The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it. It
+// also hands the stage the draft was last on (the shell's `stageOf`, kept on this device; Brief without one), so a
+// row opens a draft where the advocate left it rather than on Overview.
+type OpenDraft = (id: string, opener?: HTMLElement | null, stage?: Stage) => void;
 
 // The fields of a draft the Dates sheet edits, read from its meta.
 const datesOf = (item: DraftMeta): DraftDatesValues => ({
@@ -178,8 +190,10 @@ const datesOf = (item: DraftMeta): DraftDatesValues => ({
 // does: nothing waits for a Save, so Close and the system Back lose nothing. Without them "Add date" opens the draft,
 // as before. onUpdateMeta may answer whether the change was stored: false (or a throw) keeps the sheet open with what
 // was typed and says so.
-export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateMeta, statuses, pending }: Omit<DueListProps, 'onOpen'> & {
+export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateMeta, statuses, pending, stageOf }: Omit<DueListProps, 'onOpen'> & {
   onOpen: OpenDraft;
+  /** The stage each draft was last on, kept on this device by the shell; without it a row opens on Brief. */
+  stageOf?: (id: string) => Stage;
   continueDated?: boolean;
   onUpdateMeta?: (id: string, patch: DraftDatesPatch) => void | boolean | Promise<void | boolean>;
   statuses?: readonly DraftStatus[];
@@ -191,6 +205,7 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
   const baseId = useId();
   // The draft whose Dates sheet is open.
   const [datesFor, setDatesFor] = useState<string | null>(null);
+  const resumeStageOf = (item: DraftMeta): Stage => stageOf?.(item.id) ?? 'brief';
   // The row as it stood when its sheet opened: it keeps its place in the list while the sheet is open, so a date
   // written from the sheet never moves (and so unmounts) the row the sheet returns to. It moves when the sheet closes.
   const [heldPlace, setHeldPlace] = useState<DraftMeta | null>(null);
@@ -346,44 +361,53 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
                 const typeShort = docTypeShort(item.docType, t);
                 const court = typeof item.court === 'string' ? item.court.trim() : '';
                 const metaParts = [court, typeShort].filter((part): part is string => part !== null && part !== '');
+                // Final design check, item 5(b): the date column is drawn only when the row has a date to put in it.
+                // Urgent alone draws no column (review 23): on an undated row its badge sits beside the title.
+                const hasWhen = Boolean(item.dueDate || item.nextDate);
+                const urgentBadge = item.urgent ? (
+                  <div className="badge badge--danger" data-urgent-beside={hasWhen ? undefined : ''}
+                    style={hasWhen ? { fontSize: 'var(--small-text, 13px)', marginTop: 4 }
+                      : { fontSize: 'var(--small-text, 13px)', marginLeft: 8, verticalAlign: 'middle' }}>
+                    {t('frame.due.urgent')}
+                  </div>
+                ) : null;
                 return (
                   <li key={item.id} className="due-row" style={rowStyle}>
-                    <div className="due-row__when" style={whenStyle}>
-                      {/* Item 9: one date line, "Work due 24 December 2026 · in 4 days"; Overdue keeps its red badge
-                          and its word. Dates are always in words in the interface language, never YYYY-MM-DD. */}
-                      {item.dueDate ? (
-                        <strong className="due-row__date" style={leadStyle}>
-                          {t('design_m.due_work', { date: wordsOf(item.dueDate, lang) })}
-                          {label === null ? null : label.overdue ? (
-                            <>
-                              {' · '}
-                              <span className="badge badge--danger" style={{ fontSize: 'var(--small-text, 13px)', fontWeight: 400 }}>
-                                <Icon name="triangle-alert" size={18} />
-                                {label.text}
-                              </span>
-                            </>
-                          ) : <> · {label.text}</>}
-                        </strong>
-                      ) : null}
-                      {/* The hearing on a line of its own. */}
-                      {item.nextDate ? (
-                        <div className="due-row__hearing" style={item.dueDate ? hearingStyle : { ...hearingStyle, marginTop: 0 }}>
-                          {t('stagesix_home.due.next_court_date', { date: wordsOf(item.nextDate, lang) })}
-                        </div>
-                      ) : null}
-                      {item.urgent ? (
-                        <div className="badge badge--danger" style={{ fontSize: 'var(--small-text, 13px)', marginTop: 4 }}>
-                          {t('frame.due.urgent')}
-                        </div>
-                      ) : null}
-                    </div>
+                    {hasWhen ? (
+                      <div className="due-row__when" style={whenStyle}>
+                        {/* Item 9: one date line, "Work due 24 December 2026 · in 4 days"; Overdue keeps its red badge
+                            and its word. Dates are always in words in the interface language, never YYYY-MM-DD. */}
+                        {item.dueDate ? (
+                          <strong className="due-row__date" style={leadStyle}>
+                            {t('design_m.due_work', { date: wordsOf(item.dueDate, lang) })}
+                            {label === null ? null : label.overdue ? (
+                              <>
+                                {' · '}
+                                <span className="badge badge--danger" style={{ fontSize: 'var(--small-text, 13px)', fontWeight: 400 }}>
+                                  <Icon name="triangle-alert" size={18} />
+                                  {label.text}
+                                </span>
+                              </>
+                            ) : <> · <span className="due-row__relative" style={relativeStyle}>{label.text}</span></>}
+                          </strong>
+                        ) : null}
+                        {/* The hearing on a line of its own. */}
+                        {item.nextDate ? (
+                          <div className="due-row__hearing" style={item.dueDate ? hearingStyle : { ...hearingStyle, marginTop: 0 }}>
+                            {t('stagesix_home.due.next_court_date', { date: wordsOf(item.nextDate, lang) })}
+                          </div>
+                        ) : null}
+                        {urgentBadge}
+                      </div>
+                    ) : null}
                     <div className="due-row__matter" style={matterStyle}>
                       {/* The title is the advocate's own words: shown as they came. */}
                       <button type="button" className="title-link" style={titleButtonStyle} data-due-title={item.id}
                         id={`${baseId}-title-${item.id}`}
-                        onClick={(event) => onOpen(item.id, event.currentTarget)}>
+                        onClick={(event) => onOpen(item.id, event.currentTarget, resumeStageOf(item))}>
                         {item.title}
                       </button>
+                      {hasWhen ? null : urgentBadge}
                       {metaParts.length === 0 ? null : (
                         <div className="muted" style={metaStyle}>
                           {metaParts.join(' · ')}
@@ -392,7 +416,7 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
                       {/* "Add date" on a row with no date, "Change dates" on one that has a date or a hearing: one button
                           either way, so a date written from the sheet changes its word and never takes it away. */}
                       {canEditDates || eventDate === null ? (
-                        <button type="button" className="title-link" style={addDateStyle}
+                        <button type="button" className="due-row__date-link" style={addDateStyle}
                           aria-describedby={rowNotSaved ? `${baseId}-title-${item.id} ${baseId}-unsaved-${item.id}`
                             : `${baseId}-title-${item.id}`}
                           onClick={(event) => {
@@ -400,7 +424,7 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
                             if (canEditDates) {
                               openDates(item);
                             } else {
-                              onOpen(item.id, event.currentTarget);
+                              onOpen(item.id, event.currentTarget, resumeStageOf(item));
                             }
                           }}>
                           {rowNotSaved ? t('design_g8.due_row_not_saved')

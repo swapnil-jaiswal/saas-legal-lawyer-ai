@@ -143,7 +143,7 @@ describe('DueList', () => {
     const add = within(noDate).getByRole('button', { name: 'Add date' });
     expect(add.style.minHeight).toBe('44px');
     await userEvent.click(add);
-    expect(onOpen).toHaveBeenCalledWith('d2', add);
+    expect(onOpen).toHaveBeenCalledWith('d2', add, 'brief');
   });
 
   // Phone round, item 9 (changed on purpose): the bold 16 px lead is now the row's one date line, "Work due <date> ·
@@ -152,9 +152,12 @@ describe('DueList', () => {
     const { container } = render(
       <DueList items={[{ ...meta('d1', 'Invented bail plea', '2026-12-12'), court: 'Invented High Court' }]} today="2026-12-12" onOpen={vi.fn()} />,
     );
-    const lead = screen.getByText('Work due 12 December 2026 · today');
-    expect(lead.tagName).toBe('STRONG');
-    expect(lead.style.fontSize).toBe('16px');
+    // Final design check, item 5(c): the relative phrase sits in its own nowrap span inside the same date line.
+    const lead = dateLineOf('Invented bail plea');
+    expect(lead?.textContent).toBe('Work due 12 December 2026 · today');
+    expect(lead?.tagName).toBe('STRONG');
+    expect(lead?.style.fontSize).toBe('16px');
+    expect(lead?.querySelector('.due-row__relative')?.textContent).toBe('today');
     expect(container.querySelectorAll('.due-row__date')).toHaveLength(1);
     expect(container.textContent?.match(/12 December 2026/g)).toHaveLength(1);
     const title = screen.getByRole('button', { name: 'Invented bail plea' });
@@ -237,6 +240,93 @@ describe('DueList', () => {
     expect(container.textContent).not.toMatch(/Work due by|Due in|· Due/);
   });
 
+  // Final design check, item 5(c): the relative phrase stays on one line ("in 4 days", never "in 4 / days").
+  it('keeps the relative phrase in one nowrap span at the end of the date line', () => {
+    const { container } = render(
+      <DueList items={[meta('a', 'Invented far plea', '2026-12-16'), meta('b', 'Invented today plea', '2026-12-12')]}
+        today="2026-12-12" onOpen={vi.fn()} />,
+    );
+    const far = dateLineOf('Invented far plea');
+    const relative = far?.querySelector<HTMLElement>('.due-row__relative');
+    expect(relative?.textContent).toBe('in 4 days');
+    expect(relative?.style.whiteSpace).toBe('nowrap');
+    expect(dateLineOf('Invented today plea')?.querySelector<HTMLElement>('.due-row__relative')?.style.whiteSpace).toBe('nowrap');
+    // The phrase is the whole tail of the line after the separator, so no word of it can wrap away from the rest.
+    expect(far?.textContent).toBe('Work due 16 December 2026 · in 4 days');
+    // The Overdue badge keeps its own word and is not a relative phrase.
+    expect(container.querySelectorAll('.due-row__relative')).toHaveLength(2);
+  });
+
+  // Final design check, item 5(b): a row with no date or hearing draws no date column at all. Review 23 (changed on
+  // purpose): Urgent alone is not a date, so an undated Urgent row draws no column either; its badge sits beside the
+  // title, and a dated Urgent row keeps the badge in its date column.
+  it('draws a date column only on a row that has a date to put in it', () => {
+    render(
+      <DueList
+        items={[
+          meta('dated', 'Invented dated plea', '2026-12-12'),
+          meta('hearing', 'Invented hearing plea', null, '2026-12-14'),
+          meta('urgent', 'Invented urgent plea', null),
+          meta('urgentDated', 'Invented urgent dated plea', '2026-12-13'),
+          meta('bare', 'Invented bare plea', null),
+        ].map((item) => (item.id.startsWith('urgent') ? { ...item, urgent: true } : item))}
+        today="2026-12-12"
+        onOpen={vi.fn()}
+      />,
+    );
+    const rowOf = (title: string): HTMLElement => screen.getByRole('button', { name: title }).closest('li') as HTMLElement;
+    expect(rowOf('Invented dated plea').querySelector('.due-row__when')).not.toBeNull();
+    expect(rowOf('Invented hearing plea').querySelector('.due-row__when .due-row__hearing')).not.toBeNull();
+    const urgentRow = rowOf('Invented urgent plea');
+    expect(urgentRow.querySelector('.due-row__when')).toBeNull();
+    const beside = urgentRow.querySelector('.due-row__matter > .badge--danger');
+    expect(beside?.textContent).toBe('Urgent');
+    // Beside the title: the element right after the title button, on its line.
+    expect(screen.getByRole('button', { name: 'Invented urgent plea' }).nextElementSibling).toBe(beside);
+    expect((beside as HTMLElement).style.marginLeft).toBe('8px');
+    expect(urgentRow.querySelectorAll('.badge--danger')).toHaveLength(1);
+    const datedUrgent = rowOf('Invented urgent dated plea');
+    expect(datedUrgent.querySelector('.due-row__when .badge--danger')?.textContent).toBe('Urgent');
+    expect(datedUrgent.querySelector('.due-row__matter .badge--danger')).toBeNull();
+    // Nothing to say on the left: the column is gone, so no blank band sits over the title.
+    expect(rowOf('Invented bare plea').querySelector('.due-row__when')).toBeNull();
+    // The title is still there, with its grey type line and the date link, and no empty date column before it.
+    expect(rowOf('Invented bare plea').textContent).toBe('Invented bare pleaWritAdd date');
+  });
+
+  // Final design check, item 5(d): the date links are 15 px sans, not bold serif, so the title is the row's one serif link.
+  it('styles Add date and Change dates as 15 px sans links, leaving the serif title as the only serif link', () => {
+    render(
+      <DueList
+        items={[meta('d1', 'Invented dated plea', '2026-12-12'), meta('d2', 'Invented undated plea', null)]}
+        today="2026-12-12"
+        onOpen={vi.fn()}
+        onUpdateMeta={vi.fn()}
+        statuses={['in_progress', 'filed']}
+      />,
+    );
+    const title = screen.getByRole('button', { name: 'Invented dated plea' });
+    const titleLink = screen.getByRole('button', { name: 'Invented undated plea' });
+    for (const button of [title, titleLink]) {
+      expect(button).toHaveClass('title-link');
+      expect(button.style.fontFamily).toBe('var(--font-serif)');
+      expect(button.style.fontSize).toBe('18px');
+      expect(button.style.fontWeight).toBe('600');
+    }
+    for (const name of ['Change dates', 'Add date']) {
+      const link = screen.getByRole('button', { name });
+      expect(link).not.toHaveClass('title-link');
+      expect(link.style.fontSize).toBe('15px');
+      expect(link.style.fontWeight).toBe('400');
+      expect(link.style.fontFamily).not.toContain('Arzi Serif');
+      expect(link.style.fontFamily).not.toContain('font-serif');
+      expect(link.style.fontFamily).toContain('Arzi Sans');
+      expect(link.style.color).toBe('var(--accent)');
+      expect(link.style.textDecoration).toBe('underline');
+      expect(link.style.minHeight).toBe('44px');
+    }
+  });
+
   describe('Add date opens the Dates form in a sheet', () => {
     const items = [meta('d1', 'Invented dated plea', '2026-12-12'), meta('d2', 'Invented undated plea', null)];
     const statuses = ['in_progress', 'filed'] as const;
@@ -293,6 +383,49 @@ describe('DueList', () => {
       const sheet = screen.getByRole('dialog');
       fireEvent.change(within(sheet).getByLabelText(/^Next date/), { target: { value: '2026-12-21' } });
       await waitFor(() => expect(onUpdateMeta).toHaveBeenCalledWith('d2', { nextDate: '2026-12-21', nextDateFrom: 'advocate' }));
+    });
+  });
+
+  // Follow-up after the phone round (review 20): a row opens the draft on the stage it was last on, which the shell
+  // keeps on this device and hands in as `stageOf`; Brief without one. The stage is never read from the draft's meta.
+  describe('the stage a row opens the draft on', () => {
+    const STAGE_OF = (id: string) => (id === 'd1' ? 'draft' as const : 'brief' as const);
+
+    it('passes the stage the shell kept for the draft to onOpen with the row as the opener', async () => {
+      const onOpen = vi.fn();
+      render(
+        <DueList
+          items={[meta('d1', 'Invented saved-stage plea', '2026-12-12'), meta('d2', 'Invented other plea', '2026-12-12')]}
+          today="2026-12-12"
+          onOpen={onOpen}
+          stageOf={STAGE_OF}
+        />,
+      );
+      const row = screen.getByRole('button', { name: 'Invented saved-stage plea' });
+      await userEvent.click(row);
+      expect(onOpen).toHaveBeenLastCalledWith('d1', row, 'draft');
+      const other = screen.getByRole('button', { name: 'Invented other plea' });
+      await userEvent.click(other);
+      expect(onOpen).toHaveBeenLastCalledWith('d2', other, 'brief');
+    });
+
+    it('passes Brief when the shell keeps no stage, whatever an old record carries in its meta', async () => {
+      const onOpen = vi.fn();
+      // A record written by the build that kept the stage in the synced meta: the field is ignored.
+      const old = { ...meta('d2', 'Invented odd-stage plea', '2026-12-12'), lastStage: 'check' } as DraftMeta;
+      render(
+        <DueList
+          items={[meta('d1', 'Invented old plea', '2026-12-12'), old]}
+          today="2026-12-12"
+          onOpen={onOpen}
+        />,
+      );
+      const oldRow = screen.getByRole('button', { name: 'Invented old plea' });
+      await userEvent.click(oldRow);
+      expect(onOpen).toHaveBeenLastCalledWith('d1', oldRow, 'brief');
+      const oddRow = screen.getByRole('button', { name: 'Invented odd-stage plea' });
+      await userEvent.click(oddRow);
+      expect(onOpen).toHaveBeenLastCalledWith('d2', oddRow, 'brief');
     });
   });
 });

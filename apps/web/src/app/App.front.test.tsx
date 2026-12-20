@@ -285,7 +285,9 @@ describe('a view in front of an open draft', () => {
     // Phone round, item 9 (changed on purpose): Continue names the open draft here, so it is the one way back and the
     // "Still open" bar is not drawn on Due.
     expect(screen.queryByText(`Still open: ${TITLE}`)).toBeNull();
-    expect(screen.getByRole('button', { name: `Continue: ${TITLE}` })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue · Brief' })).toBeVisible();
+    // Review 23: the Continue button still names the open draft, through its accessible description.
+    expect(screen.getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription(TITLE);
     expectNotOnScreen(screen.queryByLabelText('Bare facts'));
 
     await userEvent.click(screen.getByRole('button', { name: TITLE }));
@@ -422,7 +424,8 @@ describe('closing the draft', () => {
 
     // Continue brings the same draft back; its Back still returns to Drafts.
     await goTo('Due');
-    await userEvent.click(screen.getByRole('button', { name: `Continue: ${TITLE}` }));
+    expect(screen.getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription(TITLE);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue · Brief' }));
     await screen.findByLabelText('Bare facts');
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     const heading = await screen.findByRole('heading', { name: 'Drafts' });

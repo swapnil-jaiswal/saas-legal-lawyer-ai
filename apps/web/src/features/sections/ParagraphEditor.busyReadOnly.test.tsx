@@ -65,6 +65,38 @@ describe('an open paragraph box while its section is busy', () => {
     expect([...entries.keys()]).toEqual(['paragraph:grounds:p1']);
   });
 
+  it('shows a short line under the box while the section is being drafted, and takes it away when it finishes', async () => {
+    const line = 'Arzi is drafting this section. You can type again when it finishes.';
+    const view = render(<Editor busy={false} />);
+    expect(screen.queryByText(line)).toBeNull();
+    view.rerender(<Editor busy />);
+    await settle();
+    expect(screen.getByText(line)).toBeTruthy();
+    view.rerender(<Editor busy={false} />);
+    await settle();
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
+  // Review 20: the line's status container is mounted before the box turns read-only and is filled then, so a screen
+  // reader announces it (words already present when a live region is inserted are often not read).
+  it('fills a status container that was mounted before the box turned read-only', async () => {
+    const line = 'Arzi is drafting this section. You can type again when it finishes.';
+    const view = render(<Editor busy={false} />);
+    const region = document.querySelector('[data-drafting-note]');
+    expect(region).not.toBeNull();
+    expect(region?.getAttribute('role')).toBe('status');
+    expect(region?.textContent).toBe('');
+    view.rerender(<Editor busy />);
+    await settle();
+    expect(document.querySelector('[data-drafting-note]')).toBe(region);
+    expect(region).toHaveTextContent(line);
+    expect(screen.getAllByRole('status').filter((el) => el.textContent === line)).toEqual([region]);
+    view.rerender(<Editor busy={false} />);
+    await settle();
+    expect(document.querySelector('[data-drafting-note]')).toBe(region);
+    expect(region?.textContent).toBe('');
+  });
+
   it('keeps words typed before the section turned busy, unchanged and still reported', async () => {
     const view = render(<Editor busy={false} />);
     await userEvent.type(box(), ' Mine.');

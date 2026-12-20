@@ -60,15 +60,28 @@ export interface NavHistoryHandle {
   /**
    * After a refused Back or Forward: moves the browser back to the entry of the place still shown, without rewriting
    * any entry, so the trail on both sides stays. When that entry's position is not known, falls back to syncAddress.
+   * Answers the move it undid (the replay target), for a question that owns it to hand to goAgain later.
+   * `keepReplay`: a move refused while another question is open; the replay target kept for that question stays as it
+   * is, so the refused move can never become what goAgain replays (review 23).
    */
-  returnToShown(): void;
+  returnToShown(keepReplay?: boolean): ReplayTarget | null;
   /**
    * After returnToShown, once the advocate accepts the move after all: moves the browser forward (or back) to the entry
-   * that was asked for, again without rewriting any entry. Resolves once the browser is there (at once when nothing
-   * was returned).
+   * that was asked for, again without rewriting any entry. A `target` handed in (the one the question captured when it
+   * opened) is replayed instead of the last one kept, so a later refused move cannot change where the first question's
+   * answer goes. The entry is reached by its own position in the trail, never by a step count from wherever the
+   * browser happens to be (review 25). Resolves true once the browser is on that entry (its position and its address
+   * both checked: two entries may share an address), true at once when nothing was returned, and false when the
+   * browser went anywhere else or did not move in time: the caller then leaves the move undone.
    */
-  goAgain(): Promise<void>;
+  goAgain(target?: ReplayTarget | null): Promise<boolean>;
 }
+
+/**
+ * A move returnToShown undid: how far it went, the address it reached and the position of that entry in the trail.
+ * goAgain goes back to `pos`; `delta` says only how far the undone move went.
+ */
+export interface ReplayTarget { readonly delta: number; readonly hash: string; readonly pos: number }
 
 // Each entry this hook pushes carries its position in the history state; the page's first entry (no state) is 0. A
 // refused move can then go back exactly as many entries as it came, instead of overwriting the one it reached.
@@ -244,10 +257,12 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   // expectation lapses after a short time, so a go() the browser did not carry out never swallows a real Back.
   const ignorePopRef = useRef<number | null>(null);
   const ignoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const settle = (): void => {
-    const done = settleRef.current;
+  // Ends a goAgain under way: it arrived only when a pop landed on its own entry, at that position and address.
+  const settle = (popped = false): void => {
+    const waiting = settleRef.current;
     settleRef.current = null;
-    done?.();
+    if (waiting === null) return;
+    waiting.resolve(popped && posRef.current === waiting.pos && window.location.hash === waiting.hash);
   };
   const expectPop = (at: number): void => {
     ignorePopRef.current = at;
@@ -259,8 +274,8 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     }, IGNORE_POP_MS);
   };
   // The move returnToShown undid: how far it went and the address it reached, for goAgain.
-  const undoneRef = useRef<{ delta: number; hash: string } | null>(null);
-  const settleRef = useRef<(() => void) | null>(null);
+  const undoneRef = useRef<ReplayTarget | null>(null);
+  const settleRef = useRef<{ resolve: (arrived: boolean) => void; pos: number; hash: string } | null>(null);
   const currentPos = (): number => {
     if (posRef.current === null) posRef.current = posOf(window.history.state);
     return posRef.current;
@@ -290,37 +305,43 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
         window.history.replaceState(window.history.state, '', hash);
         lastHashRef.current = hash;
       },
-      returnToShown: () => {
+      returnToShown: (keepReplay = false) => {
         const here = currentPos();
         const shown = shownPosRef.current;
-        undoneRef.current = null;
+        if (!keepReplay) undoneRef.current = null;
         if (shown === null || shown === here) {
           handleRef.current?.syncAddress();
-          return;
+          return null;
         }
         let hash: string;
         try {
           hash = placeToHash(placeRef.current);
         } catch {
-          return;
+          return null;
         }
-        undoneRef.current = { delta: here - shown, hash: window.location.hash };
+        const undone: ReplayTarget = { delta: here - shown, hash: window.location.hash, pos: here };
+        if (!keepReplay) undoneRef.current = undone;
         expectPop(shown);
         lastHashRef.current = hash;
         firstHashRef.current = null;
         window.history.go(shown - here);
+        return undone;
       },
-      goAgain: () => {
-        const undone = undoneRef.current;
+      goAgain: (target) => {
+        const undone = target === undefined ? undoneRef.current : target;
         undoneRef.current = null;
-        if (undone === null) return Promise.resolve();
-        return new Promise<void>((resolve) => {
-          settleRef.current?.();
-          settleRef.current = resolve;
-          expectPop(currentPos() + undone.delta);
+        if (undone === null) return Promise.resolve(true);
+        // The captured entry by its own position: a step count taken from wherever the browser is now would land
+        // elsewhere once another move has shifted it (review 25).
+        const step = undone.pos - currentPos();
+        if (step === 0) return Promise.resolve(window.location.hash === undone.hash);
+        return new Promise<boolean>((resolve) => {
+          settle();
+          settleRef.current = { resolve, pos: undone.pos, hash: undone.hash };
+          expectPop(undone.pos);
           lastHashRef.current = undone.hash;
           firstHashRef.current = null;
-          window.history.go(undone.delta);
+          window.history.go(step);
         });
       },
     };
@@ -423,7 +444,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
         ignorePopRef.current = null;
         if (ignoreTimerRef.current !== null) clearTimeout(ignoreTimerRef.current);
         ignoreTimerRef.current = null;
-        settle();
+        settle(true);
         // The hook's own move (returnToShown or goAgain) landed where it was sent: the app already shows that place
         // or is about to. A pop anywhere else is the advocate's own and is handled below.
         if (posRef.current === expected) return;

@@ -23,3 +23,17 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+
+/* Phone rules, below 640 px (the breakpoint of theme.css and layout.css). The register already sits inside the
+   step's card: the inner card is dropped so the rows gain the 34 px its frame took (16 px padding and a 1 px border
+   on each side). The card class stays for tests and for the wider layout. */
+@media (max-width: 639.98px) {
+  .party-register.card {
+    margin-block: 0;
+    padding: 0 !important;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
