@@ -34,7 +34,7 @@ export const readingWords: UiCatalogue = {
   // What to do with the document. Two choices, summary first.
   'reading.task.label': { en: 'What to do with it', hi: 'इसका क्या किया जाए' },
   'reading.task.summary': { en: 'Summary', hi: 'सारांश' },
-  'reading.task.review': { en: 'Review', hi: 'समीक्षा' },
+  'reading.task.review': { en: "Review of the other side's draft", hi: 'दूसरे पक्ष के मसौदे की समीक्षा' },
   'reading.task.summary_hint': {
     en: 'What the document says, point by point, with the place each point comes from.',
     hi: 'दस्तावेज़ में क्या लिखा है, बिंदुवार, हर बिंदु के स्थान के साथ।',
