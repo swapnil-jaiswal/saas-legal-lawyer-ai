@@ -6,6 +6,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReadingPanelProps } from '../../contractReading'
 import type { ReadDocument, MaskedPage } from '@arzi/core/reading/contract'
+import { READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import type { MaskMap } from '@arzi/core/masking'
 import { ReadingPanel } from './ReadingPanel'
 
 const t = (key: string) => key
@@ -20,6 +22,8 @@ const MAIN_TEXT = 'Reply filed for [[PARTY_1]].'
 const REF_TEXT = 'Plaint filed by [[PARTY_2]] in the earlier suit.'
 const mainPages: MaskedPage[] = [{ ref: { kind: 'page', n: 1 }, text: MAIN_TEXT }]
 const refPages: MaskedPage[] = [{ ref: { kind: 'page', n: 1 }, text: REF_TEXT }]
+const MAIN_MAP: MaskMap = { entries: [{ original: 'Reply filed', token: '[[PARTY_1]]' }] }
+const bigRefPages: MaskedPage[] = [{ ref: { kind: 'page', n: 1 }, text: 'b'.repeat(READING_REFERENCE_MAX_CHARS + 1) }]
 const mainFile = new File(['x'], 'reply.pdf', { type: 'application/pdf' })
 const refFile = new File(['y'], 'plaint.pdf', { type: 'application/pdf' })
 
@@ -116,6 +120,39 @@ describe('ReadingPanel: the optional second paper under Review', () => {
     const args = vi.mocked(p.onRun).mock.calls[0]?.[0]
     expect(args).toEqual({ doc, docHidden: [], task: 'review' })
     expect(args === undefined ? true : 'refDoc' in args).toBe(false)
+  })
+
+  it('previews the second paper from the first paper\'s extended map, using the same tokens as the send', async () => {
+    const preview = vi.fn((d: ReadDocument, _h: string[], base?: MaskMap) =>
+      d === refDoc
+        ? { pages: refPages, unmaskedHits: [], ...(base === undefined ? {} : { maskMap: base }) }
+        : { pages: mainPages, unmaskedHits: [], maskMap: MAIN_MAP })
+    const p = props({ preview })
+    await pickMain(p)
+    await chooseReview()
+    await pickRef()
+    await screen.findByText(refFile.name)
+    await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }))
+    expect(preview).toHaveBeenCalledWith(doc, [])
+    expect(preview).toHaveBeenCalledWith(refDoc, [], MAIN_MAP)
+    await screen.findByText(REF_TEXT)
+  })
+
+  it('shows the reference-too-long error at preview time and blocks Confirm for a second paper over the cap', async () => {
+    const preview = vi.fn((d: ReadDocument) =>
+      ({ pages: d === refDoc ? bigRefPages : mainPages, unmaskedHits: [] }))
+    const p = props({ preview })
+    await pickMain(p)
+    await chooseReview()
+    await pickRef()
+    await screen.findByText(refFile.name)
+    expect(screen.queryByText('reading.error.reference_too_long')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }))
+    const alert = await screen.findByText('reading.error.reference_too_long')
+    expect(alert.getAttribute('role')).toBe('alert')
+    const ticks = screen.queryAllByRole('checkbox')
+    if (ticks[0] !== undefined) await userEvent.click(ticks[0])
+    expect(confirmButton().disabled).toBe(true)
   })
 
   it('Cancel clears the second file as well as the first', async () => {

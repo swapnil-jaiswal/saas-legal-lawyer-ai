@@ -147,8 +147,8 @@ export interface ReadingController {
   /** How many questions left before the screen warns, from /v1/me. */
   warnAt: number
   readFile(file: File): Promise<ReadOutcome>
-  preview(doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[];
-    maskMap: MaskMap }
+  preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[]; unmaskedHits: string[];
+    surnameWords: string[]; maskMap: MaskMap }
   onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument }): void
   onAsk(question: string): void
   onCopy(text: string): void
@@ -454,9 +454,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     return readDocument({ name: file.name, type: file.type, bytes }, { maxPages, maxBytes: MAX_DOCUMENT_BYTES })
   }, [readDocument, maxPages])
 
-  const preview = useCallback((doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[];
-    surnameWords: string[]; maskMap: MaskMap } => {
-    const masked = snapshotDocument(maskMap, doc, docHidden)
+  const preview = useCallback((doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[];
+    unmaskedHits: string[]; surnameWords: string[]; maskMap: MaskMap } => {
+    // The second paper is masked from the first paper's extended map when one is given, exactly as the send masks it.
+    const masked = snapshotDocument(baseMap ?? maskMap, doc, docHidden)
     // The surnames that still stand alone: listed beside the preview, never hidden by themselves. The map that masks
     // them goes with the preview, so its own number warnings read hidden words too.
     return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: masked.surnameWords,
@@ -469,7 +470,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const main = documentSnapshotWith(maskMapRef.current, doc, docHidden)
     if (main === null) return null
     if (refDoc === undefined) return main.signature
-    const ref = documentSnapshotWith(maskMapRef.current, refDoc, docHidden)
+    const ref = documentSnapshotWith(main.maskMap, refDoc, docHidden)
     return ref === null ? null : JSON.stringify([main.signature, ref.signature])
   }, [])
 

@@ -96,6 +96,8 @@ export const runReading: RunReading = async (args, deps) => {
     ? args.refDoc : undefined
   let refDoc: ReadDocument | null = null
   let referencePages: MaskedPage[] = []
+  // The second paper's own map extends the first paper's: a spelling found only there adds a token that must unmask.
+  let refMap: MaskMap | null = null
   if (refArg !== undefined) {
     if (!isRecord(refArg) || !Array.isArray(refArg.pages)) {
       return refused('nothing_readable', REFUSED.nothing_readable)
@@ -108,6 +110,7 @@ export const runReading: RunReading = async (args, deps) => {
       return refused('nothing_readable', REFUSED.nothing_readable)
     }
     if (refMasked.unmaskedHits.length > 0) return refused('unmasked', REFUSED.unmasked)
+    refMap = refMasked.map
     referencePages = refMasked.pages.filter(sendable)
     if (referencePages.length === 0) return refused('nothing_readable', REFUSED.nothing_readable)
     const chars = referencePages.reduce((total, page) => total + page.text.length, 0)
@@ -253,7 +256,8 @@ export const runReading: RunReading = async (args, deps) => {
   if (!answered.ok) return answered.outcome
 
   // 6. Check every point against the ORIGINAL document. The map that unmasks is the extended one, so a word hidden for
-  //    this document only comes back as the advocate typed it.
+  //    this document only comes back as the advocate typed it. When a second paper was sent, its own map (a superset
+  //    of the first paper's) also hides the spellings the second paper added, so its reference quotes unmask too.
   const points: ReadingPoint[] = parseReadingOutput(task, answered.output) ?? []
   const lookedAt: PlaceRef[] | null = task === 'followup' && parts.length > 1
     ? chosen.map((page) => page.ref)
@@ -263,7 +267,7 @@ export const runReading: RunReading = async (args, deps) => {
     question: task === 'followup' ? ask : null,
     points,
     doc,
-    map: masked.map,
+    map: refMap ?? masked.map,
     lookedAt,
   }
   // The ORIGINAL second paper, never the masked one: the reference quote is checked against its own text.

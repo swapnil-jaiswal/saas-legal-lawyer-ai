@@ -203,4 +203,26 @@ describe('useReading: the optional second paper of a review', () => {
     expect(Object.hasOwn(bodyOf(posts[1]), 'reference')).toBe(false)
     expect(Object.hasOwn(bodyOf(posts[2]), 'reference')).toBe(false)
   })
+
+  it('previews the second paper from the first paper\'s masked map, so preview and send carry the same tokens', async () => {
+    // The first paper adds a token for the spelling 2411012345; the second paper adds a new spelling २४११०१२३४५.
+    // Masked from the register map alone, the second paper would number that token differently from the send.
+    const numDoc: ReadDocument = { name: 'call.pdf', source: 'pdf', pages: [
+      { ref: { kind: 'page', n: 1 }, status: 'read', text: `${NAME} wrote 2411012345.` }] }
+    const numRef: ReadDocument = { name: 'earlier.docx', source: 'docx', pages: [
+      { ref: { kind: 'para', n: 1 }, status: 'read', text: 'A call came from २४११०१२३४५.' }] }
+    const hidden = ['24110 12345']
+    const relay = fakeRelay([{ json: answer('reading_review', []) }])
+    const h = setup(relay, [UUID_A, UUID_B])
+    act(() => h.result.current.reading.onToggle())
+    const main = h.result.current.reading.preview(numDoc, hidden)
+    const ref = h.result.current.reading.preview(numRef, hidden, main.maskMap)
+    expect(main.pages[0]?.text).toBe('[[PARTY_1]] wrote [[PARTY_3]].')
+    expect(ref.pages[0]?.text).toBe('A call came from [[PARTY_4]].')
+
+    act(() => h.result.current.reading.onRun({ doc: numDoc, docHidden: hidden, task: 'review', refDoc: numRef }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    const body = bodyOf(relay.readingPosts()[0]) as { reference?: { text: string }[] }
+    expect(body.reference?.[0]?.text).toBe(ref.pages[0]?.text)
+  })
 })

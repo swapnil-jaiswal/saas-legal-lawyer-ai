@@ -6,7 +6,7 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
-import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
+import { MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import { previewMask } from '@arzi/core/masking'
 import type { MaskMap } from '@arzi/core/masking'
 import type { ReadingPanelProps } from '../../contractReading'
@@ -213,6 +213,21 @@ interface Shown { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: st
 const surnamesIn = (shown: Shown | null): string[] =>
   shown === null || !Array.isArray(shown.surnameWords) ? [] : shown.surnameWords.filter((one) => typeof one === 'string' && one !== '')
 
+// The hook's own preview takes the first paper's extended mask map as a third argument, so the second paper is masked
+// from the same map the send uses. The contract's prop names two arguments; the panel reads the extra one here.
+type ChainedPreview = (doc: ReadDocument, docHidden: string[], baseMap?: MaskMap) =>
+  { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: string[]; maskMap?: MaskMap }
+
+/** The two previews as they would be sent: the second paper is chained from the first paper's masked map. */
+const previewPair = (preview: ReadingPanelProps['preview'], doc: ReadDocument, docHidden: string[],
+  task: 'summary' | 'review', refDoc: ReadDocument | null): { shown: Shown; refShown: Shown | null } => {
+  const chained = preview as ChainedPreview
+  const main = chained(doc, docHidden)
+  if (task !== 'review' || refDoc === null) return { shown: main, refShown: null }
+  const ref = main.maskMap === undefined ? chained(refDoc, docHidden) : chained(refDoc, docHidden, main.maskMap)
+  return { shown: main, refShown: ref }
+}
+
 export function ReadingPanel({
   t,
   open,
@@ -282,8 +297,9 @@ export function ReadingPanel({
     seenRepreview.current = shared.repreview
     if (doc === null || !open) return
     setShownRev((was) => was + 1)
-    setShown(preview(doc, docHidden))
-    setRefShown(task === 'review' && refDoc !== null ? preview(refDoc, docHidden) : null)
+    const pair = previewPair(preview, doc, docHidden, task, refDoc)
+    setShown(pair.shown)
+    setRefShown(pair.refShown)
   }, [shared.repreview, doc, docHidden, open, preview, task, refDoc])
 
   // The preview region takes focus when it opens, so a keyboard user reads what will be sent before Confirm.
@@ -296,20 +312,23 @@ export function ReadingPanel({
     : refDoc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
   const overLimit = doc !== null && doc.pages.length > maxPages
   const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
+  // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client uses.
+  const refTooLong = refShown !== null
+    && refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS
   const unmaskedWords = [...(shown?.unmaskedHits ?? []), ...(refShown?.unmaskedHits ?? [])]
   const stillUnmasked = unmaskedWords.length > 0
   const nothingToSend = (shown !== null && shown.pages.length === 0) || (refShown !== null && refShown.pages.length === 0)
   // One tick covers both papers: the short names and the numbers of the second paper are listed with the first's.
   const surnames = [...new Set([...surnamesIn(shown), ...surnamesIn(refShown)])]
   const warningPages = [...(shown?.pages ?? []), ...(refShown?.pages ?? [])]
-  const numberWarnings = numberWarningsIn(warningPages, shown?.maskMap ?? refShown?.maskMap ?? EMPTY_MASK_MAP)
+  const numberWarnings = numberWarningsIn(warningPages, refShown?.maskMap ?? shown?.maskMap ?? EMPTY_MASK_MAP)
   const checked = useChecked(shown === null || surnames.length + numberWarnings.length === 0 ? null
     : JSON.stringify([task, surnames, numberWarnings, shown.pages, refShown === null ? null : refShown.pages, shownRev]))
   // A document whose failed run was the last one may be tried again on the last unit of the month, with a new tick.
   const retrySame = shared.retryDoc !== null && shared.retryDoc === doc
   const refReady = task !== 'review' || refDoc === null || refShown !== null
   const canConfirm = doc !== null && shown !== null && refReady && !stillUnmasked && !nothingToSend && !overLimit
-    && !refOverLimit && !waiting && (!monthSpent || retrySame) && !checked.waits
+    && !refOverLimit && !refTooLong && !waiting && (!monthSpent || retrySame) && !checked.waits
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
     const chosen = event.target.files?.[0] ?? null
@@ -400,8 +419,9 @@ export function ReadingPanel({
 
   const showPreview = (): void => {
     if (doc === null) return
-    setShown(preview(doc, docHidden))
-    setRefShown(task === 'review' && refDoc !== null ? preview(refDoc, docHidden) : null)
+    const pair = previewPair(preview, doc, docHidden, task, refDoc)
+    setShown(pair.shown)
+    setRefShown(pair.refShown)
   }
 
   // One press hides every surname the preview listed, in either paper. The masker takes them as the document's own
@@ -412,8 +432,9 @@ export function ReadingPanel({
     for (const one of surnames) if (!next.includes(one)) next.push(one)
     setDocHidden(next)
     setShownRev((was) => was + 1)
-    setShown(preview(doc, next))
-    setRefShown(task === 'review' && refDoc !== null ? preview(refDoc, next) : null)
+    const pair = previewPair(preview, doc, next, task, refDoc)
+    setShown(pair.shown)
+    setRefShown(pair.refShown)
   }
 
   const confirm = (): void => {
@@ -547,6 +568,11 @@ export function ReadingPanel({
                   {refOverLimit ? (
                     <p className="callout callout--danger" style={alertStyle}>
                       {t('reading.over_limit', { pages: refDoc.pages.length, max: maxPages })}
+                    </p>
+                  ) : null}
+                  {refTooLong ? (
+                    <p role="alert" className="callout callout--danger" style={alertStyle}>
+                      {t('reading.error.reference_too_long')}
                     </p>
                   ) : null}
                 </>
