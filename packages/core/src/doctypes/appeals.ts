@@ -5,6 +5,7 @@ import type {
   DateFieldDef, DocNumberingRule, DocQuestion, DocSectionDef, DocSlot, DocTypeDefinition, ForumKind,
 } from '../doctype'
 import type { MatterBodyV1 } from '../matter'
+import { docAnswerOf } from '../docAnswers'
 
 /** One typed particular of an appeal. Optional fields never stop a download; a required one must be stated. */
 export interface AppealFieldDef { key: string; label: string; required: boolean }
@@ -120,7 +121,8 @@ const earlierProceedingsQuestion = (): DocQuestion => ({
   interviewKey: 'earlier_proceedings',
 })
 const appealLateQuestion = (): DocQuestion => ({
-  key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: 'appeal_late',
+  key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: null,
+  kind: 'yes_no',
 })
 
 interface AppealSpec {
@@ -220,9 +222,15 @@ const saysYes = (answer: string): boolean => {
 }
 
 /** True when the advocate answered the appeal_late question in the affirmative. */
-export const isAppealLate = (definitionId: string, matter: Pick<MatterBodyV1, 'interview' | 'questions'>): boolean => {
+export const isAppealLate = (
+  definitionId: string,
+  matter: Pick<MatterBodyV1, 'interview' | 'questions' | 'docAnswers'>,
+): boolean => {
   const definition = appealById(definitionId)
   if (definition === undefined) return false
+  const saved = docAnswerOf(matter.docAnswers, 'appeal_late')
+  if (typeof saved === 'boolean') return saved
+  if (typeof saved === 'string' && saved.trim() !== '') return saysYes(saved)
   // A blank or damaged entry is no answer at all: keep looking, so an earlier empty answer never hides a later
   // filled one.
   for (const entry of matter.interview) {
@@ -274,5 +282,5 @@ export const isImpugnedAnnexure = (
 /** The applications the app suggests for this draft: condonation of delay only when the appeal is late. */
 export const suggestedApplicationsFor = (
   definitionId: string,
-  matter: Pick<MatterBodyV1, 'interview' | 'questions'>,
+  matter: Pick<MatterBodyV1, 'interview' | 'questions' | 'docAnswers'>,
 ): readonly string[] => isAppealLate(definitionId, matter) ? ['condonation_application'] : []

@@ -157,6 +157,15 @@ describe('the filed_under question and its UNDER line', () => {
     expect(paras.slice(0, at).map(textOf).join('\n')).toContain('Zorvan Quillfeather')
   })
 
+  it('reads the filed_under answer entered in the document questions panel from docAnswers', () => {
+    const answer = 'Section 5 of the Invented Limitation Act'
+    const m = filled(def('condonation_application'), { docAnswers: { filed_under: answer } })
+    const doc = build(m, 'condonation_application')
+    const paras = parasOf(doc)
+    expect(paras.some((p) => textOf(p) === `UNDER ${answer}`)).toBe(true)
+    expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under')).toBe(false)
+  })
+
   it('parseMatterBody accepts and keeps the filed_under answer', () => {
     const answer = 'Section 96 of the Invented Code of Civil Procedure'
     const raw = filled(def('first_appeal'), {
@@ -188,6 +197,15 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
       const answered = gateOf(filled(def(id), {
         interview: [{ key: 'filed_under', answer, notApplicable: false, answeredAt: NOW }],
       }), id)
+      expect(gateItem(answered, 'filed_under_missing')?.status, id).toBe('pass')
+      expect(answered.blockedBy, id).not.toContain('filed_under_missing')
+    }
+  })
+
+  it('passes the gate when filed_under is saved in docAnswers by the panel', () => {
+    for (const id of ['condonation_application', 'first_appeal', 'notice_tpa_106']) {
+      const answer = 'Section 1 of the Invented Act'
+      const answered = gateOf(filled(def(id), { docAnswers: { filed_under: answer } }), id)
       expect(gateItem(answered, 'filed_under_missing')?.status, id).toBe('pass')
       expect(answered.blockedBy, id).not.toContain('filed_under_missing')
     }
