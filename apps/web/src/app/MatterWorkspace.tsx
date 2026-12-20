@@ -31,6 +31,8 @@ import { SaveBadge } from '../ui/SaveBadge';
 import type { SaveState } from '../ui/SaveBadge';
 import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
+import type { MarginOverride } from '@arzi/core/margins';
+import { readMarginOverride } from '@arzi/core/margins';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -104,7 +106,7 @@ import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
-import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from '../features/export/ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
 import { NotesBeforeDownloadPanel, NotesFramingContext, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
@@ -139,6 +141,7 @@ import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
 import { useExport } from './useExport';
+import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
 import { useAnnexureWarnings } from './useAnnexureWarnings';
 import { useImport } from './useImport';
@@ -519,9 +522,9 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair }: { t: T;
+function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair, marginError }: { t: T;
   definition: DocTypeDefinition; exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string): void }) {
+  onRepair?(target: string, fold?: string): void; marginError?: boolean }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -540,6 +543,15 @@ function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepa
         disabled={exporter.busy}
         onPaperSize={exporter.onPaperSize}
       />
+      {exporter.marginDefaults === null ? null : (
+        <MarginFields
+          value={exporter.margins}
+          defaults={exporter.marginDefaults}
+          disabled={exporter.busy}
+          onMargins={exporter.onMargins}
+        />
+      )}
+      {marginError === true ? <p role="alert" style={noticeStyle}>{t('export_panel.margin_not_saved')}</p> : null}
 
       <section aria-labelledby="doctype-checks-heading" style={{ marginBottom: 20 }}>
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
@@ -1229,6 +1241,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
+  // The per-document margin override lives in DraftMeta beside the paper, in inches; null means the court default.
+  const [marginOverride, setMarginOverride] = useState<MarginOverride | null>(() => readMarginOverride(initial.meta.margins));
+  // True when the last margin write could not be stored; the fields keep the typed value and the panel says so.
+  const [marginError, setMarginError] = useState(false);
   const [backupNote, setBackupNote] = useState(false);
   const { unreadable } = autosave;
 
@@ -1477,6 +1493,19 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     })();
   }, [autosave, store, deviceId, now]);
 
+  // The per-document margins, kept in DraftMeta beside paperSize. Reset removes the key so the draft prints with the
+  // effective page-settings margins again. Writes are serialized, a refused replaceIf is retried on the newest
+  // record, and a write that cannot be stored shows a plain alert instead of losing the typed margins silently.
+  const marginWriter = useMemo(
+    () => createMarginWriter({ store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now }),
+    [store, autosave.recordId, autosave.flush, deviceId, now],
+  );
+  const writeMargins = useCallback((next: MarginOverride | null): void => {
+    setMarginOverride(next);
+    setMarginError(false);
+    void marginWriter.write(next).then((saved) => { if (!saved) setMarginError(true); });
+  }, [marginWriter]);
+
   // With page settings, the paper select and the draft's own paper are kept in step (decision 8): a choice here is
   // written into the body as this draft's own paper too. Without page settings nothing of the body changes.
   const onPaperSize = useCallback((paper: PaperSize): void => {
@@ -1544,7 +1573,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
     // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
-    paperSize, onPaperSize, citationGate: authorities.gateFor(document), importPending: importer.open,
+    paperSize, onPaperSize, margins: marginOverride, onMargins: writeMargins,
+    citationGate: authorities.gateFor(document), importPending: importer.open,
     importWaiting: importer.pending,
     // The citations the advocate checked himself, so the download checks say who checked them and the court paper
     // still prints no note at all.
@@ -2811,6 +2841,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               paperSize={exporter.paperSize}
               customPaper={exporter.customPaper}
               onPaperSize={exporter.onPaperSize}
+              margins={exporter.margins}
+              marginDefaults={exporter.marginDefaults}
+              onMargins={exporter.onMargins}
+              marginError={marginError}
               gate={exporter.gate}
               gateText={exporter.gateText}
               unconfirmed={exporter.unconfirmed}
@@ -2833,7 +2867,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             />
           ) : (
             <>
-              <DocTypeExport t={t} definition={definition} exporter={exporter}
+              <DocTypeExport t={t} definition={definition} exporter={exporter} marginError={marginError}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
