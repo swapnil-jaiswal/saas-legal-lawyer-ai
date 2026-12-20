@@ -2244,6 +2244,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
                   title: input.title,
                   paperSize: input.paperSize,
                   ...(input.docType === undefined ? {} : { docType: input.docType }),
+                  ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
                   draftLanguage: input.draftLanguage ?? draftLanguage,
                   draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
                   ...(settings === undefined ? {} : { pageSettings: settings }),

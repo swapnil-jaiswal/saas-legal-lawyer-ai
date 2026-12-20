@@ -44,6 +44,8 @@ const FIELD_LABELS: Record<keyof MetaPatch, string> = {
 /** What the new draft form and the settings decide for a draft made now. */
 export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: DocTypeId;
   draftLanguage?: 'en' | 'hi'; draftNumerals?: 'latin' | 'devanagari';
+  /** The court template chosen for this draft; absent: the default Lucknow Bench template. */
+  templateId?: string;
   /** The copy of a named set of page values this draft starts with; absent: the standard values. */
   pageSettings?: DraftPageSettings }
 
@@ -357,9 +359,11 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         // A draft made in Hindi holds its language and numerals from its first save: no other device and no later change
         // of the settings decides them. An English draft is stored exactly as version 1 stored it, unless it starts
         // with a copy of a set's page values: that copy is written into the body beside the rest of the matter.
-        const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi' && input.pageSettings === undefined
+        const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi'
+          && input.pageSettings === undefined && input.templateId === undefined
           ? null
           : { ...emptyMatter(), ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
+            ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
             ...(input.draftLanguage !== 'hi' ? {} : { draftLanguage: 'hi', draftNumerals: input.draftNumerals ?? 'latin' }) };
         const body: Record<string, unknown> = withSettings === null ? {}
           : input.pageSettings === undefined ? withSettings

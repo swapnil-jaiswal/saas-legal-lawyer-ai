@@ -1,0 +1,68 @@
+// The court template is chosen when a writ petition is created. Lucknow Bench is the default and writes no template
+// id, so its drafts stay as they were. Delhi High Court travels as templateId 'delhi-hc' for the document. Other
+// document types do not ask for a court. Every label comes from the English and Hindi catalogue.
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { translate } from '@arzi/core/i18n';
+import type { DocTypeChoice } from '../../contractNext';
+import { NewDraftForm } from './NewDraftForm';
+
+const CHOICES: DocTypeChoice[] = [
+  { id: 'petition', title: 'Writ petition', confirmed: true, family: 'petition' },
+  { id: 'stay', title: 'Stay application', confirmed: true, family: 'application' },
+  { id: 'misc_application', title: 'Miscellaneous application', confirmed: false, family: 'application' },
+];
+
+describe('NewDraftForm and the court template', () => {
+  it('offers the court choice for a writ petition, starting on Lucknow Bench', () => {
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} />);
+    const group = screen.getByRole('group', { name: 'Court' });
+    expect(within(group).getByRole('radio', { name: 'Lucknow Bench (provisional)' })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: 'Delhi High Court' })).not.toBeChecked();
+  });
+
+  it('hands the Delhi template id when chosen and leaves the default out', async () => {
+    const onCreate = vi.fn();
+    render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented Delhi writ');
+    await userEvent.click(screen.getByRole('radio', { name: 'Delhi High Court' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
+    expect(onCreate).toHaveBeenCalledWith({
+      title: 'Invented Delhi writ', paperSize: 'A4', docType: 'petition', draftLanguage: 'en', templateId: 'delhi-hc',
+    });
+  });
+
+  it('omits templateId when Lucknow Bench is kept', async () => {
+    const onCreate = vi.fn();
+    render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented Lucknow writ');
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
+    expect(onCreate).toHaveBeenCalledWith({
+      title: 'Invented Lucknow writ', paperSize: 'A4', docType: 'petition', draftLanguage: 'en',
+    });
+    expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('templateId');
+  });
+
+  it('hides the court choice for a stay application and sends no template id', async () => {
+    const onCreate = vi.fn();
+    render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
+    await userEvent.click(screen.getByRole('radio', { name: 'Delhi High Court' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
+    expect(screen.queryByRole('group', { name: 'Court' })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented stay');
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
+    expect(onCreate).toHaveBeenCalledWith({
+      title: 'Invented stay', paperSize: 'A4', docType: 'stay', draftLanguage: 'en',
+    });
+    expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('templateId');
+  });
+
+  it('reads the court labels in Hindi when the catalogue is bound to Hindi', () => {
+    const hi = (key: string, params?: Record<string, string | number>): string => translate('hi', key, params);
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} t={hi} />);
+    const group = screen.getByRole('group', { name: hi('stagesix_home.court.label') });
+    expect(within(group).getByRole('radio', { name: hi('stagesix_home.court.lucknow') })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: hi('stagesix_home.court.delhi_hc') })).toBeInTheDocument();
+  });
+});

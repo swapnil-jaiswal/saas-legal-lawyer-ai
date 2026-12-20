@@ -21,7 +21,7 @@ import { createDriveApi } from './sync/drive';
 import { createDriveTokenSource } from './sync/driveToken';
 import { syncDrafts } from './sync/sync';
 import { todayIso } from './today';
-import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { COURT_TEMPLATES } from '@arzi/core/template';
 import './app/global.css';
 
 const nowIso = (): IsoDateTime => new Date().toISOString();
@@ -172,7 +172,7 @@ if (!configResult.ok) {
   // Template data. Stage 2 ships the default template only; a draft whose templateId is
   // unknown (or absent) is shown in it, and no template value is written in a component.
   const workspace: AppWorkspace = {
-    templates: [DEFAULT_TEMPLATE],
+    templates: COURT_TEMPLATES,
     relayBaseUrl: config.relayUrl,
     getIdToken: () => auth.current()?.idToken ?? null,
     fetchImpl: (...args) => fetch(...args),
