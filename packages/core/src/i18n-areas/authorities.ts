@@ -86,4 +86,49 @@ export const authoritiesWords: UiCatalogue = {
     en: 'Only the citation and the details above are shown.',
     hi: 'केवल ऊपर दिया हवाला और विवरण दिखाए गए हैं।',
   },
+
+  // Q5 manual confirmation for a judgment that is not on Indian Kanoon.
+  'authorities.manual.open': { en: 'Confirm a judgment manually', hi: 'निर्णय को स्वयं पुष्ट करें' },
+  'authorities.manual.heading': {
+    en: 'Confirm a judgment that is not on Indian Kanoon',
+    hi: 'उस निर्णय को पुष्ट करें जो इंडियन कानून पर नहीं है',
+  },
+  'authorities.manual.citation': { en: 'Citation', hi: 'हवाला' },
+  'authorities.manual.passage': { en: 'Supporting passage', hi: 'समर्थक अंश' },
+  'authorities.manual.passage_hint': {
+    en: 'Paste the passage from the judgment. At most 4000 characters. It stays in this browser and is not sent to the server.',
+    hi: 'निर्णय से अंश चिपकाएँ। अधिकतम 4000 अक्षर। यह इसी ब्राउज़र में रहता है और सर्वर को नहीं भेजा जाता।',
+  },
+  'authorities.manual.passage_count': { en: '{count} of 4000 characters', hi: '4000 में से {count} अक्षर' },
+  'authorities.manual.paragraph': { en: 'Paragraph number', hi: 'अनुच्छेद संख्या' },
+  'authorities.manual.source': { en: 'Source link (https)', hi: 'स्रोत लिंक' },
+  'authorities.manual.source_hint': {
+    en: 'An https link to the page where you read the passage, for example an SCC Online or LiveLaw page.',
+    hi: 'जिस पृष्ठ पर आपने अंश पढ़ा उसका सुरक्षित लिंक, जैसे किसी विधि रिपोर्ट या वेबसाइट का पृष्ठ।',
+  },
+  'authorities.manual.affirm': {
+    en: "I have read this passage in the judgment and it states the point as the court's own view",
+    hi: 'मैंने यह अंश निर्णय में पढ़ा है और यह बात न्यायालय के अपने मत के रूप में कहता है',
+  },
+  'authorities.manual.save': { en: 'Save confirmation', hi: 'पुष्टि सहेजें' },
+  'authorities.manual.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+  'authorities.manual.problem.citation': { en: 'Write the citation.', hi: 'हवाला लिखें।' },
+  'authorities.manual.problem.passage': { en: 'Paste the supporting passage.', hi: 'समर्थक अंश चिपकाएँ।' },
+  'authorities.manual.problem.passage_too_long': {
+    en: 'The passage may be at most 4000 characters.',
+    hi: 'अंश अधिकतम 4000 अक्षरों का हो सकता है।',
+  },
+  'authorities.manual.problem.paragraph': { en: 'Write the paragraph number.', hi: 'अनुच्छेद संख्या लिखें।' },
+  'authorities.manual.problem.source_url': { en: 'Enter an https source link.', hi: 'सुरक्षित स्रोत लिंक डालें।' },
+  'authorities.manual.problem.not_affirmed': {
+    en: 'Tick the box to say what you are confirming.',
+    hi: 'आप क्या पुष्टि कर रहे हैं, यह बताने के लिए बॉक्स पर निशान लगाएँ।',
+  },
+  'authorities.manual.badge_confirmed': { en: 'Confirmed by advocate', hi: 'वकील द्वारा पुष्ट' },
+  'authorities.manual.not_app_checked': {
+    en: 'The advocate confirmed this judgment. The app did not check it.',
+    hi: 'वकील ने इस निर्णय की पुष्टि की। ऐप ने इसे नहीं जाँचा।',
+  },
+  'authorities.manual.paragraph_line': { en: 'Paragraph {paragraph}', hi: 'अनुच्छेद {paragraph}' },
+  'authorities.manual.source_open': { en: 'Open source', hi: 'स्रोत खोलें' },
 }

@@ -455,9 +455,13 @@ export const parseIndianKanoonUrl = (url: string): { docId: string } | null => {
 export type CitationStatus = 'found' | 'found_details_differ' | 'found_passage_unsupported' | 'not_found' | 'lookup_failed' | 'not_checked';
 export const CITE_MARKER_SOURCE = '\\{\\{cite:([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)\\}\\}';
 export interface AuthorityPassage { id: string; start: number; end: number; sha256: string }   // offsets into IkDocResponse.text; no text stored
+// The advocate's own confirmation of a judgment that is not on Indian Kanoon: the paragraph number, the https source
+// link and a digest of the passage the advocate read. The passage itself is never stored in the draft.
+export interface ManualConfirmationRecord { authorityId: string; paragraphNumber: string; sourceUrl: string;
+  passageHash: string; affirmed: true; confirmedAt: IsoDateTime }
 // Persist metadata and offsets only, never judgment text. A failed lookup does not erase a past confirmation.
-export interface AuthorityEntry { authority: Authority; source: 'search' | 'link'; addedAt: IsoDateTime;
-  identity: IdentityCheck | 'pending'; passages: AuthorityPassage[] }
+export interface AuthorityEntry { authority: Authority; source: 'search' | 'link' | 'manual'; addedAt: IsoDateTime;
+  identity: IdentityCheck | 'pending'; passages: AuthorityPassage[]; manualConfirmation?: ManualConfirmationRecord }
 export interface CiteOccurrence { key: string; paragraphId: string; authorityId: string; passageId: string; start: number; end: number }
   // key = `${paragraphId}:${authorityId}#${passageId}:${n}`; n is zero-based within the paragraph, not a display number.
 // Session only. Support is advisory. Later treatment is always not_checked.
