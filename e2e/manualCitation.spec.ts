@@ -75,7 +75,7 @@ test('a citation confirmed by hand marks the authority and opens the download, a
   await openTab(page, 'Authorities');
   await page.getByRole('button', { name: 'Confirm a judgment manually' }).click();
   await expect(page.getByRole('heading', { name: 'Confirm a judgment that is not on Indian Kanoon' })).toBeVisible();
-  const form = page.getByRole('region', { name: 'Confirm a judgment manually' });
+  const form = page.getByRole('form', { name: 'Confirm a judgment that is not on Indian Kanoon' });
   await form.getByLabel('Citation', { exact: true }).fill(CITE);
   await form.getByLabel('Supporting passage').fill(PASTED_PASSAGE);
   await form.getByLabel('Paragraph number').fill('12');
