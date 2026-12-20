@@ -4,9 +4,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Limits, UsageRecord } from '@arzi/core/types'
 import type { Env } from './env'
-import type { AllowList, RouterDeps, UsageLedger, VerifyGoogleIdToken } from './signatures'
+import type { AllowList, ClaimResult, IkClaimResult, LedgerOp, RouterDeps, UsageLedger, VerifyGoogleIdToken } from './signatures'
 import type { AdminLaterLedger } from './signaturesAdminLater'
-import { handleRequest } from './router'
+import { authorize, handleRequest } from './router'
+import { applyLedgerOp, ledgerKeys } from './ledger'
+import { overrideKey } from './ledgerOverride'
 
 // The later-ledger client of the router is replaced by a fake: what this file tests is the router's own arithmetic
 // on the getMeAdmin answer (override first, then bonus) and that nothing of it is used while the admin is off.
@@ -27,6 +29,7 @@ const SUB = 'sub-0001'
 const GOOD_TOKEN = 'good-' + 'token'
 const NOW = new Date('2030-01-15T12:00:00Z')
 const DAY = '2030-01-15'
+const MATTER = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 const ZERO_BONUS = { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }
 const BONUS = { drafts: 3, summaryReview: 2, ikMicroUsd: 0, dictationSeconds: 0 }
 
@@ -98,7 +101,36 @@ const meRequest = (): Request =>
 
 type MeAnswer = {
   usage: { drafts: { limit: number }; summaryReview: { limit: number } }
+  ikConnected: boolean
   announcement?: { id: string; text: string }
+}
+
+/** A ledger over a stored values map, so a stored override meets the real pure claim code. */
+function storedLedger(data: Map<string, unknown>): UsageLedger {
+  let n = 0
+  const run = (op: LedgerOp): unknown => {
+    const values = new Map<string, unknown>()
+    for (const key of ledgerKeys(op)) if (data.has(key)) values.set(key, data.get(key))
+    const applied = applyLedgerOp(values, op)
+    for (const [key, value] of applied.writes) if (value === null) data.delete(key); else data.set(key, value)
+    return applied.result
+  }
+  return {
+    getUsage: async (account, month) => run({ op: 'getUsage', account, month }) as UsageRecord,
+    claim: async (account, month, need, l) =>
+      run({ op: 'claim', account, month, need, limits: l, reservationId: `r${++n}` }) as ClaimResult,
+    claimIk: async (account, month, microUsd, l) =>
+      run({ op: 'claimIk', account, month, microUsd, limits: l, reservationId: `k${++n}` }) as IkClaimResult,
+    settle: async (reservation, actualMicroUsd, failed) => {
+      run({ op: 'settle', reservation, actualMicroUsd, ...(failed === undefined ? {} : { failed }) })
+      return undefined
+    },
+    release: async (reservation) => {
+      run({ op: 'release', reservation })
+      return undefined
+    },
+    totalSpend: async (month) => run({ op: 'totalSpend', month }) as number,
+  }
 }
 
 afterEach(() => {
@@ -160,5 +192,46 @@ describe('admin off: /v1/me is unchanged and reads no override', () => {
     expect(ledger.getBonus).toHaveBeenCalledWith(SUB, '2030-01', DAY)
     expect(later.created).toBe(0)
     expect(fake.getMeAdmin).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('admin off: overrides are inert on claims and /v1/me agrees (AF-1)', () => {
+  it('a stored {draftsPerMonth: 0} does not refuse the claim while off; /v1/me shows the plan base', async () => {
+    const data = new Map<string, unknown>([[overrideKey(SUB), { draftsPerMonth: 0 }]])
+    const ledger = storedLedger(data)
+    const me = await handleRequest(meRequest(), env, deps(ledger))
+    expect(me.status).toBe(200)
+    const body = (await me.json()) as MeAnswer
+    expect(body.usage.drafts.limit).toBe(limits.draftsPerMonth)
+    const need = { kind: 'draft', matterId: MATTER, maxCostMicroUsd: 100 } as const
+    const result = await authorize(meRequest(), env, deps(ledger), need)
+    expect(result.ok).toBe(true)
+    const after = await handleRequest(meRequest(), env, deps(ledger))
+    expect(((await after.json()) as MeAnswer).usage.drafts.limit).toBe(limits.draftsPerMonth)
+  })
+
+  it('with the admin on the very same stored {draftsPerMonth: 0} still refuses the claim', async () => {
+    const data = new Map<string, unknown>([[overrideKey(SUB), { draftsPerMonth: 0 }]])
+    const ledger = storedLedger(data)
+    const fake = fakeLater(async () => ({ bonus: ZERO_BONUS, announcement: null, override: { draftsPerMonth: 0 } }))
+    later.current = fake.ledger
+    const need = { kind: 'draft', matterId: MATTER, maxCostMicroUsd: 100 } as const
+    const result = await authorize(meRequest(), ADMIN_ON, deps(ledger), need)
+    expect(result.ok).toBe(false)
+  })
+
+  it('admin on: an IK override of 0 shows ikConnected false; the plan base alone shows true', async () => {
+    const ikEnv: Env = { ...ADMIN_ON, INDIAN_KANOON_API_TOKEN: 'ik-' + 'tok' }
+    const zero = fakeLater(async () => ({ bonus: ZERO_BONUS, announcement: null, override: { ikSpendCapMicroUsdPerAccount: 0 } }))
+    later.current = zero.ledger
+    const res = await handleRequest(meRequest(), ikEnv, deps(fakeLedger()))
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as MeAnswer).ikConnected).toBe(false)
+    const none = fakeLater(async () => ({ bonus: ZERO_BONUS, announcement: null, override: {} }))
+    later.current = none.ledger
+    const res2 = await handleRequest(meRequest(), ikEnv, deps(fakeLedger()))
+    expect(res2.status).toBe(200)
+    expect(((await res2.json()) as MeAnswer).ikConnected).toBe(true)
   })
 })

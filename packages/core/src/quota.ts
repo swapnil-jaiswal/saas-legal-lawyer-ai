@@ -8,6 +8,7 @@ import type {
   UsageSnapshotFn,
 } from './signatures'
 import type { Limits, UsageCounter } from './types'
+import { OVERRIDE_ACCOUNTS_MAX, OVERRIDE_MAX_FACTOR } from './apiAdminLater'
 
 const pad2 = (value: number): string => String(value).padStart(2, '0')
 
@@ -40,8 +41,24 @@ function readTotalLimit(source: Record<string, unknown>): number {
 }
 
 /**
- * Parses the limits JSON. Every other field is required: no defaults hide a broken config. The two dictation
+ * The admin override setting: missing keeps today's default, a present value must be a whole number inside
+ * [min, max]. Anything else refuses the whole limits JSON like every other damaged field.
+ */
+function readOverrideSetting(source: Record<string, unknown>, field: 'overrideMaxFactor' | 'overrideAccountsMax',
+  min: number, max: number, fallback: number): number {
+  const value = source[field]
+  if (value === undefined) return fallback
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`invalid limits: ${field}`)
+  }
+  return value
+}
+
+/**
+ * Parses the limits JSON. Every required field must be there: no defaults hide a broken config. The two dictation
  * fields are read by parseDictationLimits in dictationConfig.ts, so a limits JSON with or without them works here.
+ * The two admin override settings (overrideMaxFactor, overrideAccountsMax) are optional: missing keeps the
+ * defaults 4 and 25; a present value must be a whole number (factor 1 to 20, accounts 1 to 500).
  */
 export const parseLimits: ParseLimitsFn = (raw) => {
   let value: unknown
@@ -63,6 +80,8 @@ export const parseLimits: ParseLimitsFn = (raw) => {
     modelSpendCeilingMicroUsd: readLimit(source, 'modelSpendCeilingMicroUsd'),
     ikSpendCapMicroUsdPerAccount: readLimit(source, 'ikSpendCapMicroUsdPerAccount'),
     ikSpendCapMicroUsdTotal: readTotalLimit(source),
+    overrideMaxFactor: readOverrideSetting(source, 'overrideMaxFactor', 1, 20, OVERRIDE_MAX_FACTOR),
+    overrideAccountsMax: readOverrideSetting(source, 'overrideAccountsMax', 1, 500, OVERRIDE_ACCOUNTS_MAX),
   }
 }
 

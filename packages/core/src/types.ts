@@ -36,6 +36,11 @@ export interface Limits {
   // field existed holds limits without it: it is then 0, which turns lookups off, never a limit held by nobody. The
   // other limits are read as before, so an old LIMITS_JSON keeps working.
   ikSpendCapMicroUsdTotal?: number;
+  // Settings of the admin's per-account overrides (LIMITS_JSON fields overrideMaxFactor and overrideAccountsMax).
+  // Optional in the type because a limits object built by hand or kept from before these fields existed falls back
+  // to the defaults in apiAdminLater.ts; parseLimits always sets both, with the defaults when the JSON omits them.
+  overrideMaxFactor?: number;
+  overrideAccountsMax?: number;
 }
 export interface UsageRecord { month: MonthKey; draftMatterIds: string[]; summaryReview: number; ikSpendMicroUsd: number }
 export interface UsageCounter { used: number; limit: number; remaining: number }

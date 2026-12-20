@@ -5,7 +5,7 @@
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
 import { announcementText } from '@arzi/core/announcement'
-import { OVERRIDE_FIELDS } from '@arzi/core/apiAdminLater'
+import { OVERRIDE_FIELDS, announcementUntilAllowed } from '@arzi/core/apiAdminLater'
 import type { AdminActResponse } from '@arzi/core/apiAdmin'
 import type {
   AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminRefusalsResponse, AdminSetOverrideResponse,
@@ -20,14 +20,15 @@ import {
 
 /** The checked body of each path, or null (the route answers 400 bad_request). Exact keys only, like v1:
  *  refusals {email}; errors {}; set-override {email, override, idempotencyId} with override's keys among
- *  OVERRIDE_FIELDS and each value a non-negative safe integer; announce {text, idempotencyId} with text passing
- *  announcementText (packages/core/src/announcement.ts, which also trims it). email is lowercased; idempotencyId a
- *  UUID. */
+ *  OVERRIDE_FIELDS and each value a non-negative safe integer; announce {text, idempotencyId} or
+ *  {text, idempotencyId, until} with text passing announcementText (packages/core/src/announcement.ts, which also
+ *  trims it) and until a positive safe integer (its allowed day is checked against the request clock in
+ *  handleAdminLater; a clear, text '', ignores and drops until). email is lowercased; idempotencyId a UUID. */
 export type LaterBody =
   | { path: 'refusals'; email: string }
   | { path: 'errors' }
   | { path: 'set-override'; email: string; override: LimitOverride; idempotencyId: string }
-  | { path: 'announce'; text: string; idempotencyId: string }
+  | { path: 'announce'; text: string; idempotencyId: string; until?: number }
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
 function overrideOf(value: unknown): LimitOverride | null {
@@ -61,12 +62,23 @@ export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody |
         : { path: 'set-override', email, override, idempotencyId }
     }
     case 'announce': {
-      if (!hasExactKeys(body, ['text', 'idempotencyId'])) return null
+      const withUntil = hasExactKeys(body, ['text', 'idempotencyId', 'until'])
+      if (!withUntil && !hasExactKeys(body, ['text', 'idempotencyId'])) return null
       if (typeof body.text !== 'string') return null
       const idempotencyId = idOf(body.idempotencyId)
       if (idempotencyId === null) return null
+      let until: number | undefined
+      if (withUntil) {
+        if (typeof body.until !== 'number' || !Number.isSafeInteger(body.until) || body.until <= 0) return null
+        until = body.until
+      }
       const text = announcementText(body.text)
-      return text === null ? null : { path: 'announce', text, idempotencyId }
+      if (text === null) return null
+      // A clear (text '') ignores until: no end date is stored with it and none is handed to the ledger.
+      if (text === '') return { path: 'announce', text, idempotencyId }
+      return until === undefined
+        ? { path: 'announce', text, idempotencyId }
+        : { path: 'announce', text, idempotencyId, until }
     }
   }
 }
@@ -99,6 +111,12 @@ export async function handleAdminLater(
   }
   if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
   const nowMs = deps.auth.nowMs()
+  // An end date must be the last millisecond of an IST day from today through 366 days ahead; a bad one is refused
+  // like any other bad body, before the ledger is called. A clear carries no until (parseLaterBody drops it).
+  if (parsed.path === 'announce' && parsed.text !== '' && parsed.until !== undefined
+    && !announcementUntilAllowed(parsed.until, nowMs)) {
+    return fail('bad_request', MESSAGES.badRequest)
+  }
 
   if (parsed.path === 'refusals') {
     const limits = limitsAt(env, new Date(nowMs))
@@ -145,7 +163,9 @@ export async function handleAdminLater(
     if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
     act = { act: 'setOverride', advocate: { ...advocate, account: advocate.account }, override: parsed.override, ...limits }
   } else {
-    act = { act: 'announce', text: parsed.text }
+    act = parsed.until === undefined
+      ? { act: 'announce', text: parsed.text }
+      : { act: 'announce', text: parsed.text, until: parsed.until }
   }
 
   try {

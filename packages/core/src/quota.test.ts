@@ -12,6 +12,8 @@ const limits: Limits = {
   modelSpendCeilingMicroUsd: 20_000_000,
   ikSpendCapMicroUsdPerAccount: 2_000_000,
   ikSpendCapMicroUsdTotal: 2_000_000,
+  overrideMaxFactor: 4,
+  overrideAccountsMax: 25,
 }
 
 const record = (over: Partial<UsageRecord> = {}): UsageRecord => ({
@@ -162,6 +164,41 @@ describe('costMicroUsd', () => {
     expect(() => costMicroUsd({ inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 0 }, { inputUsdPerMTok: 1000, outputUsdPerMTok: 0 }))
       .toThrow(/largest exact whole number/)
   })
+})
+
+describe('parseLimits override settings (overrideMaxFactor, overrideAccountsMax)', () => {
+  const base = {
+    draftsPerMonth: 10, summaryReviewPerMonth: 15, pagesPerDocument: 40, followUpsPerDocument: 10,
+    followUpWarnRemaining: 2, modelSpendCeilingMicroUsd: 20_000_000, ikSpendCapMicroUsdPerAccount: 2_000_000,
+    ikSpendCapMicroUsdTotal: 2_000_000,
+  }
+
+  it('missing fields keep the defaults 4 and 25', () => {
+    const parsed = parseLimits(JSON.stringify(base))
+    expect(parsed.overrideMaxFactor).toBe(4)
+    expect(parsed.overrideAccountsMax).toBe(25)
+  })
+
+  it('valid values are read as written, at every edge', () => {
+    for (const factor of [1, 2, 6, 20]) {
+      expect(parseLimits(JSON.stringify({ ...base, overrideMaxFactor: factor })).overrideMaxFactor).toBe(factor)
+    }
+    for (const max of [1, 3, 500]) {
+      expect(parseLimits(JSON.stringify({ ...base, overrideAccountsMax: max })).overrideAccountsMax).toBe(max)
+    }
+  })
+
+  it.each([0, 21, -1, 1.5, 2.0000001, '4', null, true, {}, [], 'NaN'])(
+    'a bad overrideMaxFactor %j refuses the whole limits JSON', (bad) => {
+      expect(() => parseLimits(JSON.stringify({ ...base, overrideMaxFactor: bad })))
+        .toThrow('invalid limits: overrideMaxFactor')
+    })
+
+  it.each([0, 501, -1, 2.5, '25', null, false, {}, [], 'NaN'])(
+    'a bad overrideAccountsMax %j refuses the whole limits JSON', (bad) => {
+      expect(() => parseLimits(JSON.stringify({ ...base, overrideAccountsMax: bad })))
+        .toThrow('invalid limits: overrideAccountsMax')
+    })
 })
 
 describe('parseLimits and the owner s total amount', () => {

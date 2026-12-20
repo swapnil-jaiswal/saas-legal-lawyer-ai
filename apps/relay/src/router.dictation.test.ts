@@ -90,8 +90,9 @@ describe('POST /v1/dictate, mounted', () => {
     expect(input.initial_prompt).toBe(promptFor('en'))
     expect(input.vad_filter).toBe(true)
     expect(Object.keys(input).sort()).toEqual(['audio', 'initial_prompt', 'language', 'vad_filter'])
+    // Admin off: the parsed dictation limits carry the admin switch, so a stored override is ignored (AF-1).
     expect(s.claimDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 2, {
-      secondsPerDayPerAccount: 1_800, secondsPerDayTotal: 12_000,
+      secondsPerDayPerAccount: 1_800, secondsPerDayTotal: 12_000, overridesOff: true,
     })
     expect(s.dispatchDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 'claim-1', undefined)
     expect(s.settleDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 'claim-1', undefined, 'made-up words'.length)
@@ -165,7 +166,7 @@ describe('GET /v1/me: the dictation block', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ dictation: { enabled: true, secondsLeftToday: 1_234 } })
     expect(s.dictationLeft).toHaveBeenCalledWith(SUB, '2030-01-15', {
-      secondsPerDayPerAccount: 1_800, secondsPerDayTotal: 12_000,
+      secondsPerDayPerAccount: 1_800, secondsPerDayTotal: 12_000, overridesOff: true,
     })
   })
 

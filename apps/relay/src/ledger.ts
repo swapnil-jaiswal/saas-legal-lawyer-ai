@@ -9,7 +9,7 @@ import type {
 import type { MonthKey, UsageRecord } from '@arzi/core/types'
 import { emptyUsage, evaluateQuota, ikSpendCheck, ikTotalSpendFits } from '@arzi/core/quota'
 import { PAUSE_KEY, bonusKey, effectiveLimits, pausedFor, readMonthBonus } from './ledgerBonus'
-import { applyOverride, overrideKey, readOverride } from './ledgerOverride'
+import { applyOverride, overrideKey, overridesIgnored, readOverride } from './ledgerOverride'
 
 /**
  * The pure half of the usage ledger: which keys an op reads, and the result and writes that follow from those
@@ -250,7 +250,8 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
   // and writes nothing; the bonus raises the per-account limits only, never the month's model spend ceiling.
   // Admin page LATER (AL-1): a stored override replaces the per-account base limits, the bonus is added on top.
   const bonus = readMonthBonus(values, account, month)
-  const override = readOverride(values, account)
+  // Admin off (AF-1): the router flags the parsed limits, so a stored override is never read or applied while off.
+  const override = overridesIgnored(limits) ? {} : readOverride(values, account)
   const paused = pausedFor(values, 'drafting')
   if (paused) {
     return { result: { ok: false, reason: 'service_paused', record: publicRecord(before) }, writes: new Map() }
@@ -322,7 +323,7 @@ function claimIk(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
   // Admin page v1 (P1): the month's bonus and the owner's pause, read with the other stored values.
   const bonus = readMonthBonus(values, account, month)
   // Admin page LATER (AL-1): the stored override replaces the account's own base cap before the bonus is added.
-  const override = readOverride(values, account)
+  const override = overridesIgnored(limits) ? {} : readOverride(values, account)
   const paused = pausedFor(values, 'ik')
   // The owner's amount is for all accounts together, so the month's total is read beside this account's record and
   // both caps are judged on the same values: one atomic step, or nothing at all.

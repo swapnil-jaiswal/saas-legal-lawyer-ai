@@ -39,7 +39,7 @@ import { promptFor } from '@arzi/core/dictationWords'
 import { callSpeech } from './upstream/speech'
 import { handleDictate, utcDayKey } from './routes/dictate'
 import { effectiveLimits } from './ledgerBonus'
-import { applyOverride } from './ledgerOverride'
+import { applyOverride, withAdminSwitch } from './ledgerOverride'
 import type { LimitOverride } from '@arzi/core/apiAdminLater'
 import { handleAdminRoute, adminOperation } from './routes/admin'
 import { adminConfigured } from './admin/adminAuth'
@@ -141,7 +141,9 @@ const authorizeFor = async (req: Request, env: Env, deps: RouterDeps, need: Usag
 
   let limits: Limits
   try {
-    limits = parseLimits(env.LIMITS_JSON)
+    // Admin off (AF-1): the same switch /v1/me uses (adminConfigured) marks the parsed limits, so every claim path
+    // that reads the stored override (draft, document, Indian Kanoon) ignores it while the admin is off.
+    limits = withAdminSwitch(parseLimits(env.LIMITS_JSON), adminConfigured(env))
   } catch {
     // A broken limits configuration is an owner error, not a user error, and it is never papered over.
     return refuse('internal', MESSAGES.internal, cors)
@@ -351,11 +353,17 @@ const dictationLedgerOf = (deps: RouterDeps, env: Env): DictationLedgerWithSettl
   return typeof factory === 'function' ? factory(env.USAGE_LEDGER) : null
 }
 
+const dictationLimitsForRequest = (env: Env) => {
+  const limits = dictationLimitsOf(env.LIMITS_JSON)
+  // Admin off: the same switch /v1/me uses; the dictation claim and dictationLeft ignore a stored override.
+  return limits === null ? null : withAdminSwitch(limits, adminConfigured(env))
+}
+
 const dictationDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>, state: RequestState): DictationRouteDeps => ({
   ...routeBase(deps, cors, state),
   ai: env.AI ?? null,
   config: dictationConfigOf(env.DICTATION_CONFIG_JSON),
-  limits: dictationLimitsOf(env.LIMITS_JSON),
+  limits: dictationLimitsForRequest(env),
   dictationLedger: dictationLedgerOf(deps, env),
   callSpeech,
   promptFor,
@@ -364,7 +372,7 @@ const dictationDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>,
 /** The /v1/me block: off and zero unless binding, config, limits and ledger are all present and enabled. */
 const dictationStatusFor = async (deps: RouterDeps, env: Env, account: string, now: Date): Promise<DictationStatus> => {
   const config = dictationConfigOf(env.DICTATION_CONFIG_JSON)
-  const limits = dictationLimitsOf(env.LIMITS_JSON)
+  const limits = dictationLimitsForRequest(env)
   const ledger = dictationLedgerOf(deps, env)
   if (env.AI === undefined || config === null || !config.enabled || limits === null || ledger === null) {
     return { enabled: false, secondsLeftToday: 0 }
@@ -600,7 +608,11 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
             override = meAdmin.override ?? {}
             if (meAdmin.announcement !== null) {
               const text = announcementText(meAdmin.announcement.text)
-              if (text !== null && text !== '') announcement = { id: meAdmin.announcement.id, text }
+              const until = meAdmin.announcement.until
+              // The request's clock: at or after the stored end instant the announcement is left out; no until
+              // (an old stored value or a set without an end date) behaves exactly as today.
+              const ended = until !== undefined && now.getTime() >= until
+              if (text !== null && text !== '' && !ended) announcement = { id: meAdmin.announcement.id, text }
             }
           } catch {
             bonus = null
@@ -612,9 +624,10 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
         bonus = await bonusOf(deps, result.account, result.month, day)
       }
       // Fix round AF-3 (Opus M1 / DeepSeek MEDIUM 1): while the admin is on, the usage counters show the limits the
-      // account really has: its stored override (clamped to 4 x base) replaces the base limit, then the bonus is
-      // added. With the admin off there is no override and this is the line it always was.
-      const base = state.adminOn ? applyOverride(result.limits, override) : result.limits
+      // account really has: its stored override (clamped to factor x base) replaces the base limit, then the bonus is
+      // added. AF-1: while the admin is off the limits carry the switch (authorizeFor), so applyOverride ignores both
+      // the stored override and shows the plan base, the same limits the claims enforce.
+      const base = applyOverride(result.limits, override)
       const effective = bonus === null ? base : effectiveLimits(base, bonus)
       const body: MeResponse = {
         email: result.email,
@@ -626,8 +639,10 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
           followUpWarnRemaining: result.limits.followUpWarnRemaining,
         },
         // The one new field: true or false, no token, no price, no amount. It is protected like the rest of this
-        // answer, which only an approved account that signed in reads.
-        ikConnected: ikIsConnected(env, result.limits),
+        // answer, which only an approved account that signed in reads. AF-1: the effective limits (override while
+        // the admin is on, then the bonus) decide it, so an account whose per-account cap is overridden to 0 sees
+        // ikConnected false, as its claims are refused.
+        ikConnected: ikIsConnected(env, effective),
         // The dictation block: enabled false hides the site's button; seconds left is the account's UTC day.
         dictation,
         // The admin's announcement line: present only while the admin is on, a text is set and it passes the check.

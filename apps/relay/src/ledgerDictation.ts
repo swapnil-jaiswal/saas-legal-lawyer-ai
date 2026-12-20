@@ -26,7 +26,7 @@
 import type { DictationClaim, DictationLedger, DictationLimits } from '@arzi/core/apiDictation'
 import { isAmount, unreadable } from './ledger'
 import { dictationBonusKey, PAUSE_KEY, effectiveLimits, pausedFor, readBonus } from './ledgerBonus'
-import { applyOverride, overrideKey, readOverride } from './ledgerOverride'
+import { applyOverride, overrideKey, overridesIgnored, readOverride } from './ledgerOverride'
 
 export const DICTATION_KEY_PREFIX = 'dictation:'
 export const DICTATION_CLAIM_GRACE_MS = 120_000
@@ -164,13 +164,26 @@ function requireClaimId(value: unknown): string | null {
   return value
 }
 
+/** A whole-number cap factor from 1 to 20, the same range parseDictationLimits accepts. */
+function requireFactor(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 20) {
+    throw new RangeError('overrideMaxFactor must be a whole number from 1 to 20')
+  }
+  return value
+}
+
 function readLimits(limits: unknown): DictationLimits {
   if (typeof limits !== 'object' || limits === null) throw new RangeError('limits are required')
-  const { secondsPerDayPerAccount, secondsPerDayTotal } = limits as Record<string, unknown>
-  return {
-    secondsPerDayPerAccount: requireLimit(secondsPerDayPerAccount),
-    secondsPerDayTotal: requireLimit(secondsPerDayTotal),
+  const raw = limits as Record<string, unknown>
+  const out: DictationLimits = {
+    secondsPerDayPerAccount: requireLimit(raw.secondsPerDayPerAccount),
+    secondsPerDayTotal: requireLimit(raw.secondsPerDayTotal),
   }
+  // AF-1: carry the parsed override cap factor (whole number 1-20 when present) so an override is capped by the
+  // live setting, not always by the default 4. The admin switch (overridesOff) rides along untouched.
+  if (raw.overrideMaxFactor !== undefined) out.overrideMaxFactor = requireFactor(raw.overrideMaxFactor)
+  if (raw.overridesOff === true) (out as DictationLimits & { overridesOff?: boolean }).overridesOff = true
+  return out
 }
 
 /** Seconds used on a day, or 0 when nothing was stored. A damaged value is an error, never read as zero. */
@@ -192,8 +205,9 @@ const monthOfDay = (day: string): string => day.slice(0, 7)
  *  only, never the day total. The override replaces the base limit first, the bonus is added on top. */
 function dictationLimitsFor(values: ReadonlyMap<string, unknown>, account: string, day: string,
   limits: DictationLimits): DictationLimits {
-  return effectiveLimits(applyOverride(limits, readOverride(values, account)),
-    readBonus(values, account, monthOfDay(day), day))
+  // Admin off (AF-1): the router flags the limits, so a stored override is never read or applied while off.
+  const over = overridesIgnored(limits) ? { ...limits } : applyOverride(limits, readOverride(values, account))
+  return effectiveLimits(over, readBonus(values, account, monthOfDay(day), day))
 }
 
 interface ClaimRecord {
