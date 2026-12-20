@@ -50,3 +50,11 @@ It reached its limit again in the night of 2026-12-15. These parts were reviewed
 - Pull request 33 (version 1.6.2): everything after c817daf. The third reviewer saw the state before and its findings are repaired.
 - The pull request of one sign-in: the repairs after its second review.
 - Pull request 64 (version 1.12.7), the announcement link check: reviewed by DeepSeek and Opus over five rounds, not by Sol. The last commit, af2ac93, takes the numeric-host rule back to the form both reviewed at f0cbfa9 and keeps the non-Latin fix of 911bf03, which both reviewed. One difference stays open for Sol to judge: a bare four-part number with no three-digit part, such as 1.1.1.1, passes in an announcement. DeepSeek rates this medium, Opus low (the line is plain text and never a link, only the admin writes it, and refusing it also refuses paragraph numbers such as 4.1.2.3).
+
+Sol's batch review of pull requests 61, 62 and 64 ran on 2026-12-20 (early morning). It judged the bare 1.1.1.1 case above not a blocker. Its findings 1 to 4 and 6 are repaired in pull request 68 (version 1.13.1); findings 5 (oversize requests missing from the refusal history) and 7 ("Para 101.1.2.3" refused in an announcement) are repaired in the pull request that adds these lines.
+
+Reviewed by DeepSeek and Opus only, waiting for Sol:
+
+- Pull request 65 (version 1.12.8, the phone Dictate hotfix). Its last commit, 09491b0 (the level meter counts as working above exactly zero, and held pieces are sent before a failed piece is reported), merged without a review round after the two rounds HR and HS. The low findings HS left open (the nothing-heard check compared translated text, the laptop Dictate button could start from a box that is not a Dictate box, no tests for wiping the bytes of a dropped piece) are repaired in the pull request that adds these lines.
+- Pull request 68 (version 1.13.1, admin limits and the announcement end date): three rounds; its last two low findings are repaired in the pull request that adds these lines.
+- Pull request 69 (version 1.13.2, phone Dictate polish): four rounds; the last round approved.
