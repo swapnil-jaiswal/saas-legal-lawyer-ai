@@ -49,6 +49,8 @@ import { WeekView } from '../features/drafts/WeekView';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import { calendarCasesOf, calendarItemsOf } from '../features/calendar/draftsCalendar';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { ReportOrderSettings } from '../features/settings/ReportOrderSettings';
+import { readReportOrder, writeReportOrder } from '../features/settings/reportOrderStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
@@ -887,7 +889,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
-      const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records }, password);
+      const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records,
+        settings: { reportOrder: readReportOrder() } }, password);
       // The same check once more: the encryption takes long enough for the account to change.
       if (!isOpen(store)) throw new Error('The account changed');
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
@@ -903,6 +906,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
       // A bad password or a file that is not a backup throws before anything is written.
       const payload = await decryptBackup(JSON.parse(await file.text()), password);
+      // The report order in the file becomes this device's report order again, cleaned on the way in.
+      if (payload.settings?.reportOrder !== undefined) writeReportOrder(payload.settings.reportOrder);
 
       const outcome = await restoreBackup(payload.drafts, {
         store,
@@ -2162,6 +2167,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           hindiSoundOn={hindiSoundOn}
           onHindiSound={setHindiSoundOn}
         />
+        <ReportOrderSettings t={t} />
         {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}
         {standardTemplate === null ? null : (
           <PageSetsSettings

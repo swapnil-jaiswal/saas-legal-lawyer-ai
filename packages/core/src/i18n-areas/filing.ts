@@ -38,4 +38,12 @@ export const filingWords: UiCatalogue = {
     en: 'Copy of the order under appeal attached',
     hi: 'जिस आदेश के विरुद्ध अपील है उसकी प्रति संलग्न है',
   },
+  'filing.item.pdf_signed_digital_signature': {
+    en: "Each PDF signed with the advocate's digital signature (e-filing)",
+    hi: 'हर पीडीएफ पर अधिवक्ता के डिजिटल हस्ताक्षर हैं (ई-फाइलिंग)',
+  },
+  'filing.item.court_fee_paid': {
+    en: 'Court fee worked out and paid',
+    hi: 'न्यायालय शुल्क निकाल कर भुगतान किया गया',
+  },
 }

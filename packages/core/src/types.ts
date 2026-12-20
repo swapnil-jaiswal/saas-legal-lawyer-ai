@@ -57,7 +57,9 @@ export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number;
 // whatever `winner` says (winner only names whose edit won; 'none' means the two sides were already equal). conflictCopy: the losing
 // concurrent edit saved under a new id (null when there is none).
 export type MergeResult = { winner: 'local' | 'remote' | 'none'; record: DraftRecord | null; conflictCopy: DraftRecord | null };
-export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[] }
+export interface BackupSettings { reportOrder?: string[] }   // optional: an older file holds no settings
+export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[];
+  settings?: BackupSettings }
 export interface BackupFileV1 {
   format: 'arzi-backup'; version: 1;
   kdf: { name: 'PBKDF2'; hash: 'SHA-256'; iterations: number; salt: string };  // base64
