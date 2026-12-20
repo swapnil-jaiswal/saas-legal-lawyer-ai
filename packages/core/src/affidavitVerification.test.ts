@@ -3,6 +3,8 @@
 // the "no part of it is false" sentence, and the writ petition's own verification stays as it was.
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument } from './buildDocument'
+import { affidavitVerificationClause } from './sections'
+import { paragraphLabels } from './paragraphLabels'
 import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
@@ -43,6 +45,9 @@ const build = (document: DocumentId, m: MatterBodyV1, labels: Record<string, str
     title: 'Invented filing', labels: new Map(Object.entries(labels)), values, now: NOW, newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
+
+const buildWithRealLabels = (document: DocumentId, m: MatterBodyV1): CaseDocument =>
+  build(document, m, Object.fromEntries(paragraphLabels(m, document, tpl().numbering)))
 
 const blocksOf = (doc: CaseDocument): DocBlock[] => doc.sections.flatMap((s) => [...s.blocks])
 const textsOf = (blocks: readonly DocBlock[]): string[] => blocks
@@ -179,4 +184,44 @@ describe('affidavit verification clauses', () => {
     expect(rejoinderTexts[rejoinderTexts.length - 1]).toBe('DEPONENT')
   })
 
+  it('keeps original paragraph positions, skips blank or unsworn paragraphs and never guesses a label', () => {
+    const paragraphs: Paragraph[] = [
+      { id: 'a', text: 'Invented one.', factIds: [], basis: 'personal_knowledge' },
+      { id: 'b', text: '   ', factIds: [], basis: null },
+      { id: 'c', text: 'Invented two.', factIds: [], basis: null },
+      { id: 'd', text: 'Invented three.', factIds: [], basis: 'records' },
+    ]
+    const asked: number[] = []
+    const labels: Record<string, string> = { a: '1', d: '4' }
+    const clause = affidavitVerificationClause(paragraphs, (paragraph, at) => {
+      asked.push(at)
+      return labels[paragraph.id] ?? null
+    })
+    expect(clause).toBe('I, the deponent above named, do hereby verify that the contents of paragraph 1 are true '
+      + 'to my personal knowledge and that the contents of paragraph 4 are true as per records.')
+    expect(asked).toEqual([0, 3])
+    expect(affidavitVerificationClause(paragraphs, (paragraph) => (paragraph.id === 'a' ? '1' : null))).toBeNull()
+  })
+
+  it('reads the real paragraph labels of the document, including past a blank paragraph', () => {
+    const doc = buildWithRealLabels('stay', matter({
+      stay_affidavit: sec('stay_affidavit', [
+        ['sa1', 'Invented first paragraph.', 'personal_knowledge'],
+        ['sa2', '   ', null],
+        ['sa3', 'Invented third paragraph.', 'records'],
+      ]),
+    }))
+    const texts = verificationTexts(doc)
+    expect(texts).toContain('I, the deponent above named, do hereby verify that the contents of paragraph 1 are true '
+      + 'to my personal knowledge and that the contents of paragraph 3 are true as per records.')
+  })
+
+  it('prints no verification when the closing section basis is missing or no slot names it', () => {
+    const doc = build('evidence_affidavit', matter({
+      deponent_particulars: sec('deponent_particulars', [['dp1', 'Invented particulars.', null]]),
+      affidavit_closing: sec('affidavit_closing', [['ac1', 'Invented closing.', null]]),
+    }), { dp1: '1', ac1: '1' })
+    expect(verificationTexts(doc)).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'verification_empty').length).toBeGreaterThanOrEqual(1)
+  })
 })

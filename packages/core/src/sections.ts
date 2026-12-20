@@ -152,33 +152,46 @@ const BASIS_PREDICATE: Record<Basis, string> = {
 }
 export const affidavitVerificationClause = (
   paragraphs: readonly Paragraph[],
-  labelOf: (paragraph: Paragraph, position: number) => string,
+  labelOf: (paragraph: Paragraph, position: number) => string | null,
 ): string | null => {
-  const printed = paragraphs.filter((p) => p.text.trim() !== '')
-  interface Run { basis: Basis; first: number; last: number }
+  // Each printed paragraph keeps its own position in the stored section, so a blank paragraph skipped here never
+  // shifts the number a label is asked for. A missing label stops the clause instead of guessing one.
+  const printed = paragraphs.map((p, position) => ({ p, position })).filter(({ p }) => p.text.trim() !== '')
+  interface Entry { p: Paragraph; position: number; printedAt: number }
+  interface Run { basis: Basis; first: Entry; last: Entry }
   const runs: Run[] = []
-  printed.forEach((p, at) => {
+  printed.forEach(({ p, position }, printedAt) => {
     if (p.basis === null) return
+    const entry: Entry = { p, position, printedAt }
     const last = runs[runs.length - 1]
-    if (last !== undefined && last.basis === p.basis && last.last === at - 1) last.last = at
-    else runs.push({ basis: p.basis, first: at, last: at })
+    if (last !== undefined && last.basis === p.basis && last.last.printedAt === printedAt - 1) last.last = entry
+    else runs.push({ basis: p.basis, first: entry, last: entry })
   })
   if (runs.length === 0) return null
   const order: Basis[] = []
   for (const run of runs) if (!order.includes(run.basis)) order.push(run.basis)
-  const rangeText = (run: Run): string => {
-    const from = labelOf(printed[run.first]!, run.first)
+  const labelAt = (entry: Entry): string | null => labelOf(entry.p, entry.position)
+  const rangeText = (run: Run): string | null => {
+    const from = labelAt(run.first)
+    if (from === null) return null
     if (run.first === run.last) return `paragraph ${from}`
-    return `paragraphs ${from} to ${labelOf(printed[run.last]!, run.last)}`
+    const to = labelAt(run.last)
+    return to === null ? null : `paragraphs ${from} to ${to}`
   }
   const join = (parts: readonly string[]): string => {
     if (parts.length <= 1) return parts.join('')
     return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}`
   }
-  const clauses = order.map((basis) => {
-    const own = runs.filter((run) => run.basis === basis).map(rangeText)
-    return `that the contents of ${join(own)} ${BASIS_PREDICATE[basis]}`
-  })
+  const clauses: string[] = []
+  for (const basis of order) {
+    const own: string[] = []
+    for (const run of runs.filter((r) => r.basis === basis)) {
+      const text = rangeText(run)
+      if (text === null) return null
+      own.push(text)
+    }
+    clauses.push(`that the contents of ${join(own)} ${BASIS_PREDICATE[basis]}`)
+  }
   return `I, the deponent above named, do hereby verify ${join(clauses)}.`
 }
 
