@@ -15,9 +15,11 @@ const annexure = (application?: string): Annexure => ({
 })
 
 describe('the applications offered for a matter', () => {
-  it('lists the main petition first, then the stay application of a petition draft', () => {
-    expect(applicationIdsFor('petition')).toEqual([MAIN_PART_KEY, 'stay'])
-    expect(applicationIdsFor(undefined)).toEqual([MAIN_PART_KEY, 'stay'])
+  it('lists the main petition first, then every application that can be filed with a petition', () => {
+    const allApplications = [MAIN_PART_KEY, 'stay', 'misc_application', 'condonation_application',
+      'early_hearing_application', 'amendment_application', 'substitution_application']
+    expect(applicationIdsFor('petition')).toEqual(allApplications)
+    expect(applicationIdsFor(undefined)).toEqual(allApplications)
   })
 
   it('lists an application draft itself, and asks no other application of it', () => {

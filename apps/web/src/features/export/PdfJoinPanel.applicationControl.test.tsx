@@ -46,21 +46,34 @@ function setup(options: { annexures?: Annexure[]; docType?: string; document?: s
   return { onChange, onAnnexureChange, join }
 }
 
+const ALL_OPTIONS = ['Main petition', 'Stay application', 'Miscellaneous application', 'Condonation of delay',
+  'Early hearing application', 'Amendment application', 'Substitution application']
+
 const open = async () => userEvent.click(screen.getByRole('button', { name: 'One PDF for e-filing' }))
 const rowOf = (text: string): HTMLElement =>
   screen.getAllByRole('listitem').find((row) => within(row).queryByText(text) !== null)!
 
 describe('PdfJoinPanel, filed with', () => {
-  it('offers Main petition and the stay application on every part and shows the stored choice', async () => {
+  it('offers the main petition and every application on every part and shows the stored choice', async () => {
     setup()
     await open()
     const main = within(rowOf('Petition, Zorvan')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
     const first = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
     const second = within(rowOf('Annexure A-2')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
-    expect(Array.from(main.options).map((option) => option.textContent)).toEqual(['Main petition', 'Stay application'])
+    expect(Array.from(main.options).map((option) => option.textContent)).toEqual(ALL_OPTIONS)
     expect(main.value).toBe('main')
     expect(first.value).toBe('main')
     expect(second.value).toBe('stay')
+    cleanup()
+  })
+
+  it('assigns an annexure to a miscellaneous application that can be filed with the petition', async () => {
+    const { onAnnexureChange } = setup({ annexures: [a1] })
+    await open()
+    const annexure = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    await userEvent.selectOptions(annexure, 'misc_application')
+    expect(onAnnexureChange.mock.calls.at(-1)![0].map((entry) => [entry.id, entry.application]))
+      .toEqual([['a1', 'misc_application']])
     cleanup()
   })
 
@@ -165,7 +178,8 @@ describe('PdfJoinPanel, filed with', () => {
       join={vi.fn(async () => [{ fileName: 'joined.pdf', bytes: new Uint8Array([1]) }])} device="laptop" />)
     await userEvent.click(screen.getByRole('button', { name: 'ई फाइलिंग के लिए एक पीडीएफ' }))
     const box = screen.getAllByRole('combobox', { name: 'किसके साथ दायर' })[0] as HTMLSelectElement
-    expect(Array.from(box.options).map((option) => option.textContent)).toEqual(['मुख्य याचिका', 'स्थगन आवेदन'])
+    expect(Array.from(box.options).map((option) => option.textContent)).toEqual(['मुख्य याचिका', 'स्थगन आवेदन',
+      'विविध आवेदन', 'विलंब की क्षमा', 'शीघ्र सुनवाई आवेदन', 'संशोधन आवेदन', 'प्रतिस्थापन आवेदन'])
     cleanup()
   })
 })
