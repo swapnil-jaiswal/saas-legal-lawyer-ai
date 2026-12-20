@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { translate } from '@arzi/core/i18n';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { DocTypeChoice } from '../../contractNext';
+import type { NewDraftFormProps } from '../../contract';
 import { NewDraftForm } from './NewDraftForm';
 
 const CHOICES: DocTypeChoice[] = [
@@ -56,6 +58,16 @@ describe('NewDraftForm and the court template', () => {
       title: 'Invented stay', paperSize: 'A4', docType: 'stay', draftLanguage: 'en',
     });
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('templateId');
+  });
+
+  it('types the template id as the known court template ids only', () => {
+    type OnCreateInput = Parameters<NewDraftFormProps['onCreate']>[0];
+    const shown: OnCreateInput = { title: 'Invented Delhi writ', paperSize: 'A4', templateId: 'delhi-hc' };
+    const id: CourtTemplateId = 'delhi-hc';
+    expect(shown.templateId).toBe(id);
+    // @ts-expect-error an unknown template id is refused by the form contract
+    const unknown: OnCreateInput = { title: 'Invented Delhi writ', paperSize: 'A4', templateId: 'delhi' };
+    expect(unknown.templateId).toBe('delhi');
   });
 
   it('reads the court labels in Hindi when the catalogue is bound to Hindi', () => {

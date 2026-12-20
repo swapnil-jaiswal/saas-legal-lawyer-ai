@@ -3,7 +3,9 @@
 import { readMatter } from './matterBody';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import { useDrafts } from './useDrafts';
+import type { NewDraftInput } from './useDrafts';
 import { DEVICE, NOW, fakeStartSync, fakeStore } from './appFakes';
 
 const openHook = (store = fakeStore().store) => {
@@ -45,5 +47,14 @@ describe('useDrafts and the chosen court template', () => {
     if (written === undefined) throw new Error('nothing was stored');
     expect(Object.hasOwn(written.body, 'templateId')).toBe(false);
     expect(written.body).toEqual({});
+  });
+
+  it('types the template id as the known court template ids only', () => {
+    const known: NewDraftInput = { title: 'Invented Delhi writ', paperSize: 'A4', templateId: 'delhi-hc' };
+    const union: CourtTemplateId | undefined = known.templateId;
+    expect(union).toBe('delhi-hc');
+    // @ts-expect-error a template id outside the shipped catalogue is refused by the type checker
+    const unknown: NewDraftInput = { title: 'Invented Delhi writ', paperSize: 'A4', templateId: 'delhi' };
+    expect(unknown.templateId).toBe('delhi');
   });
 });

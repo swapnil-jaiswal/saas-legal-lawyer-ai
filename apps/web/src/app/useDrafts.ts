@@ -11,6 +11,7 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DraftPageSettings } from '@arzi/core/pageFormat';
 import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
 import type { DocTypeId } from '@arzi/core/doctype';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
 import type { OneSignIn } from '../contractAuth';
 
@@ -45,7 +46,7 @@ const FIELD_LABELS: Record<keyof MetaPatch, string> = {
 export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: DocTypeId;
   draftLanguage?: 'en' | 'hi'; draftNumerals?: 'latin' | 'devanagari';
   /** The court template chosen for this draft; absent: the default Lucknow Bench template. */
-  templateId?: string;
+  templateId?: CourtTemplateId;
   /** The copy of a named set of page values this draft starts with; absent: the standard values. */
   pageSettings?: DraftPageSettings }
 
