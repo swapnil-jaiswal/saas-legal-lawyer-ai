@@ -240,6 +240,12 @@ export const isAppealLate = (definitionId: string, matter: Pick<MatterBodyV1, 'i
   return false
 }
 
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const hasWholeTerm = (text: string, term: string): boolean =>
+  term !== '' && new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, 'u').test(text)
+const startsWithWholeTerm = (text: string, term: string): boolean =>
+  term !== '' && new RegExp(`^${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, 'u').test(text)
+
 /** True when an annexure is the impugned order or decree an appeal lists: its suggested description, or the
  *  reference the advocate typed in the impugned order, matches what the annexure says it is. */
 export const isImpugnedAnnexure = (
@@ -249,15 +255,17 @@ export const isImpugnedAnnexure = (
 ): boolean => {
   const suggested = suggestedAnnexuresFor(definitionId)
   if (suggested.length === 0) return false
-  const desc = annexure.description.trim().toLowerCase().replace(/\s+/g, ' ')
+  const rawDesc = (annexure as { description?: unknown } | null | undefined)?.description
+  const desc = trimmedText(rawDesc).toLowerCase().replace(/\s+/g, ' ')
+  if (desc === '') return false
   for (const one of suggested) {
     const want = one.description.toLowerCase()
     const kind = want.replace('impugned ', '')
-    if (desc === want || desc.startsWith(want)) return true
-    if (desc.includes('impugned') && kind !== '' && desc.includes(kind)) return true
+    if (desc === want || startsWithWholeTerm(desc, want)) return true
+    if (hasWholeTerm(desc, 'impugned') && kind !== '' && hasWholeTerm(desc, kind)) return true
   }
-  const reference = (impugned?.reference ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
-  return reference !== '' && (desc === reference || desc.includes(reference))
+  const reference = ownText(impugned, 'reference').toLowerCase().replace(/\s+/g, ' ')
+  return reference !== '' && (desc === reference || hasWholeTerm(desc, reference))
 }
 
 /** The applications the app suggests for this draft: condonation of delay only when the appeal is late. */
