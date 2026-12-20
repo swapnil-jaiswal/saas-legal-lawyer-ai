@@ -130,8 +130,21 @@ const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
 // 2098:GST:42 carries no court code, so it stays where it is.
 const NEUTRAL_GAP = SPACE + '*'
 const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + '[A-Z0-9]{1,6}'
+// A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
+// whole token, never the start of a longer word.
+const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + '[A-Z0-9]{1,6}(?![A-Za-z0-9])'
 const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(?:INSC|[A-Z]{1,6}HC)' + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
+  + '(?:' + NEUTRAL_TRAILING_BENCH + ')?'
+// The same neutral citation in one canonical spelling: no spaces round the colons, a hyphen before a bench part,
+// and capital letters in the court and bench codes.
+const NEUTRAL_CANONICAL = new RegExp(
+  '(?<![\\w:])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + ':' + NEUTRAL_GAP
+  + '(INSC|[A-Z]{1,6}HC)'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '([A-Z0-9]{1,6}))?'
+  + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '(\\d{1,8})'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '([A-Z0-9]{1,6}))?'
+  + '(?![\\d])', 'gi')
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.
 interface CitationSource { source: string; needsKnownReporter: boolean }
@@ -149,6 +162,7 @@ const citationSources = (): CitationSource[] => [
 // square-bracketed year.
 const CERTAIN_TOKENS: readonly string[] = [
   'SCC', 'SCC OnLine', 'SCR', 'AIR', 'AIRONLINE', 'ILR', 'INSC', 'Cri LJ', 'CrLJ', 'AWC', 'UPLBEC', 'ALL LR', 'LBESR',
+  'ACJ', 'LiveLaw',
 ]
 
 // AMBIGUOUS: an abbreviation an advocate also uses for an ordinary thing (ADJ the Additional District Judge, ITR an
@@ -487,6 +501,11 @@ export const normalizeCitation = (c: string): string => {
   text = text.replace(/[\u2010-\u2015\u2212\u2043]/g, '-')
   text = text.replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D]/g, '"')
   text = text.replace(/\s+/g, ' ').trim()
+  text = text.replace(/\blivelaw\b/gi, 'LiveLaw')
+  text = text.replace(NEUTRAL_CANONICAL, (_all, year: string, court: string, _sep1: string | undefined,
+    bench1: string | undefined, number: string, _sep2: string | undefined, bench2: string | undefined) =>
+    `${year}:${court.toUpperCase()}${bench1 === undefined ? '' : `-${bench1.toUpperCase()}`}:${number}`
+    + `${bench2 === undefined ? '' : `-${bench2.toUpperCase()}`}`)
   text = text.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')')
   text = text.replace(/([^\s(])\s*\(/g, '$1 (')
   text = text.replace(/\)\s*(?=[^\s)])/g, ') ')
@@ -511,6 +530,31 @@ export const normalizeCitation = (c: string): string => {
 const DOTTED_LETTERS = /(?<![A-Z.])(?:(?:[A-Z]\.){1,6}[A-Z]|(?:[A-Z]\.\s){1,6}[A-Z])(?![A-Z])\.?/g
 export const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
   .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, '')).replace(/(?<=[A-Z])\./g, '')
+
+// The report a citation names, so the advocate can group or order citations by report. Null when the text names no
+// report this list knows. A report is read from the canonical key, so a dotted, spaced, lower-case or Hindi spelling
+// of the same report gives the same name.
+export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC' | 'LiveLaw' | 'ADJ' | 'neutral'
+export type ReportName = CitationReport
+const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)\b/
+const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
+export const citationReport = (citation: string): CitationReport | null => {
+  if (typeof citation !== 'string') return null
+  const key = citationKey(citation).trim()
+  if (key === '') return null
+  if (REPORT_NEUTRAL_COLON.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
+  if (/\bSCC\s*ONLINE\b/.test(key)) return 'SCC OnLine'
+  if (/\bLIVELAW\b/.test(key)) return 'LiveLaw'
+  if (/\bAIR(?:ONLINE)?\b/.test(key)) return 'AIR'
+  if (/\bACJ\b/.test(key)) return 'ACJ'
+  if (/\bRD\b/.test(key)) return 'RD'
+  if (/\bARC\b/.test(key)) return 'ARC'
+  if (/\bADJ\b/.test(key)) return 'ADJ'
+  if (/\bSCC\b/.test(key)) return 'SCC'
+  return null
+}
+export const reportName = citationReport
+export const reportOfCitation = citationReport
 
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
 // which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as
