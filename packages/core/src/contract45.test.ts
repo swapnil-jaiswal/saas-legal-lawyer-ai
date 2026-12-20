@@ -34,6 +34,10 @@ describe('stage 4 contract', () => {
     expect(t.paper.options.map((o) => o.size).sort()).toEqual(PAPER_OPTIONS.map((o) => o.value).sort())
   })
 
+  it('bumps the template revision when template data changes', () => {
+    expect(t.revision).toBe(3)
+  })
+
   it('uses legal paper by default at the Lucknow Bench and keeps A4 available', () => {
     expect(t.paper.defaultSize).toBe('legal')
     expect(t.paper.options.map((o) => o.size)).toContain('A4')
