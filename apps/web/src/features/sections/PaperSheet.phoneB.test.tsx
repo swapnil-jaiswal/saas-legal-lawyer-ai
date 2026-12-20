@@ -189,7 +189,8 @@ describe('the paragraph box on a phone', () => {
     expect(box().style.height).not.toBe('');
     const note = screen.getByText(/Marks of an authority/);
     expect(note.className).toContain('paragraph-editor__note');
-    expect(note.style.fontSize).toBe('');
+    // Final design check, item 2 changes this on purpose: the notes are one block at 14 px on a laptop and a phone.
+    expect(note.style.fontSize).toBe('14px');
   });
 
   it('keeps the laptop rows as before (three for a short paragraph, no height of its own)', () => {

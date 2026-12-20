@@ -15,7 +15,6 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
 import { useS2T } from '../authorities/s2Words';
-import { usePhone } from './phoneScreen';
 import './checkDownload.css';
 
 /**
@@ -318,7 +317,7 @@ const verdictLinkStyle: CSSProperties = {
   cursor: 'pointer',
 };
 
-// On a phone the red panel names each blocker under the count, with its repair button beside the name.
+// The red panel names each blocker under the count, with its repair button beside the name, on every screen.
 const countStyle: CSSProperties = { margin: 0, font: 'inherit', lineHeight: 'inherit' };
 
 const blockerListStyle: CSSProperties = { ...listStyle, marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 };
@@ -334,19 +333,18 @@ const blockerItemStyle: CSSProperties = {
 
 const blockerNameStyle: CSSProperties = { ...pageStyle, flex: '1 1 auto', fontWeight: 600, fontSize: 16 };
 
-/** A repair button of the phone's red panel: a full 48 px target, never the quiet link the row below uses. */
+/** A repair button of the red panel: a full 48 px target, never the quiet link the row below uses. */
 const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
 
 /**
  * The verdict line of the screen: ready with the count of things to look at first, or the number of blocked checks.
  * It stands at the very top of the check and download screen (Fable 2 = Astra 6), in serif 22 px.
- * On a phone the red panel also names each blocker with its repair button (item 3 of the phone round); the laptop
- * screen keeps its line alone.
+ * The red panel names each blocker with its repair button on every screen, laptop and phone alike (final design check,
+ * item 3), so the laptop panel never counts a blocker it does not name.
  */
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
   onRepair?(target: string, fold?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
   const t = useT();
-  const phone = usePhone();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
   const verdict = ready
@@ -378,9 +376,6 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
       {verdict}
     </button>
   ) : verdict;
-  if (!phone) {
-    return <p className="check-verdict callout callout--danger">{countLine}</p>;
-  }
   return (
     <div className="check-verdict check-verdict--blocked callout callout--danger">
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>

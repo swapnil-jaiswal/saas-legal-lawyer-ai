@@ -105,7 +105,8 @@ import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from '../features/export/ExportChecks';
-import { NotesBeforeDownloadPanel, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import { NotesBeforeDownloadPanel, NotesFramingContext, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
   setLeftNote } from '@arzi/core/notesBeforeDownload';
 import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
@@ -126,7 +127,7 @@ import { addEntry, changeEntry, lastRemoved, readDiary, removeEntry, undoRemove 
 import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch } from '@arzi/core/caseDiary';
 import { mergeDiary } from '@arzi/core/caseDiaryMerge';
 import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
-import { ReadingPanel } from '../features/reading/ReadingPanel';
+import { ReadingPanel, ReadingToggleButton } from '../features/reading/ReadingPanel';
 import { ReadingResultView } from '../features/reading/ReadingResultView';
 import { useReading } from './useReading';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
@@ -286,6 +287,10 @@ export interface MatterWorkspaceProps {
 }
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
+// How a document type screen frames the notes before a download: that screen has no fold, so the heading always
+// stays on the card and changes only with the blocked state of its gate.
+const NOTES_OPEN_FRAMING: NotesFraming = { blocked: false, headingInFold: false };
+const NOTES_BLOCKED_FRAMING: NotesFraming = { blocked: true, headingInFold: false };
 // The view that is not shown holds no open paragraph editor: one stable empty list for it.
 const NO_OPEN_EDITORS: readonly OpenParagraphEditor[] = [];
 // One paragraph of one section: paragraph ids repeat across sections, so both are in every per-paragraph key.
@@ -2169,17 +2174,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('order', matter, extraStatus),
       content: (
         <div>
-          {p.hindiSound === undefined ? null : (
-            <div style={{ margin: '0 0 12px', maxWidth: '100%', minWidth: 0 }}>
-              <HindiSoundToggle
-                t={t}
-                on={p.hindiSound.on === true}
-                onToggle={p.hindiSound.setOn}
-                scheme={HINDI_SOUND_SCHEME}
-                onConvert={p.hindiSound.convertLastField}
-              />
-            </div>
-          )}
           <PasteEntry
             orderText={orderText}
             bareFacts={matter.bareFacts}
@@ -2214,6 +2208,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onSubmit={() => { setPreviewStale(false); setPreviewOpen(true); }}
             onRefreshPreview={() => { setPreviewStale(false); setPreviewOpen(true); }}
             busy={drafting.extracting}
+            // Final design check, item 8: "Read a document" stands in the same column as "Check what will be sent",
+            // 8 px under it, while the panel is closed.
+            readingButton={reading.open ? undefined : <ReadingToggleButton t={t} onToggle={reading.onToggle} />}
+            // Final design check, item 6: the one-line Hindi typing switch sits immediately under the order box,
+            // before the bare facts and the buttons, its help behind "How it works" (review 24, Sol 3).
+            underOrder={p.hindiSound === undefined ? undefined : (
+              <HindiSoundToggle
+                t={t}
+                on={p.hindiSound.on === true}
+                onToggle={p.hindiSound.setOn}
+                scheme={HINDI_SOUND_SCHEME}
+                onConvert={p.hindiSound.convertLastField}
+                compact
+              />
+            )}
           />
           <ReadingPanel
             t={t}
@@ -2224,6 +2233,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             preview={reading.preview}
             onRun={reading.onRun}
             busy={reading.busy}
+            hideToggle
           />
           {reading.noticeKey === null ? null : (
             <div role="alert" style={noticeStyle}>
@@ -2569,13 +2579,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <StagePanel id="draft" shown={stage === 'draft'}
         foot={<ContinueFoot current="draft" t={t} onContinue={goStage} />}>
         <div>
-          <DraftViewSwitch view={draftView} onView={setDraftView} />
-          {/* The way from the draft to the citations it holds: "View citations" opens the Authorities stage. */}
-          {authorities.occurrences.length > 0 ? (
-            <button type="button" className="link-button" style={citationsLinkStyle}
-              onClick={() => guard(() => { setStage('authorities'); })}>
-              {t('polish_q.view_citations')}
-            </button>
+          {/* Final design check, item 4: in the reading view on a phone the paper draws the one 48 px row above
+              itself (the "Reading | Edit" switch and the Outline button), and "View citations" lives in the outline
+              sheet; a laptop and the cards keep the switch and the link here. */}
+          {wide || draftView !== 'sheet' ? (
+            <>
+              <DraftViewSwitch view={draftView} onView={setDraftView} compact={!wide} />
+              {/* The way from the draft to the citations it holds: "View citations" opens the Authorities stage. */}
+              {authorities.occurrences.length > 0 ? (
+                <button type="button" className="link-button" style={citationsLinkStyle}
+                  onClick={() => guard(() => { setStage('authorities'); })}>
+                  {t('polish_q.view_citations')}
+                </button>
+              ) : null}
+            </>
           ) : null}
           {drafting.preview !== null && previewRemade ? (
             <p role="status" className="muted" style={{ margin: '8px 0' }}>{t('design_y.preview_remade_after_save')}</p>
@@ -2679,6 +2696,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 focusNonceRef.current += 1;
                 setFocusParagraph({ sectionId, paragraphId: '', nonce: focusNonceRef.current, paper: true });
               }}
+              view={draftView}
+              onView={setDraftView}
+              {...(authorities.occurrences.length > 0
+                ? { onViewCitations: () => { guard(() => { setStage('authorities'); }); } }
+                : {})}
             />
           ) : null}
           <ComparePanel
@@ -2814,7 +2836,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               <DocTypeExport t={t} definition={definition} exporter={exporter}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
-              {notesPanel}
+              {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
+                  24, Sol 2). */}
+              <NotesFramingContext.Provider value={exporter.gate.canExport ? NOTES_OPEN_FRAMING : NOTES_BLOCKED_FRAMING}>
+                {notesPanel}
+              </NotesFramingContext.Provider>
             </>
           )}
 

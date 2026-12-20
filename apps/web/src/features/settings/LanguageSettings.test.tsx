@@ -72,6 +72,25 @@ describe('LanguageSettings', () => {
     expect(screen.getByRole('radiogroup', { name: '[settings.ui_language]' })).toBeInTheDocument()
     expect(screen.getByRole('radiogroup', { name: '[settings.draft_language]' })).toBeInTheDocument()
   })
+
+  // Final design check, item 9: LanguageSettings is mounted only on the Settings screen. While it is mounted the
+  // page body is marked, so the phone rule can hide the top bar's Sign out there (Sign out stays under Account).
+  it('marks the page body as the Settings screen while mounted and clears the mark on leaving', () => {
+    document.body.removeAttribute('data-screen')
+    const { unmount } = render(<LanguageSettings {...base} />)
+    expect(document.body.getAttribute('data-screen')).toBe('settings')
+    unmount()
+    expect(document.body.hasAttribute('data-screen')).toBe(false)
+  })
+
+  it('keeps a mark another owner set on the body when it leaves', () => {
+    document.body.setAttribute('data-screen', 'other')
+    const { unmount } = render(<LanguageSettings {...base} />)
+    expect(document.body.getAttribute('data-screen')).toBe('settings')
+    unmount()
+    expect(document.body.getAttribute('data-screen')).toBe('other')
+    document.body.removeAttribute('data-screen')
+  })
 })
 
 describe('DocTypePicker', () => {

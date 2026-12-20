@@ -104,9 +104,30 @@ describe('W2: the Brief in steps', () => {
     expect(screen.queryByRole('button', { name: 'Check what will be sent' })).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Party register' })).toBeTruthy();
     expect(screen.getByText('No parties yet')).toBeTruthy();
-    // The Hindi switch stays in sight and its help folds behind Typing options.
-    expect(screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Typing options' }).getAttribute('aria-expanded')).toBe('false');
+    // The Hindi switch stays in sight and its help folds behind "How it works" (final design check, item 6: once
+    // one quiet line under the order box, its hint and example behind the disclosure).
+    const hindi = screen.getByRole('checkbox', { name: 'Type Hindi with English letters' });
+    expect(hindi).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'How it works' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByText(/Type a Hindi word in English letters/)).not.toBeVisible();
+    // Review 24, Sol 3: the one-line switch is the very next block under the order field, before the bare facts.
+    const orderBox = screen.getByLabelText('Impugned order');
+    const factsBox = screen.getByLabelText('Bare facts');
+    const toggle = hindi.closest('section') as HTMLElement;
+    const orderField = orderBox.closest('div') as HTMLElement;
+    expect(orderField.nextElementSibling).toContainElement(toggle);
+    expect(orderField.nextElementSibling?.nextElementSibling).toContainElement(factsBox);
+    // "Read a document" stands in the same column as "Check what will be sent" (item 8).
+    const check = screen.getByRole('button', { name: 'Check what will be sent' });
+    const read = screen.getByRole('button', { name: 'Read a document' });
+    expect(read.parentElement).toBe(check.parentElement);
+    expect((check.parentElement as HTMLElement).style.gap).toBe('8px');
+    const before = (first: HTMLElement, second: HTMLElement): boolean =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(before(toggle, factsBox)).toBe(true);
+    expect(before(factsBox, check)).toBe(true);
+    expect(before(toggle, check)).toBe(true);
+    expect(before(toggle, read)).toBe(true);
   });
 
   it('closes a step fold and opens it again, keeping its body mounted while closed', async () => {

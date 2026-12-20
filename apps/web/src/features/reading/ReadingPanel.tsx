@@ -4,7 +4,7 @@
 // of the document. Every word comes through `t`.
 import { CheckedTick, useChecked } from '../matter/CheckedTick'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import type { ChangeEvent, CSSProperties, ReactElement } from 'react'
+import type { ChangeEvent, CSSProperties, FC, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
 import { MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import { previewMask } from '@arzi/core/masking'
@@ -213,6 +213,15 @@ interface Shown { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: st
 const surnamesIn = (shown: Shown | null): string[] =>
   shown === null || !Array.isArray(shown.surnameWords) ? [] : shown.surnameWords.filter((one) => typeof one === 'string' && one !== '')
 
+// Final design check, item 8: in the Brief the "Read a document" button sits in one column with "Check what will be
+// sent", 8 px under it, so the caller may draw the button and let the panel draw only its open card.
+export const ReadingToggleButton: FC<{ t: T; onToggle(): void }> = ({ t, onToggle }) => (
+  <button type="button" style={buttonStyle} aria-expanded={false} onClick={onToggle}>
+    {t('reading.open')}
+  </button>
+)
+
+
 // The hook's own preview takes the first paper's extended mask map as a third argument, so the second paper is masked
 // from the same map the send uses. The contract's prop names two arguments; the panel reads the extra one here.
 type ChainedPreview = (doc: ReadDocument, docHidden: string[], baseMap?: MaskMap) =>
@@ -237,7 +246,8 @@ export function ReadingPanel({
   preview,
   onRun,
   busy,
-}: ReadingPanelProps): ReactElement {
+  hideToggle = false,
+}: ReadingPanelProps & { hideToggle?: boolean }): ReactElement {
   const ids = {
     heading: useId(),
     file: useId(),
@@ -456,11 +466,8 @@ export function ReadingPanel({
   }
 
   if (!open) {
-    return (
-      <button type="button" style={buttonStyle} aria-expanded={false} onClick={onToggle}>
-        {t('reading.open')}
-      </button>
-    )
+    // The Brief draws the button itself, in the column under "Check what will be sent"; the panel stays mounted.
+    return hideToggle ? <></> : <ReadingToggleButton t={t} onToggle={onToggle} />
   }
 
   return (

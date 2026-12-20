@@ -140,4 +140,19 @@ describe('Fold', () => {
     expect(screen.getByLabelText('Paste')).toBeVisible();
     expect((screen.getByLabelText('Paste') as HTMLTextAreaElement).value).toBe('words pasted and not imported');
   });
+
+  it('gives every fold body 12px at the top, so its first line does not touch the header rule (final design check, item 6)', () => {
+    render(
+      <Fold title="Dates" defaultOpen>
+        <p>Inside the fold</p>
+      </Fold>,
+    );
+    const button = screen.getByRole('button', { name: 'Dates' });
+    const body = document.getElementById(button.getAttribute('aria-controls')!);
+    expect(body).not.toBeNull();
+    expect(body?.style.paddingTop).toBe('12px');
+    expect(body?.style.paddingRight).toBe('16px');
+    expect(body?.style.paddingBottom).toBe('16px');
+    expect(body?.style.paddingLeft).toBe('16px');
+  });
 });
