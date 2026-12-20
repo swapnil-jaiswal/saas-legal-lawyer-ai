@@ -1,0 +1,103 @@
+// Tests for the Indian report formats the scanner recognises and the report name it returns.
+// Every citation is joined from its parts at run time, so this file holds no citation text, and every time and page
+// is invented. The case titles are invented too.
+import { describe, expect, it } from 'vitest'
+import type { Authority } from './citations'
+import { blockUnlisted, citationReport, findCitations, normalizeCitation, reportName, resolveAuthorities, stripUnlisted } from './citations'
+
+const join = (...parts: (string | number)[]): string => parts.map(String).join(' ')
+const scc = (year: number, volume: number, page: number): string => join(`(${year})`, volume, 'SCC', page)
+const online = (year: number, court: string, page: number): string => join(year, 'SCC', 'OnLine', court, page)
+const air = (year: number, court: string, page: number): string => join('AIR', year, court, page)
+const acj = (year: number, page: number): string => join(year, 'ACJ', page)
+const rd = (year: number, volume: number, page: number): string => join(year, `(${volume})`, 'RD', page)
+const arc = (year: number, volume: number, page: number): string => join(year, `(${volume})`, 'ARC', page)
+const liveLaw = (year: number, court: string, page: number): string => join(year, 'LiveLaw', `(${court})`, page)
+const adj = (year: number, volume: number, page: number): string => join(year, `(${volume})`, 'ADJ', page)
+const neutralBench = (year: number, court: string, number: number, bench: string): string =>
+  [year, court, number].join(':') + '-' + bench
+const neutralInsc = (year: number, number: number): string => join(year, 'INSC', number)
+
+const cases = (): { report: string; citation: string }[] => [
+  { report: 'SCC', citation: scc(2031, 5, 123) },
+  { report: 'SCC OnLine', citation: online(2031, 'SC', 456) },
+  { report: 'SCC OnLine', citation: online(2030, 'All', 789) },
+  { report: 'AIR', citation: air(2032, 'SC', 597) },
+  { report: 'ACJ', citation: acj(2033, 1234) },
+  { report: 'RD', citation: rd(2030, 108, 345) },
+  { report: 'ARC', citation: arc(2032, 1, 678) },
+  { report: 'LiveLaw', citation: liveLaw(2033, 'SC', 123) },
+  { report: 'LiveLaw', citation: liveLaw(2034, 'AB', 45) },
+  { report: 'ADJ', citation: adj(2038, 3, 210) },
+  { report: 'neutral', citation: neutralBench(2036, 'AHC', 224293, 'DB') },
+  { report: 'neutral', citation: neutralInsc(2033, 456) },
+]
+
+const sentence = (citation: string): string =>
+  `In Zorvan Quillfeather v. State of Mirel, the court relied on ${citation} and dismissed the petition.`
+
+describe('findCitations: the Indian report formats', () => {
+  it.each(cases())('finds the $report citation whole', ({ citation }) => {
+    const text = sentence(citation)
+    const found = findCitations(text)
+    expect(found).toHaveLength(1)
+    expect(found[0]!.text).toBe(citation)
+    expect(text.slice(found[0]!.start, found[0]!.end)).toBe(citation)
+  })
+
+  it.each(cases())('removes the unlisted $report citation whole', ({ citation }) => {
+    const text = sentence(citation)
+    expect(stripUnlisted(text, [], []).text)
+      .toBe(`In Zorvan Quillfeather v. State of Mirel, the court relied on [citation removed] and dismissed the petition.`)
+    expect(blockUnlisted(text, []).blocked).toHaveLength(1)
+  })
+
+  it.each(cases())('resolves a listed $report citation', ({ citation }) => {
+    const authority: Authority = {
+      id: 'a1', ikDocId: '1042', title: 'Zorvan Quillfeather v. State of Mirel', citation,
+      court: 'High Court', date: null, fetchedAt: '2030-01-01T00:00:00Z',
+    }
+    expect(resolveAuthorities(findCitations(sentence(citation)), [authority]).map((entry) => entry.authorityId))
+      .toEqual(['a1'])
+  })
+})
+
+describe('normalizeCitation: the Indian report formats', () => {
+  it.each(cases())('returns the same $report citation with single spaces and is idempotent', ({ citation }) => {
+    const spaced = citation.replace(/ /g, '   ')
+    expect(normalizeCitation(spaced)).toBe(citation)
+    expect(normalizeCitation(citation)).toBe(citation)
+    expect(normalizeCitation(normalizeCitation(citation))).toBe(citation)
+  })
+
+  it('folds the case of the reporters new to the scanner', () => {
+    expect(normalizeCitation(join(2033, 'acj', 1234))).toBe(acj(2033, 1234))
+    expect(normalizeCitation(join(2033, 'livelaw', '(sc)', 123))).toBe(liveLaw(2033, 'SC', 123))
+  })
+
+  it('folds the spaces and dashes of a neutral citation', () => {
+    const spaced = [2036, ' : ', 'AHC', ' : ', 224293, ' \u2013 ', 'DB'].join('')
+    expect(normalizeCitation(spaced)).toBe(neutralBench(2036, 'AHC', 224293, 'DB'))
+    expect(normalizeCitation([2036, ':', 'AHC', ':', 224293, ':', 'DB'].join('')))
+      .toBe(neutralBench(2036, 'AHC', 224293, 'DB'))
+  })
+})
+
+describe('citationReport', () => {
+  it.each(cases())('returns $report for its citation', ({ citation, report }) => {
+    expect(citationReport(citation)).toBe(report)
+    expect(reportName(citation)).toBe(report)
+  })
+
+  it('reads a dotted or Hindi spelling of a report as that report', () => {
+    expect(citationReport(join('A.I.R.', 2032, 'SC', 597))).toBe('AIR')
+    expect(citationReport(join('(2031)', 5, 'S.C.C.', 123))).toBe('SCC')
+    expect(citationReport(join('2031', 'SCC', 'ONLINE', 'SC', 456))).toBe('SCC OnLine')
+  })
+
+  it('returns null when the text names no listed report', () => {
+    expect(citationReport('')).toBeNull()
+    expect(citationReport('The petition was dismissed on 4 April 2031.')).toBeNull()
+    expect(citationReport(join('(2031)', 4, 'SCR', 77))).toBeNull()
+  })
+})
