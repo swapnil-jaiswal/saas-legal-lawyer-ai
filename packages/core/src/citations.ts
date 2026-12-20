@@ -99,7 +99,7 @@ const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, RE
 
 // Reporter first: AIR (also its online series) and ILR, plain or dotted (A.I.R., A. I. R.; never bare letters, which a plan or a table may hold), each with a year, an optional volume, reporter tokens and a page, so an ILR report
 // with a volume and a court abbreviation is taken whole.
-const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const REPORTER_FIRST_SOURCE = ['(?<![\\w/])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
 const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
