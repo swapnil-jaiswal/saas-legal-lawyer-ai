@@ -79,7 +79,7 @@ describe('AnnexureWarningsPanel, the hard cases', () => {
       'annexure_rules.warn.translation_missing', { label: 'A-1 <b>made-up</b>' }, 'a1')
     render(<AnnexureWarningsPanel {...props({ warnings: [warning] })} />)
     await userEvent.click(screen.getByRole('button', { name: 'Show annexure warnings' }))
-    expect(screen.getByText('No translation is recorded for A-1 <b>made-up</b>.')).toBeInTheDocument()
+    expect(screen.getByText('No translation is recorded for A-1 <b>made-up</b>. The translation must be made by a certified translator, of the district court or another person certified in the field.')).toBeInTheDocument()
     expect(document.querySelector('b')).toBeNull()
   })
 

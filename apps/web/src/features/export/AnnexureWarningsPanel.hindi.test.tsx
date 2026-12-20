@@ -49,6 +49,14 @@ describe('AnnexureWarningsPanel in Hindi', () => {
     expect(within(firstRule).getByText('चालू', { selector: 'span' })).toBeInTheDocument()
   })
 
+  it('says in Hindi that the translation must come from a certified translator', async () => {
+    const translation: AnnexureWarning = { id: 'translation_missing', kind: 'warn', key: k('translation_missing', 'a1'),
+      wordKey: w('annexure_rules', 'warn', 'translation_missing'), params: { label: 'Made-up A-1' }, annexureId: 'a1' }
+    render(<AnnexureWarningsPanel {...props({ warnings: [translation] })} />)
+    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
+    expect(screen.getByText('Made-up A-1 के लिए कोई अनुवाद दर्ज नहीं है। अनुवाद जिला न्यायालय के प्रमाणित अनुवादक से या इस क्षेत्र में प्रमाणित किसी अन्य व्यक्ति से करवाना होगा।')).toBeInTheDocument()
+  })
+
   it('keeps the dismiss words and the detail labels in Hindi', async () => {
     render(<AnnexureWarningsPanel {...props()} />)
     await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
