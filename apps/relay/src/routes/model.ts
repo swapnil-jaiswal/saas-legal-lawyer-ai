@@ -26,8 +26,13 @@ import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index'
 import { buildRegistry } from '@arzi/core/doctypeRegistry'
 import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
 import { usageSnapshot } from '@arzi/core/quota'
-import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
+import type { Limits, ModelPrice, MonthKey, Prices, TokenUsage } from '@arzi/core/types'
 import { docPromptName, isDocRequest } from '../docPrompts'
+import { adminConfigured } from '../admin/adminAuth'
+import type { Env } from '../env'
+import { createAdminLaterLedger } from '../ledgerAdminLater'
+import { applyOverride } from '../ledgerOverride'
+import { utcDayKey } from './dictate'
 import type { AnthropicCall, ClaimResult, HandleModel, ModelConfig, ModelRouteDeps, PromptName,
   PromptRecord } from '../signatures'
 import { resolveModel } from '../modelsConfig'
@@ -240,6 +245,26 @@ const awaitable = (work: () => Promise<void>): Promise<void> => {
     return Promise.resolve()
   }
   return started.catch(() => undefined)
+}
+
+/**
+ * UX-1: the limits the answer's usage counters count against. While the admin is off nothing is read and the plan
+ * limits stand, the same values as before (no request, no extra field). While the admin is on, the account's stored
+ * override is read the way /v1/me reads it (one getMeAdmin call) and merged over the plan limits, clamped to
+ * overrideMaxFactor x base by applyOverride, the same limits the claim enforced. A failed read leaves the plan
+ * limits; the answer is never withheld for it. The month's bonus is not merged, so an account with no override gets
+ * the same answer as before.
+ */
+export const answerLimits = async (env: Env, limits: Limits, account: string, month: MonthKey,
+  now: Date): Promise<Limits> => {
+  if (!adminConfigured(env)) return limits
+  try {
+    if (env.USAGE_LEDGER === undefined) return limits
+    const me = await createAdminLaterLedger(env.USAGE_LEDGER).getMeAdmin(account, month, utcDayKey(now))
+    return applyOverride(limits, me.override ?? {})
+  } catch {
+    return limits
+  }
 }
 
 /** Today's configuration of the one model call: MODEL_CONFIG_JSON, its prices and the Anthropic key, all present. */
@@ -506,7 +531,10 @@ export const handleModel: HandleModel = async (req, env, deps) => {
 
   const usage: ModelUsage = { model, promptVersion: task.version, inputTokens: outcome.usage.inputTokens,
     outputTokens: outcome.usage.outputTokens, costMicroUsd }
+  // Admin page LATER: the drafts counter shows the limits the account really has (its override over the plan
+  // limits), read the same way /v1/me reads them; with the admin off or no override it is the plan's base limit.
+  const effective = await answerLimits(env, signedIn.limits, signedIn.account, signedIn.month, deps.now())
   const body: ModelResponse = { task: request.task, requestId: request.requestId, output: outcome.toolInput,
-    truncated: outcome.truncated, usage, drafts: usageSnapshot(claimed.record, signedIn.limits).drafts }
+    truncated: outcome.truncated, usage, drafts: usageSnapshot(claimed.record, effective).drafts }
   return deps.respond(200, body)
 }

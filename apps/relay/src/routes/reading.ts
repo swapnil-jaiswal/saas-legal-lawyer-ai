@@ -33,7 +33,7 @@ import type { Env } from '../env'
 import { READING_PROMPTS } from '../signaturesReading'
 import type { DocClaimResult, DocLedger, DocNeed, DocPurpose } from '../signaturesReading'
 import { readingTool } from '../upstream/readingSchema'
-import { BUSY_STATUSES, SETTINGS_STATUSES } from './model'
+import { BUSY_STATUSES, SETTINGS_STATUSES, answerLimits } from './model'
 import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
 import type { ModelsConfig, ProviderId, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
@@ -560,12 +560,15 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   const limit = signedIn.limits.followUpsPerDocument
   const failedFollowUp = settledFailed && request.task === 'reading_followup' ? 1 : 0
   const used = Math.max(0, claimed.followUpsUsed - failedFollowUp)
+  // Admin page LATER: the summary/review counter shows the limits the account really has (its override over the
+  // plan limits), read the same way /v1/me reads them; with the admin off or no override it is the plan's base.
+  const effective = await answerLimits(env, signedIn.limits, signedIn.account, signedIn.month, deps.now())
   const body: ReadingResponse = {
     task: request.task,
     requestId: request.requestId,
     output: outcome.ok ? outcome.toolInput : null,
     truncated: outcome.ok ? outcome.truncated : true,
-    summaryReview: usageSnapshot(monthRecord, signedIn.limits).summaryReview,
+    summaryReview: usageSnapshot(monthRecord, effective).summaryReview,
     followUps: { used, limit, remaining: Math.max(0, limit - used) },
   }
   return deps.respond(200, body)
