@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import type { DocTypeDefinition } from '../doctype'
 import { APPLICATION_DEFINITIONS } from './applications'
+import { paragraphLabels } from '../paragraphLabels'
+import { emptyMatter } from '../matterOps'
 
 const KEY = /^[a-z][a-z0-9_]{0,39}$/
 // The structural rules every definition keeps, checked here without the registry so this file stands alone.
@@ -114,20 +116,42 @@ describe('application definitions', () => {
     }])
   })
 
+  it('numbers the interim relief prayer 1, 2, 3 rather than the petition prayer rule', () => {
+    const d = byId('interim_relief_application')
+    const prayer = d.sections.find((s) => s.title === 'Prayer')!
+    const matter = {
+      ...emptyMatter(),
+      sections: {
+        [prayer.key]: {
+          sectionId: prayer.key, status: 'approved' as const, currentRev: 1, staleBecause: null,
+          revisions: [{ rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null,
+            promptVersion: null, paragraphs: [
+              { id: 'ip1', text: 'Invented first prayer.', factIds: [], basis: 'records' },
+              { id: 'ip2', text: 'Invented second prayer.', factIds: [], basis: 'records' },
+            ] }],
+        },
+      },
+    }
+    const labels = paragraphLabels(matter, 'interim_relief_application', {
+      prayer: { group: 'prayer', style: 'lower_alpha', prefix: '(', suffix: ')' },
+    })
+    expect([...labels.entries()]).toEqual([['ip1', '1'], ['ip2', '2']])
+  })
+
   it('interim relief applies in a pending case and prays in a numbered paragraph', () => {
     const d = byId('interim_relief_application')
     expect(d.title).toBe('Interim relief application')
     expect(d.limitationCheck).toBe(false)
     expect(d.dateFields).toEqual([])
     expect(d.questions).toEqual([])
-    expect(d.sections.map((s) => s.key)).toEqual(['application', 'prayer', 'application_affidavit'])
-    const prayer = d.sections.find((s) => s.key === 'prayer')!
+    expect(d.sections.map((s) => s.key)).toEqual(['application', 'interim_prayer', 'application_affidavit'])
+    const prayer = d.sections.find((s) => s.key === 'interim_prayer')!
     expect(prayer.source).toBe('model')
     expect(prayer.sworn).toBe(false)
     expect(prayer.required).toBe(true)
     expect(d.layout.flatMap((slot) => (slot.kind === 'model' ? [slot.section] : [])))
-      .toEqual(['application', 'prayer', 'application_affidavit'])
-    expect(d.numbering.prayer).toEqual({ group: 'prayer', style: 'arabic' })
+      .toEqual(['application', 'interim_prayer', 'application_affidavit'])
+    expect(d.numbering.interim_prayer).toEqual({ group: 'interim_prayer', style: 'arabic' })
   })
 
   it('amendment asks for the proposed amendment; early hearing asks why it is urgent', () => {
