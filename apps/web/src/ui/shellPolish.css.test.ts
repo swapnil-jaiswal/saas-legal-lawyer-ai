@@ -54,8 +54,9 @@ describe('final polish of the shell (CSS)', () => {
     expect(css).toMatch(/:focus-visible \{\s*outline: 3px solid var\(--accent\)/);
   });
 
-  // Phone round, item 8 (changed on purpose): the phone header is one row, a 48 px Back, an 18 px serif title that
-  // wraps, then the save status and More.
+  // Phone round, item 8 (changed on purpose): the phone header's first row is a 48 px Back, an 18 px serif title that
+  // wraps and More. Title width fix (changed on purpose): the save status moved from that row to its own line under
+  // the title, so the title column gets the width, and the title wraps between words (break-word, not anywhere).
   it('draws "‹ Drafts" at 13 px with a 44 px target, quiet saved words, and a one-row phone header with an 18 px serif title', async () => {
     const css = await readCss('../app/workspace/draftHeader.css');
     const back = css.slice(css.indexOf('.draft-header .draft-header__back {'));
@@ -64,10 +65,18 @@ describe('final polish of the shell (CSS)', () => {
     expect(css).toMatch(/\.draft-header__back:focus-visible \{\s*outline: 3px solid var\(--accent\)/);
     expect(css).toMatch(/\.draft-header__saved \.badge--ok[^{]*\{[^}]*background: transparent;[^}]*\}/);
     const phone = css.slice(css.indexOf('@media (max-width: 639.98px)'));
-    expect(phone).toMatch(/h1\.draft-header__title \{[^}]*font-family: var\(--font-serif\);[^}]*font-size: 18px;[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
+    expect(phone).toMatch(/h1\.draft-header__title \{[^}]*min-width: 0;[^}]*font-family: var\(--font-serif\);[^}]*font-size: 18px;[^}]*white-space: normal;[^}]*overflow: visible;[^}]*overflow-wrap: break-word !important;[^}]*word-break: normal !important;/);
     expect(phone).toMatch(/\.draft-header \{[^}]*display: grid;[^}]*grid-template-columns: 48px minmax\(0, 1fr\) auto;/);
     expect(phone).toMatch(/\.draft-header__back \{[^}]*grid-row: 1;[^}]*min-height: 48px;[^}]*min-width: 48px;/);
-    expect(phone).toMatch(/\.draft-header__tools \{[^}]*grid-column: 3;[^}]*grid-row: 1;/);
+    // The tools give their parts to the grid: More ends the first row with a 44 px target, the save status is the
+    // second row under the title (column 2 to the end), so the save words never narrow the title.
+    expect(phone).toMatch(/\.draft-header \.draft-header__tools \{\s*display: contents !important;/);
+    expect(phone).toMatch(/\.draft-header__more \{[^}]*grid-column: 3;[^}]*grid-row: 1;/);
+    expect(phone).toMatch(/\.draft-header__more > button \{[^}]*min-height: 44px;[^}]*min-width: 44px;/);
+    expect(phone).toMatch(/\.draft-header \.draft-header__saved \{[^}]*grid-column: 2 \/ -1;[^}]*grid-row: 2;[^}]*min-width: 0;/);
+    // The title is never cut: no clip box, no line clamp.
+    expect(phone).not.toMatch(/line-clamp/);
+    expect(phone).not.toMatch(/h1\.draft-header__title \{[^}]*overflow: hidden;/);
     // The save status and More may stack at large text: the row never forces the page wider.
     expect(phone).not.toMatch(/flex-wrap: nowrap/);
     // The four stages run to both edges of the header band, so "Authorities" fits whole at 360 px.

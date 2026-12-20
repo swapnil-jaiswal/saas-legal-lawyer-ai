@@ -402,7 +402,8 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
           {t(backTo === 'due' ? 'design_m.back_due' : 'polish_shell.back_drafts')}
         </span>
       </button>
-      {/* On a phone draftHeader.css lays Back, the title, the save status and More out as one row (item 8). */}
+      {/* On a phone draftHeader.css lays Back, the title and More out as one row, the save status on a line under the
+          title (item 8, title width fix). */}
       <div className="draft-header__row" style={draftHeaderRowStyle}>
         <div className="draft-header__main" style={draftHeaderMainStyle}>
           <h1 id="workspace-heading" className="view-heading draft-header__title" style={titleStyle}>{title}</h1>
@@ -414,7 +415,7 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
           <span className="draft-header__saved" data-room-saving={roomSaving} data-room-saved={roomSaved}>
             <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
           </span>
-          <div ref={menuRef} style={{ position: 'relative', minWidth: 0 }}>
+          <div ref={menuRef} className="draft-header__more" style={{ position: 'relative', minWidth: 0 }}>
             <button type="button" ref={buttonRef} aria-haspopup="true" aria-expanded={open} aria-controls={menuId}
               onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
               {t('polish_shell.more')}
