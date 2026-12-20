@@ -19,4 +19,15 @@ describe('document type words', () => {
       expect(translate('hi', shortKey), shortKey).toMatch(DEVANAGARI)
     }
   })
+
+  it('uses the legal Hindi words for a counter affidavit and for setting aside abatement', () => {
+    expect(translate('hi', 'doctype.title.counter_affidavit')).toBe('प्रति शपथपत्र (Counter affidavit)')
+    expect(translate('hi', 'doctype.short.counter_affidavit')).toBe('प्रति शपथपत्र (Counter)')
+    const question = translate('hi', 'doctype.question.setting_aside_abatement')
+    expect(question).toContain('अपास्त करना')
+    expect(question).not.toContain('अलग करन')
+    const variant = translate('hi', 'doctype.title_variant.substitution_application.setting_aside_abatement.yes')
+    expect(variant).toContain('अपास्त करने')
+    expect(variant).not.toContain('अलग करन')
+  })
 })

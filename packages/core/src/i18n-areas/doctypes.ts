@@ -47,7 +47,7 @@ export const doctypeWords: UiCatalogue = {
   'doctype.title.second_appeal': { en: 'Second appeal', hi: 'द्वितीय अपील (Second appeal)' },
   'doctype.title.fafo': { en: 'First appeal from order', hi: 'आदेश के विरुद्ध प्रथम अपील (First appeal from order)' },
   'doctype.title.special_appeal': { en: 'Special appeal', hi: 'विशेष अपील (Special appeal)' },
-  'doctype.title.counter_affidavit': { en: 'Counter affidavit', hi: 'प्रतिपत्र (Counter affidavit)' },
+  'doctype.title.counter_affidavit': { en: 'Counter affidavit', hi: 'प्रति शपथपत्र (Counter affidavit)' },
 
   // The short labels a draft row shows beside its title.
   'doctype.short.petition': { en: 'Writ', hi: 'रिट (Writ)' },
@@ -70,7 +70,7 @@ export const doctypeWords: UiCatalogue = {
   'doctype.short.second_appeal': { en: 'Second appeal', hi: 'द्वितीय अपील (Second appeal)' },
   'doctype.short.fafo': { en: 'FAFO', hi: 'आदेश अपील (FAFO)' },
   'doctype.short.special_appeal': { en: 'Special appeal', hi: 'विशेष अपील (Special appeal)' },
-  'doctype.short.counter_affidavit': { en: 'Counter', hi: 'प्रतिपत्र (Counter)' },
+  'doctype.short.counter_affidavit': { en: 'Counter', hi: 'प्रति शपथपत्र (Counter)' },
 
   // The dates a document type asks for, by the field's own key (definition.dateFields[].label is the English one).
   'doctype.date.cheque_date': { en: 'Date on the cheque', hi: 'चेक की तिथि (Date on the cheque)' },
@@ -140,7 +140,7 @@ export const doctypeWords: UiCatalogue = {
   },
   'doctype.question.setting_aside_abatement': {
     en: 'Is setting aside of abatement also sought?',
-    hi: 'क्या अभिहिति (abatement) को अलग करना भी माँगा गया है? (Is setting aside of abatement also sought?)',
+    hi: 'क्या अभिहिति (abatement) को अपास्त करना भी माँगा गया है? (Is setting aside of abatement also sought?)',
   },
   'doctype.question.decree_under_appeal': {
     en: 'Which decree is under appeal?',
@@ -211,6 +211,6 @@ export const doctypeWords: UiCatalogue = {
   // A title the document takes when a yes/no answer selects it.
   'doctype.title_variant.substitution_application.setting_aside_abatement.yes': {
     en: 'Application for substitution and for setting aside abatement',
-    hi: 'प्रतिस्थापन और अभिहिति (abatement) को अलग करने का आवेदन (Application for substitution and for setting aside abatement)',
+    hi: 'प्रतिस्थापन और अभिहिति (abatement) को अपास्त करने का आवेदन (Application for substitution and for setting aside abatement)',
   },
 }
