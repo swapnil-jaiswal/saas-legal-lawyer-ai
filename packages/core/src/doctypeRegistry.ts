@@ -23,7 +23,7 @@ const DOC_FAMILIES: readonly DocFamily[] = ['petition', 'application', 'notice',
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const SOURCES: readonly Source[] = ['code', 'model']
 const INTERVIEW_KEYS: readonly InterviewKey[] = ['territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay',
-  'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority']
+  'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority', 'filed_under']
 // Ranges from export.ts, written out here because only types cross the contract boundary.
 const STANDARD_PART_IDS: readonly StandardPartId[] = ['index', 'cause_title', 'memo_of_parties', 'earlier_proceedings',
   'alternative_remedy', 'advocate_block', 'verification_block', 'stay_title']
