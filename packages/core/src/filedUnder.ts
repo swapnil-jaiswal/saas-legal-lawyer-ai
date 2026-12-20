@@ -11,28 +11,33 @@ export const FILED_UNDER_DETAIL = 'Filed under'
 export const asksFiledUnder = (definition: DocTypeDefinition | null): boolean =>
   definition !== null && definition.questions.some((question) => question.key === FILED_UNDER_KEY)
 
+// A stored value that is not text, or is only whitespace, is no answer: a damaged field never throws.
+const trimmedText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+
 // The answer in the advocate's own words, trimmed, or the empty string when none was given. Read from the interview
 // answer, the case-details extension of an older draft, or an answered question carrying the key or label.
 export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition): string => {
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
-    const said = answer.answer.trim()
+    const said = trimmedText(answer.answer)
     if (said !== '') return said
   }
   const details = m.caseDetails as Record<string, unknown> | undefined
   if (details !== undefined && details !== null && typeof details === 'object') {
     for (const key of ['filedUnder', 'filed_under']) {
       if (!Object.prototype.hasOwnProperty.call(details, key)) continue
-      const value = details[key]
-      if (typeof value === 'string' && value.trim() !== '') return value.trim()
+      const value = trimmedText(details[key])
+      if (value !== '') return value
     }
   }
   const label = definition.questions.find((question) => question.key === FILED_UNDER_KEY)?.label ?? ''
   for (const question of m.questions) {
-    if (question.status !== 'answered' || question.answer === null) continue
-    if (question.factKey !== FILED_UNDER_KEY && (label === '' || question.text.trim() !== label)) continue
-    const answered = question.answer.trim()
+    if (question.status !== 'answered') continue
+    const byKey = question.factKey === FILED_UNDER_KEY
+    const byLabel = label !== '' && trimmedText(question.text) === label
+    if (!byKey && !byLabel) continue
+    const answered = trimmedText(question.answer)
     if (answered !== '') return answered
   }
   return ''
