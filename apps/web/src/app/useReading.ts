@@ -174,7 +174,8 @@ export interface ReadingController {
   readFile(file: File): Promise<ReadOutcome>
   preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[]; unmaskedHits: string[];
     surnameWords: string[]; maskMap: MaskMap }
-  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument }): void
+  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument;
+    focus?: string }): void
   onAsk(question: string): void
   onCopy(text: string): void
   onDownload(record: ReadingRecord, result: ReadingResult): void
@@ -341,7 +342,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // The last run or question, so Try again repeats that one call and no other. It repeats only when pressed.
   const lastAction = useRef<null
     | { kind: 'run'; doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; ticked: string | null;
-      refDoc?: ReadDocument }
+      refDoc?: ReadDocument; focus?: string }
     | { kind: 'ask'; live: LiveReading; record: ReadingRecord; asked: string;
       docHidden: string[]; checked: string }
   >(null)
@@ -525,10 +526,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [])
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument }): void => {
+    refDoc?: ReadDocument; focus?: string }): void => {
     if (busyRef.current) return
     // Decision 10: the second paper goes with a review and nothing else; summary and follow-up never see it.
     const reference = args.task === 'review' ? args.refDoc : undefined
+    // The optional focus goes with a summary and nothing else; blank means none, so the request is today's.
+    const focus = args.task === 'summary' && typeof args.focus === 'string' && args.focus.trim() !== ''
+      ? args.focus.trim() : undefined
     // A document that was already counted may be tried again after a fault, also on the last unit of the month.
     const again = lastRun.current !== null && lastRun.current.doc === args.doc && lastRun.current.failed
     if (!again && monthUsedUp(readingShared.get())) {
@@ -546,7 +550,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const approved = runSnapshot(args.doc, args.docHidden)
     const ticked = reference === undefined ? approved : runSnapshot(args.doc, args.docHidden, reference)
     lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked,
-      ...(reference === undefined ? {} : { refDoc: reference }) }
+      ...(reference === undefined ? {} : { refDoc: reference }),
+      ...(focus === undefined ? {} : { focus }) }
     askFlow.clear()
     // One document is one docId, and one unit of the month, whatever the number of parts. A run that failed is
     // started again on the same document, in the same sitting, with the same id: the retry of a document costs no
@@ -559,6 +564,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     void runReading({
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(reference === undefined ? {} : { refDoc: reference }),
+      ...(focus === undefined ? {} : { focus }),
       ...(language === undefined ? {} : { language }),
     }, {
       transport: transportFor(map),
@@ -760,7 +766,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         && sameHidden(selection.docHidden, last.docHidden))
       const now = unchanged && doc !== null ? runSnapshot(doc, docHidden, refDoc) : null
       if (unchanged && doc !== null && now !== null && now === last.ticked) {
-        onRun({ doc, docHidden, task, ...(refDoc === undefined ? {} : { refDoc }) })
+        onRun({ doc, docHidden, task, ...(refDoc === undefined ? {} : { refDoc }),
+          ...(task === 'summary' && last.focus !== undefined ? { focus: last.focus } : {}) })
         return
       }
       setOpen(true)

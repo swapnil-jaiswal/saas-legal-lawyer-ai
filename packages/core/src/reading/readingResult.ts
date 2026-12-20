@@ -29,7 +29,7 @@ const MAX_POINTS = 200
 /** Results kept per document: the summary or review plus its follow-ups, with room to spare. */
 const MAX_RESULTS = 200
 
-const SUMMARY_HEADINGS: readonly PointHeading[] = ['facts', 'issues', 'findings', 'order']
+const SUMMARY_HEADINGS: readonly PointHeading[] = ['ratio', 'facts', 'issues', 'findings', 'order']
 const REVIEW_HEADINGS: readonly PointHeading[] = ['admitted', 'denied', 'unanswered', 'contradiction',
   'missing_document', 'citation_to_check']
 const HEADINGS: Readonly<Record<ReadingTask, readonly PointHeading[]>> = {

@@ -19,7 +19,7 @@ import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import type { ErrorBody, ErrorCode } from '@arzi/core/api'
 import { FOLLOW_UPS_USED_MESSAGE, NO_READING_PROMPT_MESSAGE } from '@arzi/core/apiReading'
 import type { ReadingRequest, ReadingResponse, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
-import { READING_MAX_PARTS, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { MAX_FOCUS_CHARS, READING_MAX_PARTS, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import type { ReadingTask } from '@arzi/core/reading/contract'
 import { DOCUMENT_USED_UP, DOCUMENT_USED_UP_WORDS } from '@arzi/core/reading/docUsedUp'
 import { readingOutputState } from '@arzi/core/reading/readingResult'
@@ -137,6 +137,15 @@ function parseRequest(value: unknown): ReadingRequest | null {
   // The one language a request may ask its text in: the exact string 'hi', or no field at all.
   if (value.language !== undefined && value.language !== 'hi') return null
   const language = value.language === 'hi' ? { language: 'hi' as const } : {}
+  // The advocate's optional focus on a summary: 1 to MAX_FOCUS_CHARS characters, never blank. It is refused on any
+  // other task, so a review, a follow-up or a join of a review never carries it.
+  let focus: string | undefined
+  if (value.focus !== undefined) {
+    if (typeof value.focus !== 'string') return null
+    const trimmed = value.focus.trim()
+    if (trimmed.length === 0 || value.focus.length > MAX_FOCUS_CHARS) return null
+    focus = trimmed
+  }
   // One masked UUID, the same for every call of this document; never a name, and never a file name.
   const id = docId.toLowerCase()
 
@@ -145,11 +154,16 @@ function parseRequest(value: unknown): ReadingRequest | null {
     if (value.question !== undefined) return null
     const purpose = value.purpose
     if (purpose !== 'summary' && purpose !== 'review') return null
+    // A focus rides only with a summary join; a review join carrying it is a bad request.
+    if (focus !== undefined && purpose !== 'summary') return null
     const partResults = value.partResults
     if (!Array.isArray(partResults)) return null
     if (partResults.length < MIN_JOIN_PARTS || partResults.length > MAX_PARTS) return null
-    return { task, docId: id, requestId, part, pages: [], partResults, purpose, ...language }
+    return { task, docId: id, requestId, part, pages: [], partResults, purpose, ...language,
+      ...(focus === undefined ? {} : { focus }) }
   }
+  // A focus belongs to a summary alone: a review or a follow-up carrying the field is a bad request.
+  if (focus !== undefined && task !== 'reading_summary') return null
 
   if (value.partResults !== undefined || value.purpose !== undefined) return null
   // At least one page, each with its own place; the page text of one request is bounded here, so a part can never be
@@ -168,7 +182,9 @@ function parseRequest(value: unknown): ReadingRequest | null {
     return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[], question, ...language }
   }
   if (value.question !== undefined) return null
-  if (!hasReference) return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[], ...language }
+  const focusField = focus === undefined ? {} : { focus }
+  if (!hasReference) return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[], ...language,
+    ...focusField }
 
   // The second paper (decision 10): a non-empty list of places, within its own cap and together with the paper's
   // pages within the part cap, so one request never passes READING_PART_MAX_CHARS.
@@ -193,14 +209,22 @@ function partsCarryReference(partResults: unknown): boolean {
   })
 }
 
+/** The instruction added for a summary with a focus: the ratio on that point first, with its paragraph number. */
+const focusInstruction = (focus: string): string =>
+  `The advocate's case concerns: ${focus}. Begin the summary with the ratio decidendi relevant to this point, with its paragraph number, before the facts, issues, findings and order. If the judgment holds no ratio on this point, say so in one line.`
+
 /**
  * The user message is the data of the request and nothing more: the instructions are the prompt records in KV.
  * Pages go as numbered blocks, one block per page or paragraph, in the order the browser read them; a follow-up
  * adds its question after them; a join carries the results of the parts it joins and the purpose they were read for.
+ * A summary with a focus carries the focus instruction as its own clearly separated block; without one the message
+ * is exactly today's.
  */
 function userText(request: ReadingRequest): string {
   if (request.task === 'reading_join') {
-    return `Purpose: ${request.purpose ?? ''}\n\nPart results:\n${JSON.stringify(request.partResults ?? [])}`
+    const head = request.focus !== undefined && request.purpose === 'summary'
+      ? `${focusInstruction(request.focus)}\n\n` : ''
+    return `${head}Purpose: ${request.purpose ?? ''}\n\nPart results:\n${JSON.stringify(request.partResults ?? [])}`
   }
   const blockOf = (page: ReadingWirePage): string =>
     `${page.ref === 'page' ? 'Page' : 'Para'} ${page.n}:\n${page.text}`
@@ -211,6 +235,7 @@ function userText(request: ReadingRequest): string {
   if (request.reference !== undefined) {
     return `${blocks}\n\nSecond paper:\n\n${request.reference.map(blockOf).join('\n\n')}`
   }
+  if (request.focus !== undefined) return `${blocks}\n\n${focusInstruction(request.focus)}`
   return blocks
 }
 
@@ -404,6 +429,7 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     tool: readingTool(request.task, prompt.toolDescription, {
       reference: request.reference !== undefined
         || (request.task === 'reading_join' && request.purpose === 'review' && partsCarryReference(request.partResults)),
+      ratio: request.focus !== undefined,
     }),
     maxOutputTokens,
   }
