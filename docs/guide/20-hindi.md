@@ -32,7 +32,9 @@ Treat a Hindi label as unfinished until that check is done. Every quoted word in
 
 ## The old font
 
-The app does not offer a legacy font such as Shusha. There is no box for it in "Settings", and no draft is set in one.
+The app does not offer a legacy font such as Shusha. There is no box for a font in "Settings", and no draft is set in one.
+
+Shusha keys is a different choice: a keyboard layout switch ("Type Hindi with Shusha keys"), not a font. It lets an advocate type with the Shusha typewriter key positions, and the app still stores the draft in Unicode Devanagari. Turn it on in "Settings" or beside the typing switch on the drafting screen, or press Alt and J. It is off by default, and turning it on turns the by-sound switch off.
 
 A Windows computer may not have the Mangal font the Hindi text asks for. Word then prints the Hindi in Nirmala UI, which recent Windows computers carry. The file needs no change for that.
 
