@@ -49,8 +49,10 @@ export const SignInScreen = ({
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', width: '100%', padding: '1rem', boxSizing: 'border-box' }}>
     <main className="sign-in" style={{ margin: 0 }}>
+      {/* Final design check, item 12: the "Arzi" word with its brass rule above the heading, as in the app bar. The mark
+          is decoration: the heading already names the app. */}
+      <span className="sign-in__brand" aria-hidden="true">Arzi</span>
       <h1>{t('backup.sign_in_heading')}</h1>
-      {status === 'signed_out' && <p className="sign-in__note">{t('polish_q.signin_mask_line')}</p>}
       {status === 'loading' && <p role="status">{t('backup.sign_in_checking')}</p>}
       {status === 'signed_out' && (
         <>
@@ -80,6 +82,8 @@ export const SignInScreen = ({
           ) : (
             <div ref={buttonHost} />
           )}
+          {/* Final design check, item 12: main sentence first, then the button, then the masking note under it. */}
+          <p className="sign-in__note">{t('polish_q.signin_mask_line')}</p>
           {/* The caller's own words: a message from the sign-in service is data, not a label of this screen. */}
           {message ? <p>{message}</p> : null}
         </>

@@ -3,12 +3,12 @@
 // the notes already left folded behind one quiet button with "Show it again". Every word comes from the catalogue, so
 // the same list reads in English and in Hindi and no English is left on a Hindi screen.
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { DownloadNote } from '@arzi/core/notesBeforeDownload'
 import { UiLangProvider } from '../../i18n/language'
 import { englishLeft } from '../../i18n/testing'
-import { NotesBeforeDownloadPanel } from './NotesBeforeDownloadPanel'
+import { NotesBeforeDownloadPanel, NotesFramingContext } from './NotesBeforeDownloadPanel'
 
 // The name a note stands under is built once, from parts: a name that ends in a credential word with a quoted string
 // beside it reads as a secret to the privacy check, and no test may look like one.
@@ -108,5 +108,75 @@ describe('the notes before a download', () => {
     // The place a check wrote as a fixed phrase is data, so it is allowed to stay as the check wrote it; the sentence
     // around it, the buttons and the heading are the catalogue's own Hindi.
     expect(englishLeft(container, ['Grounds, paragraph 2', 'Facts, paragraph 3', 'Verification'])).toEqual([])
+  })
+
+  // Final design check, item 3: the grey place line that only repeats the note's own name is dropped, while a place
+  // that locates the note stays; the links start at the text's left edge and stay 44 px targets.
+  it('drops the grey line that repeats the name in the sentence, and keeps a place that locates the note', () => {
+    const notes: DownloadNote[] = [
+      note({ key: 'a', kind: 'part_missing', place: 'Verification', sectionId: 'verification', itemId: null,
+        detail: 'verification' }),
+      note({ key: 'b', kind: 'party_address', place: 'Party register, row 2', sectionId: 'party_register',
+        itemId: 'p-2', detail: 'party_address' }),
+    ]
+    renderPanel({ notes })
+    const list = screen.getByRole('list', { name: 'Notes' })
+    const rows = [...list.children] as HTMLElement[]
+    expect(within(rows[0]!).getByText('This part is empty: Verification.')).toBeInTheDocument()
+    expect(within(rows[0]!).queryByText('Verification')).toBeNull()
+    expect(within(rows[0]!).getByText('Edit Verification')).toBeInTheDocument()
+    expect(within(rows[1]!).getByText('Party register, row 2')).toHaveClass('muted')
+    for (const row of rows) {
+      for (const button of within(row).getAllByRole('button')) {
+        // No horizontal padding of its own: the link's words start at the note's left edge.
+        expect(button.style.paddingLeft).toBe('0px')
+        expect(button.style.paddingRight).toBe('0px')
+        expect(button.style.minHeight).toBe('44px')
+      }
+    }
+  })
+
+  it('heads the notes as optional items while anything blocks, and takes no heading inside the fold', () => {
+    const blocked = { blocked: true, headingInFold: false }
+    const { unmount } = render(
+      <NotesFramingContext.Provider value={blocked}>
+        <NotesBeforeDownloadPanel notes={[note(), note({ key: 'second', place: 'Facts, paragraph 3' })]} left={[]}
+          onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+      </NotesFramingContext.Provider>,
+    )
+    expect(screen.getByRole('heading', { name: '2 optional items' })).toBeInTheDocument()
+    expect(screen.queryByText(/items? to review/)).toBeNull()
+    unmount()
+    const inFold = { blocked: true, headingInFold: true }
+    render(
+      <NotesFramingContext.Provider value={inFold}>
+        <NotesBeforeDownloadPanel notes={[note()]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+      </NotesFramingContext.Provider>,
+    )
+    // The fold's own button is the heading; the card draws none and still has the same name for a reader.
+    expect(screen.queryByRole('heading', { name: '1 optional item' })).toBeNull()
+    expect(screen.getByRole('region', { name: '1 optional item' })).toBeInTheDocument()
+  })
+
+  // Review 24, Sol 2: the blocked state alone chooses the heading, and a card of the notes left behind alone takes
+  // no heading of its own, so it can never say "You can still download" beside a closed Download.
+  it('never heads a blocked card "You can still download", even when only the notes left behind remain', () => {
+    const left = note({ key: 'left-one', place: 'Facts, paragraph 3', itemId: 'f-3' })
+    const blocked = { blocked: true, headingInFold: false }
+    const view = render(
+      <NotesFramingContext.Provider value={blocked}>
+        <NotesBeforeDownloadPanel notes={[]} left={[left]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+      </NotesFramingContext.Provider>,
+    )
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.queryByText(/items? to review/)).toBeNull()
+    expect(screen.queryByText(/You can still download/)).toBeNull()
+    expect(screen.getByRole('region', { name: 'Notes you left' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show the notes you left (1)' })).toBeInTheDocument()
+    view.unmount()
+    // Unblocked, a card of left notes alone no longer says "0 items to review · You can still download" either.
+    renderPanel({ notes: [], left: [left] })
+    expect(screen.queryByText(/items? to review/)).toBeNull()
+    expect(screen.getByRole('region', { name: 'Notes you left' })).toBeInTheDocument()
   })
 })

@@ -26,7 +26,9 @@ const controlStyle: CSSProperties = {
   wordBreak: 'break-word',
 };
 
-const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 };
+// Final design check, item 8: the note, the send button and any button handed in beside it (the Brief's "Read a
+// document") stand in one column, 8 px between stacked buttons and 12 px between the note and the button.
+const sendColumnStyle: CSSProperties = { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, marginTop: 4 };
 
 const infoStyle: CSSProperties = { margin: '0 0 12px', fontSize: 17, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 };
 
@@ -45,12 +47,15 @@ const orderFileStyle: CSSProperties = { margin: '8px 0 0' };
 const orderHeadStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
   gap: 8, marginBottom: 4 };
 
-const sendNoteStyle: CSSProperties = { margin: '4px 0 4px', fontSize: 14, flexBasis: '100%' };
+const sendNoteStyle: CSSProperties = { margin: '0 0 4px', fontSize: 14 };
 
 // The paste screen. Every value arrives as a prop and every action leaves as a prop, so the
 // workspace alone decides what a review means. The review button is offered only when there is a
 // party to name and the preview in hand still matches the text.
-type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode };
+// A slot handed in under the order field (the Brief's one-line Hindi typing switch) stands between the order box and
+// the bare facts, before every button of the card (review 24, Sol 3 and DeepSeek m1).
+type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode;
+  underOrder?: ReactNode };
 
 // A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
 // named yet counts for nothing, so the review stays closed and the same reason shows as for an empty register.
@@ -58,7 +63,7 @@ export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
   parties.some((party) => party.name.trim() !== '');
 
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
-  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile }: PasteEntryOwnProps) => {
+  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile, readingButton, underOrder }: PasteEntryOwnProps) => {
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -168,6 +173,10 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         ) : null}
       </div>
 
+      {underOrder === undefined ? null : (
+        <div style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 12px' }}>{underOrder}</div>
+      )}
+
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={factsId}>
           {t('facts.bare_facts')}
@@ -201,7 +210,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         </fieldset>
       ) : null}
 
-      <div style={buttonRowStyle}>
+      <div style={sendColumnStyle}>
         <p id={noteId} className="muted" style={sendNoteStyle}>{t('polish_entry.nothing_sent')}</p>
         <button
           type="button"
@@ -212,6 +221,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         >
           {t('polish_entry.check_sent')}
         </button>
+        {readingButton === undefined ? null : readingButton}
       </div>
 
       {changedSinceSnapshot && !stalePreview ? (

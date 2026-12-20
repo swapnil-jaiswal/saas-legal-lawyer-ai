@@ -18,7 +18,13 @@ const gateOf = (items: readonly ExportGateItem[]): ExportGate =>
   ({ canExport: items.every((one) => one.status !== 'block'), items, blockedBy: [] });
 
 const line = (): HTMLElement | null => screen.queryByText(w('s2cite.export.self_checked'));
-const rowOf = (id: ExportGateItemId): HTMLElement => screen.getByText(nameOf(id)).closest('li') as HTMLElement;
+const rowOf = (id: ExportGateItemId): HTMLElement => {
+  // The red panel names a blocked check too; the row read here is the one in the checks list, never the verdict.
+  const hit = screen.getAllByText(nameOf(id)).find((node) => node.closest('.check-verdict') === null)
+  const row = hit?.closest('li')
+  if (row === null || row === undefined) throw new Error(`no check row for ${id}`)
+  return row as HTMLElement
+};
 
 describe('the download checks with a citation the advocate checked himself', () => {
   it('reads exactly as before when the screen says nothing of a self-check', () => {

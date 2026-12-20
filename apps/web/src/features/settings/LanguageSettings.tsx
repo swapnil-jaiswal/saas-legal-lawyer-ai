@@ -3,8 +3,9 @@
 // choice leaves through a prop and every word comes from `t`, so the same screen renders in
 // English or Hindi. The interface language and the draft language are separate choices: an
 // advocate may read the screens in Hindi and still draft in English, or the other way round.
-import { useId } from 'react';
+import { useEffect, useId } from 'react';
 import type { CSSProperties, FC } from 'react';
+import './settingsScreen.css';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
 import type { LanguageSettingsProps } from '../../contractNext';
 import { Icon } from '../../ui/Icon';
@@ -104,6 +105,19 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
   const numeralsId = useId();
   // Numerals are a property of the Hindi draft, so the option means nothing while the draft is in English.
   const numeralsApply = draftLanguage === 'hi';
+
+  // Final design check, item 9: this component is mounted only while Settings is the screen in front. The mark on
+  // the body lets the settings stylesheet hide the phone top bar's Sign out there, where Account already carries
+  // its own Sign out, without touching the layout component.
+  useEffect(() => {
+    const body = document.body;
+    const before = body.getAttribute('data-screen');
+    body.setAttribute('data-screen', 'settings');
+    return () => {
+      if (before === null) body.removeAttribute('data-screen');
+      else body.setAttribute('data-screen', before);
+    };
+  }, []);
 
   return (
     <section className="card" style={styles.panel} aria-label={t('settings.draft_language')}>
