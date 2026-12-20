@@ -76,6 +76,15 @@ describe('manualConfirmationRecord', () => {
     }
   })
 
+  it('keeps the latest record by instant when timestamps use different offsets', () => {
+    const record = (confirmedAt: string) => ({ authorityId: 'a-1', paragraphNumber: '12',
+      sourceUrl: 'https://example.com/judgment/1', passageHash: 'a'.repeat(64), affirmed: true, confirmedAt });
+    const earlierInOffset = record('2031-03-14T10:00:00+05:30');
+    const laterInUtc = record('2031-03-14T05:00:00Z');
+    expect(sanitizeManualConfirmations([earlierInOffset, laterInUtc])).toEqual([laterInUtc]);
+    expect(sanitizeManualConfirmations([laterInUtc, earlierInOffset])).toEqual([laterInUtc]);
+  })
+
   it('drops damaged stored records and keeps well-formed ones', async () => {
     const result = validateManualConfirmation(valid)
     if (!result.ok) return

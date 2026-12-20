@@ -89,7 +89,7 @@ export const sanitizeManualConfirmations = (raw: unknown): ManualConfirmationRec
     const record = cleanRecord(item)
     if (record === null) continue
     const earlier = kept.get(record.authorityId)
-    if (earlier !== undefined && earlier.confirmedAt > record.confirmedAt) continue
+    if (earlier !== undefined && Date.parse(earlier.confirmedAt) > Date.parse(record.confirmedAt)) continue
     kept.set(record.authorityId, record)
   }
   return [...kept.values()]
