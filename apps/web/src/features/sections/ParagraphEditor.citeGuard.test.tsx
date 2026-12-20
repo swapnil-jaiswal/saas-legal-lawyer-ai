@@ -37,6 +37,14 @@ function Editor({ text, listed = true }: { text: string; listed?: boolean }) {
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement;
+// Final design check, item 2: the box shows each distinct mark as a short numbered token, in the order it first stands.
+const tokens = (stored: string): string => {
+  const seen: string[] = [];
+  return stored.replace(/\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\}/g, (mark) => {
+    if (!seen.includes(mark)) seen.push(mark);
+    return `{{cite:${String(seen.indexOf(mark) + 1)}}}`;
+  });
+};
 // fireEvent writes the braces as they are: userEvent would read {cite:...} as its own syntax.
 const typeAll = (value: string): void => { fireEvent.change(box(), { target: { value } }); };
 const click = async (name: string): Promise<void> => { await userEvent.click(screen.getByRole('button', { name })); };
@@ -191,7 +199,9 @@ describe('every reviewer probe: Save stops, and the box stays byte for byte (rev
     expect(box().value).toBe(typed);
     await userEvent.click(ask.getByRole('button', { name: 'Undo' }));
     expect(screen.queryByRole('group', { name: UNDO_ASK })).toBeNull();
-    expect(box().value).toBe(stored);
+    // Final design check, item 2 changes this on purpose: the stored words come back as the box shows them, each mark
+    // as its token; the Save below writes nothing, so they read back as the stored words byte for byte.
+    expect(box().value).toBe(tokens(stored));
     expect(box()).toHaveFocus();
     expect(saves).toEqual([]);
     expect(screen.getByRole('status')).toHaveTextContent('The paragraph is back as it was saved.');

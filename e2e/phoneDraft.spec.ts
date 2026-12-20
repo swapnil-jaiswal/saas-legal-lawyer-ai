@@ -10,8 +10,11 @@
 //           the broken code, \"Undo my changes to this paragraph\" asks once, then puts the stored words back exactly, and \"Save
 //           without <name>\" (only when nothing in the box is broken) saves exactly what the box holds. The draft cites
 //           a known authority, so a whole mark of its marked passage saves normally.
+//   Final design check, item 2 (phone and laptop): the box shows that mark as the short token {{cite:1}}, numbered as
+//           in the list under it, and Save puts the stored mark back; a number not on the list is unknown; the notes
+//           are one 14 px block above Save; Basis of verification has its label on its own line above its list.
 // Only the outside world is faked (Google and the relay, see fixtures/flow.ts).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   BARE_FACTS, NAME_A, PASSAGE, docMeta, expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab,
   selectInJudgment, signIn, type World,
@@ -26,6 +29,19 @@ const WIDTH = 390;
 const HEIGHT = 844;
 // A whole citation mark, as the box holds it.
 const MARK_PATTERN = /\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\}/;
+// Final design check, item 2: the box shows that mark as its short numbered token.
+const TOKEN = '{{cite:1}}';
+
+/** Basis of verification has its label on its own line, above its list. */
+const expectBasisLabelAbove = async (sheet: Locator): Promise<void> => {
+  const label = sheet.locator('label', { hasText: 'Basis of verification' }).first();
+  const select = sheet.getByRole('combobox', { name: 'Basis of verification' }).first();
+  const labelBox = await label.boundingBox();
+  const selectBox = await select.boundingBox();
+  expect(labelBox).not.toBeNull();
+  expect(selectBox).not.toBeNull();
+  expect((labelBox?.y ?? 0) + (labelBox?.height ?? 0)).toBeLessThanOrEqual((selectBox?.y ?? 0) + 1);
+};
 
 const modelCalls = (world: World, task: string): number =>
   world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
@@ -175,22 +191,32 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await expect(editor).toHaveCount(0);
   expect(await sheet.getByRole('button', { name: 'Approve Facts' }).getAttribute('class') ?? '').toContain('btn-primary');
 
-  // ---- Item 6: the citations the box holds are listed; a Save that breaks or drops one stops and asks ----
+  // ---- Item 6, and final design check item 2: the box shows the citation as a short numbered token named in the
+  //      list under it; a Save that breaks or drops one stops and asks ----
   await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
   const original = await editor.inputValue();
-  // The fake model cited the marked passage of the known authority.
-  const MARK = MARK_PATTERN.exec(original)?.[0] ?? '';
-  expect(MARK).not.toBe('');
+  // The fake model cited the marked passage of the known authority: the box shows {{cite:1}}, never the long code.
+  expect(original).toContain(TOKEN);
+  expect(original).not.toMatch(MARK_PATTERN);
   const cites = sheet.getByRole('list', { name: 'Citations in this paragraph:' });
   await expect(cites.getByRole('listitem')).toHaveCount(1);
+  expect(await cites.getByRole('listitem').first().getAttribute('value')).toBe('1');
+  // The notes are one 14 px block under the box and its list, above Save.
+  const notes = sheet.locator('[data-editor-notes]');
+  await expect(notes).toContainText('short number, such as {{cite:1}}');
+  expect(await notes.evaluate((el) => getComputedStyle(el).fontSize)).toBe('14px');
+  expect((await notes.boundingBox())?.y ?? 0).toBeGreaterThan((await editor.boundingBox())?.y ?? 0);
+  expect((await notes.boundingBox())?.y ?? 0).toBeLessThan((await sheet.getByRole('button', { name: 'Save' }).boundingBox())?.y ?? 0);
+  // Basis of verification: its label on its own line above its list.
+  await expectBasisLabelAbove(sheet);
   const choice = sheet.locator('[data-cite-guard]');
   // A cut brace, as a phone cursor leaves it: Save stops, the words stay byte for byte, and there is no Save without.
-  const cut = original.replace(MARK, MARK.slice(0, -1));
+  const cut = original.replace(TOKEN, TOKEN.slice(0, -1));
   await editor.fill(cut);
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(choice.getByRole('alert')).toHaveText('Not saved. Check the citations in this paragraph:');
   await expect(choice.getByRole('listitem')).toHaveCount(2);
-  await expect(choice).toContainText(`broken citation code “${MARK.slice(0, -1)}”`);
+  await expect(choice).toContainText(`broken citation code “${TOKEN.slice(0, -1)}”`);
   await expect(editor).toHaveValue(cut);
   await expect(choice.getByRole('button', { name: /^Save without/ })).toHaveCount(0);
   for (const name of ['Keep editing', 'Undo my changes to this paragraph']) {
@@ -201,12 +227,12 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await choice.getByRole('button', { name: 'Keep editing' }).click();
   await expect(editor).toBeFocused();
   await expect(editor).toHaveValue(cut);
-  const at = cut.indexOf(MARK.slice(0, -1));
+  const at = cut.indexOf(TOKEN.slice(0, -1));
   expect(await editor.evaluate((el) => {
     const box = el as unknown as { selectionStart: number; selectionEnd: number };
     return [box.selectionStart, box.selectionEnd];
-  })).toEqual([at, at + MARK.length - 1]);
-  // Undo my changes: the stored words come back exactly; they need no saving, so Save closes the box.
+  })).toEqual([at, at + TOKEN.length - 1]);
+  // Undo my changes: the stored words come back as the box opened on them; they need no saving, so Save closes it.
   await sheet.getByRole('button', { name: 'Save' }).click();
   await choice.getByRole('button', { name: 'Undo my changes to this paragraph' }).click();
   // Review 17: it asks once before the words are replaced; Undo there puts them back.
@@ -221,9 +247,25 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await expect(sheet.locator('[data-cite-undone]')).toHaveText('The paragraph is back as it was saved.');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(editor).toHaveCount(0);
-  // The mark taken out on purpose: Save stops, then Save without stores exactly the words of the box.
+  // Editing the prose keeps the mark: Save puts it back, the paper reads its citation, and the box opens on the token.
   await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
-  const without = original.replace(MARK, '').trim();
+  const edited = `Plainly, ${original}`;
+  await editor.fill(edited);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(sheet).toContainText('Plainly,');
+  await expect(sheet).not.toContainText('{{cite');
+  await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
+  await expect(editor).toHaveValue(edited);
+  await expect(cites.getByRole('listitem')).toHaveCount(1);
+  // A number not on the list is unknown: Save stops and offers no Save without.
+  await editor.fill(`${edited} {{cite:2}}`);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(choice).toContainText('“{{cite:2}}” is not a number on the list of citations in this paragraph.');
+  await expect(choice.getByRole('button', { name: /^Save without/ })).toHaveCount(0);
+  await expectNoHorizontalScroll(page, WIDTH, 'an unknown citation number on a phone');
+  // The token taken out on purpose: Save stops, then Save without stores exactly the words of the box.
+  const without = edited.replace(TOKEN, '').trim();
   await editor.fill(without);
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(choice).toBeVisible();
@@ -235,12 +277,12 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
   await expect(editor).toHaveValue(without);
   await expect(sheet.getByRole('list', { name: 'Citations in this paragraph:' })).toHaveCount(0);
-  // A whole mark of the known authority's marked passage saves normally.
-  await editor.fill(`${without} ${MARK}`);
-  await sheet.getByRole('button', { name: 'Save' }).click();
-  await expect(editor).toHaveCount(0);
+  // The one step of Undo after a save puts the stored mark back: the box opens on its token again.
+  await sheet.getByRole('button', { name: 'Cancel' }).click();
+  await sheet.getByRole('button', { name: 'Undo paragraph 1' }).click();
+  await expect(sheet).toContainText('Plainly,');
   await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
-  await expect(editor).toHaveValue(`${without} ${MARK}`);
+  await expect(editor).toHaveValue(edited);
   await expect(cites.getByRole('listitem')).toHaveCount(1);
   await expectNoHorizontalScroll(page, WIDTH, 'the paper after the citation checks');
 
@@ -250,4 +292,16 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await expect.poll(() => sheet.evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('72px');
   expect(await sheet.evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe('1px');
   expect((await sheet.boundingBox())?.width ?? 0).toBeLessThanOrEqual(760);
+  // Final design check, item 2 on a laptop: the token in the box, the numbered list, the 14 px notes block above
+  // Save, and the Basis label on its own line.
+  await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
+  await expect(editor).toHaveValue(edited);
+  expect(await editor.inputValue()).not.toMatch(MARK_PATTERN);
+  await expect(cites.getByRole('listitem')).toHaveCount(1);
+  for (const size of await notes.locator('.paragraph-editor__note').evaluateAll((els) =>
+    els.map((el) => getComputedStyle(el).fontSize))) expect(size).toBe('14px');
+  expect((await notes.boundingBox())?.y ?? 0).toBeLessThan((await sheet.getByRole('button', { name: 'Save' }).boundingBox())?.y ?? 0);
+  await expectBasisLabelAbove(sheet);
+  await editor.press('Escape');
+  await expect(editor).toHaveCount(0);
 });

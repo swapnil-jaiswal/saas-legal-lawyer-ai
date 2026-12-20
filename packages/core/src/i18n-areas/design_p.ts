@@ -1,0 +1,16 @@
+// Interface words added by design piece P (the final design check). Every key holds English and Hindi.
+// The Hindi text waits for a check by a native speaker.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const designPWords: UiCatalogue = {
+  // Item 2: the paragraph box shows each citation as a short numbered token; the list above names each number.
+  'design_p.cite_tokens_note': {
+    en: 'Each citation shows in the box as a short number, such as {token}, from the list above. Save puts the full citation back.',
+    hi: 'बॉक्स में हर उद्धरण एक छोटे क्रमांक के रूप में दिखता है, जैसे {token}, जो ऊपर की सूची से है। सहेजने पर पूरा उद्धरण वापस लग जाता है।',
+  },
+  // Item 2: Save found a numbered token whose number is not on the list under the box.
+  'design_p.cite_problem_unknown_number': {
+    en: '“{code}” is not a number on the list of citations in this paragraph.',
+    hi: '“{code}” इस अनुच्छेद के उद्धरणों की सूची का कोई क्रमांक नहीं है।',
+  },
+}
