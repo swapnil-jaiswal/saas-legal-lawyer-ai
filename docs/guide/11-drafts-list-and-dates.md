@@ -58,6 +58,6 @@ Give a new draft a title with the party and the year in it, such as Bail plea, Z
 
 ## What the dates are not
 
-A date in a draft is not a diary and not an alarm. The app does not send a reminder, and it does not count down to a listing on its own. The "Due" view is a list you open, nothing more.
+A date in a draft is not a diary and not an alarm. The app does not send a reminder, and it does not count down to a listing on its own. The "Due" view is a list you open, nothing more. When you save the dates as a calendar file, you can tick "Remind me at 9 AM the day before": your own calendar then shows the reminder, not Arzi. The reminder names only the kind of date, never the parties.
 
 Next: [the phone and the laptop](12-phone-and-laptop.md).
