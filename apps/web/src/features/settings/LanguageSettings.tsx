@@ -11,6 +11,7 @@ import type { LanguageSettingsProps } from '../../contractNext';
 import { Icon } from '../../ui/Icon';
 import type { IconName } from '../../ui/icons';
 import { HindiSoundToggle } from '../hindi/HindiSoundToggle';
+import { HindiShushaToggle } from '../hindi/HindiShushaToggle';
 import { DictationWordsBox } from './DictationWordsBox';
 
 type DraftLang = 'en' | 'hi';
@@ -40,6 +41,9 @@ const styles = {
 export interface LanguageSoundProps {
   hindiSoundOn?: boolean;
   onHindiSound?(next: boolean): void;
+  /** The Shusha keys switch (piece p8-shusha). Both absent: no switch is drawn. */
+  hindiShushaOn?: boolean;
+  onHindiShusha?(next: boolean): void;
 }
 
 interface LanguageGroupProps {
@@ -101,6 +105,8 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
   onDevanagariNumerals,
   hindiSoundOn,
   onHindiSound,
+  hindiShushaOn,
+  onHindiShusha,
 }) => {
   const numeralsId = useId();
   // Numerals are a property of the Hindi draft, so the option means nothing while the draft is in English.
@@ -151,6 +157,17 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
             on={hindiSoundOn === true}
             onToggle={onHindiSound}
             scheme={HINDI_SOUND_SCHEME}
+          />
+        </div>
+      )}
+
+      {/* The Shusha keys switch (piece p8-shusha), next to the by-sound switch; off until ticked. */}
+      {onHindiShusha === undefined ? null : (
+        <div style={styles.sound}>
+          <HindiShushaToggle
+            t={t}
+            on={hindiShushaOn === true}
+            onToggle={onHindiShusha}
           />
         </div>
       )}

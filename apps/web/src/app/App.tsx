@@ -80,6 +80,8 @@ import { CreditsView } from '../features/authorities/CreditsView';
 import { anyDraftHoldsIkData } from '../features/authorities/ikCreditHold';
 import { useHindiSound } from './useHindiSound';
 import { createHindiSoundStore } from '../lib/hindiSoundStore';
+import { useHindiShusha } from './useHindiShusha';
+import { createHindiShushaStore } from '../lib/hindiShushaStore';
 import './global.css';
 
 // What the workspace needs from the app's own wiring: the template data and the one way out
@@ -277,6 +279,19 @@ const hindiSoundStore = (): ReturnType<typeof createHindiSoundStore> =>
     })(),
   ));
 
+// The Shusha keys choice of this browser, under its own key and off until the advocate turns it on.
+let cachedHindiShushaStore: ReturnType<typeof createHindiShushaStore> | null = null;
+const hindiShushaStore = (): ReturnType<typeof createHindiShushaStore> =>
+  (cachedHindiShushaStore ??= createHindiShushaStore(
+    (() => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    })(),
+  ));
+
 // The fields that keep every press that lands on them: a select and the date family of inputs have keys of their own,
 // so Alt and H there belongs to the field and never turns the sound switch.
 const DATE_INPUT_TYPES: ReadonlySet<string> = new Set(['date', 'datetime-local', 'month', 'time', 'week']);
@@ -399,8 +414,25 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // the choice is this browser's, so it survives a reload.
   const hindiSound = useHindiSound(hindiSoundStore());
   const hindiSoundOn = hindiSound.on;
-  const setHindiSoundOn = hindiSound.setOn;
   const hindiSoundKey = hindiSound.onKeyDown;
+  // The Shusha keys switch is a second typing mode beside by-sound. Turning one on turns the other off, so
+  // two listeners never convert the same field; with both off the app types plain text as before.
+  const hindiShusha = useHindiShusha(hindiShushaStore());
+  const hindiShushaKey = hindiShusha.onKeyDown;
+  const setHindiSoundOn = useCallback(
+    (next: boolean): void => {
+      hindiSound.setOn(next);
+      if (next === true) hindiShusha.setOn(false);
+    },
+    [hindiSound, hindiShusha],
+  );
+  const setHindiShushaOn = useCallback(
+    (next: boolean): void => {
+      hindiShusha.setOn(next);
+      if (next === true) hindiSound.setOn(false);
+    },
+    [hindiSound, hindiShusha],
+  );
 
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -523,10 +555,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const onKey = (event: KeyboardEvent): void => {
       if (keepsItsOwnKeys(event.target) === true) return;
       if (hindiSoundKey(event) === true) event.preventDefault();
+      if (hindiShushaKey(event) === true) event.preventDefault();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [hindiSoundKey]);
+  }, [hindiSoundKey, hindiShushaKey]);
 
   const chooseUiLang = useCallback((lang: UiLang): void => {
     setUiLang(lang);
@@ -2161,6 +2194,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onDevanagariNumerals={chooseDevanagariNumerals}
           hindiSoundOn={hindiSoundOn}
           onHindiSound={setHindiSoundOn}
+          hindiShushaOn={hindiShusha.on}
+          onHindiShusha={setHindiShushaOn}
         />
         {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}
         {standardTemplate === null ? null : (
