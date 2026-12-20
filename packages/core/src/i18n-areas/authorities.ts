@@ -124,6 +124,14 @@ export const authoritiesWords: UiCatalogue = {
     en: 'Tick the box to say what you are confirming.',
     hi: 'आप क्या पुष्टि कर रहे हैं, यह बताने के लिए बॉक्स पर निशान लगाएँ।',
   },
+  'authorities.manual.problem.ik_listed': {
+    en: 'This judgment is already on your Indian Kanoon list. Use that entry instead.',
+    hi: 'यह निर्णय आपकी इंडियन कानून सूची में पहले से है। उसी प्रविष्टि का उपयोग करें।',
+  },
+  'authorities.manual.problem.failed': {
+    en: 'The confirmation could not be saved. Try again.',
+    hi: 'पुष्टि सहेजी नहीं जा सकी। फिर से कोशिश करें।',
+  },
   'authorities.manual.badge_confirmed': { en: 'Confirmed by advocate', hi: 'वकील द्वारा पुष्ट' },
   'authorities.manual.not_app_checked': {
     en: 'The advocate confirmed this judgment. The app did not check it.',

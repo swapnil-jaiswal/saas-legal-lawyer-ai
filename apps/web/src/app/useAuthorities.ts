@@ -69,6 +69,7 @@ import type {
   ChecksCore,
   ClientErrorCode,
   IkClient,
+  ManualConfirmResult,
   JudgmentCache,
   ModelClient,
   RunChecks,
@@ -142,7 +143,7 @@ export interface Authorities {
   /** Records ONE check for this occurrence, replacing any record with the same key. Nothing is added or sent. */
   recordSelfCheck(key: string, entry: SelfCheckEntry): void;
   /** Q5: confirms a judgment not on Indian Kanoon by hand, keeping only a digest of the pasted passage. */
-  confirmManually(citation: string, entry: ManualConfirmationEntry): void;
+  confirmManually(citation: string, entry: ManualConfirmationEntry): Promise<ManualConfirmResult>;
   /** What this session made of each marked passage, by `authorityId#passageId`. */
   passageReads: ReadonlyMap<string, PassageRead>;
   viewer: { authorityId: string | null; status: ViewerStatus; text: string | null };
@@ -982,6 +983,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       const manualIds = new Set<string>();
       const manualCitationKeys = new Set<string>();
       for (const entry of entries) {
+        if (entry.authority.ikDocId.trim() !== '' || entry.source !== 'manual') continue;
         const [manual] = sanitizeManualConfirmations([entry.manualConfirmation]);
         if (manual !== undefined && manual.authorityId === entry.authority.id) {
           manualIds.add(entry.authority.id);
@@ -1104,6 +1106,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const manualIds = new Set<string>();
     const manualCitationKeys = new Set<string>();
     for (const entry of entries) {
+      if (entry.authority.ikDocId.trim() !== '' || entry.source !== 'manual') continue;
       const [manual] = sanitizeManualConfirmations([entry.manualConfirmation]);
       if (manual !== undefined && manual.authorityId === entry.authority.id) {
         manualIds.add(entry.authority.id);
@@ -1732,33 +1735,38 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     })();
   }, [occurrences, plainOccurrences, matter, selfCheckCitation, now, editWith, stopped]);
 
-  const confirmManually = useCallback((citation: string, entry: ManualConfirmationEntry): void => {
-    void (async () => {
-      const verdict = validateManualConfirmation(entry);
-      const written = citation.trim();
-      if (!verdict.ok || written === '') return;
-      const at = now();
-      const wantedKey = citationKey(written);
-      const existing = matter.authorities.find((candidate) => citationKey(candidate.authority.citation) === wantedKey);
-      const authorityId = existing?.authority.id ?? newId();
-      const record = await manualConfirmationRecord(authorityId, verdict.entry, at);
-      if (stopped()) return;
-      const [clean] = sanitizeManualConfirmations([record]);
-      if (clean === undefined) return;
-      editWith((current) => {
-        const held = current.authorities.find((candidate) => candidate.authority.id === authorityId
-          || citationKey(candidate.authority.citation) === wantedKey);
-        if (held !== undefined) {
-          return { ...current, authorities: current.authorities.map((candidate) => candidate.authority.id !== held.authority.id
-            ? candidate : { ...candidate, manualConfirmation: { ...clean, authorityId: candidate.authority.id } }) };
-        }
-        const authority: Authority = { id: authorityId, ikDocId: '', title: written, citation: written, court: '',
-          date: null, fetchedAt: at };
-        const created: AuthorityEntry = { authority, source: 'manual', addedAt: at, identity: 'not_checked',
-          passages: [], manualConfirmation: clean };
-        return { ...current, authorities: [...current.authorities, created] };
-      });
-    })();
+  const confirmManually = useCallback(async (citation: string, entry: ManualConfirmationEntry): Promise<ManualConfirmResult> => {
+    const verdict = validateManualConfirmation(entry);
+    const written = citation.trim();
+    if (!verdict.ok || written === '') return { ok: false, code: 'failed' };
+    const at = now();
+    const wantedKey = citationKey(written);
+    const existing = matter.authorities.find((candidate) => citationKey(candidate.authority.citation) === wantedKey);
+    // A citation already held by an Indian Kanoon judgment keeps that entry's own findings. A manual record may
+    // only stand on a manual entry with no IK judgment id.
+    if (existing !== undefined && (existing.authority.ikDocId.trim() !== '' || existing.source !== 'manual')) {
+      return { ok: false, code: 'ik_listed' };
+    }
+    const authorityId = existing?.authority.id ?? newId();
+    const record = await manualConfirmationRecord(authorityId, verdict.entry, at);
+    if (stopped()) return { ok: false, code: 'failed' };
+    const [clean] = sanitizeManualConfirmations([record]);
+    if (clean === undefined) return { ok: false, code: 'failed' };
+    editWith((current) => {
+      const held = current.authorities.find((candidate) => candidate.authority.id === authorityId
+        || citationKey(candidate.authority.citation) === wantedKey);
+      if (held !== undefined) {
+        if (held.authority.ikDocId.trim() !== '' || held.source !== 'manual') return current;
+        return { ...current, authorities: current.authorities.map((candidate) => candidate.authority.id !== held.authority.id
+          ? candidate : { ...candidate, manualConfirmation: { ...clean, authorityId: candidate.authority.id } }) };
+      }
+      const authority: Authority = { id: authorityId, ikDocId: '', title: written, citation: written, court: '',
+        date: null, fetchedAt: at };
+      const created: AuthorityEntry = { authority, source: 'manual', addedAt: at, identity: 'not_checked',
+        passages: [], manualConfirmation: clean };
+      return { ...current, authorities: [...current.authorities, created] };
+    });
+    return { ok: true };
   }, [matter.authorities, newId, now, editWith, stopped]);
 
   return {

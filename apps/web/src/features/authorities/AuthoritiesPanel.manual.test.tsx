@@ -1,7 +1,7 @@
 // Q5 manual citation: a manually confirmed authority is marked "Confirmed by advocate" (never as checked by the
 // app) and its source link is shown as plain text and as a safe link.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import type { AuthoritiesPanelProps } from '../../contract';
 import type { AuthorityEntry } from '@arzi/core/citations';
@@ -34,6 +34,23 @@ describe('AuthoritiesPanel manual confirmation', () => {
     expect(link).toHaveAttribute('href', URL);
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
     expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
+  });
+
+  it('shows the refusal message when the citation belongs to an Indian Kanoon entry', async () => {
+    const onManualConfirm = vi.fn(async () => ({ ok: false as const, code: 'ik_listed' as const }));
+    render(<AuthoritiesPanel entries={[]} attribution={null} onSearch={vi.fn()}
+      onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
+      onRemove={vi.fn()} onOpen={vi.fn()} onManualConfirm={onManualConfirm} />);
+    fireEvent.click(screen.getByRole('button', { name: authoritiesWords['authorities.manual.open']!.en }));
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.citation']!.en), { target: { value: 'Zq citation' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.passage']!.en), { target: { value: 'Zq passage text.' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.paragraph']!.en), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.source']!.en), { target: { value: URL } });
+    fireEvent.click(screen.getByRole('checkbox', { name: authoritiesWords['authorities.manual.affirm']!.en }));
+    fireEvent.click(screen.getByRole('button', { name: authoritiesWords['authorities.manual.save']!.en }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(
+      authoritiesWords['authorities.manual.problem.ik_listed']!.en));
+    expect(onManualConfirm).toHaveBeenCalledTimes(1);
   });
 
   it('opens the manual form and reports the entry', async () => {

@@ -224,6 +224,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const [linkNotice, setLinkNotice] = useState<Line | null>(null);
   const [addingLink, setAddingLink] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
 
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
     setSearching(true);
@@ -520,18 +521,34 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       </section>
 
       {onManualConfirm === undefined ? null : (
-        <section className="card" style={{ padding: '0 16px 16px' }} aria-label={t('authorities.manual.open')}>
+        <section className="card" style={{ padding: '0 16px 16px' }}>
+          {manualError !== null ? <p role="alert" style={alertStyle}>{manualError}</p> : null}
           {manualOpen ? (
             <ManualConfirmForm
               citation=""
               onConfirm={(citation, entry) => {
-                onManualConfirm(citation, entry);
-                setManualOpen(false);
+                if (onManualConfirm === undefined) return;
+                void (async () => {
+                  try {
+                    const result = await onManualConfirm(citation, entry);
+                    if (result === undefined || result.ok) {
+                      setManualError(null);
+                      setManualOpen(false);
+                      return;
+                    }
+                    setManualError(t(result.code === 'ik_listed'
+                      ? 'authorities.manual.problem.ik_listed' : 'authorities.manual.problem.failed'));
+                  } catch {
+                    setManualError(t('authorities.manual.problem.failed'));
+                  }
+                })();
               }}
-              onCancel={() => setManualOpen(false)}
+              onCancel={() => { setManualOpen(false); setManualError(null); }}
             />
           ) : (
-            <button type="button" onClick={() => setManualOpen(true)}>{t('authorities.manual.open')}</button>
+            <button type="button" onClick={() => { setManualError(null); setManualOpen(true); }}>
+              {t('authorities.manual.open')}
+            </button>
           )}
         </section>
       )}

@@ -197,6 +197,10 @@ function manuallyConfirmed(m: MatterBodyV1): Set<string> {
   const ids = new Set<string>();
   for (const entry of m.authorities) {
     if (typeof entry?.authority?.id !== 'string' || entry.authority.id === '') continue;
+    // Only an entry with no Indian Kanoon judgment can be a hand-confirmed manual citation: an IK authority keeps
+    // its own findings and never becomes confirmed by a manual record attached to it.
+    if (typeof entry.authority.ikDocId !== 'string' || entry.authority.ikDocId.trim() !== '') continue;
+    if (entry.source !== 'manual') continue;
     const [record] = sanitizeManualConfirmations([entry.manualConfirmation]);
     if (record !== undefined && record.authorityId === entry.authority.id) ids.add(entry.authority.id);
   }
