@@ -136,6 +136,15 @@ function checkPayload(payload: unknown): BackupPayload {
   // the drafts it is about. The same draft listed twice is not damage: the second one writes nothing.
   const titles = duplicateDraftTitles(payload.drafts as unknown as DraftRecord[])
   if (titles !== null) throw duplicateDraftRefusal(titles)
+  // Settings travel with the file, optional so older backups open as before. The report order is cleaned when it is
+  // restored; a settings block that is not an object, or a report order that is not a list of text, is damaged.
+  if (payload.settings !== undefined) {
+    if (!isPlainObject(payload.settings)) fail('bad_format', unreadable)
+    const reportOrder = payload.settings.reportOrder
+    if (reportOrder !== undefined && (!Array.isArray(reportOrder) || reportOrder.some((entry) => typeof entry !== 'string'))) {
+      fail('bad_format', unreadable)
+    }
+  }
   return payload as unknown as BackupPayload
 }
 

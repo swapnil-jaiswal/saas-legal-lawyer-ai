@@ -19,6 +19,10 @@ import { readImportFile } from '../export/readImportFile';
 import { readZipEntry, writeZipStore, MAX_ENTRY_BYTES } from '../export/zip';
 import type { InflateRawFn } from '../export/zip';
 import { readDocumentFile } from '../reading/pdfRead';
+import { orderCitationText } from '@arzi/core/reportOrder';
+import type { CitationReport } from '@arzi/core/citations';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { readReportOrder } from '../features/settings/reportOrderStore';
 
 /** The largest file an import may read, checked before a byte is read. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
@@ -144,11 +148,25 @@ export const browserDownload: DownloadBrowser = {
   },
 };
 
+/** The matter with each authority's citation text in the advocate's report order, ready for the printed file. */
+export const orderMatterCitations = (matter: MatterBodyV1,
+  order: readonly CitationReport[] = readReportOrder()): MatterBodyV1 => ({
+  ...matter,
+  authorities: matter.authorities.map((entry) => ({
+    ...entry,
+    authority: { ...entry.authority, citation: orderCitationText(entry.authority.citation, order) },
+  })),
+});
+
 /** The export steps with the real core and writer, and the save handed to the browser given. */
 export const createExportDeps = (browser: DownloadBrowser): Parameters<RunExport>[1] => ({
   gate: exportGate,
-  // Every stage-4 core step, in the order buildDocument asks for them.
-  buildDocument: (input) => buildCaseDocument(input, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan }),
+  // Every stage-4 core step, in the order buildDocument asks for them. The citations are put in the saved report
+  // order before the document is built, so the body and its own properties print them in that order.
+  buildDocument: (input) => buildCaseDocument(
+    { ...input, matter: orderMatterCitations(input.matter, readReportOrder()) },
+    { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan },
+  ),
   // The draft's own language settings are handed on to the writer (runExport.ts computes them from the matter built).
   parts: (document, template, language) => buildDocxParts(document, template, language),
   write: (parts) => writeDocx(parts, { zip: writeZipStore }),

@@ -35,6 +35,12 @@ const FAMILY_IDS: Readonly<Partial<Record<DocFamily, readonly string[]>>> = {
   appeal: ['order_copy_attached'],
 }
 
+// The e-filing points added last, after every point that came before them, so the earlier order never changes.
+const EFILING_IDS = [
+  'pdf_signed_digital_signature',
+  'court_fee_paid',
+] as const
+
 // A sworn document also asks for its affidavit. The answer comes from the definition, so a type that gains a sworn
 // section gains the point without a second list to keep in step.
 const isSworn = (definition: DocTypeDefinition): boolean => definition.sections.some((section) => section.sworn)
@@ -46,6 +52,7 @@ const idsFor = (definition: DocTypeDefinition): string[] => {
     ...(isSworn(definition) ? ['affidavit_sworn'] : []),
     ...rest,
     ...(FAMILY_IDS[definition.family] ?? []),
+    ...EFILING_IDS,
   ]
 }
 

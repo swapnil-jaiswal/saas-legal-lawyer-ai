@@ -46,7 +46,16 @@ describe('filingChecklistFor', () => {
   it('holds the points of the brief, in one fixed order, for the version 1 petition', () => {
     expect(ids('petition')).toEqual(['signed_by_advocate', 'affidavit_sworn', 'copies_for_other_side',
       'annexures_paginated', 'court_fee_checked', 'limitation_checked_by_advocate', 'names_checked',
-      'page_numbers_checked', 'documents_attached'])
+      'page_numbers_checked', 'documents_attached', 'pdf_signed_digital_signature', 'court_fee_paid'])
+  })
+
+  it('adds the two e-filing points after every earlier point, for every document type', () => {
+    for (const definition of ALL_DEFINITIONS) {
+      const list = ids(definition.id)
+      expect(list.slice(-2)).toEqual(['pdf_signed_digital_signature', 'court_fee_paid'])
+    }
+    expect(ids('notice_tpa_106').slice(-3)).toEqual(['dispatch_proof_kept', 'pdf_signed_digital_signature', 'court_fee_paid'])
+    expect(ids('first_appeal').slice(-3)).toEqual(['order_copy_attached', 'pdf_signed_digital_signature', 'court_fee_paid'])
   })
 
   it('adds the one point of a family and leaves every other family with the base list', () => {
