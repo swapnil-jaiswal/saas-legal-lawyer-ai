@@ -247,7 +247,16 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                     <AnnouncementForm
                       current={announcement?.text ?? ''}
                       currentUntil={announcement?.until}
-                      onAnnounce={(req) => laterClient.announce(req)}
+                      onAnnounce={async (req) => {
+                        const answer = await laterClient.announce(req);
+                        // A Set or Clear updates what the editor reopens with after Audit and Back (AH L1).
+                        if (answer.ok && answer.value.result === 'applied') {
+                          setAnnouncement(answer.value.after === ''
+                            ? null
+                            : { text: answer.value.after, ...(req.until === undefined ? {} : { until: req.until }) });
+                        }
+                        return answer;
+                      }}
                       newId={secureId}
                       now={now}
                     />

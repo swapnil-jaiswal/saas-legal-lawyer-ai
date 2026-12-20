@@ -122,6 +122,13 @@ export const OverrideForm: FC<OverrideFormProps> = ({
         lines.push(`${field.label}: ${showValue(oldValue)} → ${showValue(newValue)}`);
       }
     }
+    // Every shown field back to its base sends an empty override, which the relay takes as a full clear: that would
+    // also delete a hidden field's stored value without naming it, so Save refuses and points at Clear all (AH M1).
+    const hiddenKept = FIELDS.some((field) =>
+      !visible.some((shown) => shown.name === field.name) && current[field.name] !== undefined);
+    if (hiddenKept && Object.keys(override).length === 0 && lines.length > 0) {
+      return { error: 'To remove every override, including the hidden dictation one, use Clear all.' };
+    }
     return { override, lines };
   };
 

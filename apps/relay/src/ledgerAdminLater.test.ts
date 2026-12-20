@@ -97,7 +97,7 @@ describe('setOverride', () => {
     // With dictation limits present the form shows the field, so leaving it out really removes it.
     s.run(act(ID(32), { act: 'setOverride', advocate, override: { draftsPerMonth: 15 }, ...adminLimits }))
     expect(s.data.get(overrideKey(ACC))).toEqual({ draftsPerMonth: 15 })
-    // A full clear still clears everything.
+    // A full clear ({} — the form's Clear all) still clears everything, the dormant dictation value included, on purpose.
     s.run(act(ID(33), { act: 'setOverride', advocate, override: { draftsPerMonth: 16, secondsPerDayPerAccount: 120 }, ...adminLimits }))
     s.run(act(ID(34), { act: 'setOverride', advocate, override: {}, ...noDictation }))
     expect(s.data.has(overrideKey(ACC))).toBe(false)

@@ -127,6 +127,25 @@ describe('AdminApp: later sections', () => {
     expect(l.refusals).not.toHaveBeenCalled();
   });
 
+  it('keeps the announcement editor closed while the errors read is pending, and after it fails until Try again works', async () => {
+    const c = makeClient();
+    let answer: (value: AdminCall<AdminErrorsResponse>) => void = () => undefined;
+    const errors = vi.fn()
+      .mockImplementationOnce((): Promise<AdminCall<AdminErrorsResponse>> => new Promise((done) => { answer = done; }))
+      .mockImplementationOnce((): Promise<AdminCall<AdminErrorsResponse>> => ok(ERRORS_ANNOUNCED));
+    const l = makeLater({ errors });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
+    expect(await screen.findByText('Reading the current announcement…')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Announcement' })).toBeNull();
+    answer({ ok: false, kind: 'unavailable', status: 503 } as unknown as AdminCall<AdminErrorsResponse>);
+    expect(await screen.findByText(/The current announcement could not be read/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Announcement' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const input = await screen.findByRole('textbox', { name: 'Announcement' });
+    await waitFor(() => expect(input).toHaveValue('Office closed on Monday.'));
+  });
+
   it('without the later client renders no Errors section, no Announcement form and asks for nothing', async () => {
     const c = makeClient();
     render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} />);

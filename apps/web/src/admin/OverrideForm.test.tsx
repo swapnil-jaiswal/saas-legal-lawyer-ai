@@ -44,6 +44,18 @@ describe('OverrideForm', () => {
     }));
   });
 
+  it('refuses a Save that would send nothing while a hidden dictation override is stored, and points at Clear all', () => {
+    const onSave = vi.fn();
+    const baseWithoutDictation = { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000 };
+    render(<OverrideForm email={EMAIL} current={{ draftsPerMonth: 12, secondsPerDayPerAccount: 120 }}
+      base={baseWithoutDictation} onSave={onSave} onSaved={onSaved} newId={newId} />);
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('To remove every override, including the hidden dictation one, use Clear all.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it('names both causes when the relay answers bonus_cap_reached', async () => {
     const onSave = vi.fn(async () => ({
       ok: false as const, kind: 'refused' as const, status: 409, code: 'bonus_cap_reached' as const,
