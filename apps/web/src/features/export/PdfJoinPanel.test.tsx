@@ -24,7 +24,7 @@ const makeT = (lang: 'en' | 'hi'): T => (key, params) => {
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in params ? String(params[name]) : whole))
 }
 const DEFAULTS: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 

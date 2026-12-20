@@ -11,7 +11,7 @@ import {
 } from '@arzi/core/pdfJoinPlan'
 
 const DEFAULTS: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 
@@ -28,7 +28,7 @@ const file = (id: string, pages: number, bytes: number, label: string | null = `
   ({ key: id, kind: 'annexure', label, title: `Paper ${id}`, annexureId: id, pages, bytes })
 
 const RECORD_KEYS = ['bookmarks', 'checkPaper', 'kind', 'labelAnnexures', 'numberPlace', 'numberStart', 'oneFile',
-  'order', 'pageNumbers', 'sizeLimitMb', 'version']
+  'onePerApplication', 'order', 'pageNumbers', 'sizeLimitMb', 'version']
 
 /** A stored record built by hand, the way storage hands one back: an own key named __proto__ writes nothing through. */
 const fromJson = (text: string): unknown => JSON.parse(text) as unknown

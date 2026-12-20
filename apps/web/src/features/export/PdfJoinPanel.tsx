@@ -315,7 +315,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
       if (fileFacts === undefined) continue;
       rows.push({
         key: annexure.id, kind: 'annexure', label: annexure.label, title: annexure.description,
-        annexureId: annexure.id, pages: fileFacts.pages, bytes: fileFacts.bytes,
+        annexureId: annexure.id, application: annexure.application, pages: fileFacts.pages, bytes: fileFacts.bytes,
       });
     }
     return rows;
@@ -715,6 +715,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     try {
       const parts: readonly JoinPart[] = usedRows.map((row) => ({
         key: row.key, kind: row.kind, label: row.label, title: row.title, pages: row.pages,
+        ...(row.application === undefined ? {} : { application: row.application }),
         bytes: bytesOf.current[row.key] ?? new Uint8Array(),
       }));
       const outputs = await join({ parts, settings: usedSettings, mainTitle: draftTitle });
@@ -901,6 +902,8 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
             <div style={sectionStyle}>
               <h2 className="section-title" style={headingStyle}>{t('pdf_join.settings')}</h2>
               {checkBox('one-file', t('pdf_join.one_file'), current.oneFile, (next) => send({ oneFile: next }))}
+              {checkBox('one-per-application', t('pdf_join.one_per_application'), current.onePerApplication,
+                (next) => send({ onePerApplication: next }))}
               {checkBox('bookmarks', t('pdf_join.bookmarks'), current.bookmarks, (next) => send({ bookmarks: next }))}
               {checkBox('page-numbers', t('pdf_join.page_numbers'), current.pageNumbers,
                 (next) => send({ pageNumbers: next }))}
@@ -999,6 +1002,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
                 <Icon name="paperclip" size={18} />
                 {t('pdf_join.download')}
               </button>
+              <p style={lineStyle}>{t('pdf_join.sign_notice')}</p>
               {report.blocked ? <p style={lineStyle}>{t('pdf_join.blocked')}</p> : null}
               {overParts || overPages ? <p style={lineStyle}>{t('pdf_join.over_limits')}</p> : null}
               {busy ? <p style={lineStyle} role="status">{t('pdf_join.busy')}</p> : null}
