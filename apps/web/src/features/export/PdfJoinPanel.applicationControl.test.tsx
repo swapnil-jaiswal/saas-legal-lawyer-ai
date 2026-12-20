@@ -133,6 +133,24 @@ describe('PdfJoinPanel, filed with', () => {
     cleanup()
   })
 
+  it('renders and joins an unknown stored application as the draft default', async () => {
+    const { join } = setup({
+      annexures: [{ ...a1, application: 'future_type' }],
+      docType: 'petition',
+    })
+    await open()
+    const annexure = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    expect(annexure.value).toBe('main')
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('matter.pdf'))
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), file('a1.pdf'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    const input = join.mock.calls[0]![0] as JoinInput
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'main'], ['a1', 'main']])
+    cleanup()
+  })
+
   it('treats a petition draft switched to the stay document as a stay draft in the PDF panel', async () => {
     const { join } = setup({
       annexures: [a1],

@@ -72,6 +72,12 @@ describe('the default application', () => {
     expect(effectiveApplication(7, 'petition')).toBe(MAIN_PART_KEY)
     expect(effectiveApplication(' stay ', 'petition')).toBe('stay')
   })
+
+  it('falls back to the draft default when a stored application is not offered for the draft type', () => {
+    expect(effectiveApplication('future_type', 'petition')).toBe(MAIN_PART_KEY)
+    expect(effectiveApplication('misc_application', 'stay')).toBe('stay')
+    expect(effectiveApplication('misc_application', 'petition')).toBe('misc_application')
+  })
 })
 
 describe('the main filing part keeps its application in the filing settings', () => {

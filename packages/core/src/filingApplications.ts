@@ -43,9 +43,12 @@ export const normalizeApplication = (value: unknown): string | undefined => {
   return trimmed === '' ? undefined : trimmed
 }
 
-/** The application a paper is actually filed with, with an old paper falling back to the draft default. */
-export const effectiveApplication = (value: unknown, docTypeId?: string | null): string =>
-  normalizeApplication(value) ?? defaultApplicationFor(docTypeId)
+/** The application a paper is actually filed with: an old or unknown paper falls back to the draft default. */
+export const effectiveApplication = (value: unknown, docTypeId?: string | null): string => {
+  const named = normalizeApplication(value)
+  if (named !== undefined && applicationIdsFor(docTypeId).includes(named)) return named
+  return defaultApplicationFor(docTypeId)
+}
 
 /**
  * A copy of the annexure with the chosen application. A choice equal to the inherited default removes the field,

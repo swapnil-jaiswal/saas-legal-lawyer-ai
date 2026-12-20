@@ -43,6 +43,15 @@ describe('AnnexureList, filed with', () => {
     expect(Object.prototype.hasOwnProperty.call(last()[1]!, 'application')).toBe(false);
   });
 
+  it('shows the draft default for an unknown stored application and stores a new choice', async () => {
+    const unknown = { ...a1, application: 'future_type' };
+    const { last } = setup([unknown], 'petition');
+    const box = within(items()[0]!).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement;
+    expect(box.value).toBe('main');
+    await userEvent.selectOptions(box, 'stay');
+    expect(last()[0]!.application).toBe('stay');
+  });
+
   it('offers an application draft itself and defaults its papers to that application', async () => {
     const { last } = setup([a1], 'misc_application');
     const box = within(items()[0]!).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement;
