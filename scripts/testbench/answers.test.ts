@@ -370,11 +370,47 @@ describe('the reading answers', () => {
     const reply = modelAnswer(readingCall('reading_join',
       `Purpose: summary\n\nPart results:\n${JSON.stringify(partResults)}`))
     const points = pointsOf(reply)
-    expect(points).toHaveLength(2)
-    expect(points.map((point) => point.page)).toEqual([1, 2])
+    expect(points.length).toBeGreaterThanOrEqual(2)
+    expect(points.slice(0, 2).map((point) => point.page)).toEqual([1, 2])
     expect(points.every((point) => (HEADINGS.reading_join as readonly string[]).includes(point.heading))).toBe(true)
     expect(points[0]?.quote).toBe(pages[0]?.text)
     expect(points[1]?.quote).toBe(pages[1]?.text)
+  })
+
+  it('answers a review under all six headings, each with one place and a quote from the first page', () => {
+    const reply = modelAnswer(readingCall('reading_review', pagesText(pages)))
+    const points = pointsOf(reply)
+    expect(points.map((point) => point.heading)).toEqual([...HEADINGS.reading_review])
+    for (const point of points) {
+      const places = [point.page, point.para].filter((value) => value !== undefined)
+      expect(places).toHaveLength(1)
+      expect(point.page).toBe(1)
+      expect(pages[0]?.text).toContain(point.quote)
+      expect(point.text.length).toBeGreaterThan(0)
+    }
+    // A paragraph document is cited by paragraph, never by page.
+    const paraPoints = pointsOf(modelAnswer(readingCall('reading_review', pagesText([
+      { kind: 'Para', n: 1, text: 'The reply admits the notice was served late.' },
+    ]))))
+    expect(paraPoints.map((point) => point.heading)).toEqual([...HEADINGS.reading_review])
+    expect(paraPoints.every((point) => point.para === 1 && point.page === undefined)).toBe(true)
+  })
+
+  it('answers a join under mixed summary and review headings, each with one place and a quote', () => {
+    const partResults = [
+      { points: [{ heading: 'facts', text: 'One.', page: 1, quote: pages[0]?.text }] },
+    ]
+    const reply = modelAnswer(readingCall('reading_join',
+      `Purpose: review\n\nPart results:\n${JSON.stringify(partResults)}`))
+    const points = pointsOf(reply)
+    const headings = points.map((point) => point.heading)
+    for (const point of points) {
+      expect(HEADINGS.reading_join as readonly string[]).toContain(point.heading)
+      expect([point.page, point.para].filter((value) => value !== undefined)).toHaveLength(1)
+      expect(point.quote.length).toBeGreaterThan(0)
+    }
+    expect(HEADINGS.reading_summary.every((heading) => headings.includes(heading))).toBe(true)
+    expect(HEADINGS.reading_review.every((heading) => headings.includes(heading))).toBe(true)
   })
 
   it('puts one quotation not in the text for TBQUOTE', () => {

@@ -371,6 +371,18 @@ export const modelAnswer = (request) => {
             para: point.para, quote: point.quote })
         }
       }
+      // A join carries a summary's headings and a review's headings together: every heading the join schema allows
+      // gets a point. A heading the parts did not name borrows the place and quote of the first part point; with no
+      // part point there is no place or quote to give, so nothing is added.
+      const seed = points[0]
+      if (seed !== undefined) {
+        const place = seed.page !== undefined ? { page: seed.page } : { para: seed.para }
+        for (const heading of headings) {
+          if (points.some((point) => point.heading === heading)) continue
+          points.push({ heading, text: `The joined answer records a point under ${heading.replace(/_/g, ' ')}.`,
+            ...place, quote: seed.quote })
+        }
+      }
       if (has(MAGIC.quotation)) {
         const first = points[0]
         const place = first?.page !== undefined ? { page: first.page } : first?.para !== undefined ? { para: first.para }
@@ -383,7 +395,17 @@ export const modelAnswer = (request) => {
       const { body: readingText, question } = readingBody(userText(request), followup)
       const pages = readingPages(readingText, namedPageCount(request))
       const chosen = followup && pages.length > 0 ? pageForQuestion(pages, question) : 0
-      if (pages.length > 0 && followup) {
+      if (task === 'reading_review') {
+        // A review answers under every promised heading: one point for each of the six, quoting the first page or
+        // paragraph it was given.
+        const firstPage = pages[0]
+        if (firstPage !== undefined) {
+          for (const heading of headings) {
+            points.push({ heading, text: `The document records a point under ${heading.replace(/_/g, ' ')}.`,
+              ...placeOf(firstPage), quote: quoteFromPage(firstPage) })
+          }
+        }
+      } else if (pages.length > 0 && followup) {
         const page = pages[chosen]
         const missing = has(MAGIC.notFound)
         points.push({ heading: 'answer',
