@@ -22,6 +22,7 @@ const FORUM_KINDS: readonly ForumKind[] = ['high_court', 'district_court', 'trib
 const DOC_FAMILIES: readonly DocFamily[] = ['petition', 'application', 'notice', 'pleading', 'affidavit', 'appeal']
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const SOURCES: readonly Source[] = ['code', 'model']
+const QUESTION_KINDS = ['text', 'yes_no'] as const
 const INTERVIEW_KEYS: readonly InterviewKey[] = ['territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay',
   'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority', 'filed_under', 'appeal_late']
 // Ranges from export.ts, written out here because only types cross the contract boundary.
@@ -165,22 +166,41 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
   }
 
   const questions = raw.questions
+  const questionKeys = new Set<string>()
   if (!Array.isArray(questions)) out.push(fault('questions', 'not a list'))
   else {
-    const keys = new Set<string>()
     questions.forEach((question, i) => {
       const p = at('questions', i)
       if (!isObj(question)) { out.push(fault(p, 'not a question')); return }
       if (keyField(out, at(p, 'key'), question.key)) {
         const key = question.key as string
-        if (keys.has(key)) out.push(fault(at(p, 'key'), 'repeated key'))
-        else keys.add(key)
+        if (questionKeys.has(key)) out.push(fault(at(p, 'key'), 'repeated key'))
+        else questionKeys.add(key)
       }
       strField(out, at(p, 'label'), question.label)
       if (question.interviewKey !== null) {
         oneOf<InterviewKey>(out, at(p, 'interviewKey'), question.interviewKey, INTERVIEW_KEYS)
       }
+      if (question.kind !== undefined) oneOf(out, at(p, 'kind'), question.kind, QUESTION_KINDS)
     })
+  }
+
+  const titleVariants = raw.titleVariants
+  if (titleVariants !== undefined) {
+    if (!Array.isArray(titleVariants)) out.push(fault('titleVariants', 'not a list'))
+    else {
+      titleVariants.forEach((variant, i) => {
+        const p = at('titleVariants', i)
+        if (!isObj(variant)) { out.push(fault(p, 'not a title variant')); return }
+        if (keyField(out, at(p, 'question'), variant.question)
+            && !questionKeys.has(variant.question as string)) {
+          out.push(fault(at(p, 'question'), 'unknown question'))
+        }
+        boolField(out, at(p, 'answer'), variant.answer)
+        if (!isStr(variant.title)) out.push(fault(at(p, 'title'), 'not a string'))
+        else if (variant.title.trim() === '') out.push(fault(at(p, 'title'), 'empty'))
+      })
+    }
   }
 
   const dateFields = raw.dateFields

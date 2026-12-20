@@ -25,12 +25,16 @@ const build = (m: MatterBodyV1, document: string): ReturnType<typeof buildCaseDo
 
 describe('docAnswers on the matter body', () => {
   it('keeps text and yes/no answers and drops a malformed value without refusing the body', () => {
-    const body = { ...emptyMatter(), docTypeId: 'substitution_application',
-      docAnswers: { setting_aside_abatement: true, deceased_party: 'Invented party', bad: 7, __proto__: 'x' } }
-    const parsed = parseMatterBody(JSON.parse(JSON.stringify(body)))
+    const answers = JSON.parse(
+      '{"__proto__":"x","setting_aside_abatement":true,"deceased_party":"Invented party","bad":7}')
+    expect(Object.hasOwn(answers, '__proto__')).toBe(true)
+    const body = { ...emptyMatter(), docTypeId: 'substitution_application', docAnswers: answers }
+    const parsed = parseMatterBody(body)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(parsed.matter.docAnswers).toEqual({ setting_aside_abatement: true, deceased_party: 'Invented party' })
+    expect(Object.hasOwn(parsed.matter.docAnswers!, '__proto__')).toBe(false)
+    expect(Object.getPrototypeOf(parsed.matter.docAnswers)).toBe(Object.prototype)
   })
 
   it('never refuses the body for a field that is not an object, and writes no key for it', () => {

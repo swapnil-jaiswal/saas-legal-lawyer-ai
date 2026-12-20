@@ -528,15 +528,16 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair, marginError }: { t: T;
-  definition: DocTypeDefinition; exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError }: { t: T;
+  definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
+  exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
   onRepair?(target: string, fold?: string): void; marginError?: boolean }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
-        {t('doctype.label')}: <strong>{docTypeName(definition.id, t)}</strong>
+        {t('doctype.label')}: <strong>{docTypeDisplayTitle(definition, answers, t)}</strong>
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
 
@@ -2027,7 +2028,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const target = order.find((el) => el !== null && el.isConnected && el.closest('[hidden]') === null);
     target?.focus();
   }, [autosave.notice, autosave.conflictCopyId]);
-  const headerType = docTypeName(docType, t);
+  const headerType = definition === null ? docTypeName(docType, t) : docTypeDisplayTitle(definition, matter.docAnswers, t);
   const headerCourt = (matter.caseDetails?.court ?? initial.meta.court ?? '').trim();
   const saveWhy = saveState === 'not_saved' ? focusSaveWhy : undefined;
   const viewerEntry = authorities.viewer.authorityId === null ? null
@@ -2901,7 +2902,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             />
           ) : (
             <>
-              <DocTypeExport t={t} definition={definition} exporter={exporter} marginError={marginError}
+              <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
+                marginError={marginError}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review

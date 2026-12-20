@@ -63,20 +63,20 @@ const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
 // affidavit. The prayer is model-written, unsworn and numbered in arabic numerals like the application.
 const INTERIM_SECTIONS = [
   { key: 'application', title: 'Application', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [] },
-  { key: 'prayer', title: 'Prayer', source: 'model', sworn: false, required: true, requiresFacts: true,
+  { key: 'interim_prayer', title: 'Prayer', source: 'model', sworn: false, required: true, requiresFacts: true,
     contextFrom: ['application'] },
   { key: 'application_affidavit', title: 'Affidavit in support', source: 'model', sworn: true, required: true,
-    requiresFacts: true, contextFrom: ['application', 'prayer'] },
+    requiresFacts: true, contextFrom: ['application', 'interim_prayer'] },
 ] as const
 const INTERIM_NUMBERING = {
   application: { group: 'application', style: 'arabic' },
-  prayer: { group: 'prayer', style: 'arabic' },
+  interim_prayer: { group: 'interim_prayer', style: 'arabic' },
   application_affidavit: { group: 'application_affidavit', style: 'arabic' },
 }
 const INTERIM_LAYOUT = [
   { kind: 'part', part: 'cause_title', sectionId: null },
   { kind: 'model', section: 'application' },
-  { kind: 'model', section: 'prayer' },
+  { kind: 'model', section: 'interim_prayer' },
   { kind: 'model', section: 'application_affidavit' },
   { kind: 'part', part: 'verification_block', sectionId: null },
   { kind: 'part', part: 'advocate_block', sectionId: null },

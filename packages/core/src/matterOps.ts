@@ -557,6 +557,18 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   // The same rule for the three fields of a later version: kept when they are well formed, dropped when they are not,
   // and never written when the body does not hold them.
   if (isDocTypeId(body.docTypeId)) matter.docTypeId = body.docTypeId
+  // The interim relief application stored its prayer under `prayer` before the key was renamed to `interim_prayer`
+  // so it could carry its own numbering rule. An old draft or backup is moved onto the new key when it is opened,
+  // with its paragraphs kept as they are. When both keys are stored the new one wins and the old text stays in the
+  // body, never dropped.
+  if (matter.docTypeId === 'interim_relief_application') {
+    const sections = matter.sections as Partial<Record<string, SectionDraft>>
+    const legacy = sections.prayer
+    if (legacy !== undefined && sections.interim_prayer === undefined) {
+      sections.interim_prayer = { ...legacy, sectionId: 'interim_prayer' }
+      delete sections.prayer
+    }
+  }
   const dateValues = parseDateValues(body.dateValues)
   if (dateValues !== null) matter.dateValues = dateValues
   const fieldValues = parseDateValues(body.fieldValues)
