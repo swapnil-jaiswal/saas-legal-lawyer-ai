@@ -91,7 +91,12 @@ interface OrderMeasure {
   sameColumn: boolean
   buttonGap: number
   toggleUnderOrderBox: boolean
+  toggleInOrderCard: boolean
   toggleInOrderStep: boolean
+  toggleDirectUnderOrder: boolean
+  factsUnderToggle: boolean
+  toggleBeforeFacts: boolean
+  toggleBeforeButtons: boolean
   lineText: string | null
   lineHeight: number
   stateText: string | null
@@ -127,6 +132,10 @@ const orderChecks = async (page: Page, phone: boolean): Promise<void> => {
     const paragraphs = Array.from(document.querySelectorAll('#step-order p'));
     const hint = paragraphs.find((p) => p.textContent.includes('Type a Hindi word in English letters'));
     const example = paragraphs.find((p) => p.textContent.includes('nyayalaya'));
+    const orderBox = document.querySelector('#step-order .paste-entry__order-box');
+    const factsLabel = Array.from(document.querySelectorAll('#step-order label'))
+      .find((label) => label.textContent.trim() === 'Bare facts');
+    const factsBox = factsLabel ? document.getElementById(factsLabel.htmlFor) : null;
     const body = document.getElementById('step-order');
     const foldBody = document.querySelector('#step-order .fold__body');
     const rect = (el) => el.getBoundingClientRect();
@@ -135,9 +144,15 @@ const orderChecks = async (page: Page, phone: boolean): Promise<void> => {
       columnDirection: getComputedStyle(column).flexDirection,
       sameColumn: check.parentElement === read.parentElement,
       buttonGap: Math.round(rect(read).top - rect(check).bottom),
-      // Where the switch sits: below the order box's card, in its own section.
-      toggleUnderOrderBox: rect(toggleSection).top >= rect(card).bottom - 1,
+      // Review 24, Sol 3: the switch sits inside the order card, immediately under the order box, before the bare
+      // facts and both buttons. The order field is the previous block and the bare facts the next one.
+      toggleUnderOrderBox: rect(toggleSection).top >= rect(orderBox).bottom - 1,
+      toggleInOrderCard: card.contains(toggleSection),
       toggleInOrderStep: document.querySelector('#step-order').contains(toggleSection),
+      toggleDirectUnderOrder: toggleSection.parentElement.previousElementSibling.contains(orderBox),
+      factsUnderToggle: toggleSection.parentElement.nextElementSibling.contains(factsBox),
+      toggleBeforeFacts: rect(toggleSection).bottom <= rect(factsBox).top + 1,
+      toggleBeforeButtons: rect(toggleSection).bottom <= rect(check).top + 1,
       lineText: line.textContent.replace(/\\s+/g, ' ').trim(),
       lineHeight: Math.round(rect(line).height),
       stateText: state ? state.textContent.replace(/\\s+/g, ' ').trim() : null,
@@ -154,7 +169,12 @@ const orderChecks = async (page: Page, phone: boolean): Promise<void> => {
   expect(m.columnGap).toBe('8px')
   expect(m.buttonGap, '8 px between "Check what will be sent" and "Read a document"').toBe(8)
   expect(m.toggleInOrderStep).toBe(true)
+  expect(m.toggleInOrderCard, 'the switch sits inside the order card').toBe(true)
   expect(m.toggleUnderOrderBox, 'the switch sits under the order box').toBe(true)
+  expect(m.toggleDirectUnderOrder, 'the switch is the next block under the order field').toBe(true)
+  expect(m.factsUnderToggle, 'the bare facts follow the switch').toBe(true)
+  expect(m.toggleBeforeFacts, 'the switch stands before the bare facts').toBe(true)
+  expect(m.toggleBeforeButtons, 'the switch stands before Check what will be sent').toBe(true)
   expect(m.lineText, 'one line: the switch and its state').toContain('Type Hindi with English letters · Off')
   expect(m.lineHeight, 'the switch line stays one line').toBeLessThanOrEqual(34)
   expect(m.stateText).toBe('· Off')

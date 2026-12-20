@@ -166,6 +166,31 @@ test('phone order and facts: no inner card, the order box is three lines and gro
   await expect.poll(async () => (await orderBox.boundingBox())?.height ?? 0,
     { message: 'the order box grows with its text' }).toBeGreaterThan(emptyHeight + 60);
 
+  // Review 24, Sol 3 and DeepSeek m1: the one-line Hindi switch is the next block under the order field, before the
+  // bare facts and both buttons, and "Check what will be sent" and "Read a document" stand together in one column.
+  const placed = await page.evaluate<Record<string, boolean>>(`(() => {
+    const order = document.querySelector('#step-order .paste-entry__order-box');
+    const toggle = document.querySelector('#step-order section[aria-label]');
+    const factsLabel = Array.from(document.querySelectorAll('#step-order label'))
+      .find((label) => label.textContent.trim() === 'Bare facts');
+    const facts = factsLabel ? document.getElementById(factsLabel.htmlFor) : null;
+    const buttons = Array.from(document.querySelectorAll('#step-order button'));
+    const check = buttons.find((b) => b.textContent.trim() === 'Check what will be sent');
+    const read = buttons.find((b) => b.textContent.trim() === 'Read a document');
+    const rect = (el) => el.getBoundingClientRect();
+    return {
+      afterOrder: rect(toggle).top >= rect(order).bottom - 1,
+      directUnderOrder: toggle.parentElement.previousElementSibling.contains(order),
+      factsUnderToggle: toggle.parentElement.nextElementSibling.contains(facts),
+      beforeFacts: rect(toggle).bottom <= rect(facts).top + 1,
+      beforeCheck: rect(toggle).bottom <= rect(check).top + 1,
+      beforeRead: rect(toggle).bottom <= rect(read).top + 1,
+      buttonsTogether: check.parentElement === read.parentElement && rect(read).top >= rect(check).bottom - 1,
+    };
+  })()`);
+  expect(placed).toEqual({ afterOrder: true, directUnderOrder: true, factsUnderToggle: true, beforeFacts: true,
+    beforeCheck: true, beforeRead: true, buttonsTogether: true });
+
   // Upload the order opens the file chooser directly, with no second paste box or choose-file button in sight.
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),

@@ -11,7 +11,8 @@ import { useState } from 'react';
 import type { PasteEntryProps } from '../../contract';
 
 const modPath = './PasteEntry';
-type Props = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode };
+type Props = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode;
+  underOrder?: ReactNode };
 const { PasteEntry } = (await import(/* @vite-ignore */ modPath)) as { PasteEntry: ComponentType<Props> };
 
 function setup(over: Partial<Props> = {}) {
@@ -277,6 +278,28 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
     expect(note.parentElement).toBe(column);
     // 4px under the note plus the column's 8px gap: 12px between the note and the next block.
     expect(note.style.marginBottom).toBe('4px');
+  });
+
+  // Review 24, Sol 3 and DeepSeek m1: a slot handed in under the order field stands between the order box and the
+  // bare facts, before every button of the card.
+  it('puts a slot handed in under the order field between the order box and the bare facts, before the buttons', () => {
+    setup({ underOrder: <section aria-label="Hindi switch slot">Hindi switch</section>,
+      readingButton: <button type="button">Read a document</button> });
+    const order = screen.getByRole('textbox', { name: 'Impugned order' });
+    const facts = screen.getByRole('textbox', { name: 'Bare facts' });
+    const slot = screen.getByRole('region', { name: 'Hindi switch slot' });
+    const check = screen.getByRole('button', { name: 'Check what will be sent' });
+    const read = screen.getByRole('button', { name: 'Read a document' });
+    const before = (first: HTMLElement, second: HTMLElement): boolean =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(before(order, slot)).toBe(true);
+    expect(before(slot, facts)).toBe(true);
+    expect(before(slot, check)).toBe(true);
+    expect(before(slot, read)).toBe(true);
+    // The slot is the very next block after the order field, and the bare facts the very next one after it.
+    const orderField = order.closest('div') as HTMLElement;
+    expect(orderField.nextElementSibling).toContainElement(slot);
+    expect(orderField.nextElementSibling?.nextElementSibling).toContainElement(facts);
   });
 
   it('keeps the typed order when the upload opens and closes under it', async () => {

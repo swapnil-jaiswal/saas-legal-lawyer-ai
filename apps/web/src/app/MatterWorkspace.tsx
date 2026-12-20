@@ -105,7 +105,8 @@ import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from '../features/export/ExportChecks';
-import { NotesBeforeDownloadPanel, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import { NotesBeforeDownloadPanel, NotesFramingContext, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
   setLeftNote } from '@arzi/core/notesBeforeDownload';
 import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
@@ -286,6 +287,10 @@ export interface MatterWorkspaceProps {
 }
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
+// How a document type screen frames the notes before a download: that screen has no fold, so the heading always
+// stays on the card and changes only with the blocked state of its gate.
+const NOTES_OPEN_FRAMING: NotesFraming = { blocked: false, headingInFold: false };
+const NOTES_BLOCKED_FRAMING: NotesFraming = { blocked: true, headingInFold: false };
 // The view that is not shown holds no open paragraph editor: one stable empty list for it.
 const NO_OPEN_EDITORS: readonly OpenParagraphEditor[] = [];
 // One paragraph of one section: paragraph ids repeat across sections, so both are in every per-paragraph key.
@@ -2183,11 +2188,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             // Final design check, item 8: "Read a document" stands in the same column as "Check what will be sent",
             // 8 px under it, while the panel is closed.
             readingButton={reading.open ? undefined : <ReadingToggleButton t={t} onToggle={reading.onToggle} />}
-          />
-          {/* Final design check, item 6: the Hindi typing switch sits under the order box as one line, "Type Hindi
-              with English letters · Off", its help behind "How it works". */}
-          {p.hindiSound === undefined ? null : (
-            <div style={{ margin: '16px 0', maxWidth: '100%', minWidth: 0 }}>
+            // Final design check, item 6: the one-line Hindi typing switch sits immediately under the order box,
+            // before the bare facts and the buttons, its help behind "How it works" (review 24, Sol 3).
+            underOrder={p.hindiSound === undefined ? undefined : (
               <HindiSoundToggle
                 t={t}
                 on={p.hindiSound.on === true}
@@ -2196,8 +2199,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 onConvert={p.hindiSound.convertLastField}
                 compact
               />
-            </div>
-          )}
+            )}
+          />
           <ReadingPanel
             t={t}
             open={reading.open}
@@ -2805,7 +2808,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               <DocTypeExport t={t} definition={definition} exporter={exporter}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
-              {notesPanel}
+              {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
+                  24, Sol 2). */}
+              <NotesFramingContext.Provider value={exporter.gate.canExport ? NOTES_OPEN_FRAMING : NOTES_BLOCKED_FRAMING}>
+                {notesPanel}
+              </NotesFramingContext.Provider>
             </>
           )}
 

@@ -157,4 +157,26 @@ describe('the notes before a download', () => {
     expect(screen.queryByRole('heading', { name: '1 optional item' })).toBeNull()
     expect(screen.getByRole('region', { name: '1 optional item' })).toBeInTheDocument()
   })
+
+  // Review 24, Sol 2: the blocked state alone chooses the heading, and a card of the notes left behind alone takes
+  // no heading of its own, so it can never say "You can still download" beside a closed Download.
+  it('never heads a blocked card "You can still download", even when only the notes left behind remain', () => {
+    const left = note({ key: 'left-one', place: 'Facts, paragraph 3', itemId: 'f-3' })
+    const blocked = { blocked: true, headingInFold: false }
+    const view = render(
+      <NotesFramingContext.Provider value={blocked}>
+        <NotesBeforeDownloadPanel notes={[]} left={[left]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+      </NotesFramingContext.Provider>,
+    )
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.queryByText(/items? to review/)).toBeNull()
+    expect(screen.queryByText(/You can still download/)).toBeNull()
+    expect(screen.getByRole('region', { name: 'Notes you left' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show the notes you left (1)' })).toBeInTheDocument()
+    view.unmount()
+    // Unblocked, a card of left notes alone no longer says "0 items to review · You can still download" either.
+    renderPanel({ notes: [], left: [left] })
+    expect(screen.queryByText(/items? to review/)).toBeNull()
+    expect(screen.getByRole('region', { name: 'Notes you left' })).toBeInTheDocument()
+  })
 })

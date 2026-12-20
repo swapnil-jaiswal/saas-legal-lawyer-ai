@@ -16,7 +16,7 @@
 // "Reading | Edit" switch beside an Outline button that opens the outline in a SideSheet, with "View citations" in
 // that sheet and the note on the reading view at its foot; on a laptop "Review <section>" and "Draft the next
 // section" stand in one row with an 8 px gap and the outline is a rail on the white card ground (paperSheet.css).
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
@@ -700,36 +700,60 @@ export interface DraftViewSwitchProps {
   compact?: boolean;
 }
 
-// The view a switch was just pressed for (review 22, Sol 4). On a phone the switch of each view is drawn in a
-// different place, so pressing it removes the pressed button; the switch drawn for the new view then takes the focus
-// on its pressed half, so the keyboard is never left on the page's body.
-let switchedTo: DraftView | null = null;
+// The half whose button held the focus when its switch went (review 22, Sol 4; review 24, Sol 1). A switch that
+// unmounts while one of its buttons has the focus — a press that moves the switch to the new view's place, or a
+// change of the screen's width that moves it between the phone's row and the laptop's place above the paper — hands
+// that half to the switch that mounts in the same commit, which puts the focus on the equivalent button. The handoff
+// lives only until the end of that commit: when no other switch takes it, nothing is kept, so a later change of view
+// or width never pulls the keyboard back on its own.
+interface SwitchHandoff {
+  half: DraftView;
+  token: number;
+}
+let switchHandoff: SwitchHandoff | null = null;
+let switchHandoffSeq = 0;
 
 export function DraftViewSwitch({ view, onView, compact = false }: DraftViewSwitchProps) {
   const t = useT();
   const height = compact ? 48 : 44;
-  const pressedRef = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    if (switchedTo !== view) return;
-    switchedTo = null;
-    const active = globalThis.document.activeElement;
-    if (active !== null && active !== globalThis.document.body && active.isConnected) return;
-    pressedRef.current?.focus();
-  }, [view]);
+  const readingRef = useRef<HTMLButtonElement | null>(null);
+  const editRef = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const reading = readingRef.current;
+    const edit = editRef.current;
+    const pending = switchHandoff;
+    switchHandoff = null;
+    if (pending !== null) {
+      const active = globalThis.document.activeElement;
+      if (active === null || active === globalThis.document.body) {
+        (pending.half === 'sheet' ? reading : edit)?.focus();
+      }
+    }
+    return () => {
+      const active = globalThis.document.activeElement;
+      const half: DraftView | null = active === reading ? 'sheet' : active === edit ? 'cards' : null;
+      if (half === null) return;
+      switchHandoffSeq += 1;
+      const token = switchHandoffSeq;
+      switchHandoff = { half, token };
+      queueMicrotask(() => {
+        if (switchHandoff !== null && switchHandoff.token === token) switchHandoff = null;
+      });
+    };
+  }, []);
   const press = (next: DraftView): void => {
-    switchedTo = next === view ? null : next;
-    onView(next);
+    if (next !== view) onView(next);
   };
   return (
     <div className="draft-view-switch" data-compact={compact ? 'true' : 'false'}
       role="group" aria-label={t('stagesix_paper.view_reading')}>
       <button type="button" style={{ minHeight: height }} aria-pressed={view === 'sheet'}
-        ref={view === 'sheet' ? pressedRef : undefined}
+        ref={readingRef}
         aria-label={t('stagesix_paper.view_reading')} onClick={() => press('sheet')}>
         {compact ? t('design_p.reading') : t('stagesix_paper.view_reading')}
       </button>
       <button type="button" style={{ minHeight: height }} aria-pressed={view === 'cards'}
-        ref={view === 'cards' ? pressedRef : undefined}
+        ref={editRef}
         aria-label={t('stagesix_paper.view_edit')} onClick={() => press('cards')}>
         {compact ? t('design_p.edit') : t('stagesix_paper.view_edit')}
       </button>

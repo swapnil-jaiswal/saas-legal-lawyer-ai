@@ -411,6 +411,22 @@ describe('the check and download layout (decision 6.9)', () => {
     expect(screen.getByRole('heading', { name: '1 item to review · You can still download' })).toBeInTheDocument()
   })
 
+  // Review 24, Sol 2: on a laptop, while anything blocks, a card holding only the notes left behind takes no
+  // heading of its own and never says "You can still download" beside a closed Download.
+  it('never heads a blocked laptop card "You can still download" when only the notes left behind remain', () => {
+    const left: DownloadNote = {
+      key: 'left-one', kind: 'part_missing', place: 'Verification', sectionId: 'verification', itemId: null,
+      detail: 'verification', fingerprint: '0123'.repeat(4), document: 'petition',
+    }
+    const notesView = <NotesBeforeDownloadPanel notes={[]} left={[left]} onOpen={vi.fn()} onLeave={vi.fn()}
+      onRestore={vi.fn()} />
+    render(<ExportPanel {...PANEL} gate={mixedGate} notesCount={0} notes={notesView} />)
+    const card = screen.getByRole('region', { name: 'Notes you left' })
+    expect(within(card).queryByRole('heading')).toBeNull()
+    expect(screen.queryByText(/You can still download/)).toBeNull()
+    expect(screen.queryByText(/items? to review/)).toBeNull()
+  })
+
   it('shows the receipt after a download, with the file name, and not before', () => {
     const view = render(<ExportPanel {...PANEL} />)
     expect(screen.queryByRole('status')).not.toBeInTheDocument()

@@ -425,3 +425,30 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await expect(page.locator('.paper-sheet__bar')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reading view' })).toHaveText('Reading view');
 });
+
+// Review 24, Sol 1: on a phone in the Reading view the switch lives in the paper's top row; on a laptop it stands
+// above the paper. Crossing the laptop breakpoint with a half focused keeps the focus on the same half, never BODY.
+test('the Reading | Edit switch keeps the focus across the laptop breakpoint', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented resize focus writ');
+  await enterMatter(page, world);
+  await addAuthority(page);
+  await draftFactsAndRead(page, world);
+  const phoneRow = page.locator('.paper-sheet__bar');
+  await phoneRow.getByRole('button', { name: 'Reading view' }).focus();
+  await expect(phoneRow.getByRole('button', { name: 'Reading view' })).toBeFocused();
+  // Widening past the breakpoint moves the switch above the paper: the Reading half there takes the focus.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.paper-sheet__bar')).toHaveCount(0);
+  const laptopReading = page.getByRole('button', { name: 'Reading view' });
+  await expect(laptopReading).toBeFocused();
+  expect(await page.evaluate<string>('document.activeElement ? document.activeElement.tagName : ""')).toBe('BUTTON');
+  // Narrowing again puts it back on the phone row's Reading half.
+  await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+  await expect(page.locator('.paper-sheet__bar').getByRole('button', { name: 'Reading view' })).toBeFocused();
+  expect(await page.evaluate<string>('document.activeElement ? document.activeElement.tagName : ""')).toBe('BUTTON');
+});

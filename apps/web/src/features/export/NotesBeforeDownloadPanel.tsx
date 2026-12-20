@@ -168,21 +168,29 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = ({ no
   const headingId = useId()
   const leftId = useId()
   if (notes.length === 0 && left.length === 0) return null
-  // While anything blocks the download the notes are headed as they are on the phone: plain optional items.
-  const optional = framing.blocked && notes.length > 0
+  // While anything blocks the download the notes are headed as they are on the phone: plain optional items. The
+  // blocked state alone chooses the heading; the count only comes from the open notes, so a card holding only the
+  // notes left behind takes no heading of its own and is named by that list (review 24, Sol 2).
+  const optional = framing.blocked
+  const count = notes.length
   const heading = optional
-    ? t(notes.length === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many', { count: String(notes.length) })
-    : t(notes.length === 1 ? 'polish_q2.notes.heading_one' : 'polish_q2.notes.heading_many', { count: String(notes.length) })
+    ? t(count === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many', { count: String(count) })
+    : t(count === 1 ? 'polish_q2.notes.heading_one' : 'polish_q2.notes.heading_many', { count: String(count) })
+  // The fold's own title is the heading while the fold is drawn; otherwise the card draws its heading only when it
+  // has open notes to head, and a card of the left notes alone is named by their list.
+  const headingShown = !framing.headingInFold && count > 0
+  const sectionName = framing.headingInFold ? heading
+    : headingShown ? undefined : t('notes_before_download.left_label')
   return (
     <section className="card notes-before-download" style={{ ...sectionStyle, padding: 16 }}
-      aria-label={framing.headingInFold ? heading : undefined}
-      aria-labelledby={framing.headingInFold ? undefined : headingId}>
+      aria-label={sectionName}
+      aria-labelledby={headingShown ? headingId : undefined}>
       {/* One summary line, no defensive copy: the count and the way out (Fable 2 = Astra 6). */}
-      {framing.headingInFold ? null : (
+      {headingShown ? (
         <h2 className="section-title" style={headingStyle} id={headingId}>
           {heading}
         </h2>
-      )}
+      ) : null}
       {notes.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('notes_before_download.list_label')}>
           {notes.map((note) => (

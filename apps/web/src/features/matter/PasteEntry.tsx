@@ -52,7 +52,10 @@ const sendNoteStyle: CSSProperties = { margin: '0 0 4px', fontSize: 14 };
 // The paste screen. Every value arrives as a prop and every action leaves as a prop, so the
 // workspace alone decides what a review means. The review button is offered only when there is a
 // party to name and the preview in hand still matches the text.
-type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode };
+// A slot handed in under the order field (the Brief's one-line Hindi typing switch) stands between the order box and
+// the bare facts, before every button of the card (review 24, Sol 3 and DeepSeek m1).
+type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode;
+  underOrder?: ReactNode };
 
 // A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
 // named yet counts for nothing, so the review stays closed and the same reason shows as for an empty register.
@@ -60,7 +63,7 @@ export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
   parties.some((party) => party.name.trim() !== '');
 
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
-  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile, readingButton }: PasteEntryOwnProps) => {
+  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile, readingButton, underOrder }: PasteEntryOwnProps) => {
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -169,6 +172,10 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           </div>
         ) : null}
       </div>
+
+      {underOrder === undefined ? null : (
+        <div style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 12px' }}>{underOrder}</div>
+      )}
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={factsId}>

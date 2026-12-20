@@ -168,6 +168,10 @@ export const ExportPanel: FC<ExportPanelProps & {
     }
     previousExport.current = lastExportAt;
   }, [lastExportAt, fileNamePreview]);
+  // The notes fold on a phone only while anything blocks and there is a count and a panel to fold; the heading is
+  // handed to the fold only when the fold is really drawn (review 24, Sol 2 and DeepSeek m2).
+  const foldNotes = phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null;
+  const framing = !gate.canExport ? (foldNotes ? NOTES_BLOCKED_FOLD : NOTES_BLOCKED) : NOTES_OPEN;
 
   return (
     <>
@@ -179,8 +183,8 @@ export const ExportPanel: FC<ExportPanelProps & {
       {/* On a phone, while anything blocks the file, the notes card folds behind its count: the red panel and the way
           to fix it stand first, and the optional notes stay one tap away. On a laptop the notes stay in sight, headed
           with the same count of optional items as the phone's fold (final design check, item 3). */}
-      <NotesFramingContext.Provider value={!gate.canExport ? (phone ? NOTES_BLOCKED_FOLD : NOTES_BLOCKED) : NOTES_OPEN}>
-        {phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null ? (
+      <NotesFramingContext.Provider value={framing}>
+        {foldNotes ? (
           <div className="check-notes-fold">
             <Fold
               title={t((notesCount ?? 0) === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many',
