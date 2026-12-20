@@ -71,6 +71,7 @@ import { polishQ5Words } from './polish_q5'
 import { polishDueDraftsWords } from './polish_due_drafts'
 import { polishQWords } from './polish_q'
 import { adminWords } from './admin'
+import { stayTitleWords } from './stay_title'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -144,4 +145,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   polish_due_drafts: polishDueDraftsWords,
   polish_q: polishQWords,
   admin: adminWords,
+  stay_title: stayTitleWords,
 }
