@@ -27,7 +27,7 @@ export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: s
 export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean }
 export type InterviewKey =
   | 'territorial_jurisdiction' | 'maintainability_alternative_remedy' | 'delay' | 'earlier_proceedings'
-  | 'necessary_parties' | 'urgency' | 'deponent_authority';
+  | 'necessary_parties' | 'urgency' | 'deponent_authority' | 'appeal_late';
 export interface InterviewAnswer { key: InterviewKey; answer: string; notApplicable: boolean; answeredAt: IsoDateTime }
 export interface ImpugnedOrder { text: string; date: IsoDate | null; authority: string; reference: string }
 // A document type is a definition id, so any id the registry holds is a DocumentId. The two version 1 ids stay named

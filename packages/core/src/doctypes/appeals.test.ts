@@ -9,9 +9,11 @@ import { buildPart } from '../parts'
 import { buildIndexPlan, listedAnnexures } from '../indexPlan'
 import { resolveExportRefs } from '../exportRefs'
 import { COURT_TEMPLATE_DATA } from '../templateData'
+import { parseMatterBody } from '../matterOps'
+import { exportGate } from '../exportGate'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { CaseDocument } from '../document'
-import type { PartValues } from '../export'
+import type { AnnexureReport, PartValues } from '../export'
 
 const KEY = /^[a-z][a-z0-9_]{0,39}$/
 // The structural rules every definition keeps, checked here without the registry so this file stands alone.
@@ -145,18 +147,22 @@ describe('appeal definitions', () => {
     }
   })
 
-  it('asks whether the appeal is late and suggests condonation only when the answer is yes', () => {
+  it('asks whether the appeal is late with a typed interview key, and suggests condonation only when it is late', () => {
     for (const d of APPEAL_DEFINITIONS) {
       expect(d.questions.find((q) => q.key === 'appeal_late')).toEqual({
-        key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: null,
+        key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: 'appeal_late',
       })
     }
-    const matter = (answer: string | null): MatterBodyV1 => ({
+    const base: MatterBodyV1 = {
       kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
       stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [],
-      interview: answer === null ? [] : [{ key: 'appeal_late' as never, answer, notApplicable: false,
-        answeredAt: '2099-01-01T10:00:00.000Z' }],
       sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+      docTypeId: 'first_appeal', interview: [],
+    }
+    const matter = (answer: string | null): MatterBodyV1 => ({
+      ...base,
+      interview: answer === null ? [] : [{ key: 'appeal_late', answer, notApplicable: false,
+        answeredAt: '2099-01-01T10:00:00.000Z' }],
     })
     expect(suggestedApplicationsFor('first_appeal', matter('Yes'))).toEqual(['condonation_application'])
     expect(suggestedApplicationsFor('first_appeal', matter('No'))).toEqual([])
@@ -164,7 +170,71 @@ describe('appeal definitions', () => {
     expect(suggestedApplicationsFor('petition', matter('Yes'))).toEqual([])
   })
 
-  it('prints the court fee where the appeal particulars print, and lists only one annexure for an appeal', () => {
+  it('reads a typed answer that begins with yes, and stores and reads it through parseMatterBody', () => {
+    const stored = {
+      kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [],
+      sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+      docTypeId: 'first_appeal',
+      interview: [{ key: 'appeal_late', answer: 'Yes, 40 days late', notApplicable: false,
+        answeredAt: '2099-01-01T10:00:00.000Z' }],
+    } as Record<string, unknown>
+    const r = parseMatterBody(stored)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.matter.interview[0]?.key).toBe('appeal_late')
+    expect(suggestedApplicationsFor('first_appeal', r.matter)).toEqual(['condonation_application'])
+    const no = parseMatterBody({ ...stored, interview: [{ key: 'appeal_late', answer: 'No, in time',
+      notApplicable: false, answeredAt: '2099-01-01T10:00:00.000Z' }] })
+    expect(no.ok).toBe(true)
+    if (no.ok) expect(suggestedApplicationsFor('first_appeal', no.matter)).toEqual([])
+    for (const answer of ['yes', 'Yes.', 'Y', 'true', 'हाँ', 'Yes, 40 days late']) {
+      const late = parseMatterBody({ ...stored, interview: [{ key: 'appeal_late', answer,
+        notApplicable: false, answeredAt: '2099-01-01T10:00:00.000Z' }] })
+      expect(late.ok, answer).toBe(true)
+      if (late.ok) expect(suggestedApplicationsFor('first_appeal', late.matter), answer).toEqual(['condonation_application'])
+    }
+    for (const answer of ['no', 'not late', 'yesterday', '']) {
+      const late = parseMatterBody({ ...stored, interview: [{ key: 'appeal_late', answer,
+        notApplicable: false, answeredAt: '2099-01-01T10:00:00.000Z' }] })
+      expect(late.ok, answer).toBe(true)
+      if (late.ok) expect(suggestedApplicationsFor('first_appeal', late.matter), answer).toEqual([])
+    }
+  })
+
+  it('blocks the export when the required court fee is missing, and passes once it is stated', () => {
+    const base: MatterBodyV1 = {
+      kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, facts: [], chronology: [], annexures: [],
+      interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+      docTypeId: 'first_appeal',
+      caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'No. 1',
+        advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: 'Appellant',
+        deponent: 'Invented Person', place: 'Invented Town', date: '1 January 2099' },
+      parties: [
+        { id: 'p-1', role: 'petitioner', order: 1, name: 'Invented Appellant', aliases: [], description: '' },
+        { id: 'p-2', role: 'respondent', order: 2, name: 'Invented Respondent', aliases: [], description: '' },
+      ],
+    }
+    const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+    const report: AnnexureReport = { items: [], complete: true }
+    const gate = (fieldValues?: Record<string, string>) => exportGate({
+      matter: { ...base, ...(fieldValues === undefined ? {} : { fieldValues }) } as MatterBodyV1,
+      template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+      annexures: report, importPending: false, defects: [], documentId: 'first_appeal',
+    })
+    const missing = gate(undefined)
+    expect(missing.canExport).toBe(false)
+    expect(missing.blockedBy).toContain('appeal_particulars')
+    expect(missing.items.find((i) => i.id === 'appeal_particulars')?.detail)
+      .toEqual(['Court fee paid on the memo of appeal'])
+    const blank = gate({ court_fee: '   ' })
+    expect(blank.canExport).toBe(false)
+    const filled = gate({ court_fee: 'Rs 5,000' })
+    expect(filled.blockedBy).not.toContain('appeal_particulars')
+  })
+
+  it('prints the court fee where the appeal particulars print, and lists only the impugned annexure', () => {
     const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
       kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
       stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [],
@@ -183,10 +253,15 @@ describe('appeal definitions', () => {
       ? [block.runs.map((run) => run.text).join('')] : []))).join('\n')
     expect(text).toContain('Court fee paid on the memo of appeal: Rs 5,000')
 
-    const ann = (id: string) => ({ id, label: `Annexure ${id}`, description: `Made-up ${id}`, date: null,
+    const ann = (id: string, description: string) => ({ id, label: `Annexure ${id}`, description, date: null,
       attached: true, scanned: false })
-    expect(listedAnnexures('first_appeal', [ann('a'), ann('b')]).map((a) => a.id)).toEqual(['a'])
-    expect(listedAnnexures('petition', [ann('a'), ann('b')]).map((a) => a.id)).toEqual(['a', 'b'])
+    const list = [ann('a', 'Made-up receipt'), ann('b', 'Impugned decree dated 1 January 2099'), ann('c', 'Impugned order')]
+    expect(listedAnnexures('first_appeal', list).map((a) => a.id)).toEqual(['b'])
+    expect(listedAnnexures('fafo', list).map((a) => a.id)).toEqual(['c'])
+    expect(listedAnnexures('petition', list).map((a) => a.id)).toEqual(['a', 'b', 'c'])
+    // The reference typed in the impugned order identifies the annexure too.
+    expect(listedAnnexures('first_appeal', list, { impugnedOrder: { text: 'x', date: null, authority: '',
+      reference: 'Made-up receipt' } }).map((a) => a.id)).toEqual(['a', 'b'])
     expect(doc.warnings.some((w) => w.code === 'section_not_printed')).toBe(false)
   })
 })

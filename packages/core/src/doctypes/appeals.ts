@@ -109,7 +109,7 @@ const earlierProceedingsQuestion = (): DocQuestion => ({
   interviewKey: 'earlier_proceedings',
 })
 const appealLateQuestion = (): DocQuestion => ({
-  key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: null,
+  key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: 'appeal_late',
 })
 
 interface AppealSpec {
@@ -195,19 +195,49 @@ export const suggestedAnnexuresFor = (definitionId: string): readonly { descript
   return [{ description: fromDecree ? 'Impugned decree' : 'Impugned order' }]
 }
 
-const YES_ANSWERS: ReadonlySet<string> = new Set(['yes', 'y', 'true', '1', 'haan', 'ha', 'हाँ', 'हां'])
-const saysYes = (answer: string): boolean => YES_ANSWERS.has(answer.trim().toLowerCase().replace(/[.!]$/, ''))
+// Affirmative answers, longest first so 'yes' is tried before 'y'. An answer that begins with one of these and
+// then ends or breaks (a space, a comma, a full stop) is an affirmative: "Yes, 40 days late" is a late appeal.
+const YES_ANSWERS: readonly string[] = ['yes', 'true', 'haan', 'हाँ', 'हां', '1', 'y', 'ha']
+const saysYes = (answer: string): boolean => {
+  const text = answer.trim().toLowerCase().replace(/^[\s"'([-]+/, '')
+  for (const word of YES_ANSWERS) {
+    if (!text.startsWith(word)) continue
+    const rest = text.slice(word.length)
+    if (rest === '' || !/^[\p{L}\p{N}]/u.test(rest)) return true
+  }
+  return false
+}
 
 /** True when the advocate answered the appeal_late question in the affirmative. */
 export const isAppealLate = (definitionId: string, matter: Pick<MatterBodyV1, 'interview' | 'questions'>): boolean => {
   const definition = appealById(definitionId)
   if (definition === undefined) return false
-  const direct = matter.interview.find((entry) => (entry.key as string) === 'appeal_late' && !entry.notApplicable)
+  const direct = matter.interview.find((entry) => entry.key === 'appeal_late' && !entry.notApplicable)
   if (direct !== undefined && direct.answer.trim() !== '') return saysYes(direct.answer)
   const asked = definition.questions.find((question) => question.key === 'appeal_late')
   const answered = matter.questions.find((question) => question.status === 'answered'
     && question.answer !== null && (question.factKey === 'appeal_late' || question.text === asked?.label))
   return answered?.answer !== null && answered?.answer !== undefined && saysYes(answered.answer)
+}
+
+/** True when an annexure is the impugned order or decree an appeal lists: its suggested description, or the
+ *  reference the advocate typed in the impugned order, matches what the annexure says it is. */
+export const isImpugnedAnnexure = (
+  definitionId: string,
+  annexure: { description: string },
+  impugned: Pick<NonNullable<MatterBodyV1['impugnedOrder']>, 'reference'> | null = null,
+): boolean => {
+  const suggested = suggestedAnnexuresFor(definitionId)
+  if (suggested.length === 0) return false
+  const desc = annexure.description.trim().toLowerCase().replace(/\s+/g, ' ')
+  for (const one of suggested) {
+    const want = one.description.toLowerCase()
+    const kind = want.replace('impugned ', '')
+    if (desc === want || desc.startsWith(want)) return true
+    if (desc.includes('impugned') && kind !== '' && desc.includes(kind)) return true
+  }
+  const reference = (impugned?.reference ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+  return reference !== '' && (desc === reference || desc.includes(reference))
 }
 
 /** The applications the app suggests for this draft: condonation of delay only when the appeal is late. */

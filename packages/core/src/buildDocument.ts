@@ -684,7 +684,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   for (const slot of slots) {
     const section = slotSection(slot);
     if (section !== null) body.push(section);
-    if (slot.kind === 'part' && slot.part === 'memo_of_parties') {
+    if (slot.kind === 'part' && slot.part === 'memo_of_parties' && section !== null) {
       const particulars = appealParticularsSection();
       if (particulars !== null) body.push(particulars);
     }

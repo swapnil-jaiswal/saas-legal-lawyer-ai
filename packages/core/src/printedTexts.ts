@@ -233,7 +233,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   if (printsIndex(definition, template) && listsAnnexures(document)) {
     // The columns are the writer's own, so a field the index does not print is not read.
     const fields = fieldsOfColumns(template?.index?.columns, INDEX_COLUMN_FIELD, ['label', 'description', 'date'] as const);
-    listedAnnexures(document, m.annexures).forEach((annexure, at) => {
+    listedAnnexures(document, m.annexures, m).forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;
       for (const field of fields) {
         // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.
