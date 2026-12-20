@@ -228,6 +228,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const [linkNotice, setLinkNotice] = useState<Line | null>(null);
   const [addingLink, setAddingLink] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
+  const manualButtonRef = useRef<HTMLButtonElement>(null);
+  const wasManualOpen = useRef(false);
   const [manualError, setManualError] = useState<string | null>(null);
 
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
@@ -254,6 +256,16 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   // Item 14: after a search that found judgments on a phone, the keyboard goes down (the field that had the focus
   // lets it go) and the "Search results" heading comes to the top, so the first authority is on the screen. On a
   // laptop the results already stand beside the search box and the page stays where it is.
+  useEffect(() => {
+    if (manualOpen) {
+      wasManualOpen.current = true;
+      return;
+    }
+    if (!wasManualOpen.current) return;
+    wasManualOpen.current = false;
+    manualButtonRef.current?.focus();
+  }, [manualOpen]);
+
   useEffect(() => {
     if (landAtResults === 0 || landAtResults === landedAt.current || wide) return;
     landedAt.current = landAtResults;
@@ -525,7 +537,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       </section>
 
       {onManualConfirm === undefined ? null : (
-        <section className="card" style={{ padding: '0 16px 16px' }}>
+        <section className="card" style={{ padding: '0 16px 16px' }}
+          aria-label={manualOpen ? t('authorities.manual.open') : undefined}>
           {manualError !== null ? <p role="alert" style={alertStyle}>{manualError}</p> : null}
           {manualOpen ? (
             <ManualConfirmForm
@@ -550,7 +563,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
               onCancel={() => { setManualOpen(false); setManualError(null); }}
             />
           ) : (
-            <button type="button" onClick={() => { setManualError(null); setManualOpen(true); }}>
+            <button ref={manualButtonRef} type="button" onClick={() => { setManualError(null); setManualOpen(true); }}>
               {t('authorities.manual.open')}
             </button>
           )}

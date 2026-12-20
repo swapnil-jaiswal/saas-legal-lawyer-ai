@@ -69,6 +69,10 @@ export const ManualConfirmForm = ({ citation, onConfirm, onCancel }: ManualConfi
   const alertRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
+    citationRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
     if (problem === null) return;
     const field = problem.kind === 'citation' ? citationRef.current
       : problem.kind === 'passage' || problem.kind === 'passage_too_long' ? passageRef.current
@@ -98,9 +102,15 @@ export const ManualConfirmForm = ({ citation, onConfirm, onCancel }: ManualConfi
 
   const problemId = `${id}-problem`;
   const belongsTo = (kinds: readonly (ManualConfirmationProblem | 'citation')[]): boolean => problem !== null && kinds.includes(problem.kind);
-  const errorFor = (kinds: readonly (ManualConfirmationProblem | 'citation')[]): {
-    'aria-invalid'?: true; 'aria-describedby'?: string } => (belongsTo(kinds)
-      ? { 'aria-invalid': true, 'aria-describedby': problemId } : {});
+  const errorFor = (kinds: readonly (ManualConfirmationProblem | 'citation')[],
+    hints: readonly string[] = []): {
+    'aria-invalid'?: true; 'aria-describedby'?: string } => {
+    const describedBy = belongsTo(kinds) ? [...hints, problemId] : hints;
+    return {
+      ...(belongsTo(kinds) ? { 'aria-invalid': true as const } : {}),
+      ...(describedBy.length === 0 ? {} : { 'aria-describedby': describedBy.join(' ') }),
+    };
+  };
 
   return (
     <form onSubmit={submit} noValidate aria-labelledby={`${id}-heading`} style={formStyle}>
@@ -138,8 +148,7 @@ export const ManualConfirmForm = ({ citation, onConfirm, onCancel }: ManualConfi
           rows={6}
           style={controlStyle}
           onChange={(event) => { setPassage(event.target.value); changed(); }}
-          aria-describedby={`${id}-passage-hint`}
-          {...errorFor(['passage', 'passage_too_long'])}
+          {...errorFor(['passage', 'passage_too_long'], [`${id}-passage-hint`])}
         />
         <p id={`${id}-passage-hint`} className="muted" style={hintStyle}>
           {t('authorities.manual.passage_hint')}
@@ -171,9 +180,9 @@ export const ManualConfirmForm = ({ citation, onConfirm, onCancel }: ManualConfi
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => { setSourceUrl(event.target.value); changed(); }}
-          {...errorFor(['source_url'])}
+          {...errorFor(['source_url'], [`${id}-source-hint`])}
         />
-        <p className="muted" style={hintStyle}>{t('authorities.manual.source_hint')}</p>
+        <p id={`${id}-source-hint`} className="muted" style={hintStyle}>{t('authorities.manual.source_hint')}</p>
       </div>
       <div style={{ ...choiceRowStyle, marginBottom: 14 }}>
         <input

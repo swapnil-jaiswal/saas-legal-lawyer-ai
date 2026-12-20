@@ -98,7 +98,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
 
   return (
     <li style={cardStyle}>
-      <span style={annexureLabelStyle}>{annexure.label}</span>
+      <span id={`${fieldId}-label`} style={annexureLabelStyle}>{annexure.label}</span>
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-description`}>
@@ -129,6 +129,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
         <select
           id={`${fieldId}-application`}
           style={controlStyle}
+          aria-describedby={`${fieldId}-label`}
           value={(() => {
             const named = typeof annexure.application === 'string' ? annexure.application.trim() : '';
             return named !== '' && applicationIds.includes(named) ? named : defaultApplication;

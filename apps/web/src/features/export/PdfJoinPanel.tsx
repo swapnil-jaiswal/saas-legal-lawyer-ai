@@ -431,7 +431,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   };
 
   const applicationSelect = (key: string, value: string, change: (next: string) => void,
-    ids: readonly string[]) => (
+    ids: readonly string[], rowHeadingId: string) => (
     <div style={fieldStyle}>
       <label style={labelStyle} htmlFor={`${id}-application-${elementKey(key)}`}>
         {t('pdf_join.filed_with')}
@@ -441,6 +441,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
         style={controlStyle}
         value={value}
         disabled={busy}
+        aria-describedby={rowHeadingId}
         onChange={(event: ChangeEvent<HTMLSelectElement>) => change(event.target.value)}
       >
         {ids.map((applicationId) => (
@@ -899,11 +900,13 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       <input
         id={`${id}-${key}`}
         type="checkbox"
+        style={{ boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 }}
         checked={checked}
         disabled={busy}
         onChange={(event: ChangeEvent<HTMLInputElement>) => change(event.target.checked)}
       />
-      <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${id}-${key}`}>{words}</label>
+      <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center',
+        minHeight: 'var(--tap-min, 44px)' }} htmlFor={`${id}-${key}`}>{words}</label>
     </div>
   );
 
@@ -936,8 +939,8 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
               <p style={lineStyle}>{t('pdf_join.order_note')}</p>
               <ul style={listStyle}>
                 <li style={rowStyle} key="main">
-                  <h3 className="section-title" style={rowHeadingStyle}>{draftTitle}</h3>
-                  {applicationSelect(MAIN_PART_KEY, mainApplication, sendMainApplication, mainApplicationIds)}
+                  <h3 id={`${id}-part-main`} className="section-title" style={rowHeadingStyle}>{draftTitle}</h3>
+                  {applicationSelect(MAIN_PART_KEY, mainApplication, sendMainApplication, mainApplicationIds, `${id}-part-main`)}
                   {fileBox(MAIN_PART_KEY, t('pdf_join.main_file'))}
                 </li>
                 {ordered.map((annexure, at) => (
@@ -968,10 +971,13 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                       move(fromAt, toAt);
                     }}
                   >
-                    <h3 className="section-title" style={rowHeadingStyle}>{annexure.label}</h3>
+                    <h3 id={`${id}-part-${elementKey(annexure.id)}`} className="section-title" style={rowHeadingStyle}>
+                      {annexure.label}
+                    </h3>
                     {annexure.description === '' ? null : <p style={lineStyle}>{annexure.description}</p>}
-                    {applicationSelect(annexure.id, effectiveApplication(annexure.application, docType),
-                      (next) => sendAnnexureApplication(annexure.id, next), annexureApplicationIds)}
+                    {applicationSelect(annexure.id, effectiveApplication(annexure.application, effectiveDocType),
+                      (next) => sendAnnexureApplication(annexure.id, next), annexureApplicationIds,
+                      `${id}-part-${elementKey(annexure.id)}`)}
                     {fileBox(annexure.id, t('pdf_join.annexure_file', { label: annexure.label }))}
                     {facts[annexure.id] === undefined
                       ? <p style={lineStyle}>{t('pdf_join.missing', { label: annexure.label })}</p>
@@ -1098,14 +1104,18 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                 type="button"
                 style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                 disabled={!canMake}
+                aria-describedby={
+                  [report.blocked ? `${id}-blocked` : null, overParts || overPages ? `${id}-over-limits` : null]
+                    .filter((one): one is string => one !== null).join(' ') || undefined
+                }
                 onClick={() => { void make(); }}
               >
                 <Icon name="paperclip" size={18} />
                 {t('pdf_join.download')}
               </button>
-              <p style={lineStyle}>{t('pdf_join.sign_notice')}</p>
-              {report.blocked ? <p style={lineStyle}>{t('pdf_join.blocked')}</p> : null}
-              {overParts || overPages ? <p style={lineStyle}>{t('pdf_join.over_limits')}</p> : null}
+              <p role="note" style={lineStyle}>{t('pdf_join.sign_notice')}</p>
+              {report.blocked ? <p id={`${id}-blocked`} style={lineStyle}>{t('pdf_join.blocked')}</p> : null}
+              {overParts || overPages ? <p id={`${id}-over-limits`} style={lineStyle}>{t('pdf_join.over_limits')}</p> : null}
               {busy ? <p style={lineStyle} role="status">{t('pdf_join.busy')}</p> : null}
               {changedWhileMaking ? (
                 <p style={lineStyle} role="alert">{t('pdf_join.changed_while_making')}</p>
