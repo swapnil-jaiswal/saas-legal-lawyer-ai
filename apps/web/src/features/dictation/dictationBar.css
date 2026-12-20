@@ -410,6 +410,48 @@ body[data-dictation-bar="open"] .dictation-mic {
   overflow-wrap: anywhere;
 }
 
+/* DM-1: on a phone the mic is the centre cell of the foot bar (apps/web/src/ui/AppLayout.tsx reserves the slot while
+   the body carries data-dictation-mic="on"): a 56 px navy circle raised 12 px above the bar's top edge, centred in
+   the cell, with its word under it inside the bar. The bar is 56 px tall with a 1 px top border; the container's
+   bottom stands 13 px above the safe-area line, so the circle's top sits 12 px above the bar's top edge. */
+@media (max-width: 639.98px) {
+  .dictation-mic--cell {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 13px);
+    gap: 0;
+  }
+
+  .dictation-mic--cell .dictation-mic__button {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    overflow: visible;
+  }
+
+  .dictation-mic--cell .dictation-mic__label {
+    position: absolute;
+    top: calc(100% - 1px);
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 80px;
+    color: var(--ink-soft);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 12px;
+    white-space: nowrap;
+  }
+
+  /* Undo insert and the nudge stand just above the bar, never over the Dictate circle. */
+  .dictation-mic--cell .dictation-mic__undo,
+  .dictation-mic--cell .dictation-mic__nudge {
+    position: absolute;
+    top: auto;
+    right: auto;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+  }
+}
+
 /* With the keyboard open, or on a short landscape screen, a smaller mic stands at the side so it does not hide the
    line being typed; its word stays for screen readers only. */
 .dictation-mic--compact {
@@ -479,10 +521,7 @@ body[data-dictation-bar="open"] .dictation-mic {
   text-align: center;
 }
 
-/* The page keeps room at its foot so the mic never sits over its last lines. */
-body[data-dictation-mic="on"] .app-layout__main {
-  padding-bottom: 112px;
-}
+/* The page keeps room at its foot so the raised mic never sits over its last lines. */
 
 /* Stop, where the mic was: a wide red button at the foot of the listening bar on a phone or tablet. */
 /* Stop stays in view at the foot of the bar even when the bar scrolls inside itself (a short landscape screen). */

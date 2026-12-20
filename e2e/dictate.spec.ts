@@ -550,7 +550,14 @@ test('at 375 px the mic stands at the foot and Stop takes its place in the liste
   const nav = await page.locator('.app-layout__nav').boundingBox();
   expect(nav, 'a phone has a bottom navigation').not.toBeNull();
   expect(nav!.y, 'the navigation stands at the foot').toBeGreaterThan(812 / 2);
-  expect(micBox.y + micBox.height, 'the mic stands above the bottom navigation').toBeLessThanOrEqual(nav!.y + 1);
+  // DM-1: the mic is the centre cell of the foot bar, a 56 px circle raised 12 px above the bar's top edge.
+  expect(micBox.width, 'the mic is a 56 px circle').toBeCloseTo(56, 0);
+  expect(nav!.y - micBox.y, 'the mic is raised 12 px above the bar').toBeGreaterThanOrEqual(10);
+  expect(nav!.y - micBox.y, 'the mic is raised 12 px above the bar').toBeLessThanOrEqual(14);
+  expect(micBox.y + micBox.height, 'the mic circle sits inside the bar').toBeLessThanOrEqual(nav!.y + nav!.height + 1);
+  // The bar has five equal cells while the draft with Dictate is open: Due, Drafts, [Dictate], Backup, Settings.
+  const cellCount = await page.locator('.app-layout__nav > *').count();
+  expect(cellCount, 'the bar keeps five cells in a draft').toBe(5);
   // The page can scroll a long way; the mic stays at the foot.
   await page.mouse.wheel(0, 2000);
   await expect(mic).toBeInViewport();

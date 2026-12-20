@@ -207,6 +207,12 @@
     border-top: 1px solid var(--line);
   }
 
+  /* DM-1: the bar reserves the centre cell for the foot mic while a draft's Dictate is drawn: five equal cells. */
+  .app-layout__nav > .app-layout__nav-slot {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
   .app-layout__nav button.app-layout__nav-item {
     position: relative;
     flex: 1 1 0;
@@ -484,11 +490,11 @@
   }
 }
 
-/* The round foot mic (features/dictation/DictationMicButton, body[data-dictation-mic="on"] while it is shown) floats
-   over the page and can cover the lower part of a focused box. The scrolling main area keeps room at its foot for the
-   mic, so the last box scrolls clear of it: the mic's height, its offset from the foot, and 16 px over. */
+/* The round foot mic (features/dictation/DictationMicButton, body[data-dictation-mic="on"] while it is shown) sits
+   raised 12 px above the foot bar (DM-1) and can cover the lower part of a focused box. The scrolling main area keeps
+   room at its foot for the bar, its raise and 16 px over. */
 body[data-dictation-mic="on"] .app-layout .app-layout__main {
-  --foot-mic-height: 72px;
+  --foot-mic-height: 56px;
   --foot-mic-offset: 12px;
   padding-bottom: calc(var(--foot-mic-height) + var(--foot-mic-offset) + 16px + env(safe-area-inset-bottom, 0px));
 }

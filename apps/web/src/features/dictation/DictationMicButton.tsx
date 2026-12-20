@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom'
 import { useT } from '../../i18n/language'
 import { useDictationBar } from './dictationBar'
 import { typingInOtherField } from './dictationFields'
-import { FOOT_BARS, readFootOffset, useTouchScreen } from './dictationScreen'
+import { FOOT_BARS, readFootOffset, usePhoneFrame, useTouchScreen } from './dictationScreen'
 import type { FootOffset } from './dictationScreen'
 
 const NUDGE_MS = 4000
@@ -33,6 +33,8 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   const bar = useDictationBar()
   const t = useT()
   const touch = useTouchScreen()
+  // A phone: the mic sits in the centre cell of the foot bar (DM-1), raised 12 px above its top edge.
+  const phone = usePhoneFrame()
   const [foot, setFoot] = useState<FootOffset>(() => readFootOffset())
   const footRef = useRef(foot)
   footRef.current = foot
@@ -158,9 +160,14 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   if (bar === null || typeof document === 'undefined' || !draftFront) return null
 
   const writing = bar.phase === 'writing'
-  const style = {
-    bottom: foot.px > 0 ? `${foot.px + 12}px` : 'calc(12px + env(safe-area-inset-bottom, 0px))',
-  } as CSSProperties
+  // The foot-bar cell: a phone with the bar at its foot and the keyboard closed. CSS places the circle in the cell
+  // (12 px above the bar's top edge); every other screen keeps the floating mic as before.
+  const cell = phone && !foot.keyboard && foot.px > 0
+  const style = cell
+    ? undefined
+    : ({
+        bottom: foot.px > 0 ? `${foot.px + 12}px` : 'calc(12px + env(safe-area-inset-bottom, 0px))',
+      } as CSSProperties)
   const nudgeText =
     nudge === 'not_a_box' ? t('dictation.mic.not_a_box') : t(touch ? 'dictation.mic.no_box_touch' : 'dictation.mic.no_box')
   // The foot Undo names the box it undoes, so on a phone the header's "Undo insert" and this one differ.
@@ -170,7 +177,11 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
 
   const mic = (
     <div
-      className={foot.keyboard ? 'dictation-mic dictation-mic--compact' : 'dictation-mic'}
+      className={[
+        'dictation-mic',
+        foot.keyboard ? 'dictation-mic--compact' : '',
+        cell ? 'dictation-mic--cell' : '',
+      ].filter((name) => name !== '').join(' ')}
       style={style}
     >
       {/* The live region is always there, empty until a nudge, so screen readers hear the words when they come. */}
