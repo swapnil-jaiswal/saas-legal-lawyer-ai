@@ -1,7 +1,8 @@
 // Phone round, items 8 and 9, on a phone held upright (390 x 844, and the case header again at 360 x 780). Only the
 // outside world is faked (fixtures/flow.ts); the app, its store and its screens are the real ones.
-//   Item 8: inside a draft the "Arzi / Sign out" bar is not drawn; the case header is one row (48 px Back, an 18 px
-//   serif title that wraps, the save status, More); the four stages are four equal columns and "Download" is whole;
+//   Item 8: inside a draft the "Arzi / Sign out" bar is not drawn; the case header's first row is a 48 px Back, an
+//   18 px serif title that wraps and More, with the save status on its own line under the title (the title width fix,
+//   phoneTitle.spec.ts); the four stages are four equal columns and "Download" is whole;
 //   Back returns to the list the draft was opened from; Sign out is in Settings, under Account.
 //   Item 9: Continue is the one resume control (no "Still open" bar on Due when it names the open draft, and the draft
 //   comes back on its stage); one date line a row; no date under the Continue card; "Add date" opens the Dates form
@@ -20,7 +21,8 @@ interface HeaderLayout {
   barShown: boolean;
   back: { top: number; bottom: number; width: number; height: number };
   title: { top: number; bottom: number; left: number; right: number; size: string; family: string; whiteSpace: string };
-  tools: { top: number; bottom: number; right: number };
+  more: { top: number; bottom: number; right: number };
+  saved: { top: number; left: number; right: number };
   tabs: { label: string; left: number; right: number; scrollWidth: number; clientWidth: number; labelHeight: number }[];
   strip: { left: number; right: number; scrollWidth: number; clientWidth: number };
   draftFront: string | null;
@@ -34,7 +36,11 @@ const headerLayout = (page: Page): Promise<HeaderLayout> => page.evaluate<Header
   const titleEl = document.querySelector('.draft-header__title');
   const title = box(titleEl);
   const style = getComputedStyle(titleEl);
-  const tools = box(document.querySelector('.draft-header__tools'));
+  // The tools give their parts to the header's grid on a phone (display: contents), so More and the save words are
+  // measured each on its own.
+  const more = box(document.querySelector('.draft-header__more > button'));
+  const savedEl = document.querySelector('.draft-header__saved');
+  const saved = box(savedEl.firstElementChild ?? savedEl);
   const strip = document.querySelector('.stage-stepper');
   const tabs = Array.from(strip.querySelectorAll('[role="tab"]')).map((tab) => {
     const label = tab.querySelector('.stage-stepper__label');
@@ -50,7 +56,8 @@ const headerLayout = (page: Page): Promise<HeaderLayout> => page.evaluate<Header
     back: { top: back.top, bottom: back.bottom, width: back.width, height: back.height },
     title: { top: title.top, bottom: title.bottom, left: title.left, right: title.right, size: style.fontSize,
       family: style.fontFamily, whiteSpace: style.whiteSpace },
-    tools: { top: tools.top, bottom: tools.bottom, right: tools.right },
+    more: { top: more.top, bottom: more.bottom, right: more.right },
+    saved: { top: saved.top, left: saved.left, right: saved.right },
     tabs,
     strip: { left: box(strip).left, right: box(strip).right, scrollWidth: strip.scrollWidth, clientWidth: strip.clientWidth },
     draftFront: document.body.getAttribute('data-draft-front'),
@@ -58,7 +65,7 @@ const headerLayout = (page: Page): Promise<HeaderLayout> => page.evaluate<Header
 })()`);
 
 for (const size of [{ width: 390, height: 844 }, { width: 360, height: 780 }] as const) {
-  test(`item 8: the case header is one row and the four stages fit at ${size.width}x${size.height}`, async ({ page }) => {
+  test(`item 8: the case header's first row holds Back, title and More, and the four stages fit at ${size.width}x${size.height}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize(size);
     await fakeWorld(page);
@@ -73,16 +80,20 @@ for (const size of [{ width: 390, height: 844 }, { width: 360, height: 780 }] as
     // A 48 px Back.
     expect(layout.back.width).toBeGreaterThanOrEqual(48);
     expect(layout.back.height).toBeGreaterThanOrEqual(48);
-    // The title: 18 px serif, wrapping, never cut.
+    // The title: 18 px serif, wrapping between words, at most two lines (the title width fix).
     expect(layout.title.size).toBe('18px');
     expect(layout.title.family.toLowerCase()).toMatch(/serif/);
     expect(layout.title.family.toLowerCase()).not.toMatch(/^(system-ui|-apple-system|inter|arial)/);
     expect(layout.title.whiteSpace).toBe('normal');
-    // One row: Back, title and the save status with More start on the same band, left to right.
+    // One row: Back, title and More start on the same band, left to right (title width fix: the save status moved
+    // from that row to its own line under the title, so the title gets the width; phoneTitle.spec.ts measures it).
     expect(layout.title.top).toBeLessThan(layout.back.bottom);
-    expect(layout.tools.top).toBeLessThan(layout.back.bottom);
+    expect(layout.more.top).toBeLessThan(layout.back.bottom);
     expect(layout.title.right).toBeLessThanOrEqual(size.width);
-    expect(layout.tools.right).toBeLessThanOrEqual(size.width);
+    expect(layout.more.right).toBeLessThanOrEqual(size.width);
+    expect(layout.saved.top).toBeGreaterThanOrEqual(layout.title.bottom - 1);
+    expect(Math.abs(layout.saved.left - layout.title.left)).toBeLessThan(2);
+    expect(layout.saved.right).toBeLessThanOrEqual(size.width);
     await expect(page.getByRole('button', { name: 'More' })).toBeVisible();
     // Four equal columns inside the strip: none cut, none scrolled, "Download" whole.
     expect(layout.tabs).toHaveLength(4);
@@ -189,24 +200,27 @@ test('item 9: one resume control, one date line a row, no date on the card, and 
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
   const card = page.locator('.continue-card');
-  await expect(card.getByRole('button', { name: `Continue: ${TITLE}` })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Continue · Brief' })).toBeVisible();
+  // Review 20: the card names the draft Continue opens; its long title wraps inside the card at phone width.
+  await expect(card.getByText(TITLE, { exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription(TITLE);
   expect(await card.innerText()).not.toMatch(/\d{4}|January|February|March|April|May|June|July|August|September|October|November|December/);
   await expectNoHorizontalScroll(page, 390, 'due');
 
   // Continue opens the draft on the stage it was last on; when it names the open draft, it is the one way back.
-  await card.getByRole('button', { name: `Continue: ${TITLE}` }).click();
+  await card.getByRole('button', { name: 'Continue · Brief' }).click();
   await page.getByRole('tab', { name: 'Draft', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
   await goDue(page);
   await expect(page.getByText(`Still open: ${TITLE}`)).toBeHidden();
   await expect(page.getByRole('button', { name: 'Back to the draft' })).toBeHidden();
-  await page.locator('.continue-card').getByRole('button', { name: `Continue: ${TITLE}` }).click();
+  await page.locator('.continue-card').getByRole('button', { name: 'Continue · Draft' }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   // Closed, then Continue again: it opens on Draft, its last stage, not on Brief, and Back returns to Due.
   await page.getByRole('button', { name: 'Back to Due' }).click();
   await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();
-  await page.locator('.continue-card').getByRole('button', { name: `Continue: ${TITLE}` }).click();
+  await page.locator('.continue-card').getByRole('button', { name: 'Continue · Draft' }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Back to Due' }).click();
   await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();

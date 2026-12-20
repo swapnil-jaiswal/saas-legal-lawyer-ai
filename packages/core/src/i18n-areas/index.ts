@@ -38,6 +38,7 @@ import { designWWords } from './design_w'
 import { designDWords } from './design_d'
 import { designEWords } from './design_e'
 import { designMWords } from './design_m'
+import { designPWords } from './design_p'
 import { designXWords } from './design_x'
 import { designYWords } from './design_y'
 import { designVWords } from './design_v'
@@ -110,6 +111,7 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   design_d: designDWords,
   design_e: designEWords,
   design_m: designMWords,
+  design_p: designPWords,
   design_x: designXWords,
   design_y: designYWords,
   design_v: designVWords,

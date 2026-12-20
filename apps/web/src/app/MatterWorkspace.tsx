@@ -402,7 +402,8 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
           {t(backTo === 'due' ? 'design_m.back_due' : 'polish_shell.back_drafts')}
         </span>
       </button>
-      {/* On a phone draftHeader.css lays Back, the title, the save status and More out as one row (item 8). */}
+      {/* On a phone draftHeader.css lays Back, the title and More out as one row, the save status on a line under the
+          title (item 8, title width fix). */}
       <div className="draft-header__row" style={draftHeaderRowStyle}>
         <div className="draft-header__main" style={draftHeaderMainStyle}>
           <h1 id="workspace-heading" className="view-heading draft-header__title" style={titleStyle}>{title}</h1>
@@ -414,7 +415,7 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
           <span className="draft-header__saved" data-room-saving={roomSaving} data-room-saved={roomSaved}>
             <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
           </span>
-          <div ref={menuRef} style={{ position: 'relative', minWidth: 0 }}>
+          <div ref={menuRef} className="draft-header__more" style={{ position: 'relative', minWidth: 0 }}>
             <button type="button" ref={buttonRef} aria-haspopup="true" aria-expanded={open} aria-controls={menuId}
               onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
               {t('polish_shell.more')}
@@ -684,7 +685,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // one leaves the focus where the advocate put it.
   const headerRef = useRef<HTMLDivElement | null>(null);
   const wide = useWide();
-  const { edits, guard, choice } = useUnsavedGuard(p.unsavedGuardRef);
+  const { edits, guard, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef);
   const [step, setStep] = useState<EntryStep>('overview');
   const [draftView, setDraftView] = useState<DraftView>(wide ? 'sheet' : 'cards');
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -1202,13 +1203,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, []);
   const focusNonceRef = useRef(0);
   const onOpenContradictionParagraph = useCallback((sectionId: string, paragraphId: string): void => {
+    // A question already open refuses this press before it changes the document or the view (review 20).
+    if (isAsking()) {
+      guard(() => { setStage('draft'); });
+      return;
+    }
     const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
     if (spec !== undefined && spec.document !== document) setDocument(spec.document);
     setDraftView('cards');
     guard(() => { setStage('draft'); });
     focusNonceRef.current += 1;
     setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current });
-  }, [document, guard, setStage]);
+  }, [document, guard, isAsking, setStage]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
   const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
@@ -1570,11 +1576,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const openNote = useCallback((note: DownloadNote): void => {
     const entry = note.sectionId === PARTY_REGISTER_PLACE || note.sectionId === IMPUGNED_ORDER_PLACE
       || note.sectionId === 'list_of_dates';
+    // A question already open refuses this press before it changes the document, the view or the place (review 20).
+    if (isAsking()) {
+      guard(() => { setStage(entry ? 'brief' : 'draft'); });
+      return;
+    }
     if (!entry && note.document !== document) setDocument(note.document);
     guard(() => { setStage(entry ? 'brief' : 'draft'); });
     if (!entry) setDraftView('cards');
     setPlaceToOpen(noteAnchor(note));
-  }, [document, guard, setDocument, setStage]);
+  }, [document, guard, isAsking, setDocument, setStage]);
   useEffect(() => {
     if (placeToOpen === null) return;
     // `document` here is the document of the draft, so the page is asked through globalThis.
@@ -1741,14 +1752,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // True while the preview on screen was made again because words were saved at Confirm and send (below).
   const [previewRemade, setPreviewRemade] = useState(false);
   const startDraft = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
-    setPreviewRemade(false);
     let asked = false;
-    guard(() => {
+    const taken = guard(() => {
       if (asked) setQueuedDraft({ sectionId, instruction });
       else if (instruction === null) generateSection(sectionId);
       else reviseSection(sectionId, instruction);
     }, undefined, sectionEdits(sectionId));
     asked = true;
+    // A press refused because a question is already open leaves the line about the preview as it is (review 20).
+    if (taken) setPreviewRemade(false);
   }, [guard, generateSection, reviseSection]);
   useEffect(() => {
     if (queuedDraft === null) return;
@@ -1767,23 +1779,31 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const { confirmSend, refreshPreview } = drafting;
   const sendPreview = drafting.preview;
   const [queuedSend, setQueuedSend] = useState<{ before: MatterBodyV1; preview: NonNullable<typeof sendPreview> } | null>(null);
+  // Why the answer to a Confirm-and-send choice sent nothing: its preview was replaced by another, or cancelled,
+  // while the choice was open. It remembers the preview on screen when it was set (none, when cancelled), and goes
+  // only when the preview changes away from that one, so a change landing in the same commit never swallows it.
+  const [sendDropped, setSendDropped] = useState<{ reason: 'replaced' | 'cancelled'; at: typeof sendPreview } | null>(null);
   const onConfirmSend = useCallback((): void => {
     if (sendPreview === null) return;
-    setPreviewRemade(false);
     const before = matter;
     const confirmed = sendPreview;
     let asked = false;
-    guard(() => {
+    const taken = guard(() => {
       if (asked) setQueuedSend({ before, preview: confirmed });
       else void confirmSend();
     }, undefined, sectionEdits(confirmed.sectionId));
     asked = true;
+    // A press refused because a question is already open leaves the line about the preview as it is (review 20).
+    if (taken) setPreviewRemade(false);
   }, [sendPreview, matter, guard, confirmSend]);
   useEffect(() => {
     if (queuedSend === null) return;
     setQueuedSend(null);
-    // Replaced by another preview, or cancelled, since its Confirm: dropped.
-    if (sendPreview !== queuedSend.preview) return;
+    // Replaced by another preview, or cancelled, since its Confirm: dropped, and the line says why.
+    if (sendPreview !== queuedSend.preview) {
+      setSendDropped({ reason: sendPreview === null ? 'cancelled' : 'replaced', at: sendPreview });
+      return;
+    }
     if (matter !== queuedSend.before) {
       refreshPreview();
       setPreviewRemade(true);
@@ -1792,6 +1812,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The line goes with the preview it was about.
   useEffect(() => {
     if (sendPreview === null) setPreviewRemade(false);
+  }, [sendPreview]);
+  // A dropped-send line goes when the preview changes again (a new preview, or none) away from the one it was set for.
+  useEffect(() => {
+    setSendDropped((current) => (current === null || current.at === sendPreview ? current : null));
   }, [sendPreview]);
   const { cancelPreview } = drafting;
   const onCancelSend = useCallback((): void => {
@@ -2555,6 +2579,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           ) : null}
           {drafting.preview !== null && previewRemade ? (
             <p role="status" className="muted" style={{ margin: '8px 0' }}>{t('design_y.preview_remade_after_save')}</p>
+          ) : null}
+          {sendDropped !== null ? (
+            <p role="status" className="muted" style={{ margin: '8px 0' }} data-send-dropped={sendDropped.reason}>
+              {t(sendDropped.reason === 'cancelled' ? 'design_n.preview_cancelled_nothing_sent' : 'design_n.preview_replaced_nothing_sent')}
+            </p>
           ) : null}
           {drafting.preview !== null ? (
             <SendPreview

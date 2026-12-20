@@ -1,19 +1,22 @@
-// The top of Due: "Continue: <last draft>" and "+ New draft", or "Start your first draft" when there are no drafts
-// (decision 6.13, item 13). One filled button is the next thing to do; the outline button beside it starts a new
-// draft. Both wrap onto their own line on a phone.
-import type { CSSProperties } from 'react';
+// The top of Due: the draft's title, then "Continue · <stage>" and "+ New draft", or "Start your first draft" when
+// there are no drafts (decision 6.13, item 13; follow-up after the phone round: the button names the stage the draft
+// opens on, and the card names the draft, review 20). One filled button is the next thing to do; the outline button
+// beside it starts a new draft. Both wrap onto their own line on a phone.
+import { useId, type CSSProperties } from 'react';
 import { useT } from '../../i18n/language';
+import { STAGES, type Stage } from '../../app/stages';
 import './home.css';
 
 export interface ContinueCardProps {
-  // The draft's Urgent mark, when the shell hands it. Its dates are not said on the card (phone round, item 9): the
-  // draft's row under Due says them once; the fields stay in the type so a caller that hands them still builds.
-  last: { id: string; title: string; dueDate?: string | null; nextDate?: string | null; urgent?: boolean } | null;
+  // The stage the draft opens on, when the shell hands it. Its dates and Urgent mark are not said on the card (phone
+  // round, item 9; final design check, item 5(a)): the draft's row under Due says them once; the fields stay in the
+  // type so a caller that hands them still builds. A draft with no stored stage opens on Brief.
+  last: { id: string; title: string; stage?: Stage; dueDate?: string | null; nextDate?: string | null; urgent?: boolean } | null;
   onContinue(id: string): void;
   onNew(): void;
 }
 
-// Labels can be long (a draft's own title), so a button never forces the row wider than the screen.
+// Labels can be long (a stage name in either language), so a button never forces the row wider than the screen.
 const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
@@ -23,10 +26,23 @@ const buttonStyle: CSSProperties = {
   textAlign: 'left',
 };
 
-const urgentLineStyle: CSSProperties = { flexBasis: '100%', margin: 0 };
+
+// The draft's own title, on a line of its own above the buttons; a long title wraps rather than widening the row.
+const titleLineStyle: CSSProperties = {
+  flexBasis: '100%',
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  minWidth: 0,
+  margin: 0,
+  overflowWrap: 'anywhere',
+};
+
+const stageLabelKey = (stage: Stage | undefined): string =>
+  (STAGES.find((entry) => entry.id === stage) ?? STAGES[0])?.labelKey ?? 'stagesix_header.stage.brief';
 
 export function ContinueCard({ last, onContinue, onNew }: ContinueCardProps) {
   const t = useT();
+  const titleId = useId();
   if (last === null) {
     return (
       <div className="continue-card">
@@ -36,26 +52,28 @@ export function ContinueCard({ last, onContinue, onNew }: ContinueCardProps) {
       </div>
     );
   }
+  const stageName = t(stageLabelKey(last.stage));
   return (
     <div className="continue-card">
+      {/* The title is the advocate's own words: shown as they came. It also describes the Continue button, so a
+          screen reader hears which draft opens, not only the stage. */}
+      <p className="continue-card__title" id={titleId} style={titleLineStyle} data-continue-title={last.id}>
+        {last.title}
+      </p>
       <button
         type="button"
         className="btn-primary continue-card__primary"
         style={buttonStyle}
+        aria-describedby={titleId}
         onClick={() => onContinue(last.id)}
       >
-        {t('stagesix_home.continue', { title: last.title })}
+        {t('design_n.continue_stage', { stage: stageName })}
       </button>
       <button type="button" className="continue-card__new" style={buttonStyle} onClick={onNew}>
         {t('design_a.new_draft')}
       </button>
-      {/* Phone round, item 9: no dates under the card. The draft's own row under Due says them, once. */}
-      {last.urgent === true ? (
-        // The Urgent mark the row carries, in words with its colour.
-        <p className="continue-card__urgent" style={urgentLineStyle}>
-          <span className="badge badge--danger" style={{ fontSize: 'var(--small-text, 13px)' }}>{t('frame.due.urgent')}</span>
-        </p>
-      ) : null}
+      {/* Phone round, item 9: no dates under the card. Final design check, item 5(a): no Urgent pill either; the
+          draft's own row under Due says both, once. */}
     </div>
   );
 }

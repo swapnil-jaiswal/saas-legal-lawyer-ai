@@ -163,8 +163,12 @@ describe('PaperSheet: Edit paragraph opens the editor in place', () => {
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
     expect(saved).toEqual([]);
     expect(box().value).toBe('Second ground. More.');
-    // Review 10 (X1, item 6): the exact sentence, as the card's test asserts it, not any status at all.
-    expect(sheet().getByRole('status')).toHaveTextContent('Arzi is drafting this section. Save when it finishes.');
+    // Review 10 (X1, item 6): the exact sentence, as the card's test asserts it, and as a status. Review 20: once the
+    // refused-save line says why, it is the one status with words; the read-only reason's status stays mounted, empty.
+    const spoken = sheet().getAllByRole('status').filter((line) => (line.textContent ?? '') !== '');
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0]).toHaveTextContent('Arzi is drafting this section. Save when it finishes.');
+    expect(sheet().queryByText('Arzi is drafting this section. You can type again when it finishes.')).toBeNull();
     // Only the busy section is locked.
     expect(editButton('Edit paragraph')).toBeEnabled();
   });

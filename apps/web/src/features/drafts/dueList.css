@@ -1,0 +1,13 @@
+/* Final design check, item 5(b): on a laptop (640 px and up, the same breakpoint as theme.css and layout.css) the
+   matter comes first and its date second; on a phone the two blocks stack and the date still reads first. The date
+   block is not drawn at all when a row has no date, hearing or Urgent mark (DueList.tsx). */
+
+@media (min-width: 640px) {
+  .due-row__matter {
+    order: 1;
+  }
+
+  .due-row__when {
+    order: 2;
+  }
+}

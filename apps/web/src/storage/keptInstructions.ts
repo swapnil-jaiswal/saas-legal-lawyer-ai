@@ -48,10 +48,12 @@ export const createKeptInstructionStore = (accountKey: string, storage: GuardedS
     }
   },
   save: (draftId, words) => {
-    const key = keptInstructionsKey(accountKey, draftId);
     const kept: Record<string, string> = {};
     for (const [sectionId, text] of Object.entries(words)) if (text.trim() !== '') kept[sectionId] = text;
     try {
+      // The key is made inside the try, as load does: an id the encoder refuses (a lone UTF-16 surrogate throws
+      // URIError) answers false, as a refusing browser does, instead of throwing (review 25).
+      const key = keptInstructionsKey(accountKey, draftId);
       if (Object.keys(kept).length === 0) {
         storage.removeItem(key);
         return storage.getItem(key) === null;

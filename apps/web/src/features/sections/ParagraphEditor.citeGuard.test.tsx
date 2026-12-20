@@ -11,6 +11,11 @@ import type { Paragraph } from '@arzi/core/matter';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { PHONE_QUERY, ParagraphEditor, resetPendingParagraphEdits } from './ParagraphEditor';
 
+// Every status line that says something. The read-only reason's status is always mounted and empty unless the box is
+// read-only (review 20), so a single status is picked by its words, with its role still asserted.
+const spokenStatuses = (): HTMLElement[] =>
+  screen.queryAllByRole('status').filter((line) => (line.textContent ?? '') !== '');
+
 // Each mark reads as its two ids, so a test can see which citation a line names.
 const renderText = (text: string): string => text.replace(/\{\{cite:([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)\}\}/g, '[$1 $2]');
 const saves: string[] = [];
@@ -194,7 +199,9 @@ describe('every reviewer probe: Save stops, and the box stays byte for byte (rev
     expect(box().value).toBe(stored);
     expect(box()).toHaveFocus();
     expect(saves).toEqual([]);
-    expect(screen.getByRole('status')).toHaveTextContent('The paragraph is back as it was saved.');
+    // Review 20: the read-only reason's status stays mounted (empty here), so the one status with words is asserted.
+    expect(spokenStatuses()).toHaveLength(1);
+    expect(spokenStatuses()[0]).toHaveTextContent('The paragraph is back as it was saved.');
     // The stored words need no storing: Save closes the box without a write.
     await click('Save');
     expect(saves).toEqual([]);
@@ -220,7 +227,8 @@ describe('every reviewer probe: Save stops, and the box stays byte for byte (rev
     expect(box()).toHaveFocus();
     expect([box().selectionStart, box().selectionEnd]).toEqual([typed.indexOf('{{cte'), typed.indexOf('{{cte') + 14]);
     expect(saves).toEqual([]);
-    expect(screen.queryByRole('status')).toBeNull();
+    // Review 20: no status says anything (the read-only reason's status stays mounted, empty).
+    expect(spokenStatuses()).toEqual([]);
     // Asked again after a change of words, the question starts closed.
     typeAll(`${typed} More.`);
     await click('Save');

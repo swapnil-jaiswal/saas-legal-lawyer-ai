@@ -1,4 +1,4 @@
-// The party register: one 64 px row per party ("Petitioner 1 · name", "masked" in small grey, one Edit at right).
+// The party register: one row per party (role line, then the name beside the brass "Masked" chip and Edit at right).
 // Edit opens the party in a side sheet for that party alone; moving and removing live in that sheet, and so does the
 // mask code (final polish). Controlled: every change leaves through onChange and nothing
 // here keeps a copy of a name. Every party's name and aliases are always masked ([[PARTY_<n>]], n = 1.. over all
@@ -17,9 +17,9 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  gap: 8,
+  flexDirection: 'column',
+  alignItems: 'stretch',
+  gap: 2,
   maxWidth: '100%',
   minHeight: 64,
   marginBottom: 0,
@@ -27,20 +27,47 @@ const cardStyle: CSSProperties = {
   borderTop: '1px solid var(--line)',
 };
 
+const roleStyle: CSSProperties = { minWidth: 0, overflowWrap: 'anywhere' };
+
 const rowMainStyle: CSSProperties = {
   display: 'flex',
   flexWrap: 'wrap',
   alignItems: 'center',
   gap: 8,
-  flex: '1 1 auto',
   minWidth: 0,
   maxWidth: '100%',
   overflowWrap: 'anywhere',
 };
 
-const nameStyle: CSSProperties = { fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' };
+// The name and its chip share the row's free width; the name gives way (wrapping inside itself) so the chip and Edit
+// keep their place on the same line at 375 px.
+const namesStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  flex: '1 1 0%',
+  minWidth: 0,
+  maxWidth: '100%',
+  overflowWrap: 'anywhere',
+};
 
-const maskStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)', color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
+const nameStyle: CSSProperties = { fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', flex: '0 1 auto' };
+
+// The masking chip: the crossed-eye icon of the send sheet and the word, in the brass of the mask tokens.
+const maskStyle: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  flex: '0 0 auto',
+  fontSize: 'var(--small-text, 13px)',
+  lineHeight: 1.4,
+  color: 'var(--brass)',
+  background: 'var(--card)',
+  border: '1px solid var(--brass)',
+  borderRadius: 4,
+  padding: '0 6px',
+  whiteSpace: 'nowrap',
+};
 
 const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -86,19 +113,23 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   const unchosen = roleText === null;
   return (
     <li className="party-row" data-role-chosen={unchosen ? 'false' : 'true'} style={cardStyle}>
+      <span className={unchosen ? 'party-row__role party-row__role--pending' : 'party-row__role'} style={roleStyle}>
+        {roleText ?? t('design_ff.role_not_chosen')}
+      </span>
       <div className="party-row__main" style={rowMainStyle}>
-        <span className={unchosen ? 'party-row__role party-row__role--pending' : 'party-row__role'}>
-          {roleText ?? t('design_ff.role_not_chosen')}
-        </span>
-        <span aria-hidden="true">·</span>
-        <span className="party-row__name" style={nameStyle}>{party.name}</span>
-        {/* Every party is masked; the row says so in small grey words and the sheet shows the code. */}
-        <span className="party-row__masked" style={maskStyle}>{t('polish_entry.masked')}</span>
+        <div className="party-row__names" style={namesStyle}>
+          <span className="party-row__name" style={nameStyle}>{party.name}</span>
+          {/* Every party is masked; the row says so in a brass chip and the sheet shows the code. */}
+          <span className="party-row__masked" style={maskStyle}>
+            <Icon name="eye-off" size={14} />
+            {t('design_p.masked')}
+          </span>
+        </div>
+        <button type="button" ref={editRef} style={editStyle} onClick={onEdit}>
+          <Icon name="pencil" size={16} />
+          {t('stagesix_parties.edit')}
+        </button>
       </div>
-      <button type="button" ref={editRef} style={editStyle} onClick={onEdit}>
-        <Icon name="pencil" size={16} />
-        {t('stagesix_parties.edit')}
-      </button>
     </li>
   );
 };
@@ -197,7 +228,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   const editingRoleChosen = editing === null ? true : editing.roleChosen !== false;
 
   return (
-    <div id="party-register" className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+    <div id="party-register" className="card party-register" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       <h3 className="section-title" style={{ margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="users" size={18} />
         {t('design_m.party_register')}

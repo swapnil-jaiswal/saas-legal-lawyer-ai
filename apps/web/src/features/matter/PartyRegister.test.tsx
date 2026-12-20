@@ -1,7 +1,8 @@
 // Expects export PartyRegister: React component taking PartyRegisterProps (apps/web/src/contract.ts) from './PartyRegister'.
 // Decision 6.5: heading "Party register"; one list item (`li.party-row`) per party, shown by `order`, with its role
-// word and number ("Petitioner 1"), its name, "masked" in small grey and one "Edit" button. The sheet shows the
-// mask label code gives it ([[PARTY_n]], n = 1.. by order) and holds "Move up", "Move down", "Remove". Edit opens a dialog with the
+// word and number ("Petitioner 1"), its name, a small brass "Masked" chip with the crossed-eye icon and one "Edit"
+// button on the name row at the right. The sheet shows the mask label code gives it ([[PARTY_n]], n = 1.. by order)
+// and holds "Move up", "Move down", "Remove". Edit opens a dialog with the
 // party's name; the name field keeps the accessible name "Name" with the longer visible words as its description;
 // "Choose the role" is the role select; "Address and other details" folds the rest. Other spellings are rows:
 // "Add another spelling" and a remove button per row. Below the list a button "Add party" with id
@@ -69,12 +70,16 @@ describe('PartyRegister', () => {
     expect(screen.queryByText(/unmask|do not mask|don't mask/i)).not.toBeInTheDocument();
   });
 
-  it('says "masked" in small grey (13 px, 14 px on a phone; review 18) on the row and shows the code assigns, by order, only in the sheet', async () => {
+  it('shows masking as a small brass chip with the crossed-eye icon and the word "Masked" (item 10), and shows the code assigns, by order, only in the sheet', async () => {
     setup();
     for (const item of items()) {
-      const masked = within(item).getByText('masked');
+      const masked = within(item).getByText('Masked');
+      expect(masked.className).toContain('party-row__masked');
       expect(masked.style.fontSize).toBe('var(--small-text, 13px)');
-      expect(masked.style.color).toBe('var(--ink-soft)');
+      expect(masked.style.color).toBe('var(--brass)');
+      expect(masked.style.border).toContain('var(--brass)');
+      expect(masked.querySelector('svg')).not.toBeNull();
+      expect(within(item).queryByText('masked')).not.toBeInTheDocument();
       expect(within(item).queryByText(/\[\[PARTY_/)).not.toBeInTheDocument();
       expect(item.style.minHeight).toBe('64px');
       // One button per row: Edit. Moving and removing live in the sheet.
@@ -85,6 +90,25 @@ describe('PartyRegister', () => {
     await userEvent.click(within(box).getByRole('button', { name: 'Close' }));
     box = await openEdit(items()[1]!);
     expect(within(box).getByText('Sent as [[PARTY_2]]')).toBeInTheDocument();
+  });
+
+  it('puts Edit at the right of the name row, with the role on its own line, in the register card', () => {
+    setup();
+    const item = items()[0]!;
+    const name = within(item).getByText('Zorvan Quillfeather');
+    const chip = within(item).getByText('Masked');
+    const edit = within(item).getByRole('button', { name: 'Edit' });
+    const names = name.parentElement!;
+    expect(chip.parentElement).toBe(names);
+    expect(names.className).toContain('party-row__names');
+    expect(edit.parentElement).toBe(names.parentElement);
+    expect(names.parentElement!.style.flexWrap).toBe('wrap');
+    expect(edit.style.marginInlineStart).toBe('auto');
+    expect(item.style.flexDirection).toBe('column');
+    expect(within(item).getByText('Petitioner 1').parentElement).toBe(item);
+    const register = document.getElementById('party-register')!;
+    expect(register).toHaveClass('card', 'party-register');
+    expect(register.style.padding).toBe('16px');
   });
 
   it('opens a dialog with the party name on Edit, and Name keeps its exact label with longer visible words as description', async () => {
@@ -259,7 +283,7 @@ describe('PartyRegister', () => {
       description: '', roleChosen: false };
     const first = setup([zorvan, mirel, stored]);
     expect(within(items()[2]!).getByText('Role not chosen')).toBeInTheDocument();
-    expect(within(items()[2]!).getByText('masked')).toBeInTheDocument();
+    expect(within(items()[2]!).getByText('Masked')).toBeInTheDocument();
     expect(items()[2]!).toHaveAttribute('data-role-chosen', 'false');
     const sheet = await openEdit(items()[2]!);
     expect(within(sheet).getByText('Sent as [[PARTY_3]]')).toBeInTheDocument();
@@ -348,7 +372,7 @@ describe('PartyRegister', () => {
     expect(items()).toHaveLength(3);
     // Until a role is chosen the row says so, and the name is still masked.
     expect(within(items()[2]!).getByText('Role not chosen')).toBeInTheDocument();
-    expect(within(items()[2]!).getByText('masked')).toBeInTheDocument();
+    expect(within(items()[2]!).getByText('Masked')).toBeInTheDocument();
     expect(within(box).getByText('Sent as [[PARTY_3]]')).toBeInTheDocument();
     expect(items()[2]!).toHaveAttribute('data-role-chosen', 'false');
     // Choosing a role completes the row.

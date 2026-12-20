@@ -22,6 +22,20 @@ vi.mock('../features/dictation/browserRecorder', async () =>
   (await import('../features/dictation/barTestState')).browserRecorderModule());
 vi.mock('../features/dictation/dictationClient', async () =>
   (await import('../features/dictation/barTestState')).dictationClientModule());
+// The workspace's own drafting hook, as it is, with a handle to it: a test can put another preview on screen without a
+// second guarded press (review 23: a press while the question is open is refused, so it can no longer do that).
+const draftingNow = vi.hoisted(() => ({ current: null as null | { revise(sectionId: 'facts', instruction: string): void } }));
+vi.mock('./useDrafting', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./useDrafting')>();
+  return {
+    ...real,
+    useDrafting: (...args: Parameters<typeof real.useDrafting>) => {
+      const api = real.useDrafting(...args);
+      draftingNow.current = api as never;
+      return api;
+    },
+  };
+});
 
 // A whole workspace per test: in a full parallel run a test can pass the default 5 s, so this file allows 15 s.
 vi.setConfig({ testTimeout: 15000 });
@@ -231,13 +245,25 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     expect(screen.getByRole('button', { name: 'Discard changes' })).toBeTruthy();
     expect(sentBodies).toHaveLength(0);
   };
-  // While it is open, a Facts redraft is started: its preview takes the place of the Grounds one.
+  // While it is open, a Facts preview takes the place of the Grounds one. It is put there by the drafting hook itself,
+  // not by a second press: a Redraft pressed while the question is open is refused (review 23, tested below).
   const startFactsPreview = async (): Promise<void> => {
-    await redraft('Facts', 'Add the date of joining');
+    const before = screen.getByRole('region', { name: 'What will be sent' }).textContent;
+    // The words are typed into the Facts box as the advocate would (typing is not a guarded action).
+    fireEvent.change(region('Facts').getByLabelText('Tell Arzi what to change'),
+      { target: { value: 'Add the date of joining' } });
+    await act(async () => {
+      draftingNow.current?.revise('facts', 'Add the date of joining');
+      await new Promise((r) => setTimeout(r, 20));
+    });
     await wait();
     expect(previewShown()).toBe(true);
+    expect(screen.getByRole('region', { name: 'What will be sent' }).textContent).not.toBe(before);
     expect(sentBodies).toHaveLength(0);
   };
+  const FIRST = 'Answer the open question first.';
+  const REPLACED_LINE = 'That preview was replaced, so nothing was sent.';
+  const CANCELLED_LINE = 'That preview was cancelled, so nothing was sent.';
 
   it('Discard on the Grounds choice after a Facts preview replaced it sends nothing; Facts needs its own Confirm', async () => {
     mount();
@@ -246,6 +272,9 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     await press(screen.getByRole('button', { name: 'Discard changes' }));
     await wait(60);
     expect(sentBodies).toHaveLength(0);
+    // The status line says plainly why nothing was sent.
+    expect(screen.getByText(REPLACED_LINE)).toBeTruthy();
+    expect(screen.queryByText(CANCELLED_LINE)).toBeNull();
     // The Grounds words were discarded, as asked; the draft is as it was.
     expect(groundsInForce()).toBe(GROUNDS_P1);
     expect(factsInForce()).toBe(FACTS_P1);
@@ -258,6 +287,19 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     expect(groundsInForce()).toBe(GROUNDS_P1);
   });
 
+  it('a pressed Facts preview replaces the Grounds one: the dropped-send line goes with the preview it was about', async () => {
+    mount();
+    await groundsChoiceOpen();
+    await startFactsPreview();
+    await press(screen.getByRole('button', { name: 'Discard changes' }));
+    await wait(60);
+    expect(screen.getByText(REPLACED_LINE)).toBeTruthy();
+    // A new preview cancels the old line.
+    await press(previewRegion().getByRole('button', { name: 'Cancel' }));
+    await wait();
+    expect(screen.queryByText(REPLACED_LINE)).toBeNull();
+  });
+
   it('Save on the Grounds choice after a Facts preview replaced it saves the words, sends nothing, remakes nothing', async () => {
     mount();
     await groundsChoiceOpen();
@@ -268,6 +310,8 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     expect(sentBodies).toHaveLength(0);
     // No line says the Facts preview was made again on the Grounds answer.
     expect(screen.queryByText(REMADE)).toBeNull();
+    // The status line still says why the answer sent nothing.
+    expect(screen.getByText(REPLACED_LINE)).toBeTruthy();
     expect(factsInForce()).toBe(FACTS_P1);
   });
 
@@ -281,6 +325,56 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     expect(sentBodies).toHaveLength(0);
     expect(previewShown()).toBe(false);
     expect(groundsInForce()).toBe(GROUNDS_P1);
+    expect(screen.getByText(CANCELLED_LINE)).toBeTruthy();
+    expect(screen.queryByText(REPLACED_LINE)).toBeNull();
+  });
+
+  // Review 20 (minor): the line remembers the preview it was set for, so a cancel that lands in the same commit as the
+  // answer does not swallow it.
+  it('a cancel landing in the same commit as the Discard answer still says why nothing was sent', async () => {
+    mount();
+    await groundsChoiceOpen();
+    const discard = screen.getByRole('button', { name: 'Discard changes' });
+    const cancel = previewRegion().getByRole('button', { name: 'Cancel' });
+    await act(async () => {
+      fireEvent.click(discard);
+      fireEvent.click(cancel);
+    });
+    await wait(60);
+    expect(sentBodies).toHaveLength(0);
+    expect(previewShown()).toBe(false);
+    expect(groundsInForce()).toBe(GROUNDS_P1);
+    expect(screen.getByText(CANCELLED_LINE)).toBeTruthy();
+  });
+
+  // Review 23 (blocker): while the Grounds question is open, a Facts Redraft is refused before it does anything, and
+  // so is a Confirm and send of any preview: nothing is sent until the open question is answered.
+  it('refuses a Facts Redraft and a second Confirm and send while the Grounds question is open: nothing is sent', async () => {
+    mount();
+    await groundsChoiceOpen();
+    const previewText = (): string | null => screen.getByRole('region', { name: 'What will be sent' }).textContent;
+    const shown = previewText();
+    await redraft('Facts', 'Add the date of joining');
+    await wait();
+    expect(sentBodies).toHaveLength(0);
+    // The Grounds preview is still the one on screen, and one question stays, with the line saying why.
+    expect(previewText()).toBe(shown);
+    expect(screen.getAllByRole('button', { name: 'Discard changes' })).toHaveLength(1);
+    expect(screen.getByText(FIRST, { selector: '[data-open-question-first]' })).toBeTruthy();
+    await press(previewRegion().getByRole('button', { name: 'Confirm and send' }));
+    await wait(60);
+    expect(sentBodies).toHaveLength(0);
+    expect(screen.getAllByRole('button', { name: 'Discard changes' })).toHaveLength(1);
+    // A Facts preview put there another way still cannot be confirmed past the open question.
+    await startFactsPreview();
+    await press(previewRegion().getByRole('button', { name: 'Confirm and send' }));
+    await wait(60);
+    expect(sentBodies).toHaveLength(0);
+    expect(factsInForce()).toBe(FACTS_P1);
+    // Keep editing on the Grounds question sends nothing either.
+    await press(screen.getByRole('button', { name: 'Keep editing' }));
+    await wait(60);
+    expect(sentBodies).toHaveLength(0);
   });
 
   it('the same preview still sends on Discard, as before', async () => {
@@ -290,5 +384,7 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     await waitFor(() => expect(sentBodies).toHaveLength(1));
     expect(sentSection(0)).toBe('grounds');
     expect(sentBodies[0]).not.toContain(MINE);
+    expect(screen.queryByText(REPLACED_LINE)).toBeNull();
+    expect(screen.queryByText(CANCELLED_LINE)).toBeNull();
   });
 });

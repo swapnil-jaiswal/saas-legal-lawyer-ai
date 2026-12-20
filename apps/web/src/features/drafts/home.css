@@ -16,6 +16,16 @@
   flex: 0 1 auto;
 }
 
+/* The draft Continue opens, named on its own line above the buttons (review 23): the case title's own type, as on a
+   Due row, in the design tokens; it wraps rather than widening the row. */
+.continue-card__title {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
 /* New draft (item 11): three document-type choices as 56 px rows, a radio one per row. */
 .draft-choice-list {
   display: flex;

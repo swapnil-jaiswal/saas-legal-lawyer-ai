@@ -42,6 +42,18 @@ describe('CalendarFilePanel', () => {
     expect(screen.getByLabelText('2026-12-01 (hearing)')).not.toBeChecked();
   });
 
+  // Review 25: an imported draft id may hold a lone UTF-16 surrogate, which encodeURIComponent refuses. The panel
+  // still draws each date with its own box and label instead of throwing.
+  it('draws the dates of a case whose id holds a lone surrogate', () => {
+    const odd = 'draft-\uD800x';
+    setup({
+      cases: [{ ...CASE, id: odd }],
+      items: [{ caseId: odd, date: '2026-12-01', kind: 'hearing' }, { caseId: odd, date: '2026-12-24', kind: 'next_date' }],
+    });
+    expect(screen.getByLabelText('2026-12-24 (next date)')).toBeChecked();
+    expect(screen.getByLabelText('2026-12-01 (hearing)')).not.toBeChecked();
+  });
+
   it('saves the case reference alone by default', async () => {
     const { save } = setup();
     await userEvent.click(screen.getByRole('button', { name: 'Save as a calendar file' }));
