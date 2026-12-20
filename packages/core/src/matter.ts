@@ -97,6 +97,9 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // draftLanguage and draftNumerals are the draft's own: they are chosen when the draft is made and a later change of
   // the settings never reaches them, so an existing draft's file never changes under the advocate.
   docTypeId?: DocTypeId; dateValues?: Record<string, string>; draftLanguage?: 'en' | 'hi';
+  // The typed particulars of a document type that asks for them (appeals: court fee, valuation and the like). Absent
+  // when none are entered, so every matter saved before them opens and saves exactly as it was.
+  fieldValues?: Record<string, string>;
   draftNumerals?: 'latin' | 'devanagari';
   // The ids of the "Before filing" points this advocate has ticked (filingChecklist.ts). Ticks are a note to
   // themselves: they are never printed, never block a download and never leave the browser. Absent on a matter that
