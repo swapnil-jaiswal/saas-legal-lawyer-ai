@@ -7,7 +7,7 @@
 // Every refusal is a plain Error with words about the filing only: never a page, a label or a name of the advocate's
 // file. Nothing is written until the whole filing has been built in memory, so a refusal never leaves a half file.
 import type { FilingSettings, JoinOutput, JoinPart, JoinPdfsFn } from '@arzi/core/pdfJoinFormat'
-import { FILING_LIMITS } from '@arzi/core/pdfJoinFormat'
+import { FILING_LIMITS, MAIN_PART_KEY } from '@arzi/core/pdfJoinFormat'
 import type { PDFDocument, PDFFont, PDFImage, PDFObject, PDFPage, PDFRef } from 'pdf-lib'
 
 type PdfLib = typeof import('pdf-lib')
@@ -226,6 +226,11 @@ const bookmarkTitleOf = (part: JoinPart, mainTitle: string): string => {
   return label.length > 0 ? label : own
 }
 
+const applicationOfPart = (part: JoinPart): string => {
+  const given = typeof part.application === 'string' ? part.application.trim() : ''
+  return given !== '' ? given : MAIN_PART_KEY
+}
+
 const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: FilingSettings,
   mainTitle: string): Promise<Uint8Array> => {
   const target = await pdfLib.PDFDocument.create()
@@ -311,6 +316,29 @@ export const joinPdfs: JoinPdfsFn = async (input) => {
   }
 
   const stem = stemOf(mainTitle)
+  if (settings.onePerApplication) {
+    // The petition and each application filed with it are separate PDFs. The groups keep the order their first
+    // part appears in, and every group is numbered from the chosen first number as a filing of its own.
+    const groups = new Map<string, FiledPart[]>()
+    for (const entry of firstPageOf) {
+      const key = applicationOfPart(entry.part)
+      const group = groups.get(key)
+      if (group === undefined) groups.set(key, [entry])
+      else group.push(entry)
+    }
+    const out: JoinOutput[] = []
+    for (const group of groups.values()) {
+      let localPage = 1
+      const local = group.map((entry) => {
+        const placed = { ...entry, firstPage: localPage }
+        localPage += entry.part.pages
+        return placed
+      })
+      const bytes = await buildFile(pdfLib, local, settings, mainTitle)
+      out.push({ fileName: `${stem}-${out.length + 1}.pdf`, bytes })
+    }
+    return out
+  }
   if (settings.oneFile) {
     const bytes = await buildFile(pdfLib, firstPageOf, settings, mainTitle)
     return [{ fileName: `${stem}-filing.pdf`, bytes }]

@@ -20,7 +20,7 @@ const GUARDED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', '
 
 /** Every key the stored record may hold. A key this list does not name is dropped and counted. */
 const SETTING_KEYS: ReadonlySet<string> = new Set<string>([
-  'kind', 'version', 'order', 'oneFile', 'bookmarks', 'pageNumbers', 'numberPlace', 'numberStart', 'labelAnnexures',
+  'kind', 'version', 'order', 'oneFile', 'onePerApplication', 'mainApplication', 'bookmarks', 'pageNumbers', 'numberPlace', 'numberStart', 'labelAnnexures',
   'checkPaper', 'sizeLimitMb',
 ])
 
@@ -110,8 +110,9 @@ const readOrder = (record: Record<string, unknown>, tally: Tally): string[] => {
 // -- the defaults and the tolerant read -------------------------------------------------------------------------
 
 export const defaultFilingSettings: DefaultFilingSettingsFn = () => ({
-  kind: FILING_KIND, version: FILING_VERSION, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
-  numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
+  kind: FILING_KIND, version: FILING_VERSION, order: [], oneFile: true, onePerApplication: false, bookmarks: true,
+  pageNumbers: true, numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true,
+  sizeLimitMb: null,
 })
 
 export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
@@ -131,6 +132,7 @@ export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
     version: FILING_VERSION,
     order: readOrder(raw, tally),
     oneFile: readBoolean(raw, 'oneFile', defaults.oneFile, tally),
+    onePerApplication: readBoolean(raw, 'onePerApplication', defaults.onePerApplication, tally),
     bookmarks: readBoolean(raw, 'bookmarks', defaults.bookmarks, tally),
     pageNumbers: readBoolean(raw, 'pageNumbers', defaults.pageNumbers, tally),
     numberPlace: readNumberPlace(raw, defaults.numberPlace, tally),
@@ -138,6 +140,14 @@ export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
     labelAnnexures: readBoolean(raw, 'labelAnnexures', defaults.labelAnnexures, tally),
     checkPaper: readBoolean(raw, 'checkPaper', defaults.checkPaper, tally),
     sizeLimitMb: readSizeLimit(raw, tally),
+  }
+  // The main part's application is kept only when stored: an older record keeps its exact shape and an invalid value
+  // is dropped on its own.
+  const mainApplication = readField(raw, 'mainApplication')
+  if (mainApplication !== undefined) {
+    const named = typeof mainApplication === 'string' ? mainApplication.trim() : ''
+    if (named !== '' && !GUARDED_KEYS.has(named)) settings.mainApplication = named
+    else tally.dropped += 1
   }
   return { settings, dropped: tally.dropped }
 }
@@ -159,6 +169,8 @@ const storedRecord = (settings: FilingSettings): FilingSettings => {
     version: FILING_VERSION,
     order: [...read.order],
     oneFile: read.oneFile,
+    onePerApplication: read.onePerApplication,
+    ...(read.mainApplication === undefined ? {} : { mainApplication: read.mainApplication }),
     bookmarks: read.bookmarks,
     pageNumbers: read.pageNumbers,
     numberPlace: read.numberPlace,
@@ -188,6 +200,13 @@ const wholeOrNothing = (value: number): number =>
 const isMainRow = (row: FilingRowInput): boolean => row.kind === 'main' || row.key === MAIN_PART_KEY
 
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+/** The application a row names, or the one it inherits when the name is missing, blank or not text. */
+const applicationOf = (value: unknown, fallback: string): string => {
+  if (typeof value !== 'string') return fallback
+  const name = value.trim()
+  return name !== '' ? name : fallback
+}
 
 /** An annexure's id from stored data: a non-empty name, or nothing at all when the entry is damaged. */
 const idOf = (value: unknown): string | null =>
@@ -245,11 +264,12 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
 
   let page = 1
   const planned: PlanRow[] = []
+  const mainApplication = mainRow === undefined ? MAIN_PART_KEY : applicationOf(mainRow.application, MAIN_PART_KEY)
   if (mainRow !== undefined) {
     const pages = wholeOrNothing(mainRow.pages)
     planned.push({
       key: textOf(mainRow.key), kind: 'main', label: null, title: textOf(mainRow.title), annexureId: null,
-      firstPage: page, pages, bytes: wholeOrNothing(mainRow.bytes),
+      application: mainApplication, firstPage: page, pages, bytes: wholeOrNothing(mainRow.bytes),
     })
     page += pages
   }
@@ -261,6 +281,7 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     const label = typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
     planned.push({
       key: textOf(row.key), kind: 'annexure', label, title: textOf(row.title), annexureId: id,
+      application: applicationOf(row.application, MAIN_PART_KEY),
       firstPage: page, pages, bytes: wholeOrNothing(row.bytes),
     })
     page += pages

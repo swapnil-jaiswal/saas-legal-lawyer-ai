@@ -14,6 +14,7 @@ import { revisionInForce } from './sections'
 import { annexureLabelMaker } from './annexures'
 import { DOC_KEY_PATTERN } from './doctype'
 import { filingChecklistFor } from './filingChecklist'
+import { isOwnDefectTickId } from './defectSettings'
 import { ALL_DEFINITIONS } from './doctypes'
 import { realParties } from './hiddenWords'
 import { readDiary } from './caseDiary'
@@ -288,6 +289,7 @@ const parseAnnexures = (value: unknown, errors: string[]): Annexure[] => {
     }
     const id = readText(raw.id, `${at}.id`, errors)
     if (id === '') errors.push(`${at}.id is required`)
+    const application = typeof raw.application === 'string' ? raw.application.trim() : ''
     annexures.push({
       id,
       label: readText(raw.label, `${at}.label`, errors),
@@ -295,6 +297,7 @@ const parseAnnexures = (value: unknown, errors: string[]): Annexure[] => {
       date: readDate(raw.date, `${at}.date`, errors),
       attached: readBoolean(raw.attached, `${at}.attached`, errors, false),
       scanned: readBoolean(raw.scanned, `${at}.scanned`, errors, false),
+      ...(application === '' ? {} : { application }),
     })
   })
   return annexures
@@ -475,8 +478,10 @@ const parseFilingChecks = (value: unknown, docTypeId: string): string[] | null =
   const known = new Set(filingChecklistFor(docTypeId).map((item) => item.id))
   const kept: string[] = []
   // The cap counts the entries the stored list holds, so an entry past it is dropped whatever it names.
+  // An own defect check tick (the advocate's own reminders, kept in settings) is also a valid tick id, so those
+  // ticks survive a save; an id the device no longer knows is harmless and simply shows no tick on any screen.
   for (const raw of value.slice(0, MAX_FILING_CHECKS)) {
-    if (typeof raw !== 'string' || !known.has(raw) || kept.includes(raw)) continue
+    if (typeof raw !== 'string' || (!known.has(raw) && !isOwnDefectTickId(raw)) || kept.includes(raw)) continue
     kept.push(raw)
   }
   return kept

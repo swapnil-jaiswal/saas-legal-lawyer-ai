@@ -2306,6 +2306,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: (
         <AnnexureList
           annexures={labelledAnnexures}
+          docType={docType}
           onChange={(annexures, numberedAgain) => {
             const next = numberAnnexures(annexures, annexureRefs, annexureLabelOf, annexureUsed).annexures;
             const inList = highestNumber(next, annexureLabelOf);
@@ -2469,6 +2470,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <PdfJoinPanel
         t={t}
         annexures={matter.annexures}
+        docType={docType}
+        document={document}
+        onAnnexureChange={(next) => edit({ ...matter, annexures: next })}
         settings={readFilingSettings(matter)}
         onChange={(next) => edit(withFilingSettings(matter, next))}
         draftTitle={initial.meta.title}
@@ -2745,6 +2749,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onRemove={authorities.removeAuthority}
             onOpen={authorities.open}
             ikNotConnected={authorities.ikNotConnected}
+            onManualConfirm={authorities.confirmManually}
           />
           {viewerEntry !== null ? (
             <div ref={viewerRef}>
