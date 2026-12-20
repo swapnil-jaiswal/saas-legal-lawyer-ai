@@ -23,7 +23,7 @@ const file = (id: string, pages: number, bytes: number, label = `Annexure ${id.t
 
 // The defaults, written out: the screen starts here and a fresh draft stores nothing.
 const DEFAULTS: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 
@@ -102,7 +102,7 @@ describe('readFilingSettings and withFilingSettings', () => {
     const stored = withFilingSettings(body(), mine)
     const record = (stored as unknown as Record<string, unknown>)[DRAFT_FILING_KEY] as Record<string, unknown>
     expect(Object.keys(record).sort()).toEqual(['bookmarks', 'checkPaper', 'kind', 'labelAnnexures', 'numberPlace',
-      'numberStart', 'oneFile', 'order', 'pageNumbers', 'sizeLimitMb', 'version'])
+      'numberStart', 'oneFile', 'onePerApplication', 'order', 'pageNumbers', 'sizeLimitMb', 'version'])
     ;(mine.order as string[]).push('a2')
     expect(record.order).toEqual(['a1'])
   })
