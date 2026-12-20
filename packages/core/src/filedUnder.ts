@@ -14,15 +14,23 @@ export const asksFiledUnder = (definition: DocTypeDefinition | null): boolean =>
 // The answer in the advocate's own words, trimmed, or the empty string when none was given. Read from the interview
 // answer, the case-details extension of an older draft, or an answered question carrying the key or label.
 export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition): string => {
-  const said = m.interview.find((answer) => answer.key === FILED_UNDER_KEY && !answer.notApplicable)
-  if (said !== undefined && said.answer.trim() !== '') return said.answer.trim()
+  // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
+  for (const answer of m.interview) {
+    if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
+    const said = answer.answer.trim()
+    if (said !== '') return said
+  }
   const details = m.caseDetails as Record<string, unknown> | undefined
   for (const key of ['filedUnder', 'filed_under']) {
     const value = details?.[key]
     if (typeof value === 'string' && value.trim() !== '') return value.trim()
   }
   const label = definition.questions.find((question) => question.key === FILED_UNDER_KEY)?.label ?? ''
-  const answered = m.questions.find((question) => question.status === 'answered' && question.answer !== null
-    && (question.factKey === FILED_UNDER_KEY || question.text.trim() === label))
-  return answered?.answer?.trim() ?? ''
+  for (const question of m.questions) {
+    if (question.status !== 'answered' || question.answer === null) continue
+    if (question.factKey !== FILED_UNDER_KEY && question.text.trim() !== label) continue
+    const answered = question.answer.trim()
+    if (answered !== '') return answered
+  }
+  return ''
 }
