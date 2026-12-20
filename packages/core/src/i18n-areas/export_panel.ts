@@ -14,6 +14,14 @@ export const exportPanelWords: UiCatalogue = {
   // The paper the draft's own page values print on, shown first in the paper list. It is a size, not a choice of the
   // list: picking a named size below is what changes the file.
   'export_panel.own_paper': { en: 'Own size: {width} x {height} mm', hi: 'अपना आकार: {width} x {height} mm' },
+  // Per-document margins, entered in inches beside the paper size; the reset returns to the court template's own.
+  'export_panel.margins': { en: 'Margins (inches)', hi: 'हाशिए (इंच)' },
+  'export_panel.margin_top': { en: 'Top', hi: 'ऊपर' },
+  'export_panel.margin_bottom': { en: 'Bottom', hi: 'नीचे' },
+  'export_panel.margin_left': { en: 'Left', hi: 'बाएँ' },
+  'export_panel.margin_right': { en: 'Right', hi: 'दाएँ' },
+  'export_panel.margin_reset': { en: 'Reset to court default', hi: 'न्यायालय के डिफ़ॉल्ट पर लौटें' },
+  'export_panel.margin_range': { en: 'Enter 0.25 to 3 inches.', hi: '0.25 से 3 इंच तक दर्ज करें।' },
 
   // The checks before the file is written, and the word each check ends with.
   'export_panel.checks_heading': { en: 'Before the file is written', hi: 'फ़ाइल लिखने से पहले' },
