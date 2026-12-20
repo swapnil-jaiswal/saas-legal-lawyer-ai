@@ -38,10 +38,14 @@
   border-color: transparent;
 }
 
-/* A phone (phone round, item 8): the case header is one row: a 48 px Back, the title in the serif face at 18 px that
-   wraps and is never cut with an ellipsis, then the save status and More. Back is "‹" alone (its name says where it
-   goes). The type and court, the dictation line and the four stages run full width under that row. The row and the
-   title column give their parts to the header's grid (display: contents), so the parts keep their order in the code. */
+/* A phone (phone round, item 8, and the title width fix): the case header's first row is a 48 px Back, the title in the
+   serif face at 18 px and a compact More. The save status sits on its own line under the title, so the title column
+   gets the width the save words used to take beside it and a title never breaks letter by letter. The title wraps
+   between words (a single word longer than the line still breaks, as a last resort) and is never cut: a clip box
+   that hides text fails the phone audit (e2e/phone.spec.ts), so a long title takes the lines it needs. Back is "‹"
+   alone (its name says where it goes). The type and court, the dictation line and the four stages run full width
+   under that. The row, the title column and the tools give their parts to the header's grid (display: contents), so the
+   parts keep their order in the code. */
 @media (max-width: 639.98px) {
   .draft-header {
     display: grid;
@@ -52,7 +56,8 @@
   }
 
   .draft-header > .draft-header__row,
-  .draft-header .draft-header__main {
+  .draft-header .draft-header__main,
+  .draft-header .draft-header__tools {
     display: contents !important;
   }
 
@@ -86,21 +91,32 @@
     grid-row: 1;
   }
 
-  /* The save status and More may stack inside their column when large text leaves no room beside each other. */
-  .draft-header .draft-header__tools {
+  /* More stays at the end of the first row, its word with a narrow padding and its 44 px target. */
+  .draft-header .draft-header__more {
     grid-column: 3;
     grid-row: 1;
-    justify-content: flex-end;
-    gap: 4px !important;
+    justify-self: end;
   }
 
-  /* The save words keep one width: the room of the longer of "Saving" and "Saved <time>" (data-room-* in
-     MatterWorkspace), laid in the same cell, hidden and with no height. A save that comes and goes while the advocate
-     types then never narrows the title, so the header keeps its height and the page below does not move. When large
-     text leaves no room, the sizes give way (overflow hidden lets them shrink) and the words wrap as before. */
+  .draft-header .draft-header__more > button {
+    min-height: 44px;
+    min-width: 44px;
+    padding-inline: 8px;
+  }
+
+  /* The save status: a line of its own under the title, from the title's left edge to the header's end. Its words
+     keep one width and one height: the room of the longer of "Saving" and "Saved <time>" (data-room-* in
+     MatterWorkspace), laid in the same cell, hidden and with no height, so a save that comes and goes while the
+     advocate types never moves the page below. When large text leaves no room, the sizes give way (overflow hidden
+     lets them shrink) and the words wrap. */
   .draft-header .draft-header__saved {
+    grid-column: 2 / -1;
+    grid-row: 2;
     display: inline-grid;
-    justify-items: end;
+    justify-self: start;
+    justify-items: start;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .draft-header .draft-header__saved > *,
@@ -130,15 +146,18 @@
     content: attr(data-room-saved);
   }
 
+  /* Between words only: the inline style of the title (overflow-wrap: anywhere for the laptop) gives way here, so a
+     word is split only when it alone is wider than the line. */
   .draft-header h1.draft-header__title {
+    min-width: 0;
     font-family: var(--font-serif);
     font-size: 18px;
     line-height: 1.3;
     white-space: normal;
     overflow: visible;
     text-overflow: clip;
-    overflow-wrap: anywhere;
-    word-break: normal;
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
   }
 }
 
