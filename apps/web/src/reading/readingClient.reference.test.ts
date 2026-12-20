@@ -85,6 +85,29 @@ describe('runReading with a second paper', () => {
     expect(sent.find((body) => body.task === 'reading_join')?.reference).toBeUndefined()
   })
 
+  it('keeps a second-paper place and quote from the joined answer of a 2-part review, with refAt', async () => {
+    const refPages: ReadDocument = { name: 'plaint.pdf', source: 'pdf', pages: [
+      { ref: { kind: 'page', n: 1 }, status: 'read', text: `A notice was served on ${NAME} on 3 March by hand.` },
+    ] }
+    const part = (i: number) => ({ ref: { kind: 'page' as const, n: i }, status: 'read' as const,
+      text: `Page ${i}: ${NAME} denies that any notice was received in March. ` + 'z'.repeat(70_000) })
+    const twoPart: ReadDocument = { name: 'long.pdf', source: 'pdf', pages: [part(1), part(2)] }
+    const joined = { heading: 'contradiction', text: 'The notice is disputed.', page: 1,
+      quote: 'denies that any notice was received', refPage: 1, refQuote: 'A notice was served on [[PARTY_1]]' }
+    const sent: ReadingRequest[] = []
+    const t: ReadingTransport = { post: vi.fn(async (b: ReadingRequest) => {
+      sent.push(b)
+      return { ok: true as const, body: reply(b, b.task === 'reading_join' ? { points: [joined] } : { points: [] }) }
+    }) }
+    const out = await runReading({ ...base, doc: twoPart, task: 'review', refDoc: refPages },
+      { transport: t, approve: yes })
+    expect(sent.filter((b) => b.task === 'reading_review')).toHaveLength(2)
+    expect(sent.find((b) => b.task === 'reading_join')).toMatchObject({ purpose: 'review' })
+    expect(sent.find((b) => b.task === 'reading_join')?.reference).toBeUndefined()
+    expect(out).toMatchObject({ ok: true, result: { notFound: [], points: [{ refAt: { kind: 'page', n: 1 },
+      refQuote: `A notice was served on ${NAME}` }] } })
+  })
+
   it('refuses a second paper over READING_REFERENCE_MAX_CHARS before approval, sending nothing', async () => {
     const big: ReadDocument = { name: 'big.txt', source: 'text', pages: [{ ref: { kind: 'para', n: 1 }, status: 'read',
       text: 'b'.repeat(READING_REFERENCE_MAX_CHARS + 1) }] }

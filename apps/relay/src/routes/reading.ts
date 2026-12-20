@@ -389,7 +389,11 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     // The records in order, joined by a blank line: common, task, and the language record when one was asked for.
     system: [common.text, prompt.text, ...(language === null ? [] : [language.text])].join('\n\n'),
     user: userText(request),
-    tool: readingTool(request.task, prompt.toolDescription, { reference: request.reference !== undefined }),
+    // A join of a review allows the reference fields its parts carried; its request never has `reference` itself.
+    tool: readingTool(request.task, prompt.toolDescription, {
+      reference: request.reference !== undefined
+        || (request.task === 'reading_join' && request.purpose === 'review'),
+    }),
     maxOutputTokens,
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this

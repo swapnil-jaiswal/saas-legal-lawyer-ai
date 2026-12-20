@@ -271,6 +271,35 @@ describe('POST /v1/reading with a second paper (reference, decision 10)', () => 
     await expectRefusedEarly(h, await send(h, review({ reference })))
   })
 
+  it('a review join allows the reference fields on its tool schema and keeps them in the part results', async () => {
+    const h = harness()
+    const partResults = [
+      { points: [{ heading: 'admitted', text: 'Served by post.', page: 1, quote: REF_ONE,
+        refPage: 1, refQuote: REF_ONE }] },
+      { points: [] },
+    ]
+    const r = await send(h, { task: 'reading_join', docId: DOC, requestId: 'r1', part: { index: 0, count: 1 },
+      pages: [], purpose: 'review', partResults })
+    expect(r.status).toBe(200)
+    const body = upstream(h)
+    const schema = schemaOf(body)
+    expect(schema).toContain('refQuote')
+    expect(schema).toContain('refPage')
+    expect(schema).toContain('refPara')
+    expect(userOf(body)).toContain(JSON.stringify(partResults))
+  })
+
+  it('a summary join keeps today\'s schema: no refQuote, no refPage, no refPara', async () => {
+    const h = harness()
+    const r = await send(h, { task: 'reading_join', docId: DOC, requestId: 'r1', part: { index: 0, count: 1 },
+      pages: [], purpose: 'summary', partResults: [{ points: [] }, { points: [] }] })
+    expect(r.status).toBe(200)
+    const schema = schemaOf(upstream(h))
+    expect(schema).not.toContain('refQuote')
+    expect(schema).not.toContain('refPage')
+    expect(schema).not.toContain('refPara')
+  })
+
   it('refuses a review whose pages and reference together pass READING_PART_MAX_CHARS, before any claim', async () => {
     const h = harness()
     const refChars = READING_REFERENCE_MAX_CHARS - 10_000

@@ -1,6 +1,7 @@
 // S1-7 ROUTE. The output schema of the reading tasks: { points: [{ heading, text, page | para, quote }] } with the
 // headings of reading/contract.ts for the task; reading_join answers the same shape. A review that carried a second
-// paper (decision 10) also accepts refPage | refPara with refQuote on a point; without one the schema is as before.
+// paper (decision 10) also accepts refPage | refPara with refQuote on a point, and so does the join of that review;
+// without a second paper the schema is as before.
 //
 // The schema is structure only: the tool name and the description come from the caller, and the description is the
 // KV record's toolDescription, never text from this file. Every object in the tree matches exactly (all properties
@@ -70,7 +71,9 @@ const pointSchema = (task: ReadingWireTask, reference: boolean): Schema => {
   const paraPoint = strictObject(fields('para'))
   // Without a second paper the choices are exactly today's two. With one, the point may also carry its reference
   // place and quote (both or neither), so every form is listed: page or para in the paper, with or without the second.
-  if (!reference || task !== 'reading_review') return { anyOf: [pagePoint, paraPoint] }
+  // A join of a review allows them too: its parts came from a review that carried a second paper, so the join keeps
+  // the reference place each part named (the join request itself never carries `reference`).
+  if (!reference || (task !== 'reading_review' && task !== 'reading_join')) return { anyOf: [pagePoint, paraPoint] }
   const withRef = (place: 'page' | 'para', refPlace: 'refPage' | 'refPara'): Schema =>
     strictObject({ ...fields(place), [refPlace]: { type: 'integer' }, refQuote: text() })
   return { anyOf: [pagePoint, paraPoint,
