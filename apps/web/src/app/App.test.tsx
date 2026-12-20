@@ -179,7 +179,8 @@ describe('App', () => {
     // Final polish: Due carries one quiet line under the work and no usage words while more than 2 drafts remain.
     expect(await screen.findByRole('link', { name: 'Back up' })).toBeInTheDocument();
     expect(screen.queryByText(/drafts used/)).toBeNull();
-    expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+    // Review 20: the Continue card shows the newest draft's title too, so the draft's row is found by its button.
+    expect(await screen.findByText('Invented bail plea', { selector: 'button' })).toBeInTheDocument();
     expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0);
     await userEvent.click(within(navigation).getByRole('button', { name: 'Settings' }));
     expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
@@ -380,7 +381,7 @@ describe('App', () => {
       expect(sync.last().session.syncNow).toHaveBeenCalled();
       rows.set('d7', record({ id: 'd7', title: 'Invented synced draft' }));
       sync.last().opts.onSynced();
-      expect(await screen.findByText('Invented synced draft')).toBeInTheDocument();
+      expect(await screen.findByText('Invented synced draft', { selector: 'button' })).toBeInTheDocument();
     });
 
     it('shows the refusal message when Drive belongs to another account', async () => {
@@ -394,7 +395,7 @@ describe('App', () => {
       const { auth } = fakeAuth(sessionA);
       const { store } = fakeStore([record({})]);
       const { sync } = renderApp({ auth, store });
-      await screen.findByText('Invented bail plea');
+      await screen.findByText('Invented bail plea', { selector: 'button' });
       await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
       expect(auth.signOut).toHaveBeenCalled();
       await vi.waitFor(() => expect(screen.queryByText('Invented bail plea')).not.toBeInTheDocument());
@@ -418,11 +419,11 @@ describe('App', () => {
       renderApp({ auth, openStore });
       await screen.findByRole('navigation', { name: 'Main' });
       emit(sessionB);
-      expect(await screen.findByText('Invented second account draft')).toBeInTheDocument();
+      expect(await screen.findByText('Invented second account draft', { selector: 'button' })).toBeInTheDocument();
       releaseA();
       await new Promise((r) => setTimeout(r, 20));
       expect(screen.queryByText('Invented first account draft')).not.toBeInTheDocument();
-      expect(screen.getByText('Invented second account draft')).toBeInTheDocument();
+      expect(screen.getByText('Invented second account draft', { selector: 'button' })).toBeInTheDocument();
     });
 
     it("writes to the account that is signed in, not to one left while its store was being read", async () => {
@@ -477,7 +478,7 @@ describe('App', () => {
       const a = fakeStore([record({ id: 'a1', title: 'Invented first account draft' })]).store;
       const b = fakeStore([]).store;
       const { sync } = renderApp({ auth, openStore: async (key) => (key === 'sub-0001' ? a : b) });
-      await screen.findByText('Invented first account draft');
+      await screen.findByText('Invented first account draft', { selector: 'button' });
       const first = sync.last();
       emit(sessionB);
       await vi.waitFor(() => expect(first.session.stop).toHaveBeenCalled());
@@ -528,12 +529,12 @@ describe('App', () => {
       renderApp({ auth: fakeAuth(sessionA).auth, store, relay: { health, me }, approval });
 
       // The drafts are on screen before any answer from the relay, and the flag carries no address.
-      expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+      expect(await screen.findByText('Invented bail plea', { selector: 'button' })).toBeInTheDocument();
       expect(screen.queryByText('Checking your account…')).not.toBeInTheDocument();
       await vi.waitFor(() => expect(me).toHaveBeenCalled());
       await settle();
       // The relay could not be reached: the account approved here stays open.
-      expect(screen.getByText('Invented bail plea')).toBeInTheDocument();
+      expect(screen.getByText('Invented bail plea', { selector: 'button' })).toBeInTheDocument();
     });
 
     it('closes the workspace, the store and the sync session and forgets the flag when the relay refuses the account', async () => {
@@ -548,7 +549,7 @@ describe('App', () => {
       const { sync } = renderApp({ auth, store, relay: { health, me }, approval });
 
       // Approved before on this device, so the drafts are open while the check runs.
-      expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+      expect(await screen.findByText('Invented bail plea', { selector: 'button' })).toBeInTheDocument();
       await vi.waitFor(() => expect(me).toHaveBeenCalled());
 
       refusal.release();
@@ -840,7 +841,7 @@ describe('App', () => {
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await expectStorageNotice();
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-      expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+      expect(await screen.findByText('Invented bail plea', { selector: 'button' })).toBeInTheDocument();
     });
 
     it('shows the storage error with Try again, and no endless loading, when the device id cannot be stored', async () => {
@@ -858,7 +859,7 @@ describe('App', () => {
 
       storeFails = false;
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-      expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+      expect(await screen.findByText('Invented bail plea', { selector: 'button' })).toBeInTheDocument();
     });
 
     it('opens the store again on Try again after it failed to open', async () => {
@@ -876,7 +877,7 @@ describe('App', () => {
       });
       await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
       await vi.waitFor(() => expect(openStore).toHaveBeenCalledTimes(2));
-      expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+      expect(await screen.findByText('Invented bail plea', { selector: 'button' })).toBeInTheDocument();
       expect(await screen.findByRole('button', { name: 'Connect Google Drive' })).toBeInTheDocument();
     });
   });

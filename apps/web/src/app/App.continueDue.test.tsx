@@ -77,8 +77,11 @@ describe('Due: the Continue card says no date; the draft\'s row says it once', (
       record({ id: 'new', title: 'Invented newest writ', dueDate: '2026-12-26', updatedAt: '2026-12-02T10:00:00.000Z' }),
     ]);
     renderApp(fake);
-    const card = (await screen.findByRole('button', { name: 'Continue: Invented newest writ' })).closest('.continue-card');
+    const card = (await screen.findByRole('button', { name: 'Continue · Brief' })).closest('.continue-card');
     if (!(card instanceof HTMLElement)) throw new Error('no continue card');
+    // Review 20: the card names the draft Continue opens, and the button is described by its title.
+    expect(within(card).getByText('Invented newest writ')).toBeVisible();
+    expect(within(card).getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription('Invented newest writ');
     expect(card.querySelector('.continue-card__event')).toBeNull();
     expect(card.textContent).not.toMatch(/December/);
     const later = (await screen.findByRole('heading', { name: 'Later' })) && sectionOf('Later');
@@ -91,7 +94,7 @@ describe('Due: the Continue card says no date; the draft\'s row says it once', (
     expect(due.textContent?.split(dateInWords('2026-12-26', 'en') ?? '').length).toBe(2);
   });
 
-  it('keeps Urgent on the card, and the hearing on its own line in the row', async () => {
+  it('keeps Urgent off the card and on its row, and the hearing on its own line in the row', async () => {
     const fake = fakeStore([
       record({ id: 'old', title: 'Invented older writ', dueDate: '2026-12-25', updatedAt: '2026-12-01T10:00:00.000Z' }),
       record({
@@ -104,12 +107,19 @@ describe('Due: the Continue card says no date; the draft\'s row says it once', (
       }),
     ]);
     renderApp(fake);
-    const card = (await screen.findByRole('button', { name: 'Continue: Invented urgent writ' })).closest('.continue-card');
+    const card = (await screen.findByRole('button', { name: 'Continue · Brief' })).closest('.continue-card');
     if (!(card instanceof HTMLElement)) throw new Error('no continue card');
+    // Review 20: the card names the draft Continue opens, and the button is described by its title.
+    expect(within(card).getByText('Invented urgent writ')).toBeVisible();
+    expect(within(card).getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription('Invented urgent writ');
     expect(card.querySelectorAll('.continue-card__event')).toHaveLength(0);
-    expect(within(card).getByText('Urgent')).toHaveClass('badge', 'badge--danger');
+    // Final design check, item 5(a) (changed on purpose): the card draws no Urgent pill; the row below shows it once.
+    expect(within(card).queryByText('Urgent')).not.toBeInTheDocument();
+    expect(card.querySelector('.continue-card__urgent')).toBeNull();
     const later = sectionOf('Later');
     const row = within(later).getByRole('button', { name: 'Invented urgent writ' }).closest('li');
+    // The row's own Urgent mark stays, in red with its word.
+    expect(row?.querySelector('.due-row__when .badge--danger')?.textContent).toBe('Urgent');
     expect(row?.querySelector('.due-row__date')?.textContent)
       .toBe(`Work due ${dateInWords('2026-12-26', 'en') ?? ''} · in 14 days`);
     expect(row?.querySelector('.due-row__hearing')?.textContent)
@@ -122,8 +132,11 @@ describe('Due: the Continue card says no date; the draft\'s row says it once', (
       record({ id: 'new', title: 'Invented writ', dueDate: '2026-12-28', nextDate: '2026-12-27', updatedAt: '2026-12-02T10:00:00.000Z' }),
     ]);
     renderApp(fake);
-    const card = (await screen.findByRole('button', { name: 'Continue: Invented writ' })).closest('.continue-card');
+    const card = (await screen.findByRole('button', { name: 'Continue · Brief' })).closest('.continue-card');
     if (!(card instanceof HTMLElement)) throw new Error('no continue card');
+    // Review 20: the card names the draft Continue opens, and the button is described by its title.
+    expect(within(card).getByText('Invented writ')).toBeVisible();
+    expect(within(card).getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription('Invented writ');
     expect(card.querySelectorAll('.continue-card__event')).toHaveLength(0);
     expect(within(card).queryByText('Urgent')).not.toBeInTheDocument();
   });
@@ -134,8 +147,11 @@ describe('Due: the Continue card says no date; the draft\'s row says it once', (
       record({ id: 'new', title: 'Invented undated writ', dueDate: null, updatedAt: '2026-12-02T10:00:00.000Z' }),
     ]);
     renderApp(fake);
-    const card = (await screen.findByRole('button', { name: 'Continue: Invented undated writ' })).closest('.continue-card');
+    const go = await screen.findByRole('button', { name: 'Continue · Brief' });
+    const card = go.closest('.continue-card');
     expect(card?.querySelector('.continue-card__event') ?? null).toBeNull();
+    // Review 20: Continue points at the newest draft, named on the card.
+    expect(go).toHaveAccessibleDescription('Invented undated writ');
     expect(await screen.findByRole('button', { name: 'Invented undated writ' })).toBeInTheDocument();
     expect(within(sectionOf('Later')).getByRole('button', { name: 'Invented older writ' })).toBeInTheDocument();
   });

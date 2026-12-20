@@ -75,6 +75,10 @@ describe('DueList in Hindi', () => {
     expect(dateLineOf(TOMORROW)).toBe(workLine('2026-12-13', hi('design_m.due_tomorrow')));
     // Three days is more than one, and the words say what they say in English, in Hindi.
     expect(dateLineOf(LATER)).toBe(workLine('2026-12-15', translate('hi', 'design_m.due_in_days', { days: 3 })));
+    // Final design check, item 5(c): "4 दिन में" stays one nowrap phrase, never "4 दिन / में".
+    const relative = screen.getByRole('button', { name: LATER }).closest('li')?.querySelector<HTMLElement>('.due-row__relative');
+    expect(relative?.textContent).toBe(hi('design_m.due_in_days', { days: 3 }));
+    expect(relative?.style.whiteSpace).toBe('nowrap');
     expect(screen.getByText(hi('frame.due.urgent'))).toBeInTheDocument();
     expect(container.querySelectorAll('.due-row__date')).toHaveLength(4);
     expect(screen.getByText(hi('stagesix_home.due.next_court_date', { date: dateInWords('2027-02-10', 'hi') ?? '' })))
@@ -93,15 +97,16 @@ describe('DueList in Hindi', () => {
     const hindi = renderHindi(<DueList items={items} today="2026-12-12" onOpen={onOpen} />);
     const hindiButton = screen.getByRole('button', { name: LATE });
     await userEvent.click(hindiButton);
-    // The clicked button is passed as the opener: a pointer click does not focus it in every browser.
-    expect(onOpen).toHaveBeenCalledWith('d1', hindiButton);
+    // The clicked button is passed as the opener: a pointer click does not focus it in every browser. The stage is
+    // the one this device keeps for the draft, or Brief when it keeps none (follow-up after the phone round).
+    expect(onOpen).toHaveBeenCalledWith('d1', hindiButton, 'brief');
     hindi.unmount();
 
     vi.mocked(onOpen).mockClear();
     render(<DueList items={items} today="2026-12-12" onOpen={onOpen} />);
     const englishButton = screen.getByRole('button', { name: LATE });
     await userEvent.click(englishButton);
-    expect(onOpen).toHaveBeenCalledWith('d1', englishButton);
+    expect(onOpen).toHaveBeenCalledWith('d1', englishButton, 'brief');
   });
 
   it('reads the same rows in the new language when the language changes', () => {

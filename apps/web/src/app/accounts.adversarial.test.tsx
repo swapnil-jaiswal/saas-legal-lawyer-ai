@@ -229,7 +229,8 @@ describe('two people, one browser: one tab at a time', () => {
     approve(browser, subA, subB);
 
     const tab = mountSession({ session: sessionOf(subA), browser, answer: (call) => meFor({ [subA]: 7, [subB]: 2 })(call) ?? errorOf(404, 'not_found') });
-    expect(await screen.findByText('Invented A bail plea')).toBeInTheDocument();
+    // Review 20: the Continue card shows the newest draft's title too, so the draft's row is found by its button.
+    expect(await screen.findByText('Invented A bail plea', { selector: 'button' })).toBeInTheDocument();
     // The usage numbers live in Settings (final polish): they are read there.
     await tabIn(undefined, 'Settings');
     expect(await screen.findByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
@@ -243,7 +244,7 @@ describe('two people, one browser: one tab at a time', () => {
     await act(async () => {
       tab.emit(sessionOf(subB));
     });
-    expect(await screen.findByText('Invented B eviction plea')).toBeInTheDocument();
+    expect(await screen.findByText('Invented B eviction plea', { selector: 'button' })).toBeInTheDocument();
 
     for (const text of ['Invented A bail plea', typedA, NAME_A, '7 of 10 drafts used']) {
       expect(screen.queryByText(new RegExp(text))).not.toBeInTheDocument();
@@ -281,8 +282,8 @@ describe('two people, one browser: one tab at a time', () => {
     mountSession({ session: sessionOf(subA), browser, answer, container: one });
     mountSession({ session: sessionOf(subB), browser, answer, container: two });
 
-    await waitFor(() => expect(within(one).getByText('Invented A bail plea')).toBeInTheDocument());
-    await waitFor(() => expect(within(two).getByText('Invented B eviction plea')).toBeInTheDocument());
+    await waitFor(() => expect(within(one).getByText('Invented A bail plea', { selector: 'button' })).toBeInTheDocument());
+    await waitFor(() => expect(within(two).getByText('Invented B eviction plea', { selector: 'button' })).toBeInTheDocument());
 
     expect(within(one).queryByText('Invented B eviction plea')).toBeNull();
     expect(within(two).queryByText('Invented A bail plea')).toBeNull();
@@ -305,7 +306,7 @@ describe('two people, one browser: one tab at a time', () => {
     await userEvent.click(within(one).getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(within(one).getByRole('heading', { name: 'Sign in to Arzi' })).toBeInTheDocument());
     expect(within(one).queryByText('Invented B eviction plea')).toBeNull();
-    expect(within(two).getByText('Invented B eviction plea')).toBeInTheDocument();
+    expect(within(two).getByText('Invented B eviction plea', { selector: 'button' })).toBeInTheDocument();
     expect(within(two).queryByText('Invented A bail plea')).toBeNull();
   });
 
@@ -332,7 +333,7 @@ describe('two people, one browser: one tab at a time', () => {
       answer: (call) => meFor({ [subA]: 7, [subB]: 2 })(call) ?? errorOf(404, 'not_found'),
       openStore: async (key) => (key === subA ? openDraftStore(subA) : slowB),
     });
-    expect(await screen.findByText('Invented A bail plea')).toBeInTheDocument();
+    expect(await screen.findByText('Invented A bail plea', { selector: 'button' })).toBeInTheDocument();
 
     await act(async () => {
       tab.emit(sessionOf(subB));
@@ -342,7 +343,7 @@ describe('two people, one browser: one tab at a time', () => {
     expect(screen.queryByText('Invented A bail plea')).not.toBeInTheDocument();
 
     release();
-    expect(await screen.findByText('Invented B eviction plea')).toBeInTheDocument();
+    expect(await screen.findByText('Invented B eviction plea', { selector: 'button' })).toBeInTheDocument();
     expect(screen.queryByText('Invented A bail plea')).not.toBeInTheDocument();
   });
 
@@ -433,7 +434,7 @@ describe("a backup of A restored in B's account", () => {
       key === subA ? writesFail(realA) : openDraftStore(subB);
 
     const tab = mountSession({ session: sessionOf(subA), browser, answer: (call) => meFor({ [subA]: 7, [subB]: 2 })(call) ?? errorOf(404, 'not_found'), openStore });
-    await screen.findByText('Invented A kept draft');
+    await screen.findByText('Invented A kept draft', { selector: 'button' });
     await importFile(file);
     expect(await screen.findByText(/not every draft/i)).toBeInTheDocument();
 

@@ -7,7 +7,9 @@
 // keyboard back where it was. The app asks the same guard, through a ref the workspace fills, before anything that
 // abandons the workspace, and the browser asks before the page is closed or reloaded while an edit is pending.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
+import { useT } from '../i18n/language';
+import { announce } from '../ui/announce';
 import { UnsavedChoice } from '../ui/UnsavedChoice';
 
 /**
@@ -31,8 +33,14 @@ export interface UnsavedEdits {
 
 /** What the workspace hands the app: the same guard its own stage changes and Close go through. */
 export interface UnsavedGuardHandle {
-  /** Runs `action` once every pending edit is saved or discarded; `onKeep` runs when the advocate keeps editing. */
-  guard(action: () => void, onKeep?: () => void): void;
+  /**
+   * Runs `action` once every pending edit is saved or discarded; `onKeep` runs when the advocate keeps editing.
+   * Answers false, running neither, when the unsaved-words question is already open: the first question stays, this
+   * action is refused and the advocate is told to answer the open question first.
+   */
+  guard(action: () => void, onKeep?: () => void): boolean;
+  /** Whether the unsaved-words question is open now. A caller asks this before any side effect of its own. */
+  isAsking(): boolean;
   pending(): readonly string[];
 }
 
@@ -89,17 +97,22 @@ interface Asking {
   turn: number;
   /** Only the edits this names are asked about (a section's paragraphs before it is redrafted); absent: every one. */
   only: ((id: string) => boolean) | undefined;
+  /** A second guarded action came while this question was open and was refused: a line beside the question says so. */
+  refused?: boolean;
 }
 
 const ALL = (): boolean => true;
+
+const refusedLineStyle: CSSProperties = { margin: '4px 0 8px' };
 
 /**
  * For the workspace: `guard(action)` runs the action, or first shows `choice` while any edit is unsaved. When
  * `handleRef` is given, the workspace exposes the guard through it while mounted.
  */
 export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>):
-  { edits: UnsavedEdits; guard(action: () => void, onKeep?: () => void, only?: (id: string) => boolean): void;
-    choice: ReactNode } {
+  { edits: UnsavedEdits; guard(action: () => void, onKeep?: () => void, only?: (id: string) => boolean): boolean;
+    isAsking(): boolean; choice: ReactNode } {
+  const t = useT();
   const entries = useRef(new Map<string, UnsavedEntry>());
   const [asking, setAsking] = useState<Asking | null>(null);
   const askingRef = useRef<Asking | null>(asking);
@@ -119,12 +132,27 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     [...entries.current.entries()].filter(([id]) => (only ?? ALL)(id));
 
   // `only` narrows the question to some edits (a section's paragraphs before a redraft replaces them): the action
-  // runs at once when none of those is pending, whatever else is.
-  const guard = useCallback((action: () => void, onKeep?: () => void, only?: (id: string) => boolean): void => {
+  // runs at once when none of those is pending, whatever else is, unless a question is open.
+  // Answers false only when it refused the action because a question was already open; true when the action ran or
+  // the question about it opened.
+  const guard = useCallback((action: () => void, onKeep?: () => void, only?: (id: string) => boolean): boolean => {
+    // A question is already open: the first is kept and this second action is refused, neither run nor kept, whatever
+    // it is scoped to and whether or not any edit is still pending (review 23). A line beside the open question says
+    // so, and the announcer reads it, so the advocate knows why nothing happened.
+    const open = askingRef.current;
+    if (open !== null) {
+      announce(t('design_n.answer_open_question_first'));
+      if (open.refused !== true) {
+        const marked: Asking = { ...open, refused: true };
+        askingRef.current = marked;
+        setAsking(marked);
+      }
+      return false;
+    }
     const first = [...entries.current.entries()].find(([id]) => (only ?? ALL)(id));
     if (first === undefined) {
       action();
-      return;
+      return true;
     }
     const active = typeof document === 'undefined' ? null : document.activeElement;
     const next: Asking = { action, onKeep, from: active instanceof HTMLElement ? active : null, turn: 0, only };
@@ -132,15 +160,17 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     first[1].reveal?.();
     askingRef.current = next;
     setAsking(next);
-  }, []);
+    return true;
+  }, [t]);
+  const isAsking = useCallback((): boolean => askingRef.current !== null, []);
 
   // The app's handle: one stable object for the life of the workspace, emptied when the workspace goes away.
   useEffect(() => {
     if (handleRef === undefined) return undefined;
-    const handle: UnsavedGuardHandle = { guard, pending: edits.pending };
+    const handle: UnsavedGuardHandle = { guard, isAsking, pending: edits.pending };
     handleRef.current = handle;
     return () => { if (handleRef.current === handle) handleRef.current = null; };
-  }, [handleRef, guard, edits]);
+  }, [handleRef, guard, isAsking, edits]);
 
   // Closing or reloading the tab while an edit is pending: the browser asks first.
   useEffect(() => {
@@ -220,7 +250,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     const left = asked(ask.only);
     if (left.length > 0) {
       left[0]?.[1].reveal?.();
-      const again: Asking = { ...ask, turn: ask.turn + 1 };
+      const again: Asking = { ...ask, turn: ask.turn + 1, refused: false };
       askingRef.current = again;
       setAsking(again);
       return;
@@ -233,18 +263,26 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const askedNow = asking === null ? [] : asked(asking.only);
   const firstPending = askedNow[0];
   const choice = asking === null ? null : (
-    <UnsavedChoice
-      key={asking.turn}
-      kind={firstPending === undefined ? 'edit' : kindOfUnsaved(firstPending[0])}
-      label={firstPending?.[1].label}
-      count={askedNow.length}
-      onSaveAll={() => finishAll('save')}
-      onDiscardAll={() => finishAll('discard')}
-      onSave={() => finish('save')}
-      onKeep={keep}
-      onDiscard={() => finish('discard')}
-    />
+    <>
+      <UnsavedChoice
+        key={asking.turn}
+        kind={firstPending === undefined ? 'edit' : kindOfUnsaved(firstPending[0])}
+        label={firstPending?.[1].label}
+        count={askedNow.length}
+        onSaveAll={() => finishAll('save')}
+        onDiscardAll={() => finishAll('discard')}
+        onSave={() => finish('save')}
+        onKeep={keep}
+        onDiscard={() => finish('discard')}
+      />
+      {/* Seen as well as heard: the announcer reads the same words, so this line is not a live region itself. */}
+      {asking.refused === true ? (
+        <p className="muted" style={refusedLineStyle} data-open-question-first="">
+          {t('design_n.answer_open_question_first')}
+        </p>
+      ) : null}
+    </>
   );
 
-  return { edits, guard, choice };
+  return { edits, guard, isAsking, choice };
 }

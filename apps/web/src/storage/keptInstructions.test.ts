@@ -42,6 +42,18 @@ describe('kept instructions store', () => {
     expect(createKeptInstructionStore('acct-1', dropping).save('d1', { grounds: 'Make it shorter' })).toBe(false);
   });
 
+  // Review 25: an imported draft id with a lone UTF-16 surrogate makes the key encoder throw; save answers false and
+  // load answers nothing kept, as for a refusing browser, and neither throws.
+  it('answers as a refusing browser for an id the key encoder refuses', () => {
+    const { map, storage } = memory();
+    const store = createKeptInstructionStore('acct-1', storage);
+    expect(() => keptInstructionsKey('acct-1', 'd\uD800x')).toThrow(URIError);
+    expect(store.save('d\uD800x', { grounds: 'Make it shorter' })).toBe(false);
+    expect(store.save('d\uD800x', {})).toBe(false);
+    expect(store.load('d\uD800x')).toEqual({});
+    expect(map.size).toBe(0);
+  });
+
   it('reads a broken or foreign value as nothing kept', () => {
     const { storage } = memory();
     const store = createKeptInstructionStore('acct-1', storage);

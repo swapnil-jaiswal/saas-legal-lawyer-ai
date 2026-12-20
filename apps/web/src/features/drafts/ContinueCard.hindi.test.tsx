@@ -13,8 +13,12 @@ describe('ContinueCard in Hindi', () => {
     const onContinue = vi.fn();
     const onNew = vi.fn();
     const { container } = renderHindi(<ContinueCard last={{ id: 'd1', title: TITLE }} onContinue={onContinue} onNew={onNew} />);
-    const go = screen.getByRole('button', { name: `जारी रखें: ${TITLE}` });
+    const go = screen.getByRole('button', { name: 'जारी रखें · सार' });
     expect(go.className).toContain('btn-primary');
+    // Review 25: the card still names the draft in Hindi, on its own line and read with the button, as in English.
+    expect(screen.getByText(TITLE)).toBeVisible();
+    expect(go).toHaveAccessibleDescription(TITLE);
+    expect(screen.getByRole('button', { name: '+ नया मसौदा' })).not.toHaveAccessibleDescription(TITLE);
     expect(screen.getByRole('button', { name: '+ नया मसौदा' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue/ })).not.toBeInTheDocument();
     expect(englishLeft(container, [TITLE])).toEqual([]);
@@ -22,6 +26,15 @@ describe('ContinueCard in Hindi', () => {
     expect(onContinue).toHaveBeenCalledWith('d1');
     await userEvent.click(screen.getByRole('button', { name: '+ नया मसौदा' }));
     expect(onNew).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the stage the draft resumes on in Hindi', () => {
+    const { container } = renderHindi(<ContinueCard last={{ id: 'd1', title: TITLE, stage: 'draft' }} onContinue={vi.fn()} onNew={vi.fn()} />);
+    const go = screen.getByRole('button', { name: 'जारी रखें · मसौदा' });
+    expect(go).toBeInTheDocument();
+    expect(screen.getByText(TITLE)).toBeVisible();
+    expect(go).toHaveAccessibleDescription(TITLE);
+    expect(englishLeft(container, [TITLE])).toEqual([]);
   });
 
   it('says "अपना पहला मसौदा बनाएँ" in Hindi when there are no drafts', async () => {
