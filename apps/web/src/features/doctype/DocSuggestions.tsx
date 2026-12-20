@@ -9,7 +9,7 @@ import { docTypeName } from './docTypeName';
 
 export interface DocSuggestionsProps {
   docTypeId: string;
-  matter: Pick<MatterBodyV1, 'interview' | 'questions' | 'annexures' | 'impugnedOrder'>;
+  matter: Pick<MatterBodyV1, 'interview' | 'questions' | 'docAnswers' | 'annexures' | 'impugnedOrder'>;
 }
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 12px' };

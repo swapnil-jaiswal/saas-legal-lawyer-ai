@@ -147,10 +147,13 @@ describe('appeal definitions', () => {
     }
   })
 
-  it('asks whether the appeal is late with a typed interview key, and suggests condonation only when it is late', () => {
+  it('asks whether the appeal is late as a yes/no document question and suggests condonation only when it is late', () => {
+    // Decision: the question is answered in the document questions panel, not the interview, so it renders there as
+    // a yes/no question and its answer is stored in docAnswers.
     for (const d of APPEAL_DEFINITIONS) {
       expect(d.questions.find((q) => q.key === 'appeal_late')).toEqual({
-        key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: 'appeal_late',
+        key: 'appeal_late', label: 'Is the appeal filed after the limitation period?', interviewKey: null,
+        kind: 'yes_no',
       })
     }
     const base: MatterBodyV1 = {
@@ -168,6 +171,27 @@ describe('appeal definitions', () => {
     expect(suggestedApplicationsFor('first_appeal', matter('No'))).toEqual([])
     expect(suggestedApplicationsFor('first_appeal', matter(null))).toEqual([])
     expect(suggestedApplicationsFor('petition', matter('Yes'))).toEqual([])
+  })
+
+  it('reads the appeal_late answer from docAnswers after parseMatterBody and suggests condonation only for a late appeal', () => {
+    const base = {
+      kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [],
+      sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+      docTypeId: 'first_appeal', interview: [],
+    } as Record<string, unknown>
+    const read = (value: boolean | string) => {
+      const r = parseMatterBody({ ...base, docAnswers: { appeal_late: value } })
+      expect(r.ok, String(value)).toBe(true)
+      return r.ok ? suggestedApplicationsFor('first_appeal', r.matter) : []
+    }
+    expect(read(true)).toEqual(['condonation_application'])
+    expect(read(false)).toEqual([])
+    expect(read('Yes, 40 days late')).toEqual(['condonation_application'])
+    expect(read('No, in time')).toEqual([])
+    const noAnswers = parseMatterBody({ ...base, docAnswers: { appeal_late: false } })
+    expect(noAnswers.ok).toBe(true)
+    if (noAnswers.ok) expect(suggestedApplicationsFor('petition', noAnswers.matter)).toEqual([])
   })
 
   it('reads a typed answer that begins with yes, and stores and reads it through parseMatterBody', () => {
