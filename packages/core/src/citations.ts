@@ -129,10 +129,12 @@ const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
 // the bench part may be joined by a colon instead of a hyphen ("2031:AHC:LKO:1234"). A file number such as
 // 2098:GST:42 carries no court code, so it stays where it is.
 const NEUTRAL_GAP = SPACE + '*'
-const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + '[A-Z0-9]{1,6}'
+const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + '[A-Z]{1,6}'
 // A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
-// whole token, never the start of a longer word.
-const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + '[A-Z0-9]{1,6}(?![A-Za-z0-9])'
+// letter code, not a digit or a word token: a dash with optional spacing, or the court's colon form written
+// straight against the number. Punctuation followed by a number or a year stays prose.
+const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + DASH + NEUTRAL_GAP + '[A-Z]{1,6}(?![A-Za-z0-9])'
+  + '|:' + '[A-Z]{1,6}(?![A-Za-z0-9])'
 const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(?:INSC|[A-Z]{1,6}HC)' + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
   + '(?:' + NEUTRAL_TRAILING_BENCH + ')?'
@@ -141,9 +143,9 @@ const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_
 const NEUTRAL_CANONICAL = new RegExp(
   '(?<![\\w:])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(INSC|[A-Z]{1,6}HC)'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '([A-Z0-9]{1,6}))?'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '([A-Z]{1,6}))?'
   + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '(\\d{1,8})'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '([A-Z0-9]{1,6}))?'
+  + '(?:((?:' + NEUTRAL_GAP + DASH + NEUTRAL_GAP + '|:))([A-Z]{1,6})(?![A-Za-z0-9]))?'
   + '(?![\\d])', 'gi')
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.
