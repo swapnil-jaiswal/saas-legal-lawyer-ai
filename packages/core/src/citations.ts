@@ -130,12 +130,12 @@ const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
 // 2098:GST:42 carries no court code, so it stays where it is.
 const NEUTRAL_GAP = SPACE + '*'
 // A bench code such as DB, LKO or DB2 carries at least one letter. A bare number after the case number is prose
-// ("2036:AHC:224293 - 5 weeks"), never a bench part.
-const BENCH_TOKEN = '(?=[A-Z0-9]{0,5}[A-Z])[A-Z0-9]{1,6}'
-const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_TOKEN
+// (such as a dash and five weeks), never a bench part.
+const BENCH_CODE = '(?=[A-Z0-9]{0,5}[A-Z])[A-Z0-9]{1,6}'
+const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_CODE
 // A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
 // whole token, never the start of a longer word.
-const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_TOKEN + '(?![A-Za-z0-9])'
+const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_CODE + '(?![A-Za-z0-9])'
 const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(?:INSC|[A-Z]{1,6}HC)' + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
   + '(?:' + NEUTRAL_TRAILING_BENCH + ')?'
@@ -144,9 +144,9 @@ const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_
 const NEUTRAL_CANONICAL = new RegExp(
   '(?<![\\w:])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(INSC|[A-Z]{1,6}HC)'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_TOKEN + '))?'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
   + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '(\\d{1,8})'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_TOKEN + '))?'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
   + '(?![\\d])', 'gi')
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.

@@ -359,7 +359,7 @@ describe('findCitations: boundary inputs for every report format', () => {
       join(2033, 'LiveLaw', '(SC)', '123abc'), join(2033, 'ACJ', '1234567'),
       join(2030, '(108)', 'RD', '3456a'), join(2032, '(1)', 'ARC', '6789x'),
       join(2038, '(3)', 'ADJ', '210th'), join(2036, 'AHC', 224293, 'DB') + 'X',
-      'AIR 2032 SC 597X', join(2031, 'SCC', '1234567'),
+      join('AIR', 2032, 'SC', '597X'), join(2031, 'SCC', '1234567'),
     ]) expect(findCitations(text), text).toEqual([])
   })
 
@@ -460,8 +460,8 @@ describe('normalizeCitation and citationKey: neutral and report formats under ho
   })
 
   it('never moves a trailing prose number into the bench part of a neutral citation', () => {
-    // A numeric part after the case number is not a bench code. Canonicalizing 2036:AHC:224293:5 as
-    // 2036:AHC-224293:5 moves the case number into the bench and the tail into the number.
+    // A numeric part after the case number is not a bench code. Reading it as one moves the case number into the
+    // bench and the tail into the number position.
     for (const text of [
       neutral(2036, 'AHC', 224293) + ':5',
       neutral(2036, 'AHC', 224293) + ' : 5',
