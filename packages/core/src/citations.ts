@@ -306,10 +306,14 @@ const isCitationRun = (run: string, before: string): boolean => {
 const overlapsAny = (span: RawSpan, others: RawSpan[]): boolean =>
   others.some((other) => span.start < other.end && other.start < span.end)
 
+// The next index after the character at index, moving over a whole code point so a surrogate pair is never split.
+const nextChar = (text: string, index: number): number =>
+  (text.codePointAt(index) ?? 0) > 0xFFFF ? index + 2 : index + 1
+
 // Where a marker stops: at its closing braces, at a lone closing brace, or at anything that cannot be in one.
 // Stopping at a lone brace keeps a damaged marker from swallowing the sound marker that follows it.
 const markerEnd = (text: string, from: number): number => {
-  for (let i = from; i < text.length; i += 1) {
+  for (let i = from; i < text.length; i = nextChar(text, i)) {
     const char = text.charAt(i)
     if (char === '{') return i
     if (char === '}') return text.charAt(i + 1) === '}' ? i + 2 : i + 1
@@ -368,7 +372,7 @@ const wholeWordAt = (haystack: string, needle: string): boolean => {
     const boundedBefore = before === '' || !/[A-Za-z0-9]/.test(before)
     const boundedAfter = after === '' || !/[A-Za-z0-9]/.test(after)
     if (boundedBefore && boundedAfter) return true
-    from = haystack.indexOf(needle, from + 1)
+    from = haystack.indexOf(needle, nextChar(haystack, from))
   }
   return false
 }
@@ -391,12 +395,12 @@ export const findCitations = (source: string): CitationMatch[] => {
     let match: RegExpExecArray | null = pattern.exec(text)
     while (match !== null) {
       if (match[0].length === 0) {
-        pattern.lastIndex += 1
+        pattern.lastIndex = nextChar(text, match.index)
       } else {
         const span: RawSpan = { start: match.index, end: match.index + match[0].length }
         if (!overlapsAny(span, skip) && (!kind.needsKnownReporter || isCitationRun(match[0], text.slice(0, match.index)))) found.push(span)
         // A run that is no citation may still hold the start of one, so the search goes on inside it.
-        else pattern.lastIndex = match.index + 1
+        else pattern.lastIndex = nextChar(text, match.index)
       }
       match = pattern.exec(text)
     }
