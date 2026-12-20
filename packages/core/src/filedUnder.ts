@@ -31,7 +31,7 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
   const label = definition.questions.find((question) => question.key === FILED_UNDER_KEY)?.label ?? ''
   for (const question of m.questions) {
     if (question.status !== 'answered' || question.answer === null) continue
-    if (question.factKey !== FILED_UNDER_KEY && question.text.trim() !== label) continue
+    if (question.factKey !== FILED_UNDER_KEY && (label === '' || question.text.trim() !== label)) continue
     const answered = question.answer.trim()
     if (answered !== '') return answered
   }
