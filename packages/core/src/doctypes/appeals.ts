@@ -27,13 +27,21 @@ export interface AppealParticularsView {
   lines: readonly { key: string; text: string }[]
 }
 
+// A stored value that is not text, or is only whitespace, is no value: a damaged field never throws.
+const trimmedText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+// Read a field only when the record holds it as its own key, never a value inherited through its prototype.
+const ownText = (record: unknown, key: string): string =>
+  record !== null && typeof record === 'object' && Object.prototype.hasOwnProperty.call(record, key)
+    ? trimmedText((record as Record<string, unknown>)[key])
+    : ''
+
 /** The typed particulars of an appeal, trimmed. Nothing is computed and a blank optional field prints nothing. */
 export const appealParticularsView = (
   definitionId: string,
   values: Readonly<Record<string, string>> | undefined,
 ): AppealParticularsView => {
   const rows: AppealParticularsRow[] = appealFieldsOf(definitionId)
-    .map((field) => ({ ...field, value: (values?.[field.key] ?? '').trim() }))
+    .map((field) => ({ ...field, value: ownText(values, field.key) }))
   return {
     rows,
     missingRequired: rows.filter((row) => row.required && row.value === '').map((row) => row.key),
