@@ -348,4 +348,25 @@ describe('PR 77 round 3: the number is the citation, so no edit can bind it to a
     await userEvent.click(within(here.parentElement as HTMLElement).getAllByRole('button', { name: 'Save' })[0] as HTMLElement);
     expect(saves).toEqual([`${OTHER} Again ${C}.`, `${STORED} Again ${B}.`]);
   });
+
+  it('legacy text that already holds a literal token shows full marks, and a changed save holding a numbered token stops', async () => {
+    const legacy = `Odd {{cite:2}} prose ${A}.`;
+    render(<><Editor text={legacy} /><Editor text={STORED} sectionId="grounds" id="g1" /></>);
+    const [old, other] = boxes() as [HTMLTextAreaElement, HTMLTextAreaElement];
+    // No tokens in the legacy box: its mark stays a full mark; the other paragraph keeps its draft-wide numbers.
+    expect(old.value).toBe(legacy);
+    expect(other.value).toBe(BOXED);
+    typeAll(`${legacy} More.`, old);
+    const oldSave = within(old.parentElement as HTMLElement).getAllByRole('button', { name: 'Save' })[0] as HTMLElement;
+    await userEvent.click(oldSave);
+    expect(saves).toEqual([]);
+    expect(guard().getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '“{{cite:2}}” was typed or pasted as a number, so Arzi cannot tell which citation it is. Copy the citation from its paragraph, or delete it.',
+    ]);
+    expect(guard().queryByRole('button', { name: /^Save without/ })).toBeNull();
+    // Resolved by deleting the literal: the save goes ahead with the stored mark byte for byte.
+    typeAll(`Odd prose ${A}. More.`, old);
+    await userEvent.click(oldSave);
+    expect(saves).toEqual([`Odd prose ${A}. More.`]);
+  });
 });
