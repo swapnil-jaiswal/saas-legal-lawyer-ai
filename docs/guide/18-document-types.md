@@ -89,7 +89,7 @@ An appeal also asks whether it is filed after the limitation period. A yes answe
 
 ## Legal size by default
 
-A new draft starts on legal paper. Under "More choices" the "Paper size" choice shows "Legal" first and "A4" stays there for a draft you want on A4. The paper is fixed for the draft once the draft is made. A draft made before this change keeps the paper it had.
+A new draft for the Lucknow Bench starts on legal paper. Under "More choices" the "Paper size" choice shows "Legal" first and "A4" stays there for a draft you want on A4. The paper is fixed for the draft once the draft is made. A draft made before this change keeps the paper it had.
 
 ## Delhi High Court
 

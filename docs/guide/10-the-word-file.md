@@ -23,7 +23,7 @@ These come from the court format and they print as they are. They are a to-do fo
 ## The two choices
 
 - "Document": "Petition" or "Stay application".
-- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft starts on Legal and "A4" stays in the list for a draft you want on A4.
+- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft for the Lucknow Bench starts on Legal and "A4" stays in the list for a draft you want on A4.
 
 Changing either one changes only the file in your hand. The matter is untouched.
 
@@ -58,9 +58,7 @@ Under the download is a button for "One PDF for e-filing". Press it to open a pa
 
 The panel has a setting for one file for the whole filing and a setting for one PDF per application. With one PDF per application, every paper is filed with the main petition or with an application. Choose that in the application list beside the paper, here or in the annexure list. The app then makes one PDF for the petition and one for each application, in the order their first paper appears. Each PDF is numbered from the first number you chose.
 
-Press "Make the PDF". After the files are made the panel says how many were made. It also reminds you to sign each PDF with your own digital signature before e-filing. Arzi does not sign files. Read every page, label and signature yourself. The app cannot check them for you.
-
-The panel says "Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you."
+Press "Make the PDF". After the files are made the panel says how many were made. Beside the button it reminds you to sign each PDF with your own digital signature before e-filing. Arzi does not sign files. The panel also says "Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you."
 
 ## The statement on an earlier petition
 

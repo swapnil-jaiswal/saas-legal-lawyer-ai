@@ -59,7 +59,7 @@ The download gate accepts that confirmation for the citation, as it does a passa
 
 The app reads the common Indian report citations in a draft. It recognises SCC, SCC OnLine, AIR, ACJ, RD, ARC, LiveLaw and ADJ and neutral citations with a court code and an optional bench suffix. A dotted or lower case spelling of a report reads as the same report.
 
-A citation in one of these forms is checked against your authorities list like any other. One that is on no list is taken out of the draft or held back at the gate. The app also records the report each citation belongs to, so citations can be grouped by report.
+A citation in one of these forms is checked against your authorities list like any other. One that is on no list is taken out of the draft or held back at the gate. The app can also name the report each citation belongs to.
 
 ## The open points
 

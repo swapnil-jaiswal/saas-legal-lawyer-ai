@@ -59,7 +59,7 @@ The messages you may see are "That section could not be drafted. Try again.", "T
 
 ## The title of the stay application
 
-The stay application has a title of its own. In the "Draft" stage, beside the stay application section, a panel shows its lines and lets you change them. It starts on the court default title.
+The stay application has a title of its own. In the "Draft" stage, above the stay application section, a panel shows its lines and lets you change them. It starts on the court default title.
 
 You can change a line, add a line or remove one. Up to 40 lines are kept. A title you change is kept with the draft. A button resets the title to the court default.
 
