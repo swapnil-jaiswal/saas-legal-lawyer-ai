@@ -40,4 +40,9 @@ export const calendarWords: UiCatalogue = {
     en: 'There is no date to save yet. Add a hearing in the case diary, or a due date in the drafts list.',
     hi: 'अभी सहेजने के लिए कोई तिथि नहीं है। केस डायरी में सुनवाई जोड़ें, या मसौदों की सूची में देय तिथि लिखें।',
   },
+  // The reminder: off unless the advocate ticks it, and never stored.
+  'calendar.remind_day_before': {
+    en: 'Remind me at 9 AM the day before',
+    hi: 'एक दिन पहले सुबह 9 बजे याद दिलाएँ',
+  },
 }
