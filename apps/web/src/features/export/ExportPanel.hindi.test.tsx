@@ -83,7 +83,13 @@ const Switching = ({ initial }: { initial: UiLang }) => {
   )
 }
 
-const rowOf = (id: ExportGateItemId): HTMLElement => screen.getByText(nameOf(id)).closest('li') as HTMLElement
+const rowOf = (id: ExportGateItemId): HTMLElement => {
+  // The red panel names a blocked check too; the row read here is the one in the checks list, never the verdict.
+  const hit = screen.getAllByText(nameOf(id)).find((node) => node.closest('.check-verdict') === null)
+  const row = hit?.closest('li')
+  if (row === null || row === undefined) throw new Error(`no check row for ${id}`)
+  return row as HTMLElement
+}
 /** The quiet button that unfolds the rows that passed, read in Hindi. */
 const unfoldPassed = async (): Promise<void> => {
   await userEvent.click(screen.getByRole('button', { name: /पूरी हुई जाँचें दिखाएँ$/ }))

@@ -25,6 +25,9 @@
 // back exactly, and "Save without <name>", only when nothing in the box is broken or unknown, saves exactly what the
 // box holds. Review 17: only suspect spans new or changed against the stored text count, and what is left of a stored
 // mark after a cut ("{{cte:au1#p1}}", "s1}}") or a brace too many around one counts as broken.
+//
+// Final design check, item 2: the editor's notes are one 14 px block under the box and its list of citations, above
+// Save, on a laptop and a phone alike.
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
@@ -65,10 +68,15 @@ const boxStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, padding: '6px 8px',
 };
 
-// The notes' size is in paperSheet.css (.paragraph-editor__note): 12 px on a laptop, 14 px on a phone.
+// The size of the other notes (the status lines) is in paperSheet.css (.paragraph-editor__note): 12 px on a laptop,
+// 14 px on a phone.
 const noteStyle: CSSProperties = { margin: '2px 0 0' };
 // An empty status line takes no room.
 const emptyNoteStyle: CSSProperties = { margin: 0 };
+
+// Final design check, item 2: the editor's notes are one block under the box, at 14 px on a laptop and a phone alike.
+const notesBlockStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
+const blockNoteStyle: CSSProperties = { margin: '2px 0 0', fontSize: 14 };
 
 const citeListStyle: CSSProperties = { margin: '2px 0 0', paddingInlineStart: 24 };
 
@@ -579,7 +587,6 @@ export const ParagraphEditor = ({
         data-drafting-note="">
         {disabled && !refusedBusy ? t('design_n.drafting_section_type_again') : ''}
       </p>
-      <p className="paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
       {marksHeld.length === 0 ? null : (
         // Each mark the box holds, by the short name the paper shows, so a code in the box has a meaning.
         <div className="paragraph-editor__note paragraph-editor__cites" data-cites="">
@@ -589,6 +596,11 @@ export const ParagraphEditor = ({
           </ol>
         </div>
       )}
+      <div className="muted paragraph-editor__notes" style={notesBlockStyle} data-editor-notes="">
+        <p className="paragraph-editor__note" style={blockNoteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
+        <p className="paragraph-editor__note" style={blockNoteStyle}>{t('paragraph_edit.marks_kept')}</p>
+        <p className="paragraph-editor__note" style={blockNoteStyle}>{t('paragraph_edit.lapse_note')}</p>
+      </div>
       <div style={rowStyle}>
         <BoxDictation
           boxRef={textRef}
@@ -689,8 +701,6 @@ export const ParagraphEditor = ({
       ) : null}
       {problem ? <p role="alert" style={problemStyle}>{t('paragraph_edit.blank')}</p> : null}
       {refusedBusy && disabled ? <p role="status" className="paragraph-editor__note" style={noteStyle}>{t('design_v.save_refused_busy')}</p> : null}
-      <p className="muted paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.marks_kept')}</p>
-      <p className="muted paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.lapse_note')}</p>
     </div>
   );
 };

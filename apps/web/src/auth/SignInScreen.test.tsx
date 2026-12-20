@@ -158,4 +158,40 @@ describe('SignInScreen', () => {
       view.unmount();
     }
   });
+
+  // Final design check, item 12: the "Arzi" word with its brass rule above the heading (as in the app bar), the main
+  // sentence first, then the button, then the masking note under the button.
+  it('puts the Arzi mark above the heading, then the main sentence, the button and the masking note', () => {
+    const renderGoogleButton = vi.fn();
+    const view = render(<SignInScreen status="signed_out" renderGoogleButton={renderGoogleButton} />);
+    const card = document.querySelector('main.sign-in') as HTMLElement;
+    const brand = card.querySelector('.sign-in__brand');
+    expect(brand).not.toBeNull();
+    expect(brand?.textContent).toBe('Arzi');
+    expect(brand).toHaveAttribute('aria-hidden', 'true');
+    const heading = screen.getByRole('heading', { level: 1, name: 'Sign in to Arzi' });
+    const sentence = screen.getByText('Use the Google account the office has approved for you.');
+    const note = screen.getByText('Names are masked before anything leaves this device.');
+    const host = renderGoogleButton.mock.calls[0]?.[0] as HTMLElement;
+    const follows = (first: Node, second: Node): boolean =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(brand as Node, heading)).toBe(true);
+    expect(follows(heading, sentence)).toBe(true);
+    expect(follows(sentence, host)).toBe(true);
+    expect(follows(host, note)).toBe(true);
+    view.unmount();
+
+    // With one sign-in the Google button comes first, then the masking note under the buttons.
+    const one = render(
+      <SignInScreen status="signed_out" renderGoogleButton={vi.fn()}
+        oneSignIn={{ notice: null, onBegin: vi.fn(), onChoose: vi.fn() }} />,
+    );
+    const oneSentence = screen.getByText('Use the Google account the office has approved for you.');
+    const google = screen.getByRole('button', { name: 'Continue with Google' });
+    const oneNote = screen.getByText('Names are masked before anything leaves this device.');
+    expect(one.container.querySelector('.sign-in__brand')).not.toBeNull();
+    expect(follows(oneSentence, google)).toBe(true);
+    expect(follows(google, oneNote)).toBe(true);
+    one.unmount();
+  });
 });

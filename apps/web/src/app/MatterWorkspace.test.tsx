@@ -735,6 +735,36 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('on a phone the reading view holds one row: the two-part switch and Outline, with View citations in the outline sheet', async () => {
+    cleanup();
+    const { store } = fakeStore([record({ id: 'd1' }, await authMatter('none'))]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    // A phone opens the cards; the switch there is the one row above them.
+    fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+    const bar = document.querySelector('.paper-sheet__bar');
+    expect(bar).not.toBeNull();
+    expect(within(bar as HTMLElement).getAllByRole('button').map((b) => b.textContent))
+      .toEqual(['Reading', 'Edit', 'Outline']);
+    // No second switch above the paper, and no loose "View citations" link: it lives inside the outline sheet.
+    expect(screen.getAllByRole('button', { name: 'Reading view' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'View citations' })).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(bar as HTMLElement).getByRole('button', { name: 'Outline' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const dialog = within(screen.getByRole('dialog', { name: 'Outline' }));
+    await act(async () => {
+      fireEvent.click(dialog.getByRole('button', { name: 'View citations' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('tab', { name: 'Authorities' }).getAttribute('aria-selected')).toBe('true');
+  });
+
   it('opens the passage a citation cites, not the first marked one, and Back gives the focus to that citation', async () => {
     cleanup();
     const LAST = 'Last paragraph.';

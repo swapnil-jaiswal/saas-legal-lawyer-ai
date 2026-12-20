@@ -8,9 +8,11 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
+import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { ExportPanel } from './ExportPanel';
 import { ExportChecks } from './ExportChecks';
+import { NotesBeforeDownloadPanel } from './NotesBeforeDownloadPanel';
 import { PHONE_QUERY } from './phoneScreen';
 
 const IDS: readonly ExportGateItemId[] = ['citations', 'details_missing', 'annexures', 'template_invalid'];
@@ -121,6 +123,21 @@ describe('the check and download screen on a phone (390 px)', () => {
     expect(screen.getByRole('button', { name: '1 optional item' })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  // Review 24, Sol 2 and DeepSeek m2: the heading is the fold's only while the fold is really drawn; with no fold
+  // the card keeps its blocked heading.
+  it('keeps the notes heading on a phone when no fold is drawn for want of a count', () => {
+    const note: DownloadNote = {
+      key: 'n1', kind: 'part_missing', place: 'Verification', sectionId: 'verification', itemId: null,
+      detail: 'verification', fingerprint: '0123'.repeat(4), document: 'petition',
+    };
+    render(<ExportPanel {...panelProps({ notesCount: 0, notes: (
+      <NotesBeforeDownloadPanel notes={[note]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+    ) })} />);
+    expect(screen.queryByRole('button', { name: /optional items?$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '1 optional item' })).toBeInTheDocument();
+    expect(screen.queryByText(/You can still download/)).toBeNull();
+  });
+
   it('leaves the notes open once nothing blocks, and Download comes on', () => {
     render(<ExportPanel {...panelProps({ gate: OPEN, notesCount: 4, notes: notesNode() })} />);
     expect(screen.queryByRole('button', { name: /optional items?$/ })).not.toBeInTheDocument();
@@ -142,12 +159,28 @@ describe('the check and download screen on a phone (390 px)', () => {
 });
 
 describe('the check and download screen on a laptop', () => {
-  it('keeps the blocked verdict to its line and the notes in sight, with no phone blocker list', () => {
-    render(<ExportPanel {...panelProps({ notesCount: 4, notes: notesNode() })} />);
+  it('names each blocker in the red panel, as the phone does, and keeps the notes open with Download off', async () => {
+    // Final design check, item 3: the laptop red panel draws the same blocker rows as the phone's, so the count and
+    // the rows never disagree; the notes stay in sight on a laptop, with no fold button.
+    const onRepair = vi.fn();
+    render(<ExportPanel {...panelProps({ notesCount: 4, notes: notesNode(), onRepair })} />);
     const panel = screen.getByText('3 things to fix before download').closest('.check-verdict') as HTMLElement;
     expect(panel).toHaveClass('check-verdict', 'callout', 'callout--danger');
-    expect(within(panel).queryByRole('list')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Repair in / })).not.toBeInTheDocument();
+    const list = within(panel).getByRole('list', { name: 'To fix before Download' });
+    const rows = [...list.children] as HTMLElement[];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      `${nameOf('citations')}Repair in Authorities`,
+      `${nameOf('details_missing')}Repair in Brief`,
+      nameOf('template_invalid'),
+    ]);
+    const citations = within(rows[0]!).getByRole('button', { name: 'Repair in Authorities' });
+    const details = within(rows[1]!).getByRole('button', { name: 'Repair in Brief' });
+    expect(citations.style.minHeight).toBe('48px');
+    expect(details.style.minHeight).toBe('48px');
+    expect(within(rows[2]!).queryByRole('button')).toBeNull();
+    await userEvent.click(citations);
+    await userEvent.click(details);
+    expect(onRepair.mock.calls).toEqual([['authorities'], ['entry', 'case']]);
     expect(screen.queryByRole('button', { name: /optional items?$/ })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Notes handed in' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Download Word file' })).toBeDisabled();
