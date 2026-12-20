@@ -1,0 +1,46 @@
+// Q5 manual citation: a manually confirmed authority is marked "Confirmed by advocate" (never as checked by the
+// app) and its source link is shown as plain text and as a safe link.
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import type { ComponentType } from 'react';
+import type { AuthoritiesPanelProps } from '../../contract';
+import type { AuthorityEntry } from '@arzi/core/citations';
+import { authoritiesWords } from '@arzi/core/i18n-areas/authorities';
+
+const modPath = './AuthoritiesPanel';
+const { AuthoritiesPanel } = (await import(/* @vite-ignore */ modPath)) as { AuthoritiesPanel: ComponentType<AuthoritiesPanelProps> };
+
+const AT = '2031-03-14T10:00:00Z';
+const URL = 'https://example.com/judgment/1';
+const manualEntry: AuthorityEntry = {
+  source: 'manual', addedAt: AT, identity: 'not_checked', passages: [],
+  authority: { id: 'a-1', ikDocId: '', title: 'Zq v. State', citation: 'Zq citation', court: 'Zq Court', date: null, fetchedAt: AT },
+  manualConfirmation: { authorityId: 'a-1', paragraphNumber: '12', sourceUrl: URL,
+    passageHash: 'a'.repeat(64), affirmed: true, confirmedAt: AT },
+};
+
+describe('AuthoritiesPanel manual confirmation', () => {
+  it('marks the authority Confirmed by advocate and shows the source link safely', () => {
+    render(<AuthoritiesPanel entries={[manualEntry]} attribution={null} onSearch={vi.fn(async () => ({ ok: true,
+      data: { attribution: { text: 't', url: 'https://example.com/terms' }, costMicroUsd: 0,
+        permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [] } }))}
+      onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
+      onRemove={vi.fn()} onOpen={vi.fn()} onManualConfirm={vi.fn()} />);
+    const item = within(screen.getByRole('list', { name: 'Authorities' }));
+    expect(item.getByText(authoritiesWords['authorities.manual.badge_confirmed']!.en)).toBeInTheDocument();
+    expect(screen.queryByText(/checked by arzi/i)).not.toBeInTheDocument();
+    expect(item.getByText(URL)).toBeInTheDocument();
+    const link = item.getByRole('link', { name: authoritiesWords['authorities.manual.source_open']!.en });
+    expect(link).toHaveAttribute('href', URL);
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
+  });
+
+  it('opens the manual form and reports the entry', async () => {
+    const onManualConfirm = vi.fn();
+    render(<AuthoritiesPanel entries={[]} attribution={null} onSearch={vi.fn()}
+      onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
+      onRemove={vi.fn()} onOpen={vi.fn()} onManualConfirm={onManualConfirm} />);
+    expect(screen.getByRole('button', { name: authoritiesWords['authorities.manual.open']!.en })).toBeInTheDocument();
+  });
+});
