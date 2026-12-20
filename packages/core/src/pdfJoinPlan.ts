@@ -281,7 +281,7 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     const label = typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
     planned.push({
       key: textOf(row.key), kind: 'annexure', label, title: textOf(row.title), annexureId: id,
-      application: applicationOf(row.application, mainApplication),
+      application: applicationOf(row.application, MAIN_PART_KEY),
       firstPage: page, pages, bytes: wholeOrNothing(row.bytes),
     })
     page += pages

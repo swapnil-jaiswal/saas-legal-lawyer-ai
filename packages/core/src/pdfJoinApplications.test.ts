@@ -59,14 +59,14 @@ describe('planFiling, the application of each part', () => {
     expect(plan.rows.map((row) => row.application)).toEqual([MAIN_PART_KEY, MAIN_PART_KEY, MAIN_PART_KEY])
   })
 
-  it('keeps the application a row names, and lets an annexure inherit the main application', () => {
+  it('keeps the application a row names, and files an annexure without one in the main petition', () => {
     const plan = planFiling([
-      main(2, 10, 'petition'),
+      main(2, 10, 'stay'),
       file('a1', 1, 10, 'stay'),
       file('a2', 1, 10),
     ], annexures, DEFAULTS)
     expect(plan.rows.map((row) => [row.key, row.application]))
-      .toEqual([['main', 'petition'], ['a1', 'stay'], ['a2', 'petition']])
+      .toEqual([['main', 'stay'], ['a1', 'stay'], ['a2', MAIN_PART_KEY]])
     // The page each part starts on is still the page in the one joined filing the plan counts.
     expect(plan.rows.map((row) => row.firstPage)).toEqual([1, 3, 4])
   })

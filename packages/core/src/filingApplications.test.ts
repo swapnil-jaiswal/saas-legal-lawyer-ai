@@ -15,9 +15,11 @@ const annexure = (application?: string): Annexure => ({
 })
 
 describe('the applications offered for a matter', () => {
-  it('lists the main petition first, then the stay application of a petition draft', () => {
-    expect(applicationIdsFor('petition')).toEqual([MAIN_PART_KEY, 'stay'])
-    expect(applicationIdsFor(undefined)).toEqual([MAIN_PART_KEY, 'stay'])
+  it('lists the main petition first, then every application that can be filed with a petition', () => {
+    const allApplications = [MAIN_PART_KEY, 'stay', 'misc_application', 'condonation_application',
+      'early_hearing_application', 'amendment_application', 'substitution_application']
+    expect(applicationIdsFor('petition')).toEqual(allApplications)
+    expect(applicationIdsFor(undefined)).toEqual(allApplications)
   })
 
   it('lists an application draft itself, and asks no other application of it', () => {
@@ -65,10 +67,28 @@ describe('the default application', () => {
     expect(Object.prototype.hasOwnProperty.call(backToDefault, 'application')).toBe(false)
   })
 
+  it('stores a petition annexure choice that differs from the shared default, so a reload reads it back', () => {
+    // Decision: an annexure with no application belongs to the main petition, whichever export document is selected.
+    const sharedDefault = defaultApplicationFor('petition')
+    expect(sharedDefault).toBe(MAIN_PART_KEY)
+    const chosen = withAnnexureApplication(annexure(), 'stay', sharedDefault)
+    expect(chosen.application).toBe('stay')
+    const reloaded = JSON.parse(JSON.stringify(chosen)) as Annexure
+    expect(effectiveApplication(reloaded.application, 'petition')).toBe('stay')
+    expect(withAnnexureApplication(annexure(), MAIN_PART_KEY, sharedDefault))
+      .toEqual(annexure())
+  })
+
   it('treats blank or damaged stored applications as absent', () => {
     expect(effectiveApplication('   ', 'petition')).toBe(MAIN_PART_KEY)
     expect(effectiveApplication(7, 'petition')).toBe(MAIN_PART_KEY)
     expect(effectiveApplication(' stay ', 'petition')).toBe('stay')
+  })
+
+  it('falls back to the draft default when a stored application is not offered for the draft type', () => {
+    expect(effectiveApplication('future_type', 'petition')).toBe(MAIN_PART_KEY)
+    expect(effectiveApplication('misc_application', 'stay')).toBe('stay')
+    expect(effectiveApplication('misc_application', 'petition')).toBe('misc_application')
   })
 })
 
@@ -93,7 +113,7 @@ describe('the main filing part keeps its application in the filing settings', ()
     expect(parsed.dropped).toBe(1)
   })
 
-  it('lets an annexure without its own field inherit the main part application of an application draft', () => {
+  it('files an annexure without its own field in the main petition, never in the main part application', () => {
     const rows = [
       { key: 'main', kind: 'main' as const, label: null, title: 'Stay file', annexureId: null, application: 'stay',
         pages: 1, bytes: 10 },
@@ -101,6 +121,6 @@ describe('the main filing part keeps its application in the filing settings', ()
         pages: 1, bytes: 10 },
     ]
     const plan = planFiling(rows, [annexure()], defaults)
-    expect(plan.rows.map((row) => row.application)).toEqual(['stay', 'stay'])
+    expect(plan.rows.map((row) => row.application)).toEqual(['stay', MAIN_PART_KEY])
   })
 })

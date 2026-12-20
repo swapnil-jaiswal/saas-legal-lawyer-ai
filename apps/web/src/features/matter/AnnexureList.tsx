@@ -11,7 +11,7 @@ import type { AnnexureListProps } from '../../contract';
 import type { T } from '../../contractNext';
 import { MAIN_PART_KEY } from '@arzi/core/pdfJoinFormat';
 import {
-  applicationIdsFor, defaultApplicationFor, normalizeApplication, withAnnexureApplication,
+  applicationIdsFor, defaultApplicationFor, withAnnexureApplication,
 } from '@arzi/core/filingApplications';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -129,7 +129,10 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
         <select
           id={`${fieldId}-application`}
           style={controlStyle}
-          value={normalizeApplication(annexure.application) ?? defaultApplication}
+          value={(() => {
+            const named = typeof annexure.application === 'string' ? annexure.application.trim() : '';
+            return named !== '' && applicationIds.includes(named) ? named : defaultApplication;
+          })()}
           onChange={(event) => onApplication(event.target.value)}
         >
           {applicationIds.map((id) => (

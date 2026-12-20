@@ -28,7 +28,9 @@ describe('AnnexureList, filed with', () => {
     const second = within(items()[1]!).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement;
     expect(first.value).toBe('main');
     expect(second.value).toBe('stay');
-    expect(Array.from(first.options).map((option) => option.textContent)).toEqual(['Main petition', 'Stay application']);
+    expect(Array.from(first.options).map((option) => option.textContent)).toEqual(['Main petition', 'Stay application',
+      'Miscellaneous application', 'Condonation of delay', 'Early hearing application', 'Amendment application',
+      'Substitution application']);
   });
 
   it('stores the application chosen for an annexure, and removes the field when Main petition is chosen', async () => {
@@ -39,6 +41,15 @@ describe('AnnexureList, filed with', () => {
 
     await userEvent.selectOptions(within(items()[1]!).getByRole('combobox', { name: 'Filed with' }), 'main');
     expect(Object.prototype.hasOwnProperty.call(last()[1]!, 'application')).toBe(false);
+  });
+
+  it('shows the draft default for an unknown stored application and stores a new choice', async () => {
+    const unknown = { ...a1, application: 'future_type' };
+    const { last } = setup([unknown], 'petition');
+    const box = within(items()[0]!).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement;
+    expect(box.value).toBe('main');
+    await userEvent.selectOptions(box, 'stay');
+    expect(last()[0]!.application).toBe('stay');
   });
 
   it('offers an application draft itself and defaults its papers to that application', async () => {
@@ -59,10 +70,21 @@ describe('AnnexureList, filed with', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('keeps an explicit stay choice on reload and defaults an unset petition annexure to the main petition', () => {
+    // Decision: the list and the PDF panel share one default, so an annexure without a field is in the main petition.
+    const chosen = [a1, a2];
+    setup(chosen, 'petition');
+    const unsetBox = within(items()[0]!).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement;
+    const stayBox = within(items()[1]!).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement;
+    expect(unsetBox.value).toBe('main');
+    expect(stayBox.value).toBe('stay');
+  });
+
   it('speaks the select and its options in Hindi', () => {
     renderHindi(<AnnexureList annexures={[a1, a2]} onChange={vi.fn()} template={template} docType="petition" />);
     const box = within(items()[0]!).getByRole('combobox', { name: 'किसके साथ दायर' }) as HTMLSelectElement;
-    expect(Array.from(box.options).map((option) => option.textContent)).toEqual(['मुख्य याचिका', 'स्थगन आवेदन']);
+    expect(Array.from(box.options).map((option) => option.textContent)).toEqual(['मुख्य याचिका', 'स्थगन आवेदन',
+      'विविध आवेदन', 'विलंब की क्षमा', 'शीघ्र सुनवाई आवेदन', 'संशोधन आवेदन', 'प्रतिस्थापन आवेदन']);
     expect(englishLeft(document.body, ['Exhibit Q-1', 'Exhibit Q-2', 'Notice to Zorvan Quillfeather',
       'Reply of Mirel Tandakar', '2025'])).toEqual([]);
   });

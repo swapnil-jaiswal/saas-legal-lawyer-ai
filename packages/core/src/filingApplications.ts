@@ -19,13 +19,22 @@ export const applicationIdsFor = (docTypeId?: string | null): readonly string[] 
   if (base === null) return ids
   if (base.family === 'application') ids.push(base.id)
   for (const definition of ALL_DEFINITIONS) {
-    if (definition.family !== 'application' || definition.parent !== base.id) continue
+    if (definition.family !== 'application') continue
+    // Every application that can be filed with a petition: the ones that name it as parent and the general
+    // applications that name no parent at all (miscellaneous, condonation, early hearing, amendment, substitution).
+    const filedWithBase = definition.parent === base.id
+      || (base.family === 'petition' && definition.parent === null)
+    if (!filedWithBase) continue
     if (!ids.includes(definition.id)) ids.push(definition.id)
   }
   return ids
 }
 
-/** An application draft's own document and its affidavit belong to that application; every other draft is the main petition. */
+/**
+ * An application draft's own document and its affidavit belong to that application; every other draft, and an
+ * annexure with no application in any export document, belongs to the main petition. The list and the PDF panel
+ * both call this with the draft's document type.
+ */
 export const defaultApplicationFor = (docTypeId?: string | null): string => {
   const base = definitionOf(docTypeId)
   return base !== null && base.family === 'application' ? base.id : MAIN_PART_KEY
@@ -38,9 +47,12 @@ export const normalizeApplication = (value: unknown): string | undefined => {
   return trimmed === '' ? undefined : trimmed
 }
 
-/** The application a paper is actually filed with, with an old paper falling back to the draft default. */
-export const effectiveApplication = (value: unknown, docTypeId?: string | null): string =>
-  normalizeApplication(value) ?? defaultApplicationFor(docTypeId)
+/** The application a paper is actually filed with: an old or unknown paper falls back to the draft default. */
+export const effectiveApplication = (value: unknown, docTypeId?: string | null): string => {
+  const named = normalizeApplication(value)
+  if (named !== undefined && applicationIdsFor(docTypeId).includes(named)) return named
+  return defaultApplicationFor(docTypeId)
+}
 
 /**
  * A copy of the annexure with the chosen application. A choice equal to the inherited default removes the field,
