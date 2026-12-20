@@ -16,10 +16,11 @@ const def = (id: string) => {
 }
 
 describe('the shipped definitions', () => {
-  it('all load, sixteen of them, with unique ids', () => {
+  it('all load, seventeen of them, with unique ids', () => {
     const r = buildRegistry(ALL_DEFINITIONS)
     expect(r.rejected).toEqual([])
-    expect(r.definitions).toHaveLength(16)
+    // Decision: the counter affidavit piece adds its definition to the shipped list.
+    expect(r.definitions).toHaveLength(17)
   })
 
   it('give back the v1 catalogue and the v1 required sections', () => {

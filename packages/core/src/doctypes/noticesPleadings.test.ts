@@ -75,10 +75,11 @@ describe('notices', () => {
 })
 
 describe('pleadings and the evidence affidavit', () => {
-  it('are replication, rejoinder and evidence affidavit, in this order', () => {
+  it('are replication, rejoinder, counter affidavit and evidence affidavit, in this order', () => {
     expect(PLEADING_DEFINITIONS.map((d) => [d.id, d.family, d.forum])).toEqual([
       ['replication', 'pleading', 'district_court'],
       ['rejoinder', 'pleading', 'high_court'],
+      ['counter_affidavit', 'affidavit', 'high_court'],
       ['evidence_affidavit', 'affidavit', 'district_court'],
     ])
   })
@@ -89,13 +90,19 @@ describe('pleadings and the evidence affidavit', () => {
       expect(parts(d)[0]).toBe('cause_title')
       expect(parts(d)[parts(d).length - 1]).toBe('advocate_block')
       expect(d.limitationCheck).toBe(false)
-      expect(d.dateFields.map((f) => f.key)).toEqual(['reply_served_date'].filter(() => d.id !== 'evidence_affidavit'))
+      const withDate = d.id === 'replication' || d.id === 'rejoinder'
+      expect(d.dateFields.map((f) => f.key)).toEqual(withDate ? ['reply_served_date'] : [])
     }
   })
 
   it('name the sides of the forum each one is filed in', () => {
     expect(byId('replication').parties).toEqual([{ role: 'petitioner', label: 'Plaintiff' }, { role: 'respondent', label: 'Defendant' }])
     expect(byId('rejoinder').parties).toEqual([{ role: 'petitioner', label: 'Petitioner' }, { role: 'respondent', label: 'Respondent' }])
+    expect(byId('counter_affidavit').parties).toEqual([
+      { role: 'petitioner', label: 'Petitioner' },
+      { role: 'respondent', label: 'Respondent' },
+      { role: 'deponent', label: 'Respondent or authorised officer' },
+    ])
     expect(byId('evidence_affidavit').parties).toEqual([{ role: 'petitioner', label: 'Plaintiff' }, { role: 'respondent', label: 'Defendant' },
       { role: 'deponent', label: 'Witness' }])
   })
@@ -103,6 +110,7 @@ describe('pleadings and the evidence affidavit', () => {
   it('swear what must be sworn: the verification of a pleading, every part of an evidence affidavit', () => {
     expect(sworn(byId('replication'))).toEqual(['verification'])
     expect(sworn(byId('rejoinder'))).toEqual(['rejoinder_affidavit'])
+    expect(sworn(byId('counter_affidavit'))).toEqual(['verification'])
     const evidence = byId('evidence_affidavit')
     expect(sworn(evidence)).toEqual(evidence.sections.filter((s) => s.source === 'model').map((s) => s.key))
     expect(sworn(evidence).length).toBeGreaterThanOrEqual(1)
@@ -112,5 +120,25 @@ describe('pleadings and the evidence affidavit', () => {
     for (const id of ['replication', 'rejoinder']) {
       expect(byId(id).questions.map((q) => [q.key, q.interviewKey])).toEqual([['reply_being_answered', null]])
     }
+  })
+
+  it('drafts a counter affidavit in the High Court with preliminary submissions, a para-wise reply and a sworn verification', () => {
+    const d = byId('counter_affidavit')
+    expect(d.title).toBe('Counter affidavit')
+    expect(d.confirmed).toBe(false)
+    expect(d.parent).toBeNull()
+    expect(d.sections.map((s) => [s.key, s.title, s.source, s.sworn, s.required])).toEqual([
+      ['preliminary_submissions', 'Preliminary submissions', 'model', false, true],
+      ['para_wise_reply', 'Para-wise reply to the writ petition', 'model', false, true],
+      ['verification', 'Verification', 'model', true, true],
+    ])
+    expect(d.layout).toEqual([
+      { kind: 'part', part: 'cause_title', sectionId: null },
+      { kind: 'model', section: 'preliminary_submissions' },
+      { kind: 'model', section: 'para_wise_reply' },
+      { kind: 'part', part: 'verification_block', sectionId: 'verification' },
+      { kind: 'part', part: 'advocate_block', sectionId: null },
+    ])
+    expect(d.limitationCheck).toBe(false)
   })
 })
