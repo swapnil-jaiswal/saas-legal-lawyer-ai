@@ -6,11 +6,17 @@ The file is opened in your browser. You choose a PDF, a Word file or a text file
 
 ## A summary or a review
 
-Choose "Summary" for what the document says, point by point. Choose "Review" for the claims of the other side, checked against the paper itself.
+Choose "Summary" for what the document says, point by point. Choose "Review of the other side's draft" for the claims of the other side.
+
+A review answers under six headings, always in this order: "Admitted", "Denied", "Not answered", "Contradictions", "Missing documents" and "Citations to check". Every heading is shown. When the reading found nothing under one, it says "Nothing was found under this heading." Citations to check are listed for you to look up. The app does not check them.
+
+## A second paper to compare
+
+A review may take one more file under "Second paper to compare (optional)": your own draft, or an earlier pleading of the other side. Without it, the review checks the paper against itself only. With it, a point may also name the place in the second paper that answers it, shown as "In the second paper:" with its own quote. That quote is checked in your browser against the second paper, as the first one is. The preview shows the second paper apart, under "Second paper", and one tick covers both. The two papers together use one unit of the month.
 
 Press "See what will be sent" to see the masked pages. The panel says: "This is exactly the text that leaves the browser. Nothing else from the file is sent." Press "Confirm and send" only when you are ready.
 
-Each point comes with a page and a short quote. A point whose quotation is not found in the document is marked apart under "Not found in the document". Never treat it as a point from the paper.
+Each point comes with a place and a short quote: a page for a PDF, a paragraph for a Word or text file. A point whose quotation is not found in the document is marked apart under "Not found in the document". Never treat it as a point from the paper.
 
 ## What is hidden and what is not
 

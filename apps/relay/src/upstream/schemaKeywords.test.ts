@@ -35,6 +35,10 @@ describe('output schemas sent to the provider', () => {
     expect(unknownKeywords(readingTool(task, 'd').inputSchema)).toEqual([])
   })
 
+  it('a review join with the reference allowed uses only keywords the provider accepts', () => {
+    expect(unknownKeywords(readingTool('reading_join', 'd', { reference: true }).inputSchema)).toEqual([])
+  })
+
   it('finds a number limit inside a choice inside a list', () => {
     const schema = { type: 'array', items: { anyOf: [{ type: 'object', properties: { page: { type: 'integer', minimum: 1 } } }] } }
     expect(unknownKeywords(schema)).toEqual(['$[].anyOf0.page.minimum'])
