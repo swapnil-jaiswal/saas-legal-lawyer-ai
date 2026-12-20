@@ -18,6 +18,8 @@ import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from 
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
+import { BLANK_DETAIL } from './parts';
+import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -238,6 +240,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const slots: readonly ResolvedSlot[] = resolveSlots(definition);
   const sectionDefs = new Map(definition.sections.map((section) => [section.key, section]));
 
+  // Applications, appeals and notices print the provision they are filed under as a centred line UNDER <answer>.
+  // The answer is the advocate's own: when it is empty the line prints the app's blank and warns, and no provision
+  // is ever invented here. The gate reads the same answer and blocks until it is filled in.
+  const filedUnderAsked = asksFiledUnder(definition);
+  const filedUnder = filedUnderAnswer(m, definition);
+  if (filedUnderAsked && filedUnder === '') warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
+  const underLine = filedUnderAsked ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
+
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
   // prints its paragraph numbers in Devanagari, an English draft and every version 1 matter keep the digits the labels
   // already hold. The language alone never decides, and a change of the settings never reaches a draft already made.
@@ -331,7 +341,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text, with every warning the part raised kept. One route for every part, so the lines set inside a drafted section
   // cannot be printed by a looser rule than the parts that stand alone.
   const partBlocks = (part: StandardPartId): DocBlock[] => {
-    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
+    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine }, i.newId);
     warnings.push(...out.warnings);
     return out.blocks.map(blockReferenced);
   };
@@ -668,7 +678,25 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (section !== null) body.push(section);
   }
 
-  const placedBody = body.map(withStartBookmark);
+  // A cause-title type prints its UNDER line inside the cause title (parts.ts, after the built court and case-number
+  // lines). A type with no cause title (a notice) prints the line under its opening heading: the document's title.
+  const filedUnderSection = (sections: readonly DocSection[]): DocSection[] => {
+    if (!filedUnderAsked || underLine === undefined) return [...sections];
+    if (sections.some((section) => section.part === 'cause_title')) return [...sections];
+    const first = sections[0];
+    if (first === undefined) return [...sections];
+    const line: DocParagraph = {
+      kind: 'paragraph', id: i.newId(), label: null,
+      runs: [runFor(underLine, null, null)],
+      align: 'center', keepWithNext: false, bookmark: null,
+    };
+    const blocks = [...first.blocks];
+    const headingAt = blocks.findIndex((block) => block.kind === 'heading');
+    blocks.splice(headingAt < 0 ? 0 : headingAt + 1, 0, line);
+    return sections.map((section, index) => (index === 0 ? { ...first, blocks } : section));
+  };
+
+  const placedBody = filedUnderSection(body).map(withStartBookmark);
   const index = indexSection(placedBody);
   const inFile: readonly DocSection[] = index === null ? placedBody : [index, ...placedBody];
   // The order of the index, the memo of parties and the cause title is the draft's choice; the three keep the places
