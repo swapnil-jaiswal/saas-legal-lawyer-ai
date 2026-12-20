@@ -334,7 +334,8 @@ describe('9 every document type: what a printed sworn text reads, and what its c
     const swornModels = definition.sections.filter((s) => s.source === 'model' && s.sworn)
     it(`${document}: every section whose card asks a basis blocks when its paragraph has none`, () => {
       const allWithBasis = (over: Record<string, Basis | null> = {}): MatterBodyV1 => {
-        let m = base()
+        // Decision (review r21): an appeal states its court fee before export, so a clean appeal here carries one.
+        let m = base(definition.family === 'appeal' ? { fieldValues: { court_fee: 'Rs 5,000' } } : {})
         for (const s of definition.sections) {
           if (s.source !== 'model') continue
           const basis = Object.hasOwn(over, s.key) ? over[s.key] ?? null : 'records'

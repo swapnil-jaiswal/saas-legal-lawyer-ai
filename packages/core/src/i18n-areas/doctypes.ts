@@ -5,6 +5,10 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const doctypeWords: UiCatalogue = {
+  // Suggested follow-up documents and annexure for a draft (appeals: condonation when late, the impugned order).
+  'doctype.suggestions.heading': { en: 'Suggested for this draft', hi: 'इस मसौदे के लिए सुझाव' },
+  'doctype.suggestions.follow_up': { en: 'Follow-up document: {title}', hi: 'अनुवर्ती दस्तावेज़: {title}' },
+  'doctype.suggestions.annexure': { en: 'Suggested annexure: {description}', hi: 'सुझाया गया अनुलग्नक: {description}' },
   // The names of the document types, one per definition in packages/core/src/doctypes/.
   'doctype.title.petition': { en: 'Writ petition', hi: 'रिट याचिका (Writ petition)' },
   'doctype.title.stay': { en: 'Stay application', hi: 'स्थगन आवेदन (Stay application)' },
