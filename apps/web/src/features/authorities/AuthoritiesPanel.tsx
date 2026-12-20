@@ -15,7 +15,7 @@ import { warningKeys } from '../matter/MaskPreview';
 import type { HeldText } from './heldText';
 import { heldTicket } from '../../app/useAuthorities';
 import { ManualConfirmForm } from './ManualConfirmForm';
-import { sanitizeManualConfirmations } from '@arzi/core/manualCitation';
+import { acceptedManualConfirmation } from '@arzi/core/exportGate';
 // N5: a refused search is told from its code, in the advocate's words, and never in the relay's own English.
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
@@ -566,8 +566,9 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         ) : (
           <ul aria-label={t('authorities.title')} className="row-list" style={rowListStyle}>
             {entries.map((entry) => {
-              const [manual] = sanitizeManualConfirmations([entry.manualConfirmation]);
-              const confirmed = manual !== undefined && manual.authorityId === entry.authority.id ? manual : null;
+              // The same rule the export gate reads: a manual record on an Indian Kanoon entry is not shown as
+              // confirmed, and the row keeps its normal Indian Kanoon state.
+              const confirmed = acceptedManualConfirmation(entry);
               return (
               <li key={entry.authority.id} style={rowItemStyle}>
                 <div style={titleStyle}>{entry.authority.title}</div>

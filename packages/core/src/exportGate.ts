@@ -4,7 +4,7 @@ import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, Expor
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE, findCitations, resolveAuthorities } from './citations';
-import type { Authority } from './citations';
+import type { Authority, AuthorityEntry, ManualConfirmationRecord } from './citations';
 import { sanitizeManualConfirmations } from './manualCitation';
 // The one place format the workspace writes and this gate reads, so the two sides of the rule cannot drift.
 import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
@@ -191,18 +191,27 @@ const blockingCount = (text: string, list: readonly Authority[], allow: readonly
   return blocking
 }
 
-// The authorities the advocate confirmed by hand (manualCitation.ts): their id and a well-formed record. A citation
-// of one of these judgments is accepted like a checked one, while every other citation keeps its block.
+// The manual confirmation the export gate accepts for one entry (manualCitation.ts), or null. Only an entry with no
+// Indian Kanoon judgment and source 'manual' can be hand-confirmed: an IK authority keeps its own findings and never
+// becomes confirmed by a manual record attached to it. The panel reads this same rule so its badge matches the gate.
+export function acceptedManualConfirmation(
+  entry: Pick<AuthorityEntry, 'source' | 'authority' | 'manualConfirmation'> | null | undefined,
+): ManualConfirmationRecord | null {
+  const authority = entry?.authority;
+  if (typeof authority?.id !== 'string' || authority.id === '') return null;
+  if (typeof authority.ikDocId !== 'string' || authority.ikDocId.trim() !== '') return null;
+  if (entry?.source !== 'manual') return null;
+  const [record] = sanitizeManualConfirmations([entry.manualConfirmation]);
+  return record !== undefined && record.authorityId === authority.id ? record : null;
+}
+
+// The authorities the advocate confirmed by hand: a citation of one of these judgments is accepted like a checked
+// one, while every other citation keeps its block.
 function manuallyConfirmed(m: MatterBodyV1): Set<string> {
   const ids = new Set<string>();
   for (const entry of m.authorities) {
-    if (typeof entry?.authority?.id !== 'string' || entry.authority.id === '') continue;
-    // Only an entry with no Indian Kanoon judgment can be a hand-confirmed manual citation: an IK authority keeps
-    // its own findings and never becomes confirmed by a manual record attached to it.
-    if (typeof entry.authority.ikDocId !== 'string' || entry.authority.ikDocId.trim() !== '') continue;
-    if (entry.source !== 'manual') continue;
-    const [record] = sanitizeManualConfirmations([entry.manualConfirmation]);
-    if (record !== undefined && record.authorityId === entry.authority.id) ids.add(entry.authority.id);
+    const record = acceptedManualConfirmation(entry);
+    if (record !== null) ids.add(record.authorityId);
   }
   return ids;
 }
