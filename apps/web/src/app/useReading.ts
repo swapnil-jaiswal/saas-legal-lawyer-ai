@@ -83,6 +83,30 @@ const setSharedState = (next: ReadingSharedState): void => {
   for (const listener of [...sharedListeners]) listener()
 }
 
+/** The selection the panel holds now: the papers it has read, the task chosen and the words hidden for the document.
+ *  Try again reads this so a failed run is rebuilt from what is on screen, never from a stale copy of the request. */
+export interface ReadingSelection {
+  doc: ReadDocument | null
+  docHidden: readonly string[]
+  task: 'summary' | 'review'
+  refDoc: ReadDocument | null
+}
+
+// Published by the panel without re-rendering anything: the hook reads it only when Try again is pressed.
+let panelSelection: ReadingSelection | null = null
+
+export const readingPanelSelection = {
+  current(): ReadingSelection | null {
+    return panelSelection
+  },
+  show(selection: ReadingSelection): void {
+    panelSelection = selection
+  },
+  clear(selection: ReadingSelection): void {
+    if (panelSelection === selection) panelSelection = null
+  },
+}
+
 export const readingShared = {
   subscribe(listener: () => void): () => void {
     sharedListeners.add(listener)
@@ -97,6 +121,7 @@ export const readingShared = {
     setSharedState({ ...sharedState, ...patch, revision: sharedState.revision + 1 })
   },
   reset(): void {
+    panelSelection = null
     setSharedState({ ...EMPTY_SHARED, revision: sharedState.revision + 1 })
   },
 }
@@ -154,6 +179,10 @@ export interface ReadingController {
   onCopy(text: string): void
   onDownload(record: ReadingRecord, result: ReadingResult): void
 }
+
+/** True when two hidden-word lists hold the same words in the same order. */
+const sameHidden = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((word, index) => word === right[index])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -717,10 +746,21 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     if (last === null) return
     if (last.kind === 'run') {
-      const now = runSnapshot(last.doc, last.docHidden, last.refDoc)
-      if (now !== null && now === last.ticked) {
-        onRun({ doc: last.doc, docHidden: last.docHidden, task: last.task,
-          ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }) })
+      // The panel's current papers, task and hidden words govern the retry. A hook used without a panel keeps the
+      // confirmed request itself. A selection that changed since Confirm (a paper removed, the task changed, a word
+      // hidden in the preview) never sends: the fresh preview is shown and the advocate ticks it once more.
+      const selection = readingPanelSelection.current()
+      const doc = selection === null ? last.doc : selection.doc
+      const docHidden = selection === null ? [...last.docHidden] : [...selection.docHidden]
+      const task = selection === null ? last.task : selection.task
+      const refDoc = task !== 'review' ? undefined
+        : selection === null ? last.refDoc : selection.refDoc ?? undefined
+      const unchanged = selection === null || (selection.doc === last.doc && selection.task === last.task
+        && (last.task !== 'review' || (selection.refDoc ?? null) === (last.refDoc ?? null))
+        && sameHidden(selection.docHidden, last.docHidden))
+      const now = unchanged && doc !== null ? runSnapshot(doc, docHidden, refDoc) : null
+      if (unchanged && doc !== null && now !== null && now === last.ticked) {
+        onRun({ doc, docHidden, task, ...(refDoc === undefined ? {} : { refDoc }) })
         return
       }
       setOpen(true)
