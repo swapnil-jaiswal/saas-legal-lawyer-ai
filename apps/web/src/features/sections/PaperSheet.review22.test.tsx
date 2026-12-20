@@ -104,3 +104,52 @@ describe('the Reading | Edit switch keeps the keyboard', () => {
       .toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+// Review 24, Sol 1: on a phone in the Reading view the switch stands in the paper's top row; on a laptop it stands
+// above the paper in the workspace. Crossing the 1024 px breakpoint while a half has the focus must put the focus on
+// the same half in the other layout, never leave it on the body.
+describe('the Reading | Edit switch across the laptop breakpoint', () => {
+  function AcrossWidth({ wide }: { wide: boolean }) {
+    const [view, setView] = useState<DraftView>('sheet');
+    return (
+      <>
+        <button type="button">Elsewhere</button>
+        {wide
+          ? <div data-place="laptop"><DraftViewSwitch view={view} onView={setView} /></div>
+          : <div data-place="phone"><span>Paper</span><DraftViewSwitch view={view} onView={setView} compact /></div>}
+      </>
+    );
+  }
+
+  it('keeps the focus on the same half when the screen widens and when it narrows again', () => {
+    const view = render(<AcrossWidth wide={false} />);
+    screen.getByRole('button', { name: 'Reading view' }).focus();
+    view.rerender(<AcrossWidth wide />);
+    const laptopReading = screen.getByRole('button', { name: 'Reading view' });
+    expect(laptopReading.closest('[data-place]')?.getAttribute('data-place')).toBe('laptop');
+    expect(laptopReading).toHaveAttribute('aria-pressed', 'true');
+    expect(laptopReading).toHaveFocus();
+    view.rerender(<AcrossWidth wide={false} />);
+    const phoneReading = screen.getByRole('button', { name: 'Reading view' });
+    expect(phoneReading.closest('[data-place]')?.getAttribute('data-place')).toBe('phone');
+    expect(phoneReading).toHaveFocus();
+    // The Edit half too: widening with the other half focused lands on that half, not always on the pressed one.
+    screen.getByRole('button', { name: 'Edit sections' }).focus();
+    view.rerender(<AcrossWidth wide />);
+    expect(screen.getByRole('button', { name: 'Edit sections' })).toHaveFocus();
+  });
+
+  it('leaves the focus alone when it was elsewhere, and takes nothing later when no switch took the handoff', async () => {
+    const view = render(<AcrossWidth wide={false} />);
+    screen.getByRole('button', { name: 'Elsewhere' }).focus();
+    view.rerender(<AcrossWidth wide />);
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
+    // The switch goes with the Draft stage while its half holds the focus: no other switch mounts in that commit.
+    screen.getByRole('button', { name: 'Reading view' }).focus();
+    view.rerender(<button type="button">Elsewhere</button>);
+    await Promise.resolve();
+    render(<DraftViewSwitch view="sheet" onView={vi.fn()} />);
+    // Returning later does not pull the keyboard onto the switch on its own.
+    expect(document.activeElement).toBe(document.body);
+  });
+});

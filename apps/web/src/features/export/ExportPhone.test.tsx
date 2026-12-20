@@ -8,9 +8,11 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
+import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { ExportPanel } from './ExportPanel';
 import { ExportChecks } from './ExportChecks';
+import { NotesBeforeDownloadPanel } from './NotesBeforeDownloadPanel';
 import { PHONE_QUERY } from './phoneScreen';
 
 const IDS: readonly ExportGateItemId[] = ['citations', 'details_missing', 'annexures', 'template_invalid'];
@@ -119,6 +121,21 @@ describe('the check and download screen on a phone (390 px)', () => {
   it('says one optional item in the singular', () => {
     render(<ExportPanel {...panelProps({ notesCount: 1, notes: notesNode() })} />);
     expect(screen.getByRole('button', { name: '1 optional item' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  // Review 24, Sol 2 and DeepSeek m2: the heading is the fold's only while the fold is really drawn; with no fold
+  // the card keeps its blocked heading.
+  it('keeps the notes heading on a phone when no fold is drawn for want of a count', () => {
+    const note: DownloadNote = {
+      key: 'n1', kind: 'part_missing', place: 'Verification', sectionId: 'verification', itemId: null,
+      detail: 'verification', fingerprint: '0123'.repeat(4), document: 'petition',
+    };
+    render(<ExportPanel {...panelProps({ notesCount: 0, notes: (
+      <NotesBeforeDownloadPanel notes={[note]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+    ) })} />);
+    expect(screen.queryByRole('button', { name: /optional items?$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '1 optional item' })).toBeInTheDocument();
+    expect(screen.queryByText(/You can still download/)).toBeNull();
   });
 
   it('leaves the notes open once nothing blocks, and Download comes on', () => {
