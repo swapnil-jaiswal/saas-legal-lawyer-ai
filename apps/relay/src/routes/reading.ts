@@ -188,6 +188,16 @@ function parseRequest(value: unknown): ReadingRequest | null {
  * Pages go as numbered blocks, one block per page or paragraph, in the order the browser read them; a follow-up
  * adds its question after them; a join carries the results of the parts it joins and the purpose they were read for.
  */
+/** True when a point of any part result names a place in the second paper (refPage, refPara or refQuote). */
+function partsCarryReference(partResults: unknown): boolean {
+  if (!Array.isArray(partResults)) return false
+  return partResults.some((part: unknown) => {
+    const points = typeof part === 'object' && part !== null ? (part as { points?: unknown }).points : undefined
+    return Array.isArray(points) && points.some((point: unknown) => typeof point === 'object' && point !== null
+      && ('refPage' in point || 'refPara' in point || 'refQuote' in point))
+  })
+}
+
 function userText(request: ReadingRequest): string {
   if (request.task === 'reading_join') {
     return `Purpose: ${request.purpose ?? ''}\n\nPart results:\n${JSON.stringify(request.partResults ?? [])}`
@@ -389,10 +399,11 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     // The records in order, joined by a blank line: common, task, and the language record when one was asked for.
     system: [common.text, prompt.text, ...(language === null ? [] : [language.text])].join('\n\n'),
     user: userText(request),
-    // A join of a review allows the reference fields its parts carried; its request never has `reference` itself.
+    // A join of a review allows the reference fields only when one of its parts carried one (TX M1): a review with no
+    // second paper keeps today's schema byte for byte. A join request never has `reference` itself.
     tool: readingTool(request.task, prompt.toolDescription, {
       reference: request.reference !== undefined
-        || (request.task === 'reading_join' && request.purpose === 'review'),
+        || (request.task === 'reading_join' && request.purpose === 'review' && partsCarryReference(request.partResults)),
     }),
     maxOutputTokens,
   }

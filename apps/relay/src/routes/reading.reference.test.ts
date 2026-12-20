@@ -289,6 +289,18 @@ describe('POST /v1/reading with a second paper (reference, decision 10)', () => 
     expect(userOf(body)).toContain(JSON.stringify(partResults))
   })
 
+  it('a review join whose parts carry no second-paper place keeps today\'s schema (TX M1)', async () => {
+    const h = harness()
+    const plain = [{ points: [{ heading: 'admitted', text: 'Served by post.', page: 1, quote: REF_ONE }] }, { points: [] }]
+    const r = await send(h, { task: 'reading_join', docId: DOC, requestId: 'r1', part: { index: 0, count: 1 },
+      pages: [], purpose: 'review', partResults: plain })
+    expect(r.status).toBe(200)
+    const schema = schemaOf(upstream(h))
+    expect(schema).not.toContain('refQuote')
+    expect(schema).not.toContain('refPage')
+    expect(schema).not.toContain('refPara')
+  })
+
   it('a summary join keeps today\'s schema: no refQuote, no refPage, no refPara', async () => {
     const h = harness()
     const r = await send(h, { task: 'reading_join', docId: DOC, requestId: 'r1', part: { index: 0, count: 1 },
