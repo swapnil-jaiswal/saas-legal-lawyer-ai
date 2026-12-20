@@ -27,13 +27,21 @@ export interface AppealParticularsView {
   lines: readonly { key: string; text: string }[]
 }
 
+// A stored value that is not text, or is only whitespace, is no value: a damaged field never throws.
+const trimmedText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+// Read a field only when the record holds it as its own key, never a value inherited through its prototype.
+const ownText = (record: unknown, key: string): string =>
+  record !== null && typeof record === 'object' && Object.prototype.hasOwnProperty.call(record, key)
+    ? trimmedText((record as Record<string, unknown>)[key])
+    : ''
+
 /** The typed particulars of an appeal, trimmed. Nothing is computed and a blank optional field prints nothing. */
 export const appealParticularsView = (
   definitionId: string,
   values: Readonly<Record<string, string>> | undefined,
 ): AppealParticularsView => {
   const rows: AppealParticularsRow[] = appealFieldsOf(definitionId)
-    .map((field) => ({ ...field, value: (values?.[field.key] ?? '').trim() }))
+    .map((field) => ({ ...field, value: ownText(values, field.key) }))
   return {
     rows,
     missingRequired: rows.filter((row) => row.required && row.value === '').map((row) => row.key),
@@ -215,13 +223,31 @@ const saysYes = (answer: string): boolean => {
 export const isAppealLate = (definitionId: string, matter: Pick<MatterBodyV1, 'interview' | 'questions'>): boolean => {
   const definition = appealById(definitionId)
   if (definition === undefined) return false
-  const direct = matter.interview.find((entry) => entry.key === 'appeal_late' && !entry.notApplicable)
-  if (direct !== undefined && direct.answer.trim() !== '') return saysYes(direct.answer)
+  // A blank or damaged entry is no answer at all: keep looking, so an earlier empty answer never hides a later
+  // filled one.
+  for (const entry of matter.interview) {
+    if (entry.key !== 'appeal_late' || entry.notApplicable) continue
+    const said = trimmedText(entry.answer)
+    if (said !== '') return saysYes(said)
+  }
   const asked = definition.questions.find((question) => question.key === 'appeal_late')
-  const answered = matter.questions.find((question) => question.status === 'answered'
-    && question.answer !== null && (question.factKey === 'appeal_late' || question.text === asked?.label))
-  return answered?.answer !== null && answered?.answer !== undefined && saysYes(answered.answer)
+  const label = trimmedText(asked?.label)
+  for (const question of matter.questions) {
+    if (question.status !== 'answered') continue
+    const byKey = question.factKey === 'appeal_late'
+    const byLabel = label !== '' && trimmedText(question.text) === label
+    if (!byKey && !byLabel) continue
+    const said = trimmedText(question.answer)
+    if (said !== '') return saysYes(said)
+  }
+  return false
 }
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const hasWholeTerm = (text: string, term: string): boolean =>
+  term !== '' && new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, 'u').test(text)
+const startsWithWholeTerm = (text: string, term: string): boolean =>
+  term !== '' && new RegExp(`^${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, 'u').test(text)
 
 /** True when an annexure is the impugned order or decree an appeal lists: its suggested description, or the
  *  reference the advocate typed in the impugned order, matches what the annexure says it is. */
@@ -232,15 +258,17 @@ export const isImpugnedAnnexure = (
 ): boolean => {
   const suggested = suggestedAnnexuresFor(definitionId)
   if (suggested.length === 0) return false
-  const desc = annexure.description.trim().toLowerCase().replace(/\s+/g, ' ')
+  const rawDesc = (annexure as { description?: unknown } | null | undefined)?.description
+  const desc = trimmedText(rawDesc).toLowerCase().replace(/\s+/g, ' ')
+  if (desc === '') return false
   for (const one of suggested) {
     const want = one.description.toLowerCase()
     const kind = want.replace('impugned ', '')
-    if (desc === want || desc.startsWith(want)) return true
-    if (desc.includes('impugned') && kind !== '' && desc.includes(kind)) return true
+    if (desc === want || startsWithWholeTerm(desc, want)) return true
+    if (hasWholeTerm(desc, 'impugned') && kind !== '' && hasWholeTerm(desc, kind)) return true
   }
-  const reference = (impugned?.reference ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
-  return reference !== '' && (desc === reference || desc.includes(reference))
+  const reference = ownText(impugned, 'reference').toLowerCase().replace(/\s+/g, ' ')
+  return reference !== '' && (desc === reference || hasWholeTerm(desc, reference))
 }
 
 /** The applications the app suggests for this draft: condonation of delay only when the appeal is late. */
