@@ -6,6 +6,7 @@ import type { AnnexureReport, ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { AuthorityEntry } from './citations'
 import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
+import { selfCheckPlace } from './selfCheck'
 
 const AT = '2099-01-01T00:00:00Z'
 const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
@@ -69,6 +70,17 @@ describe('exportGate with a manually confirmed authority', () => {
     const m = matter([p('g-1', `Relied on ${CITE} here.`)], [manualEntry({ sourceUrl: 'http://example.com/x' })])
     const g = exportGate(input(m))
     expect(citations(g)?.status).toBe('block')
+  })
+
+  it('keeps self-check coverage of another plain citation in a mixed manual paragraph', () => {
+    const listed: AuthorityEntry = {
+      source: 'search', addedAt: AT, identity: 'found', passages: [],
+      authority: { id: 'a-2', ikDocId: '777', title: 'Zq Other', citation: OTHER, court: 'Zq Court', date: null, fetchedAt: AT },
+    }
+    const m = matter([p('g-1', `Relied on ${CITE} and ${OTHER} here.`)], [manualEntry(), listed])
+    const g = exportGate(input(m, { selfCheckedCitations: [selfCheckPlace('grounds', 'g-1', 1)] }))
+    expect(citations(g)).toEqual({ id: 'citations', status: 'warn', detail: ['Grounds, paragraph 1'] })
+    expect(g.canExport).toBe(true)
   })
 
   it('a closed citation gate still blocks whatever the list says', () => {

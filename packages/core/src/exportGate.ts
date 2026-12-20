@@ -203,6 +203,15 @@ function manuallyConfirmed(m: MatterBodyV1): Set<string> {
   return ids;
 }
 
+// Where the citations of manually confirmed authorities stand in the text, so the gate can lift their places
+// without losing the index numbering of the other citations in the same paragraph.
+function manualCitationStarts(text: string, list: readonly Authority[], manual: ReadonlySet<string>): Set<number> {
+  if (manual.size === 0) return new Set<number>();
+  const resolved = resolveAuthorities(findCitations(text), list as Authority[]);
+  return new Set(resolved.filter((entry) => entry.authorityId !== null && manual.has(entry.authorityId))
+    .map((entry) => entry.match.start));
+}
+
 // The same text with citations of manually confirmed authorities blanked out, so stripUnlisted no longer counts
 // them. One boolean records whether any was found, so the panel can say a check by the advocate freed this place.
 function maskManualCitations(text: string, list: readonly Authority[], manual: ReadonlySet<string>): { text: string; present: boolean } {
@@ -260,7 +269,14 @@ function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTe
     // its block.
     const mine = one.checked ? coveredAt(covered, one, copyAt.get(one), printedCopies) : undefined;
     const after = manualHere
-      ? manualRead.some((read) => stripUnlisted(read.text, list, allow).blocking > 0)
+      ? texts.some((text) => {
+        // Manual citations are lifted by their own place in the citation order, alongside the places a self-check
+        // covers, so a plain citation checked by the advocate in the same paragraph stays covered.
+        const covered = new Set<number>(mine ?? []);
+        const starts = manualCitationStarts(text, list, manual);
+        citationSpans(text, list, allow).forEach((span, at) => { if (starts.has(span.start)) covered.add(at); });
+        return blockingCount(text, list, allow, covered) > 0;
+      })
       : mine === undefined ? before
         : texts.some((text) => blockingCount(text, list, allow, mine) > 0);
     const unchecked = !one.checked && texts.some((text) => CITE_MARKER.test(text));
