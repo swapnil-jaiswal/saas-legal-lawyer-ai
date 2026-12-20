@@ -282,6 +282,15 @@ describe('release-check CLI', () => {
     expect(r.samples[0]?.changes).toEqual([])
     expect(r.samples[0]?.deterministic).toBe(true)
   }, 120_000)
+
+  it('keeps every stored repository sample on A4 so the check guards unsized documents', () => {
+    for (const name of requiredSamples) {
+      for (const document of ['petition', 'stay']) {
+        const stored = readFileSync(join(realExpected, name, document, 'word', 'document.xml'), 'utf8')
+        expect(stored, `${name}/${document}`).toContain('<w:pgSz w:w="11906" w:h="16838"/>')
+      }
+    }
+  })
 })
 
 describe('the release check sees changed output and reduced coverage', () => {
