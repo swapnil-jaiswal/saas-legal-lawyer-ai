@@ -828,7 +828,9 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     // The paper stays, and the editor stands in the paragraph's place on it, focused on the stored words.
     const box = within(sheet()).getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement;
     expect(document.activeElement).toBe(box);
-    expect(box.value).toBe(PARA);
+    // The box shows the stored citation mark as its short numbered token (final design check, item 2); Save puts
+    // the stored mark back, byte for byte (ParagraphEditor.citeTokens tests).
+    expect(box.value).toBe(PARA.replace('{{cite:a1#ps1}}', '{{cite:1}}'));
     // One editor for the paragraph on the whole Draft screen: the hidden card holds none.
     expect(Array.from(document.querySelectorAll('textarea')).filter((el) => el.value === PARA)).toHaveLength(1);
     expect(within(sheet()).queryByRole('button', { name: /^Edit paragraph/ })).toBeNull();
