@@ -117,6 +117,8 @@ export const ManualConfirmForm = ({ citation, onConfirm, onCancel }: ManualConfi
           value={citationText}
           style={{ ...controlStyle, margin: 0 }}
           autoComplete="off"
+          required
+          aria-required="true"
           onChange={(event) => { setCitationText(event.target.value); changed(); }}
           {...errorFor(['citation'])}
         />

@@ -73,10 +73,24 @@ describe('AuthoritiesPanel manual confirmation', () => {
   });
 
   it('opens the manual form and reports the entry', async () => {
-    const onManualConfirm = vi.fn();
+    const onManualConfirm = vi.fn(async () => ({ ok: true as const }));
     render(<AuthoritiesPanel entries={[]} attribution={null} onSearch={vi.fn()}
       onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
       onRemove={vi.fn()} onOpen={vi.fn()} onManualConfirm={onManualConfirm} />);
-    expect(screen.getByRole('button', { name: authoritiesWords['authorities.manual.open']!.en })).toBeInTheDocument();
+    const open = screen.getByRole('button', { name: authoritiesWords['authorities.manual.open']!.en });
+    expect(screen.queryByRole('region', { name: authoritiesWords['authorities.manual.open']!.en }))
+      .not.toBeInTheDocument();
+    fireEvent.click(open);
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.citation']!.en), { target: { value: 'Zq citation' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.passage']!.en), { target: { value: 'Zq passage text.' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.paragraph']!.en), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.source']!.en), { target: { value: URL } });
+    fireEvent.click(screen.getByRole('checkbox', { name: authoritiesWords['authorities.manual.affirm']!.en }));
+    fireEvent.click(screen.getByRole('button', { name: authoritiesWords['authorities.manual.save']!.en }));
+    await waitFor(() => expect(onManualConfirm).toHaveBeenCalledWith('Zq citation', {
+      passage: 'Zq passage text.', paragraphNumber: '12', sourceUrl: URL, affirmed: true,
+    }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: authoritiesWords['authorities.manual.save']!.en }))
+      .not.toBeInTheDocument());
   });
 });

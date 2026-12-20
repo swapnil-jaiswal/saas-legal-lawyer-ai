@@ -22,6 +22,13 @@ describe('ManualConfirmForm', () => {
     expect(screen.getByText(/not sent to the server/i)).toBeInTheDocument();
   });
 
+  it('marks the citation field as required', () => {
+    render(<ManualConfirmForm {...props({ citation: '' })} />);
+    const citation = screen.getByLabelText(w('authorities.manual.citation'));
+    expect(citation).toBeRequired();
+    expect(citation).toHaveAttribute('aria-required', 'true');
+  });
+
   it('submits one validated entry and the citation', async () => {
     const p = props();
     render(<ManualConfirmForm {...p} />);
