@@ -74,6 +74,24 @@ const pasteAtEnd = (box: Locator, text: string): Promise<void> => box.evaluate((
   area.dispatchEvent(new view.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
 }, text);
 
+/** PR 77 round 3: pastes words at a place in the box, as the browser's paste event carries them. */
+const pasteAt = (box: Locator, at: number, text: string): Promise<void> => box.evaluate((el, [place, words]) => {
+  const area = el as unknown as Area;
+  const view = globalThis as unknown as PageWindow;
+  area.focus();
+  area.setSelectionRange(Number(place), Number(place));
+  const data = new view.DataTransfer();
+  data.setData('text/plain', String(words));
+  area.dispatchEvent(new view.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}, [at, text] as const);
+
+/** Selects [start, end) of the box. */
+const selectIn = (box: Locator, start: number, end: number): Promise<void> => box.evaluate((el, [from, to]) => {
+  const area = el as unknown as Area;
+  area.focus();
+  area.setSelectionRange(Number(from), Number(to));
+}, [start, end] as const);
+
 /** Basis of verification has its label on its own line, above its list. */
 const expectBasisLabelAbove = async (sheet: Locator): Promise<void> => {
   const label = sheet.locator('label', { hasText: 'Basis of verification' }).first();
@@ -269,7 +287,10 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   expect(await copyAll(editor)).toBe(original.replace(TOKEN, MARK));
   const cites = sheet.getByRole('list', { name: 'Citations in this paragraph:' });
   await expect(cites.getByRole('listitem')).toHaveCount(1);
-  const citeName = (await cites.getByRole('listitem').first().innerText()).trim();
+  // PR 77 round 3: the list says each citation's draft-wide number in its words, "[1] <name>".
+  const citeItem = (await cites.getByRole('listitem').first().innerText()).trim();
+  expect(citeItem.startsWith('[1] ')).toBe(true);
+  const citeName = citeItem.slice('[1] '.length).trim();
   expect(citeName).not.toBe('');
   expect(await cites.getByRole('listitem').first().getAttribute('value')).toBe('1');
   // The notes are one 14 px block under the box and its list, above Save.
@@ -319,9 +340,18 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(editor).toHaveCount(0);
   // Editing the prose keeps the mark: Save puts it back, the paper reads its citation, and the box opens on the token.
+  // PR 77 round 3 (review 24, Opus M1 / Sol Major 2): with the prose edit pending, a lost brace stops the save; typed
+  // back after Keep editing, the token is its citation again and the edit saves.
   await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
   const edited = `Plainly, ${original}`;
-  await editor.fill(edited);
+  await editor.fill(`Plainly, ${cut}`);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(choice).toContainText(`broken citation code “${TOKEN.slice(0, -1)}”`);
+  await choice.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(editor).toBeFocused();
+  await editor.press('ArrowRight');
+  await page.keyboard.type('}');
+  await expect(editor).toHaveValue(edited);
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(editor).toHaveCount(0);
   await expect(sheet).toContainText('Plainly,');
@@ -335,13 +365,25 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await expect(choice).toContainText('“{{cite:2}}” is not a number on the list of citations in this paragraph.');
   await expect(choice.getByRole('button', { name: /^Save without/ })).toHaveCount(0);
   await expectNoHorizontalScroll(page, WIDTH, 'an unknown citation number on a phone');
-  // Review 22 (B2): a bare token pasted from elsewhere, even with a number on this list, is unknown: Save stops.
+  // A number not on the list pasted in stops the same way.
   await editor.fill(edited);
-  await pasteAtEnd(editor, ' As held in {{cite:1}}.');
-  await expect(editor).toHaveValue(`${edited} As held in {{cite:1}}.`);
+  await pasteAtEnd(editor, ' As held in {{cite:7}}.');
+  await expect(editor).toHaveValue(`${edited} As held in {{cite:7}}.`);
   await sheet.getByRole('button', { name: 'Save' }).click();
-  await expect(choice).toContainText('“{{cite:1}}” was typed or pasted as a number, so Arzi cannot tell which citation it is.');
+  await expect(choice).toContainText('“{{cite:7}}” is not a number on the list of citations in this paragraph.');
   await expect(choice.getByRole('button', { name: /^Save without/ })).toHaveCount(0);
+  // PR 77 round 3 (review 24, Sol Blocker 1): a bare token pasted right after the real one is the same citation (the
+  // number is the citation, draft-wide); selected from the start of the real token to the start of the pasted one and
+  // deleted natively, the token left is still that authority, so the box holds the stored words again.
+  await editor.fill(edited);
+  const real = edited.indexOf(TOKEN);
+  await pasteAt(editor, real + TOKEN.length, TOKEN);
+  await expect(editor).toHaveValue(`${edited.slice(0, real)}${TOKEN}${TOKEN}${edited.slice(real + TOKEN.length)}`);
+  await expect(cites.getByRole('listitem')).toHaveCount(1);
+  await selectIn(editor, real, real + TOKEN.length);
+  await editor.press('Delete');
+  await expect(editor).toHaveValue(edited);
+  expect(await copyAll(editor)).toBe(edited.replace(TOKEN, MARK));
   // The token taken out on purpose: Save stops, then Save without stores exactly the words of the box.
   const without = edited.replace(TOKEN, '').trim();
   await editor.fill(without);

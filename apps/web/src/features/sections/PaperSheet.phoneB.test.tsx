@@ -203,10 +203,11 @@ describe('the paragraph box on a phone', () => {
 describe('the citation marks on Save', () => {
   const STORED = `The appeal failed as held ${MARK} and costs followed.`;
 
-  it('lists the citations the box holds by their short names', () => {
+  it('lists the citations the box holds by their short names, each with its number', () => {
     render(<Editor text={STORED} />);
     const list = screen.getByRole('list', { name: 'Citations in this paragraph:' });
-    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['(2001) 1 INV 1']);
+    // PR 77 round 3: the list says the draft-wide number in its words.
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['[1] (2001) 1 INV 1']);
   });
 
   // Review 16: the guard never changes the words itself. It lists each problem; Keep editing selects the broken code,

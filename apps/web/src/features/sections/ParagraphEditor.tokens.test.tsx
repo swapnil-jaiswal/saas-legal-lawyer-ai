@@ -1,5 +1,5 @@
 // Final design check, item 2, through the paragraph editor: the box shows each citation as a short numbered token,
-// numbered as in "Citations in this paragraph" under it; Save puts the exact stored marks back, byte for byte; a token
+// numbered draft-wide (PR 77 round 3) and named by that number in "Citations in this paragraph" under it; Save puts the exact stored marks back, byte for byte; a token
 // broken, deleted or numbered off the list goes through the guard on Save; Dictation's insert, Undo and Hindi typing
 // keep working with tokens; and the notes are one 14 px block under the box.
 import type { RefObject } from 'react';
@@ -36,7 +36,8 @@ const NAMES: Record<string, string> = {
 const renderText = (text: string): string =>
   text.replace(/\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\}/g, (mark) => NAMES[mark] ?? `[${mark}]`);
 const STORED = `The Board held ${A} that the order was void, and again ${B}; see also ${A}.`;
-const BOXED = 'The Board held {{cite:1}} that the order was void, and again {{cite:2}}; see also {{cite:1}}.';
+// Numbered draft-wide by the authorities list (PR 77 round 3): A is 1, au2#p2 is 2 and B (au2#p23) is 3.
+const BOXED = 'The Board held {{cite:1}} that the order was void, and again {{cite:3}}; see also {{cite:1}}.';
 
 const entry = (id: string, passages: readonly string[]): AuthorityEntry => ({
   authority: { id, ikDocId: `ik-${id}`, title: id, citation: '', court: '', date: null, fetchedAt: '2026-01-01T00:00:00.000Z' },
@@ -74,14 +75,14 @@ beforeEach(() => {
 });
 
 describe('the box shows short numbered tokens', () => {
-  it('opens on {{cite:1}}, {{cite:2}}, numbered as in the list under the box, with no long code', () => {
+  it('opens on {{cite:1}}, {{cite:3}}, numbered by the draft\'s authorities and named so in the list under the box, with no long code', () => {
     render(<Editor />);
     expect(box().value).toBe(BOXED);
     expect(box().value).not.toMatch(/\{\{cite:[A-Za-z0-9_-]+#/);
     const list = screen.getByRole('list', { name: 'Citations in this paragraph:' });
     const items = within(list).getAllByRole('listitem') as HTMLLIElement[];
     expect(items.map((li) => [li.value, li.textContent])).toEqual([
-      [1, NAMES[A]], [2, NAMES[B]],
+      [1, `[1] ${NAMES[A] ?? ''}`], [3, `[3] ${NAMES[B] ?? ''}`],
     ]);
     expect(screen.getByText(/Each citation shows in the box as a short number, such as \{\{cite:1\}\}/)).toBeInTheDocument();
   });
@@ -102,7 +103,7 @@ describe('the box shows short numbered tokens', () => {
 
   it('a token moved, repeated or written out in full still saves its exact mark', async () => {
     render(<Editor />);
-    typeAll(`{{cite:2}} first. The Board held {{cite:1}}, again {{cite:1}} and ${B}.`);
+    typeAll(`{{cite:3}} first. The Board held {{cite:1}}, again {{cite:1}} and ${B}.`);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([`${B} first. The Board held ${A}, again ${A} and ${B}.`]);
   });
@@ -118,7 +119,7 @@ describe('the box shows short numbered tokens', () => {
 describe('a token the advocate breaks or adds goes through the guard on Save', () => {
   it('deleting a token stops the save, names the citation, and Save without stores the rest byte for byte', async () => {
     render(<Editor />);
-    const typed = BOXED.replace(', and again {{cite:2}}', '');
+    const typed = BOXED.replace(', and again {{cite:3}}', '');
     typeAll(typed);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([]);
@@ -131,33 +132,33 @@ describe('a token the advocate breaks or adds goes through the guard on Save', (
 
   it('a cut token is broken code named by its citation, and Keep editing selects it in the box', async () => {
     render(<Editor />);
-    const typed = BOXED.replace('{{cite:2}}', '{{cite:2}');
+    const typed = BOXED.replace('{{cite:3}}', '{{cite:3}');
     typeAll(typed);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([]);
     expect(guard().getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       `${NAMES[B]}: its citation code is no longer whole in the box.`,
-      `${NAMES[B]}: broken citation code “{{cite:2}”.`,
+      `${NAMES[B]}: broken citation code “{{cite:3}”.`,
     ]);
     expect(guard().queryByRole('button', { name: /^Save without/ })).toBeNull();
     await userEvent.click(guard().getByRole('button', { name: 'Keep editing' }));
     expect(box()).toHaveFocus();
     expect(box().value).toBe(typed);
-    const at = typed.indexOf('{{cite:2}');
-    expect([box().selectionStart, box().selectionEnd]).toEqual([at, at + '{{cite:2}'.length]);
+    const at = typed.indexOf('{{cite:3}');
+    expect([box().selectionStart, box().selectionEnd]).toEqual([at, at + '{{cite:3}'.length]);
   });
 
   it('a token numbered off the list is unknown, stops the save and is selected by Keep editing', async () => {
     render(<Editor />);
-    const typed = `${BOXED} Also {{cite:3}}.`;
+    const typed = `${BOXED} Also {{cite:4}}.`;
     typeAll(typed);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([]);
     expect(guard().getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['“{{cite:3}}” is not a number on the list of citations in this paragraph.']);
+      .toEqual(['“{{cite:4}}” is not a number on the list of citations in this paragraph.']);
     expect(guard().queryByRole('button', { name: /^Save without/ })).toBeNull();
     await userEvent.click(guard().getByRole('button', { name: 'Keep editing' }));
-    const at = typed.indexOf('{{cite:3}}');
+    const at = typed.indexOf('{{cite:4}}');
     expect([box().selectionStart, box().selectionEnd]).toEqual([at, at + 10]);
   });
 

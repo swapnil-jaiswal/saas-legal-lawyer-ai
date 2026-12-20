@@ -1,7 +1,8 @@
-// Review 22 (B1, B2, Sol 1, m4), through the paragraph editor: the words of an open box are held read back, so another
-// stored text under an open box (or under the words kept across a tab switch) re-numbers the tokens and Save writes
-// the advocate's own marks byte for byte, or the guard stops; a copy or a cut carries full marks, a paste shows the
-// marks on this paragraph's list as its tokens, and a bare token pasted or typed is unknown, never this paragraph's.
+// Review 22 (B1, B2, Sol 1, m4) and PR 77 round 3, through the paragraph editor: the words of an open box are held
+// read back and its tokens are numbered draft-wide, so another stored text under an open box (or under the words kept
+// across a tab switch) keeps every number and Save writes the advocate's own marks byte for byte, or the guard stops;
+// a copy or a cut carries full marks; a token pasted, typed or mended is the citation its number names on the draft's
+// list (and shows in the list under the box at once), and a number not on that list stops the save.
 import type { RefObject } from 'react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +40,8 @@ const NAMES: Record<string, string> = {
 const renderText = (text: string): string =>
   text.replace(/\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\}/g, (mark) => NAMES[mark] ?? `[${mark}]`);
 const STORED = `The Board held ${A} that the order was void, and again ${B}; see also ${A}.`;
-const BOXED = 'The Board held {{cite:1}} that the order was void, and again {{cite:2}}; see also {{cite:1}}.';
+// Numbered draft-wide by the authorities list: A is 1, C (au2#p2) is 2 and B (au2#p23) is 3.
+const BOXED = 'The Board held {{cite:1}} that the order was void, and again {{cite:3}}; see also {{cite:1}}.';
 // Another revision under the same paragraph id: the same marks, B now first.
 const REORDERED = `Now ${B} comes first, then ${A}.`;
 // Another revision that holds neither mark.
@@ -71,8 +73,12 @@ const box = () => boxes()[0] as HTMLTextAreaElement;
 const typeAll = (value: string, into: HTMLTextAreaElement = box()): void => { fireEvent.change(into, { target: { value } }); };
 const CHECK = 'Not saved. Check the citations in this paragraph:';
 const guard = () => within(screen.getByRole('group', { name: CHECK }));
-const FOREIGN = (code: string): string =>
-  `“${code}” was typed or pasted as a number, so Arzi cannot tell which citation it is. Copy the citation from its paragraph, or delete it.`;
+const UNKNOWN = (code: string): string => `“${code}” is not a number on the list of citations in this paragraph.`;
+/** The list under the box: each citation's number and what it says. */
+const listed = (): [number, string | null][] =>
+  (within(screen.getByRole('list', { name: 'Citations in this paragraph:' })).getAllByRole('listitem') as HTMLLIElement[])
+    .map((li) => [li.value, li.textContent]);
+const named = (n: number, mark: string): [number, string] => [n, `[${String(n)}] ${NAMES[mark] ?? ''}`];
 
 /** A clipboard as a copy, a cut or a paste event carries it. */
 const clipboard = (text = '') => {
@@ -93,24 +99,22 @@ beforeEach(() => {
 });
 
 describe('B1: another stored text under an open box never re-points a token', () => {
-  it('marks reordered under typed words: the tokens are re-numbered and Save writes the original marks byte for byte', async () => {
+  it('marks reordered under typed words: every number stays as it was and Save writes the original marks byte for byte', async () => {
     const view = render(<Editor />);
     typeAll(`${BOXED} More.`);
     view.rerender(<Editor text={REORDERED} />);
-    // B is now 1 and A is 2: the box shows them so, and each token still stands for the mark it showed.
-    expect(box().value).toBe('The Board held {{cite:2}} that the order was void, and again {{cite:1}}; see also {{cite:2}}. More.');
-    const list = screen.getByRole('list', { name: 'Citations in this paragraph:' });
-    expect((within(list).getAllByRole('listitem') as HTMLLIElement[]).map((li) => [li.value, li.textContent]))
-      .toEqual([[1, NAMES[B]], [2, NAMES[A]]]);
+    // The draft's list does not follow the order of a revision: A is still 1 and B still 3.
+    expect(box().value).toBe(`${BOXED} More.`);
+    expect(listed()).toEqual([named(1, A), named(3, B)]);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([`${STORED} More.`]);
   });
 
-  it('marks replaced under typed words: they stay full marks, the guard stops for the new mark gone, and Save without keeps the originals', async () => {
+  it('marks replaced under typed words: they keep their numbers, the guard stops for the new mark gone, and Save without keeps the originals', async () => {
     const view = render(<Editor />);
     typeAll(`${BOXED} More.`);
     view.rerender(<Editor text={REPLACED} />);
-    expect(box().value).toBe(`${STORED} More.`);
+    expect(box().value).toBe(`${BOXED} More.`);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([]);
     expect(guard().getAllByRole('listitem').map((li) => li.textContent))
@@ -124,7 +128,7 @@ describe('B1: another stored text under an open box never re-points a token', ()
     typeAll(`${BOXED} More.`);
     first.unmount();
     render(<Editor text={REORDERED} />);
-    expect(box().value).toBe('The Board held {{cite:2}} that the order was void, and again {{cite:1}}; see also {{cite:2}}. More.');
+    expect(box().value).toBe(`${BOXED} More.`);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([`${STORED} More.`]);
   });
@@ -134,7 +138,7 @@ describe('B1: another stored text under an open box never re-points a token', ()
     typeAll(`${BOXED} More.`);
     first.unmount();
     render(<Editor text={REPLACED} />);
-    expect(box().value).toBe(`${STORED} More.`);
+    expect(box().value).toBe(`${BOXED} More.`);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([]);
     expect(guard().getAllByRole('listitem').map((li) => li.textContent))
@@ -143,7 +147,7 @@ describe('B1: another stored text under an open box never re-points a token', ()
 
   it('m4: a question asked under the old stored text offers no Save without once another is in force', async () => {
     const view = render(<Editor />);
-    typeAll(BOXED.replace(', and again {{cite:2}}', ''));
+    typeAll(BOXED.replace(', and again {{cite:3}}', ''));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(guard().getByRole('button', { name: `Save without ${NAMES[B]}` })).toBeInTheDocument();
     view.rerender(<Editor text={REPLACED} />);
@@ -169,13 +173,13 @@ describe('B1: another stored text under an open box never re-points a token', ()
     }
     render(<Live />);
     // The two citations swapped by hand.
-    typeAll('Again {{cite:2}}; held {{cite:1}}, see {{cite:1}}.');
+    typeAll('Again {{cite:3}}; held {{cite:1}}, see {{cite:1}}.');
     fireEvent.keyDown(box(), { key: 'Escape' });
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(saves).toEqual([`Again ${B}; held ${A}, see ${A}.`]);
-    // Still open for the dictation, numbered now by the stored text it saved.
-    expect(box().value).toBe('Again {{cite:1}}; held {{cite:2}}, see {{cite:2}}.');
-    act(() => { dictation.props?.onChange('Again {{cite:1}}; held {{cite:2}}, see {{cite:2}}. More.'); });
+    // Still open for the dictation, under the stored text it saved: the same numbers.
+    expect(box().value).toBe('Again {{cite:3}}; held {{cite:1}}, see {{cite:1}}.');
+    act(() => { dictation.props?.onChange('Again {{cite:3}}; held {{cite:1}}, see {{cite:1}}. More.'); });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([`Again ${B}; held ${A}, see ${A}.`, `Again ${B}; held ${A}, see ${A}. More.`]);
   });
@@ -209,11 +213,11 @@ describe('B2: copy, cut and paste carry citations, never bare numbers', () => {
     const clip = clipboard();
     fireEvent.cut(box(), { clipboardData: clip.clipboardData });
     expect(clip.data.get('text/plain')).toBe(`, and again ${B}`);
-    expect(box().value).toBe(BOXED.replace(', and again {{cite:2}}', ''));
+    expect(box().value).toBe(BOXED.replace(', and again {{cite:3}}', ''));
     const tail = box().value.length - 1;
     box().setSelectionRange(tail, tail);
     fireEvent.paste(box(), { clipboardData: clip.clipboardData });
-    expect(box().value).toBe(`${BOXED.replace(', and again {{cite:2}}', '').slice(0, -1)}, and again {{cite:2}}.`);
+    expect(box().value).toBe(`${BOXED.replace(', and again {{cite:3}}', '').slice(0, -1)}, and again {{cite:3}}.`);
     expect([box().selectionStart, box().selectionEnd]).toEqual([box().value.length - 1, box().value.length - 1]);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([`${STORED.replace(`, and again ${B}`, '').slice(0, -1)}, and again ${B}.`]);
@@ -222,53 +226,126 @@ describe('B2: copy, cut and paste carry citations, never bare numbers', () => {
   it('copied from another paragraph and pasted here, a citation keeps its own authority', async () => {
     render(<><Editor /><Editor text={OTHER} sectionId="grounds" id="g1" /></>);
     const [here, there] = boxes() as [HTMLTextAreaElement, HTMLTextAreaElement];
-    // The other paragraph numbers C as its 1 and A as its 2.
-    expect(there.value).toBe('Elsewhere {{cite:1}} and {{cite:2}}.');
+    // The other paragraph shows C as 2 and A as 1, the same numbers as everywhere in the draft.
+    expect(there.value).toBe('Elsewhere {{cite:2}} and {{cite:1}}.');
     there.setSelectionRange(0, there.value.length);
     const clip = clipboard();
     fireEvent.copy(there, { clipboardData: clip.clipboardData });
     expect(clip.data.get('text/plain')).toBe(OTHER);
     here.setSelectionRange(here.value.length, here.value.length);
     fireEvent.paste(here, { clipboardData: clip.clipboardData });
-    // A is this paragraph's 1; C is on no list here, so it stays whole, never this paragraph's {{cite:1}}.
-    expect(here.value).toBe(`${BOXED}Elsewhere ${C} and {{cite:1}}.`);
+    // Each keeps its own number, so each keeps its own authority.
+    expect(here.value).toBe(`${BOXED}Elsewhere {{cite:2}} and {{cite:1}}.`);
     await userEvent.click(within(here.parentElement as HTMLElement).getAllByRole('button', { name: 'Save' })[0] as HTMLElement);
     expect(saves).toEqual([`${STORED}${OTHER}`]);
   });
 
-  it('a bare token pasted from another paragraph is unknown: the guard stops and nothing is saved', async () => {
+  it('a bare token pasted from another paragraph is the citation its number names, and the list names it at once', async () => {
+    render(<><Editor /><Editor text={OTHER} sectionId="grounds" id="g1" /></>);
+    const [here, there] = boxes() as [HTMLTextAreaElement, HTMLTextAreaElement];
+    // Copied bare (as a browser on another page might): "{{cite:2}}" is C wherever it goes.
+    expect(there.value.slice(10, 20)).toBe('{{cite:2}}');
+    here.setSelectionRange(BOXED.length, BOXED.length);
+    fireEvent.paste(here, clipboard(' As held in {{cite:2}}.'));
+    expect(here.value).toBe(`${BOXED} As held in {{cite:2}}.`);
+    const list = within(here.parentElement as HTMLElement).getByRole('list', { name: 'Citations in this paragraph:' });
+    expect((within(list).getAllByRole('listitem') as HTMLLIElement[]).map((li) => [li.value, li.textContent]))
+      .toEqual([named(1, A), named(2, C), named(3, B)]);
+    await userEvent.click(within(here.parentElement as HTMLElement).getAllByRole('button', { name: 'Save' })[0] as HTMLElement);
+    expect(saves).toEqual([`${STORED} As held in ${C}.`]);
+  });
+
+  it('a token typed by hand with a number on the list is that citation, listed as soon as it is typed', async () => {
+    render(<Editor />);
+    expect(listed()).toEqual([named(1, A), named(3, B)]);
+    typeAll(`${BOXED} Again {{cite:2}}.`);
+    expect(listed()).toEqual([named(1, A), named(2, C), named(3, B)]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saves).toEqual([`${STORED} Again ${C}.`]);
+  });
+
+  it('a number not on the draft\'s list, pasted or typed, is unknown: the guard stops, and Keep editing selects it', async () => {
     render(<Editor />);
     box().setSelectionRange(BOXED.length, BOXED.length);
-    fireEvent.paste(box(), clipboard(' As held in {{cite:1}}.'));
-    expect(box().value).toBe(`${BOXED} As held in {{cite:1}}.`);
+    fireEvent.paste(box(), clipboard(' As held in {{cite:9}}.'));
+    expect(box().value).toBe(`${BOXED} As held in {{cite:9}}.`);
+    expect(listed()).toEqual([named(1, A), named(3, B)]);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saves).toEqual([]);
-    expect(guard().getAllByRole('listitem').map((li) => li.textContent)).toEqual([FOREIGN('{{cite:1}}')]);
+    expect(guard().getAllByRole('listitem').map((li) => li.textContent)).toEqual([UNKNOWN('{{cite:9}}')]);
     expect(guard().queryByRole('button', { name: /^Save without/ })).toBeNull();
-    // Keep editing selects the pasted token, not the box's own 1.
     await userEvent.click(guard().getByRole('button', { name: 'Keep editing' }));
-    const at = box().value.lastIndexOf('{{cite:1}}');
+    const at = box().value.lastIndexOf('{{cite:9}}');
     expect([box().selectionStart, box().selectionEnd]).toEqual([at, at + 10]);
   });
 
-  it('a token typed by hand with a number on the list is unknown too', async () => {
-    render(<Editor />);
-    typeAll(`${BOXED} Again {{cite:2}}.`);
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(saves).toEqual([]);
-    expect(guard().getAllByRole('listitem').map((li) => li.textContent)).toEqual([FOREIGN('{{cite:2}}')]);
-    // The list under the box names only the box's own tokens.
-    const list = screen.getByRole('list', { name: 'Citations in this paragraph:' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
-  });
-
-  it('reads the unknown pasted token in Hindi', async () => {
+  it('reads the unknown pasted number in Hindi', async () => {
     const { UiLangProvider } = await import('../../i18n/language');
     render(<UiLangProvider value="hi"><Editor /></UiLangProvider>);
-    fireEvent.paste(box(), clipboard('{{cite:2}} '));
+    fireEvent.paste(box(), clipboard('{{cite:9}} '));
     await userEvent.click(screen.getByRole('button', { name: 'सहेजें' }));
-    expect(screen.getByText('“{{cite:2}}” क्रमांक के रूप में लिखा या चिपकाया गया है, इसलिए Arzi नहीं बता सकता कि यह कौन सा उद्धरण है। उद्धरण को उसके अनुच्छेद से कॉपी करें, या इसे हटा दें।'))
-      .toBeInTheDocument();
+    expect(screen.getByText('“{{cite:9}}” इस अनुच्छेद के उद्धरणों की सूची का कोई क्रमांक नहीं है।')).toBeInTheDocument();
     expect(saves).toEqual([]);
+  });
+});
+
+describe('PR 77 round 3: the number is the citation, so no edit can bind it to another authority', () => {
+  it('Sol Blocker 1: a bare token pasted after a real one, then Delete across from the real one to it, saves the same authority', async () => {
+    render(<Editor />);
+    const at = BOXED.indexOf('{{cite:3}}') + 10;
+    box().setSelectionRange(at, at);
+    fireEvent.paste(box(), clipboard('{{cite:3}}'));
+    expect(box().value).toBe(`${BOXED.slice(0, at)}{{cite:3}}${BOXED.slice(at)}`);
+    // Delete from the start of the real token to the start of the pasted one.
+    typeAll(`${BOXED.slice(0, at - 10)}{{cite:3}}${BOXED.slice(at)}`);
+    expect(box().value).toBe(BOXED);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // Nothing changed: the box holds the stored marks again, so nothing is written and nothing is lost.
+    expect(saves).toEqual([]);
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).toBeNull();
+  });
+
+  it('Sol Blocker 1 with another number pasted: the deleted token\'s mark is named as gone, and the one left is its own authority', async () => {
+    render(<Editor />);
+    const at = BOXED.indexOf('{{cite:3}}') + 10;
+    box().setSelectionRange(at, at);
+    fireEvent.paste(box(), clipboard(' {{cite:2}}'));
+    // Delete from the start of the real {{cite:3}} to the start of the pasted {{cite:2}}.
+    const across = `${BOXED.slice(0, at - 10)}{{cite:2}}${BOXED.slice(at)}`;
+    typeAll(across);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saves).toEqual([]);
+    expect(guard().getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual([`${NAMES[B]}: its citation code is no longer whole in the box.`]);
+    await userEvent.click(guard().getByRole('button', { name: `Save without ${NAMES[B]}` }));
+    expect(saves).toEqual([STORED.replace(B, C)]);
+  });
+
+  it('Opus M1 / Sol Major 2: a lost brace stops the save, and typed back after Keep editing the same mark saves with the prose edit', async () => {
+    render(<Editor />);
+    const broken = `${BOXED.replace('{{cite:3}}', '{{cite:3}')} More.`;
+    typeAll(broken);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saves).toEqual([]);
+    expect(guard().getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      `${NAMES[B]}: its citation code is no longer whole in the box.`,
+      `${NAMES[B]}: broken citation code “{{cite:3}”.`,
+    ]);
+    await userEvent.click(guard().getByRole('button', { name: 'Keep editing' }));
+    const at = broken.indexOf('{{cite:3}');
+    expect([box().selectionStart, box().selectionEnd]).toEqual([at, at + 9]);
+    typeAll(`${BOXED} More.`);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saves).toEqual([`${STORED} More.`]);
+  });
+
+  it('two paragraphs citing different passages: each keeps its own marks through edits in both', async () => {
+    render(<><Editor /><Editor text={OTHER} sectionId="grounds" id="g1" /></>);
+    const [here, there] = boxes() as [HTMLTextAreaElement, HTMLTextAreaElement];
+    typeAll(`${there.value} Again {{cite:2}}.`, there);
+    typeAll(`${here.value} Again {{cite:3}}.`, here);
+    await userEvent.click(within(there.parentElement as HTMLElement).getAllByRole('button', { name: 'Save' })[0] as HTMLElement);
+    await userEvent.click(within(here.parentElement as HTMLElement).getAllByRole('button', { name: 'Save' })[0] as HTMLElement);
+    expect(saves).toEqual([`${OTHER} Again ${C}.`, `${STORED} Again ${B}.`]);
   });
 });

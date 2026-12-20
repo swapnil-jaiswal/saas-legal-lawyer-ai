@@ -65,7 +65,7 @@ describe('editing a paragraph by hand', () => {
     expect(box().value).not.toContain('{{cite:au1#p1}}');
     const list = screen.getByRole('list', { name: 'Citations in this paragraph:' });
     expect(within(list).getAllByRole('listitem').map((li) => [(li as HTMLLIElement).value, li.textContent]))
-      .toEqual([[1, '(2001) 1 INV 1']]);
+      .toEqual([[1, '[1] (2001) 1 INV 1']]);
     expect(box().value).toContain('{{para:g2}}');
     expect(box().value).toContain('Zorvan Quillfeather');
   });

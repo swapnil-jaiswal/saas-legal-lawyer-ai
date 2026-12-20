@@ -37,9 +37,15 @@ function Editor({ text, listed = true }: { text: string; listed?: boolean }) {
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement;
-// Final design check, item 2: the box shows each distinct mark as a short numbered token, in the order it first stands.
-const tokens = (stored: string): string => {
-  const seen: string[] = [];
+// Final design check, item 2, and PR 77 round 3: the box shows each mark as a short numbered token, numbered
+// draft-wide: every passage of the authorities in the order of the list, then any other stored mark in the order it
+// first stands. With no authorities list, the stored marks alone, in the order they first stand.
+const DRAFT_LIST = [
+  '{{cite:a1#s1}}', '{{cite:a1#s12}}', '{{cite:a12#s1}}', '{{cite:au1#p1}}', '{{cite:au1#p2}}', '{{cite:au1#p12}}',
+  '{{cite:au2#p2}}', '{{cite:au2#p23}}', '{{cite:authA#p1}}', '{{cite:authB#p2}}',
+];
+const tokens = (stored: string, listed = true): string => {
+  const seen: string[] = listed ? [...DRAFT_LIST] : [];
   return stored.replace(/\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\}/g, (mark) => {
     if (!seen.includes(mark)) seen.push(mark);
     return `{{cite:${String(seen.indexOf(mark) + 1)}}}`;
@@ -201,7 +207,7 @@ describe('every reviewer probe: Save stops, and the box stays byte for byte (rev
     expect(screen.queryByRole('group', { name: UNDO_ASK })).toBeNull();
     // Final design check, item 2 changes this on purpose: the stored words come back as the box shows them, each mark
     // as its token; the Save below writes nothing, so they read back as the stored words byte for byte.
-    expect(box().value).toBe(tokens(stored));
+    expect(box().value).toBe(tokens(stored, listed));
     expect(box()).toHaveFocus();
     expect(saves).toEqual([]);
     expect(screen.getByRole('status')).toHaveTextContent('The paragraph is back as it was saved.');
