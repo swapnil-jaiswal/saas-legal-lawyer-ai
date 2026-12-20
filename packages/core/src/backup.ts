@@ -1,6 +1,7 @@
 import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftMeta, DraftRecord } from './types'
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
 import { isIsoTimestamp, validateMeta } from './drafts'
+import { isValidDefectSettings } from './defectSettings'
 
 const FORMAT = 'arzi-backup'
 const VERSION = 1
@@ -134,6 +135,10 @@ function checkPayload(payload: unknown): BackupPayload {
   // Each id, and the draft that first carried it. Two different drafts under one id cannot be told apart when
   // they are restored, so the file is refused before anything on the device is touched, and the refusal names
   // the drafts it is about. The same draft listed twice is not damage: the second one writes nothing.
+  // Defect settings are optional so files made before them open as before; when present they must be whole.
+  if (payload.defectChecks !== undefined && !isValidDefectSettings(payload.defectChecks)) {
+    fail('bad_format', unreadable)
+  }
   const titles = duplicateDraftTitles(payload.drafts as unknown as DraftRecord[])
   if (titles !== null) throw duplicateDraftRefusal(titles)
   return payload as unknown as BackupPayload
