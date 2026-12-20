@@ -18,6 +18,7 @@ import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from 
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
+import { BLANK_DETAIL } from './parts';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -712,7 +713,54 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (section !== null) body.push(section);
   }
 
-  const placedBody = body.map(withStartBookmark);
+  // Applications, appeals and notices print the provision they are filed under as a centred line UNDER <answer>
+  // directly below the case-number line (or the opening heading where the type has no cause title). The answer is
+  // the advocate's own: when it is empty the line prints the app's blank for a missing answer and warns, and no
+  // provision is ever invented here. Writ petitions and their stay keep their exact file: they do not ask the question.
+  const filedUnderAsked = definition.questions.some((question) => question.key === 'filed_under');
+  const filedUnderAnswer = (): string => {
+    const said = m.interview.find((answer) => (answer.key as string) === 'filed_under' && !answer.notApplicable);
+    if (said !== undefined && said.answer.trim() !== '') return said.answer.trim();
+    const details = m.caseDetails as Record<string, unknown> | undefined;
+    for (const key of ['filedUnder', 'filed_under']) {
+      const value = details?.[key];
+      if (typeof value === 'string' && value.trim() !== '') return value.trim();
+    }
+    // An answer the advocate gave to the open question about the provision (the Questions panel's own mechanism).
+    const label = definition.questions.find((question) => question.key === 'filed_under')?.label ?? '';
+    const answered = m.questions.find((question) => question.status === 'answered' && question.answer !== null
+      && (question.factKey === 'filed_under' || question.text.trim() === label));
+    return answered?.answer?.trim() ?? '';
+  };
+  const filedUnderSection = (sections: readonly DocSection[]): DocSection[] => {
+    if (!filedUnderAsked) return [...sections];
+    const answer = filedUnderAnswer();
+    if (answer === '') warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
+    const line: DocParagraph = {
+      kind: 'paragraph', id: i.newId(), label: null,
+      runs: [runFor(`UNDER ${answer === '' ? BLANK_DETAIL : answer}`, null, null)],
+      align: 'center', keepWithNext: false, bookmark: null,
+    };
+    const at = sections.findIndex((section) => section.part === 'cause_title');
+    if (at >= 0) {
+      const cause = t.causeTitle;
+      const before = cause.courtLines.filter((raw) => raw.trim() !== '').length
+        + (cause.caseNumberLine.trim() === '' ? 0 : 1);
+      const target = sections[at] as DocSection;
+      const blocks = [...target.blocks];
+      blocks.splice(Math.min(before, blocks.length), 0, line);
+      return sections.map((section, index) => (index === at ? { ...target, blocks } : section));
+    }
+    // A type with no cause title (a notice) prints the line under its opening heading: the document's title line.
+    const first = sections[0];
+    if (first === undefined) return [...sections];
+    const blocks = [...first.blocks];
+    const headingAt = blocks.findIndex((block) => block.kind === 'heading');
+    blocks.splice(headingAt < 0 ? 0 : headingAt + 1, 0, line);
+    return sections.map((section, index) => (index === 0 ? { ...first, blocks } : section));
+  };
+
+  const placedBody = filedUnderSection(body).map(withStartBookmark);
   const index = indexSection(placedBody);
   const inFile: readonly DocSection[] = index === null ? placedBody : [index, ...placedBody];
   // The order of the index, the memo of parties and the cause title is the draft's choice; the three keep the places

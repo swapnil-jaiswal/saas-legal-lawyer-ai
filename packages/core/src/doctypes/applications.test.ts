@@ -96,13 +96,14 @@ describe('application definitions', () => {
     const d = byId('substitution_application')
     expect(d.limitationCheck).toBe(true)
     expect(d.dateFields.map((f) => f.key)).toEqual(['death_date', 'knowledge_date'])
-    expect(d.questions.map((q) => q.key)).toEqual(['deceased_party', 'legal_representatives'])
+    // Decision (p2-filed-under): every application asks the provision it is filed under first.
+    expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'deceased_party', 'legal_representatives'])
     for (const q of d.questions) expect(q.interviewKey).toBeNull()
   })
 
   it('amendment asks for the proposed amendment; early hearing asks why it is urgent', () => {
-    expect(byId('amendment_application').questions.map((q) => q.key)).toEqual(['proposed_amendment'])
-    expect(byId('early_hearing_application').questions.map((q) => [q.key, q.interviewKey])).toEqual([['urgency', 'urgency']])
+    expect(byId('amendment_application').questions.map((q) => q.key)).toEqual(['filed_under', 'proposed_amendment'])
+    expect(byId('early_hearing_application').questions.map((q) => [q.key, q.interviewKey])).toEqual([['filed_under', null], ['urgency', 'urgency']])
   })
 
   it('only condonation and substitution show the limitation notice', () => {
