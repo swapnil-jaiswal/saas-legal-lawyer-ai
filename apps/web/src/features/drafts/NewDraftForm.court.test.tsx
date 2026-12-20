@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { translate } from '@arzi/core/i18n';
+import { translate, UI_CATALOGUE } from '@arzi/core/i18n';
 import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { DocTypeChoice } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
@@ -73,8 +73,25 @@ describe('NewDraftForm and the court template', () => {
   it('reads the court labels in Hindi when the catalogue is bound to Hindi', () => {
     const hi = (key: string, params?: Record<string, string | number>): string => translate('hi', key, params);
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} t={hi} />);
-    const group = screen.getByRole('group', { name: hi('stagesix_home.court.label') });
-    expect(within(group).getByRole('radio', { name: hi('stagesix_home.court.lucknow') })).toBeChecked();
-    expect(within(group).getByRole('radio', { name: hi('stagesix_home.court.delhi_hc') })).toBeInTheDocument();
+    const group = screen.getByRole('group', { name: 'न्यायालय' });
+    expect(within(group).getByRole('radio', { name: 'लखनऊ बेंच (अनंतिम)' })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: 'दिल्ली उच्च न्यायालय' })).toBeInTheDocument();
+  });
+
+  it('has real Hindi entries for every court label key', () => {
+    const keys = ['stagesix_home.court.label', 'stagesix_home.court.lucknow', 'stagesix_home.court.delhi_hc'] as const;
+    for (const key of keys) {
+      const entry = UI_CATALOGUE[key];
+      expect(entry, key).toBeDefined();
+      if (entry === undefined) continue;
+      expect(entry.hi, key).toMatch(/[\u0900-\u097F]/);
+      expect(entry.hi, key).not.toBe(entry.en);
+      expect(entry.hi, key).not.toBe(key);
+      expect(translate('hi', key), key).not.toBe(translate('en', key));
+      expect(translate('hi', key), key).not.toBe(key);
+    }
+    expect(translate('hi', 'stagesix_home.court.label')).toBe('न्यायालय');
+    expect(translate('hi', 'stagesix_home.court.lucknow')).toBe('लखनऊ बेंच (अनंतिम)');
+    expect(translate('hi', 'stagesix_home.court.delhi_hc')).toBe('दिल्ली उच्च न्यायालय');
   });
 });
