@@ -6,6 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { buildMaskMap } from '@arzi/core/masking'
 import type { MaskMap } from '@arzi/core/masking'
 import type { ReadDocument, ReadingRecord } from '@arzi/core/reading/contract'
+import { askFlow } from '../features/reading/askFlow'
 import { readingShared, useReading } from './useReading'
 
 const NOW = '2026-01-02T03:04:05.000Z'
@@ -32,6 +33,7 @@ const good = () => ({
 })
 
 beforeEach(() => {
+  askFlow.clear()
   readingShared.reset()
 })
 
@@ -97,5 +99,70 @@ describe('the focus of a summary in the reading snapshot', () => {
     await waitFor(() => expect(bodies).toHaveLength(2))
     const second = JSON.parse(bodies[1] ?? '{}') as { focus?: string }
     expect(second.focus).toBe('Eviction against [[PARTY_1]] for rent')
+  })
+
+  it('sends a follow-up in one press after an unchanged focused summary without a fresh preview', async () => {
+    const bodies: string[] = []
+    const answers = [
+      { ...good(), task: 'reading_summary' },
+      { ...good(), task: 'reading_followup', followUps: { used: 1, limit: 15, remaining: 14 } },
+    ]
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return new Response(JSON.stringify({}), { status: 200 })
+      bodies.push(typeof init?.body === 'string' ? init.body : '')
+      return new Response(JSON.stringify(answers.shift() ?? good()), { status: 200 })
+    }) as typeof fetch
+    const h = renderHook(() => {
+      const [readings, setReadings] = useState<ReadingRecord[]>([])
+      const reading = useReading({
+        relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test',
+        fetchImpl, maskMap: buildMaskMap([NAME]), readings, onReadings: setReadings,
+        now: () => NOW, newUuid: () => UUID_B,
+      })
+      return { reading, readings }
+    })
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary',
+      focus: 'Eviction against Harbans for rent' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    expect(bodies).toHaveLength(1)
+
+    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    expect(askFlow.get().pending).toBeNull()
+    await waitFor(() => expect(bodies).toHaveLength(2))
+    expect(JSON.parse(bodies[1] ?? '{}')).toMatchObject({ task: 'reading_followup', question: 'When was notice served?' })
+  })
+
+  it('forces a fresh preview for a follow-up when the register changes the pages after a focused summary', async () => {
+    const bodies: string[] = []
+    const answers = [good(), { ...good(), task: 'reading_followup' }]
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return new Response(JSON.stringify({}), { status: 200 })
+      bodies.push(typeof init?.body === 'string' ? init.body : '')
+      return new Response(JSON.stringify(answers.shift() ?? good()), { status: 200 })
+    }) as typeof fetch
+    const h = renderHook(({ map }: { map: MaskMap }) => {
+      const [readings, setReadings] = useState<ReadingRecord[]>([])
+      const reading = useReading({
+        relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test',
+        fetchImpl, maskMap: map, readings, onReadings: setReadings,
+        now: () => NOW, newUuid: () => UUID_B,
+      })
+      return { reading, readings }
+    }, { initialProps: { map: buildMaskMap([NAME]) } })
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary',
+      focus: 'Eviction against Harbans for rent' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+
+    // The register loses the name, so the masked pages and warnings differ from the approved ones.
+    h.rerender({ map: buildMaskMap([]) })
+    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    expect(bodies).toHaveLength(1)
+    const pending = askFlow.get().pending as { pages?: { text: string }[] } | null
+    expect(pending).not.toBeNull()
+    expect(pending?.pages?.map((page) => page.text).join(' ')).toContain(NAME)
   })
 })
