@@ -129,4 +129,14 @@ describe('citationReport', () => {
     expect(citationReport('The petition was dismissed on 4 April 2031.')).toBeNull()
     expect(citationReport(join('(2031)', 4, 'SCR', 77))).toBeNull()
   })
+
+  it('classifies a parallel citation by its first citation', () => {
+    const sccCit = scc(2024, 5, 123)
+    const airCit = air(2024, 'SC', 45)
+    const neutralCit = [2024, 'AHC', 224293].join(':')
+    expect(citationReport(`${sccCit}; ${airCit}`)).toBe('SCC')
+    expect(citationReport(`${airCit}; ${sccCit}`)).toBe('AIR')
+    expect(citationReport(`${sccCit}; ${neutralCit}`)).toBe('SCC')
+    expect(citationReport(`${neutralCit}; ${sccCit}`)).toBe('neutral')
+  })
 })

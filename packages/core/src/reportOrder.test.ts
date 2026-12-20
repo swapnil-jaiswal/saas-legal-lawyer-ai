@@ -67,6 +67,16 @@ describe('orderCitations', () => {
     expect(orderCitations([])).toEqual([])
     expect(orderCitations(null as unknown as string[])).toEqual([])
   })
+
+  it('ranks a citation that carries parallel citations by its first report', () => {
+    const sccCit = scc(2031, 5, 123)
+    const airCit = air(2032, 'SC', 597)
+    const live = liveLaw(2033, 'SC', 123)
+    const sccFirst = `${sccCit}; ${airCit}`
+    expect(orderCitations([live, sccFirst, airCit])).toEqual([sccFirst, live, airCit])
+    const airFirst = `${airCit}; ${sccCit}`
+    expect(orderCitations([sccCit, airFirst])).toEqual([sccCit, airFirst])
+  })
 })
 
 describe('orderCitationText', () => {

@@ -540,9 +540,7 @@ export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC'
 export type ReportName = CitationReport
 const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)\b/
 const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
-export const citationReport = (citation: string): CitationReport | null => {
-  if (typeof citation !== 'string') return null
-  const key = citationKey(citation).trim()
+const reportOfKey = (key: string): CitationReport | null => {
   if (key === '') return null
   if (REPORT_NEUTRAL_COLON.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
   if (/\bSCC\s*ONLINE\b/.test(key)) return 'SCC OnLine'
@@ -554,6 +552,16 @@ export const citationReport = (citation: string): CitationReport | null => {
   if (/\bADJ\b/.test(key)) return 'ADJ'
   if (/\bSCC\b/.test(key)) return 'SCC'
   return null
+}
+export const citationReport = (citation: string): CitationReport | null => {
+  if (typeof citation !== 'string') return null
+  const key = citationKey(citation).trim()
+  if (key === '') return null
+  // A field that carries parallel citations is classified by the first citation it names, matching the way the
+  // order reads a shelf of authorities from left to right.
+  const found = findCitations(citation)
+  if (found.length >= 2) return reportOfKey(citationKey(found[0]?.text ?? '').trim())
+  return reportOfKey(key)
 }
 export const reportName = citationReport
 export const reportOfCitation = citationReport
