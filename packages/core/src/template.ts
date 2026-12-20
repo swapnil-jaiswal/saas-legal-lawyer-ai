@@ -45,6 +45,14 @@ const layoutOf = (t: CourtTemplateV1): Readonly<Record<string, unknown>> => ({
  * The stage-2 view of the default template, read from the loaded default CourtTemplateV1. A data fault stops the
  * load with the validator's own error paths; the app shows template_invalid and never invents a value.
  */
+const stage2Of = (loaded: CourtTemplateV1): CourtTemplate => ({
+  id: loaded.id,
+  defaultPaperSize: loaded.paper.defaultSize,
+  annexure: { pattern: loaded.annexures.labelPattern, style: loaded.annexures.style },
+  numbering: numberingOf(loaded),
+  layout: layoutOf(loaded),
+});
+
 const deriveDefaultTemplate = (): CourtTemplate => {
   const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
   const loaded = catalogue.templates.find((t) => t.id === DEFAULT_COURT_TEMPLATE_ID);
@@ -52,13 +60,7 @@ const deriveDefaultTemplate = (): CourtTemplate => {
     const reason = catalogue.rejected[0]?.errors[0] ?? 'the default template is not in the catalogue';
     throw new Error(`default template did not load: ${reason}`);
   }
-  return {
-    id: loaded.id,
-    defaultPaperSize: loaded.paper.defaultSize,
-    annexure: { pattern: loaded.annexures.labelPattern, style: loaded.annexures.style },
-    numbering: numberingOf(loaded),
-    layout: layoutOf(loaded),
-  };
+  return stage2Of(loaded);
 };
 
 /**
@@ -87,3 +89,15 @@ const defaultTemplate = (): CourtTemplate => {
 
 // Omitted sections are unnumbered. Reuse a group for continuous numbering within one document.
 export const DEFAULT_TEMPLATE: CourtTemplate = defaultTemplate();
+
+/** Every shipped template in the stage-2 view, in data order; the plain template alone when the data cannot load. */
+const deriveTemplates = (): readonly CourtTemplate[] => {
+  try {
+    const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
+    const templates = catalogue.templates.map(stage2Of);
+    return templates.length > 0 ? templates : [PLAIN_TEMPLATE];
+  } catch {
+    return [PLAIN_TEMPLATE];
+  }
+};
+export const COURT_TEMPLATES: readonly CourtTemplate[] = deriveTemplates();

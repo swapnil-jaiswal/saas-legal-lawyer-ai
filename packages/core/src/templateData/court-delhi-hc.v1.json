@@ -1,0 +1,1628 @@
+{
+  "kind": "court-template",
+  "version": 1,
+  "id": "delhi-hc",
+  "name": "Delhi High Court",
+  "revision": 1,
+  "paper": {
+    "options": [
+      {
+        "size": "A4",
+        "widthMm": 210,
+        "heightMm": 297
+      },
+      {
+        "size": "legal",
+        "widthMm": 215.9,
+        "heightMm": 355.6
+      }
+    ],
+    "defaultSize": "A4"
+  },
+  "margins": {
+    "topMm": 20,
+    "bottomMm": 20,
+    "leftMm": 40,
+    "rightMm": 40,
+    "headerMm": 12.7,
+    "footerMm": 12.7
+  },
+  "body": {
+    "fontFamily": "Times New Roman",
+    "fontSizePt": 14,
+    "lineSpacingMultiple": 1.5,
+    "spaceAfterPt": 0,
+    "firstLineIndentMm": 12.7,
+    "alignment": "justify"
+  },
+  "headings": {
+    "fontSizePt": 14,
+    "align": "center"
+  },
+  "emphasis": {
+    "bold": [
+      "annexure_marking",
+      "index"
+    ],
+    "italic": [
+      "extract",
+      "court_reference",
+      "statutory_provision"
+    ],
+    "neverItalic": [
+      "prayer"
+    ]
+  },
+  "header": null,
+  "footer": null,
+  "pageNumbers": {
+    "show": true,
+    "place": "footer_center",
+    "startAt": 1,
+    "numberIndexPages": true
+  },
+  "index": {
+    "title": "INDEX",
+    "pageSource": "field",
+    "columns": [
+      {
+        "key": "serial",
+        "label": "Sl. No.",
+        "widthPct": 10,
+        "align": "center"
+      },
+      {
+        "key": "description",
+        "label": "Particulars",
+        "widthPct": 55,
+        "align": "left"
+      },
+      {
+        "key": "annexure",
+        "label": "Annexure",
+        "widthPct": 15,
+        "align": "center"
+      },
+      {
+        "key": "page",
+        "label": "Page No.",
+        "widthPct": 20,
+        "align": "center"
+      }
+    ]
+  },
+  "listOfDates": {
+    "title": "LIST OF DATES AND EVENTS",
+    "columns": [
+      {
+        "key": "date",
+        "label": "Date",
+        "widthPct": 25,
+        "align": "left"
+      },
+      {
+        "key": "description",
+        "label": "Event",
+        "widthPct": 60,
+        "align": "left"
+      },
+      {
+        "key": "annexure",
+        "label": "Annexure",
+        "widthPct": 15,
+        "align": "center"
+      }
+    ]
+  },
+  "annexures": {
+    "labelPattern": "Annexure No. {n}",
+    "style": "arabic",
+    "placement": "top_right",
+    "separatePage": true
+  },
+  "numbering": {
+    "facts": {
+      "group": "facts",
+      "style": "arabic",
+      "prefix": "",
+      "suffix": "."
+    },
+    "grounds": {
+      "group": "grounds",
+      "style": "upper_alpha",
+      "prefix": "",
+      "suffix": "."
+    },
+    "prayer": {
+      "group": "prayer",
+      "style": "lower_alpha",
+      "prefix": "(",
+      "suffix": ")"
+    },
+    "affidavit": {
+      "group": "affidavit",
+      "style": "arabic",
+      "prefix": "",
+      "suffix": "."
+    },
+    "stay_application": {
+      "group": "stay",
+      "style": "arabic",
+      "prefix": "",
+      "suffix": ".",
+      "lastUnnumbered": true
+    },
+    "stay_affidavit": {
+      "group": "stay_affidavit",
+      "style": "arabic",
+      "prefix": "",
+      "suffix": "."
+    }
+  },
+  "sectionTitles": {
+    "synopsis": "SYNOPSIS",
+    "list_of_dates": "LIST OF DATES AND EVENTS",
+    "facts": "FACTS",
+    "grounds": "GROUNDS",
+    "prayer": "PRAYER",
+    "affidavit": "AFFIDAVIT",
+    "verification": "VERIFICATION",
+    "stay_application": "APPLICATION FOR INTERIM RELIEF",
+    "stay_affidavit": "AFFIDAVIT"
+  },
+  "causeTitle": {
+    "courtLines": [
+      "IN THE HIGH COURT OF DELHI AT NEW DELHI"
+    ],
+    "caseNumberLine": "{{case_number}}",
+    "versus": "VERSUS",
+    "petitionerLabel": "Petitioner",
+    "respondentLabel": "Respondent",
+    "proformaLabel": "Proforma Respondent",
+    "align": "center",
+    "partyLayout": {
+      "number": "{n}.",
+      "partyAlign": "left",
+      "sideAlign": "right",
+      "petitionerSide": "…Petitioner(s)",
+      "respondentSide": "…Respondent(s)",
+      "proformaSide": "…Proforma Respondent(s)"
+    }
+  },
+  "parts": {
+    "memoOfParties": {
+      "heading": "MEMO OF PARTIES",
+      "lines": [
+        "{{parties}}"
+      ],
+      "align": "left"
+    },
+    "earlierProceedings": {
+      "heading": null,
+      "lines": [],
+      "align": "left"
+    },
+    "alternativeRemedy": {
+      "heading": null,
+      "lines": [],
+      "align": "left"
+    },
+    "advocateBlock": {
+      "heading": null,
+      "lines": [
+        "{{advocate_name}}",
+        "{{advocate_enrolment}}",
+        "{{counsel_for}}",
+        "Place: {{place}}",
+        "Date: {{date}}"
+      ],
+      "align": "right"
+    },
+    "verification": {
+      "heading": "VERIFICATION",
+      "lines": [
+        "Place: {{place}}",
+        "Date: {{date}}"
+      ],
+      "align": "left"
+    },
+    "stayTitle": {
+      "heading": null,
+      "lines": [
+        "{{court}}",
+        "{{bench}}",
+        "Civil Misc. Stay Application No. {{application_number}}",
+        "In re:",
+        "{{case_number}}",
+        "{{parties}}"
+      ],
+      "align": "center"
+    },
+    "affidavitOpening": {
+      "heading": null,
+      "lines": [
+        "I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:"
+      ],
+      "align": "justify"
+    },
+    "deponentSignature": {
+      "heading": null,
+      "lines": [
+        "DEPONENT"
+      ],
+      "align": "right"
+    },
+    "prayerLead": {
+      "heading": null,
+      "lines": [
+        "It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to:"
+      ],
+      "align": "justify"
+    },
+    "noEarlierPetition": {
+      "heading": null,
+      "lines": [
+        "No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court."
+      ],
+      "align": "justify"
+    }
+  },
+  "components": {
+    "index": true,
+    "memoOfParties": true,
+    "listOfDates": true
+  },
+  "layout": {
+    "pageGroups": [
+      [
+        "index"
+      ],
+      [
+        "list_of_dates",
+        "synopsis"
+      ],
+      [
+        "memo_of_parties"
+      ],
+      [
+        "cause_title",
+        "facts",
+        "grounds",
+        "earlier_proceedings",
+        "alternative_remedy",
+        "prayer"
+      ],
+      [
+        "affidavit"
+      ],
+      [
+        "verification"
+      ],
+      [
+        "stay_title",
+        "stay_application"
+      ],
+      [
+        "stay_affidavit"
+      ]
+    ]
+  },
+  "provenance": {
+    "paper": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "margins": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "body": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "headings": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "emphasis": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "header": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "footer": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "pageNumbers": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "annexures": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "components": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "paper.options.0.size": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "paper.options.0.widthMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "paper.options.0.heightMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "paper.options.1.size": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "paper.options.1.widthMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "paper.options.1.heightMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "paper.defaultSize": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "margins.topMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "margins.bottomMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "margins.leftMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "margins.rightMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "margins.headerMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "margins.footerMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "body.fontFamily": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "body.fontSizePt": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "body.lineSpacingMultiple": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "body.spaceAfterPt": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "body.firstLineIndentMm": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "body.alignment": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "headings.fontSizePt": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "headings.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "emphasis.bold.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "emphasis.bold.1": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "emphasis.italic.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "emphasis.italic.1": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "emphasis.italic.2": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "emphasis.neverItalic.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "pageNumbers.show": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "pageNumbers.place": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "pageNumbers.startAt": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "pageNumbers.numberIndexPages": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.title": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.pageSource": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.0.key": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.0.label": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.0.widthPct": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.0.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.1.key": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.1.label": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.1.widthPct": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.1.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.2.key": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.2.label": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.2.widthPct": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.2.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.3.key": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.3.label": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.3.widthPct": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "index.columns.3.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.title": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.0.key": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.0.label": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.0.widthPct": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.0.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.1.key": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.1.label": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.1.widthPct": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.1.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.2.key": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.2.label": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.2.widthPct": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "listOfDates.columns.2.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "annexures.labelPattern": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "annexures.style": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "annexures.placement": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "annexures.separatePage": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.facts.group": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.facts.style": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.facts.prefix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.facts.suffix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.grounds.group": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.grounds.style": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.grounds.prefix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.grounds.suffix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.prayer.group": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.prayer.style": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.prayer.prefix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.prayer.suffix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.affidavit.group": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.affidavit.style": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.affidavit.prefix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.affidavit.suffix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_application.group": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_application.style": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_application.prefix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_application.suffix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_application.lastUnnumbered": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_affidavit.group": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_affidavit.style": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_affidavit.prefix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "numbering.stay_affidavit.suffix": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.synopsis": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.list_of_dates": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.facts": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.grounds": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.prayer": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.affidavit": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.verification": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.stay_application": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "sectionTitles.stay_affidavit": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.courtLines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.caseNumberLine": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.versus": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.petitionerLabel": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.respondentLabel": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.proformaLabel": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.partyLayout.number": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.partyLayout.partyAlign": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.partyLayout.sideAlign": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.partyLayout.petitionerSide": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.partyLayout.respondentSide": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "causeTitle.partyLayout.proformaSide": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.memoOfParties.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.memoOfParties.lines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.memoOfParties.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.earlierProceedings.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.earlierProceedings.lines": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.earlierProceedings.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.alternativeRemedy.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.alternativeRemedy.lines": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.alternativeRemedy.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.advocateBlock.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.advocateBlock.lines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.advocateBlock.lines.1": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.advocateBlock.lines.2": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.advocateBlock.lines.3": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.advocateBlock.lines.4": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.advocateBlock.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.verification.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.verification.lines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.verification.lines.1": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.verification.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.stayTitle.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.stayTitle.lines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.stayTitle.lines.1": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.stayTitle.lines.2": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.stayTitle.lines.3": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.stayTitle.lines.4": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.stayTitle.lines.5": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.stayTitle.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.affidavitOpening.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.affidavitOpening.lines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.affidavitOpening.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.deponentSignature.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.deponentSignature.lines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.deponentSignature.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.prayerLead.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.prayerLead.lines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.prayerLead.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.noEarlierPetition.heading": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.noEarlierPetition.lines.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "parts.noEarlierPetition.align": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "components.index": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "components.memoOfParties": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "components.listOfDates": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.0.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.1.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.1.1": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.2.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.3.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.3.1": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.3.2": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.3.3": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.3.4": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.3.5": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.4.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.5.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.6.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.6.1": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    },
+    "layout.pageGroups.7.0": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Delhi High Court practice direction effective 1 Nov 2022; not yet checked by a practising advocate"
+    }
+  }
+}
