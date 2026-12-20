@@ -33,11 +33,15 @@
 // they are, tokens and all. The notes under the box are one 14 px block.
 //
 // Review 22 (B1, B2): the words being edited are held read back, with every token the box showed as its full stored
-// mark, here and in the browser's copy (pendingEdits); they become tokens only for display, numbered by the list of
-// the stored text in force. So another revision taking effect under an open box re-numbers its tokens and never
-// re-points one, and a mark not on the new list stays a full mark the guard checks. A copy or a cut from the box
-// carries full marks; a paste shows the marks on this paragraph's list as its tokens, and a bare token pasted or typed
-// (one this box never showed) is unknown to the guard, never read as this paragraph's citation of that number.
+// mark, here and in the browser's copy (pendingEdits); they become tokens only for display. A copy or a cut from the
+// box carries full marks.
+//
+// PR 77 round 3: the number of a token is its citation, draft-wide. The list is built from the draft's authorities
+// the first time an editor of the draft renders, and is only ever added to at its end (citeTables), so the same mark
+// has the same number in every paragraph and under every revision for the whole session. Any whole {{cite:N}} with N
+// on the list is that mark, however it got into the box (pasted from another paragraph, left after a delete across
+// two tokens, a lost brace typed back), and a number not on the list stops the save. The list under the box names
+// each citation of the paragraph by its number, "[3] ...", so the advocate sees what each number means.
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, DragEvent } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
@@ -52,8 +56,8 @@ import { useDictationBar } from '../dictation/dictationBar';
 import type { DictationBarPhase } from '../dictation/dictationBar';
 import { useWide } from '../../ui/useWide';
 import {
-  authorityOf, boxCiteProblems, boxOf, citeMarks, citeTokens, editBox, hasCiteProblems, knownPassages, mayDropGone,
-  pasteIntoBox, readSlice, rebaseBox, tokenNumberOf, tokenTable,
+  authorityMarks, authorityOf, boxCiteProblems, boxOf, citeMarks, citeTokens, editBox, extendCiteTable, hasCiteProblems,
+  knownPassages, mayDropGone, pasteIntoBox, readSlice, rebaseBox, tokenNumberOf, tokenTable,
 } from './citeGuard';
 import type { BoxText, CiteProblems } from './citeGuard';
 import './paperSheet.css';
@@ -89,6 +93,9 @@ const notesBlockStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
 const blockNoteStyle: CSSProperties = { margin: '2px 0 0', fontSize: 14 };
 
 const citeListStyle: CSSProperties = { margin: '2px 0 0', paddingInlineStart: 24 };
+
+// The numbered list says its numbers in its words, "[3] ...", as the box's tokens do, so the list's own numbers are hidden.
+const tokenListStyle: CSSProperties = { ...citeListStyle, listStyleType: 'none' };
 
 const problemListStyle: CSSProperties = { margin: '4px 0 0', paddingInlineStart: 24 };
 
@@ -127,11 +134,26 @@ const choiceStyle: CSSProperties = { marginTop: 8 };
 // was shown under; under another stored text the box is shown again from the words read back (rebaseBox).
 const pendingEdits = new Map<string, { held: BoxText; under: string }>();
 
-/** The unfinished words held in the browser for a box, shown under the stored text in force; null when none. */
-const keptFor = (key: string, stored: string): BoxText | null => {
+/** The unfinished words held in the browser for a box, shown under the list of the stored text in force; null when none. */
+const keptFor = (key: string, stored: string, table: readonly string[] | null): BoxText | null => {
   const kept = pendingEdits.get(key);
   if (kept === undefined) return null;
-  return kept.under === stored ? kept.held : rebaseBox(kept.held, tokenTable(stored));
+  return kept.under === stored ? kept.held : rebaseBox(kept.held, table);
+};
+
+// PR 77 round 3: the draft-wide list of citations by number, one per open draft (keyed as pendingEdits are), for the
+// whole session. It starts from the draft's authorities, in their order, and only ever grows at its end (a passage
+// marked later, a stored mark the authorities do not hold), so a number never comes to mean another citation.
+const citeTables = new Map<string, readonly string[]>();
+
+/** The list the box of `stored` numbers its tokens by (null for legacy text that already holds a token's shape). */
+const citeTableFor = (authorities: readonly AuthorityEntry[] | undefined, stored: string): readonly string[] | null => {
+  const scope = draftScope();
+  const before = citeTables.get(scope) ?? [];
+  const draft = authorities === undefined ? before : extendCiteTable(before, authorityMarks(authorities));
+  const all = extendCiteTable(draft, citeMarks(stored).map(({ mark }) => mark));
+  if (all !== before) citeTables.set(scope, all);
+  return tokenTable(stored, all);
 };
 
 // The open draft's random id from the address, never a title or any word of the draft. Empty when there is none.
@@ -147,6 +169,7 @@ const pendingKey = (sectionId: string | undefined, paragraphId: string): string 
 /** Clears unfinished words held in the browser. For tests and for a fresh session of the same page. */
 export const resetPendingParagraphEdits = (): void => {
   pendingEdits.clear();
+  citeTables.clear();
 };
 
 /** Whether unfinished words are held in the browser for this paragraph of this section in the open draft. */
@@ -225,26 +248,23 @@ export const ParagraphEditor = ({
   const t = useT();
   const fieldId = useId();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
-  // The list the box numbers its tokens by: that of the stored text in force.
-  const table = useMemo(() => tokenTable(paragraph.text), [paragraph.text]);
+  // The list the box numbers its tokens by: the draft's, read afresh each render (it only grows at its end).
+  const table = citeTableFor(authorities, paragraph.text);
   // The words of the open box, held read back and shown as tokens (review 22); null while the box is closed.
   const [held, setTyping] = useState<BoxText | null>(() => {
-    const kept = keptFor(pendingKey(sectionId, paragraph.id), paragraph.text);
+    const kept = keptFor(pendingKey(sectionId, paragraph.id), paragraph.text, table);
     if (open === false) return null;
-    return open === true ? kept ?? boxOf(paragraph.text, tokenTable(paragraph.text)) : kept;
+    return open === true ? kept ?? boxOf(paragraph.text, table) : kept;
   });
   // Another revision came into force under the same paragraph id (a redraft that kept the ids, an earlier revision
   // chosen): a box that still holds just the words it opened with takes the new stored words, so it never shows the
   // old ones and never reports them as the advocate's unsaved edit. Words the advocate typed stay as they are: held
-  // read back, they are shown again under the new list (review 22, B1), so a token never changes its citation.
+  // read back, they are shown again under the list in force (review 22, B1), so a token never changes its citation.
   // Adjusted while rendering (React's way of following a prop), so no render ever shows the old words as pending.
   const [openedWith, setOpenedWith] = useState(paragraph.text);
   if (openedWith !== paragraph.text) {
     setOpenedWith(paragraph.text);
-    if (held !== null) {
-      const nextTable = tokenTable(paragraph.text);
-      setTyping(held.raw.trim() === openedWith.trim() ? boxOf(paragraph.text, nextTable) : rebaseBox(held, nextTable));
-    }
+    if (held !== null) setTyping(held.raw.trim() === openedWith.trim() ? boxOf(paragraph.text, table) : rebaseBox(held, table));
   }
   // The same for the copy held in the browser: words that only repeat the old stored text are no edit of the new.
   const storedBefore = useRef(paragraph.text);
@@ -264,9 +284,14 @@ export const ParagraphEditor = ({
   useEffect(() => {
     if (open === undefined) return;
     if (open) {
-      setTyping((current) => current
-        ?? keptFor(pendingKey(sectionId, paragraph.id), paragraph.text) ?? boxOf(paragraph.text, tokenTable(paragraph.text)));
+      setTyping((current) => {
+        if (current !== null) return current;
+        const now = citeTableFor(authorities, paragraph.text);
+        return keptFor(pendingKey(sectionId, paragraph.id), paragraph.text, now) ?? boxOf(paragraph.text, now);
+      });
     } else setTyping(null);
+    // The list is read afresh inside; it only grows, so a change of the authorities alone opens nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, sectionId, paragraph.id, paragraph.text]);
   // A closed box that finds unfinished words held for it (a draft opened again) asks the workspace to open it, once.
   useEffect(() => {
@@ -327,8 +352,10 @@ export const ParagraphEditor = ({
     wantFocus.current = true;
     setProblem(false);
     setAsking(false);
-    setTyping((current) => current ?? boxOf(paragraph.text, tokenTable(paragraph.text)));
+    setTyping((current) => current ?? boxOf(paragraph.text, citeTableFor(authorities, paragraph.text)));
     onOpenChangeRef.current?.(true);
+    // The list is read afresh inside; only a raised signal opens the box.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal, paragraph.text]);
   const key = pendingKey(sectionId, paragraph.id);
   const boxKey = paragraphBoxKey(sectionId, paragraph.id);
@@ -408,7 +435,7 @@ export const ParagraphEditor = ({
     }
     // A stored mark no longer whole, broken citation code, or a new mark naming no known passage stops every way of
     // saving until the advocate chooses; the words stay exactly as they are.
-    const problems = boxCiteProblems(paragraph.text, value.box, known, table, value.foreign);
+    const problems = boxCiteProblems(paragraph.text, value.box, known, table);
     if (hasCiteProblems(problems) && !(dropGone && mayDropGone(problems))) {
       setCiteAsk({ problems, value, stored: paragraph.text });
       setCiteUndone(false);
@@ -506,8 +533,8 @@ export const ParagraphEditor = ({
     selectAfter.current = { start, end: start };
     changeTo(pasteIntoBox(typing, start, end, '', table).text);
   };
-  // Paste: marks on this paragraph's list show as its tokens, other marks stay full marks the guard checks, and a bare
-  // token (not from this box) stays as it is and is unknown. Words with no citation code paste as usual.
+  // Paste: marks on the draft's list show as their tokens, other marks stay full marks the guard checks, and a bare
+  // token is read by its number like any other. Words with no citation code paste as usual.
   const pasteIn = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
     if (typing === null || disabled || table === null) return;
     const pasted = event.clipboardData.getData('text/plain');
@@ -518,7 +545,8 @@ export const ParagraphEditor = ({
     selectAfter.current = { start: caret, end: caret };
     changeTo(text);
   };
-  // A drag of words carries them read back too, so a drop (here or in another box) brings full marks.
+  // A drag of words carries them read back too, so a drop in another box (or another program) brings full marks; a
+  // drop in this box that brings tokens reads them by their numbers, the same either way.
   const dragOut = (event: DragEvent<HTMLTextAreaElement>): void => {
     if (typing === null) return;
     const { selectionStart: start, selectionEnd: end } = event.currentTarget;
@@ -600,11 +628,10 @@ export const ParagraphEditor = ({
     );
   }
 
-  // The citations the box holds now, listed under it: each token on the list once, by its number, then any whole mark
-  // written out in full in the box (typed or pasted by hand), by its short name.
+  // The citations the box holds now, listed under it: each token on the draft's list once, by its draft-wide number
+  // (one typed or pasted a moment ago too), then any whole mark written out in full in the box, by its short name.
   const tokensHeld = [...new Set(citeTokens(typing.box)
-    .filter(({ token, n, start }) => table !== null && n >= 1 && n <= table.length && token === `{{cite:${String(n)}}}`
-      && !typing.foreign.includes(start))
+    .filter(({ token, n }) => table !== null && n >= 1 && n <= table.length && token === `{{cite:${String(n)}}}`)
     .map(({ n }) => n))]
     .sort((x, y) => x - y);
   const marksHeld = citeMarks(typing.box);
@@ -650,7 +677,7 @@ export const ParagraphEditor = ({
         readOnly={disabled}
         onChange={(event) => {
           if (disabled) return;
-          changeTo(editBox(typing, event.target.value, table));
+          changeTo(editBox(event.target.value, table));
         }}
         onCopy={(event) => copyOut(event, false)}
         onCut={(event) => copyOut(event, true)}
@@ -678,9 +705,9 @@ export const ParagraphEditor = ({
         <div className="paragraph-editor__note paragraph-editor__cites" data-cites="">
           <p id={`${fieldId}-cites`} style={noteStyle}>{t('design_m.cites_in_paragraph')}</p>
           {tokensHeld.length === 0 ? null : (
-            <ol aria-labelledby={`${fieldId}-cites`} style={citeListStyle} data-cite-tokens="">
+            <ol aria-labelledby={`${fieldId}-cites`} style={tokenListStyle} data-cite-tokens="">
               {tokensHeld.map((n) => (
-                <li key={`token-${String(n)}`} value={n}>{render(table?.[n - 1] ?? '')}</li>
+                <li key={`token-${String(n)}`} value={n}>{`[${String(n)}] ${render(table?.[n - 1] ?? '')}`}</li>
               ))}
             </ol>
           )}
@@ -706,7 +733,7 @@ export const ParagraphEditor = ({
           boxRef={textRef}
           value={typing.box}
           onChange={(next) => {
-            const text = editBox(typing, next, table);
+            const text = editBox(next, table);
             setTyping(text);
             pendingEdits.set(key, { held: text, under: paragraph.text });
           }}
