@@ -83,6 +83,35 @@ describe('normalizeCitation: the Indian report formats', () => {
   })
 })
 
+describe('neutral citation trailing bench', () => {
+  const neutral = (): string => [2036, 'AHC', 224293].join(':')
+
+  it('does not swallow a colon followed by a number', () => {
+    const citation = neutral()
+    const text = `${citation}: 5 witnesses`
+    const found = findCitations(text)
+    expect(found).toHaveLength(1)
+    expect(found[0]!.text).toBe(citation)
+    expect(stripUnlisted(text, [], []).text).toBe('[citation removed]: 5 witnesses')
+    expect(normalizeCitation(text)).toBe(text)
+  })
+
+  it('does not swallow a dash followed by a year', () => {
+    const citation = neutral()
+    const text = `${citation} - 2024`
+    expect(findCitations(text).map((span) => span.text)).toEqual([citation])
+    expect(normalizeCitation(text)).toBe(text)
+  })
+
+  it('still keeps a trailing bench letter code joined by a dash or colon', () => {
+    expect(findCitations(neutralBench(2036, 'AHC', 224293, 'DB'))[0]?.text)
+      .toBe(neutralBench(2036, 'AHC', 224293, 'DB'))
+    const colonForm = [2036, 'AHC', 224293, 'DB'].join(':')
+    expect(findCitations(colonForm)[0]?.text).toBe(colonForm)
+    expect(normalizeCitation(colonForm)).toBe(neutralBench(2036, 'AHC', 224293, 'DB'))
+  })
+})
+
 describe('citationReport', () => {
   it.each(cases())('returns $report for its citation', ({ citation, report }) => {
     expect(citationReport(citation)).toBe(report)
@@ -99,5 +128,29 @@ describe('citationReport', () => {
     expect(citationReport('')).toBeNull()
     expect(citationReport('The petition was dismissed on 4 April 2031.')).toBeNull()
     expect(citationReport(join('(2031)', 4, 'SCR', 77))).toBeNull()
+  })
+
+  it('classifies a parallel citation by its first citation', () => {
+    const sccCit = scc(2024, 5, 123)
+    const airCit = air(2024, 'SC', 45)
+    const neutralCit = [2024, 'AHC', 224293].join(':')
+    expect(citationReport(`${sccCit}; ${airCit}`)).toBe('SCC')
+    expect(citationReport(`${airCit}; ${sccCit}`)).toBe('AIR')
+    expect(citationReport(`${sccCit}; ${neutralCit}`)).toBe('SCC')
+    expect(citationReport(`${neutralCit}; ${sccCit}`)).toBe('neutral')
+  })
+
+  it('falls through to the first later citation that names a known report', () => {
+    const sccCit = scc(2024, 5, 123)
+    const airCit = air(2024, 'SC', 45)
+    const unknownCit = join('(2031)', 4, 'SCR', 77)
+    // A first citation with an unknown reporter must not hide a later known one.
+    expect(citationReport(`${unknownCit}; ${airCit}`)).toBe('AIR')
+    expect(citationReport(`${unknownCit}; ${sccCit}`)).toBe('SCC')
+    expect(citationReport(`${sccCit} : ${airCit}`)).toBe('SCC')
+    expect(citationReport(`${airCit} : ${sccCit}`)).toBe('AIR')
+    expect(citationReport(`${unknownCit} : ${airCit}`)).toBe('AIR')
+    expect(citationReport(`${airCit} : ${unknownCit}`)).toBe('AIR')
+    expect(citationReport(`${unknownCit}; ${unknownCit}`)).toBeNull()
   })
 })

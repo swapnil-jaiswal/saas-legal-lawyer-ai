@@ -57,5 +57,14 @@ export const orderCitationText = (text: string,
   if (typeof text !== 'string' || text === '') return typeof text === 'string' ? text : ''
   const found = findCitations(text)
   if (found.length < 2) return text
-  return orderCitations(found.map((span) => span.text), order).join('; ')
+  // Reorder only the borrowed citation spans in place: every word, separator and bracket around and between them
+  // stays exactly where the advocate wrote it.
+  const ordered = orderCitations(found.map((span) => span.text), order)
+  let out = ''
+  let cursor = 0
+  found.forEach((span, index) => {
+    out += text.slice(cursor, span.start) + (ordered[index] ?? span.text)
+    cursor = span.end
+  })
+  return out + text.slice(cursor)
 }

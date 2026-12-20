@@ -67,6 +67,16 @@ describe('orderCitations', () => {
     expect(orderCitations([])).toEqual([])
     expect(orderCitations(null as unknown as string[])).toEqual([])
   })
+
+  it('ranks a citation that carries parallel citations by its first report', () => {
+    const sccCit = scc(2031, 5, 123)
+    const airCit = air(2032, 'SC', 597)
+    const live = liveLaw(2033, 'SC', 123)
+    const sccFirst = `${sccCit}; ${airCit}`
+    expect(orderCitations([live, sccFirst, airCit])).toEqual([sccFirst, live, airCit])
+    const airFirst = `${airCit}; ${sccCit}`
+    expect(orderCitations([sccCit, airFirst])).toEqual([sccCit, airFirst])
+  })
 })
 
 describe('orderCitationText', () => {
@@ -86,5 +96,24 @@ describe('orderCitationText', () => {
     const text = `${scc(2031, 5, 123)}; ${liveLaw(2033, 'SC', 123)}`
     const order: CitationReport[] = ['LiveLaw', 'SCC', 'neutral', 'AIR', 'SCC OnLine', 'ADJ', 'ACJ', 'RD', 'ARC']
     expect(orderCitationText(text, order)).toBe(`${liveLaw(2033, 'SC', 123)}; ${scc(2031, 5, 123)}`)
+  })
+
+  it('keeps the prose, gaps and suffix around reordered citations', () => {
+    const airCit = air(2032, 'SC', 597)
+    const sccCit = scc(2031, 5, 123)
+    expect(orderCitationText(`Relied on ${airCit} and ${sccCit}.`))
+      .toBe(`Relied on ${sccCit} and ${airCit}.`)
+    expect(orderCitationText(`${airCit} (Heard together) and ${sccCit}.`))
+      .toBe(`${sccCit} (Heard together) and ${airCit}.`)
+  })
+
+  it('reorders citations in place across different separators', () => {
+    const airCit = air(2032, 'SC', 597)
+    const sccCit = scc(2031, 5, 123)
+    const live = liveLaw(2033, 'SC', 123)
+    expect(orderCitationText(`${airCit}, ${live} and ${sccCit}`))
+      .toBe(`${sccCit}, ${live} and ${airCit}`)
+    expect(orderCitationText(`See ${airCit} (Bombay) / ${live}.`))
+      .toBe(`See ${live} (Bombay) / ${airCit}.`)
   })
 })

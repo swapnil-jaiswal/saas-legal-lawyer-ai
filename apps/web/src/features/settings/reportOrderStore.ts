@@ -15,7 +15,12 @@ const storage = (): Storage | null => {
   }
 };
 
+// The order chosen on this page when the browser refuses a write or has no storage at all. It wins over the stored
+// value until a later write to storage succeeds, so every mounted screen sees the choice the advocate just made.
+let pageOrder: CitationReport[] | null = null;
+
 export const readReportOrder = (): CitationReport[] => {
+  if (pageOrder !== null) return [...pageOrder];
   try {
     const raw = storage()?.getItem(REPORT_ORDER_STORAGE_KEY);
     if (raw === null || raw === undefined || raw === '') return [...REPORT_ORDER_DEFAULT];
@@ -27,10 +32,17 @@ export const readReportOrder = (): CitationReport[] => {
 
 export const writeReportOrder = (value: unknown): CitationReport[] => {
   const normalized = normalizeReportOrder(value);
-  try {
-    storage()?.setItem(REPORT_ORDER_STORAGE_KEY, JSON.stringify(normalized));
-  } catch {
-    // Quota or private mode: the choice lasts for this page only.
+  const store = storage();
+  if (store === null) {
+    pageOrder = [...normalized];
+  } else {
+    try {
+      store.setItem(REPORT_ORDER_STORAGE_KEY, JSON.stringify(normalized));
+      pageOrder = null;
+    } catch {
+      // Quota or private mode: the choice lasts for this page only.
+      pageOrder = [...normalized];
+    }
   }
   try {
     window.dispatchEvent(new CustomEvent(REPORT_ORDER_EVENT, { detail: normalized }));
