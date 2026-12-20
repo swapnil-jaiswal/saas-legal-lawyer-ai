@@ -238,7 +238,9 @@ export const NewDraftForm = ({
 
   // The paper the default set of the chosen type prints on, asked again on every change of the type. Until the
   // advocate picks a paper this is the paper the control shows; a set that prints on its own size has no radio here.
-  const setPaper = setPaperFor === undefined ? null : setPaperFor(docType);
+  const setPaper = setPaperFor === undefined
+    ? null
+    : setPaperFor(docType, showCourt ? courtTemplate : DEFAULT_COURT_TEMPLATE_ID);
   const setSize = setPaper?.paper?.size;
   const setNamed = setSize === undefined || setSize === 'custom' ? null : setSize;
   const setOwnSize = setPaper?.paper !== undefined && setSize === 'custom' ? setPaper.paper : null;

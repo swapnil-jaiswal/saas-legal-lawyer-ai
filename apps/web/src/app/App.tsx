@@ -2231,7 +2231,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               // starts with a copy of the default set of page values of its document type, when one is named.
               onCreate={(input) => {
                 const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
-                const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+                // A set saved as the default can only have been checked against the Lucknow standard, so it starts a
+                // draft of that court alone and never lays its margins, font or spacing over another court template.
+                const chosenCourt = input.templateId ?? DEFAULT_COURT_TEMPLATE_ID;
+                const set = docType === undefined || chosenCourt !== DEFAULT_COURT_TEMPLATE_ID
+                  ? null
+                  : defaultPageSetFor(pageLibrary, docType);
                 const copy = set === null ? undefined : draftSettingsFromSet(set);
                 // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
                 // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
@@ -2252,8 +2257,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               }}
               // The paper control starts on the paper of the type's default set, and moves with the type until the
               // advocate picks one; a set that prints on its own size is named in the form, with that size.
-              setPaperFor={(docType) => {
-                const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+              setPaperFor={(docType, templateId) => {
+                const court = templateId ?? DEFAULT_COURT_TEMPLATE_ID;
+                const set = docType === undefined || court !== DEFAULT_COURT_TEMPLATE_ID
+                  ? null
+                  : defaultPageSetFor(pageLibrary, docType);
                 return set === null ? null : { paper: set.values.paper, setName: set.name };
               }}
               docTypeChoices={DOC_TYPE_CHOICES}
