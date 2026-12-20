@@ -308,7 +308,20 @@ test('a phone names the blocker in the red panel and folds the notes while Downl
   await expect(page.getByText(/items? to review/)).toBeHidden();
   await notesFold.click();
   await expect(notesFold).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByText(/items? to review/)).toBeVisible();
+  // Open, the fold's own title is the heading; the card inside draws none, and a note is in sight.
+  await expect(page.getByText(/items? to review/)).toHaveCount(0);
+  await expect(page.getByText('This part is empty: Verification.')).toBeVisible();
+  // The grey place line that only repeats the note's name is dropped, and the links start at the note's left edge.
+  const verifyRow = page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
+    .filter({ hasText: 'This part is empty: Verification.' }).first();
+  await expect(verifyRow.locator('.muted')).toHaveCount(0);
+  const inset = await verifyRow.evaluate((row) => {
+    const text = row.querySelector('span');
+    const button = row.querySelector('button');
+    if (text === null || button === null) return null;
+    return button.getBoundingClientRect().left - text.getBoundingClientRect().left;
+  });
+  expect(Math.abs(inset ?? 99), 'the note links start at the text left edge').toBeLessThanOrEqual(1);
 
   // The repair clears the blocker: Download comes on and the notes are no longer folded.
   await repair.click();
@@ -322,5 +335,63 @@ test('a phone names the blocker in the red panel and folds the notes while Downl
   await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /optional items?$/ })).toHaveCount(0);
   await expect(page.getByText(/items? to review/)).toBeVisible();
+  expect(relay.sent).toHaveLength(0);
+});
+
+// Final design check, item 3 (laptop): the red panel names each blocker with its repair button as the phone does, the
+// notes under it are headed "n optional items" while anything blocks, the panel and the notes card share one width,
+// the grey line that only repeats a note's name is gone, and the note links start at the text's left edge.
+test('a laptop names the blocker in the red panel, heads the notes optional items and keeps one width', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const relay = await fakeGoogleAndRelay(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented laptop check writ');
+  await addParty(page, NAME_A);
+  await openTab(page, 'Check and download');
+
+  const download = page.getByRole('button', { name: 'Download Word file' });
+  await expect(download).toBeDisabled();
+  const verdict = page.locator('.check-verdict');
+  await expect(verdict).toHaveClass(/callout--danger/);
+  await expect(verdict).toContainText('1 thing to fix before download');
+  const blockers = verdict.getByRole('list', { name: 'To fix before Download' });
+  await expect(blockers).toContainText('Party roles');
+  const repair = blockers.getByRole('button', { name: 'Repair in Brief' });
+  await expect(repair).toBeVisible();
+  const box = await repair.boundingBox();
+  expect(box?.height ?? 0, 'the repair button is a 48 px target on a laptop too').toBeGreaterThanOrEqual(48);
+
+  // While anything blocks, the notes card under the red panel is headed optional items, never "You can still download".
+  const notesCard = page.locator('.notes-before-download');
+  await expect(notesCard).toBeVisible();
+  await expect(notesCard.getByRole('heading', { name: /^\d+ optional items?$/ })).toBeVisible();
+  await expect(notesCard.getByText(/items? to review/)).toHaveCount(0);
+  // One width for the red panel and the notes card under it.
+  const widths = await page.evaluate<{ panel: number; notes: number }>(`(() => {
+    const panel = document.querySelector('.check-verdict');
+    const notes = document.querySelector('.notes-before-download');
+    if (panel === null || notes === null) return { panel: -1, notes: -1 };
+    return { panel: panel.getBoundingClientRect().width, notes: notes.getBoundingClientRect().width };
+  })()`);
+  expect(widths.panel).toBeGreaterThan(700);
+  expect(Math.abs(widths.panel - widths.notes), 'one width for the red panel and the notes card').toBeLessThanOrEqual(1);
+
+  // A note whose sentence already names the part draws no grey line repeating it; its links start at the text edge.
+  const verifyRow = page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
+    .filter({ hasText: 'This part is empty: Verification.' }).first();
+  await expect(verifyRow).toBeVisible();
+  await expect(verifyRow.locator('.muted')).toHaveCount(0);
+  const inset = await verifyRow.evaluate((row) => {
+    const text = row.querySelector('span');
+    const button = row.querySelector('button');
+    if (text === null || button === null) return null;
+    return button.getBoundingClientRect().left - text.getBoundingClientRect().left;
+  });
+  expect(Math.abs(inset ?? 99), 'the note links start at the text left edge').toBeLessThanOrEqual(1);
+  // A note whose place locates it (a row of the register) keeps its grey line.
+  const partyRow = page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
+    .filter({ hasText: 'This party has no address in the register.' }).first();
+  if (await partyRow.count() > 0) await expect(partyRow.locator('.muted')).toHaveCount(1);
   expect(relay.sent).toHaveLength(0);
 });

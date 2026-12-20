@@ -4,7 +4,7 @@
 // The component computes no note and decides no question: the caller hands in the notes of the paper as it stands, the
 // notes the advocate left, and the three actions. One sentence per kind, in the reader's language, and every place is
 // shown as the check wrote it: a fixed phrase and a number, never a value of the matter.
-import { useId, useState } from 'react'
+import { createContext, useContext, useId, useState } from 'react'
 import type { CSSProperties, FC } from 'react'
 import type { DownloadNote } from '@arzi/core/notesBeforeDownload'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
@@ -33,19 +33,32 @@ const itemStyle: CSSProperties = { ...pageStyle, padding: '6px 0', borderBottom:
 
 const placeStyle: CSSProperties = { ...pageStyle, display: 'block', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' }
 
-/** A control is 44 px high whatever the text around it does, and it never sets a colour of its own. */
+/** A control is 44 px high whatever the text around it does, and it never sets a colour of its own. The links
+ *  start at the left edge of the note's own text, not inside a padding of their own. */
 const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'inline-block',
   maxWidth: '100%',
   minHeight: 44,
-  padding: '10px 16px',
+  padding: '10px 0',
   fontSize: 16,
-  marginRight: 8,
+  marginRight: 24,
   marginTop: 4,
 }
 
 const quietStyle: CSSProperties = { ...buttonStyle, marginRight: 0 }
+
+/** How the screen around the notes frames them: blocked while anything holds the download back, and inside the
+ *  phone's fold the fold's own title is the heading, so the card draws none. */
+export interface NotesFraming {
+  blocked: boolean
+  headingInFold: boolean
+}
+
+const OPEN_FRAMING: NotesFraming = { blocked: false, headingInFold: false }
+
+/** Set by the export panel around the notes: the same words head the notes on a laptop as on the phone. */
+export const NotesFramingContext = createContext<NotesFraming>(OPEN_FRAMING)
 
 /** One place on the screen, as the title it carries, in the words the Sections tab uses for that title. */
 export const partName = (t: T, title: string): string => {
@@ -117,25 +130,31 @@ export const noteAnchor = (note: DownloadNote): string => {
 }
 
 const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => void; onLeave?: (note: DownloadNote) => void;
-  onRestore?: (note: DownloadNote) => void }> = ({ note, t, onOpen, onLeave, onRestore }) => (
-  <li style={itemStyle}>
-    <span style={{ ...pageStyle, display: 'block', overflowWrap: 'anywhere' }}>{noteSentence(t, note)}</span>
-    <span className="muted" style={placeStyle}>{notePlace(t, note)}</span>
-    <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onOpen(note); }}>
-      {t('polish_q2.notes.edit', { target: notePlace(t, note) })}
-    </button>
-    {onLeave === undefined ? null : (
-      <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onLeave(note); }}>
-        {t('polish_q2.notes.leave_blank')}
+  onRestore?: (note: DownloadNote) => void }> = ({ note, t, onOpen, onLeave, onRestore }) => {
+  const sentence = noteSentence(t, note)
+  const place = notePlace(t, note)
+  // The grey place line is dropped where the sentence already names that place ("This part is empty: Verification.").
+  const placeRepeats = place !== '' && sentence.includes(place)
+  return (
+    <li style={itemStyle}>
+      <span style={{ ...pageStyle, display: 'block', overflowWrap: 'anywhere' }}>{sentence}</span>
+      {placeRepeats ? null : <span className="muted" style={placeStyle}>{place}</span>}
+      <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onOpen(note); }}>
+        {t('polish_q2.notes.edit', { target: place })}
       </button>
-    )}
-    {onRestore === undefined ? null : (
-      <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onRestore(note); }}>
-        {t('notes_before_download.restore')}
-      </button>
-    )}
-  </li>
-)
+      {onLeave === undefined ? null : (
+        <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onLeave(note); }}>
+          {t('polish_q2.notes.leave_blank')}
+        </button>
+      )}
+      {onRestore === undefined ? null : (
+        <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onRestore(note); }}>
+          {t('notes_before_download.restore')}
+        </button>
+      )}
+    </li>
+  )
+}
 
 /**
  * The notes of one paper. Nothing is drawn when the paper gives no note at all, so a complete paper reads exactly as
@@ -144,16 +163,26 @@ const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => vo
  */
 export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = ({ notes, left, onOpen, onLeave, onRestore }) => {
   const t = useT()
+  const framing = useContext(NotesFramingContext)
   const [openLeft, setOpenLeft] = useState(false)
   const headingId = useId()
   const leftId = useId()
   if (notes.length === 0 && left.length === 0) return null
+  // While anything blocks the download the notes are headed as they are on the phone: plain optional items.
+  const optional = framing.blocked && notes.length > 0
+  const heading = optional
+    ? t(notes.length === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many', { count: String(notes.length) })
+    : t(notes.length === 1 ? 'polish_q2.notes.heading_one' : 'polish_q2.notes.heading_many', { count: String(notes.length) })
   return (
-    <section className="card notes-before-download" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={headingId}>
+    <section className="card notes-before-download" style={{ ...sectionStyle, padding: 16 }}
+      aria-label={framing.headingInFold ? heading : undefined}
+      aria-labelledby={framing.headingInFold ? undefined : headingId}>
       {/* One summary line, no defensive copy: the count and the way out (Fable 2 = Astra 6). */}
-      <h2 className="section-title" style={headingStyle} id={headingId}>
-        {t(notes.length === 1 ? 'polish_q2.notes.heading_one' : 'polish_q2.notes.heading_many', { count: String(notes.length) })}
-      </h2>
+      {framing.headingInFold ? null : (
+        <h2 className="section-title" style={headingStyle} id={headingId}>
+          {heading}
+        </h2>
+      )}
       {notes.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('notes_before_download.list_label')}>
           {notes.map((note) => (

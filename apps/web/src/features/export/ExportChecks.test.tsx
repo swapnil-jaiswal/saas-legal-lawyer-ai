@@ -23,7 +23,13 @@ const nameOf = (id: ExportGateItemId): string => UI_CATALOGUE[`export_panel.chec
 
 const renderChecks = (gate: ExportGate) => render(<ExportChecks gate={gate} gateText={gateText} />)
 /** The row a name stands in, wherever it is: a check that needs something, or one that passed. */
-const rowOf = (id: ExportGateItemId): HTMLElement => screen.getByText(nameOf(id)).closest('li') as HTMLElement
+const rowOf = (id: ExportGateItemId): HTMLElement => {
+  // The red panel names a blocked check too; the row read here is the one in the checks list, never the verdict.
+  const hit = screen.getAllByText(nameOf(id)).find((node) => node.closest('.check-verdict') === null)
+  const row = hit?.closest('li')
+  if (row === null || row === undefined) throw new Error(`no check row for ${id}`)
+  return row as HTMLElement
+}
 
 describe('the checks of an export', () => {
   it('puts the blocked row first, then the warnings, then the count of the ones that passed', () => {
@@ -205,7 +211,12 @@ describe('the repair link of a blocked check', () => {
     const tab = UI_CATALOGUE['workspace.tab.authorities']?.hi ?? ''
     renderHindi(<ExportChecks gate={gateOf([item('citations', 'block', ['List of dates, row 3'])])}
       gateText={gateText} onRepair={vi.fn()} />)
-    expect(screen.getByRole('button', { name: fixIn.replace('{tab}', tab) })).toBeInTheDocument()
+    // One in the red panel that names the blocker and one in the checks row below it, both in Hindi (final design
+    // check, item 3: the red panel names the blocker on every screen).
+    const repaires = screen.getAllByRole('button', { name: fixIn.replace('{tab}', tab) })
+    expect(repaires).toHaveLength(2)
+    expect(repaires[0]!.closest('.check-verdict')).not.toBeNull()
+    expect(repaires[1]!.closest('li')).not.toBeNull()
   })
 
   it('lists Choose a role for the party as a blocking repair that opens the Party register, also in Hindi', async () => {
@@ -252,11 +263,14 @@ describe('the verdict line first (decision 6.9)', () => {
     expect(container.querySelector('.check-verdict')).toBeNull()
   })
 
-  it('says one thing to fix before download, in the singular, on the danger box', () => {
+  it('says one thing to fix before download, in the singular, on the danger box, and names the blocker', () => {
     renderChecks(gateOf([item('citations', 'block', ['List of dates, row 3']), item('annexures', 'pass')]))
-    const verdict = screen.getByText('1 thing to fix before download')
+    const verdict = screen.getByText('1 thing to fix before download').closest('.check-verdict') as HTMLElement
     expect(verdict).toHaveClass('check-verdict', 'callout', 'callout--danger')
     expect(verdict.parentElement?.firstElementChild).toBe(verdict)
+    // The red panel names each blocker on every screen, laptop as on phone (final design check, item 3).
+    expect(within(verdict).getByRole('list', { name: 'To fix before Download' }).textContent)
+      .toBe(nameOf('citations'))
   })
 
   it('counts two things to fix before download when two checks block', () => {
@@ -265,8 +279,10 @@ describe('the verdict line first (decision 6.9)', () => {
       item('details_missing', 'block', ['court']),
       item('annexures', 'warn', ['ann-1']),
     ]))
-    const verdict = screen.getByText('2 things to fix before download')
+    const verdict = screen.getByText('2 things to fix before download').closest('.check-verdict') as HTMLElement
     expect(verdict).toHaveClass('check-verdict', 'callout', 'callout--danger')
+    const rows = [...within(verdict).getByRole('list', { name: 'To fix before Download' }).children] as HTMLElement[]
+    expect(rows.map((row) => row.textContent)).toEqual([nameOf('citations'), nameOf('details_missing')])
   })
 
   it('keeps warning rows in sight while the passed rows sit folded behind their count', () => {
