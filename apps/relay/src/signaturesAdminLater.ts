@@ -4,7 +4,8 @@
 //
 // Stored keys (the one ledger object, ledgerDo.ts):
 // `override:<account>`        LimitOverride, non-empty; deleted when cleared                    (ledgerOverride.ts, AL-1)
-// `overrideAccounts`          AccountId[], at most OVERRIDE_ACCOUNTS_MAX                        (ledgerOverride.ts, AL-1)
+// `overrideAccounts`          AccountId[], at most the live overrideAccountsMax (default          (ledgerOverride.ts, AL-1)
+//                             OVERRIDE_ACCOUNTS_MAX) — stored entries are kept on a lower setting
 // `refusals:<day>:<account>`  Partial<Record<RefusalCode, number>>, swept after REFUSAL_KEEP_DAYS (admin/tally.ts, AL-2)
 // `errors:<day>`              Partial<Record<ErrorCode, number>>, swept after ERROR_KEEP_DAYS     (admin/tally.ts, AL-2)
 // `admin:announcement`        {text, id, until?}; missing = none                                (ledgerAdminLater.ts, AL-3)
@@ -27,19 +28,25 @@ export type ReadOverride = (values: ReadonlyMap<string, unknown>, account: Accou
 export type ReadOverrideAccounts = (values: ReadonlyMap<string, unknown>) => string[]
 /** The base limits with the override's fields replacing the per-account ones; ceilings and totals unchanged. Run
  *  BEFORE effectiveLimits (bonus): effective = (override ?? base) + bonus. Each field is clamped to
- *  OVERRIDE_MAX_FACTOR x its base at read time too (fix round AF-3, Opus M3), so a stored override cannot outlive a
- *  lower base limit. Pure. */
+ *  overrideMaxFactor x its base at read time too (fix round AF-3, Opus M3), so a stored override cannot outlive a
+ *  lower base limit. overrideMaxFactor is the request's parsed LIMITS_JSON setting (default OVERRIDE_MAX_FACTOR);
+ *  the month fields take it from `limits`, the dictation field from `dictationLimits`, the same objects the claims
+ *  use. While the admin is off (ADMIN_GOOGLE_CLIENT_ID or ADMIN_NONCE_SECRET unset) the router flags the parsed
+ *  limits `overridesOff` and this returns them unchanged, so no stored override applies. Pure. */
 export interface ApplyOverride {
   (limits: Limits, override: LimitOverride): Limits
   (limits: DictationLimits, override: LimitOverride): DictationLimits
 }
-/** null when the override is allowed against these base limits; otherwise why not. 'too_high': a field above
- *  OVERRIDE_MAX_FACTOR × its base; 'bad_value': not a non-negative safe integer or an unknown field. Pure. */
+/** null when the override is allowed against these base limits; otherwise why not. 'too_high': a field above the
+ *  overrideMaxFactor of its own parsed limits object × its base (month fields: `limits`; the dictation field:
+ *  `dictationLimits`, default OVERRIDE_MAX_FACTOR when absent); 'bad_value': not a non-negative safe integer, an
+ *  unknown field, or a dictation field while dictationLimits is null. Pure. */
 export type CheckOverride = (override: LimitOverride, limits: Limits, dictationLimits: DictationLimits | null)
   => null | 'too_high' | 'bad_value'
 // Claims (ledger.ts claim/claimIk, ledgerDoc.ts claimDoc, ledgerDictation.ts claimDictation/dictationLeft) add
 // overrideKey(account) to their key lists and use effectiveLimits(applyOverride(limits, readOverride(...)), bonus).
-// Settle and release do not change. getBonus is unchanged.
+// Each claim skips the readOverride while overridesIgnored(limits) (admin off). Settle and release do not change.
+// getBonus is unchanged.
 
 // ---- admin/tally.ts (AL-2) --------------------------------------------------------------------------------------
 

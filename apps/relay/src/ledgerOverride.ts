@@ -110,7 +110,6 @@ export function applyOverride(limits: Limits | DictationLimits, override: LimitO
 /** signaturesAdminLater.ts CheckOverride. */
 export const checkOverride: CheckOverride = (override, limits, dictationLimits) => {
   if (!isRecord(override)) return 'bad_value'
-  const factor = maxFactorOf(limits)
   const baseOf = (field: OverrideField): number | undefined => {
     switch (field) {
       case 'draftsPerMonth': return limits.draftsPerMonth
@@ -120,6 +119,10 @@ export const checkOverride: CheckOverride = (override, limits, dictationLimits) 
         return dictationLimits === null ? undefined : dictationLimits.secondsPerDayPerAccount
     }
   }
+  // Each field takes its cap factor from the same parsed limits object as its base: the dictation claim clamps a
+  // stored seconds override with dictationLimits.overrideMaxFactor (AG LOW 4), the month fields with limits'.
+  const factorOf = (field: OverrideField): number =>
+    (field === 'secondsPerDayPerAccount' && dictationLimits !== null ? maxFactorOf(dictationLimits) : maxFactorOf(limits))
   let tooHigh = false
   for (const [field, value] of Object.entries(override)) {
     if (!FIELDS.has(field)) return 'bad_value'
@@ -127,7 +130,7 @@ export const checkOverride: CheckOverride = (override, limits, dictationLimits) 
     const base = baseOf(field as OverrideField)
     // A field whose base limit is not known here (dictation off) cannot be checked, so it is refused.
     if (base === undefined) return 'bad_value'
-    if (value > base * factor) tooHigh = true
+    if (value > base * factorOf(field as OverrideField)) tooHigh = true
   }
   return tooHigh ? 'too_high' : null
 }

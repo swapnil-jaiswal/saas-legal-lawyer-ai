@@ -166,13 +166,16 @@ describe('parseDictationLimits', () => {
     }
   })
 
-  it('carries overrideMaxFactor when the limits JSON sets it, and refuses a damaged one', () => {
+  it('carries overrideMaxFactor when the limits JSON sets it, and keeps the default for a damaged one', () => {
     expect(parseDictationLimits(JSON.stringify({ ...VALID_LIMITS, overrideMaxFactor: 6 }))).toEqual({
       secondsPerDayPerAccount: 1800, secondsPerDayTotal: 12000, overrideMaxFactor: 6,
     })
+    // AG LOW 5: a bad factor is left out (the default 4 applies) instead of turning dictation off.
+    const plain = { secondsPerDayPerAccount: 1800, secondsPerDayTotal: 12000 };
     for (const bad of [0, 21, -1, 1.5, '6', null]) {
-      expect(parseDictationLimits(JSON.stringify({ ...VALID_LIMITS, overrideMaxFactor: bad })), String(bad)).toBeNull()
+      expect(parseDictationLimits(JSON.stringify({ ...VALID_LIMITS, overrideMaxFactor: bad })), String(bad)).toEqual(plain);
     }
+    expect(parseDictationLimits(JSON.stringify(VALID_LIMITS))).toEqual(plain);
   })
 })
 

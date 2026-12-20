@@ -1,6 +1,6 @@
 // Announcement end date at the admin route (CF-2): parseLaterBody accepts an optional until (epoch ms, end of an IST
-// day), and handleAdminLater refuses a past day, more than 366 days ahead, or an invalid date with 400 bad_request
-// before the ledger is called.
+// day) and a clear drops it whatever was sent; handleAdminLater hands a well-shaped until to the ledger, which checks
+// the day window after its idempotency lookup (a retry of an applied announce answers repeat, a first bad day 400).
 import { describe, expect, it, vi } from 'vitest'
 import type { AdminSessionClaim } from '../signaturesAdmin'
 import type { AdminLaterAct, AdminLaterLedger } from '../signaturesAdminLater'
@@ -86,7 +86,7 @@ describe('handleAdminLater: announce until', () => {
   })
 
   it('a clear (text "") ignores until: no window check and no until reaches the ledger', async () => {
-    for (const until of [endOf(2030, 1, 14), endOf(2030, 1, 16), dayAhead(367)]) {
+    for (const until of [endOf(2030, 1, 14), endOf(2030, 1, 16), dayAhead(367), '2030-01-16', 1.5, 0, null, true]) {
       const { ledger, act } = makeLedger()
       const res = await post({ text: '', idempotencyId: ID, until }, ledger)
       expect(res.status, String(until)).toBe(200)
@@ -97,20 +97,19 @@ describe('handleAdminLater: announce until', () => {
     }
   })
 
-  it('a past day, more than 366 days ahead, or not the end of an IST day is 400 bad_request and calls no ledger',
-    async () => {
-      const bad = [
-        endOf(2030, 1, 14), dayAhead(367), endOf(2030, 1, 16) - 1, NOW_MS, 1,
-      ]
-      for (const until of bad) {
-        const { ledger, act } = makeLedger()
-        const res = await post({ text: TEXT, idempotencyId: ID, until }, ledger)
-        expect(res.status, String(until)).toBe(400)
-        const body = (await res.json()) as { error: { code: string; message: string } }
-        expect(body.error.code).toBe('bad_request')
-        expect(act).not.toHaveBeenCalled()
-      }
-    })
+  it('hands a well-shaped until outside the window to the ledger, which refuses it after its repeat lookup', async () => {
+    // AJ LOW / AG LOW 2: the window is checked in the ledger after the done lookup, so a retried applied announce
+    // whose end day has passed answers repeat, not 400. The route only refuses a bad until shape.
+    const outside = [endOf(2030, 1, 14), dayAhead(367), endOf(2030, 1, 16) - 1, NOW_MS, 1]
+    for (const until of outside) {
+      const { ledger, act } = makeLedger()
+      const res = await post({ text: TEXT, idempotencyId: ID, until }, ledger)
+      expect(res.status, String(until)).toBe(200)
+      expect(act).toHaveBeenCalledTimes(1)
+      const [, , , body] = act.mock.calls[0] as unknown as [AdminSessionClaim, number, string, AdminLaterAct, string]
+      expect(body).toEqual({ act: 'announce', text: TEXT, until })
+    }
+  })
 
   it('a bad until shape is 400 bad_request and calls no ledger', async () => {
     for (const until of ['2030-01-16', 1.5, 0, null, true]) {
