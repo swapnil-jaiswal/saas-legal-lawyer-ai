@@ -16,6 +16,8 @@ import type { HeldText } from './heldText';
 import { heldTicket } from '../../app/useAuthorities';
 import { ManualConfirmForm } from './ManualConfirmForm';
 import { sanitizeManualConfirmations } from '@arzi/core/manualCitation';
+import { orderCitationText } from '@arzi/core/reportOrder';
+import { useReportOrder } from '../settings/reportOrderStore';
 // N5: a refused search is told from its code, in the advocate's words, and never in the relay's own English.
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
@@ -193,6 +195,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   onManualConfirm,
 }: AuthoritiesHeldProps) => {
   const t = useT();
+  const [reportOrder] = useReportOrder();
   const ids = { query: useId(), link: useId(), results: useId(), list: useId(), hint: useId() };
   // True on a laptop; false on a phone, where item 14's keyboard and scroll apply.
   const wide = useWide('(min-width: 640px)');
@@ -572,7 +575,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
               <li key={entry.authority.id} style={rowItemStyle}>
                 <div style={titleStyle}>{entry.authority.title}</div>
                 <div className="muted figures" style={metaStyle}>
-                  {[entry.authority.citation, entry.authority.court, entry.authority.date].filter(Boolean).join(' · ')}
+                  {[orderCitationText(entry.authority.citation, reportOrder), entry.authority.court, entry.authority.date].filter(Boolean).join(' · ')}
                 </div>
                 <div style={{ margin: '6px 0' }}>
                   {confirmed === null ? (
