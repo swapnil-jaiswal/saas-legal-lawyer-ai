@@ -43,8 +43,18 @@ export type DocSlot =
   | { kind: 'earlier_proceedings' }
   | { kind: 'alternative_remedy' }
 
+/** The kind of answer a question takes: free text (the default when kind is omitted) or yes or no. */
+export type DocQuestionKind = 'text' | 'yes_no'
 /** interviewKey: the v1 interview question this reuses, or null for a question of this type only. */
-export interface DocQuestion { key: string; label: string; interviewKey: InterviewKey | null }
+export interface DocQuestion {
+  key: string
+  label: string
+  interviewKey: InterviewKey | null
+  kind?: DocQuestionKind
+}
+
+/** A title the definition takes instead of its usual one once a yes/no question is answered with `answer`. */
+export interface DocTitleVariant { question: string; answer: boolean; title: string }
 
 /** A date the advocate types. The app shows the field and never computes a period or a last day from it. */
 export interface DateFieldDef { key: string; label: string; required: boolean }
@@ -57,6 +67,7 @@ export interface DocTypeDefinition {
   version: 1
   id: DocTypeId
   title: string
+  titleVariants?: readonly DocTitleVariant[]
   family: DocFamily
   forum: ForumKind
   confirmed: boolean                  // false: a neutral placeholder no advocate has checked; the screen says so
