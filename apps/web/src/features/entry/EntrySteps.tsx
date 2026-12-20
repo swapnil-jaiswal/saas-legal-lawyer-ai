@@ -284,13 +284,26 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                   style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 44, padding: '10px 16px',
                     textAlign: 'start', overflowWrap: 'anywhere' }}>
                   <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={18} />
-                  <span style={{ flex: '1 1 auto', minWidth: 0 }}>{title}</span>
-                  <span className="muted fold__status" style={{ flex: '0 1 auto', minWidth: 0 }}><StatusMark id={pane.id} status={pane.status} /></span>
+                  {/* Final design check, item 6: on a phone the status sits under the step name, so the name has the
+                      whole row and stays on one line (the rail on a laptop already carries the status below it). */}
+                  {phone ? (
+                    <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, flex: '1 1 auto', minWidth: 0 }}>
+                      <span className="entry-steps__fold-name" style={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>{title}</span>
+                      <span className="fold__status entry-steps__fold-status" style={{ flex: 'none', maxWidth: '100%', textAlign: 'start' }}>
+                        <StatusMark id={pane.id} status={pane.status} />
+                      </span>
+                    </span>
+                  ) : (
+                    <>
+                      <span style={{ flex: '1 1 auto', minWidth: 0 }}>{title}</span>
+                      <span className="muted fold__status" style={{ flex: '0 1 auto', minWidth: 0 }}><StatusMark id={pane.id} status={pane.status} /></span>
+                    </>
+                  )}
                 </button>
               </h2>
               {/* The body stays mounted while closed, hidden with the `hidden` attribute: typed text survives a fold. */}
               <div id={`step-${pane.id}`} role="region" aria-labelledby={buttonId} className="entry-steps__body fold__body"
-                hidden={!expanded} style={{ padding: '0 16px 16px', minWidth: 0 }}>
+                hidden={!expanded} style={{ padding: '12px 16px 16px', minWidth: 0 }}>
                 {pane.content}
                 {phone && pane.id !== 'overview' ? (() => {
                   // On a phone each open step ends with "Next: <step>"; the last step a draft needs ends with

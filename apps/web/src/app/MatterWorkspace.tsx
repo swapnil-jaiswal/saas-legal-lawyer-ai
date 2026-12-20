@@ -126,7 +126,7 @@ import { addEntry, changeEntry, lastRemoved, readDiary, removeEntry, undoRemove 
 import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch } from '@arzi/core/caseDiary';
 import { mergeDiary } from '@arzi/core/caseDiaryMerge';
 import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
-import { ReadingPanel } from '../features/reading/ReadingPanel';
+import { ReadingPanel, ReadingToggleButton } from '../features/reading/ReadingPanel';
 import { ReadingResultView } from '../features/reading/ReadingResultView';
 import { useReading } from './useReading';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
@@ -2146,17 +2146,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('order', matter, extraStatus),
       content: (
         <div>
-          {p.hindiSound === undefined ? null : (
-            <div style={{ margin: '0 0 12px', maxWidth: '100%', minWidth: 0 }}>
-              <HindiSoundToggle
-                t={t}
-                on={p.hindiSound.on === true}
-                onToggle={p.hindiSound.setOn}
-                scheme={HINDI_SOUND_SCHEME}
-                onConvert={p.hindiSound.convertLastField}
-              />
-            </div>
-          )}
           <PasteEntry
             orderText={orderText}
             bareFacts={matter.bareFacts}
@@ -2191,7 +2180,24 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onSubmit={() => { setPreviewStale(false); setPreviewOpen(true); }}
             onRefreshPreview={() => { setPreviewStale(false); setPreviewOpen(true); }}
             busy={drafting.extracting}
+            // Final design check, item 8: "Read a document" stands in the same column as "Check what will be sent",
+            // 8 px under it, while the panel is closed.
+            readingButton={reading.open ? undefined : <ReadingToggleButton t={t} onToggle={reading.onToggle} />}
           />
+          {/* Final design check, item 6: the Hindi typing switch sits under the order box as one line, "Type Hindi
+              with English letters · Off", its help behind "How it works". */}
+          {p.hindiSound === undefined ? null : (
+            <div style={{ margin: '16px 0', maxWidth: '100%', minWidth: 0 }}>
+              <HindiSoundToggle
+                t={t}
+                on={p.hindiSound.on === true}
+                onToggle={p.hindiSound.setOn}
+                scheme={HINDI_SOUND_SCHEME}
+                onConvert={p.hindiSound.convertLastField}
+                compact
+              />
+            </div>
+          )}
           <ReadingPanel
             t={t}
             open={reading.open}
@@ -2201,6 +2207,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             preview={reading.preview}
             onRun={reading.onRun}
             busy={reading.busy}
+            hideToggle
           />
           {reading.noticeKey === null ? null : (
             <div role="alert" style={noticeStyle}>

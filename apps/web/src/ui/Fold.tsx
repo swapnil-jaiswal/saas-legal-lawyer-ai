@@ -48,7 +48,7 @@ export function Fold({ title, summary, status, defaultOpen = false, open, onTogg
       </Heading>
       {summary === undefined ? null : <p className="muted fold__summary" style={{ margin: 0, padding: '0 16px 10px', overflowWrap: 'anywhere' }}>{summary}</p>}
       {/* The body stays mounted while closed, hidden with the `hidden` attribute: typed text and a shown error survive a fold. */}
-      <div id={bodyId} role="region" aria-labelledby={buttonId} className="fold__body" hidden={!isOpen} style={{ padding: '0 16px 16px', minWidth: 0 }}>{children}</div>
+      <div id={bodyId} role="region" aria-labelledby={buttonId} className="fold__body" hidden={!isOpen} style={{ padding: '12px 16px 16px', minWidth: 0 }}>{children}</div>
     </section>
   );
 }

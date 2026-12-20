@@ -11,6 +11,9 @@
 //    each, from the catalogue. The advocate reads the rule instead of trusting the app.
 // 5. Phone first: nothing is fixed wide, long words wrap, and the table scrolls inside its own box instead of pushing
 //    the page sideways.
+// 6. Final design check, item 6: in the Brief the switch is one quiet line, "Type Hindi with English letters · Off",
+//    and its whole help (the hint, the example, the shortcut, the convert button and the sound key) hides behind one
+//    "How it works" disclosure. Settings keeps the longer form: the hint and the example stay in sight there.
 import { useId, useState } from 'react'
 import type { CSSProperties, FC } from 'react'
 import type { HindiSoundToggleProps } from '../../contractHindiSound'
@@ -21,13 +24,16 @@ import { usePhone } from '../entry/usePhone'
 const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 },
   row: { display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', minWidth: 0, flexWrap: 'wrap' },
+  // The Brief line: the box, the switch words and its state on one line, "· Off".
+  compactRow: { display: 'flex', alignItems: 'center', gap: 6, margin: 0, minWidth: 0, flexWrap: 'wrap' },
   // 24px is the smallest box that is comfortable to hit on a phone; the shared sheet asks for 20px.
   box: { width: 24, height: 24, margin: 0, flex: '0 0 auto' },
   label: { minWidth: 0, fontWeight: 600, overflowWrap: 'anywhere' },
   state: { minWidth: 0, fontSize: 14, overflowWrap: 'anywhere' },
+  stateCompact: { minWidth: 0, fontSize: 14, overflowWrap: 'anywhere', whiteSpace: 'normal' },
   note: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, overflowWrap: 'anywhere' },
   example: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, overflowWrap: 'anywhere' },
-  open: { margin: '4px 8px 10px 0', minHeight: 44, padding: '8px 12px' },
+  open: { margin: '0 8px 8px 0', minHeight: 44, padding: '8px 12px' },
   boxed: {
     maxWidth: '100%',
     minWidth: 0,
@@ -41,7 +47,9 @@ const styles = {
   rulesTitle: { margin: '14px 0 4px', fontSize: 14, fontWeight: 600 },
 } as const satisfies Record<string, CSSProperties>
 
-export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => boolean }> = ({ t, on, onToggle, scheme, onConvert }) => {
+export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => boolean; compact?: boolean }> = ({
+  t, on, onToggle, scheme, onConvert, compact = false,
+}) => {
   const id = useId()
   const boxId = `${id}-box`
   const stateId = `${id}-state`
@@ -52,6 +60,7 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
   // Phone rules (below 640 px): the sound key is opened in a sheet, so its thirty rows do not stretch the order
   // step. A laptop or tablet keeps the table inside the step as before.
   const inSheet = usePhone()
+  const stateWord = on === true ? t('hindi.switch.on') : t('hindi.switch.off')
 
   // The sound key's table and the rules it follows, drawn inside the step on a laptop and in the sheet on a phone.
   const help = (
@@ -91,14 +100,67 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
     </div>
   )
 
+  // The words that explain the switch before it is turned on: in sight in Settings, behind "How it works" in Brief.
+  const hintAndExample = (
+    <>
+      <p id={hintId} className="muted" style={styles.note}>
+        {t('hindi.switch.hint')}
+      </p>
+      {/* Item 15: the old words read as dictation. The example shows the typing in English letters and the Hindi
+          it gives, so what the switch does is plain before it is turned on. */}
+      <p id={exampleId} className="muted" style={styles.example}>
+        {t('stagesix_entry.hindi_switch_example', { typed: 'nyayalaya', result: 'न्यायालय' })}
+      </p>
+    </>
+  )
+
+  // The shortcut, the convert button and the sound key: folded in Settings under "Typing options", and in the Brief
+  // together with the hint and the example under "How it works".
+  const foldBody = (
+    <>
+      {compact ? hintAndExample : null}
+      <p className="muted" style={styles.note}>{t('hindi.switch.shortcut')}</p>
+
+      {/* A pasted text is never converted by itself, so the advocate needs one small way to ask for it. It is drawn
+          only beside the fields, where there is a field it can convert. */}
+      {onConvert === undefined ? null : (
+        <button
+          type="button"
+          onClick={() => {
+            onConvert()
+          }}
+          style={styles.open}
+        >
+          {t('hindi.switch.convert')}
+        </button>
+      )}
+
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? tableId : undefined}
+        aria-haspopup={inSheet ? 'dialog' : undefined}
+        onClick={() => {
+          setOpen((was) => was === false)
+        }}
+        style={styles.open}
+      >
+        {!inSheet && open ? t('hindi.help.close') : t('hindi.help.open')}
+      </button>
+
+      {/* Closed means out of the document, not hidden: a screenshot and a screen reader see the panel only when asked. */}
+      {!inSheet && open ? help : null}
+    </>
+  )
+
   return (
     <section style={styles.panel} aria-label={t('stagesix_entry.hindi_switch_label')}>
-      <div style={styles.row}>
+      <div style={compact ? styles.compactRow : styles.row}>
         <input
           id={boxId}
           type="checkbox"
           checked={on === true}
-          aria-describedby={`${stateId} ${hintId} ${exampleId}`}
+          aria-describedby={compact ? stateId : `${stateId} ${hintId} ${exampleId}`}
           onChange={(event) => {
             onToggle(event.currentTarget.checked)
           }}
@@ -108,55 +170,23 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
           {t('stagesix_entry.hindi_switch_label')}
         </label>
         {/* The state in words follows the saved choice, not the click: the box stays as the setting is. */}
-        <span id={stateId} className="muted" style={styles.state}>
-          {on === true ? t('hindi.switch.on') : t('hindi.switch.off')}
-        </span>
+        {compact ? (
+          <span id={stateId} className="muted" style={styles.stateCompact}>
+            {' '}<span aria-hidden="true">·</span> {stateWord}
+          </span>
+        ) : (
+          <span id={stateId} className="muted" style={styles.state}>
+            {stateWord}
+          </span>
+        )}
       </div>
 
-      <p id={hintId} className="muted" style={styles.note}>
-        {t('hindi.switch.hint')}
-      </p>
-
-      {/* Item 15: the old words read as dictation. The example shows the typing in English letters and the Hindi
-          it gives, so what the switch does is plain before it is turned on. */}
-      <p id={exampleId} className="muted" style={styles.example}>
-        {t('stagesix_entry.hindi_switch_example', { typed: 'nyayalaya', result: 'न्यायालय' })}
-      </p>
+      {compact ? null : hintAndExample}
 
       {/* The switch, its state word and its hint stay in sight; the shortcut, the convert button and the help table
           fold behind one quiet heading. */}
-      <Fold title={t('design_h.hindi.options')} level={2}>
-        <p className="muted" style={styles.note}>{t('hindi.switch.shortcut')}</p>
-
-        {/* A pasted text is never converted by itself, so the advocate needs one small way to ask for it. It is drawn
-            only beside the fields, where there is a field it can convert. */}
-        {onConvert === undefined ? null : (
-          <button
-            type="button"
-            onClick={() => {
-              onConvert()
-            }}
-            style={styles.open}
-          >
-            {t('hindi.switch.convert')}
-          </button>
-        )}
-
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={open ? tableId : undefined}
-          aria-haspopup={inSheet ? 'dialog' : undefined}
-          onClick={() => {
-            setOpen((was) => was === false)
-          }}
-          style={styles.open}
-        >
-          {!inSheet && open ? t('hindi.help.close') : t('hindi.help.open')}
-        </button>
-
-        {/* Closed means out of the document, not hidden: a screenshot and a screen reader see the panel only when asked. */}
-        {!inSheet && open ? help : null}
+      <Fold title={compact ? t('design_p.hindi_how_it_works') : t('design_h.hindi.options')} level={2}>
+        {foldBody}
       </Fold>
 
       {/* Phone: the sound key opens in a sheet (full screen below 1024 px), so it covers nothing of the step behind it. */}

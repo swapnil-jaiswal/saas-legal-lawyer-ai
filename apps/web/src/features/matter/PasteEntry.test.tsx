@@ -11,7 +11,7 @@ import { useState } from 'react';
 import type { PasteEntryProps } from '../../contract';
 
 const modPath = './PasteEntry';
-type Props = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode };
+type Props = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode };
 const { PasteEntry } = (await import(/* @vite-ignore */ modPath)) as { PasteEntry: ComponentType<Props> };
 
 function setup(over: Partial<Props> = {}) {
@@ -260,6 +260,23 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
     expect(note.parentElement).toBe(button.parentElement);
     // The note is always wired to the button, so a reader who lands on it hears nothing is sent yet.
     expect(button.getAttribute('aria-describedby')?.split(' ')).toContain(note.id);
+  });
+
+  // Final design check, item 8: the Brief's second button ("Read a document") is stacked under "Check what will be
+  // sent" in one column, with an 8px gap between stacked buttons and 12px between the note and the button.
+  it('stacks the send button and a button handed in beside it in one column, 8px apart', () => {
+    setup({ readingButton: <button type="button">Read a document</button> });
+    const check = screen.getByRole('button', { name: 'Check what will be sent' });
+    const read = screen.getByRole('button', { name: 'Read a document' });
+    expect(read.parentElement).toBe(check.parentElement);
+    const column = check.parentElement as HTMLElement;
+    expect(column.style.flexDirection).toBe('column');
+    expect(column.style.gap).toBe('8px');
+    expect(check.compareDocumentPosition(read) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const note = screen.getByText('Nothing is sent until you confirm.');
+    expect(note.parentElement).toBe(column);
+    // 4px under the note plus the column's 8px gap: 12px between the note and the next block.
+    expect(note.style.marginBottom).toBe('4px');
   });
 
   it('keeps the typed order when the upload opens and closes under it', async () => {
