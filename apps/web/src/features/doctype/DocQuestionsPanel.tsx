@@ -58,7 +58,7 @@ const radioLabelStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
-  minHeight: 32,
+  minHeight: 'var(--tap-min, 44px)',
   fontSize: 16,
   cursor: 'pointer',
 };
