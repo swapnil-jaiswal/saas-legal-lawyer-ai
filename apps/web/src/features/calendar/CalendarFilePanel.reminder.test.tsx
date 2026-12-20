@@ -18,6 +18,7 @@ const ITEMS: CalendarDateItem[] = [
 const TODAY = '2026-12-13';
 const STAMP = '2026-12-13T10:00:00.000Z';
 const SAVE_NAME = 'Save as a calendar file';
+const SAVE_NAME_HI = 'कैलेंडर फ़ाइल के रूप में सहेजें';
 const LABEL_EN = 'Remind me at 9 AM the day before';
 const LABEL_HI = 'एक दिन पहले सुबह 9 बजे याद दिलाएँ';
 const TRIGGER = 'TRIGGER;RELATED=START:-PT15H';
@@ -101,5 +102,33 @@ describe('CalendarFilePanel reminder', () => {
     renderPanel({ hi: true });
     expect(screen.getByLabelText(LABEL_HI)).not.toBeChecked();
     expect(screen.queryByLabelText(LABEL_EN)).toBeNull();
+  });
+
+  it('writes the alarm text in the screen language: Hindi on a Hindi screen', async () => {
+    save.mockClear();
+    renderPanel({ hi: true });
+    await userEvent.click(screen.getByLabelText(LABEL_HI));
+    await userEvent.click(screen.getByRole('button', { name: SAVE_NAME_HI }));
+    const [, text] = save.mock.calls[0] as [string, string];
+    const alarms = alarmsOf(text);
+    expect(alarms).toHaveLength(2);
+    expect(alarms[0]).toContain('DESCRIPTION:अगली तिथि');
+    expect(alarms[1]).toContain('DESCRIPTION:सुनवाई');
+    for (const alarm of alarms) {
+      expect(alarm).not.toContain('Next date');
+      expect(alarm).not.toContain('Hearing');
+    }
+  });
+
+  it('writes the alarm text in English on an English screen, from the screen words', async () => {
+    save.mockClear();
+    renderPanel();
+    await userEvent.click(screen.getByLabelText(LABEL_EN));
+    await userEvent.click(screen.getByRole('button', { name: SAVE_NAME }));
+    const [, text] = save.mock.calls[0] as [string, string];
+    const alarms = alarmsOf(text);
+    expect(alarms).toHaveLength(2);
+    expect(alarms[0]).toContain('DESCRIPTION:next date');
+    expect(alarms[1]).toContain('DESCRIPTION:hearing');
   });
 });
