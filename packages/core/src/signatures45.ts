@@ -36,7 +36,7 @@ export type BookmarkNameFn = (seed: string, taken: ReadonlySet<string>) => strin
 // buildDocument.ts (P4-CORE-DOC)
 export type BuildCaseDocumentFn = (i: { matter: M.MatterBodyV1; document: M.DocumentId; template: CourtTemplateV1;
   usedFallback: boolean; unconfirmed: readonly string[]; paperSize: T.PaperSize; title: string; labels: ReadonlyMap<string, string>;
-  values: E.PartValues; now: T.IsoDateTime; newId(): string },
+  values: E.PartValues; now: T.IsoDateTime; newId(): string; margins?: import('./margins').MarginMm },
   d: { refs: ResolveExportRefsFn; part: BuildPartFn; indexPlan: BuildIndexPlanFn }) => D.CaseDocument;
 // annexures.ts (P4-CORE-ANNEX)
 export type CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemplateV1, format: (n: number, style: string) => string) => E.AnnexureReport;

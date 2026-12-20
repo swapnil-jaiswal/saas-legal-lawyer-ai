@@ -13,6 +13,9 @@ export interface DraftMeta {
   dueDate: IsoDate | null; urgent: boolean; nextDate: IsoDate | null;
   orderNote: string;            // max 280 chars
   paperSize: PaperSize;
+  // Per-document margin override, entered in inches (0.25 to 3 each), stored beside paperSize with the draft.
+  // Absent means the court template's own margins and exports byte for byte as before.
+  margins?: import('./margins').MarginOverride;
   // The kind of filing this draft is, and the court it names. Both are optional: a record stored before document
   // types existed holds neither and is a version 1 petition, so it validates, merges, syncs and backs up as before.
   docType?: string;             // a DocTypeId; absent means the version 1 petition
