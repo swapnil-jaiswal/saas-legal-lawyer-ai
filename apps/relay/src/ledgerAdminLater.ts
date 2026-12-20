@@ -244,6 +244,14 @@ function applySetOverride(values: ReadonlyMap<string, unknown>, act: Extract<Adm
     const value = act.override[field]
     if (value !== undefined) fields[field] = value
   }
+  // With no dictation limits in LIMITS_JSON the form hides the dictation field and leaves it out; its stored value
+  // stays as is (AG M1). A full clear (nothing sent at all) still clears it.
+  const dormantKept =
+    act.dictationLimits === null || act.dictationLimits === undefined
+  if (dormantKept && Object.keys(fields).length > 0 && fields.secondsPerDayPerAccount === undefined &&
+    before.secondsPerDayPerAccount !== undefined) {
+    fields.secondsPerDayPerAccount = before.secondsPerDayPerAccount
+  }
   const clean: LimitOverride = fields
   const clearing = Object.keys(fields).length === 0
   if (clearing) {

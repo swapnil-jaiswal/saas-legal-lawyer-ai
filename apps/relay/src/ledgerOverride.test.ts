@@ -314,6 +314,8 @@ describe('admin off: stored overrides are inert on every claim path (AF-1)', () 
     s.data.set(overrideKey(A), 'garbage')
     expect(s.claim(A, JAN, draft(M(1)), off).ok).toBe(true)
     expect(s.claimIk(A, JAN, 100, off).ok).toBe(true)
+    // AG M1: the document and reading claim does not even read it while the admin is off.
+    expect(s.claimDoc(A, JAN, DOC(1), off).ok).toBe(true)
     expect(() => s.claim(A, JAN, draft(M(2)), on)).toThrow(/unreadable/)
     const d = dictationStore(dictOff)
     d.data.set(overrideKey(A), 'garbage')

@@ -54,6 +54,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [errorDays, setErrorDays] = useState<ErrorDay[] | null>(null);
   // The stored announcement the errors read carries (text and end instant), so a reload opens the editor with it.
   const [announcement, setAnnouncement] = useState<AdminAnnouncementStored | null>(null);
+  // The editor opens only once that read has answered, so a Set can never drop an end date it has not seen (AG L1).
+  const [announcementRead, setAnnouncementRead] = useState(false);
   const [errorsError, setErrorsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -111,6 +113,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.ok) {
       setErrorDays(answer.value.days);
       setAnnouncement(answer.value.announcement ?? null);
+      setAnnouncementRead(true);
       return;
     }
     if (answer.kind === 'gone') {
@@ -240,13 +243,21 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   <div className="admin-section__head">
                     <h2 className="admin-section__title">Announcement</h2>
                   </div>
-                  <AnnouncementForm
-                    current={announcement?.text ?? ''}
-                    currentUntil={announcement?.until}
-                    onAnnounce={(req) => laterClient.announce(req)}
-                    newId={secureId}
-                    now={now}
-                  />
+                  {announcementRead ? (
+                    <AnnouncementForm
+                      current={announcement?.text ?? ''}
+                      currentUntil={announcement?.until}
+                      onAnnounce={(req) => laterClient.announce(req)}
+                      newId={secureId}
+                      now={now}
+                    />
+                  ) : (
+                    <p role="status">
+                      {errorsError !== null
+                        ? 'The current announcement could not be read. Use Try again under Errors, then change it.'
+                        : 'Reading the current announcement…'}
+                    </p>
+                  )}
                 </section>
                 <section className="admin-section" aria-label="Errors">
                   <div className="admin-section__head">

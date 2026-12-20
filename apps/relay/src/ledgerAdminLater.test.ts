@@ -88,6 +88,21 @@ describe('setOverride', () => {
     expect(s.data.has(overrideKey(ACC))).toBe(false)
   })
 
+  it('keeps a stored dictation override the form hid (no dictation limits) when another field is saved', () => {
+    const s = store()
+    s.run(act(ID(30), { act: 'setOverride', advocate, override: { draftsPerMonth: 12, secondsPerDayPerAccount: 120 }, ...adminLimits }))
+    const noDictation = { month: MONTH, day: DAY, limits, dictationLimits: null }
+    s.run(act(ID(31), { act: 'setOverride', advocate, override: { draftsPerMonth: 14 }, ...noDictation }))
+    expect(s.data.get(overrideKey(ACC))).toEqual({ draftsPerMonth: 14, secondsPerDayPerAccount: 120 })
+    // With dictation limits present the form shows the field, so leaving it out really removes it.
+    s.run(act(ID(32), { act: 'setOverride', advocate, override: { draftsPerMonth: 15 }, ...adminLimits }))
+    expect(s.data.get(overrideKey(ACC))).toEqual({ draftsPerMonth: 15 })
+    // A full clear still clears everything.
+    s.run(act(ID(33), { act: 'setOverride', advocate, override: { draftsPerMonth: 16, secondsPerDayPerAccount: 120 }, ...adminLimits }))
+    s.run(act(ID(34), { act: 'setOverride', advocate, override: {}, ...noDictation }))
+    expect(s.data.has(overrideKey(ACC))).toBe(false)
+  })
+
   it('above OVERRIDE_MAX_FACTOR × base: bonus_cap_reached and nothing written', () => {
     const s = store()
     s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'errors' } }) // binds the session
