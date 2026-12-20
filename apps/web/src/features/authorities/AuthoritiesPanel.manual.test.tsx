@@ -53,6 +53,23 @@ describe('AuthoritiesPanel manual confirmation', () => {
     expect(onManualConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a visible failure when the confirmation could not be hashed or saved', async () => {
+    const onManualConfirm = vi.fn(async () => ({ ok: false as const, code: 'failed' as const }));
+    render(<AuthoritiesPanel entries={[]} attribution={null} onSearch={vi.fn()}
+      onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
+      onRemove={vi.fn()} onOpen={vi.fn()} onManualConfirm={onManualConfirm} />);
+    fireEvent.click(screen.getByRole('button', { name: authoritiesWords['authorities.manual.open']!.en }));
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.citation']!.en), { target: { value: 'Zq citation' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.passage']!.en), { target: { value: 'Zq passage text.' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.paragraph']!.en), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText(authoritiesWords['authorities.manual.source']!.en), { target: { value: URL } });
+    fireEvent.click(screen.getByRole('checkbox', { name: authoritiesWords['authorities.manual.affirm']!.en }));
+    fireEvent.click(screen.getByRole('button', { name: authoritiesWords['authorities.manual.save']!.en }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(
+      authoritiesWords['authorities.manual.problem.failed']!.en));
+    expect(screen.getByRole('button', { name: authoritiesWords['authorities.manual.save']!.en })).toBeInTheDocument();
+  });
+
   it('opens the manual form and reports the entry', async () => {
     const onManualConfirm = vi.fn();
     render(<AuthoritiesPanel entries={[]} attribution={null} onSearch={vi.fn()}

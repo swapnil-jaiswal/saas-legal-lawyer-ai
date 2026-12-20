@@ -66,6 +66,20 @@ const setup = (start: M.MatterBodyV1) => {
 beforeEach(() => { vi.restoreAllMocks(); });
 
 describe('useAuthorities: manual confirmation', () => {
+  it('reports a failure instead of losing the confirmation when WebCrypto is unavailable', async () => {
+    const s = setup({ ...emptyMatter() });
+    vi.stubGlobal('crypto', {});
+    try {
+      let result: unknown;
+      await act(async () => { result = await s.hook.result.current.authorities.confirmManually(CITE, manual(CITE)); });
+      expect(result).toEqual({ ok: false, code: 'failed' });
+      expect(s.editWith).not.toHaveBeenCalled();
+      expect(s.saved().authorities).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('stores only the passage digest and makes no network call', async () => {
     const s = setup(matterFor('Zq ground.'));
     let result: unknown;

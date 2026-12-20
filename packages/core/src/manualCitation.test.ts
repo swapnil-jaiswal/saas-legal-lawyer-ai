@@ -1,6 +1,6 @@
 // Q5 manual citation: a judgment not on Indian Kanoon is confirmed by the advocate with a pasted passage,
 // its paragraph number and an https source link. The passage itself is never stored in the record.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   MAX_MANUAL_PASSAGE,
   manualConfirmationRecord,
@@ -62,6 +62,18 @@ describe('manualConfirmationRecord', () => {
     expect(record.passageHash).toMatch(/^[0-9a-f]{64}$/)
     expect(JSON.stringify(record)).not.toContain(passage)
     expect('passage' in record).toBe(false)
+  })
+
+  it('fails cleanly when WebCrypto is not available', async () => {
+    const result = validateManualConfirmation(valid)
+    if (!result.ok) return
+    vi.stubGlobal('crypto', {})
+    try {
+      await expect(manualConfirmationRecord('a-1', result.entry, '2031-03-14T10:00:00Z'))
+        .rejects.toThrow(/WebCrypto/i)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('drops damaged stored records and keeps well-formed ones', async () => {

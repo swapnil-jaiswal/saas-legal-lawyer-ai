@@ -1748,7 +1748,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       return { ok: false, code: 'ik_listed' };
     }
     const authorityId = existing?.authority.id ?? newId();
-    const record = await manualConfirmationRecord(authorityId, verdict.entry, at);
+    let record;
+    try {
+      record = await manualConfirmationRecord(authorityId, verdict.entry, at);
+    } catch {
+      return { ok: false, code: 'failed' };
+    }
     if (stopped()) return { ok: false, code: 'failed' };
     const [clean] = sanitizeManualConfirmations([record]);
     if (clean === undefined) return { ok: false, code: 'failed' };
