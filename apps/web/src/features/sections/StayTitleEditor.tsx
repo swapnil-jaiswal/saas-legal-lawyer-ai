@@ -6,6 +6,7 @@
 import { useId, useState } from 'react'
 import type { CSSProperties, FC } from 'react'
 import {
+  MAX_STAY_TITLE_LINE_LENGTH, MAX_STAY_TITLE_LINES,
   sameStayTitleLines, STAY_TITLE_PLACEHOLDERS, unknownStayTitlePlaceholders,
 } from '@arzi/core/stayTitle'
 import type { StayTitleOverride } from '@arzi/core/stayTitle'
@@ -40,6 +41,7 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
   const [extraKey, setExtraKey] = useState(0)
   const lines = override === null ? defaultLines : override.lines
   const unknown = unknownStayTitlePlaceholders(lines)
+  const atLineLimit = lines.length >= MAX_STAY_TITLE_LINES
 
   const report = (next: readonly string[]): void => {
     onChange(sameStayTitleLines(next, defaultLines) ? null : next)
@@ -54,6 +56,7 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
   }
 
   const addLine = (): void => {
+    if (atLineLimit) return
     setExtraKey((key) => key + 1)
     onChange([...lines, ''])
   }
@@ -72,6 +75,7 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
             type="text"
             aria-label={t('stay_title.line', { number: index + 1 })}
             value={line}
+            maxLength={MAX_STAY_TITLE_LINE_LENGTH}
             onChange={(event) => {
               changeLine(index, event.currentTarget.value)
             }}
@@ -91,11 +95,19 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
       ))}
 
       <div style={styles.row}>
-        <button type="button" onClick={addLine} style={styles.button}>{t('stay_title.add')}</button>
+        <button type="button" onClick={addLine} disabled={atLineLimit} style={styles.button}>
+          {t('stay_title.add')}
+        </button>
         {override === null ? null : (
           <button type="button" onClick={() => onChange(null)} style={styles.button}>{t('stay_title.reset')}</button>
         )}
       </div>
+
+      {atLineLimit ? (
+        <p role="status" className="muted" style={styles.warning}>
+          {t('stay_title.lines_limit', { max: MAX_STAY_TITLE_LINES })}
+        </p>
+      ) : null}
 
       {unknown.length === 0 ? null : (
         <p role="status" className="muted" style={styles.warning}>

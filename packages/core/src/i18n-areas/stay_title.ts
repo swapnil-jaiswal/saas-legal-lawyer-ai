@@ -46,6 +46,10 @@ export const stayTitleWords: UiCatalogue = {
     en: 'The respondents, each on its own line',
     hi: 'प्रतिवादी, हर एक अपनी पंक्ति में',
   },
+  'stay_title.lines_limit': {
+    en: 'You can keep up to {max} lines. Remove a line to add another.',
+    hi: 'आप अधिकतम {max} पंक्तियाँ रख सकते हैं। दूसरी जोड़ने के लिए एक पंक्ति हटाएँ।',
+  },
   'stay_title.unknown_placeholder': {
     en: 'This title does not fill {token}. It will print as underscores that you complete by hand.',
     hi: 'यह शीर्षक {token} को नहीं भरता। वह हाथ से भरने के लिए रेखाओं के रूप में छपेगा।',
