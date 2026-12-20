@@ -22,16 +22,19 @@ export interface ReadingTransport { post(body: ReadingRequest): Promise<{ ok: tr
 export interface RunReadingArgs {
   task: 'summary' | 'review' | 'followup'; docId: string; doc: ReadDocument; map: MaskMap; docHidden: string[]
   question?: string; language?: 'hi'; newRequestId(): string
+  // Decision 10 (core reading/contract.ts): the optional second paper, Review only; ignored by summary and follow-up.
+  refDoc?: ReadDocument
 }
 // Masks (maskDocument), plans parts (planParts with READING_PART_MAX_CHARS), sends parts one by one in order, then one
 // reading_join when there was more than one part; a follow-up sends only pickPartForQuestion's part. Stops at the first
 // refusal and returns it; nothing already joined is invented. Every output goes through parseReadingOutput and
 // checkPoints on the original document. approve is called ONCE with every masked page that would be sent, before the
-// first call; false sends nothing.
+// first call; false sends nothing. With a refDoc (review only) approve gets the reference's masked pages as its second
+// argument in the same one call; without one it is called with exactly one argument, as before.
 export type RunReadingOutcome = { ok: true; result: ReadingResult; followUps: { used: number; limit: number } }
   | { ok: false; stage: 'not_approved' | 'too_long' | 'refused' | 'bad_output'; code?: string; message?: string }
 export type RunReading = (args: RunReadingArgs, deps: { transport: ReadingTransport;
-  approve(pages: MaskedPage[]): Promise<boolean> }) => Promise<RunReadingOutcome>
+  approve(pages: MaskedPage[], reference?: MaskedPage[]): Promise<boolean> }) => Promise<RunReadingOutcome>
 // Word note: a .docx Blob whose first paragraph is READING_NOTE_MARK, then readingNoteText. Built with the same
 // docx library the export uses, loaded on demand.
 export type BuildReadingDocx = (name: string, result: ReadingResult) => Promise<Blob>
@@ -44,7 +47,9 @@ export type BuildReadingDocx = (name: string, result: ReadingResult) => Promise<
 export interface ReadingPanelProps { t: T; open: boolean; onToggle(): void; maxPages: number
   readFile(file: File): Promise<ReadOutcome>
   preview(doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[] }
-  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review' }): void; busy: boolean }
+  // Decision 10: refDoc only under Review and only when a second file was chosen; otherwise the key is absent.
+  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument }): void
+  busy: boolean }
 
 // ---- S1-10 RESULT VIEW (apps/web/src/features/reading/ReadingResultView.tsx) ----
 // Top: "Pages 4 and 9 were not read" when unread is not empty. Then the good points under their headings, each with

@@ -10,7 +10,7 @@ import { translate } from '../i18n'
 import type { UiLang } from '../signaturesNext'
 import { describeRefs, unreadRefs } from './pageText'
 import { quoteIsOnPage } from './quoteCheck'
-import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
+import { MAX_QUOTE_CHARS, MIN_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
 import type {
   CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
   ReadingResult, ReadingTask, SanitizeReadingsFn, ReadingRecord,
@@ -92,6 +92,35 @@ const readPlace = (raw: unknown): PlaceRef | null => {
   return null
 }
 
+/** A quote in the second paper: a string of MIN..MAX_QUOTE_CHARS that is not blank, kept whole. */
+const readRefQuote = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (trimmed === '' || trimmed.length < MIN_QUOTE_CHARS || trimmed.length > MAX_QUOTE_CHARS) return null
+  return cut(value, MAX_QUOTE_CHARS)
+}
+
+/** Points whose reference field was present but not a valid reference; they fail the check and go to notFound.
+ *  Kept in a WeakSet so the point keeps its four keys: a damaged point is never mistaken for a plain one. */
+const damagedRefs = new WeakSet<ReadingPoint>()
+
+/** Decision 10, review only: refPage | refPara (one whole place from 1) and refQuote together, or no reference.
+ *  A point that names any reference field without a valid reference is 'damaged', never 'none'. */
+type ReferenceRead = { state: 'none' } | { state: 'damaged' } | { state: 'good'; refAt: PlaceRef; refQuote: string }
+
+const readReference = (raw: unknown): ReferenceRead => {
+  const page = field(raw, 'refPage')
+  const para = field(raw, 'refPara')
+  const rawQuote = field(raw, 'refQuote')
+  if (page === undefined && para === undefined && rawQuote === undefined) return { state: 'none' }
+  if (page !== undefined && para !== undefined) return { state: 'damaged' }
+  const refAt = page !== undefined ? placeFrom('page', page) : para !== undefined ? placeFrom('para', para) : null
+  if (refAt === null) return { state: 'damaged' }
+  const refQuote = readRefQuote(rawQuote)
+  if (refQuote === null) return { state: 'damaged' }
+  return { state: 'good', refAt, refQuote }
+}
+
 const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   if (!isRecord(raw)) return null
   const heading = field(raw, 'heading')
@@ -102,7 +131,13 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   if (typeof quote !== 'string' || quote.trim() === '') return null
   const ref = readPlace(raw)
   if (ref === null) return null
-  return { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref, quote: cut(quote, MAX_QUOTE_CHARS) }
+  const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
+    quote: cut(quote, MAX_QUOTE_CHARS) }
+  if (task !== 'review') return base
+  const reference = readReference(raw)
+  if (reference.state === 'good') return { ...base, refAt: reference.refAt, refQuote: reference.refQuote }
+  if (reference.state === 'damaged') damagedRefs.add(base)
+  return base
 }
 
 /** The list and how many entries of it to read. A damaged array, or a length that throws, reads as no entries. */
@@ -179,7 +214,7 @@ const unmaskOrNull = (text: string, map: MaskMap): string | null => {
  * on the place it named, that names a page which was not read, or that still holds an unknown token goes to
  * `notFound`; it is never moved into `points` and its place is never changed to make the quote fit.
  */
-export const checkPoints: CheckPointsFn = ({ task, question, points, doc, map, lookedAt }) => {
+export const checkPoints: CheckPointsFn = ({ task, question, points, doc, map, lookedAt, refDoc }) => {
   const good: ReadingPoint[] = []
   const failed: ReadingPoint[] = []
   const unread = safeUnread(doc)
@@ -188,13 +223,16 @@ export const checkPoints: CheckPointsFn = ({ task, question, points, doc, map, l
     asked = unmaskOrNull(question, map) ?? question
   }
   for (const point of points) {
-    const clean = unmaskPoint(task, point, map)
-    if (clean === null) continue
-    if (hasUnknownToken(clean.text, map) || hasUnknownToken(clean.quote, map)) {
+    const parsed = unmaskPoint(task, point, map)
+    if (parsed === null) continue
+    const clean = parsed.point
+    const refText = clean.refQuote
+    if (parsed.refFailed || hasUnknownToken(clean.text, map) || hasUnknownToken(clean.quote, map)
+      || (refText !== undefined && hasUnknownToken(refText, map))) {
       failed.push(clean)
       continue
     }
-    if (isOnPage(doc, clean)) good.push(clean)
+    if (isOnPage(doc, clean) && isOnSecondPaper(refDoc, clean)) good.push(clean)
     else failed.push(clean)
   }
   return { task, question: asked, points: good, notFound: failed, unread, lookedAt: readRefs(lookedAt) }
@@ -210,7 +248,8 @@ const safeUnread = (doc: ReadDocument): PlaceRef[] => {
 }
 
 /** One point with its words put back, or null when a field of it is damaged or its heading is not this task's. */
-const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap): ReadingPoint | null => {
+const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
+  { point: ReadingPoint; refFailed: boolean } | null => {
   try {
     const text = unmaskOrNull(point.text, map)
     const quote = unmaskOrNull(point.quote, map)
@@ -219,7 +258,16 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap): Read
     if (text === null || quote === null || !HEADINGS[task].includes(heading)) return null
     const ref = readRef(point.ref)
     if (ref === null) return null
-    return { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote }
+    const base: ReadingPoint = { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote }
+    if (task !== 'review') return { point: base, refFailed: false }
+    if (damagedRefs.has(point)) return { point: base, refFailed: true }
+    const rawAt = point.refAt
+    const rawQuote = point.refQuote
+    if (rawAt === undefined && rawQuote === undefined) return { point: base, refFailed: false }
+    const refAt = readRef(rawAt)
+    const refQuote = typeof rawQuote === 'string' ? unmaskOrNull(rawQuote, map) : null
+    if (refAt === null || refQuote === null) return { point: base, refFailed: true }
+    return { point: { ...base, refAt, refQuote }, refFailed: false }
   } catch {
     return null
   }
@@ -229,6 +277,17 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap): Read
 const isOnPage = (doc: ReadDocument, point: ReadingPoint): boolean => {
   try {
     return quoteIsOnPage(doc, point.ref, point.quote)
+  } catch {
+    return false
+  }
+}
+
+/** Decision 10: a point that names the second paper passes only when its reference quote is on that place there. */
+const isOnSecondPaper = (refDoc: ReadDocument | undefined, point: ReadingPoint): boolean => {
+  if (point.refAt === undefined) return true
+  if (refDoc === undefined || point.refQuote === undefined) return false
+  try {
+    return quoteIsOnPage(refDoc, point.refAt, point.refQuote)
   } catch {
     return false
   }
@@ -282,7 +341,12 @@ const readStoredPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null =
   if (typeof quote !== 'string' || quote.trim() === '') return null
   const ref = readRef(field(raw, 'ref'))
   if (ref === null) return null
-  return { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref, quote: cut(quote, MAX_QUOTE_CHARS) }
+  const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
+    quote: cut(quote, MAX_QUOTE_CHARS) }
+  if (task !== 'review') return base
+  const refAt = readRef(field(raw, 'refAt'))
+  const refQuote = refAt === null ? null : readRefQuote(field(raw, 'refQuote'))
+  return refAt === null || refQuote === null ? base : { ...base, refAt, refQuote }
 }
 
 const sanitizeResult = (raw: unknown): ReadingResult | null => {
@@ -372,8 +436,14 @@ const notePlace = (ref: PlaceRef): string => describeRefs([ref])
 /** One line of the note: white space, a line break or a tab inside a sentence can never start a new line. */
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
-const noteLine = (point: ReadingPoint): string[] =>
-  [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${oneLine(point.quote)}`]
+const noteLine = (language: UiLang, point: ReadingPoint): string[] => {
+  const lines = [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${oneLine(point.quote)}`]
+  if (point.refAt !== undefined && point.refQuote !== undefined) {
+    const place = translate(language, 'reading_result.reference_place', { places: notePlace(point.refAt) })
+    lines.push(`  ${place}, quote: ${oneLine(point.refQuote)}`)
+  }
+  return lines
+}
 
 /** The points of a result, heading by heading, in the fixed order of the task. */
 const noteSections = (language: UiLang, task: ReadingTask, points: readonly ReadingPoint[]): string[] => {
@@ -389,7 +459,7 @@ const noteSections = (language: UiLang, task: ReadingTask, points: readonly Read
       continue
     }
     lines.push('', headingWord(language, heading))
-    for (const point of ofHeading) lines.push(...noteLine(point))
+    for (const point of ofHeading) lines.push(...noteLine(language, point))
   }
   return lines
 }
@@ -410,7 +480,7 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   else lines.push(...sections)
   if (result.notFound.length > 0) {
     lines.push('', translate(language, 'reading_result.not_found'))
-    for (const point of result.notFound) lines.push(...noteLine(point))
+    for (const point of result.notFound) lines.push(...noteLine(language, point))
   }
   return lines.join('\n')
 }

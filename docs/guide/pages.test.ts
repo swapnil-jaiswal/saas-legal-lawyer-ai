@@ -424,7 +424,11 @@ export const PAGES: readonly PageSpec[] = [
     mustQuote: [
       'Read a document',
       'Summary',
-      'Review',
+      "Review of the other side's draft",
+      'Nothing was found under this heading.',
+      'Missing documents',
+      'Second paper to compare (optional)',
+      'In the second paper:',
       'See what will be sent',
       'This is exactly the text that leaves the browser. Nothing else from the file is sent.',
       'Confirm and send',

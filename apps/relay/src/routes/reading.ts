@@ -19,7 +19,7 @@ import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import type { ErrorBody, ErrorCode } from '@arzi/core/api'
 import { FOLLOW_UPS_USED_MESSAGE, NO_READING_PROMPT_MESSAGE } from '@arzi/core/apiReading'
 import type { ReadingRequest, ReadingResponse, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
-import { READING_MAX_PARTS, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
+import { READING_MAX_PARTS, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import type { ReadingTask } from '@arzi/core/reading/contract'
 import { DOCUMENT_USED_UP, DOCUMENT_USED_UP_WORDS } from '@arzi/core/reading/docUsedUp'
 import { readingOutputState } from '@arzi/core/reading/readingResult'
@@ -120,12 +120,16 @@ function parsePart(value: unknown, task: ReadingWireTask): { index: number; coun
  * The shape check. A field that is missing, of the wrong type or out of range makes the whole request a bad request,
  * so nothing downstream has to trust the body. The task picks the fields that must be there: a summary or a review
  * carries pages and nothing else, a follow-up adds its question, a join carries no pages but the results of at least
- * two parts and the purpose those parts were read for.
+ * two parts and the purpose those parts were read for. Decision 10: a review may also carry `reference`, a non-empty
+ * list of the second paper's pages within READING_REFERENCE_MAX_CHARS; no other task may carry it.
  */
 function parseRequest(value: unknown): ReadingRequest | null {
   if (!isObject(value)) return null
   const { task, docId, requestId } = value
   if (!isWireTask(task)) return null
+  // Decision 10: the second paper rides only with a review; any other task carrying the field is a bad request.
+  const hasReference = value.reference !== undefined
+  if (hasReference && task !== 'reading_review') return null
   if (typeof docId !== 'string' || !UUID.test(docId)) return null
   if (!isText(requestId) || requestId.length > MAX_REQUEST_ID_CHARS) return null
   const part = parsePart(value.part, task)
@@ -164,7 +168,29 @@ function parseRequest(value: unknown): ReadingRequest | null {
     return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[], question, ...language }
   }
   if (value.question !== undefined) return null
-  return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[], ...language }
+  if (!hasReference) return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[], ...language }
+
+  // The second paper (decision 10): a non-empty list of places, within its own cap and together with the paper's
+  // pages within the part cap, so one request never passes READING_PART_MAX_CHARS.
+  const reference = value.reference
+  if (!Array.isArray(reference) || reference.length === 0) return null
+  if (!reference.every(isPage)) return null
+  let refChars = 0
+  for (const page of reference as ReadingWirePage[]) refChars += page.text.length
+  if (refChars > READING_REFERENCE_MAX_CHARS) return null
+  if (chars + refChars > READING_PART_MAX_CHARS) return null
+  return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[],
+    reference: reference as ReadingWirePage[], ...language }
+}
+
+/** True when a point of any part result names a place in the second paper (refPage, refPara or refQuote). */
+function partsCarryReference(partResults: unknown): boolean {
+  if (!Array.isArray(partResults)) return false
+  return partResults.some((part: unknown) => {
+    const points = typeof part === 'object' && part !== null ? (part as { points?: unknown }).points : undefined
+    return Array.isArray(points) && points.some((point: unknown) => typeof point === 'object' && point !== null
+      && ('refPage' in point || 'refPara' in point || 'refQuote' in point))
+  })
 }
 
 /**
@@ -176,9 +202,15 @@ function userText(request: ReadingRequest): string {
   if (request.task === 'reading_join') {
     return `Purpose: ${request.purpose ?? ''}\n\nPart results:\n${JSON.stringify(request.partResults ?? [])}`
   }
-  const blocks = request.pages.map((page) =>
-    `${page.ref === 'page' ? 'Page' : 'Para'} ${page.n}:\n${page.text}`).join('\n\n')
+  const blockOf = (page: ReadingWirePage): string =>
+    `${page.ref === 'page' ? 'Page' : 'Para'} ${page.n}:\n${page.text}`
+  const blocks = request.pages.map(blockOf).join('\n\n')
   if (request.task === 'reading_followup') return `${blocks}\n\nQuestion: ${request.question ?? ''}`
+  // Decision 10: the paper's blocks first, then a marker naming the second paper, then its own blocks. Without a
+  // reference the message is exactly today's.
+  if (request.reference !== undefined) {
+    return `${blocks}\n\nSecond paper:\n\n${request.reference.map(blockOf).join('\n\n')}`
+  }
   return blocks
 }
 
@@ -367,7 +399,12 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     // The records in order, joined by a blank line: common, task, and the language record when one was asked for.
     system: [common.text, prompt.text, ...(language === null ? [] : [language.text])].join('\n\n'),
     user: userText(request),
-    tool: readingTool(request.task, prompt.toolDescription),
+    // A join of a review allows the reference fields only when one of its parts carried one (TX M1): a review with no
+    // second paper keeps today's schema byte for byte. A join request never has `reference` itself.
+    tool: readingTool(request.task, prompt.toolDescription, {
+      reference: request.reference !== undefined
+        || (request.task === 'reading_join' && request.purpose === 'review' && partsCarryReference(request.partResults)),
+    }),
     maxOutputTokens,
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this

@@ -136,6 +136,20 @@ const askTextStyle = { ...pageStyle, margin: '0 0 8px', padding: '8px 10px', whi
 const foldedStyle = { ...pageStyle, margin: '0 0 8px' }
 const earlierStyle = { ...pageStyle, margin: '0 0 10px', fontWeight: 600 as const, overflowWrap: 'anywhere' as const }
 
+// Decision 10: the place and quote a review point names in the second paper, in their own line and block quote under
+// the point's own. The contract keeps the two together (both or neither), so a damaged point draws neither.
+const ReferenceQuote: FC<{ t: ReadingResultViewProps['t']; point: ReadingPoint }> = ({ t, point }) => {
+  if (point.refAt === undefined || point.refQuote === undefined) return null
+  return (
+    <>
+      <p className="muted" style={lineStyle}>
+        {t('reading_result.reference_place', { places: describePlaces(t, [point.refAt]) })}
+      </p>
+      <blockquote className="sheet-text" style={quoteStyle}>{point.refQuote}</blockquote>
+    </>
+  )
+}
+
 const ResultPoints: FC<{ t: ReadingResultViewProps['t']; points: readonly ReadingPoint[]; review?: boolean }> =
   ({ t, points, review = false }) => (
   <>
@@ -156,6 +170,7 @@ const ResultPoints: FC<{ t: ReadingResultViewProps['t']; points: readonly Readin
                   <p className="muted" style={lineStyle}>{describePlaces(t, [point.ref])}</p>
                   <p className="muted" style={lineStyle}>{t('reading_result.quote')}</p>
                   <blockquote className="sheet-text" style={quoteStyle}>{point.quote}</blockquote>
+                  <ReferenceQuote t={t} point={point} />
                 </li>
               ))}
             </ul>
@@ -303,6 +318,7 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
                     <p className="muted" style={lineStyle}>{describePlaces(t, [point.ref])}</p>
                     <p className="muted" style={lineStyle}>{t('reading_result.quote')}</p>
                     <blockquote className="sheet-text" style={quoteStyle}>{point.quote}</blockquote>
+                    <ReferenceQuote t={t} point={point} />
                   </li>
                 ))}
               </ul>
