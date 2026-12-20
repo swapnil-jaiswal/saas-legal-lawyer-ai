@@ -1243,8 +1243,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // ticks. Any other type's one document, including a draft filed as a stay application, keeps them in filingChecks.
   const stayDocument = document === 'stay' && docType === 'petition';
   metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
-  // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
-  const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
+  // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change. A document
+  // stored before paper size was kept has no stored size: it stays on A4, never the new legal default.
+  const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize ?? 'A4');
   // The per-document margin override lives in DraftMeta beside the paper, in inches; null means the court default.
   const [marginOverride, setMarginOverride] = useState<MarginOverride | null>(() => readMarginOverride(initial.meta.margins));
   // True when the last margin write could not be stored; the fields keep the typed value and the panel says so.

@@ -67,10 +67,12 @@ export const round1 = (n: number): number => Math.round(n * 10) / 10
 const just = (align: string): EntryAlign => (align === 'justify' ? 'justify' : align === 'center' ? 'center'
   : align === 'right' ? 'right' : 'left')
 
-/** The paper a file is set on: the document's size, else the template default, else its first option (docxXml.ts). */
+/** The paper a file is set on: the document's size, else A4 for a document without a stored size, else the template
+ * default, else its first option (docxXml.ts). */
 export function paperFor(doc: CaseDocument, t: CourtTemplateV1): { size: PaperSize; widthPt: number; heightPt: number } | null {
   const options = t.paper.options
   const spec = options.find((option) => option.size === doc.paperSize)
+    ?? options.find((option) => option.size === 'A4')
     ?? options.find((option) => option.size === t.paper.defaultSize)
     ?? options[0]
   return spec === undefined ? null : { size: spec.size, widthPt: mmToPt(spec.widthMm), heightPt: mmToPt(spec.heightMm) }

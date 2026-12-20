@@ -57,6 +57,12 @@ describe('buildReadingDocx', () => {
     expect(lines.filter((line) => line === '').length).toBeGreaterThan(0)
   })
 
+  it('sets the note on A4 paper, not the template default for new documents', async () => {
+    const xml = await stored(await buildReadingDocx(NAME, result))
+    expect(xml).toContain('<w:pgSz w:w="11906" w:h="16838"/>')
+    expect(xml).not.toContain('<w:pgSz w:w="12240" w:h="20160"/>')
+  })
+
   it('a damaged stored result still gives a note that starts with the caution', async () => {
     const damaged = { task: 'summary', question: null, points: 'gone', notFound: 7, unread: null, lookedAt: 'x' }
     const lines = paragraphsOf(await stored(await buildReadingDocx(NAME, damaged as unknown as ReadingResult)))

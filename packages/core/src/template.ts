@@ -69,7 +69,9 @@ const deriveDefaultTemplate = (): CourtTemplate => {
  */
 const PLAIN_TEMPLATE: CourtTemplate = {
   id: DEFAULT_COURT_TEMPLATE_ID,
-  defaultPaperSize: 'A4',
+  // The same default the shipped template data carries for new documents. A fault in the data must not move new
+  // documents to another paper size.
+  defaultPaperSize: 'legal',
   annexure: { pattern: '{n}', style: 'arabic' },
   numbering: {},
 };

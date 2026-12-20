@@ -183,18 +183,20 @@ describe('the new draft form and the paper of the default set', () => {
     expect(effectivePageValues(settings).paper).toEqual({ size: 'custom', widthMm: 203, heightMm: 330 });
   });
 
-  it('stores a draft of a type with no default set exactly as before', async () => {
+  // Decision: a new document starts on the standard legal paper of the Lucknow Bench; A4 stays a per-document pick.
+  it('stores a draft of a type with no default set on the standard legal paper', async () => {
     const { store } = fakeStore();
     renderApp(store);
     await goToDrafts();
     await openMore();
-    expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
 
     await create('Invented petition');
     await vi.waitFor(() => expect(store.put).toHaveBeenCalled());
 
     const stored = storedRecord(store);
-    expect(stored.meta.paperSize).toBe('A4');
+    expect(stored.meta.paperSize).toBe('legal');
     expect(stored.body).toEqual({});
   });
 });
