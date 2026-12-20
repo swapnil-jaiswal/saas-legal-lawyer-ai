@@ -14,6 +14,8 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import type { HeldText } from './heldText';
 import { heldTicket } from '../../app/useAuthorities';
+import { ManualConfirmForm } from './ManualConfirmForm';
+import { sanitizeManualConfirmations } from '@arzi/core/manualCitation';
 // N5: a refused search is told from its code, in the advocate's words, and never in the relay's own English.
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
@@ -188,6 +190,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   onOpen,
   searchHold,
   ikNotConnected,
+  onManualConfirm,
 }: AuthoritiesHeldProps) => {
   const t = useT();
   const ids = { query: useId(), link: useId(), results: useId(), list: useId(), hint: useId() };
@@ -220,6 +223,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const [linkError, setLinkError] = useState<Line | RelayFault | null>(null);
   const [linkNotice, setLinkNotice] = useState<Line | null>(null);
   const [addingLink, setAddingLink] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
 
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
     setSearching(true);
@@ -515,6 +519,23 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         ) : null}
       </section>
 
+      {onManualConfirm === undefined ? null : (
+        <section className="card" style={{ padding: '0 16px 16px' }} aria-label={t('authorities.manual.open')}>
+          {manualOpen ? (
+            <ManualConfirmForm
+              citation=""
+              onConfirm={(citation, entry) => {
+                onManualConfirm(citation, entry);
+                setManualOpen(false);
+              }}
+              onCancel={() => setManualOpen(false)}
+            />
+          ) : (
+            <button type="button" onClick={() => setManualOpen(true)}>{t('authorities.manual.open')}</button>
+          )}
+        </section>
+      )}
+
       <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.list}-heading`}>
         <h2 id={`${ids.list}-heading`} className="section-title" style={sectionHeadingStyle}>
           <Icon name="book-open" size={18} />
@@ -527,14 +548,31 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           <p className="muted" style={emptyStyle}>{t('authorities.empty')}</p>
         ) : (
           <ul aria-label={t('authorities.title')} className="row-list" style={rowListStyle}>
-            {entries.map((entry) => (
+            {entries.map((entry) => {
+              const [manual] = sanitizeManualConfirmations([entry.manualConfirmation]);
+              const confirmed = manual !== undefined && manual.authorityId === entry.authority.id ? manual : null;
+              return (
               <li key={entry.authority.id} style={rowItemStyle}>
                 <div style={titleStyle}>{entry.authority.title}</div>
                 <div className="muted figures" style={metaStyle}>
                   {[entry.authority.citation, entry.authority.court, entry.authority.date].filter(Boolean).join(' · ')}
                 </div>
                 <div style={{ margin: '6px 0' }}>
-                  <IdentityBadge identity={entry.identity} />
+                  {confirmed === null ? (
+                    <IdentityBadge identity={entry.identity} />
+                  ) : (
+                    <>
+                      <span className="badge" style={badgeStyle}>{t('authorities.manual.badge_confirmed')}</span>
+                      <p className="muted" style={metaStyle}>{t('authorities.manual.not_app_checked')}</p>
+                      <p className="muted" style={metaStyle}>
+                        {t('authorities.manual.paragraph_line', { paragraph: confirmed.paragraphNumber })}
+                      </p>
+                      <p style={metaStyle}>{confirmed.sourceUrl}</p>
+                      <a href={confirmed.sourceUrl} target="_blank" rel="noopener noreferrer">
+                        {t('authorities.manual.source_open')}
+                      </a>
+                    </>
+                  )}
                   {entry.identity === 'lookup_failed' ? (
                     // The panel runs no lookup itself: opening the authority again is the
                     // workspace's retry path, which reads its details afresh.
@@ -552,7 +590,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   </button>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>

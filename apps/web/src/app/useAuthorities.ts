@@ -58,6 +58,8 @@ import {
 import type {
   CitationOutcome, IkSide, PlainCiteOccurrence, SelfCheckEntry, SelfCheckRecord,
 } from '@arzi/core/selfCheck';
+import { manualConfirmationRecord, sanitizeManualConfirmations, validateManualConfirmation } from '@arzi/core/manualCitation';
+import type { ManualConfirmationEntry } from '@arzi/core/manualCitation';
 import { legacyDifferenceIndex, normalizeForQuoteLegacy } from '@arzi/core/quotation';
 import { readSelfCheckSetting } from './selfCheckSetting';
 import type { IkAttribution, IkDocMeta, IkSearchHit, IkSearchResponse, SupportCheckRequest } from '@arzi/core/api';
@@ -139,6 +141,8 @@ export interface Authorities {
   selfCheckParagraph(key: string): string;
   /** Records ONE check for this occurrence, replacing any record with the same key. Nothing is added or sent. */
   recordSelfCheck(key: string, entry: SelfCheckEntry): void;
+  /** Q5: confirms a judgment not on Indian Kanoon by hand, keeping only a digest of the pasted passage. */
+  confirmManually(citation: string, entry: ManualConfirmationEntry): void;
   /** What this session made of each marked passage, by `authorityId#passageId`. */
   passageReads: ReadonlyMap<string, PassageRead>;
   viewer: { authorityId: string | null; status: ViewerStatus; text: string | null };
@@ -975,13 +979,26 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           }
         }
       }
-      const base = downloadGate(rows, states, unlistedRemaining, occurrences);
+      const manualIds = new Set<string>();
+      const manualCitationKeys = new Set<string>();
+      for (const entry of entries) {
+        const [manual] = sanitizeManualConfirmations([entry.manualConfirmation]);
+        if (manual !== undefined && manual.authorityId === entry.authority.id) {
+          manualIds.add(entry.authority.id);
+          manualCitationKeys.add(citationKey(entry.authority.citation));
+        }
+      }
+      const manualPlain = plain.filter((occurrence) => manualCitationKeys.has(citationKey(occurrence.text)));
+      const plainForGate = plain.filter((occurrence) => !manualCitationKeys.has(citationKey(occurrence.text)));
+      const gateOccurrences = occurrences.filter((occurrence) => !manualIds.has(occurrence.authorityId));
+      const base = downloadGate(rows.filter((row) => !manualIds.has(row.occurrence.authorityId)), states,
+        Math.max(0, unlistedRemaining - manualPlain.length), gateOccurrences);
       const next: Snapshot = {
         body: matter,
         passages,
         states,
         checks: rows,
-        gate: gateWithSelfChecks({ base, sides, plain, selfStates, enabled: selfCheckSetting.enabled }),
+        gate: gateWithSelfChecks({ base, sides, plain: plainForGate, selfStates, enabled: selfCheckSetting.enabled }),
         reads,
         selfStates,
         sides,
@@ -1084,7 +1101,17 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       for (const sectionId of inSections) if (printedHere.has(sectionId)) return true;
       return false;
     };
-    const mine = occurrences.filter((occurrence) => holds(occurrence.paragraphId));
+    const manualIds = new Set<string>();
+    const manualCitationKeys = new Set<string>();
+    for (const entry of entries) {
+      const [manual] = sanitizeManualConfirmations([entry.manualConfirmation]);
+      if (manual !== undefined && manual.authorityId === entry.authority.id) {
+        manualIds.add(entry.authority.id);
+        manualCitationKeys.add(citationKey(entry.authority.citation));
+      }
+    }
+    const mine = occurrences.filter((occurrence) => holds(occurrence.paragraphId)
+      && !manualIds.has(occurrence.authorityId));
     // A marker the list does not back counts for this file, exactly as it does for the whole matter.
     const known = new Set(entries.map((entry) => entry.authority.id));
     const markers = mine.filter((occurrence) => !known.has(occurrence.authorityId)).length;
@@ -1095,9 +1122,13 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const keys = new Set(mine.map((occurrence) => occurrence.key));
     const rows = displayChecks.filter((row) => keys.has(row.occurrence.key));
     // The self-checks of this file only: a plain citation standing in another file's text is no reason to stop this
-    // download, exactly as it is for a marker.
-    const plainHere = plainOccurrences.filter((occurrence) => holds(occurrence.paragraphId));
-    const base = downloadGate(rows, states, markers + plain, mine);
+    // download, exactly as it is for a marker. A citation of a judgment the advocate confirmed by hand is accepted
+    // like a checked one and is not counted here.
+    const plainHere = plainOccurrences.filter((occurrence) => holds(occurrence.paragraphId)
+      && !manualCitationKeys.has(citationKey(occurrence.text)));
+    const manualPlainHere = plainOccurrences.filter((occurrence) => holds(occurrence.paragraphId)
+      && manualCitationKeys.has(citationKey(occurrence.text)));
+    const base = downloadGate(rows, states, Math.max(0, markers + plain - manualPlainHere.length), mine);
     return gateWithSelfChecks({
       base,
       sides: live === null ? NO_SIDES : live.sides,
@@ -1242,6 +1273,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const entry = byId(authorityId);
     if (entry === undefined) return;
     const docId = entry.authority.ikDocId;
+    // Q5: a manually confirmed judgment has no Indian Kanoon text to open; the list shows its source link instead.
+    if (docId.trim() === '') {
+      setViewer({ authorityId, status: 'not_found', text: null });
+      return;
+    }
     const held = heldText(docId);
     if (held !== null) {
       // The text is already in memory from an earlier read; a pending badge still learns what the stored lookup
@@ -1696,6 +1732,35 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     })();
   }, [occurrences, plainOccurrences, matter, selfCheckCitation, now, editWith, stopped]);
 
+  const confirmManually = useCallback((citation: string, entry: ManualConfirmationEntry): void => {
+    void (async () => {
+      const verdict = validateManualConfirmation(entry);
+      const written = citation.trim();
+      if (!verdict.ok || written === '') return;
+      const at = now();
+      const wantedKey = citationKey(written);
+      const existing = matter.authorities.find((candidate) => citationKey(candidate.authority.citation) === wantedKey);
+      const authorityId = existing?.authority.id ?? newId();
+      const record = await manualConfirmationRecord(authorityId, verdict.entry, at);
+      if (stopped()) return;
+      const [clean] = sanitizeManualConfirmations([record]);
+      if (clean === undefined) return;
+      editWith((current) => {
+        const held = current.authorities.find((candidate) => candidate.authority.id === authorityId
+          || citationKey(candidate.authority.citation) === wantedKey);
+        if (held !== undefined) {
+          return { ...current, authorities: current.authorities.map((candidate) => candidate.authority.id !== held.authority.id
+            ? candidate : { ...candidate, manualConfirmation: { ...clean, authorityId: candidate.authority.id } }) };
+        }
+        const authority: Authority = { id: authorityId, ikDocId: '', title: written, citation: written, court: '',
+          date: null, fetchedAt: at };
+        const created: AuthorityEntry = { authority, source: 'manual', addedAt: at, identity: 'not_checked',
+          passages: [], manualConfirmation: clean };
+        return { ...current, authorities: [...current.authorities, created] };
+      });
+    })();
+  }, [matter.authorities, newId, now, editWith, stopped]);
+
   return {
     entries,
     attribution,
@@ -1717,6 +1782,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     selfCheckCitation,
     selfCheckParagraph,
     recordSelfCheck,
+    confirmManually,
     passageReads: reads,
     viewer,
     searchHold,
