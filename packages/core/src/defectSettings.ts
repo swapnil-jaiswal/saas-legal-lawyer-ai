@@ -14,6 +14,8 @@ export const OWN_DEFECT_TICK_PREFIX = 'own_defect:' as const
 export const MAX_OWN_DEFECT_CHECKS = 100 as const
 export const MAX_OWN_TITLE = 120 as const
 export const MAX_OWN_DESCRIPTION = 2000 as const
+// Far above the shipped built-in checks, and still bounded so a damaged or hostile list cannot be kept whole.
+export const MAX_DISABLED_BUILT_INS = 200 as const
 
 /** One check the advocate wrote: a short title and a plain-text description. */
 export interface OwnDefectCheck {
@@ -96,6 +98,7 @@ export const isValidDefectSettings = (raw: unknown): raw is DefectSettings => {
     if (typeof entry.description !== 'string' || entry.description.length > MAX_OWN_DESCRIPTION) return false
     if (typeof entry.enabled !== 'boolean') return false
   }
+  if (raw.disabledBuiltIn.length > MAX_DISABLED_BUILT_INS) return false
   const off = new Set<string>()
   for (const id of raw.disabledBuiltIn) {
     if (typeof id !== 'string' || id.trim() === '' || off.has(id)) return false
@@ -132,6 +135,7 @@ export const parseDefectSettings = (raw: unknown): DefectSettings => {
   const off = new Set<string>()
   if (Array.isArray(raw.disabledBuiltIn)) {
     for (const id of raw.disabledBuiltIn) {
+      if (disabledBuiltIn.length >= MAX_DISABLED_BUILT_INS) break
       if (typeof id !== 'string') continue
       const trimmed = id.trim()
       if (trimmed === '' || off.has(trimmed)) continue
