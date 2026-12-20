@@ -66,6 +66,16 @@ describe('exportGate with a manually confirmed authority', () => {
     expect(g.canExport).toBe(false)
   })
 
+  it('does not accept a manual record attached to an Indian Kanoon authority', () => {
+    const base = manualEntry()
+    const ikEntry: AuthorityEntry = { ...base, source: 'search',
+      authority: { ...base.authority, ikDocId: '777' } }
+    const m = matter([p('g-1', `Relied on ${CITE} here.`)], [ikEntry])
+    const g = exportGate(input(m))
+    expect(citations(g)?.status).toBe('block')
+    expect(g.canExport).toBe(false)
+  })
+
   it('ignores a damaged manual confirmation', () => {
     const m = matter([p('g-1', `Relied on ${CITE} here.`)], [manualEntry({ sourceUrl: 'http://example.com/x' })])
     const g = exportGate(input(m))
