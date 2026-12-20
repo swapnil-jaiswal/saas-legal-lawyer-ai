@@ -992,9 +992,10 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
 
             <div style={sectionStyle}>
               <h2 className="section-title" style={headingStyle}>{t('pdf_join.settings')}</h2>
-              {checkBox('one-file', t('pdf_join.one_file'), current.oneFile, (next) => send({ oneFile: next }))}
+              {checkBox('one-file', t('pdf_join.one_file'), current.oneFile && !current.onePerApplication,
+                (next) => send(next ? { oneFile: true, onePerApplication: false } : { oneFile: false }))}
               {checkBox('one-per-application', t('pdf_join.one_per_application'), current.onePerApplication,
-                (next) => send({ onePerApplication: next }))}
+                (next) => send(next ? { onePerApplication: true, oneFile: false } : { onePerApplication: false }))}
               {checkBox('bookmarks', t('pdf_join.bookmarks'), current.bookmarks, (next) => send({ bookmarks: next }))}
               {checkBox('page-numbers', t('pdf_join.page_numbers'), current.pageNumbers,
                 (next) => send({ pageNumbers: next }))}

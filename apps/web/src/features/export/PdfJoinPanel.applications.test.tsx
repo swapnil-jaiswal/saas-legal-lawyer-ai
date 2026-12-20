@@ -58,7 +58,31 @@ describe('PdfJoinPanel, one PDF per application', () => {
     const box = screen.getByLabelText('One PDF per application') as HTMLInputElement
     expect(box.checked).toBe(false)
     await userEvent.click(box)
-    expect(onChange).toHaveBeenCalledWith({ ...DEFAULTS, onePerApplication: true })
+    // Decision: the two modes are exclusive, so choosing one PDF per application turns the whole-filing file off.
+    expect(onChange).toHaveBeenCalledWith({ ...DEFAULTS, oneFile: false, onePerApplication: true })
+    cleanup()
+  })
+
+  it('shows the per-application checkbox as the only mode when a stored record has both on', async () => {
+    setup({ ...DEFAULTS, oneFile: true, onePerApplication: true })
+    await open()
+    const whole = screen.getByLabelText('One file for the whole filing') as HTMLInputElement
+    const perApplication = screen.getByLabelText('One PDF per application') as HTMLInputElement
+    expect(whole.checked).toBe(false)
+    expect(perApplication.checked).toBe(true)
+    cleanup()
+  })
+
+  it('turns the per-application mode off when the whole filing is chosen again', async () => {
+    const split: FilingSettings = { ...DEFAULTS, oneFile: false, onePerApplication: true }
+    const { onChange } = setup(split)
+    await open()
+    const whole = screen.getByLabelText('One file for the whole filing') as HTMLInputElement
+    const perApplication = screen.getByLabelText('One PDF per application') as HTMLInputElement
+    expect(whole.checked).toBe(false)
+    expect(perApplication.checked).toBe(true)
+    await userEvent.click(whole)
+    expect(onChange).toHaveBeenCalledWith({ ...split, oneFile: true, onePerApplication: false })
     cleanup()
   })
 
