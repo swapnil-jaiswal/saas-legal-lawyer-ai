@@ -97,6 +97,8 @@ export interface FilingSettings {
   oneFile: boolean
   /** One PDF for the petition and each application filed with it separately, instead of one PDF for all. */
   onePerApplication: boolean
+  /** The application the main document is filed with; absent means the draft default (Q15). */
+  mainApplication?: string
   bookmarks: boolean
   pageNumbers: boolean
   numberPlace: NumberPlace

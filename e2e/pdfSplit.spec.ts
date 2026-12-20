@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
-  ACCOUNT_SUB, expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab, reopenDraft, signIn,
+  expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab, signIn,
 } from './fixtures/flow';
 
 const NOTICE = 'Sign each PDF with your own digital signature before e-filing. Arzi does not sign files.';
@@ -25,37 +25,8 @@ const addAnnexures = async (page: Page): Promise<void> => {
     await page.getByRole('button', { name: 'Add annexure' }).click();
     await page.getByLabel('Description', { exact: true }).last().fill(description);
   }
-};
-
-/** Marks the second annexure as filed with the stay application in the stored draft, as an older copy would carry it. */
-const setSecondAnnexureApplication = async (page: Page, title: string, application: string): Promise<void> => {
-  const args = JSON.stringify({ dbName: `arzi-${ACCOUNT_SUB}`, title, application });
-  const done = await page.evaluate<boolean>(`(async ({ dbName, title, application }) => {
-    const db = await new Promise((resolve, reject) => {
-      const open = indexedDB.open(dbName);
-      open.onsuccess = () => resolve(open.result);
-      open.onerror = () => reject(open.error);
-    });
-    const tx = db.transaction('drafts', 'readwrite');
-    const store = tx.objectStore('drafts');
-    const records = await new Promise((resolve, reject) => {
-      const all = store.getAll();
-      all.onsuccess = () => resolve(all.result);
-      all.onerror = () => reject(all.error);
-    });
-    const record = records.find((r) => r.meta.title === title);
-    if (record === undefined || !Array.isArray(record.body.annexures) || record.body.annexures.length < 2) return false;
-    const annexures = record.body.annexures.map((entry, index) =>
-      index === 1 ? { ...entry, application } : entry);
-    store.put({ ...record, body: { ...record.body, annexures } }, record.meta.id);
-    await new Promise((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-    return true;
-  })(${args})`);
-  expect(done, 'the stored draft with two annexures was found').toBe(true);
+  // Q15: choose the stay application for the second annexure through the new "Filed with" control, not stored data.
+  await page.getByLabel('Filed with', { exact: true }).last().selectOption({ label: 'Stay application' });
 };
 
 test('One PDF per application makes separate files and the digital-signature notice is shown', async ({ page }) => {
@@ -67,13 +38,6 @@ test('One PDF per application makes separate files and the digital-signature not
   const title = 'Invented split filing';
   await openNewDraft(page, title);
   await addAnnexures(page);
-
-  // Leave the draft, mark the second annexure's application in storage, and open it again.
-  await page.getByRole('button', { name: 'Back to drafts' }).click();
-  await setSecondAnnexureApplication(page, title, 'stay');
-  await page.reload();
-  await signIn(page);
-  await reopenDraft(page, title);
 
   await openTab(page, 'Check and download');
   const panel = page.getByRole('region', { name: 'One PDF for e-filing' });

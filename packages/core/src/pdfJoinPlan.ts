@@ -20,7 +20,7 @@ const GUARDED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', '
 
 /** Every key the stored record may hold. A key this list does not name is dropped and counted. */
 const SETTING_KEYS: ReadonlySet<string> = new Set<string>([
-  'kind', 'version', 'order', 'oneFile', 'onePerApplication', 'bookmarks', 'pageNumbers', 'numberPlace', 'numberStart', 'labelAnnexures',
+  'kind', 'version', 'order', 'oneFile', 'onePerApplication', 'mainApplication', 'bookmarks', 'pageNumbers', 'numberPlace', 'numberStart', 'labelAnnexures',
   'checkPaper', 'sizeLimitMb',
 ])
 
@@ -141,6 +141,14 @@ export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
     checkPaper: readBoolean(raw, 'checkPaper', defaults.checkPaper, tally),
     sizeLimitMb: readSizeLimit(raw, tally),
   }
+  // The main part's application is kept only when stored: an older record keeps its exact shape and an invalid value
+  // is dropped on its own.
+  const mainApplication = readField(raw, 'mainApplication')
+  if (mainApplication !== undefined) {
+    const named = typeof mainApplication === 'string' ? mainApplication.trim() : ''
+    if (named !== '' && !GUARDED_KEYS.has(named)) settings.mainApplication = named
+    else tally.dropped += 1
+  }
   return { settings, dropped: tally.dropped }
 }
 
@@ -162,6 +170,7 @@ const storedRecord = (settings: FilingSettings): FilingSettings => {
     order: [...read.order],
     oneFile: read.oneFile,
     onePerApplication: read.onePerApplication,
+    ...(read.mainApplication === undefined ? {} : { mainApplication: read.mainApplication }),
     bookmarks: read.bookmarks,
     pageNumbers: read.pageNumbers,
     numberPlace: read.numberPlace,

@@ -37,6 +37,16 @@ export const pdfJoinWords: UiCatalogue = {
     hi: '{refused} फ़ाइल स्वीकार नहीं हुई क्योंकि चुनी गई फ़ाइलें मिलकर {mb} एमबी से अधिक हो जातीं, इसलिए यह डिवाइस उन्हें स्मृति में नहीं रख सकता। {kept} ही अब भी उपयोग में है। इसी फ़ाइल के साथ आगे बढ़ने के लिए यही फ़ाइल रखने का बटन दबाएँ, या दूसरी फ़ाइल चुनें।',
   },
 
+  // The application each filing part belongs to (Q15).
+  'pdf_join.filed_with': { en: 'Filed with', hi: 'किसके साथ दायर' },
+  'pdf_join.main_petition': { en: 'Main petition', hi: 'मुख्य याचिका' },
+  'pdf_join.application.stay': { en: 'Stay application', hi: 'स्थगन आवेदन' },
+  'pdf_join.application.misc_application': { en: 'Miscellaneous application', hi: 'विविध आवेदन' },
+  'pdf_join.application.condonation_application': { en: 'Condonation of delay', hi: 'विलंब की क्षमा' },
+  'pdf_join.application.early_hearing_application': { en: 'Early hearing application', hi: 'शीघ्र सुनवाई आवेदन' },
+  'pdf_join.application.amendment_application': { en: 'Amendment application', hi: 'संशोधन आवेदन' },
+  'pdf_join.application.substitution_application': { en: 'Substitution application', hi: 'प्रतिस्थापन आवेदन' },
+
   // The order, by drag or by the keyboard, and the two ways it can be wrong.
   'pdf_join.order': { en: 'Order in the joined file', hi: 'जुड़ी फ़ाइल में क्रम' },
   'pdf_join.order_note': {
