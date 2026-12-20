@@ -126,14 +126,14 @@ describe('application definitions', () => {
           sectionId: prayer.key, status: 'approved' as const, currentRev: 1, staleBecause: null,
           revisions: [{ rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null,
             promptVersion: null, paragraphs: [
-              { id: 'ip1', text: 'Invented first prayer.', factIds: [], basis: 'records' },
-              { id: 'ip2', text: 'Invented second prayer.', factIds: [], basis: 'records' },
+              { id: 'ip1', text: 'Invented first prayer.', factIds: [], basis: 'records' as const },
+              { id: 'ip2', text: 'Invented second prayer.', factIds: [], basis: 'records' as const },
             ] }],
         },
       },
     }
     const labels = paragraphLabels(matter, 'interim_relief_application', {
-      prayer: { group: 'prayer', style: 'lower_alpha', prefix: '(', suffix: ')' },
+      prayer: { group: 'prayer', style: 'lower_alpha' },
     })
     expect([...labels.entries()]).toEqual([['ip1', '1'], ['ip2', '2']])
   })
