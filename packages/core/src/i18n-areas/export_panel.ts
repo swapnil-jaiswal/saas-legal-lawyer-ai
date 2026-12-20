@@ -14,6 +14,22 @@ export const exportPanelWords: UiCatalogue = {
   // The paper the draft's own page values print on, shown first in the paper list. It is a size, not a choice of the
   // list: picking a named size below is what changes the file.
   'export_panel.own_paper': { en: 'Own size: {width} x {height} mm', hi: 'अपना आकार: {width} x {height} mm' },
+  // Per-document margins, entered in inches beside the paper size; the reset returns to the court template's own.
+  'export_panel.margins': { en: 'Margins (inches)', hi: 'हाशिए (इंच)' },
+  'export_panel.margin_top': { en: 'Top', hi: 'ऊपर' },
+  'export_panel.margin_bottom': { en: 'Bottom', hi: 'नीचे' },
+  'export_panel.margin_left': { en: 'Left', hi: 'बाएँ' },
+  'export_panel.margin_right': { en: 'Right', hi: 'दाएँ' },
+  'export_panel.margin_reset': { en: 'Reset to court default', hi: 'न्यायालय के डिफ़ॉल्ट पर लौटें' },
+  'export_panel.margin_range': { en: 'Enter 0 to 3.15 inches.', hi: '0 से 3.15 इंच तक दर्ज करें।' },
+  'export_panel.margin_dropped': {
+    en: 'The margins you entered leave too little room for the text, so the file prints with the margins from the page settings.',
+    hi: 'आपके दर्ज किए हाशिए पाठ के लिए बहुत कम जगह छोड़ते हैं, इसलिए फ़ाइल पृष्ठ सेटिंग के हाशियों से छपेगी।',
+  },
+  'export_panel.margin_not_saved': {
+    en: 'Your margin change was not saved. The draft still prints with the last margins saved.',
+    hi: 'आपका हाशिया बदलाव सहेजा नहीं गया। मसौदा अभी भी पिछले सहेजे हाशियों से छपेगा।',
+  },
 
   // The checks before the file is written, and the word each check ends with.
   'export_panel.checks_heading': { en: 'Before the file is written', hi: 'फ़ाइल लिखने से पहले' },

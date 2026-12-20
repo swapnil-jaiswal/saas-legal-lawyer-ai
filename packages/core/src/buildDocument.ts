@@ -788,6 +788,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     bookmarks,
     warnings,
     builtAt: i.now,
+    // Absent when the advocate set no margin override, so the document has the same shape as before.
+    ...(i.margins === undefined ? {} : { margins: i.margins }),
     // Absent when nothing is confirmed, so a document that carries no confirmation is shaped exactly as before.
     ...(confirmedCitations.length === 0 ? {} : { confirmedCitations }),
   };
