@@ -80,6 +80,13 @@ describe('Delhi High Court template', () => {
     expect(template.body.fontSizePt).toBe(14);
     expect(template.body.lineSpacingMultiple).toBe(1.5);
     expect(template.causeTitle.courtLines).toEqual(['IN THE HIGH COURT OF DELHI AT NEW DELHI']);
+    // The stay application carries the Delhi court heading and Delhi application wording, not the Lucknow placeholders.
+    expect(template.parts.stayTitle).toEqual({
+      heading: null,
+      lines: ['IN THE HIGH COURT OF DELHI AT NEW DELHI', 'C.M. Application No. {{application_number}}', 'In re:',
+        '{{case_number}}', '{{parties}}'],
+      align: 'center',
+    });
   });
 
   it('keeps every other part the same as the Lucknow default', () => {
@@ -100,6 +107,14 @@ describe('Delhi High Court template', () => {
     (expected.margins as Record<string, number>).rightMm = 40;
     (expected.body as Record<string, unknown>).lineSpacingMultiple = 1.5;
     (expected.causeTitle as Record<string, unknown>).courtLines = ['IN THE HIGH COURT OF DELHI AT NEW DELHI'];
+    // Decision: the Delhi stay title prints the Delhi court heading and C.M. application wording instead of the
+    // Lucknow {{court}}/{{bench}} placeholders and "Civil Misc. Stay Application" line.
+    (expected.parts as Record<string, unknown>).stayTitle = {
+      heading: null,
+      lines: ['IN THE HIGH COURT OF DELHI AT NEW DELHI', 'C.M. Application No. {{application_number}}', 'In re:',
+        '{{case_number}}', '{{parties}}'],
+      align: 'center',
+    };
     expect(actual).toEqual(expected);
   });
 
