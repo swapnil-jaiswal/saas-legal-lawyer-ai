@@ -541,6 +541,22 @@ export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC'
 export type ReportName = CitationReport
 const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)(?:\s*[-:]\s*[A-Z0-9]{1,6})?\s*:\s*\d{1,8}(?!\d)/
 const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
+const BRACKETED_YEAR_ANY = /[([]\s*(?:19|20)\d{2}\s*[)\]]/
+const BARE_YEAR_BRACKETED_VOLUME = /\b(?:19|20)\d{2}\s*\(\s*\d{1,6}\s*\)/
+// An ambiguous token (RD, ARC, ADJ) counts only in a citation shape: a round- or a square-bracketed year before it,
+// or a volume in round brackets after a bare year. A bare year alone or ordinary prose is never enough. The shape is
+// looked for in the same clause as the token, cut at a sentence stop.
+const shapedAmbiguousToken = (key: string, token: string): boolean => {
+  const pattern = new RegExp('\\b' + token + '\\b', 'g')
+  let match: RegExpExecArray | null = pattern.exec(key)
+  while (match !== null) {
+    const before = key.slice(0, match.index)
+    const clause = before.slice(Math.max(before.lastIndexOf('.'), before.lastIndexOf(';'), before.lastIndexOf('!'), before.lastIndexOf('?')) + 1)
+    if (BRACKETED_YEAR_ANY.test(clause) || BARE_YEAR_BRACKETED_VOLUME.test(clause)) return true
+    match = pattern.exec(key)
+  }
+  return false
+}
 export const citationReport = (citation: string): CitationReport | null => {
   if (typeof citation !== 'string') return null
   const key = citationKey(citation).trim()
@@ -550,9 +566,9 @@ export const citationReport = (citation: string): CitationReport | null => {
   if (/\bLIVELAW\b/.test(key)) return 'LiveLaw'
   if (/\bAIR(?:ONLINE)?\b/.test(key)) return 'AIR'
   if (/\bACJ\b/.test(key)) return 'ACJ'
-  if (/\bRD\b/.test(key)) return 'RD'
-  if (/\bARC\b/.test(key)) return 'ARC'
-  if (/\bADJ\b/.test(key)) return 'ADJ'
+  if (shapedAmbiguousToken(key, 'RD')) return 'RD'
+  if (shapedAmbiguousToken(key, 'ARC')) return 'ARC'
+  if (shapedAmbiguousToken(key, 'ADJ')) return 'ADJ'
   if (/\bSCC\b/.test(key)) return 'SCC'
   return null
 }
