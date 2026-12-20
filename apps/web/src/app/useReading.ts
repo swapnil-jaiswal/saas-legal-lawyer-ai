@@ -212,7 +212,8 @@ interface LiveReading {
   id: string
   doc: ReadDocument
   docHidden: string[]
-  /** The snapshot of the masked pages and their warnings that were approved, or null when never approved. */
+  /** The document-only snapshot of the masked pages and their warnings that were approved, or null when never
+   *  approved. A summary's focus is kept in the ticked run snapshot, not here, so follow-ups compare like with like. */
   approved: string | null
   /** Decision 10: the second paper of a review, kept beside the first for this sitting only, never in the record. */
   refDoc?: ReadDocument
@@ -563,10 +564,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     setFault(null)
     readingShared.update({ failed: false })
-    // The first paper's own snapshot is what a later follow-up compares its page approval with; the ticked snapshot
-    // covers both papers of a review when there is a second one.
-    const approved = runSnapshot(args.doc, args.docHidden, undefined, focus)
-    const ticked = reference === undefined ? approved : runSnapshot(args.doc, args.docHidden, reference)
+    // The first paper's own pages and warnings are what a later follow-up compares its page approval with; the focus
+    // is part of the ticked run snapshot only, so Try again compares like with like. The ticked snapshot covers both
+    // papers of a review when there is a second one.
+    const approved = documentSnapshotWith(maskMapRef.current, args.doc, args.docHidden)?.signature ?? null
+    const ticked = reference === undefined
+      ? runSnapshot(args.doc, args.docHidden, undefined, focus)
+      : runSnapshot(args.doc, args.docHidden, reference)
     lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked,
       ...(reference === undefined ? {} : { refDoc: reference }),
       ...(focus === undefined ? {} : { focus }) }
