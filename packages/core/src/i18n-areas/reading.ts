@@ -47,6 +47,12 @@ export const readingWords: UiCatalogue = {
   // a native speaker, as every other key in this area does.
   'reading.reference_label': { en: 'Second paper to compare (optional)', hi: 'तुलना के लिए दूसरा काग़ज़ (वैकल्पिक)' },
   'reading.reference_preview': { en: 'Second paper', hi: 'दूसरा काग़ज़' },
+  // A second paper that was chosen and could not be read: a Review waits until it is replaced or removed.
+  'reading.reference_remove': { en: 'Remove second paper', hi: 'दूसरा काग़ज़ हटाएँ' },
+  'reading.reference_failed_block': {
+    en: 'The second paper was not read, so a review cannot be prepared yet. Choose another file, or remove the second paper, before you preview or confirm.',
+    hi: 'दूसरा काग़ज़ पढ़ा नहीं जा सका, इसलिए अभी समीक्षा तैयार नहीं की जा सकती। देखने या पुष्टि करने से पहले कोई दूसरी फ़ाइल चुनें, या दूसरा काग़ज़ हटाएँ।',
+  },
 
   // Words hidden for this document only: never the party list.
   'reading.hide_word': { en: 'Word to hide in this document', hi: 'इस दस्तावेज़ में छिपाने वाला शब्द' },
