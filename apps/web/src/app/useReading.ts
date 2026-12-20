@@ -23,6 +23,7 @@ import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
 import type { IsoDateTime } from '@arzi/core/types'
 import type { ReadingTransport, RunReadingOutcome } from '../contractReading'
 import { runReading } from '../reading/readingClient'
+import { maskFocus } from '../reading/focusMask'
 import { buildReadingDocx } from '../reading/readingDocx'
 import { readDocumentFile } from '../reading/pdfRead'
 import type { ReadDocumentFile } from '../contractReading'
@@ -47,6 +48,8 @@ const RUN_MONTH_USED_UP = 'reading.month_used_up_plain'
 const RUN_REGISTER_MOVED = 'workspace.msg.register_moved'
 // Decision 10: the second paper of a review is over the comparison limit, refused in this browser before approval.
 const RUN_REFERENCE_TOO_LONG = 'reading.error.reference_too_long'
+// P7: the focus of a summary became longer than the cap once names were hidden; nothing was sent.
+const RUN_FOCUS_TOO_LONG = 'reading.error.focus_too_long'
 
 /** True when the stored register held a name the text was not masked with, so the post was refused here. */
 const registerMovedNow = (outcome: Extract<RunReadingOutcome, { ok: false }>): boolean =>
@@ -274,6 +277,7 @@ const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): string =
   if (code === 'unmasked') return RUN_UNMASKED
   if (code === DOCUMENT_USED_UP) return RUN_DOCUMENT_USED_UP
   if (code === 'reference_too_long') return RUN_REFERENCE_TOO_LONG
+  if (code === 'focus_too_long') return RUN_FOCUS_TOO_LONG
   return RUN_FAILED
 }
 
@@ -466,13 +470,27 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [maskMap])
 
   /** The snapshot of this document and its warnings, for send and for Try again. With a second paper of a review, one
-   *  snapshot covers both papers, because the one tick in the panel covered both. */
-  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument): string | null => {
+   *  snapshot covers both papers, because the one tick in the panel covered both. A summary's focus is part of the
+   *  same snapshot: its masked text, doubtful words, visible name parts and number warnings. */
+  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument,
+    focus?: string): string | null => {
     const main = documentSnapshotWith(maskMapRef.current, doc, docHidden)
     if (main === null) return null
-    if (refDoc === undefined) return main.signature
+    let signature = main.signature
+    const asked = typeof focus === 'string' ? focus.trim() : ''
+    if (asked !== '') {
+      let fm: ReturnType<typeof maskFocus>
+      try {
+        fm = maskFocus(asked, main.maskMap)
+      } catch {
+        return null
+      }
+      signature = JSON.stringify([signature, fm.masked, fm.doubtful, fm.visibleParts, fm.warnings,
+        fm.unmaskedHits, fm.tooLong])
+    }
+    if (refDoc === undefined) return signature
     const ref = documentSnapshotWith(main.maskMap, refDoc, docHidden)
-    return ref === null ? null : JSON.stringify([main.signature, ref.signature])
+    return ref === null ? null : JSON.stringify([signature, ref.signature])
   }, [])
 
   /**
@@ -518,7 +536,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     readingShared.update({ failed: false })
     // The first paper's own snapshot is what a later follow-up compares its page approval with; the ticked snapshot
     // covers both papers of a review when there is a second one.
-    const approved = runSnapshot(args.doc, args.docHidden)
+    const approved = runSnapshot(args.doc, args.docHidden, undefined, focus)
     const ticked = reference === undefined ? approved : runSnapshot(args.doc, args.docHidden, reference)
     lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked,
       ...(reference === undefined ? {} : { refDoc: reference }),
@@ -723,7 +741,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     if (last === null) return
     if (last.kind === 'run') {
-      const now = runSnapshot(last.doc, last.docHidden, last.refDoc)
+      const now = runSnapshot(last.doc, last.docHidden, last.refDoc, last.focus)
       if (now !== null && now === last.ticked) {
         onRun({ doc: last.doc, docHidden: last.docHidden, task: last.task,
           ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }),
