@@ -189,6 +189,21 @@ describe('buildCalendar', () => {
       buildCalendar([CASE], [one('2026-12-24')], 'parties', STAMP));
   });
 
+  it('takes the alarm words from the caller, so a Hindi alarm names the kind in Hindi, and defaults to English', () => {
+    const hindi = { hearing: 'सुनवाई', next_date: 'अगली तिथि', due_date: 'देय तिथि' };
+    const text = buildCalendar([CASE], [one('2026-12-24', 'next_date')], 'case_reference', STAMP, 'day_before_9am', hindi);
+    expect(lines(text)).toContain('DESCRIPTION:Next date\\, Invented High Court');
+    expect(lines(text)).toContain('DESCRIPTION:अगली तिथि');
+    const alarms = text.split('BEGIN:VALARM').slice(1).map((part) => part.split('END:VALARM')[0] ?? '');
+    expect(alarms).toHaveLength(1);
+    expect(alarms[0]).not.toContain('Next date');
+    // With no words given, the alarm stays today's English.
+    const byDefault = buildCalendar([CASE], [one('2026-12-24', 'next_date')], 'case_reference', STAMP, 'day_before_9am');
+    expect(lines(byDefault)).toContain('DESCRIPTION:Next date');
+    // With the reminder off, the words change nothing.
+    expect(buildCalendar([CASE], [one('2026-12-24')], 'case_reference', STAMP, 'none', hindi)).toBe(ics);
+  });
+
   // Decision 2026-12-20 (calendar reminder, waiting for the owner's answer): an alarm only when the advocate chooses it.
   it('has no alarm by default, no attendee and no link to any service', () => {
     expect(ics).not.toContain('BEGIN:VALARM');
