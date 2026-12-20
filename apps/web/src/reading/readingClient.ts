@@ -11,7 +11,7 @@ import type { MaskMap } from '@arzi/core/masking'
 import { findUnmasked } from '@arzi/core/masking'
 import type { ReadingRequest, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
 import type { MaskedPage, PlaceRef, ReadDocument, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
-import { READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { MAX_FOCUS_CHARS, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import { maskDocument, maskQuestion, pickPartForQuestion, planParts } from '@arzi/core/reading/docMask'
 import { checkPoints, parseReadingOutput, readingOutputState } from '@arzi/core/reading/readingResult'
 import type { RunReading, RunReadingOutcome } from '../contractReading'
@@ -28,6 +28,7 @@ const REFUSED = {
   unmasked: 'A word in this document is still readable, so nothing was sent.',
   nothing_readable: 'Nothing in this document can be sent.',
   no_question: 'Ask a question first.',
+  focus_too_long: 'The description of your case is too long.',
   network: 'Could not reach the relay',
   cut_off: 'The answer was cut off before its end.',
 } as const
@@ -144,6 +145,16 @@ export const runReading: RunReading = async (args, deps) => {
   }
   const partIndex = task === 'followup' ? pickPartForQuestion(parts, ask) : 0
   const chosen: MaskedPage[] = task === 'followup' ? (parts[partIndex] ?? first) : []
+  // The advocate's optional focus on a summary: masked with the same register map as the pages and read again by the
+  // guard, so a hidden name never leaves in it. Absent (or another task) and nothing below changes.
+  const rawFocus = task === 'summary' && typeof args.focus === 'string' ? args.focus.trim() : ''
+  let maskedFocus: string | null = null
+  if (rawFocus.length > 0) {
+    if (rawFocus.length > MAX_FOCUS_CHARS) return refused('focus_too_long', REFUSED.focus_too_long)
+    maskedFocus = maskQuestion(rawFocus, masked.map).text
+    if (findUnmasked(maskedFocus, masked.map).length > 0) return refused('unmasked', REFUSED.unmasked)
+  }
+  const focusField = maskedFocus === null ? {} : { focus: maskedFocus }
   // Every page that would be sent, in the order it would be sent, before the first call.
   const approving: MaskedPage[] = task === 'followup' ? chosen : parts.flat()
 
@@ -219,6 +230,7 @@ export const runReading: RunReading = async (args, deps) => {
         part: { index, count: parts.length },
         pages: (parts[index] ?? []).map(wirePage),
         ...reference,
+        ...(task === 'summary' ? focusField : {}),
         ...language,
       })
       // What the earlier parts gave was read and counted: it stays in the result that is marked not complete, also when
@@ -241,6 +253,7 @@ export const runReading: RunReading = async (args, deps) => {
         pages: [],
         partResults: outputs,
         purpose: task,
+        ...(task === 'summary' ? focusField : {}),
         ...language,
       })
       if (!joined.ok && joined.cut === true) {

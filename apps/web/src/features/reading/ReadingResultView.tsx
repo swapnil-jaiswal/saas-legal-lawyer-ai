@@ -22,7 +22,7 @@ import { EmptyState } from '../../ui/EmptyState';
 // The order the headings print in: the summary headings, then the review headings, then the answer of a follow-up. A
 // point whose heading is not one of these (only a damaged stored result can carry one) prints under the last name, so
 // no point is ever dropped from the screen.
-const HEADING_ORDER: readonly PointHeading[] = ['facts', 'issues', 'findings', 'order', 'admitted', 'denied',
+const HEADING_ORDER: readonly PointHeading[] = ['ratio', 'facts', 'issues', 'findings', 'order', 'admitted', 'denied',
   'unanswered', 'contradiction', 'missing_document', 'citation_to_check', 'answer']
 const OTHER_HEADING = 'reading_result.heading.other'
 const headingKey = (heading: string): string =>

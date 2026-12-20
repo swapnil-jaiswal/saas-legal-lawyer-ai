@@ -44,6 +44,7 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.reference_place': { en: 'In the second paper: {places}', hi: 'दूसरे काग़ज़ में: {places}' },
 
   // Every heading a point can carry.
+  'reading_result.heading.ratio': { en: 'Ratio for your point', hi: 'आपके बिंदु का निर्णायक आधार' },
   'reading_result.heading.facts': { en: 'Facts', hi: 'तथ्य' },
   'reading_result.heading.issues': { en: 'Issues', hi: 'विवाद के बिंदु' },
   'reading_result.heading.findings': { en: 'Findings', hi: 'निष्कर्ष' },

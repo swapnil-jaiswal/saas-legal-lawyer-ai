@@ -6,7 +6,8 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, FC, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
-import { MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { maskQuestion } from '@arzi/core/reading/docMask'
 import { previewMask } from '@arzi/core/masking'
 import type { MaskMap } from '@arzi/core/masking'
 import type { ReadingPanelProps } from '../../contractReading'
@@ -256,6 +257,8 @@ export function ReadingPanel({
     word: useId(),
     wordHint: useId(),
     task: useId(),
+    focus: useId(),
+    focusHint: useId(),
     sent: useId(),
   }
   const [doc, setDoc] = useState<ReadDocument | null>(null)
@@ -271,6 +274,7 @@ export function ReadingPanel({
   // Bumped for every pick of a second paper, so a read that finishes after Cancel or a return to Summary is dropped.
   const refPick = useRef(0)
   const [word, setWord] = useState('')
+  const [focus, setFocus] = useState('')
   const [docHidden, setDocHidden] = useState<string[]>([])
   const [task, setTask] = useState<'summary' | 'review'>('summary')
   // What the preview showed for the state it was shown in. Any change to the file, the hidden words or the task drops
@@ -336,6 +340,17 @@ export function ReadingPanel({
     : JSON.stringify([task, surnames, numberWarnings, shown.pages, refShown === null ? null : refShown.pages, shownRev]))
   // A document whose failed run was the last one may be tried again on the last unit of the month, with a new tick.
   const retrySame = shared.retryDoc !== null && shared.retryDoc === doc
+  // The focus as it will go out, masked with the preview's own map: shown with the pages, never kept here.
+  const focusText = focus.trim()
+  const previewMap = refShown?.maskMap ?? shown?.maskMap
+  let shownFocus: string | null = null
+  if (task === 'summary' && focusText !== '' && previewMap !== undefined) {
+    try {
+      shownFocus = maskQuestion(focusText, previewMap).text
+    } catch {
+      shownFocus = null
+    }
+  }
   const refReady = task !== 'review' || refDoc === null || refShown !== null
   const canConfirm = doc !== null && shown !== null && refReady && !stillUnmasked && !nothingToSend && !overLimit
     && !refOverLimit && !refTooLong && !waiting && (!monthSpent || retrySame) && !checked.waits
@@ -451,7 +466,8 @@ export function ReadingPanel({
 
   const confirm = (): void => {
     if (!canConfirm || doc === null) return
-    onRun({ doc, docHidden, task, ...(task === 'review' && refDoc !== null ? { refDoc } : {}) })
+    onRun({ doc, docHidden, task, ...(task === 'summary' && focusText !== '' ? { focus: focusText } : {}),
+      ...(task === 'review' && refDoc !== null ? { refDoc } : {}) })
   }
 
   const cancel = (): void => {
@@ -459,6 +475,7 @@ export function ReadingPanel({
     setFailure(null)
     setDocHidden([])
     setWord('')
+    setFocus('')
     setTask('summary')
     setChosenName(null)
     clearRef()
@@ -546,6 +563,27 @@ export function ReadingPanel({
             </span>
             <p style={hintStyle}>{t(task === 'summary' ? 'reading.task.summary_hint' : 'reading.task.review_hint')}</p>
           </div>
+
+          {task === 'summary' ? (
+            <div style={fieldStyle}>
+              <label style={labelStyle} htmlFor={ids.focus}>
+                {t('reading.focus_label')}
+              </label>
+              <textarea
+                id={ids.focus}
+                style={controlStyle}
+                rows={2}
+                maxLength={MAX_FOCUS_CHARS}
+                value={focus}
+                aria-describedby={ids.focusHint}
+                disabled={waiting}
+                onChange={(event) => setFocus(event.target.value)}
+              />
+              <span id={ids.focusHint} style={hintStyle}>
+                {t('reading.focus_hint', { max: MAX_FOCUS_CHARS })}
+              </span>
+            </div>
+          ) : null}
 
           {task === 'review' ? (
             <div style={fieldStyle}>
@@ -670,6 +708,12 @@ export function ReadingPanel({
                       </li>
                     ))}
                   </ul>
+                </div>
+              ) : null}
+              {shownFocus !== null ? (
+                <div>
+                  <p style={pageLabelStyle}>{t('reading.focus_preview')}</p>
+                  <p style={maskedTextStyle}>{shownFocus}</p>
                 </div>
               ) : null}
               {shown.pages.length === 0 ? (

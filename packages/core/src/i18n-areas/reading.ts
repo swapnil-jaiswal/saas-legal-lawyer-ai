@@ -43,6 +43,17 @@ export const readingWords: UiCatalogue = {
     en: 'What the other side claims in this paper, checked against the paper itself.',
     hi: 'इस काग़ज़ में दूसरे पक्ष के दावे, काग़ज़ से ही मिलाकर जाँचे गए।',
   },
+  // An optional focus for a summary: the nature of the suit, so the ratio on that point comes first.
+  'reading.focus_label': {
+    en: 'What is your case about? (the nature of your suit or the point you need)',
+    hi: 'आपका मामला किस बारे में है? (वाद की प्रकृति या आपका आवश्यक बिंदु)',
+  },
+  'reading.focus_hint': {
+    en: 'Optional, up to {max} characters. When given, the summary starts with the ratio on this point.',
+    hi: 'वैकल्पिक, अधिकतम {max} अक्षर। देने पर सारांश इस बिंदु पर निर्णायक आधार से शुरू होता है।',
+  },
+  'reading.focus_preview': { en: 'Your case (masked)', hi: 'आपका मामला (छिपा हुआ)' },
+
   // Decision 10: an optional second paper under Review only, compared with the first. The Hindi waits for a check by
   // a native speaker, as every other key in this area does.
   'reading.reference_label': { en: 'Second paper to compare (optional)', hi: 'तुलना के लिए दूसरा काग़ज़ (वैकल्पिक)' },
