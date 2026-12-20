@@ -72,6 +72,11 @@ describe('dictation words', () => {
     }
   })
 
+  it('names the foot Undo for the box it undoes in both languages', () => {
+    expect(translate('en', 'dictation.bar.undo_insert_into')).toBe('Undo insert into {label}')
+    expect(translate('hi', 'dictation.bar.undo_insert_into')).toBe('{label} में जोड़ना वापस लें')
+  })
+
   it('tells the advocate to stop first for a retry or drop while the microphone is still on, in both languages', () => {
     expect(translate('en', 'dictation.error.still_recording')).toBe('Stop first, then try that part again.')
     expect(translate('hi', 'dictation.error.still_recording')).toBe('पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।')

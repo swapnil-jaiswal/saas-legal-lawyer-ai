@@ -9,7 +9,7 @@ import type { CSSProperties, FC } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../i18n/language'
 import { useDictationBar } from './dictationBar'
-import { dictationBoxes } from './dictationBoxes'
+import { typingInOtherField } from './dictationFields'
 import { FOOT_BARS, readFootOffset, useTouchScreen } from './dictationScreen'
 import type { FootOffset } from './dictationScreen'
 
@@ -23,21 +23,6 @@ const UNDO_MS = 5000
  */
 const readDraftFront = (): boolean =>
   typeof document !== 'undefined' && document.body.dataset.draftFront !== 'off'
-
-/**
- * True when the focus is in a field the advocate types in that is not a Dictate box: the mic was tapped from a box
- * Dictate cannot write in. The dictation bar's own fields do not count.
- */
-const typingInOtherField = (): boolean => {
-  const el = typeof document === 'undefined' ? null : document.activeElement
-  if (!(el instanceof HTMLElement) || el === document.body) return false
-  if (dictationBoxes.has(el) || el.closest('.dictation-bar') !== null) return false
-  if (el instanceof HTMLTextAreaElement) return true
-  if (el instanceof HTMLInputElement) {
-    return !['button', 'checkbox', 'radio', 'submit', 'reset', 'file', 'range', 'color', 'image', 'hidden'].includes(el.type)
-  }
-  return el.isContentEditable
-}
 
 export interface DictationMicButtonProps {
   /** The id of the header line that names the box ("Dictate into …"), read as the mic's description. */
@@ -136,9 +121,16 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   const canUndo = bar !== null && bar.canUndo
   // A second Insert in a row keeps canUndo true, so the window also restarts on each new record (AJ M1).
   const undoSerial = bar === null ? 0 : (bar.undoSerial ?? 0)
+  // No Undo beside the mic when the record's box is no longer on the page (its element is not connected).
+  const undoOnPage = bar === null || bar.undoBoxConnected !== false
+  const undoOffered = canUndo && undoOnPage
   const [undoShown, setUndoShown] = useState(false)
+  const micRef = useRef<HTMLButtonElement | null>(null)
+  const undoRef = useRef<HTMLButtonElement | null>(null)
+  /** True while the foot Undo holds keyboard focus, so removing it hands focus to the mic, never to <body>. */
+  const undoHadFocusRef = useRef(false)
   useEffect(() => {
-    if (!canUndo) {
+    if (!undoOffered) {
       setUndoShown(false)
       return undefined
     }
@@ -149,7 +141,13 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     return () => {
       clearTimeout(id)
     }
-  }, [canUndo, undoSerial])
+  }, [undoOffered, undoSerial])
+  const showUndo = undoShown && undoOffered
+  useEffect(() => {
+    if (showUndo || !undoHadFocusRef.current) return
+    undoHadFocusRef.current = false
+    micRef.current?.focus()
+  }, [showUndo])
 
   // A box chosen after a nudge takes the nudge away.
   const hasTarget = bar !== null && bar.target !== null
@@ -165,6 +163,10 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   } as CSSProperties
   const nudgeText =
     nudge === 'not_a_box' ? t('dictation.mic.not_a_box') : t(touch ? 'dictation.mic.no_box_touch' : 'dictation.mic.no_box')
+  // The foot Undo names the box it undoes, so on a phone the header's "Undo insert" and this one differ.
+  const undoBoxLabel = bar.undoLabel ?? (bar.target === null ? '' : bar.target.label)
+  const undoLabel = undoBoxLabel === '' ? t('dictation.bar.this_box') : undoBoxLabel
+  const undoName = t('dictation.bar.undo_insert_into', { label: undoLabel })
 
   const mic = (
     <div
@@ -180,10 +182,18 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
           {nudgeText}
         </p>
       ) : null}
-      {undoShown && canUndo ? (
+      {showUndo ? (
         <button
+          ref={undoRef}
           type="button"
           className="dictation-mic__undo"
+          aria-label={undoName}
+          onFocus={() => {
+            undoHadFocusRef.current = true
+          }}
+          onBlur={() => {
+            undoHadFocusRef.current = false
+          }}
           onMouseDown={(event) => {
             // Keeps focus and the caret in the advocate's box.
             event.preventDefault()
@@ -197,6 +207,7 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
         </button>
       ) : null}
       <button
+        ref={micRef}
         type="button"
         className="dictation-mic__button"
         disabled={writing}

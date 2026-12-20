@@ -212,7 +212,12 @@ The prompts are records in the private `ARZI_PROMPTS` namespace, one record per 
     prompt:section.stay_application                           prompt:section.stay_affidavit
     prompt:revise
     prompt:support_check
+    prompt:reading.summary       prompt:reading.review         prompt:reading.followup
+    prompt:reading.join
     prompt:system.language.hi     (added to the system text of every Hindi draft and revision)
+
+The four reading prompts are `light` tier. `reading.join` is the one the `reading_join` task reads; the other three
+are read by the `reading_summary`, `reading_review` and `reading_followup` tasks.
 
 Each value is one JSON object:
 

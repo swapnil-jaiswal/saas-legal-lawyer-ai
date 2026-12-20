@@ -5,7 +5,7 @@
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
 import { announcementText } from '@arzi/core/announcement'
-import { OVERRIDE_FIELDS, announcementUntilAllowed } from '@arzi/core/apiAdminLater'
+import { OVERRIDE_FIELDS } from '@arzi/core/apiAdminLater'
 import type { AdminActResponse } from '@arzi/core/apiAdmin'
 import type {
   AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminRefusalsResponse, AdminSetOverrideResponse,
@@ -22,8 +22,9 @@ import {
  *  refusals {email}; errors {}; set-override {email, override, idempotencyId} with override's keys among
  *  OVERRIDE_FIELDS and each value a non-negative safe integer; announce {text, idempotencyId} or
  *  {text, idempotencyId, until} with text passing announcementText (packages/core/src/announcement.ts, which also
- *  trims it) and until a positive safe integer (its allowed day is checked against the request clock in
- *  handleAdminLater; a clear, text '', ignores and drops until). email is lowercased; idempotencyId a UUID. */
+ *  trims it) and until a positive safe integer (its allowed day is checked by the ledger, after the repeat lookup,
+ *  against the request clock; a clear, text '', ignores and drops until whatever it is). email is lowercased;
+ *  idempotencyId a UUID. */
 export type LaterBody =
   | { path: 'refusals'; email: string }
   | { path: 'errors' }
@@ -67,18 +68,14 @@ export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody |
       if (typeof body.text !== 'string') return null
       const idempotencyId = idOf(body.idempotencyId)
       if (idempotencyId === null) return null
-      let until: number | undefined
-      if (withUntil) {
-        if (typeof body.until !== 'number' || !Number.isSafeInteger(body.until) || body.until <= 0) return null
-        until = body.until
-      }
       const text = announcementText(body.text)
       if (text === null) return null
-      // A clear (text '') ignores until: no end date is stored with it and none is handed to the ledger.
+      // A clear (text '') ignores until whatever was sent with it: no end date is stored with it and none is
+      // handed to the ledger, so a malformed until beside an empty text is not a bad body.
       if (text === '') return { path: 'announce', text, idempotencyId }
-      return until === undefined
-        ? { path: 'announce', text, idempotencyId }
-        : { path: 'announce', text, idempotencyId, until }
+      if (!withUntil) return { path: 'announce', text, idempotencyId }
+      if (typeof body.until !== 'number' || !Number.isSafeInteger(body.until) || body.until <= 0) return null
+      return { path: 'announce', text, idempotencyId, until: body.until }
     }
   }
 }
@@ -111,12 +108,8 @@ export async function handleAdminLater(
   }
   if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
   const nowMs = deps.auth.nowMs()
-  // An end date must be the last millisecond of an IST day from today through 366 days ahead; a bad one is refused
-  // like any other bad body, before the ledger is called. A clear carries no until (parseLaterBody drops it).
-  if (parsed.path === 'announce' && parsed.text !== '' && parsed.until !== undefined
-    && !announcementUntilAllowed(parsed.until, nowMs)) {
-    return fail('bad_request', MESSAGES.badRequest)
-  }
+  // The until day window is checked in the ledger after its idempotency lookup: a retry of an applied announce
+  // whose end day has since passed answers repeat, while a first call with a bad day is refused bad_request.
 
   if (parsed.path === 'refusals') {
     const limits = limitsAt(env, new Date(nowMs))

@@ -230,6 +230,21 @@ describe('DictationReviewBar', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Writing what you said…')
   })
 
+  it('decides the empty no-speech box from the error key, not from the translated sentence (HR-opus L2)', () => {
+    const noSpeech =
+      'Nothing was heard. Check that the microphone is not muted or used by another app, then press Dictate to try again.'
+    // Any other error that happens to reuse those words still keeps the words' box to check.
+    const other = renderBar(
+      makeBar({ phase: 'error', errorText: noSpeech, errorKey: 'dictation.error.mic_denied' }),
+      { force: true },
+    )
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toBeInTheDocument()
+    other.unmount()
+    // The no-speech key itself hides the empty box.
+    renderBar(makeBar({ phase: 'error', errorText: noSpeech, errorKey: 'dictation.error.no_speech' }), { force: true })
+    expect(screen.queryByRole('textbox', { name: 'Dictated text to check' })).toBeNull()
+  })
+
   it('binds the one editable textarea to text/setText', () => {
     const bar = makeBar({ phase: 'review', text: 'pehla hissa' })
     renderBar(bar, { force: true })

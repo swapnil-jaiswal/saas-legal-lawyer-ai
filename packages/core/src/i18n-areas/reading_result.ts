@@ -50,14 +50,16 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.heading.denied': { en: 'Denied', hi: 'इनकार किया गया' },
   'reading_result.heading.unanswered': { en: 'Not answered', hi: 'जवाब नहीं दिया गया' },
   'reading_result.heading.contradiction': { en: 'Contradictions', hi: 'आपसी विरोध' },
-  'reading_result.heading.missing_document': { en: 'Documents not mentioned', hi: 'जिन दस्तावेज़ों का ज़िक्र नहीं' },
+  'reading_result.heading.missing_document': { en: 'Missing documents', hi: 'छूटे हुए दस्तावेज़' },
   'reading_result.heading.citation_to_check': { en: 'Citations to check', hi: 'जाँचने योग्य हवाले' },
   'reading_result.heading.answer': { en: 'Answer', hi: 'जवाब' },
   'reading_result.heading.other': { en: 'Other points', hi: 'दूसरे बिंदु' },
+  // Under a review heading with no point: the heading still stands and says so in one muted line.
+  'reading_result.heading_empty': { en: 'Nothing was found under this heading.', hi: 'इस शीर्षक के अंतर्गत कुछ नहीं मिला।' },
 
   // What a result is: the first one and the follow-up answers after it.
   'reading_result.kind.summary': { en: 'Summary', hi: 'सार' },
-  'reading_result.kind.review': { en: 'Review', hi: 'समीक्षा' },
+  'reading_result.kind.review': { en: "Review of the other side's draft", hi: 'दूसरे पक्ष के मसौदे की समीक्षा' },
   'reading_result.kind.followup': { en: 'Follow-up answer', hi: 'पूछे गए सवाल का जवाब' },
   'reading_result.your_question': { en: 'Your question: {question}', hi: 'आपका सवाल: {question}' },
   'reading_result.looked_at': { en: 'Looked at {places}', hi: '{places} देखे गए' },

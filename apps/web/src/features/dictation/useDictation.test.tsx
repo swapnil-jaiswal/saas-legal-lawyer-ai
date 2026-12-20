@@ -1877,6 +1877,45 @@ describe('useDictation', () => {
     ]);
   });
 
+  it('wipes a late piece\'s bytes on the generation mismatch after discard or halt', async () => {
+    for (const act_ of ['discard', 'halt'] as const) {
+      const { host, hook } = setup(async () => ok('never', 30));
+      await act(async () => {
+        await hook.result.current.start();
+      });
+      act(() => {
+        if (act_ === 'discard') hook.result.current.discard();
+        else hook.result.current.halt();
+      });
+      const stale = piece(7);
+      await act(async () => {
+        host.emit(stale);
+        await flush();
+      });
+      expect(Array.from(stale.bytes), act_).toEqual([0, 0, 0, 0]);
+      expect(hook.result.current.text).toBe('');
+      hook.unmount();
+    }
+  });
+
+  it('wipes a piece handed to an unmounted hook that is no longer closing', async () => {
+    const { host, hook } = setup(async () => ok('never', 30));
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      await hook.result.current.stop();
+      await flush();
+    });
+    hook.unmount();
+    const late = piece(8);
+    await act(async () => {
+      host.emit(late);
+      await flush();
+    });
+    expect(Array.from(late.bytes)).toEqual([0, 0, 0, 0]);
+  });
+
   it('drops an unreadable or readable final piece reported after the advocate discarded or the queue was halted', async () => {
     for (const act_ of ['discard', 'halt'] as const) {
       const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: 'signed_out' }));

@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import type { AdminOverviewResponse, AdvocateRow } from '@arzi/core/apiAdmin';
 import type {
-  AdminAnnounceResponse, AdminErrorsResponse, AdminRefusalsResponse, AdminSetOverrideResponse,
+  AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminRefusalsResponse, AdminSetOverrideResponse,
 } from '@arzi/core/apiAdminLater';
 import type { AdminCall, AdminAppProps, AdminClient } from '../contractAdmin';
 import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
@@ -52,10 +52,18 @@ const ERRORS: AdminErrorsResponse = {
 };
 
 const ANNOUNCED_UNTIL = Date.UTC(2030, 0, 16, 18, 29, 59, 999);
+const ANNOUNCED_TEXT = 'Office closed on Monday.';
+const NEW_TEXT = 'Court holiday on Friday.';
+const NEW_UNTIL = Date.UTC(2030, 0, 20, 18, 29, 59, 999);
 const ERRORS_ANNOUNCED: AdminErrorsResponse = {
   days: ERRORS.days,
-  announcement: { text: 'Office closed on Monday.', until: ANNOUNCED_UNTIL },
+  announcement: { text: ANNOUNCED_TEXT, until: ANNOUNCED_UNTIL },
 };
+const errorsAnnounced = (): Promise<AdminCall<AdminErrorsResponse>> => ok(ERRORS_ANNOUNCED);
+const appliedAnnounce = (_req: AdminAnnounceRequest): Promise<AdminCall<AdminAnnounceResponse>> =>
+  ok({ result: 'applied' as const, before: ANNOUNCED_TEXT, after: NEW_TEXT });
+const repeatedAnnounce = (_req: AdminAnnounceRequest): Promise<AdminCall<AdminAnnounceResponse>> =>
+  ok({ result: 'repeat' as const, before: ANNOUNCED_TEXT, after: NEW_TEXT });
 
 const REFUSALS: AdminRefusalsResponse = {
   email: EMAIL,
@@ -137,13 +145,61 @@ describe('AdminApp: later sections', () => {
     render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
     expect(await screen.findByText('Reading the current announcement…')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Announcement' })).toBeNull();
-    answer({ ok: false, kind: 'unavailable', status: 503 } as unknown as AdminCall<AdminErrorsResponse>);
+    answer({ ok: false, kind: 'refused', status: 503, code: 'internal' });
     expect(await screen.findByText(/The current announcement could not be read/)).toBeInTheDocument();
+    // The 503 refused answer goes through codeMessage: its server-failure line shows under Errors.
+    expect(screen.getByText('The change did not go through. Try again.')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Announcement' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Set' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     const input = await screen.findByRole('textbox', { name: 'Announcement' });
     await waitFor(() => expect(input).toHaveValue('Office closed on Monday.'));
+  });
+
+  it('after Set, Audit then Back the editor shows the new text and end date (AH L1)', async () => {
+    const c = makeClient();
+    const announce = vi.fn(appliedAnnounce);
+    const l = makeLater({ errors: vi.fn(errorsAnnounced), announce });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
+    const input = await screen.findByRole('textbox', { name: 'Announcement' });
+    await waitFor(() => expect(input).toHaveValue(ANNOUNCED_TEXT));
+    expect(screen.getByLabelText('Show until')).toHaveValue('2030-01-16');
+    fireEvent.change(input, { target: { value: NEW_TEXT } });
+    fireEvent.change(screen.getByLabelText('Show until'), { target: { value: '2030-01-20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+    expect(announce.mock.calls[0]?.[0]).toMatchObject({ text: NEW_TEXT, until: NEW_UNTIL });
+    await userEvent.click(screen.getByRole('button', { name: 'Audit' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    const reopened = await screen.findByRole('textbox', { name: 'Announcement' });
+    expect(reopened).toHaveValue(NEW_TEXT);
+    expect(screen.getByLabelText('Show until')).toHaveValue('2030-01-20');
+    expect(screen.getByText(/Shown until 20 Jan 2030/)).toBeInTheDocument();
+    expect(screen.queryByText('Current: Office closed on Monday.')).toBeNull();
+  });
+
+  it('a repeated announce answer reads the stored announcement again instead of trusting its old text (RV L3)', async () => {
+    const c = makeClient();
+    const announce = vi.fn(repeatedAnnounce);
+    const STORED = 'Stored by the latest change.';
+    const errors = vi.fn(errorsAnnounced)
+      .mockImplementationOnce(errorsAnnounced)
+      .mockImplementationOnce(async () => {
+        const first = await errorsAnnounced();
+        return first.ok ? { ...first, value: { ...first.value, announcement: { text: STORED } } } : first;
+      });
+    const l = makeLater({ errors, announce });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
+    const input = await screen.findByRole('textbox', { name: 'Announcement' });
+    await waitFor(() => expect(input).toHaveValue(ANNOUNCED_TEXT));
+    fireEvent.change(input, { target: { value: NEW_TEXT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(errors).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole('button', { name: 'Audit' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    const reopened = await screen.findByRole('textbox', { name: 'Announcement' });
+    await waitFor(() => expect(reopened).toHaveValue(STORED));
   });
 
   it('without the later client renders no Errors section, no Announcement form and asks for nothing', async () => {

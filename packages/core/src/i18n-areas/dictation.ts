@@ -126,10 +126,13 @@ export const dictationWords: UiCatalogue = {
   'dictation.bar.retry_gap': { en: 'Retry (counts again)', hi: 'फिर कोशिश करें (फिर गिना जाएगा)' },
   'dictation.bar.type_instead': { en: 'Type instead', hi: 'इसके बजाय टाइप करें' },
   'dictation.bar.insert_into': { en: 'Insert into {label}', hi: '{label} में जोड़ें' },
-  // Phone review bar: one short line above the transcript, one short row, and Undo at the foot after Insert.
+  // Phone review bar: one short line above the transcript saying where the words go, one short row, and the
+  // foot mic's Undo beside the mic after Insert (never in the bar).
   'dictation.bar.into': { en: 'Into {label}', hi: '{label} में' },
   'dictation.bar.dictate_more': { en: 'Dictate more', hi: 'और बोलकर लिखें' },
   'dictation.bar.undo_insert': { en: 'Undo insert', hi: 'जोड़ना वापस लें' },
+  // The foot Undo beside the mic names the box it undoes, so a phone has no two controls with the same name.
+  'dictation.bar.undo_insert_into': { en: 'Undo insert into {label}', hi: '{label} में जोड़ना वापस लें' },
   'dictation.bar.jump_latest': { en: 'Jump to latest', hi: 'नवीनतम पर जाएँ' },
   'dictation.bar.text_label': { en: 'Dictated text to check', hi: 'जाँचने के लिए बोलकर लिखा पाठ' },
 

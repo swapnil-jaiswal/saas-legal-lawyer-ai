@@ -109,18 +109,43 @@ describe('ledgerOverride: keys, reading and applying', () => {
     const two: Limits = { ...limits, overrideMaxFactor: 2 }
     expect(checkOverride({ draftsPerMonth: 4, secondsPerDayPerAccount: 120 }, two, dictationLimits)).toBeNull()
     expect(checkOverride({ draftsPerMonth: 5 }, two, dictationLimits)).toBe('too_high')
-    expect(checkOverride({ secondsPerDayPerAccount: 121 }, two, dictationLimits)).toBe('too_high')
     expect(applyOverride(two, { draftsPerMonth: 100 }).draftsPerMonth).toBe(4)
+    // The dictation field is judged by the dictation limits' own factor (here the default 4), not limits' 2.
+    expect(checkOverride({ secondsPerDayPerAccount: 240 }, two, dictationLimits)).toBeNull()
+    expect(checkOverride({ secondsPerDayPerAccount: 241 }, two, dictationLimits)).toBe('too_high')
     const twoDictation: DictationLimits = { ...dictationLimits, overrideMaxFactor: 2 }
+    expect(checkOverride({ secondsPerDayPerAccount: 120 }, two, twoDictation)).toBeNull()
+    expect(checkOverride({ secondsPerDayPerAccount: 121 }, two, twoDictation)).toBe('too_high')
     expect(applyOverride(twoDictation, { secondsPerDayPerAccount: 1000 }).secondsPerDayPerAccount).toBe(120)
     const six: Limits = { ...limits, overrideMaxFactor: 6 }
-    expect(checkOverride({ draftsPerMonth: 12, secondsPerDayPerAccount: 360 }, six, dictationLimits)).toBeNull()
+    expect(checkOverride({ draftsPerMonth: 12, secondsPerDayPerAccount: 240 }, six, dictationLimits)).toBeNull()
+    expect(checkOverride({ secondsPerDayPerAccount: 241 }, six, dictationLimits)).toBe('too_high')
     expect(checkOverride({ draftsPerMonth: 13 }, six, dictationLimits)).toBe('too_high')
     expect(applyOverride(six, { draftsPerMonth: 100 }).draftsPerMonth).toBe(12)
+    const sixDictation: DictationLimits = { ...dictationLimits, overrideMaxFactor: 6 }
+    expect(checkOverride({ secondsPerDayPerAccount: 360 }, six, sixDictation)).toBeNull()
+    expect(checkOverride({ secondsPerDayPerAccount: 361 }, six, sixDictation)).toBe('too_high')
     // Dictation limits carry the factor on their own path too.
-    expect(applyOverride({ ...dictationLimits, overrideMaxFactor: 6 }, { secondsPerDayPerAccount: 1000 }))
-      .toEqual({ ...dictationLimits, overrideMaxFactor: 6, secondsPerDayPerAccount: 360 })
+    expect(applyOverride(sixDictation, { secondsPerDayPerAccount: 1000 }))
+      .toEqual({ ...sixDictation, secondsPerDayPerAccount: 360 })
   })
+
+  it('checkOverride reads the dictation cap factor from dictationLimits, the same limits the claims use (AG LOW 4)',
+    () => {
+      // A partly parsed pair: limits says 6x, dictationLimits carries no factor (the default 4x). The dictation claim
+      // caps at 4 x base, so checkOverride must refuse above that, not accept 6x.
+      const six: Limits = { ...limits, overrideMaxFactor: 6 }
+      const base: DictationLimits = { secondsPerDayPerAccount: 1800, secondsPerDayTotal: 36_000 }
+      expect(checkOverride({ secondsPerDayPerAccount: 7200 }, six, base)).toBeNull()
+      expect(checkOverride({ secondsPerDayPerAccount: 7201 }, six, base)).toBe('too_high')
+      expect(checkOverride({ secondsPerDayPerAccount: 10_800 }, six, { ...base, overrideMaxFactor: 6 })).toBeNull()
+      expect(checkOverride({ secondsPerDayPerAccount: 10_801 }, six, { ...base, overrideMaxFactor: 6 })).toBe('too_high')
+      // Each field takes the factor of its own parsed limits object.
+      const two: Limits = { ...limits, overrideMaxFactor: 2 }
+      const sixBase = { ...base, overrideMaxFactor: 6 }
+      expect(checkOverride({ draftsPerMonth: 4, secondsPerDayPerAccount: 10_800 }, two, sixBase)).toBeNull()
+      expect(checkOverride({ draftsPerMonth: 5, secondsPerDayPerAccount: 10_800 }, two, sixBase)).toBe('too_high')
+    })
 
   it('lowering the factor below a stored override keeps the stored value and caps it when read', () => {
     const stored = { draftsPerMonth: 10 }

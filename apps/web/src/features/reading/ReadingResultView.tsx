@@ -29,6 +29,10 @@ const headingKey = (heading: string): string =>
   HEADING_ORDER.includes(heading as PointHeading) ? `reading_result.heading.${heading}` : OTHER_HEADING
 
 const ALL_HEADINGS: readonly string[] = [...HEADING_ORDER, 'other']
+// The six headings a review answers under, in the order they print. In a review result every one of them stands, and
+// a heading with no point says so in one muted line, so a silent category never looks like a checked one.
+const REVIEW_HEADINGS: readonly PointHeading[] = ['admitted', 'denied', 'unanswered', 'contradiction',
+  'missing_document', 'citation_to_check']
 
 // ---- Places ----
 // The numbers of a list of places in one kind, smallest first, once each: "4 and 9", "4, 9 and 12".
@@ -132,24 +136,30 @@ const askTextStyle = { ...pageStyle, margin: '0 0 8px', padding: '8px 10px', whi
 const foldedStyle = { ...pageStyle, margin: '0 0 8px' }
 const earlierStyle = { ...pageStyle, margin: '0 0 10px', fontWeight: 600 as const, overflowWrap: 'anywhere' as const }
 
-const ResultPoints: FC<{ t: ReadingResultViewProps['t']; points: readonly ReadingPoint[] }> = ({ t, points }) => (
+const ResultPoints: FC<{ t: ReadingResultViewProps['t']; points: readonly ReadingPoint[]; review?: boolean }> =
+  ({ t, points, review = false }) => (
   <>
     {ALL_HEADINGS.map((heading) => {
       const ofHeading = points.filter((point) => headingKey(point.heading) === `reading_result.heading.${heading}`)
-      if (ofHeading.length === 0) return null
+      const emptyReview = review && REVIEW_HEADINGS.includes(heading as PointHeading)
+      if (ofHeading.length === 0 && !emptyReview) return null
       return (
         <div key={heading}>
           <h4 className="section-title" style={subHeadingStyle}>{t(`reading_result.heading.${heading}`)}</h4>
-          <ul style={listStyle}>
-            {ofHeading.map((point, index) => (
-              <li key={`${heading}-${index}`} style={itemStyle}>
-                <p className="sheet-text" style={lineStyle}>{point.text}</p>
-                <p className="muted" style={lineStyle}>{describePlaces(t, [point.ref])}</p>
-                <p className="muted" style={lineStyle}>{t('reading_result.quote')}</p>
-                <blockquote className="sheet-text" style={quoteStyle}>{point.quote}</blockquote>
-              </li>
-            ))}
-          </ul>
+          {ofHeading.length === 0 ? (
+            <p className="muted" style={lineStyle}>{t('reading_result.heading_empty')}</p>
+          ) : (
+            <ul style={listStyle}>
+              {ofHeading.map((point, index) => (
+                <li key={`${heading}-${index}`} style={itemStyle}>
+                  <p className="sheet-text" style={lineStyle}>{point.text}</p>
+                  <p className="muted" style={lineStyle}>{describePlaces(t, [point.ref])}</p>
+                  <p className="muted" style={lineStyle}>{t('reading_result.quote')}</p>
+                  <blockquote className="sheet-text" style={quoteStyle}>{point.quote}</blockquote>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )
     })}
@@ -275,8 +285,9 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
               <Icon name="list" size={18} />
               {t('reading_result.points')}
             </h3>
-            {result.points.length === 0 ? <EmptyState icon="list" text={t('reading_result.no_points')} />
-              : <ResultPoints t={t} points={result.points} />}
+            {result.points.length === 0 && result.task !== 'review'
+              ? <EmptyState icon="list" text={t('reading_result.no_points')} />
+              : <ResultPoints t={t} points={result.points} review={result.task === 'review'} />}
           </section>
 
           {result.notFound.length > 0 ? (

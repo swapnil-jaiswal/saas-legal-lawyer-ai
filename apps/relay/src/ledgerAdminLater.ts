@@ -15,6 +15,7 @@ import {
   OVERRIDE_ACCOUNTS_MAX,
   OVERRIDE_FIELDS,
   OVERRIDE_MAX_FACTOR,
+  announcementUntilAllowed,
   type AdminErrorsResponse,
   type AdminRefusalsResponse,
   type LimitOverride,
@@ -324,6 +325,12 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
       { result: { ok: true, value, kvStep: done.kvStep }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
     )
+  }
+  // 2b. The announce end day window (last millisecond of an IST day from today through 366 days ahead) is checked
+  //     here, after the repeat lookup (AJ LOW / AG LOW 2): a retry of an applied announce whose end day has since
+  //     passed still answers repeat, while a first call with a bad day is bad_request and writes nothing.
+  if (op.act.act === 'announce' && op.act.until !== undefined && !announcementUntilAllowed(op.act.until, op.nowMs)) {
+    return refused('bad_request')
   }
   // 3. The rate counters, only for a first call.
   const rate = rateCheck(values, { sub: op.session.sub, nowMs: op.nowMs, use: 'act' })

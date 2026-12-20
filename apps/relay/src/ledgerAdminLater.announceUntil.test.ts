@@ -11,6 +11,9 @@ const DAY = '2030-01-15'
 const ACC = 'sub-1001'
 const ADMIN_EMAIL = ('admin' + '@' + 'example.com')
 const UNTIL = Date.UTC(2030, 0, 16, 18, 29, 59, 999)
+/** The last millisecond of an IST calendar day (23:59:59.999 IST), the only end instant the ledger allows. */
+const endOfIstDay = (year: number, month: number, day: number): number =>
+  Date.UTC(year, month - 1, day) + 86_400_000 - 330 * 60_000 - 1
 const ID = (n: number) => `0f0e0d0c-0b0a-4908-8706-0504030201${String(n).padStart(2, '0')}`
 const session: AdminSessionClaim = {
   email: ADMIN_EMAIL, sub: 'sub-admin', nonceHash: 'hash-1', tokenHash: 'token-1',
@@ -90,5 +93,36 @@ describe('announcement end date in the ledger', () => {
     expect('until' in (s.data.get(ANNOUNCEMENT_KEY) as Record<string, unknown>)).toBe(false)
     s.run(act(ID(5), { act: 'announce', text: '' }))
     expect(s.data.has(ANNOUNCEMENT_KEY)).toBe(false)
+  })
+
+  it('a retry of an applied announce answers repeat after its end day has passed (AJ LOW / AG LOW 2)', () => {
+    const s = store()
+    expect(s.run(act(ID(9), { act: 'announce', text: 'Office closed on Monday.', until: UNTIL })))
+      .toMatchObject({ ok: true, value: { result: 'applied' } })
+    // The same request (same id, same body hash, same until) is retried a minute after the end instant.
+    const later = UNTIL + 60_000
+    const lateSession: AdminSessionClaim = {
+      ...session, nonceHash: 'hash-late', tokenHash: 'token-late',
+      iatSec: Math.floor(later / 1000), expMs: later + 3_600_000, issuedAtMs: later,
+    }
+    const retry: AdminLaterOp = {
+      op: 'adminLaterAct', session: lateSession, nowMs: later, idempotencyId: ID(9),
+      bodyHash: 'h-' + ID(9), act: { act: 'announce', text: 'Office closed on Monday.', until: UNTIL },
+    }
+    expect(s.run(retry)).toMatchObject({
+      ok: true, value: { result: 'repeat', before: '', after: 'Office closed on Monday.' },
+    })
+    expect(s.auditRows()).toHaveLength(1)
+  })
+
+  it('a first announce with an end instant outside the allowed window is bad_request and writes nothing', () => {
+    const s = store()
+    const outside = [endOfIstDay(2030, 1, 14), endOfIstDay(2031, 1, 17), UNTIL - 1, NOW]
+    for (const until of outside) {
+      const before = JSON.stringify([...s.data].sort())
+      expect(s.run(act(ID(10), { act: 'announce', text: 'Office closed on Monday.', until })), String(until))
+        .toEqual({ ok: false, reason: 'bad_request' })
+      expect(JSON.stringify([...s.data].sort())).toBe(before)
+    }
   })
 })
