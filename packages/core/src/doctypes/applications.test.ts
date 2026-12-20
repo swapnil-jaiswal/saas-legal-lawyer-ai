@@ -121,7 +121,8 @@ describe('application definitions', () => {
     expect(d.title).toBe('Interim relief application')
     expect(d.limitationCheck).toBe(false)
     expect(d.dateFields).toEqual([])
-    expect(d.questions).toEqual([])
+    // Decision (p2-filed-under): every application asks the provision it is filed under first.
+    expect(d.questions.map((q) => q.key)).toEqual(['filed_under'])
     expect(d.sections.map((s) => s.key)).toEqual(['application', 'prayer', 'application_affidavit'])
     const prayer = d.sections.find((s) => s.key === 'prayer')!
     expect(prayer.source).toBe('model')
