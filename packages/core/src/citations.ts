@@ -99,7 +99,7 @@ const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, RE
 
 // Reporter first: AIR (also its online series) and ILR, plain or dotted (A.I.R., A. I. R.; never bare letters, which a plan or a table may hold), each with a year, an optional volume, reporter tokens and a page, so an ILR report
 // with a volume and a court abbreviation is taken whole.
-const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const REPORTER_FIRST_SOURCE = ['(?<![\\w/])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
 const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
@@ -129,12 +129,13 @@ const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
 // the bench part may be joined by a colon instead of a hyphen ("2031:AHC:LKO:1234"). A file number such as
 // 2098:GST:42 carries no court code, so it stays where it is.
 const NEUTRAL_GAP = SPACE + '*'
-const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + '[A-Z]{1,6}'
+// A bench code such as DB, LKO or DB2 carries at least one letter. A bare number after the case number is prose
+// (such as a dash and five weeks), never a bench part.
+const BENCH_CODE = '(?=[A-Z0-9]{0,5}[A-Z])[A-Z0-9]{1,6}'
+const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_CODE
 // A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
-// letter code, not a digit or a word token: a dash with optional spacing, or the court's colon form written
-// straight against the number. Punctuation followed by a number or a year stays prose.
-const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + DASH + NEUTRAL_GAP + '[A-Z]{1,6}(?![A-Za-z0-9])'
-  + '|:' + '[A-Z]{1,6}(?![A-Za-z0-9])'
+// whole token, never the start of a longer word.
+const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_CODE + '(?![A-Za-z0-9])'
 const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(?:INSC|[A-Z]{1,6}HC)' + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
   + '(?:' + NEUTRAL_TRAILING_BENCH + ')?'
@@ -143,9 +144,9 @@ const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_
 const NEUTRAL_CANONICAL = new RegExp(
   '(?<![\\w:])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(INSC|[A-Z]{1,6}HC)'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '([A-Z]{1,6}))?'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
   + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '(\\d{1,8})'
-  + '(?:((?:' + NEUTRAL_GAP + DASH + NEUTRAL_GAP + '|:))([A-Z]{1,6})(?![A-Za-z0-9]))?'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
   + '(?![\\d])', 'gi')
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.
@@ -203,7 +204,7 @@ const foldHindiReporters = (text: string): string =>
 // "S.C.C. OnLine".
 const hasTokenIn = (run: string, keys: ReadonlySet<string>): boolean => {
   if (typeof run !== 'string' || run.length === 0) return false
-  const words = run.split(/[ \t\u00A0]+/).filter((word) => word.length > 0)
+  const words = run.split(/(?=[(])|[ \t\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+/).filter((word) => word.length > 0)
   for (let i = 0; i < words.length; i += 1) {
     let joined = ''
     let raw = ''
@@ -542,8 +543,24 @@ export const citationKey = (c: string): string => normalizeCitation(plainDigits(
 // of the same report gives the same name.
 export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC' | 'LiveLaw' | 'ADJ' | 'neutral'
 export type ReportName = CitationReport
-const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)\b/
+const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)(?:\s*[-:]\s*[A-Z0-9]{1,6})?\s*:\s*\d{1,8}(?!\d)/
 const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
+const BRACKETED_YEAR_ANY = /[([]\s*(?:19|20)\d{2}\s*[)\]]/
+const BARE_YEAR_BRACKETED_VOLUME = /\b(?:19|20)\d{2}\s*\(\s*\d{1,6}\s*\)/
+// An ambiguous token (RD, ARC, ADJ) counts only in a citation shape: a round- or a square-bracketed year before it,
+// or a volume in round brackets after a bare year. A bare year alone or ordinary prose is never enough. The shape is
+// looked for in the same clause as the token, cut at a sentence stop.
+const shapedAmbiguousToken = (key: string, token: string): boolean => {
+  const pattern = new RegExp('\\b' + token + '\\b', 'g')
+  let match: RegExpExecArray | null = pattern.exec(key)
+  while (match !== null) {
+    const before = key.slice(0, match.index)
+    const clause = before.slice(Math.max(before.lastIndexOf('.'), before.lastIndexOf(';'), before.lastIndexOf('!'), before.lastIndexOf('?')) + 1)
+    if (BRACKETED_YEAR_ANY.test(clause) || BARE_YEAR_BRACKETED_VOLUME.test(clause)) return true
+    match = pattern.exec(key)
+  }
+  return false
+}
 const reportOfKey = (key: string): CitationReport | null => {
   if (key === '') return null
   if (REPORT_NEUTRAL_COLON.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
@@ -551,9 +568,9 @@ const reportOfKey = (key: string): CitationReport | null => {
   if (/\bLIVELAW\b/.test(key)) return 'LiveLaw'
   if (/\bAIR(?:ONLINE)?\b/.test(key)) return 'AIR'
   if (/\bACJ\b/.test(key)) return 'ACJ'
-  if (/\bRD\b/.test(key)) return 'RD'
-  if (/\bARC\b/.test(key)) return 'ARC'
-  if (/\bADJ\b/.test(key)) return 'ADJ'
+  if (shapedAmbiguousToken(key, 'RD')) return 'RD'
+  if (shapedAmbiguousToken(key, 'ARC')) return 'ARC'
+  if (shapedAmbiguousToken(key, 'ADJ')) return 'ADJ'
   if (/\bSCC\b/.test(key)) return 'SCC'
   return null
 }
