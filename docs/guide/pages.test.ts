@@ -333,7 +333,7 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '18-document-types.md',
     subject: 'the document types and their layout',
-    mustSay: ['sixteen', 'placeholder', 'lawyer', 'limitation'],
+    mustSay: ['eighteen', 'placeholder', 'lawyer', 'limitation'],
     mustQuote: [
       'Title',
       'Document type',

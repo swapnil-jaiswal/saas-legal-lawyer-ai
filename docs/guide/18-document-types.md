@@ -1,6 +1,6 @@
 # The document types and their layout
 
-Version 1 of the app made two kinds of document. It now offers sixteen, and the type is chosen when the draft is made.
+Version 1 of the app made two kinds of document. It now offers eighteen and the type is chosen when the draft is made.
 
 ## Where the type is chosen
 
@@ -8,33 +8,37 @@ The new-draft form asks for "Title", then a "Document type" as three radio choic
 
 Choosing "Other document types" opens the full list under "Document type", where each choice prints the name of a type, and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the list for the type you have chosen.
 
+For a writ petition the form also offers the court. It starts on Lucknow Bench (provisional) and offers Delhi High Court as the other choice. A stay application and every other type keep no court choice.
+
 The type is fixed for the life of the draft. No screen changes it afterwards, so choose it with care before you press "Create and open draft".
 
-## The sixteen types
+## The eighteen types
 
 Two are the version 1 documents, and both are confirmed.
 
 - "Writ petition"
 - "Stay application"
 
-Applications. None of these five is confirmed.
+Applications. None of these six is confirmed.
 
 - "Miscellaneous application"
 - "Condonation of delay"
 - "Early hearing application"
 - "Amendment application"
 - "Substitution application"
+- Interim relief application
 
 Notices. Neither is confirmed.
 
 - "Notice under section 106 of the Transfer of Property Act"
 - "Notice under section 138 of the Negotiable Instruments Act"
 
-Pleadings and an affidavit. None of these three is confirmed.
+Pleadings and an affidavit. None of these four is confirmed.
 
 - "Replication to a written statement"
 - "Rejoinder to a replication"
 - "Evidence affidavit"
+- Counter affidavit
 
 Appeals. None of these four is confirmed.
 
@@ -43,11 +47,19 @@ Appeals. None of these four is confirmed.
 - "First appeal from order"
 - "Special appeal"
 
+## The counter affidavit and the interim relief application
+
+A counter affidavit is the reply of a respondent to a writ petition. It opens with a cause title and carries preliminary submissions, a para-wise reply to the writ petition and a verification. It asks which writ petition it answers and whether the deponent is the respondent or an officer authorised by the respondent.
+
+An interim relief application asks for relief in a pending case. It carries an application, a prayer and an affidavit in support. It asks no question of its own and takes no date.
+
+A substitution application asks one more question: whether setting aside of abatement is also sought. A yes answer changes the title to Application for substitution and for setting aside abatement. The new title prints on the draft and in the Word file.
+
 ## What the badge means
 
 A confirmed type has a layout that an advocate has read and accepted. Every other type has a layout the app holds as a neutral placeholder: the order of the parts and their headings are a first arrangement, and no lawyer has checked them.
 
-So the layout of fourteen types is a placeholder, and the app says so rather than letting you assume the arrangement is right.
+So the layout of sixteen types is a placeholder, and the app says so rather than letting you assume the arrangement is right.
 
 The badge stays on every screen of that draft. It is also on the "Check and download" stage, beside the document type name and above the "Download Word file" button. The screen you download from therefore carries the words "Not yet confirmed" as well.
 
@@ -58,6 +70,32 @@ The badge is about the layout, not about the text. It does not say the draft in 
 The "Check and download" stage carries a note of its own when the layout your court uses has not been confirmed by an advocate. It names that layout. A button under it lists the values that are not settled, such as the heading of a court. The file prints them as they stand.
 
 That note is not the badge. The badge is about the arrangement of the document type. The note is about values inside the format.
+
+## Filed under
+
+An application, an appeal and a notice ask one question more than a petition. They ask for the provision they are filed under: the section, order or rule and the Act. The question sits in the Brief step "Questions about the case".
+
+The answer prints as a centred line under the case number in the cause title. In a notice it prints under the opening heading. The line carries the word UNDER and then your answer and the app never supplies a provision itself.
+
+If the answer is empty, the "Check and download" stage holds the file back. The check names the missing provision and asks you to enter it. That is a block, not a warning.
+
+## Appeals: the court fee and the other particulars
+
+An appeal asks for four typed particulars. They are the court fee paid on the memo of appeal, the valuation of the appeal, a declaration about other proceedings and the maintainability of the appeal. Only the court fee is required.
+
+The particulars print under the memo of parties, each with its label and your words. A blank optional field prints nothing. A missing court fee blocks the download under "Before the file is written".
+
+An appeal also asks whether it is filed after the limitation period. A yes answer suggests a follow-up draft: an application for condonation of delay. The same panel suggests the impugned decree or the impugned order as the annexure to add. An appeal lists only its impugned order or decree in its index. Any other annexure you enter is left out of the index and the export gate warns about it.
+
+## Legal size by default
+
+A new draft for the Lucknow Bench starts on legal paper. Under "More choices" the "Paper size" choice shows "Legal" first and "A4" stays there for a draft you want on A4. The paper is fixed for the draft once the draft is made. A draft made before this change keeps the paper it had.
+
+## Delhi High Court
+
+A new writ petition can be made for the Lucknow Bench or for the Delhi High Court. The form shows the court choice only for a writ petition. It starts on Lucknow Bench (provisional).
+
+Choose Delhi High Court to make the draft with the Delhi High Court format. That format carries its own court heading and its own lines for the stay application. Its paper starts on A4. The format is a placeholder like the other unconfirmed layouts, so the badge "Not yet confirmed" stays on the draft. A saved Lucknow page set is not applied to a Delhi draft.
 
 ## The dates a type asks for
 

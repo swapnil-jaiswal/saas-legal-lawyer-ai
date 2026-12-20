@@ -24,12 +24,12 @@ Where an example fills a name or a count into a message the app builds, the page
 2. [Signing in and the approved list](02-sign-in.md): the account that works, and the one that does not.
 3. [Pasting the order and the facts](03-order-and-facts.md): the two boxes the whole draft grows from.
 4. [The parties and the hidden names](04-parties-and-hidden-names.md): what is hidden, what is not, and how to hide one more word.
-5. [The questions the app asks](05-questions.md): answers, dismissed questions and contradictions.
-6. [The sections and revising them](06-sections-and-revising.md): drafting, instructions, revisions and approval.
+5. [The questions the app asks](05-questions.md): answers, dismissed questions, contradictions and the questions a document type asks.
+6. [The sections and revising them](06-sections-and-revising.md): drafting, instructions, revisions, approval and the stay title.
 7. [The basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md): the one choice the app will not make for you.
-8. [The authorities and the four checks](08-authorities-and-the-four-checks.md): searching, marking a passage and confirming a citation.
-9. [The annexures](09-annexures.md): numbering, the check, and the file that is never kept.
-10. [The Word file and what to check in Word](10-the-word-file.md): the download, the index fields and the last look.
+8. [The authorities and the four checks](08-authorities-and-the-four-checks.md): searching, marking a passage, confirming a citation and the report formats the app reads.
+9. [The annexures](09-annexures.md): numbering, the check, your own defect checks and the file that is never kept.
+10. [The Word file and what to check in Word](10-the-word-file.md): the download, margins, the PDF and the last look.
 11. [The drafts list and the dates](11-drafts-list-and-dates.md): the two views, the four fields and the dates they carry.
 12. [The phone and the laptop](12-phone-and-laptop.md): one account, one Drive, two devices.
 13. [The backup and the restore](13-backup-and-restore.md): the file to keep and the password that opens it.
@@ -37,10 +37,10 @@ Where an example fills a name or a count into a message the app builds, the page
 15. [What the app never does](15-what-the-app-never-does.md): it does not file, decide, invent or sign.
 16. [What to do when something goes wrong](16-when-something-goes-wrong.md): every message that matters, and the step to take.
 17. [The list to read before you sign](17-before-you-sign.md): one page, to read with the file in front of you.
-18. [The document types and their layout](18-document-types.md): the sixteen types, the badge, and what is not confirmed.
+18. [The document types and their layout](18-document-types.md): the eighteen types, the badge, Filed under, appeals, the Delhi format and what is not confirmed.
 19. [The tracker and the week](19-tracker-and-week.md): the two new views, the filters and the order they keep.
 20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals, and the old font that stays off.
-21. [Reading a document](21-reading-a-document.md): reading a file in the browser, what is hidden, and the monthly count.
+21. [Reading a document](21-reading-a-document.md): reading a file in the browser, your point, what is hidden and the monthly count.
 22. [The Dictate button](22-dictate.md): speech into a preview, and what to check before you insert it.
 
 ## The open points

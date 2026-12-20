@@ -18,6 +18,12 @@ Press "See what will be sent" to see the masked pages. The panel says: "This is 
 
 Each point comes with a place and a short quote: a page for a PDF, a paragraph for a Word or text file. A point whose quotation is not found in the document is marked apart under "Not found in the document". Never treat it as a point from the paper.
 
+## A summary with your point
+
+Under "Summary" there is an optional box that asks what your case is about: the nature of your suit or the point you need. It takes up to 300 characters. When you fill it, the summary starts with the heading Ratio for your point before Facts, Issues, Findings and Order. Without it the summary is laid out as before.
+
+The words in the box are masked with the rest of the document. The preview shows them under Your case (masked). If a word could be a name, or part of a name is still visible, the panel warns you as it does for the pages. Tick that you have checked it before you send. A change to the box drops the preview, so open it again before you send. If the text is too long after masking, the panel asks you to shorten it.
+
 ## What is hidden and what is not
 
 Every name and alias in the party register is hidden. You may also type a word in "Word to hide in this document" and press "Hide this word". That word stays hidden for this document only.

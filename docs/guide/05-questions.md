@@ -5,6 +5,7 @@ The app asks rather than guesses. Every gap it finds becomes a question in the "
 ## Where the questions come from
 
 - The seven topics of the interview in the Brief step "Questions about the case": territorial jurisdiction, maintainability and alternative remedy, delay, earlier proceedings, necessary parties, urgency and the deponent's authority.
+- A question of the document type itself, asked on the same step for some types.
 - A fact that a section needs and the two boxes do not carry.
 - A date missing from the list of dates.
 
@@ -44,6 +45,14 @@ The interview shows one topic at a time, with "Previous topic" and "Next topic" 
 "Show full form" puts every topic on one page, for the days you would rather type it all at once. "Show interview" goes back to one at a time.
 
 The same Brief step also has "Stay sought" and "Interim relief" for the stay application. Both are kept with the matter, and the stay is drafted from them.
+
+## Questions a document type asks
+
+Some document types ask questions of their own. They sit in the Brief step "Questions about the case", in a panel headed Questions this document type asks. A question with free text is a box. A yes or no question is a pair of radio buttons.
+
+The questions that repeat an interview topic are asked once, by the interview. The others belong to the type. Your answer is kept with the draft and a title can change with it. For a substitution application the question asks whether setting aside of abatement is also sought. A yes changes the title to Application for substitution and for setting aside abatement. The new title shows on the draft and in the Word file.
+
+Applications, appeals and notices also ask the provision they are filed under. That question is described with [the document types and their layout](18-document-types.md).
 
 ## What the answers are for
 
