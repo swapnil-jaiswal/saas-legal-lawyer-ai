@@ -792,11 +792,15 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       const over = finishedOverLimit(outputs, usedSettings.sizeLimitMb);
       if (over.length > 0) {
         const limit = usedSettings.sizeLimitMb ?? 0;
-        setMadeOver(over.map((entry) => ({
-          part: usedSettings.oneFile ? draftTitle : partNameOf(usedRows[entry.index]),
-          over: entry.overBytes,
-          limit,
-        })));
+        setMadeOver(over.map((entry) => {
+          // The made file knows its own name, and in one-per-application mode its index is the output's group,
+          // not a row of the plan, so the file name is the only name that always belongs to the file that is over.
+          const madeName = outputs[entry.index]?.fileName;
+          const part = typeof madeName === 'string' && madeName.trim() !== ''
+            ? madeName
+            : usedSettings.oneFile ? draftTitle : partNameOf(usedRows[entry.index]);
+          return { part, over: entry.overBytes, limit };
+        }));
         return;
       }
       for (const output of outputs) save(output.fileName, output.bytes);

@@ -36,10 +36,11 @@ const a1: Annexure = {
 
 const NOTICE = 'Sign each PDF with your own digital signature before e-filing. Arzi does not sign files.'
 
-function setup(settings: FilingSettings = DEFAULTS, lang: 'en' | 'hi' = 'en') {
+function setup(settings: FilingSettings = DEFAULTS, lang: 'en' | 'hi' = 'en',
+  joinOut: readonly { fileName: string; bytes: Uint8Array }[] = [{ fileName: 'joined.pdf', bytes: new Uint8Array([1, 2, 3]) }]) {
   const onChange = vi.fn<(next: FilingSettings | null) => void>()
   const read = vi.fn(async (key: string) => facts(key))
-  const join = vi.fn(async (_input: JoinInput) => [{ fileName: 'joined.pdf', bytes: new Uint8Array([1, 2, 3]) }])
+  const join = vi.fn(async (_input: JoinInput) => joinOut)
   const save = vi.fn<(fileName: string, bytes: Uint8Array) => void>()
   render(<PdfJoinPanel t={makeT(lang)} annexures={[a1]} settings={settings} onChange={onChange}
     draftTitle="Petition, Zorvan" save={save} read={read} join={join} device="laptop" />)
@@ -75,6 +76,30 @@ describe('PdfJoinPanel, one PDF per application', () => {
     expect(input.settings.onePerApplication).toBe(false)
     expect(input.parts.find((part) => part.key === 'a1')?.application).toBe('stay')
     expect(input.parts.find((part) => part.key === 'main')?.application).toBe('main')
+    cleanup()
+  })
+
+  it('names the over-limit file by its own name when the split makes two files', async () => {
+    const split: FilingSettings = { ...DEFAULTS, onePerApplication: true, sizeLimitMb: 1 }
+    const outputs = [
+      { fileName: 'petition-zorvan-1.pdf', bytes: new Uint8Array([1, 2, 3]) },
+      { fileName: 'petition-zorvan-2.pdf', bytes: new Uint8Array(1_000_001) },
+    ]
+    const { join, save } = setup(split, 'en', outputs)
+    await open()
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'),
+      new File([new Uint8Array([37, 80, 68, 70])], 'matter.pdf', { type: 'application/pdf' }))
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'),
+      new File([new Uint8Array([37, 80, 68, 70])], 'annex.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert').map((node) => node.textContent ?? '')
+      expect(alerts.some((text) => text.includes('petition-zorvan-2.pdf'))).toBe(true)
+    })
+    expect(screen.queryAllByRole('alert').some((node) => (node.textContent ?? '').includes('petition-zorvan-1.pdf'))).toBe(false)
+    expect(save).not.toHaveBeenCalled()
     cleanup()
   })
 
