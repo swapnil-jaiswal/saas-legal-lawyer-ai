@@ -52,3 +52,7 @@ export const dateFieldName = (fieldKey: string, fallback: string, t?: T): string
   const word = t === undefined ? english : t(key);
   return word === english || word === hindi ? word : fallback;
 };
+
+/** The name of one typed particular of an appeal on the screen: the catalogue's word, else the definition's label. */
+export const appealFieldName = (fieldKey: string, fallback: string, t?: T): string =>
+  catalogueWord(`doctype.appeal_field.${fieldKey}`, fallback, t);

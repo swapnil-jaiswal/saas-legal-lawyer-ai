@@ -92,6 +92,7 @@ import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
+import { AppealParticularsPanel } from '../features/doctype/AppealParticularsPanel';
 import { docTypeName, docTypeDisplayTitle } from '../features/doctype/docTypeName';
 import { DocSuggestions } from '../features/doctype/DocSuggestions';
 import { DocQuestionsPanel } from '../features/doctype/DocQuestionsPanel';
@@ -1484,6 +1485,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
   }, [edit, matter]);
 
+  // The typed particulars of an appeal (the court fee and the optional ones), saved with the matter in fieldValues
+  // so the export gate sees them. A type that is not an appeal has no fields and shows no panel.
+  const onAppealFieldValue = useCallback((key: string, value: string): void => {
+    edit({ ...matter, fieldValues: { ...(matter.fieldValues ?? {}), [key]: value } });
+  }, [edit, matter]);
+
   // The paper the file is set on, kept in DraftMeta. A pending write is flushed first, so the paper change never races
   // the autosave for the same versions.
   const writePaperSize = useCallback((paper: PaperSize): void => {
@@ -2352,6 +2359,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               <h2 id="dates-heading" style={{ fontSize: 16, margin: '0 0 8px' }}>{t('doctype.dates_heading')}</h2>
               <DateFieldsPanel t={t} view={dateView} onChange={onDateValue} />
             </section>
+          )}
+          {definition === null ? null : (
+            <AppealParticularsPanel
+              definitionId={definition.id}
+              values={matter.fieldValues}
+              onChange={onAppealFieldValue}
+            />
           )}
         </div>
       ),
