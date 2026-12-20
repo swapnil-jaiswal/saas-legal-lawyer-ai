@@ -134,4 +134,24 @@ describe('affidavit verification clauses', () => {
     expect(texts.join('\n')).not.toContain('the deponent above named')
     expect(blocksOf(petition).length).toBeGreaterThan(0)
   })
+
+  it('gives the evidence affidavit its own verification from the closing section its slot names', () => {
+    const doc = build('evidence_affidavit', matter({
+      deponent_particulars: sec('deponent_particulars', [['dp1', 'Invented particulars.', 'personal_knowledge']]),
+      statement_of_facts: sec('statement_of_facts', [['sf1', 'Invented statement.', 'records']]),
+      affidavit_closing: sec('affidavit_closing', [['ac1', 'Invented closing paragraph.', 'personal_knowledge']]),
+    }), { dp1: '1', sf1: '1', ac1: '1' })
+    const texts = verificationTexts(doc)
+    expect(texts[0]).toBe('VERIFICATION')
+    expect(texts).toContain('I, the deponent above named, do hereby verify that the contents of paragraph 1 are true '
+      + 'to my personal knowledge.')
+    expect(texts.some((t) => t.startsWith('Place:'))).toBe(true)
+    expect(texts.some((t) => t.startsWith('Date:'))).toBe(true)
+    expect(texts[texts.length - 1]).toBe('DEPONENT')
+    expect(texts.join('\n')).not.toMatch(FORBIDDEN)
+    const order = doc.sections.map((s) => s.sectionId ?? s.part)
+    expect(order.indexOf('verification_block')).toBeGreaterThan(order.indexOf('affidavit_closing'))
+    expect(order.indexOf('verification_block')).toBeLessThan(order.indexOf('advocate_block'))
+  })
+
 })

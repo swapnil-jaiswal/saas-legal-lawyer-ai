@@ -127,6 +127,16 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
           out.push(fault(at(p, 'sectionId'), 'unknown section'))
         }
         if (slot.component !== undefined) oneOf(out, at(p, 'component'), slot.component, COMPONENTS)
+        if (slot.closes !== undefined) {
+          const named = keyField(out, at(p, 'closes'), slot.closes)
+          const key = slot.closes as SectionKey
+          if (named) {
+            if (!hasSection(key)) out.push(fault(at(p, 'closes'), 'unknown section'))
+            else if (sourceOf(key) !== undefined && sourceOf(key) !== 'model') {
+              out.push(fault(at(p, 'closes'), 'not a model section'))
+            }
+          }
+        }
       } else if (slot.kind === 'model') {
         const named = keyField(out, at(p, 'section'), slot.section)
         const key = slot.section as SectionKey
@@ -291,11 +301,13 @@ export const resolveSlots: ResolveSlotsFn = (definition: DocTypeDefinition): Res
   const required = new Map<SectionKey, boolean>(definition.sections.map((s: DocSectionDef) => [s.key, s.required]))
   return definition.layout.map((slot: DocSlot): ResolvedSlot => {
     switch (slot.kind) {
-      case 'part':
-        // Never `component: undefined`: the v1 shapes have no such key and toEqual compares it.
-        return slot.component === undefined
+      case 'part': {
+        // Never `component: undefined` or `closes: undefined`: the v1 shapes have no such key and toEqual compares it.
+        const base: ResolvedSlot = slot.component === undefined
           ? { kind: 'part', part: slot.part, sectionId: slot.sectionId }
           : { kind: 'part', part: slot.part, sectionId: slot.sectionId, component: slot.component }
+        return slot.closes === undefined ? base : { ...base, closes: slot.closes }
+      }
       case 'model':
         return { kind: 'model', section: slot.section, required: required.get(slot.section) ?? false }
       case 'list_of_dates':

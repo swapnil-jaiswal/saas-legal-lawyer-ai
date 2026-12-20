@@ -598,18 +598,20 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // applications, the rejoinder): the sworn model affidavit section this document lays out. The clause is built from
   // that affidavit's own paragraphs and the basis the advocate chose for each, and printed through the same
   // verification block as the petition's: heading, clause, Place, Date, DEPONENT.
-  const closingAffidavit = (): SectionKey | null => {
-    const found = definition.sections.filter((section) => section.source === 'model' && section.sworn
-      && section.key.endsWith('_affidavit')
-      && slots.some((slot) => slot.kind === 'model' && slot.section === section.key)
-      && sectionHasText(m, section.key));
-    return found.length === 0 ? null : found[found.length - 1]!.key;
+  // The slot names the section it verifies (`closes`), never a key suffix: the evidence affidavit's closing key
+  // does not end in `_affidavit`. The named section must be a sworn model section of this definition that prints.
+  const closingAffidavit = (key: SectionKey | undefined): SectionKey | null => {
+    if (key === undefined) return null;
+    const section = definition.sections.find((one) => one.key === key);
+    if (section === undefined || section.source !== 'model' || !section.sworn) return null;
+    if (!slots.some((slot) => slot.kind === 'model' && slot.section === key)) return null;
+    return sectionHasText(m, key) ? key : null;
   };
   const affidavitVerificationSection = (affidavitKey: SectionKey): DocSection | null => {
     const revision = revisionInForce(m.sections[affidavitKey]);
     if (revision === null) return null;
     const clause = affidavitVerificationClause(revision.paragraphs,
-      (paragraph, at) => labels.get(paragraph.id) ?? String(at + 1));
+      (paragraph) => labels.get(paragraph.id) ?? null);
     if (clause === null) return null;
     const blocks: DocBlock[] = partBlocks('verification_block');
     const drafted: DocParagraph = {
@@ -631,11 +633,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   };
 
   // Nothing is sworn that the advocate did not draft: the verification prints only where the matter holds written text
-  // for the verification of this document. A closing block with no section of its own swears to the affidavit of this
-  // document and prints only when that affidavit states a basis for at least one of its paragraphs.
-  const verificationSection = (sectionId: SectionId | null): DocSection | null => {
+  // for the verification of this document. A closing block with no section of its own swears to the section its slot
+  // names in `closes` and prints only when that section states a basis for at least one of its paragraphs.
+  const verificationSection = (sectionId: SectionId | null, closes: SectionKey | undefined): DocSection | null => {
     if (sectionId === null) {
-      const affidavitKey = closingAffidavit();
+      const affidavitKey = closingAffidavit(closes);
       const built = affidavitKey === null ? null : affidavitVerificationSection(affidavitKey);
       if (built !== null) return built;
       warnings.push({ code: 'verification_empty', detail: null });
@@ -653,7 +655,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       case 'part':
         if (slot.component === 'index') return null;
         if (slot.component === 'memoOfParties' && !t.components.memoOfParties) return null;
-        if (slot.part === 'verification_block') return verificationSection(slot.sectionId);
+        if (slot.part === 'verification_block') return verificationSection(slot.sectionId, slot.closes);
         return partSection(slot.part, slot.sectionId);
       case 'model':
         return modelSection(slot.section, slot.required);

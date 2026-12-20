@@ -37,7 +37,8 @@ export interface DocSectionDef {
 /** One place in the filing order. Same meaning as the private Slot of buildDocument.ts, with `required` read from the
  * section definition instead of being repeated here. */
 export type DocSlot =
-  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties' }
+  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties';
+    closes?: SectionKey }
   | { kind: 'model'; section: SectionKey }
   | { kind: 'list_of_dates' }
   | { kind: 'earlier_proceedings' }
@@ -76,7 +77,8 @@ export interface DocSectionSpec { id: SectionKey; document: DocTypeId; title: st
 
 /** The slot shape buildDocument.ts uses today, `required` included, so the wiring piece can swap its constants. */
 export type ResolvedSlot =
-  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties' }
+  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties';
+    closes?: SectionKey }
   | { kind: 'model'; section: SectionKey; required: boolean }
   | { kind: 'list_of_dates' }
   | { kind: 'earlier_proceedings' }
