@@ -29,6 +29,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.revision_missing': { en: 'Approved text of each section', hi: 'हर खंड का स्वीकृत पाठ' },
   'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
+  'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'दाख़िल अंतर्गत' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
   'export_panel.check.dates_unconfirmed': { en: 'Dates on the list', hi: 'सूची की तारीखें' },

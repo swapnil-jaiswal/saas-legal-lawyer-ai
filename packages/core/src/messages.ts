@@ -61,6 +61,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
   details_missing: 'Some case details are empty. Fill them in under Brief, or the file will show a line to write on.',
+  filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
   party_role_missing: 'A party has no role chosen yet. Open Brief, choose a role for each party named here, then export again.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
   dates_unconfirmed: 'Some dates on the list are not confirmed, so the file leaves them out. Confirm them, then export again.',
