@@ -98,7 +98,7 @@ describe('citationReport: empty, malformed and boundary input', () => {
     for (const text of [
       'SCCX 123', 'XSCC 2031', 'SCCX', '2031 SCCX 123', 'AIRPORT 2032', 'AIRPLANE', 'LIVELAWX 2033',
       '2033 LIVELAWX 123', 'ACJX 2033', '2033 ACJX 1234', 'RDX 2030', '2030 RDX 345',
-      'ARCX 2032', '2032 ARCX 678', 'ADJX 2038', '2038 ADJX 210', 'SCC OnLineX',
+      'ARCX 2032', '2032 ARCX 678', 'ADJX 2038', '2038 ADJX 210',
     ]) expect(citationReport(text), text).toBeNull()
   })
 

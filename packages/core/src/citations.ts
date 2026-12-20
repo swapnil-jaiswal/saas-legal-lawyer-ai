@@ -536,7 +536,7 @@ export const citationKey = (c: string): string => normalizeCitation(plainDigits(
 // of the same report gives the same name.
 export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC' | 'LiveLaw' | 'ADJ' | 'neutral'
 export type ReportName = CitationReport
-const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)\b/
+const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)(?:\s*[-:]\s*[A-Z0-9]{1,6})?\s*:\s*\d{1,8}(?!\d)/
 const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
 export const citationReport = (citation: string): CitationReport | null => {
   if (typeof citation !== 'string') return null
