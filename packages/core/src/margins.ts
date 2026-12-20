@@ -71,13 +71,18 @@ export const validateMarginOverride = (raw: unknown): string[] => {
 /** Tolerant read: a valid override or null. Never throws. Absent or damaged reads as no override. */
 export const readMarginOverride = (raw: unknown): MarginOverride | null => {
   if (!isObj(raw)) return null
-  const out: Record<string, number> = {}
-  for (const key of MARGIN_OVERRIDE_KEYS) {
-    const value = raw[key]
-    if (marginRangeProblem(value) !== null) return null
-    out[key] = value as number
+  try {
+    const out: Record<string, number> = {}
+    for (const key of MARGIN_OVERRIDE_KEYS) {
+      const value = raw[key]
+      if (marginRangeProblem(value) !== null) return null
+      out[key] = value as number
+    }
+    return out as unknown as MarginOverride
+  } catch {
+    // A hostile object whose side getters throw must still read as no override, never crash the draft.
+    return null
   }
-  return out as unknown as MarginOverride
 }
 
 /**
