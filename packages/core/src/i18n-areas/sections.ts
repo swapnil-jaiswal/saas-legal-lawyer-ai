@@ -45,6 +45,7 @@ export const sectionsWords: UiCatalogue = {
     en: 'Para-wise reply to the writ petition',
     hi: 'रिट याचिका का पैरा-वार उत्तर',
   },
+  'sections.title.appeal_particulars': { en: 'Appeal particulars', hi: 'अपील के विवरण' },
 
   // The toolbar and an empty document.
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },
