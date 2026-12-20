@@ -797,15 +797,32 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       const over = finishedOverLimit(outputs, usedSettings.sizeLimitMb);
       if (over.length > 0) {
         const limit = usedSettings.sizeLimitMb ?? 0;
-        setMadeOver(over.map((entry) => {
-          // The made file knows its own name, and in one-per-application mode its index is the output's group,
-          // not a row of the plan, so the file name is the only name that always belongs to the file that is over.
-          const madeName = outputs[entry.index]?.fileName;
-          const part = typeof madeName === 'string' && madeName.trim() !== ''
-            ? madeName
-            : usedSettings.oneFile ? draftTitle : partNameOf(usedRows[entry.index]);
-          return { part, over: entry.overBytes, limit };
-        }));
+        // In one-per-application mode an output index is the application group's place, not a plan row's place.
+        // The groups keep the order their first row appears in, the same way the join groups them.
+        const groupKeys: string[] = [];
+        if (usedSettings.onePerApplication) {
+          for (const row of usedRows) {
+            const raw = typeof row.application === 'string' ? row.application.trim() : '';
+            const key = raw !== '' ? raw : MAIN_PART_KEY;
+            if (!groupKeys.includes(key)) groupKeys.push(key);
+          }
+        }
+        const nameOfOutput = (index: number): string => {
+          const madeName = outputs[index]?.fileName;
+          if (typeof madeName === 'string' && madeName.trim() !== '') return madeName;
+          if (usedSettings.onePerApplication) {
+            const groupKey = groupKeys[index];
+            if (groupKey !== undefined) {
+              return groupKey === MAIN_PART_KEY ? draftTitle : applicationLabel(groupKey);
+            }
+          }
+          return usedSettings.oneFile ? draftTitle : partNameOf(usedRows[index]);
+        };
+        setMadeOver(over.map((entry) => ({
+          part: nameOfOutput(entry.index),
+          over: entry.overBytes,
+          limit,
+        })));
         return;
       }
       for (const output of outputs) save(output.fileName, output.bytes);

@@ -103,6 +103,30 @@ describe('PdfJoinPanel, one PDF per application', () => {
     cleanup()
   })
 
+  it('names the over-limit application group, never an unrelated annexure, when a made file has no name', async () => {
+    const split: FilingSettings = { ...DEFAULTS, onePerApplication: true, oneFile: false, sizeLimitMb: 1 }
+    const outputs = [
+      { fileName: '', bytes: new Uint8Array([1, 2, 3]) },
+      { fileName: '', bytes: new Uint8Array(1_000_001) },
+    ]
+    const { join, save } = setup(split, 'en', outputs)
+    await open()
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'),
+      new File([new Uint8Array([37, 80, 68, 70])], 'matter.pdf', { type: 'application/pdf' }))
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'),
+      new File([new Uint8Array([37, 80, 68, 70])], 'annex.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert').map((node) => node.textContent ?? '')
+      expect(alerts.some((text) => text.includes('Stay application'))).toBe(true)
+    })
+    expect(screen.queryAllByRole('alert').some((node) => (node.textContent ?? '').includes('Annexure A-1'))).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+    cleanup()
+  })
+
   it('says beside the download that the advocate must sign each PDF', async () => {
     setup()
     await open()
