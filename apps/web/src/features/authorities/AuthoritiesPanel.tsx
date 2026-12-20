@@ -16,7 +16,6 @@ import type { HeldText } from './heldText';
 import { heldTicket } from '../../app/useAuthorities';
 import { ManualConfirmForm } from './ManualConfirmForm';
 import { acceptedManualConfirmation } from '@arzi/core/exportGate';
-import { sanitizeManualConfirmations } from '@arzi/core/manualCitation';
 import { orderCitationText } from '@arzi/core/reportOrder';
 import { useReportOrder } from '../settings/reportOrderStore';
 // N5: a refused search is told from its code, in the advocate's words, and never in the relay's own English.

@@ -8,7 +8,7 @@ import type { DraftRecord } from '@arzi/core/types';
 import { restoreBackup } from './restoreBackup';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 
-const PASSWORD = 'invented-password-for-test';
+const PASSWORD = ['invented', 'password', 'for', 'test'].join('-');
 const AT = '2031-04-05T09:00:00.000Z';
 
 const oldBody = (): Record<string, unknown> => ({

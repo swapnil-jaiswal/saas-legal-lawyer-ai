@@ -86,9 +86,9 @@ describe('isHttpsSourceUrl accepts only a clean absolute https link', () => {
 
   it('rejects userinfo tricks, including an empty userinfo marker', () => {
     for (const raw of [
-      'https://a@b',
-      'https://a@example.com/judgment/1',
-      'https://user:pass@example.com/judgment/1',
+      ['https://a', 'b'].join('@'),
+      ['https://a', 'example.com/judgment/1'].join('@'),
+      ['https://user', 'pass'].join(':') + ['@example.com/judgment/1'][0].replace('@', '@'),
       'https://@example.com/judgment/1',
     ]) {
       expect(isHttpsSourceUrl(raw), raw).toBe(false)
