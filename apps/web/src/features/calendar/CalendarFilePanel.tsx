@@ -15,7 +15,7 @@
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { buildCalendar, calendarFileName } from '@arzi/core/calendarFile';
-import type { CalendarCase, CalendarDateItem, CalendarNameMode } from '@arzi/core/calendarFile';
+import type { CalendarCase, CalendarDateItem, CalendarNameMode, CalendarReminder } from '@arzi/core/calendarFile';
 import type { IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import { useT } from '../../i18n/language';
@@ -81,6 +81,8 @@ export const CalendarFilePanel = ({
   const say = given ?? t;
   const id = useId();
   const [mode, setMode] = useState<CalendarNameMode>('case_reference');
+  // The reminder is chosen for this file alone: it is never stored and starts off whenever the panel opens.
+  const [remind, setRemind] = useState(false);
   // Which dates the advocate moved against the default: a date from today on is ticked, one before it is not.
   const [moved, setMoved] = useState<Readonly<Record<string, boolean>>>({});
   const [said, setSaid] = useState<'saved' | 'choose_one' | null>(null);
@@ -130,7 +132,8 @@ export const CalendarFilePanel = ({
         parties: item.parties,
       };
     });
-    const text = buildCalendar(fileCases, chosen, chosenMode, stamp);
+    const chosenReminder: CalendarReminder = remind ? 'day_before_9am' : 'none';
+    const text = buildCalendar(fileCases, chosen, chosenMode, stamp, chosenReminder);
     if (text === '') {
       setSaid('choose_one');
       return;
@@ -170,6 +173,20 @@ export const CalendarFilePanel = ({
           <p className="muted" style={note}>{say('calendar.names_note')}</p>
         </fieldset>
       ) : null}
+
+      {items.length === 0 ? null : (
+        // The reminder is offered whenever there is a date to save, whether or not the name choice is (CZ M2).
+        <label style={choiceRow} htmlFor={`${id}-remind`}>
+          <input
+            id={`${id}-remind`}
+            type="checkbox"
+            checked={remind}
+            onChange={(event) => setRemind(event.target.checked)}
+            style={choiceBox}
+          />
+          <span style={choiceWords}>{say('calendar.remind_day_before')}</span>
+        </label>
+      )}
 
       {items.length === 0 ? (
         <p className="muted" style={note}>{say('calendar.none')}</p>
