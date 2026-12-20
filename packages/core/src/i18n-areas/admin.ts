@@ -1,0 +1,26 @@
+// Interface words of the admin page's announcement end date (English and Hindi). The Hindi text waits for a check by
+// a native speaker.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const adminWords: UiCatalogue = {
+  'admin.announcement.show_until': { en: 'Show until', hi: 'कब तक दिखाएँ' },
+  'admin.announcement.no_end_date': { en: 'No end date', hi: 'अंतिम तिथि नहीं' },
+  'admin.announcement.shown_until': { en: 'Shown until {date}', hi: '{date} तक दिखाया जाएगा' },
+  'admin.announcement.none': { en: 'No announcement set', hi: 'कोई घोषणा सेट नहीं' },
+  'admin.announcement.invalid_date': {
+    en: 'Enter a real date, or leave Show until empty.',
+    hi: 'असली तिथि दर्ज करें, या "कब तक दिखाएँ" को खाली छोड़ दें।',
+  },
+  'admin.announcement.until_out_of_range': {
+    en: 'Choose a date from today up to {days} days ahead.',
+    hi: 'आज से {days} दिन आगे तक की तिथि चुनें।',
+  },
+  'admin.override.cap_reached': {
+    en: 'That value is above the cap, or the list of advocates who may hold an override is full.',
+    hi: 'यह मान सीमा से अधिक है, या ओवरराइड रखने वाले अधिवक्ताओं की सूची भरी हुई है।',
+  },
+  'admin.override.limits_line': {
+    en: 'Overrides may be up to {factor}× the base limit; at most {max} accounts can hold one.',
+    hi: 'ओवरराइड आधार सीमा के अधिकतम {factor}× तक हो सकते हैं; एक समय अधिकतम {max} खाते ही ओवरराइड रख सकते हैं।',
+  },
+}

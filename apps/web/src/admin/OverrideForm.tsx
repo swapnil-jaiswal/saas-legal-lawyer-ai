@@ -2,6 +2,7 @@
 // Save after a confirm that lists the changes, Clear all, one idempotency id per confirmed change kept for its Retry.
 import { useEffect, useRef, useState, type FC } from 'react';
 import type { AdminSetOverrideResponse, LimitOverride, OverrideField } from '@arzi/core/apiAdminLater';
+import { translate } from '@arzi/core/i18n';
 import type { AdminCall } from '../contractAdmin';
 import type { OverrideFormProps } from '../contractAdminLater';
 import { newIdempotencyId } from './adminAct';
@@ -64,7 +65,7 @@ const failureText = (
 ): string => {
   if (call.kind === 'network') return 'The connection failed. Retry is safe; the change is not applied twice.';
   if (call.status === 503) return 'The change did not finish. Retry is safe; it is not applied twice.';
-  if (call.code === 'bonus_cap_reached') return 'That value is above the cap: at most four times the base limit.';
+  if (call.code === 'bonus_cap_reached') return translate('en', 'admin.override.cap_reached');
   if (call.code === 'bad_request') return 'The relay did not accept these values. Check them and try again.';
   if (call.code === 'rate_limited') return 'Too many changes in a short time. Wait a while, then try again.';
   return `The relay refused the change (${call.code}).`;
@@ -106,11 +107,8 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     for (const field of FIELDS) {
       const isVisible = visible.some((shown) => shown.name === field.name);
       const oldValue = current[field.name] ?? base[field.name];
-      if (!isVisible) {
-        const stored = current[field.name];
-        if (stored !== undefined) override[field.name] = stored;
-        continue;
-      }
+      // A hidden field (dictation while dictation is off) is neither sent nor listed: its stored value stays as is.
+      if (!isVisible) continue;
       const parsed = parseField(values[field.name]);
       if (parsed === null) {
         return { error: `Enter a whole number for "${field.label}", or leave it blank for the base limit.` };
@@ -123,6 +121,13 @@ export const OverrideForm: FC<OverrideFormProps> = ({
       if (oldValue !== newValue) {
         lines.push(`${field.label}: ${showValue(oldValue)} → ${showValue(newValue)}`);
       }
+    }
+    // Every shown field back to its base sends an empty override, which the relay takes as a full clear: that would
+    // also delete a hidden field's stored value without naming it, so Save refuses and points at Clear all (AH M1).
+    const hiddenKept = FIELDS.some((field) =>
+      !visible.some((shown) => shown.name === field.name) && current[field.name] !== undefined);
+    if (hiddenKept && Object.keys(override).length === 0 && lines.length > 0) {
+      return { error: 'To remove every override, including the hidden dictation one, use Clear all.' };
     }
     return { override, lines };
   };

@@ -51,6 +51,12 @@ const ERRORS: AdminErrorsResponse = {
   ],
 };
 
+const ANNOUNCED_UNTIL = Date.UTC(2030, 0, 16, 18, 29, 59, 999);
+const ERRORS_ANNOUNCED: AdminErrorsResponse = {
+  days: ERRORS.days,
+  announcement: { text: 'Office closed on Monday.', until: ANNOUNCED_UNTIL },
+};
+
 const REFUSALS: AdminRefusalsResponse = {
   email: EMAIL,
   days: [
@@ -60,7 +66,11 @@ const REFUSALS: AdminRefusalsResponse = {
   override: { draftsPerMonth: 20 },
   base: { draftsPerMonth: 10, summaryReviewPerMonth: 15, ikSpendCapMicroUsdPerAccount: 2_000_000,
     secondsPerDayPerAccount: 600 },
+  overrideMaxFactor: 4,
+  overrideAccountsMax: 25,
 };
+
+const REFUSALS_6_3: AdminRefusalsResponse = { ...REFUSALS, overrideMaxFactor: 6, overrideAccountsMax: 3 };
 
 const ok = <T,>(value: T): Promise<{ ok: true; value: T }> => Promise.resolve({ ok: true as const, value });
 
@@ -104,6 +114,38 @@ describe('AdminApp: later sections', () => {
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
   });
 
+  it('opens the announcement editor with the stored text and end date from the errors read, with no extra request', async () => {
+    const c = makeClient();
+    const l = makeLater({ errors: vi.fn((): Promise<AdminCall<AdminErrorsResponse>> => ok(ERRORS_ANNOUNCED)) });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
+    const input = await screen.findByRole('textbox', { name: 'Announcement' });
+    await waitFor(() => expect(input).toHaveValue('Office closed on Monday.'));
+    expect(screen.getByLabelText('Show until')).toHaveValue('2030-01-16');
+    expect(screen.getByText(/Shown until 16 Jan 2030/)).toBeInTheDocument();
+    expect(screen.queryByText('No announcement set')).toBeNull();
+    expect(l.errors).toHaveBeenCalledTimes(1);
+    expect(l.refusals).not.toHaveBeenCalled();
+  });
+
+  it('keeps the announcement editor closed while the errors read is pending, and after it fails until Try again works', async () => {
+    const c = makeClient();
+    let answer: (value: AdminCall<AdminErrorsResponse>) => void = () => undefined;
+    const errors = vi.fn()
+      .mockImplementationOnce((): Promise<AdminCall<AdminErrorsResponse>> => new Promise((done) => { answer = done; }))
+      .mockImplementationOnce((): Promise<AdminCall<AdminErrorsResponse>> => ok(ERRORS_ANNOUNCED));
+    const l = makeLater({ errors });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
+    expect(await screen.findByText('Reading the current announcement…')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Announcement' })).toBeNull();
+    answer({ ok: false, kind: 'unavailable', status: 503 } as unknown as AdminCall<AdminErrorsResponse>);
+    expect(await screen.findByText(/The current announcement could not be read/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Announcement' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const input = await screen.findByRole('textbox', { name: 'Announcement' });
+    await waitFor(() => expect(input).toHaveValue('Office closed on Monday.'));
+  });
+
   it('without the later client renders no Errors section, no Announcement form and asks for nothing', async () => {
     const c = makeClient();
     render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} />);
@@ -141,6 +183,18 @@ describe('AdvocateDrawer: later block', () => {
     }));
     await waitFor(() => expect(l.refusals).toHaveBeenCalledTimes(2));
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the live override limits from the server answer, never the 4x / 25 defaults', async () => {
+    const c = makeClient();
+    const l = makeLater({ refusals: vi.fn((): Promise<AdminCall<AdminRefusalsResponse>> => ok(REFUSALS_6_3)) });
+    render(
+      <AdvocateDrawer row={ROW} client={c} onClose={vi.fn()} onChanged={vi.fn()} newId={vi.fn(() => ID)} laterClient={l} />,
+    );
+    expect(await screen.findByText('Overrides may be up to 6× the base limit; at most 3 accounts can hold one.'))
+      .toBeInTheDocument();
+    expect(screen.queryByText(/4× the base limit/)).toBeNull();
+    expect(screen.queryByText(/at most 25 accounts/)).toBeNull();
   });
 
   it('asks for nothing while closed and renders no later block without the later client', async () => {

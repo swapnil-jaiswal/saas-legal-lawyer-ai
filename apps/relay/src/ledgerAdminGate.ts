@@ -389,6 +389,35 @@ function readableDone(raw: unknown): StoredDoneRecord | null {
   }
 }
 
+/**
+ * The stored time of a done record of a later admin act (ledgerAdminLater.findLaterDone): announce carries two
+ * strings, setOverride two override objects. A record of any other shape returns null and is never deleted by guess;
+ * a valid record with no stored time returns DONE_AT_MS_UNKNOWN (treated as fresh, as for the old shape).
+ */
+function laterDoneAtMs(raw: unknown): number | null {
+  if (!isRecord(raw)) return null
+  const { op, response, kvStep, outcome, atMs, bodyHash } = raw
+  if (op !== 'setOverride' && op !== 'announce') return null
+  if (atMs !== undefined && !isAmount(atMs)) return null
+  if (bodyHash !== undefined && (typeof bodyHash !== 'string' || bodyHash.length === 0)) return null
+  if (kvStep !== 'put' && kvStep !== 'delete' && kvStep !== null) return null
+  if (!OUTCOMES.includes(outcome as AuditOutcome)) return null
+  if (!isRecord(response)) return null
+  if (response.result !== 'applied' && response.result !== 'repeat') return null
+  const { before, after } = response
+  const bothStrings = typeof before === 'string' && typeof after === 'string'
+  const bothRecords = isRecord(before) && isRecord(after)
+  if (op === 'announce' ? !bothStrings : !bothRecords) return null
+  return atMs === undefined ? DONE_AT_MS_UNKNOWN : atMs
+}
+
+/** Lenient read of a done record for the sweep: the old boolean/amount shape or a later act's shape. */
+function sweepDoneAtMs(raw: unknown): number | null {
+  const old = readableDone(raw)
+  if (old !== null) return old.atMs
+  return laterDoneAtMs(raw)
+}
+
 export const findDone: FindDone = (values, idempotencyId) => {
   const id = requireKeyPart(idempotencyId, 'idempotencyId')
   const key = adminDoneKey(id)
@@ -496,10 +525,10 @@ export function sweepAdmin(values: ReadonlyMap<string, unknown>, nowMs: number):
       const monthIndex = auditMonthIndexOfKey(key)
       if (monthIndex !== null && current - monthIndex >= AUDIT_KEEP_MONTHS) writes.set(key, null)
     } else if (key.startsWith('adminDone:')) {
-      const done = readableDone(value)
+      const atMs = sweepDoneAtMs(value)
       // atMs 0: an old record without a time, treated as fresh (never deleted by guess).
-      if (done !== null && done.atMs !== DONE_AT_MS_UNKNOWN
-        && current - monthIndexOfMs(done.atMs) >= AUDIT_KEEP_MONTHS) writes.set(key, null)
+      if (atMs !== null && atMs !== DONE_AT_MS_UNKNOWN
+        && current - monthIndexOfMs(atMs) >= AUDIT_KEEP_MONTHS) writes.set(key, null)
     } else if (key.startsWith('adminNonce:')) {
       const nonce = readableNonce(value)
       if (nonce !== null && nowMs >= nonce.expiresAtMs) writes.set(key, null)

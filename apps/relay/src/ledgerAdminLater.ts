@@ -14,6 +14,8 @@ import type { AdminActResponse } from '@arzi/core/apiAdmin'
 import {
   OVERRIDE_ACCOUNTS_MAX,
   OVERRIDE_FIELDS,
+  OVERRIDE_MAX_FACTOR,
+  type AdminErrorsResponse,
   type AdminRefusalsResponse,
   type LimitOverride,
   type OverrideField,
@@ -61,18 +63,28 @@ const OUTCOMES = ['applied', 'started', 'ok', 'kv_failed'] as const
 
 // ---- stored announcement ----------------------------------------------------------------------------------------
 
-interface Announcement { id: string; text: string }
+interface Announcement { id: string; text: string; until?: number }
 
-/** Reads `admin:announcement`. Missing: null. Unreadable: throws. Pure. */
+/** Reads `admin:announcement`. Missing: null. Unreadable: throws. An old stored value without `until` reads as an
+ *  announcement with no end date (shown until removed). Pure. */
 function readAnnouncement(values: ReadonlyMap<string, unknown>): Announcement | null {
   const raw = values.get(ANNOUNCEMENT_KEY)
   if (raw === undefined) return null
   if (!isRecord(raw)) throw unreadable(ANNOUNCEMENT_KEY)
-  const { id, text } = raw
+  const { id, text, until } = raw
   if (typeof id !== 'string' || id.length === 0 || typeof text !== 'string' || text.length === 0) {
     throw unreadable(ANNOUNCEMENT_KEY)
   }
-  return { id, text }
+  if (until === undefined) return { id, text }
+  if (!isAmount(until) || until === 0) throw unreadable(ANNOUNCEMENT_KEY)
+  return { id, text, until }
+}
+
+/** The stored announcement as the admin editor opens it: text and, when set, the end instant (epoch ms). */
+function storedAnnouncement(values: ReadonlyMap<string, unknown>): { text: string; until?: number } | null {
+  const stored = readAnnouncement(values)
+  if (stored === null) return null
+  return stored.until === undefined ? { text: stored.text } : { text: stored.text, until: stored.until }
 }
 
 // ---- overrideAccounts: the accounts that hold an override --------------------------------------------------------
@@ -140,6 +152,9 @@ interface LaterAuditRow {
   action: 'set-override' | 'announce'
   outcome: 'applied'
   email: string | null
+  /** announce: the end instant (epoch ms) when an end date was set, else null; set-override: null. Stored in the
+   *  row's `amount`: the row records that an end date was set and the date, never the text. */
+  until?: number | null
 }
 
 /** Appends one audit row exactly as ledgerAdminGate.appendAudit stores it (same auditSeq and audit:<month>:<seq>
@@ -158,7 +173,7 @@ function appendLaterAudit(values: ReadonlyMap<string, unknown>, writes: Map<stri
   writes.set(AUDIT_SEQ, next)
   writes.set(key, {
     id, atMs: row.atMs, by: row.by, action: row.action, outcome: row.outcome,
-    email: row.email, service: null, kind: null, amount: null, paused: null,
+    email: row.email, service: null, kind: null, amount: row.until ?? null, paused: null,
   })
 }
 
@@ -185,8 +200,12 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
   if (!gate.result.ok) return refused(gate.result.reason)
   const read = op.read
   if (read.view === 'errors') {
+    // The errors read also carries the stored announcement (text and end instant), so the admin editor opens with it.
+    const value: AdminErrorsResponse = {
+      days: readErrorDays(values, op.nowMs), announcement: storedAnnouncement(values),
+    }
     return stampPinned(
-      { result: { ok: true, value: { days: readErrorDays(values, op.nowMs) } }, writes: new Map(gate.writes) },
+      { result: { ok: true, value }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
     )
   }
@@ -199,7 +218,12 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
     ikSpendCapMicroUsdPerAccount: read.limits.ikSpendCapMicroUsdPerAccount,
   }
   if (read.dictationLimits !== null) base.secondsPerDayPerAccount = read.dictationLimits.secondsPerDayPerAccount
-  const value: AdminRefusalsResponse = { email: read.advocate.email, days, override, base }
+  // The live override settings of this request's parsed limits, for the screen to show beside the fields.
+  const value: AdminRefusalsResponse = {
+    email: read.advocate.email, days, override, base,
+    overrideMaxFactor: read.limits.overrideMaxFactor ?? OVERRIDE_MAX_FACTOR,
+    overrideAccountsMax: read.limits.overrideAccountsMax ?? OVERRIDE_ACCOUNTS_MAX,
+  }
   return stampPinned(
     { result: { ok: true, value }, writes: new Map(gate.writes) },
     gate.writes, op.session.email,
@@ -220,6 +244,14 @@ function applySetOverride(values: ReadonlyMap<string, unknown>, act: Extract<Adm
     const value = act.override[field]
     if (value !== undefined) fields[field] = value
   }
+  // With no dictation limits in LIMITS_JSON the form hides the dictation field and leaves it out; its stored value
+  // stays as is (AG M1). A full clear (nothing sent at all) still clears it.
+  const dormantKept =
+    act.dictationLimits === null || act.dictationLimits === undefined
+  if (dormantKept && Object.keys(fields).length > 0 && fields.secondsPerDayPerAccount === undefined &&
+    before.secondsPerDayPerAccount !== undefined) {
+    fields.secondsPerDayPerAccount = before.secondsPerDayPerAccount
+  }
   const clean: LimitOverride = fields
   const clearing = Object.keys(fields).length === 0
   if (clearing) {
@@ -227,7 +259,11 @@ function applySetOverride(values: ReadonlyMap<string, unknown>, act: Extract<Adm
     if (accounts.includes(account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== account))
   } else {
     if (!accounts.includes(account)) {
-      if (accounts.length >= OVERRIDE_ACCOUNTS_MAX) return refused('bonus_cap_reached')
+      // The request's parsed LIMITS_JSON setting (overrideAccountsMax, default 25). Lowering it never removes a
+      // stored override: accounts already over the new count keep theirs (and may still change it), but no NEW
+      // account can be added until a clear or a remove brings the list under the count.
+      const maxAccounts = act.limits.overrideAccountsMax ?? OVERRIDE_ACCOUNTS_MAX
+      if (accounts.length >= maxAccounts) return refused('bonus_cap_reached')
       writes.set(OVERRIDE_ACCOUNTS, [...accounts, account])
     }
     writes.set(overrideKey(account), clean)
@@ -246,14 +282,20 @@ function applySetOverride(values: ReadonlyMap<string, unknown>, act: Extract<Adm
 function applyAnnounce(values: ReadonlyMap<string, unknown>, act: Extract<AdminLaterAct, { act: 'announce' }>,
   op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>, writes: Map<string, unknown>): Applied {
   if (typeof act.text !== 'string') throw new RangeError('text must be a string')
+  const until = act.until
+  if (until !== undefined && (!isAmount(until) || until === 0)) {
+    throw new RangeError('until must be a positive safe integer')
+  }
   const stored = readAnnouncement(values)
   const before = stored === null ? '' : stored.text
   const after = act.text
   if (after === '') writes.set(ANNOUNCEMENT_KEY, null)
-  else writes.set(ANNOUNCEMENT_KEY, { text: after, id: announcementId(after) })
-  // The announcement text is never copied into the audit row.
+  else if (until === undefined) writes.set(ANNOUNCEMENT_KEY, { text: after, id: announcementId(after) })
+  else writes.set(ANNOUNCEMENT_KEY, { text: after, id: announcementId(after), until })
+  // The announcement text is never copied into the audit row; the end date alone is recorded (as `amount`).
   appendLaterAudit(values, writes, {
     atMs: op.nowMs, by: op.session.email, action: 'announce', outcome: 'applied', email: null,
+    until: after === '' ? null : until ?? null,
   })
   const response: AdminActResponse<string> = { result: 'applied', before, after }
   writes.set(adminDoneKey(op.idempotencyId), {
@@ -358,7 +400,8 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
       const account = op.read.advocate.account
       if (account !== null) keys.push(...refusalDayKeys(account, op.nowMs), overrideKey(account))
     } else {
-      keys.push(...errorDayKeys(op.nowMs))
+      // The errors read also carries the stored announcement (text and end instant), so the admin editor opens with it.
+      keys.push(...errorDayKeys(op.nowMs), ANNOUNCEMENT_KEY)
     }
     return dedupe(keys)
   }

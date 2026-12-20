@@ -46,7 +46,11 @@ export interface DictationConfig {
 }
 export type ParseDictationConfig = (raw: string | undefined) => DictationConfig | null
 /** Two fields of LIMITS_JSON. null when one is missing, not a whole number or not above 0: dictation is OFF. */
-export interface DictationLimits { secondsPerDayPerAccount: number; secondsPerDayTotal: number }
+export interface DictationLimits {
+  secondsPerDayPerAccount: number; secondsPerDayTotal: number
+  /** The admin override cap factor (LIMITS_JSON overrideMaxFactor), when the JSON sets one; absent: the default 4. */
+  overrideMaxFactor?: number
+}
 export type ParseDictationLimits = (limitsJson: string | undefined) => DictationLimits | null
 
 /** The ledger's part. day: UTC day 'YYYY-MM-DD'. A claim is taken in one step for the account and for all together. */
