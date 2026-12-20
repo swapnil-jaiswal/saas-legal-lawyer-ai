@@ -141,6 +141,7 @@ import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
 import { useExport } from './useExport';
+import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
 import { useAnnexureWarnings } from './useAnnexureWarnings';
 import { useImport } from './useImport';
@@ -521,9 +522,9 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair }: { t: T;
+function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair, marginError }: { t: T;
   definition: DocTypeDefinition; exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string): void }) {
+  onRepair?(target: string, fold?: string): void; marginError?: boolean }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -550,6 +551,7 @@ function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepa
           onMargins={exporter.onMargins}
         />
       )}
+      {marginError === true ? <p role="alert" style={noticeStyle}>{t('export_panel.margin_not_saved')}</p> : null}
 
       <section aria-labelledby="doctype-checks-heading" style={{ marginBottom: 20 }}>
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
@@ -1241,6 +1243,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
   // The per-document margin override lives in DraftMeta beside the paper, in inches; null means the court default.
   const [marginOverride, setMarginOverride] = useState<MarginOverride | null>(() => readMarginOverride(initial.meta.margins));
+  // True when the last margin write could not be stored; the fields keep the typed value and the panel says so.
+  const [marginError, setMarginError] = useState(false);
   const [backupNote, setBackupNote] = useState(false);
   const { unreadable } = autosave;
 
@@ -1490,25 +1494,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [autosave, store, deviceId, now]);
 
   // The per-document margins, kept in DraftMeta beside paperSize. Reset removes the key so the draft prints with the
-  // court template's own margins again. A pending write is flushed first, so it never races the autosave.
+  // effective page-settings margins again. Writes are serialized, a refused replaceIf is retried on the newest
+  // record, and a write that cannot be stored shows a plain alert instead of losing the typed margins silently.
+  const marginWriter = useMemo(
+    () => createMarginWriter({ store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now }),
+    [store, autosave.recordId, autosave.flush, deviceId, now],
+  );
   const writeMargins = useCallback((next: MarginOverride | null): void => {
     setMarginOverride(next);
-    void (async (): Promise<void> => {
-      await autosave.flush();
-      try {
-        const id = autosave.recordId();
-        const fresh = await store.get(id);
-        if (fresh === null || fresh.meta.deleted) return;
-        const meta: DraftMeta = { ...fresh.meta };
-        if (next === null) delete meta.margins;
-        else meta.margins = { ...next };
-        const nextRecord: DraftRecord = { ...fresh, meta: bumpVersion(meta, deviceId, now()) };
-        await store.replaceIf(id, { ...fresh.meta.versions }, nextRecord);
-      } catch {
-        // A refused margin write leaves the draft as it was; autosave rebases the next edit onto fresh.
-      }
-    })();
-  }, [autosave, store, deviceId, now]);
+    setMarginError(false);
+    void marginWriter.write(next).then((saved) => { if (!saved) setMarginError(true); });
+  }, [marginWriter]);
 
   // With page settings, the paper select and the draft's own paper are kept in step (decision 8): a choice here is
   // written into the body as this draft's own paper too. Without page settings nothing of the body changes.
@@ -2848,6 +2844,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               margins={exporter.margins}
               marginDefaults={exporter.marginDefaults}
               onMargins={exporter.onMargins}
+              marginError={marginError}
               gate={exporter.gate}
               gateText={exporter.gateText}
               unconfirmed={exporter.unconfirmed}
@@ -2870,7 +2867,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             />
           ) : (
             <>
-              <DocTypeExport t={t} definition={definition} exporter={exporter}
+              <DocTypeExport t={t} definition={definition} exporter={exporter} marginError={marginError}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review

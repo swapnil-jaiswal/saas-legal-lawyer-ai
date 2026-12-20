@@ -108,10 +108,11 @@ export const ExportPanel: FC<ExportPanelProps & {
   fileTools?: ReactNode
   /** True when the sign-in granted Google Drive (not proof of a sync); absent, read from the stored sign-in record. */
   driveSynced?: boolean
-  /** Per-document margins in inches, shown beside the paper size with the court defaults. */
+  /** Per-document margins in inches, shown beside the paper size with the effective defaults. */
   margins?: MarginOverride | null
   marginDefaults?: MarginOverride | null
   onMargins?(next: MarginOverride | null): void
+  marginError?: boolean
 }> = ({
   documentId,
   onDocument,
@@ -142,6 +143,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   margins,
   marginDefaults,
   onMargins,
+  marginError,
 }: ExportPanelProps & {
   selfChecked?: boolean
   checklist?: ReactNode
@@ -157,6 +159,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   margins?: MarginOverride | null
   marginDefaults?: MarginOverride | null
   onMargins?(next: MarginOverride | null): void
+  marginError?: boolean
 }) => {
   const ids = {
     document: useId(),
@@ -286,6 +289,7 @@ export const ExportPanel: FC<ExportPanelProps & {
               onMargins={onMargins}
             />
           )}
+          {marginError === true ? <p role="alert" style={lineStyle}>{t('export_panel.margin_not_saved')}</p> : null}
         </section>
 
         <section id={ids.checks} className="card" style={{ ...sectionStyle, padding: 16 }}
