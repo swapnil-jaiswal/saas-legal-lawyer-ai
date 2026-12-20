@@ -95,7 +95,7 @@ const STAY: DocTypeDefinition = {
     { kind: 'part', part: 'stay_title', sectionId: null },
     { kind: 'model', section: 'stay_application' },
     { kind: 'model', section: 'stay_affidavit' },
-    { kind: 'part', part: 'verification_block', sectionId: null },
+    { kind: 'part', part: 'verification_block', sectionId: null, closes: 'stay_affidavit' },
     { kind: 'part', part: 'advocate_block', sectionId: null },
   ],
   questions: [],

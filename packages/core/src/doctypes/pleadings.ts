@@ -50,6 +50,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'cause_title', sectionId: null },
       { kind: 'model', section: 'reply' },
       { kind: 'model', section: 'rejoinder_affidavit' },
+      { kind: 'part', part: 'verification_block', sectionId: null, closes: 'rejoinder_affidavit' },
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
@@ -87,6 +88,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'model', section: 'statement_of_facts' },
       { kind: 'model', section: 'documents_relied_on' },
       { kind: 'model', section: 'affidavit_closing' },
+      { kind: 'part', part: 'verification_block', sectionId: null, closes: 'affidavit_closing' },
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [

@@ -246,12 +246,15 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const printsCourt = holdsPart('cause_title', 'stay_title');
   const printsAdvocate = holdsPart('advocate_block');
   const printsVerification = holdsPart('verification_block');
-  const swears = sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit');
+  // An affidavit's opening line names the deponent, and every affidavit section that carries it (see SECTION_LINES in
+  // buildDocument) prints it. The verification's closing signature alone does not name anyone.
+  const printsAffidavitOpening = sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit'
+    || id === 'application_affidavit' || id === 'rejoinder_affidavit' || id === 'deponent_particulars');
   const detailPrinted = (field: (typeof DETAIL_LABELS)[number]['field']): boolean => {
     switch (field) {
       case 'court': case 'bench': case 'caseNumber': return printsCourt;
       case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
-      case 'deponent': return swears;
+      case 'deponent': return printsAffidavitOpening;
       case 'place': case 'date': return printsAdvocate || printsVerification;
       default: return false;
     }
@@ -266,7 +269,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     ...(printsAdvocate ? [parts?.advocateBlock] : []),
     ...(sectionsOf(document).some((id) => id === 'prayer') ? [parts?.prayerLead] : []),
     ...(printsVerification ? [parts?.verification, parts?.deponentSignature] : []),
-    ...(swears ? [parts?.affidavitOpening, parts?.deponentSignature] : []),
+    ...(printsAffidavitOpening ? [parts?.affidavitOpening] : []),
+    ...(sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit') ? [parts?.deponentSignature] : []),
   ];
   const namedInPrintedBlock = (field: string): boolean => {
     const placeholder = field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
@@ -309,7 +313,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // prints, so a party who is not the deponent never prints them, and a particular the register does not hold prints
   // as the blank (parts.BLANK_DETAIL), never another's.
   const deponent = deponentEntry(m, printedDeponentName(typed, register));
-  if (deponent !== null && swears) {
+  if (deponent !== null && printsAffidavitOpening) {
     for (const { placeholder, field, label } of DEPONENT_PARTICULARS) {
       const at = lineOfPlaceholder(template?.parts?.affidavitOpening, placeholder);
       const text = deponent[field];

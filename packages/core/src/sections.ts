@@ -2,7 +2,7 @@
 // Pure data and pure functions: no I/O, no clock, no id generation. Section numbering, annexure labels and the
 // paper choice come only from CourtTemplate, so nothing here names a style, a label pattern or a layout value.
 import type {
-  MatterBodyV1, Paragraph, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
+  Basis, MatterBodyV1, Paragraph, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
 } from './matter'
 import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from './api'
 import type { NumberingGroup } from './numbering'
@@ -139,6 +139,60 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   const revise: ReviseSectionRequest = { ...base, task: 'revise_section',
     current: toPromptSection(i.sectionId, current), instruction: i.instruction }
   return revise
+}
+
+// The closing verification of an affidavit, built from the paragraphs it is sworn on. Only a paragraph whose basis
+// the advocate chose is described: a missing basis is never guessed into "personal knowledge". Consecutive
+// paragraphs with the same basis share one range, shown with the numbers the file prints for them. Returns null when
+// no paragraph has a basis, so nothing is sworn by this clause and the caller prints no verification at all.
+const BASIS_PREDICATE: Record<Basis, string> = {
+  personal_knowledge: 'are true to my personal knowledge',
+  records: 'are true as per records',
+  legal_advice: 'are based on legal advice, which I believe to be true',
+}
+export const affidavitVerificationClause = (
+  paragraphs: readonly Paragraph[],
+  labelOf: (paragraph: Paragraph, position: number) => string | null,
+): string | null => {
+  // Each printed paragraph keeps its own position in the stored section, so a blank paragraph skipped here never
+  // shifts the number a label is asked for. A missing label stops the clause instead of guessing one.
+  const printed = paragraphs.map((p, position) => ({ p, position })).filter(({ p }) => p.text.trim() !== '')
+  interface Entry { p: Paragraph; position: number; printedAt: number }
+  interface Run { basis: Basis; first: Entry; last: Entry }
+  const runs: Run[] = []
+  printed.forEach(({ p, position }, printedAt) => {
+    if (p.basis === null) return
+    const entry: Entry = { p, position, printedAt }
+    const last = runs[runs.length - 1]
+    if (last !== undefined && last.basis === p.basis && last.last.printedAt === printedAt - 1) last.last = entry
+    else runs.push({ basis: p.basis, first: entry, last: entry })
+  })
+  if (runs.length === 0) return null
+  const order: Basis[] = []
+  for (const run of runs) if (!order.includes(run.basis)) order.push(run.basis)
+  const labelAt = (entry: Entry): string | null => labelOf(entry.p, entry.position)
+  const rangeText = (run: Run): string | null => {
+    const from = labelAt(run.first)
+    if (from === null) return null
+    if (run.first === run.last) return `paragraph ${from}`
+    const to = labelAt(run.last)
+    return to === null ? null : `paragraphs ${from} to ${to}`
+  }
+  const join = (parts: readonly string[]): string => {
+    if (parts.length <= 1) return parts.join('')
+    return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}`
+  }
+  const clauses: string[] = []
+  for (const basis of order) {
+    const own: string[] = []
+    for (const run of runs.filter((r) => r.basis === basis)) {
+      const text = rangeText(run)
+      if (text === null) return null
+      own.push(text)
+    }
+    clauses.push(`that the contents of ${join(own)} ${BASIS_PREDICATE[basis]}`)
+  }
+  return `I, the deponent above named, do hereby verify ${join(clauses)}.`
 }
 
 // Appends one revision, drops the oldest beyond the cap, and invalidates approval and staleness: a new text has

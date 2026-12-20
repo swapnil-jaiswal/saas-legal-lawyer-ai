@@ -17,7 +17,7 @@ const APPLICATION_LAYOUT = [
   { kind: 'part', part: 'cause_title', sectionId: null },
   { kind: 'model', section: 'application' },
   { kind: 'model', section: 'application_affidavit' },
-  { kind: 'part', part: 'verification_block', sectionId: null },
+  { kind: 'part', part: 'verification_block', sectionId: null, closes: 'application_affidavit' },
   { kind: 'part', part: 'advocate_block', sectionId: null },
 ] as const
 // The register roles this document names: the moving side is the applicant and the other side the opposite party.
