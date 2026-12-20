@@ -3,8 +3,9 @@ import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
-import { stripUnlisted, CITE_MARKER_SOURCE } from './citations';
+import { stripUnlisted, CITE_MARKER_SOURCE, findCitations, resolveAuthorities } from './citations';
 import type { Authority } from './citations';
+import { sanitizeManualConfirmations } from './manualCitation';
 // The one place format the workspace writes and this gate reads, so the two sides of the rule cannot drift.
 import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
 import { revisionInForce } from './sections';
@@ -193,6 +194,51 @@ const blockingCount = (text: string, list: readonly Authority[], allow: readonly
   return blocking
 }
 
+// The authorities the advocate confirmed by hand (manualCitation.ts): their id and a well-formed record. A citation
+// of one of these judgments is accepted like a checked one, while every other citation keeps its block.
+function manuallyConfirmed(m: MatterBodyV1): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of m.authorities) {
+    if (typeof entry?.authority?.id !== 'string' || entry.authority.id === '') continue;
+    // Only an entry with no Indian Kanoon judgment can be a hand-confirmed manual citation: an IK authority keeps
+    // its own findings and never becomes confirmed by a manual record attached to it.
+    if (typeof entry.authority.ikDocId !== 'string' || entry.authority.ikDocId.trim() !== '') continue;
+    if (entry.source !== 'manual') continue;
+    const [record] = sanitizeManualConfirmations([entry.manualConfirmation]);
+    if (record !== undefined && record.authorityId === entry.authority.id) ids.add(entry.authority.id);
+  }
+  return ids;
+}
+
+// Where the citations of manually confirmed authorities stand in the text, so the gate can lift their places
+// without losing the index numbering of the other citations in the same paragraph.
+function manualCitationStarts(text: string, list: readonly Authority[], manual: ReadonlySet<string>): Set<number> {
+  if (manual.size === 0) return new Set<number>();
+  const resolved = resolveAuthorities(findCitations(text), list as Authority[]);
+  return new Set(resolved.filter((entry) => entry.authorityId !== null && manual.has(entry.authorityId))
+    .map((entry) => entry.match.start));
+}
+
+// The same text with citations of manually confirmed authorities blanked out, so stripUnlisted no longer counts
+// them. One boolean records whether any was found, so the panel can say a check by the advocate freed this place.
+function maskManualCitations(text: string, list: readonly Authority[], manual: ReadonlySet<string>): { text: string; present: boolean } {
+  if (manual.size === 0) return { text, present: false };
+  const matches = findCitations(text).map((match) => match);
+  const resolved = resolveAuthorities(matches, list as Authority[]);
+  const spans = resolved.filter((entry) => entry.authorityId !== null && manual.has(entry.authorityId))
+    .map((entry) => entry.match).sort((a, b) => a.start - b.start);
+  if (spans.length === 0) return { text, present: false };
+  let out = '';
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor) continue;
+    out += text.slice(cursor, span.start) + ' '.repeat(span.end - span.start);
+    cursor = span.end;
+  }
+  out += text.slice(cursor);
+  return { text: out, present: true };
+}
+
 // The places the citations item reports: where the download still stops, and where a self-check is the only reason
 // it no longer does. A place named as covered is one that would have stopped the file but for the self-check, so the
 // panel says "checked by you, not by the app" only about a citation the advocate's own record carried.
@@ -201,6 +247,7 @@ function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTe
   const list = m.authorities.map((entry) => entry.authority);
   const allow = m.earlierProceedingRefs;
   const covered = coveredPlaces(selfChecked);
+  const manual = manuallyConfirmed(m);
   const blocking: string[] = [];
   const coveredHere: string[] = [];
   const add = (places: string[], place: string): void => {
@@ -221,13 +268,24 @@ function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTe
   }
   for (const one of printed) {
     const texts = readings(one.text);
-    const before = texts.some((text) => stripUnlisted(text, list, allow).blocking > 0);
+    const manualRead = texts.map((text) => maskManualCitations(text, list, manual));
+    const manualHere = manualRead.some((read) => read.present);
+    const before = manualHere || texts.some((text) => stripUnlisted(text, list, allow).blocking > 0);
     // Only a place the citation check reads can carry a self-check, and only the copy whose own fingerprint is
     // current is in the list: a second paragraph with the same id but another sentence is another copy, so it keeps
     // its block.
     const mine = one.checked ? coveredAt(covered, one, copyAt.get(one), printedCopies) : undefined;
-    const after = mine === undefined ? before
-      : texts.some((text) => blockingCount(text, list, allow, mine) > 0);
+    const after = manualHere
+      ? texts.some((text) => {
+        // Manual citations are lifted by their own place in the citation order, alongside the places a self-check
+        // covers, so a plain citation checked by the advocate in the same paragraph stays covered.
+        const covered = new Set<number>(mine ?? []);
+        const starts = manualCitationStarts(text, list, manual);
+        citationSpans(text, list, allow).forEach((span, at) => { if (starts.has(span.start)) covered.add(at); });
+        return blockingCount(text, list, allow, covered) > 0;
+      })
+      : mine === undefined ? before
+        : texts.some((text) => blockingCount(text, list, allow, mine) > 0);
     const unchecked = !one.checked && texts.some((text) => CITE_MARKER.test(text));
     if (unchecked || after) add(blocking, one.place);
     else if (before) add(coveredHere, one.place);

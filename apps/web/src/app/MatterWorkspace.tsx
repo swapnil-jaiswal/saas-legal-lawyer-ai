@@ -2788,6 +2788,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onRemove={authorities.removeAuthority}
             onOpen={authorities.open}
             ikNotConnected={authorities.ikNotConnected}
+            onManualConfirm={authorities.confirmManually}
           />
           {viewerEntry !== null ? (
             <div ref={viewerRef}>
