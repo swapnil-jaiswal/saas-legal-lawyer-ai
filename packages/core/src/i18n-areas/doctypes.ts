@@ -109,6 +109,26 @@ export const doctypeWords: UiCatalogue = {
     hi: 'किरायेदारी शुरू होने की तिथि (Date the tenancy began)',
   },
 
+  // The typed particulars of an appeal (definition.fields[].label is the English one) and the panel that asks for them.
+  'doctype.appeal_particulars.heading': { en: 'Appeal particulars', hi: 'अपील के विवरण (Appeal particulars)' },
+  'doctype.appeal_particulars.required': { en: 'Required', hi: 'आवश्यक' },
+  'doctype.appeal_field.court_fee': {
+    en: 'Court fee paid on the memo of appeal',
+    hi: 'मेमो ऑफ़ अपील पर दिया गया न्यायालय शुल्क (Court fee paid on the memo of appeal)',
+  },
+  'doctype.appeal_field.valuation': {
+    en: 'Valuation of the appeal',
+    hi: 'अपील का मूल्यांकन (Valuation of the appeal)',
+  },
+  'doctype.appeal_field.other_proceedings': {
+    en: 'Declaration about other proceedings',
+    hi: 'अन्य कार्यवाहियों के बारे में घोषणा (Declaration about other proceedings)',
+  },
+  'doctype.appeal_field.maintainability': {
+    en: 'Maintainability of the appeal',
+    hi: 'अपील की ग्राह्यता (Maintainability of the appeal)',
+  },
+
   // The questions a document type asks, by the question's own key and by the type and key where two types share a key
   // with different words. The English is the definition's own label.
   'doctype.questions_heading': { en: 'Questions this document type asks', hi: 'इस दस्तावेज़ के प्रकार के प्रश्न' },

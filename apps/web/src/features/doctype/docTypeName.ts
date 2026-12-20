@@ -61,3 +61,7 @@ export const docTypeDisplayTitle = (definition: DocTypeDefinition,
  */
 export const dateFieldName = (dateKey: string, fallback: string, t?: T): string =>
   catalogueWord(`doctype.date.${dateKey}`, fallback, t);
+
+/** The name of one typed particular of an appeal on the screen: the catalogue's word, else the definition's label. */
+export const appealFieldName = (fieldKey: string, fallback: string, t?: T): string =>
+  catalogueWord(`doctype.appeal_field.${fieldKey}`, fallback, t);
