@@ -4,10 +4,11 @@ An annexure is a paper you attach to the petition. The app numbers them and chec
 
 ## The list in the Annexures step
 
-Each annexure is a row with five parts. The list sits in the "Brief" stage, on the step "Annexures", and the check on it is in the "Check and download" stage.
+Each annexure is a row with six parts. The list sits in the "Brief" stage, on the step "Annexures", and the check on it is in the "Check and download" stage.
 
 - Its number, given by the court format. It is not typed by you.
 - "Description": what the paper is, in your words.
+- The application it is filed with: Main petition or an application that can be filed with this draft.
 - "Date": the date on the paper, if it has one.
 - "Attached": a tick when the file is with you.
 - "Scanned": a tick when the paper is a picture and its text was never read.
@@ -50,7 +51,9 @@ Each row has an "Annexure", a "Status" and a "Query". The advice you may read is
 
 When the office has supplied a list of registry defects, a second panel headed "Registry defects" appears under the annexure check. Each line is a defect the registry may raise, with the answer from your matter.
 
-The list belongs to the office, not to you. A line you cannot answer is a question for the office, not a line to invent an answer for.
+The "Settings" view has a panel for registry defect checks where you can change this list. Every built-in check has a switch, so you can turn off one that does not apply to your practice. You can also add checks of your own. Give a check a short title and a description. You can edit it, switch it off or delete it.
+
+Your own checks appear at the end of the checklist before download, with a tag that says they are your own. They are reminders you tick yourself. They are never automatic checks and they never hold a download back. They are kept on this device and they travel in your backup file.
 
 ## Gaps are warnings, not blocks
 

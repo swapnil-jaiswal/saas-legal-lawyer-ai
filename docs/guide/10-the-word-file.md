@@ -23,9 +23,15 @@ These come from the court format and they print as they are. They are a to-do fo
 ## The two choices
 
 - "Document": "Petition" or "Stay application".
-- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres.
+- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft starts on Legal and "A4" stays in the list for a draft you want on A4.
 
 Changing either one changes only the file in your hand. The matter is untouched.
+
+## Margins
+
+Below the paper size you can set the four margins for this file only. The panel is headed Margins (inches), with fields for Top, Bottom, Left and Right. Each field starts on the value the court format uses. Type a value between 0 and 3.15 inches. A value outside that range is named beside its field and nothing is saved with it.
+
+A margin you change is kept with the draft. To go back to the court format, press Reset to court default. If your margins leave too little room for the text, the file prints with the margins from the page settings and the stage says so. If a change cannot be saved, a line says the draft still prints with the last margins saved.
 
 ## Download
 
@@ -45,6 +51,16 @@ The document you chose, laid out as the court format asks. The index comes first
 In a petition the list of dates, the memo of parties, the petition itself, the affidavit and the verification each start on a new page. The parties are numbered on each side, with the word versus between the two sides. The app prints the opening line of the prayer and of the affidavit, and the word "DEPONENT" for the signature.
 
 The stay application has a title of its own, with its number and the number of the writ. Type its number in "Stay application number" in the Brief step "Court and counsel", or leave it empty for a line to fill in by hand.
+
+## One PDF for e-filing
+
+Under the download is a button for "One PDF for e-filing". Press it to open a panel that joins the papers into a PDF. Choose the finished Word file saved as PDF and the file for each annexure. The panel names every paper and keeps them in order.
+
+The panel has a setting for one file for the whole filing and a setting for one PDF per application. With one PDF per application, every paper is filed with the main petition or with an application. Choose that in the application list beside the paper, here or in the annexure list. The app then makes one PDF for the petition and one for each application, in the order their first paper appears. Each PDF is numbered from the first number you chose.
+
+Press "Make the PDF". After the files are made the panel says how many were made. It also reminds you to sign each PDF with your own digital signature before e-filing. Arzi does not sign files. Read every page, label and signature yourself. The app cannot check them for you.
+
+The panel says "Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you."
 
 ## The statement on an earlier petition
 

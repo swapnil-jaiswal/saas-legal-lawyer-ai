@@ -45,6 +45,22 @@ Press "Check citations" and the app reads the draft for citations. Each citation
 
 Then it asks you to "Confirm" a citation you have read against its passage. Once confirmed, the line reads "You confirmed this proposition against the passage above.". If the passage changes later the citation shows "Lapsed", with the advice to read the passage again and confirm once more.
 
+## Citations confirmed by you
+
+Some judgments cannot be fetched from Indian Kanoon. For those the "Authorities" stage has a form to confirm the judgment by hand. Press the button for a judgment that is not on Indian Kanoon.
+
+The form asks for the citation, the supporting passage, the paragraph number and a source link. Tick the box to say that you have read the passage in the judgment and that it states the point as the court's own view. The passage may be at most 4000 characters. The source link must be a secure web address. Press the button to save the confirmation.
+
+Only a digest of the passage is kept in the draft. The passage itself stays in your browser and is never sent to the server or to a model. The entry then carries the badge Confirmed by advocate. The row says that the advocate confirmed this judgment and that the app did not check it.
+
+The download gate accepts that confirmation for the citation, as it does a passage you marked. A judgment that is already on your Indian Kanoon list is used from that entry instead.
+
+## The citation formats the app reads
+
+The app reads the common Indian report citations in a draft. It recognises SCC, SCC OnLine, AIR, ACJ, RD, ARC, LiveLaw and ADJ and neutral citations with a court code and an optional bench suffix. A dotted or lower case spelling of a report reads as the same report.
+
+A citation in one of these forms is checked against your authorities list like any other. One that is on no list is taken out of the draft or held back at the gate. The app also records the report each citation belongs to, so citations can be grouped by report.
+
 ## The open points
 
 Two things are deliberately not done, and the screen says so.

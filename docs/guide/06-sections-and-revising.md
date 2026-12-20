@@ -57,4 +57,12 @@ If the request fails, the words are not lost and the section is as it was. A lin
 
 The messages you may see are "That section could not be drafted. Try again.", "The facts are being read out of the order. Wait for that to finish, then send this section." and "A section is being drafted. Wait for that to finish before the facts are read.". The last two mean one step at a time.
 
+## The title of the stay application
+
+The stay application has a title of its own. In the "Draft" stage, beside the stay application section, a panel shows its lines and lets you change them. It starts on the court default title.
+
+You can change a line, add a line or remove one. Up to 40 lines are kept. A title you change is kept with the draft. A button resets the title to the court default.
+
+A line may hold placeholders. A line with {{court}} prints the name of the court. A line with {{bench}} prints the bench. A line with {{application_number}} prints the number of the stay application. A line with {{case_number}} prints the case number of the main case. The placeholders {{parties}}, {{petitioners}} and {{respondents}} print the numbered parties of both sides, each on its own line. A placeholder the title does not know prints as underscores for you to fill by hand and the panel says so under the lines.
+
 Next: [the basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md).
