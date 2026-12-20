@@ -269,83 +269,98 @@ const moveShortI = (cps: string[]): string[] => {
 }
 
 // Reph: `-` after a syllable moves in front of the consonant (or consonant cluster) and becomes र्.
+// One linear pass for each of the two moves: no array is rebuilt per '-' marker.
 const moveReph = (cps: string[]): string[] => {
-  let work = [...cps]
-  // consonant + matras + '-' -> '-' + consonant + matras
-  let index = work.length - 1
-  while (index >= 0) {
-    if (work[index] === '-') {
-      let cursor = index - 1
-      while (cursor >= 0 && VOWEL_SIGNS.has(work[cursor] ?? '')) cursor -= 1
-      if (cursor >= 0 && IS_CONS.has(work[cursor] ?? '')) {
-        const consonant = work[cursor] ?? ''
-        const matras = work.slice(cursor + 1, index)
-        work = [...work.slice(0, cursor), '-', consonant, ...matras, ...work.slice(index + 1)]
-        index = cursor
+  // consonant + matras + '-' -> '-' + consonant + matras.
+  // Each '-' is judged against the code points before it, so a '-' after another '-' stays put.
+  const phase1: string[] = []
+  for (let index = 0; index < cps.length; index += 1) {
+    const cp = cps[index] ?? ''
+    if (cp === '-') {
+      let back = index - 1
+      while (back >= 0 && VOWEL_SIGNS.has(cps[back] ?? '')) back -= 1
+      if (back >= 0 && IS_CONS.has(cps[back] ?? '')) {
+        let start = phase1.length - 1
+        while (start >= 0 && VOWEL_SIGNS.has(phase1[start] ?? '')) start -= 1
+        if (start >= 0 && IS_CONS.has(phase1[start] ?? '')) {
+          const tail = phase1.slice(start)
+          phase1.length = start
+          phase1.push('-')
+          for (const piece of tail) phase1.push(piece)
+          continue
+        }
       }
     }
-    index -= 1
+    phase1.push(cp)
   }
-  // consonant+halant chain + '-' -> '-' + chain
-  index = work.length - 1
-  while (index >= 0) {
-    if (work[index] === '-') {
+  // consonant+halant chain + '-' -> '-' + chain.
+  const phase2: string[] = []
+  for (let index = 0; index < phase1.length; index += 1) {
+    const cp = phase1[index] ?? ''
+    if (cp === '-' && index >= 2 && phase1[index - 1] === HALANT && IS_CONS.has(phase1[index - 2] ?? '')) {
       let start = index - 2
-      const ok = start >= 0 && work[index - 1] === HALANT && IS_CONS.has(work[start] ?? '')
-      while (ok && start >= 2 && work[start - 1] === HALANT && IS_CONS.has(work[start - 2] ?? '')) {
-        start -= 2
-      }
-      if (ok) {
-        const chain = work.slice(start, index)
-        work = [...work.slice(0, start), '-', ...chain, ...work.slice(index + 1)]
-        index = start
-      }
+      while (start >= 2 && phase1[start - 1] === HALANT && IS_CONS.has(phase1[start - 2] ?? '')) start -= 2
+      const chain = phase1.slice(start, index)
+      phase2.length -= chain.length
+      phase2.push('-')
+      for (const piece of chain) phase2.push(piece)
+      continue
     }
-    index -= 1
+    phase2.push(cp)
   }
   const out: string[] = []
-  for (const cp of work) out.push(...(cp === '-' ? ['र', HALANT] : [cp]))
+  for (const cp of phase2) {
+    if (cp === '-') {
+      out.push('र', HALANT)
+    } else {
+      out.push(cp)
+    }
+  }
   return out
 }
 
 // Space before a matra goes away; a nasal before a matra moves after it; a second matra after a matra is dropped.
+// Linear passes: each pass builds the result once instead of splicing the array in place.
 const tidyMatras = (cps: string[]): string[] => {
-  const work = [...cps]
   // ( +)(vowel sign) -> vowel sign
+  const withoutSpace: string[] = []
   let index = 0
-  while (index < work.length) {
-    if (work[index] === ' ') {
+  while (index < cps.length) {
+    const cp = cps[index] ?? ''
+    if (cp === ' ') {
       let end = index
-      while (end < work.length && work[end] === ' ') end += 1
-      if (end < work.length && VOWEL_SIGNS.has(work[end] ?? '')) {
-        work.splice(index, end - index)
+      while (end < cps.length && cps[end] === ' ') end += 1
+      if (end < cps.length && VOWEL_SIGNS.has(cps[end] ?? '')) {
+        index = end
         continue
       }
+      for (let k = index; k < end; k += 1) withoutSpace.push(' ')
       index = end
       continue
     }
+    withoutSpace.push(cp)
     index += 1
   }
   // (nasal)(vowel sign) -> vowel sign + nasal
+  const work = withoutSpace
   index = 0
   while (index + 1 < work.length) {
     if (NASAL.has(work[index] ?? '') && VOWEL_SIGNS.has(work[index + 1] ?? '')) {
       const nasal = work[index] ?? ''
       const sign = work[index + 1] ?? ''
-      work.splice(index, 2, sign, nasal)
+      work[index] = sign
+      work[index + 1] = nasal
     }
     index += 1
   }
   // (matra or nasal)(vowel sign) -> first only
-  index = 1
-  while (index < work.length) {
-    if (MATRA_OR_NASAL.has(work[index - 1] ?? '') && VOWEL_SIGNS.has(work[index] ?? '')) {
-      work.splice(index, 1)
-      continue
-    }
-    index += 1
+  const out: string[] = []
+  for (const cp of work) {
+    const previous = out[out.length - 1] ?? ''
+    if (MATRA_OR_NASAL.has(previous) && VOWEL_SIGNS.has(cp)) continue
+    out.push(cp)
   }
-  return work
+  return out
 }
 
 /**
