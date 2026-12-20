@@ -1,5 +1,5 @@
-/* Stage 6: owned by piece P; nobody else edits this file.
-   The paper sheet (reading view), its outline rail and the view switch. */
+/* Stage 6: owned by piece P; final design check (piece L, items 4 and 11) owns the phone row and the laptop grid.
+   The paper sheet (reading view), its outline rail, the outline sheet on a phone and the view switch. */
 
 .paper-sheet-layout {
   display: grid;
@@ -9,10 +9,11 @@
   min-width: 0;
 }
 
-/* Wide: a 220 px outline rail beside a centred 760 px sheet. */
+/* Wide: a 220 px outline rail on a white card beside the sheet, both starting at the page's left edge and the sheet's
+   right edge meeting the header's (220 + 24 + 828 = 1072, final design check, item 11). */
 .paper-sheet-layout[data-wide='true'] {
-  grid-template-columns: 220px minmax(0, 760px);
-  justify-content: center;
+  grid-template-columns: 220px minmax(0, 1fr);
+  justify-content: start;
   align-items: start;
   gap: 24px;
 }
@@ -31,12 +32,31 @@
 }
 
 .paper-sheet-layout[data-wide='true'] .paper-sheet {
+  max-width: 828px;
   padding: 48px 72px;
 }
 
-/* The one primary at the top of the sheet: the next section to draft. */
-.paper-sheet__next {
+/* The outline on a laptop stands on the white card ground, so it reads as the rail beside the sheet. */
+.paper-sheet-layout[data-wide='true'] .paper-sheet__outline {
+  padding: 8px 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+/* "Review <section>" and "Draft the next section" in one row with an 8 px gap, wrapping on a phone (item 11). No
+   margins of their own, so the two edges sit 8 px apart. */
+.paper-sheet__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin: 0 0 24px;
+  min-width: 0;
+}
+
+.paper-sheet__next {
+  margin: 0;
 }
 
 /* An empty section is one 56 px row: its name and state on the left, a navy text link on the right. */
@@ -251,6 +271,10 @@
   overflow-wrap: anywhere;
 }
 
+.paper-sheet__outline-item:last-child {
+  border-bottom: 0;
+}
+
 /* Each Outline row is a button that jumps to its section: the row's look and words, a 48 px target. */
 .paper-sheet__outline-jump {
   display: flex;
@@ -277,7 +301,7 @@
 /* "Review <section>": the way to the first section that waits for approval, a plain button above the words. */
 .paper-sheet__review {
   min-height: 48px;
-  margin: 0 0 16px;
+  margin: 0;
 }
 
 /* Approve pressed while a paragraph of the section is open: the line that asks to save or cancel it first. */
@@ -309,6 +333,24 @@
   color: var(--ink-soft);
 }
 
+/* The one 48 px row above the paper on a phone: the two-part "Reading | Edit" switch and the Outline button. */
+.paper-sheet__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 48px;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+
+.paper-sheet__outline-open {
+  flex: 0 0 auto;
+  min-height: 48px;
+  margin-inline-start: auto;
+  padding: 0 12px;
+}
+
 .draft-view-switch {
   display: flex;
   flex-wrap: wrap;
@@ -319,6 +361,62 @@
   background: var(--tint);
   border-color: var(--accent);
   font-weight: 600;
+}
+
+/* A phone's two-part switch: one piece, each half a 48 px target, its own width so nothing moves onto its line. The
+   pressed half is marked by its tint, its border and its weight, and by aria-pressed (colour never says it alone). */
+.draft-view-switch[data-compact='true'] {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.draft-view-switch[data-compact='true'] button {
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 0;
+}
+
+.draft-view-switch[data-compact='true'] button:first-child {
+  border-start-start-radius: var(--radius);
+  border-end-start-radius: var(--radius);
+}
+
+.draft-view-switch[data-compact='true'] button:last-child {
+  margin-inline-start: -1px;
+  border-start-end-radius: var(--radius);
+  border-end-end-radius: var(--radius);
+}
+
+.draft-view-switch[data-compact='true'] button[aria-pressed='true'] {
+  position: relative;
+  z-index: 1;
+}
+
+/* "View citations" inside the outline sheet, and the note on the reading view at the foot of that sheet. */
+.paper-sheet__citations {
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 4px;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.paper-sheet__note {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  font-size: var(--small-text, 13px);
+  color: var(--ink-soft);
 }
 
 /* Phones: the sheet runs edge to edge (the page's 16 px side padding is taken back), with 16 px of its own a side.
@@ -341,6 +439,7 @@
   /* No 13 px text on a phone: the small labels of the reading view take --small-text (14 px) here. */
   .paper-sheet__dates th,
   .paper-sheet__label,
+  .paper-sheet__note,
   .paper-sheet__para-label,
   .paper-sheet__outline-status {
     font-size: var(--small-text, 14px);
@@ -354,6 +453,7 @@
   }
 
   .paper-sheet__outline,
+  .paper-sheet__bar,
   .paper-sheet-layout .fold,
   .paper-sheet__edit,
   .paper-sheet__para-row--editing button,

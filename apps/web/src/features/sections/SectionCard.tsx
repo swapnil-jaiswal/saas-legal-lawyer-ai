@@ -54,7 +54,8 @@ const titleStyle: CSSProperties = {
 // On the paper the heading stands in the middle of its own line, as on a filed petition.
 const paperTitleStyle: CSSProperties = { ...titleStyle, textAlign: 'center', flex: '1 1 100%' };
 
-const staleStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', minWidth: 0 };
+// Card notes read 14 px on a laptop too (final design check, item 11).
+const staleStyle: CSSProperties = { margin: 0, fontSize: 14, minWidth: 0 };
 
 const paragraphListStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -96,7 +97,7 @@ const controlStyle: CSSProperties = {
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)' };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: 14 };
 
 export interface SectionCardProps {
   spec: SectionSpec;

@@ -11,8 +11,14 @@
 // approval, with the keyboard closed; each Outline row is a 48 px button that jumps to its section; below 640 px the
 // sheet runs edge to edge (paperSheet.css). While an editor of a section is open, its Approve is a quiet button that
 // asks to save or cancel first.
-import { useEffect, useRef, useState } from 'react';
+//
+// Final design check (items 4 and 11): on a phone the stack above the draft is one 48 px row, the two-part
+// "Reading | Edit" switch beside an Outline button that opens the outline in a SideSheet, with "View citations" in
+// that sheet and the note on the reading view at its foot; on a laptop "Review <section>" and "Draft the next
+// section" stand in one row with an 8 px gap and the outline is a rail on the white card ground (paperSheet.css).
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import type { Basis, MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/matter';
@@ -26,7 +32,7 @@ import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
 import type { SectionsScreenProps } from '../../contract';
 import type { DraftView } from '../../app/stages';
 import { useT } from '../../i18n/language';
-import { Fold } from '../../ui/Fold';
+import { SheetFootContext, SideSheet } from '../../ui/SideSheet';
 import { paperCitationStyle, paperCitationText } from '../authorities/paperCitation';
 import type { PaperCitationLinkProps } from '../authorities/paperCitation';
 import { SectionParagraphEditor } from './ParagraphEditor';
@@ -134,7 +140,22 @@ export interface PaperSheetProps extends PaperCitationLinkProps {
   isListedAuthority?(authorityId: string): boolean;
   /** The draft's authorities, for the citation check on a paragraph's Save (review 16). Absent: not checked. */
   authorities?: readonly AuthorityEntry[];
+  /**
+   * The reading view on a phone (not wide): the view being shown and the way to change it. The two-part
+   * "Reading | Edit" switch takes the one 48 px row above the paper; absent, the row holds only "Outline".
+   */
+  view?: DraftView;
+  onView?(next: DraftView): void;
+  /** On a phone, the way from the outline sheet to the cited authorities ("View citations"); absent, no link. */
+  onViewCitations?(): void;
 }
+
+/** The note "Reading view, not the final Word layout" at the foot of the outline sheet (piece L, item 4). */
+const OutlineFootNote = ({ note }: { note: string }) => {
+  const foot = useContext(SheetFootContext);
+  if (foot === null) return null;
+  return createPortal(<p className="paper-sheet__note">{note}</p>, foot);
+};
 
 /**
  * The words of a paragraph with each citation of a listed authority as a navy underlined link (Fable 14, Astra 10).
@@ -242,8 +263,13 @@ export function PaperSheet({
   catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, chronology, listOfDates, onAddDates,
   onApprove, onSetBasis, onOpenAuthority, isListedAuthority, busy = null, returnTo = null,
   onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf, authorities,
+  view, onView, onViewCitations,
 }: PaperSheetProps) {
   const t = useT();
+  // A phone shows the outline in a SideSheet, opened from the one row above the paper (final design check, item 4).
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  // The section an outline row asked for: jumped to once the sheet is closed and the focus is back on the paper.
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
   // Catalogue order is the order on the page: filter, never sort.
   const shown: readonly SectionSpec[] = catalogue.filter((spec) => spec.document === document);
   const hasTextOf = (spec: SectionSpec): boolean => {
@@ -274,6 +300,19 @@ export function PaperSheet({
     // paragraph may be gone after a redraft: then the paragraph itself, else its section's heading, takes the focus.
     focusOnPaper(root, `${back.sectionId}:${back.paragraphId}`, back.sectionId);
   }, []);
+  // An outline row of the phone's sheet: the sheet closes (its opener gets the focus back), then the paper jumps to
+  // the section, whose heading takes the focus.
+  useEffect(() => {
+    if (jumpTo === null || outlineOpen) return;
+    setJumpTo(null);
+    jumpToSection(sheetRef.current, jumpTo);
+  }, [jumpTo, outlineOpen]);
+  /** An outline row: on a laptop it jumps at once; on a phone the sheet closes first, then the paper jumps. */
+  const goToSection = (sectionId: string): void => {
+    if (wide) { jumpToSection(sheetRef.current, sectionId); return; }
+    setOutlineOpen(false);
+    setJumpTo(sectionId);
+  };
 
   const isEditing = (sectionId: string, paragraphId: string): boolean => onEditParagraph !== undefined
     && editing.some((open) => open.sectionId === sectionId && open.paragraphId === paragraphId);
@@ -318,7 +357,7 @@ export function PaperSheet({
             <li key={spec.id} className="paper-sheet__outline-item">
               {/* A 48 px button that jumps to its section on the paper; its words are the row's, as before. */}
               <button type="button" className="paper-sheet__outline-jump" style={{ minHeight: 48 }}
-                data-outline={spec.id} onClick={() => jumpToSection(sheetRef.current, spec.id)}>
+                data-outline={spec.id} onClick={() => goToSection(spec.id)}>
                 <span className="paper-sheet__outline-title">{titleInLang(t, spec.title)}</span>
                 <span className="paper-sheet__outline-status">{t(statusKey(sections[spec.id], hasText))}</span>
               </button>
@@ -330,28 +369,43 @@ export function PaperSheet({
   );
 
   return (
-    <div className="paper-sheet-layout" data-wide={wide ? 'true' : 'false'}>
-      {wide ? outline : (
-        <Fold title={t('stagesix_paper.outline')}>
-          {outline}
-        </Fold>
+    <>
+      {wide ? null : (
+        // Phones: one 48 px row above the paper, a two-part "Reading | Edit" switch beside the Outline button that
+        // opens the outline in a sheet (final design check, item 4). The note on the layout sits at that sheet's foot.
+        <div className="paper-sheet__bar">
+          {view === undefined || onView === undefined ? null
+            : <DraftViewSwitch view={view} onView={onView} compact />}
+          <button type="button" className="paper-sheet__outline-open" style={{ minHeight: 48 }}
+            aria-haspopup="dialog" onClick={() => setOutlineOpen(true)}>
+            {t('stagesix_paper.outline')}
+          </button>
+        </div>
       )}
-      <article ref={sheetRef} className="paper-sheet" aria-label={t('stagesix_paper.view_reading')}>
-        <p className="paper-sheet__label">{t('stagesix_paper.reading_label')}</p>
-        {firstAwaiting === undefined ? null : (
-          // The way to the words that wait for approval: a plain button, so the section's Approve stays the one navy.
-          <button type="button" className="paper-sheet__review" style={{ minHeight: 48 }}
-            data-review={firstAwaiting.id} onClick={() => jumpToSection(sheetRef.current, firstAwaiting.id)}>
-            {t('design_m.review_section', { section: titleInLang(t, firstAwaiting.title) })}
-          </button>
-        )}
-        {next === undefined ? null : (
-          <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
-            style={{ minHeight: 44 }}
-            onClick={() => onOpenSection(next.id)}>
-            {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
-          </button>
-        )}
+      <div className="paper-sheet-layout" data-wide={wide ? 'true' : 'false'}>
+        {wide ? outline : null}
+        <article ref={sheetRef} className="paper-sheet" aria-label={t('stagesix_paper.view_reading')}>
+          {/* On a laptop the note stands above the words; on a phone it moved to the foot of the outline sheet. */}
+          {wide ? <p className="paper-sheet__label">{t('stagesix_paper.reading_label')}</p> : null}
+          {firstAwaiting === undefined && next === undefined ? null : (
+            // The way to the words that wait for approval and the next section to draft, in one row with an 8 px gap
+            // (final design check, items 4 and 11). Review is a plain button, so the section's Approve stays the one navy.
+            <div className="paper-sheet__top">
+              {firstAwaiting === undefined ? null : (
+                <button type="button" className="paper-sheet__review" style={{ minHeight: 48 }}
+                  data-review={firstAwaiting.id} onClick={() => jumpToSection(sheetRef.current, firstAwaiting.id)}>
+                  {t('design_m.review_section', { section: titleInLang(t, firstAwaiting.title) })}
+                </button>
+              )}
+              {next === undefined ? null : (
+                <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
+                  style={{ minHeight: 44 }}
+                  onClick={() => onOpenSection(next.id)}>
+                  {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
+                </button>
+              )}
+            </div>
+          )}
         {shown.map((spec) => {
           const draft = sections[spec.id];
           const current = revisionInForce(draft);
@@ -600,22 +654,51 @@ export function PaperSheet({
             </section>
           );
         })}
-      </article>
-    </div>
+        </article>
+      </div>
+      {wide || !outlineOpen ? null : (
+        // The phone's outline sheet: every section with its status, the way to the cited authorities, and the note on
+        // the reading view at its foot (final design check, item 4).
+        <SideSheet open title={t('stagesix_paper.outline')} onClose={() => setOutlineOpen(false)}
+          closeLabel={t('stagesix_parties.close')}>
+          {outline}
+          {onViewCitations === undefined ? null : (
+            <button type="button" className="paper-sheet__citations" style={{ minHeight: 44 }}
+              onClick={() => { setOutlineOpen(false); onViewCitations(); }}>
+              {t('polish_q.view_citations')}
+            </button>
+          )}
+          <OutlineFootNote note={t('stagesix_paper.reading_label')} />
+        </SideSheet>
+      )}
+    </>
   );
 }
 
-export interface DraftViewSwitchProps { view: DraftView; onView(next: DraftView): void }
+export interface DraftViewSwitchProps {
+  view: DraftView;
+  onView(next: DraftView): void;
+  /**
+   * On a phone: one two-part switch (final design check, item 4) of two 48 px halves with the short words "Reading"
+   * and "Edit"; each half keeps its full name for a screen reader ("Reading view", "Edit sections"). Without it the
+   * two buttons stay as they were on a laptop, with their full words and an 8 px gap.
+   */
+  compact?: boolean;
+}
 
-export function DraftViewSwitch({ view, onView }: DraftViewSwitchProps) {
+export function DraftViewSwitch({ view, onView, compact = false }: DraftViewSwitchProps) {
   const t = useT();
+  const height = compact ? 48 : 44;
   return (
-    <div className="draft-view-switch">
-      <button type="button" style={{ minHeight: 44 }} aria-pressed={view === 'sheet'} onClick={() => onView('sheet')}>
-        {t('stagesix_paper.view_reading')}
+    <div className="draft-view-switch" data-compact={compact ? 'true' : 'false'}
+      role="group" aria-label={t('stagesix_paper.view_reading')}>
+      <button type="button" style={{ minHeight: height }} aria-pressed={view === 'sheet'}
+        aria-label={t('stagesix_paper.view_reading')} onClick={() => onView('sheet')}>
+        {compact ? t('design_p.reading') : t('stagesix_paper.view_reading')}
       </button>
-      <button type="button" style={{ minHeight: 44 }} aria-pressed={view === 'cards'} onClick={() => onView('cards')}>
-        {t('stagesix_paper.view_edit')}
+      <button type="button" style={{ minHeight: height }} aria-pressed={view === 'cards'}
+        aria-label={t('stagesix_paper.view_edit')} onClick={() => onView('cards')}>
+        {compact ? t('design_p.edit') : t('stagesix_paper.view_edit')}
       </button>
     </div>
   );

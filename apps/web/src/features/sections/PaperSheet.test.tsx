@@ -2,8 +2,10 @@
 // paragraphs with the labels map in the margin and the text passed through render; paragraphs are selectable text and
 // each has a visible "Edit paragraph" button named with its label (review M5); an empty model section shows "Not
 // drafted yet" and "Draft this section", an empty code-built section shows the placeholder note and no draft action
-// (review Sol 8); the reading-view label stands at the top; wide shows the outline rail and not wide folds the
-// outline above the sheet. The view switch keeps aria-pressed.
+// (review Sol 8); the reading-view label stands at the top on a laptop; wide shows the outline rail and not wide draws
+// one 48 px row above the sheet (the two-part "Reading | Edit" switch and the Outline button, which opens the outline
+// in a sheet with "View citations" in it and the note on the layout at its foot; final design check, item 4). The view
+// switch keeps aria-pressed, shows the short words and keeps its full name for a screen reader.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -220,20 +222,64 @@ describe('PaperSheet', () => {
     expect(screen.queryByRole('button', { name: 'Outline' })).not.toBeInTheDocument();
   });
 
-  it('puts the outline in a fold above the sheet when not wide', async () => {
-    setup({ wide: false });
-    const fold = screen.getByRole('button', { name: 'Outline' });
-    expect(fold).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(fold);
-    expect(fold).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('navigation', { name: 'Outline' })).toBeInTheDocument();
+  it('puts the outline in a sheet opened from the Outline button when not wide, with View citations and the note at its foot', async () => {
+    const onViewCitations = vi.fn();
+    const onView = vi.fn();
+    render(<PaperSheet catalogue={catalogue} document="petition" sections={{ grounds, synopsis }} labels={labels}
+      render={renderText} wide={false} onOpenParagraph={vi.fn()} onOpenSection={vi.fn()} view="sheet"
+      onView={onView} onViewCitations={onViewCitations} />);
+    // One row above the paper: the two-part switch ("Reading" pressed) and the Outline button.
+    const bar = document.querySelector('.paper-sheet__bar');
+    expect(bar).not.toBeNull();
+    const barButtons = within(bar as HTMLElement).getAllByRole('button');
+    expect(barButtons.map((b) => b.textContent)).toEqual(['Reading', 'Edit', 'Outline']);
+    expect(barButtons[2]).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(barButtons[2]).toHaveStyle({ minHeight: '48px' });
     expect(document.querySelector('.paper-sheet-layout')?.getAttribute('data-wide')).toBe('false');
+    // The note is no longer above the words: it waits at the foot of the outline sheet.
+    expect(screen.queryByText('Reading view, not the final Word layout')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(barButtons[2] as HTMLElement);
+    const dialog = within(screen.getByRole('dialog', { name: 'Outline' }));
+    const outline = dialog.getByRole('navigation', { name: 'Outline' });
+    const rows = within(outline).getAllByRole('button');
+    expect(rows).toHaveLength(3);
+    for (const row of rows) expect(row).toHaveStyle({ minHeight: '48px' });
+    expect(dialog.getByText('Reading view, not the final Word layout').closest('.side-sheet__foot')).not.toBeNull();
+    expect(dialog.getByRole('button', { name: 'View citations' })).toBeInTheDocument();
+    // A row closes the sheet and lands on its section, whose heading takes the focus.
+    await userEvent.click(within(outline).getByRole('button', { name: /^Grounds/ }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Grounds' })).toHaveFocus();
+    // Opened again, "View citations" is the way to the cited authorities.
+    await userEvent.click(screen.getByRole('button', { name: 'Outline' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Outline' })).getByRole('button', { name: 'View citations' }));
+    expect(onViewCitations).toHaveBeenCalledTimes(1);
+    expect(onView).not.toHaveBeenCalled();
   });
 
   it('marks the layout wide when wide', () => {
     setup();
     expect(document.querySelector('.paper-sheet-layout')?.getAttribute('data-wide')).toBe('true');
     expect(screen.queryByRole('button', { name: 'Outline' })).not.toBeInTheDocument();
+    // No phone row on a laptop: the outline stands as the rail and the note above the words.
+    expect(document.querySelector('.paper-sheet__bar')).toBeNull();
+    expect(screen.getByText('Reading view, not the final Word layout')).toBeInTheDocument();
+  });
+
+  it('puts "Review <section>" and "Draft the next section" in one row (final design check, item 11)', () => {
+    const onApprove = vi.fn();
+    setup({ sections: { grounds }, onApprove });
+    const sheet = screen.getByRole('article', { name: 'Reading view' });
+    const row = sheet.querySelector('.paper-sheet__top');
+    expect(row).not.toBeNull();
+    const review = within(row as HTMLElement).getByRole('button', { name: 'Review Grounds' });
+    const next = within(row as HTMLElement).getByRole('button', { name: 'Draft the next section: Synopsis' });
+    expect(review).toHaveStyle({ minHeight: '48px' });
+    expect(next).toHaveStyle({ minHeight: '44px' });
+    // The two edges sit side by side: neither carries a margin that would pull them apart.
+    expect(review).toHaveStyle({ margin: '0px' });
+    expect(next).toHaveStyle({ margin: '0px' });
   });
 });
 
@@ -250,6 +296,24 @@ describe('DraftViewSwitch', () => {
     await userEvent.click(editing);
     expect(onView).toHaveBeenCalledWith('cards');
     rerender(<DraftViewSwitch view="cards" onView={onView} />);
+    expect(screen.getByRole('button', { name: 'Edit sections' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Reading view' })).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+    expect(onView).toHaveBeenLastCalledWith('sheet');
+  });
+
+  it('is one two-part switch of 48 px halves with the short words on a phone, each half keeping its full name', async () => {
+    const onView = vi.fn();
+    const { rerender } = render(<DraftViewSwitch view="sheet" onView={onView} compact />);
+    const reading = screen.getByRole('button', { name: 'Reading view' });
+    const editing = screen.getByRole('button', { name: 'Edit sections' });
+    // Final design check, item 4: the short words "Reading" and "Edit" over the full names a screen reader hears.
+    expect(reading).toHaveTextContent(/^Reading$/);
+    expect(editing).toHaveTextContent(/^Edit$/);
+    expect(reading).toHaveStyle({ minHeight: '48px' });
+    expect(editing).toHaveStyle({ minHeight: '48px' });
+    expect(document.querySelector('.draft-view-switch')?.getAttribute('data-compact')).toBe('true');
+    rerender(<DraftViewSwitch view="cards" onView={onView} compact />);
     expect(screen.getByRole('button', { name: 'Edit sections' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Reading view' })).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(screen.getByRole('button', { name: 'Reading view' }));

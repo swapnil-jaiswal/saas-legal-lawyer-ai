@@ -2,7 +2,11 @@
 // editor on it and the citation marks in that editor.
 //   Item 4: \"Review Facts\" takes the reader to the first section awaiting approval with no box focused (keyboard
 //           closed); each Outline row is a 48 px button that jumps to its section; the sheet runs edge to edge with
-//           16 px of its own a side and the words stay 17 px. A laptop keeps its sheet as before.
+//           16 px of its own a side and the words stay 17 px. Final design check, item 4: the stack above the draft
+//           is one 48 px row (the two-part \"Reading | Edit\" switch and Outline), the outline opens in a sheet with
+//           \"View citations\" inside it and the note on the layout at its foot, and the first words of the paper
+//           start near y = 450. Item 11 on a laptop: the outline starts at the header's left edge on the white card
+//           ground and the sheet ends at its right edge, \"Review\" and \"Draft the next section\" in one row 8 px apart.
 //   Item 5: the box grows to its text from six rows to the space above the keyboard; Approve is a quiet outline button
 //           while the editor is open and asks to save or cancel first; the notes under the box are 14 px.
 //   Item 6: the box lists the citations it holds by their short names. Review 16: a Save that leaves a citation
@@ -19,7 +23,7 @@ import {
 
 // The e2e programme has no DOM types: the one browser function these checks call inside the page, declared here.
 declare const getComputedStyle: (el: unknown) => {
-  paddingLeft: string; paddingRight: string; fontSize: string; borderLeftWidth: string;
+  paddingLeft: string; paddingRight: string; fontSize: string; borderLeftWidth: string; backgroundColor: string;
 };
 
 const WIDTH = 390;
@@ -119,6 +123,24 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   expect(paraSize).toBe('17px');
   await expectNoHorizontalScroll(page, WIDTH, 'the reading view on a phone');
 
+  // ---- Final design check, item 4: one 48 px row above the paper, the note moved out of the way ----
+  const bar = page.locator('.paper-sheet__bar');
+  await expect(bar).toBeVisible();
+  expect(Math.round((await bar.boundingBox())?.height ?? 0)).toBe(48);
+  const barButtons = bar.getByRole('button');
+  await expect(barButtons).toHaveText(['Reading', 'Edit', 'Outline']);
+  for (const height of await barButtons.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) {
+    expect(height).toBeGreaterThanOrEqual(48);
+  }
+  // The note no longer stands above the words; it waits at the foot of the outline sheet (checked there below).
+  await expect(page.getByText('Reading view, not the final Word layout')).toHaveCount(0);
+  // The first words of the paper (its first section heading) start near y = 450 of the 844 px screen.
+  await page.evaluate('window.scrollTo(0, 0)');
+  const firstHeading = sheet.locator('.paper-sheet__heading').first();
+  const firstHeadingY = (await firstHeading.boundingBox())?.y ?? 0;
+  expect(firstHeadingY, 'first words of the draft on the first screen').toBeGreaterThan(400);
+  expect(firstHeadingY, 'first words of the draft on the first screen').toBeLessThan(500);
+
   // ---- Item 4: Review Facts lands on Facts, with no box focused ----
   const review = sheet.getByRole('button', { name: 'Review Facts' });
   await expect(review).toBeVisible();
@@ -129,20 +151,25 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   expect(await focusedIsBox(page)).toBe(false);
   await expect(factsHeading).toBeInViewport();
 
-  // ---- Item 4: each Outline row is a 48 px button that jumps to its section ----
+  // ---- Item 4: the Outline button opens the outline in a sheet; each row is a 48 px button that jumps ----
   await page.evaluate('window.scrollTo(0, 0)');
-  const outlineFold = page.getByRole('button', { name: 'Outline' });
-  if ((await outlineFold.getAttribute('aria-expanded')) !== 'true') await outlineFold.click();
-  const outline = page.getByRole('navigation', { name: 'Outline' });
+  await bar.getByRole('button', { name: 'Outline' }).click();
+  const outlineSheet = page.getByRole('dialog', { name: 'Outline' });
+  await expect(outlineSheet).toBeVisible();
+  const outline = outlineSheet.getByRole('navigation', { name: 'Outline' });
   const rows = outline.getByRole('button');
   expect(await rows.count()).toBeGreaterThan(1);
   for (const height of await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) {
     expect(height).toBeGreaterThanOrEqual(48);
   }
+  // Final design check, item 4: "View citations" lives in the sheet, and the note on the layout sits at its foot.
+  await expect(outlineSheet.getByRole('button', { name: 'View citations' })).toBeVisible();
+  await expect(outlineSheet.locator('.side-sheet__foot')).toHaveText('Reading view, not the final Word layout');
+  await expectNoHorizontalScroll(page, WIDTH, 'the reading view with the outline open');
   await outline.getByRole('button', { name: /^Facts/ }).click();
+  await expect(outlineSheet).toBeHidden();
   await expect(factsHeading).toBeFocused();
   await expect(factsHeading).toBeInViewport();
-  await expectNoHorizontalScroll(page, WIDTH, 'the reading view with the outline open');
 
   // ---- Item 5: the box grows to its text, Approve is quiet and asks first, notes 14 px ----
   await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
@@ -244,10 +271,33 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await expect(cites.getByRole('listitem')).toHaveCount(1);
   await expectNoHorizontalScroll(page, WIDTH, 'the paper after the citation checks');
 
-  // ---- A laptop keeps its sheet as before: 72 px a side, its border and its width ----
+  // ---- A laptop keeps its sheet as before: 72 px a side and its border; item 11 sets its width and the grid ----
   await editor.press('Escape');
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect.poll(() => sheet.evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('72px');
   expect(await sheet.evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe('1px');
-  expect((await sheet.boundingBox())?.width ?? 0).toBeLessThanOrEqual(760);
+  const outlineRail = page.locator('.paper-sheet__outline');
+  const [outlineBox, sheetBox, headerBox] = await Promise.all([
+    outlineRail.boundingBox(), sheet.boundingBox(), page.locator('.draft-header').boundingBox(),
+  ]);
+  // 220px minmax(0, 1fr), justify-content start: the rail and the sheet start at the page's left edge, and the
+  // sheet's right edge (at most 828 px) meets the header's right edge.
+  expect(Math.round(outlineBox?.width ?? 0)).toBe(220);
+  expect(Math.abs((outlineBox?.x ?? 0) - (headerBox?.x ?? 0))).toBeLessThanOrEqual(1);
+  expect(Math.round(sheetBox?.width ?? 0)).toBe(828);
+  expect(Math.round((sheetBox?.x ?? 0) + (sheetBox?.width ?? 0))).toBe(
+    Math.round((headerBox?.x ?? 0) + (headerBox?.width ?? 0)));
+  // The outline stands on the white card ground.
+  expect(await outlineRail.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
+  // "Review <section>" and "Draft the next section" sit in one row with an 8 px gap.
+  const topRow = sheet.locator('.paper-sheet__top');
+  const reviewBox = await topRow.getByRole('button', { name: 'Review Facts' }).boundingBox();
+  const nextBox = await topRow.getByRole('button', { name: /^Draft the next section/ }).boundingBox();
+  // One row: the two buttons share a middle line, 8 px apart.
+  expect(Math.abs(((nextBox?.y ?? 0) + (nextBox?.height ?? 0) / 2)
+    - ((reviewBox?.y ?? 0) + (reviewBox?.height ?? 0) / 2))).toBeLessThanOrEqual(1);
+  expect(Math.round((nextBox?.x ?? 0) - ((reviewBox?.x ?? 0) + (reviewBox?.width ?? 0)))).toBe(8);
+  // No phone row on a laptop: the switch and the note are the laptop's own, above the sheet.
+  await expect(page.locator('.paper-sheet__bar')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reading view' })).toHaveText('Reading view');
 });
