@@ -1,3 +1,5 @@
+import type { DefectSettings } from './defectSettings'
+
 export type IsoDate = string;      // YYYY-MM-DD
 export type IsoDateTime = string;  // ISO 8601, UTC, ends in Z
 export type MonthKey = string;     // YYYY-MM, UTC
@@ -60,7 +62,9 @@ export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number;
 // whatever `winner` says (winner only names whose edit won; 'none' means the two sides were already equal). conflictCopy: the losing
 // concurrent edit saved under a new id (null when there is none).
 export type MergeResult = { winner: 'local' | 'remote' | 'none'; record: DraftRecord | null; conflictCopy: DraftRecord | null };
-export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[] }
+export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[]
+  // The advocate's own defect checks and the built-in ones switched off. Absent in files made before they existed.
+  defectChecks?: DefectSettings }
 export interface BackupFileV1 {
   format: 'arzi-backup'; version: 1;
   kdf: { name: 'PBKDF2'; hash: 'SHA-256'; iterations: number; salt: string };  // base64
