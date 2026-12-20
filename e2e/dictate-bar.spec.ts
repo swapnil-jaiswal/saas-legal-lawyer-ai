@@ -195,7 +195,13 @@ for (const viewport of VIEWPORTS) {
         const nav = (await page.locator('.app-layout__nav').boundingBox())!;
         if (viewport.width < 640) {
           expect(nav.y, 'a phone has its navigation at the foot').toBeGreaterThan(viewport.height / 2);
-          expect(buttonBox.y + buttonBox.height, 'the mic stands above the bottom navigation').toBeLessThanOrEqual(nav.y + 1);
+          // DM-1: the mic is the centre cell of the foot bar, a 56 px circle raised 12 px above the bar's top edge.
+          expect(buttonBox.width, 'the mic is a 56 px circle').toBeCloseTo(56, 0);
+          expect(nav.y - buttonBox.y, 'the mic is raised 12 px above the bar').toBeGreaterThanOrEqual(10);
+          expect(nav.y - buttonBox.y, 'the mic is raised 12 px above the bar').toBeLessThanOrEqual(14);
+          expect(buttonBox.y + buttonBox.height, 'the mic circle sits inside the bar')
+            .toBeLessThanOrEqual(nav.y + nav.height + 1);
+          expect(await page.locator('.app-layout__nav > *').count(), 'five equal cells in a draft').toBe(5);
         } else {
           expect(nav.y, 'a tablet has its navigation at the top').toBeLessThan(viewport.height / 2);
         }
@@ -294,10 +300,12 @@ for (const viewport of VIEWPORTS) {
       await expect(facts).toBeFocused();
       await expect(dictateFor(page, phone)).toBeVisible();
       if (viewport.width < 640) {
-        // The mic comes back above the bottom navigation, not on top of it.
+        // DM-1: the mic comes back in the centre cell of the foot bar, raised above its top edge.
         const nav = (await page.locator('.app-layout__nav').boundingBox())!;
         const mic = (await footMic(page).boundingBox())!;
-        expect(mic.y + mic.height, 'after Insert the mic stands above the navigation').toBeLessThanOrEqual(nav.y + 1);
+        expect(nav.y - mic.y, 'after Insert the mic is raised 12 px above the navigation').toBeGreaterThanOrEqual(10);
+        expect(nav.y - mic.y, 'after Insert the mic is raised 12 px above the navigation').toBeLessThanOrEqual(14);
+        expect(mic.y + mic.height, 'after Insert the mic circle sits inside the bar').toBeLessThanOrEqual(nav.y + nav.height + 1);
       }
       await expectNoHorizontalScroll(page, viewport.width, `Dictate after Insert on ${viewport.name}`);
     });

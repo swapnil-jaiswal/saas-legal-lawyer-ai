@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AppLayoutProps } from '../contract';
 import { useT } from '../i18n/language';
 import { Icon } from './Icon';
@@ -40,6 +40,33 @@ function useWideFrame(): boolean {
   return useSyncExternalStore(subscribeWide, wideSnapshot, () => true);
 }
 
+// DM-2: the foot bar reserves a centre cell only while the mic is actually in the cell. The mic
+// (features/dictation/DictationMicButton) marks the body with data-dictate-cell="on" when a phone's bar is at its
+// foot and the keyboard is closed; the layout reads that mark and adds the empty cell, no dictation state in the frame.
+const readDictateCell = (): boolean =>
+  typeof document !== 'undefined' && document.body.dataset.dictateCell === 'on';
+
+function useDictateCell(): boolean {
+  const [on, setOn] = useState<boolean>(readDictateCell);
+  useEffect(() => {
+    let seen = readDictateCell();
+    setOn(seen);
+    const watch =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            const next = readDictateCell();
+            if (next !== seen) {
+              seen = next;
+              setOn(next);
+            }
+          })
+        : null;
+    watch?.observe(document.body, { attributes: true, attributeFilter: ['data-dictate-cell'] });
+    return () => watch?.disconnect();
+  }, []);
+  return on;
+}
+
 /** AppLayoutProps plus the aria-current value for the current item: 'page' by default, 'true' for Drafts inside a draft. */
 export interface AppLayoutFrameProps extends AppLayoutProps {
   currentKind?: 'page' | 'true';
@@ -69,6 +96,9 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
   const t = useT();
   const navRef = useRef<HTMLElement>(null);
   const wide = useWideFrame();
+  const dictateCellOn = useDictateCell();
+  // A phone with the mic in the bar's centre cell: the bar keeps its four views and reserves the centre cell (third of five).
+  const dictateCell = !wide && dictateCellOn;
 
   // On a phone the views stick to the foot of the window. A field that takes the focus behind them is moved up
   // until it stands clear; the browser alone does not do this for a bar that sticks.
@@ -90,7 +120,9 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
       const box = target.getBoundingClientRect();
       const barTop = bar.getBoundingClientRect().top;
       if (box.height > barTop - 16) return;
-      const under = box.bottom - barTop + 8;
+      // DM-2: while the foot mic is drawn it stands raised 12 px above the bar, so the field keeps 16 px from its rise.
+      const clearance = document.body.dataset.dictationMic === 'on' ? 16 : 8;
+      const under = box.bottom - barTop + clearance;
       if (under > 0) window.scrollBy(0, under);
     };
     document.addEventListener('focusin', clear);
@@ -101,19 +133,23 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
   // another and the tests that pin that name find it. It is not a button and not a word the advocate reads.
   const navElement = (
     <nav ref={navRef} aria-label={t('workspace.nav.main')} className="app-layout__nav" inert={navInert || undefined}>
-      {nav.map((item) => {
+      {nav.map((item, index) => {
         const iconName = Object.prototype.hasOwnProperty.call(NAV_ICONS, item.id) ? NAV_ICONS[item.id] : undefined;
         return (
-          <button
-            key={item.id}
-            type="button"
-            className="app-layout__nav-item"
-            aria-current={item.id === current ? currentKind : undefined}
-            onClick={() => onNavigate(item.id)}
-          >
-            {iconName !== undefined ? <Icon name={iconName} size={20} /> : null}
-            <span className="app-layout__nav-word">{item.label}</span>
-          </button>
+          <Fragment key={item.id}>
+            {dictateCell && index === Math.floor(nav.length / 2) ? (
+              <span className="app-layout__nav-slot" data-dictate-cell="true" />
+            ) : null}
+            <button
+              type="button"
+              className="app-layout__nav-item"
+              aria-current={item.id === current ? currentKind : undefined}
+              onClick={() => onNavigate(item.id)}
+            >
+              {iconName !== undefined ? <Icon name={iconName} size={20} /> : null}
+              <span className="app-layout__nav-word">{item.label}</span>
+            </button>
+          </Fragment>
         );
       })}
     </nav>

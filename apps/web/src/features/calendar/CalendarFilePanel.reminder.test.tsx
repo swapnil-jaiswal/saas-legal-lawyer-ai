@@ -97,6 +97,25 @@ describe('CalendarFilePanel reminder', () => {
     for (const event of events) expect(event.trimEnd().endsWith('END:VALARM')).toBe(true);
   });
 
+  it('gives two same-day rows their own boxes, even when their case ids differ only by a broken character', async () => {
+    const odd: CalendarPanelCase[] = [
+      { id: 'draft-\uD800x', reference: 'W.P. 1 of 2026', court: '', parties: [] },
+      { id: 'draft-\uFFFDx', reference: 'W.P. 2 of 2026', court: '', parties: [] },
+    ];
+    const days: CalendarDateItem[] = [
+      { caseId: 'draft-\uD800x', date: '2026-12-24', kind: 'hearing' },
+      { caseId: 'draft-\uFFFDx', date: '2026-12-24', kind: 'hearing' },
+    ];
+    render(<CalendarFilePanel cases={odd} items={days} today={TODAY} stamp={STAMP} save={save} />);
+    const boxes = screen.getAllByRole('checkbox').filter((box) => !(box as HTMLInputElement).labels?.[0]?.textContent?.includes('9 AM'));
+    expect(boxes).toHaveLength(2);
+    expect(new Set(boxes.map((box) => box.id)).size).toBe(2);
+    const [first, second] = boxes as [HTMLInputElement, HTMLInputElement];
+    const before = first.checked;
+    await userEvent.click(second.labels?.[0] as HTMLElement);
+    expect(first.checked).toBe(before);
+  });
+
   it('shows the reminder words in Hindi on a Hindi screen', () => {
     renderPanel({ hi: true });
     expect(screen.getByLabelText(LABEL_HI)).not.toBeChecked();

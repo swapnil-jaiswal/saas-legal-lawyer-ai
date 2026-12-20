@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react'
 
 export const TOUCH_QUERY = '(hover: none) and (pointer: coarse)'
 export const NARROW_QUERY = '(max-width: 1023.98px)'
+/** The phone width, the same breakpoint the foot bar (app-layout__nav) uses for its phone layout. */
+export const PHONE_QUERY = '(max-width: 639.98px)'
 
 const matches = (query: string): boolean =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches
@@ -35,6 +37,9 @@ export const useTouchScreen = (): boolean => useMediaQuery(TOUCH_QUERY)
 
 /** True below the laptop width (1024 px). */
 export const useNarrowScreen = (): boolean => useMediaQuery(NARROW_QUERY)
+
+/** True at phone widths (below 640 px), where the foot bar is a bottom bar with five cells in a draft. */
+export const usePhoneFrame = (): boolean => useMediaQuery(PHONE_QUERY)
 
 /**
  * True where the mic stands at the foot of the screen: below the laptop width, and on any touch-only screen however
