@@ -554,12 +554,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (keepsItsOwnKeys(event.target) === true) return;
-      if (hindiSoundKey(event) === true) event.preventDefault();
-      if (hindiShushaKey(event) === true) event.preventDefault();
+      if (hindiSoundKey(event, setHindiSoundOn) === true) event.preventDefault();
+      if (hindiShushaKey(event, setHindiShushaOn) === true) event.preventDefault();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [hindiSoundKey, hindiShushaKey]);
+  }, [hindiSoundKey, hindiShushaKey, setHindiSoundOn, setHindiShushaOn]);
 
   const chooseUiLang = useCallback((lang: UiLang): void => {
     setUiLang(lang);

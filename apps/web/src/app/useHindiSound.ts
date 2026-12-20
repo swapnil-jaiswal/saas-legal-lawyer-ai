@@ -47,7 +47,8 @@ import type { HindiShortcutKey, HindiSoundStore, HindiSoundHook } from '../contr
 type Digits = { digits?: 'latin' | 'devanagari' }
 
 /** The hook as this file hands it out: the contract's own shape, plus the one call the switch's button makes. */
-export interface HindiSoundTyping extends HindiSoundHook {
+export interface HindiSoundTyping extends Omit<HindiSoundHook, 'onKeyDown'> {
+  onKeyDown(event: HindiShortcutKey, toggle?: (next: boolean) => void): boolean
   /** Converts the whole of the field the advocate typed into last, on request (a paste is never converted by itself). */
   convertLastField(): boolean
 }
@@ -273,11 +274,13 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
   }, [convertField])
 
   const onKeyDown = useCallback(
-    (event: HindiShortcutKey): boolean => {
+    (event: HindiShortcutKey, toggle?: (next: boolean) => void): boolean => {
       try {
         if (composingRef.current === true) return false
         if (isShortcut(event) === false) return false
-        setOn(onRef.current !== true)
+        const next = onRef.current !== true
+        if (toggle === undefined) setOn(next)
+        else toggle(next)
         // The press was the shortcut and the switch moved: the caller stops the press.
         return true
       } catch {

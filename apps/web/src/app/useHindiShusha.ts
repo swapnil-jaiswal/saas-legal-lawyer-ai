@@ -12,7 +12,7 @@ import type { HindiShortcutKey } from '../contractHindiSound'
 export interface HindiShushaTyping {
   on: boolean
   setOn(on: boolean): void
-  onKeyDown(event: HindiShortcutKey): boolean
+  onKeyDown(event: HindiShortcutKey, toggle?: (next: boolean) => void): boolean
   convertField(field: HTMLTextAreaElement): void
   convertLastField(): boolean
 }
@@ -164,10 +164,12 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
   }, [convertField])
 
   const onKeyDown = useCallback(
-    (event: HindiShortcutKey): boolean => {
+    (event: HindiShortcutKey, toggle?: (next: boolean) => void): boolean => {
       try {
         if (composingRef.current === true || isShortcut(event) === false) return false
-        setOn(onRef.current !== true)
+        const next = onRef.current !== true
+        if (toggle === undefined) setOn(next)
+        else toggle(next)
         return true
       } catch {
         return false
