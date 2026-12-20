@@ -536,7 +536,8 @@ test('at 375 px the mic stands at the foot and Stop takes its place in the liste
   const bar = reviewBar(page);
   await facts.fill('Invented phone facts.');
   await facts.click();
-  await expect(draftHeader(page).getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeVisible();
+  // At 375 px the header's target line is left out (the foot nudge and the review bar name the box).
+  await expect(draftHeader(page).getByText(`Dictate into ${FIELD_LABEL}`, { exact: true })).toBeAttached();
 
   // The header has no Dictate button at this width; the mic at the foot is the one.
   await expect(headerButton(page, DICTATE)).toBeHidden();
