@@ -533,7 +533,7 @@ body[data-dictation-mic="on"] .app-layout__main {
 /* Phone review bar: one line above the transcript says where the words go ("Into Facts, paragraph 1"). */
 .dictation-bar__into {
   margin: 0;
-  color: #55524d;
+  color: var(--ink-soft);
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
@@ -549,43 +549,44 @@ body[data-dictation-mic="on"] .app-layout__main {
 .dictation-bar .dictation-bar__actions--phone button {
   flex: 1 1 auto;
   min-width: 0;
-  height: 48px;
   min-height: 48px;
-  padding: 0 8px;
+  padding: 4px 8px;
   font-size: 0.875rem;
-  white-space: nowrap;
+  /* Enlarged text wraps inside the button instead of spilling sideways (PP L4). */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-/* After Insert on a phone, Undo stands at the foot for a few seconds (the provider's one undo record). */
-.dictation-undo {
-  position: fixed;
-  z-index: 45;
-  left: 50%;
-  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 20px;
+/* After Insert, Undo stands beside the foot mic for a few seconds and moves with it. */
+.dictation-mic__undo {
+  position: absolute;
+  right: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: #fff;
+  background: var(--card);
   color: var(--accent);
   font: inherit;
   font-weight: 600;
+  white-space: nowrap;
+  pointer-events: auto;
   cursor: pointer;
 }
 
-.dictation-undo:focus-visible {
+.dictation-mic__undo:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
-/* A phone (below 640 px): the foot nudge and the review bar name the box, and the bar shows the minutes, so the
-   header's target line and minutes line are left out (phone design review, item 8). They stay in the DOM for the
-   mic's description. */
+/* A phone (below 640 px): the foot nudge and the review bar name the box, so the header's target line is left out
+   (phone design review, item 8). It stays in the DOM for the mic's description. The minutes line stays: nothing
+   else shows the minutes left today (PP M2). */
 @media (max-width: 639.98px) {
-  .dictation-toolbar__target,
-  .dictation-toolbar__minutes {
+  .dictation-toolbar__target {
     display: none;
   }
 }

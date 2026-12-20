@@ -14,6 +14,8 @@ import { FOOT_BARS, readFootOffset, useTouchScreen } from './dictationScreen'
 import type { FootOffset } from './dictationScreen'
 
 const NUDGE_MS = 4000
+/** How long Undo stands beside the mic after an Insert. */
+const UNDO_MS = 5000
 
 /**
  * App.tsx marks the body "on" while the draft page is in front and "off" while it is folded behind Due, Backup or
@@ -129,6 +131,24 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     [],
   )
 
+  // After an Insert, Undo stands beside the mic for a few seconds: it moves with the mic over the navigation or the
+  // keyboard, hides with it while the bar is up or the draft is folded, and uses the provider's one undo record.
+  const canUndo = bar !== null && bar.canUndo
+  const [undoShown, setUndoShown] = useState(false)
+  useEffect(() => {
+    if (!canUndo) {
+      setUndoShown(false)
+      return undefined
+    }
+    setUndoShown(true)
+    const id = setTimeout(() => {
+      setUndoShown(false)
+    }, UNDO_MS)
+    return () => {
+      clearTimeout(id)
+    }
+  }, [canUndo])
+
   // A box chosen after a nudge takes the nudge away.
   const hasTarget = bar !== null && bar.target !== null
   useEffect(() => {
@@ -157,6 +177,22 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
         <p className="dictation-mic__nudge" aria-hidden="true">
           {nudgeText}
         </p>
+      ) : null}
+      {undoShown && canUndo ? (
+        <button
+          type="button"
+          className="dictation-mic__undo"
+          onMouseDown={(event) => {
+            // Keeps focus and the caret in the advocate's box.
+            event.preventDefault()
+          }}
+          onClick={() => {
+            setUndoShown(false)
+            bar.undo()
+          }}
+        >
+          {t('dictation.bar.undo_insert')}
+        </button>
       ) : null}
       <button
         type="button"

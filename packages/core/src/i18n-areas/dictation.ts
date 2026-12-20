@@ -129,7 +129,6 @@ export const dictationWords: UiCatalogue = {
   // Phone review bar: one short line above the transcript, one short row, and Undo at the foot after Insert.
   'dictation.bar.into': { en: 'Into {label}', hi: '{label} में' },
   'dictation.bar.dictate_more': { en: 'Dictate more', hi: 'और बोलकर लिखें' },
-  'dictation.bar.undo': { en: 'Undo', hi: 'वापस लें' },
   'dictation.bar.undo_insert': { en: 'Undo insert', hi: 'जोड़ना वापस लें' },
   'dictation.bar.jump_latest': { en: 'Jump to latest', hi: 'नवीनतम पर जाएँ' },
   'dictation.bar.text_label': { en: 'Dictated text to check', hi: 'जाँचने के लिए बोलकर लिखा पाठ' },

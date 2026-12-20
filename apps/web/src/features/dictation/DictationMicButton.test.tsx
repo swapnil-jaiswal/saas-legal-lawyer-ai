@@ -148,6 +148,26 @@ describe('dictation below the laptop width', () => {
     view.unmount()
   })
 
+  it('stands Undo insert beside the mic for a few seconds after an Insert, and it calls the provider undo', () => {
+    stubScreen(true, true)
+    const undo = vi.fn()
+    const view = render(tree(makeBar({ canUndo: false, undo })))
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+    view.rerender(tree(makeBar({ canUndo: true, undo })))
+    fireEvent.click(document.querySelector('.dictation-mic__undo')!)
+    expect(undo).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+
+    view.rerender(tree(makeBar({ canUndo: false, undo })))
+    view.rerender(tree(makeBar({ canUndo: true, undo })))
+    expect(document.querySelector('.dictation-mic__undo')!).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(5100)
+    })
+    expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+    view.unmount()
+  })
+
   it('says it in Hindi', () => {
     stubScreen(true, true)
     render(tree(makeBar({ target: null }), 'hi'))

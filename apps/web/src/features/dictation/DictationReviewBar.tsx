@@ -48,7 +48,6 @@ const LANGUAGES: readonly { value: DictationBarLanguage; key: string }[] = [
 const BAR_ROWS = [0.4, 0.7, 1, 0.8, 0.5] as const
 
 // On a phone the bar's Insert hands the foot to "Undo" for a few seconds (design item 10).
-const UNDO_FOOT_MS = 5000
 
 const formatClock = (totalMs: number): string => {
   const safe = Math.max(0, Math.floor(totalMs / 1000))
@@ -83,8 +82,6 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
   // under the advocate's caret (PH H1 / M1).
   const editorShownRef = useRef(false)
   const stopRef = useRef<HTMLButtonElement | null>(null)
-  const [undoAtFoot, setUndoAtFoot] = useState(false)
-  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const phase: DictationBarPhase = bar?.phase ?? 'idle'
   const listening = phase === 'listening'
@@ -229,13 +226,6 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
     }
   }, [visible, composition])
 
-  // The foot "Undo" goes away with the bar.
-  useEffect(
-    () => () => {
-      if (undoTimer.current !== null) clearTimeout(undoTimer.current)
-    },
-    [],
-  )
 
   if (bar === null) return null
 
@@ -340,38 +330,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
       ? t('dictation.preview.insert')
       : t('dictation.bar.insert_into', { label: targetLabel })
 
-  const hideUndoFoot = (): void => {
-    if (undoTimer.current !== null) {
-      clearTimeout(undoTimer.current)
-      undoTimer.current = null
-    }
-    setUndoAtFoot(false)
-  }
-  // After Insert on a phone, "Undo" stands at the foot for a few seconds and uses the provider's one undo record.
-  const showUndoFoot = (): void => {
-    if (!narrow) return
-    setUndoAtFoot(true)
-    if (undoTimer.current !== null) clearTimeout(undoTimer.current)
-    undoTimer.current = setTimeout(() => {
-      undoTimer.current = null
-      setUndoAtFoot(false)
-    }, UNDO_FOOT_MS)
-  }
-  const undoFoot =
-    narrow && undoAtFoot && bar.canUndo ? (
-      <button
-        type="button"
-        className="dictation-undo"
-        onClick={() => {
-          hideUndoFoot()
-          bar.undo()
-        }}
-      >
-        {t('dictation.bar.undo')}
-      </button>
-    ) : null
-
-  if (!shown) return undoFoot
+  if (!shown) return null
 
   const style = { '--dictation-bar-bottom': `${bottom}px` } as CSSProperties
 
@@ -558,7 +517,6 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
             disabled={!bar.canInsert}
             onClick={() => {
               bar.insert()
-              showUndoFoot()
             }}
           >
             {t('dictation.preview.insert')}
@@ -610,7 +568,6 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
       )}
         </div>
       ) : null}
-      {undoFoot}
     </>
   )
 }

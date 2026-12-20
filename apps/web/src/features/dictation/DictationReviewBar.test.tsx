@@ -846,40 +846,12 @@ describe('DictationReviewBar on a phone', () => {
     expect(view.container.querySelector('.dictation-bar__into')).toHaveTextContent('Into Paragraph 4')
   })
 
-  it('shows Undo at the foot after Insert and calls the provider undo', () => {
-    vi.useFakeTimers()
+  it('leaves Undo to the foot mic: the bar itself draws no Undo after Insert', () => {
     const inserted = makeBar({ phase: 'review', text: 'Words', canInsert: true, canUndo: false })
-    const undoSpy = vi.fn()
-    const view = renderBar(inserted, { force: true })
+    renderBar(inserted, { force: true })
     fireEvent.click(screen.getByRole('button', { name: 'Insert into Paragraph 4' }))
     expect(inserted.insert).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
-    // The provider's insert leaves an undo record and returns to idle.
-    view.rerender(
-      <DictationBarContext.Provider value={makeBar({ phase: 'idle', canUndo: true, undo: undoSpy })}>
-        <DictationReviewBar force />
-      </DictationBarContext.Provider>,
-    )
-    const undo = screen.getByRole('button', { name: 'Undo' })
-    fireEvent.click(undo)
-    expect(undoSpy).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 
-  it('hides Undo at the foot after a few seconds', () => {
-    vi.useFakeTimers()
-    const inserted = makeBar({ phase: 'review', text: 'Words', canInsert: true })
-    const view = renderBar(inserted, { force: true })
-    fireEvent.click(screen.getByRole('button', { name: 'Insert into Paragraph 4' }))
-    view.rerender(
-      <DictationBarContext.Provider value={makeBar({ phase: 'idle', canUndo: true })}>
-        <DictationReviewBar force />
-      </DictationBarContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
-    act(() => {
-      vi.advanceTimersByTime(5100)
-    })
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
-  })
 })
