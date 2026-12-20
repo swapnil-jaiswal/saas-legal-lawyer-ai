@@ -200,27 +200,55 @@ const orderChecks = async (page: Page, phone: boolean): Promise<void> => {
 }
 
 interface SettingsMeasure {
-  accountToMeter: number
+  contentGap: number
   meterToDrive: number
   driveMarginTop: string
+  accountBackground: string
+  meterBackground: string
+  accountBorderBottom: string
+  meterBorderTop: string
+  accountTopRadius: string
+  meterBottomRadius: string
+  cardEdgeGap: number
 }
 
+// Final design check, item 9 (changed on purpose): Account and the two usage meters now stand in one card, the same
+// white card as the ones below them, with 16 px inside between the account's words and the meters. The Drive card
+// still stands 16 px under that card.
 const settingsChecks = async (page: Page): Promise<void> => {
   await openSettings(page)
   const m = await page.evaluate<SettingsMeasure>(`(() => {
     const account = document.querySelector('.settings-account');
     const meter = document.querySelector('.usage-meter');
     const drive = document.querySelector('.sync-status');
+    const last = account.lastElementChild;
+    const firstMeter = meter.querySelector('.usage-meter__item');
     const rect = (el) => el.getBoundingClientRect();
+    const accountStyle = getComputedStyle(account);
+    const meterStyle = getComputedStyle(meter);
     return {
-      accountToMeter: Math.round(rect(meter).top - rect(account).bottom),
+      contentGap: Math.round(rect(firstMeter).top - rect(last).bottom),
       meterToDrive: Math.round(rect(drive).top - rect(meter).bottom),
       driveMarginTop: getComputedStyle(drive).marginTop,
+      accountBackground: accountStyle.backgroundColor,
+      meterBackground: meterStyle.backgroundColor,
+      accountBorderBottom: accountStyle.borderBottomWidth,
+      meterBorderTop: meterStyle.borderTopWidth,
+      accountTopRadius: accountStyle.borderTopLeftRadius,
+      meterBottomRadius: meterStyle.borderBottomLeftRadius,
+      cardEdgeGap: Math.round(rect(meter).top - rect(account).bottom),
     };
   })()`)
-  expect(m.meterToDrive, '16 px between the second usage meter and the Google Drive card').toBe(16)
-  expect(m.accountToMeter, '16 px between the account block and the usage meter').toBe(16)
+  expect(m.contentGap, '16 px inside the card between the account and the usage meter').toBe(16)
+  expect(m.meterToDrive, '16 px between the usage card and the Google Drive card').toBe(16)
   expect(m.driveMarginTop).toBe('16px')
+  expect(m.accountBackground).toBe(m.meterBackground)
+  expect(m.meterBackground).toBe('rgb(255, 255, 255)')
+  expect(m.accountBorderBottom).toBe('0px')
+  expect(m.meterBorderTop).toBe('0px')
+  expect(m.accountTopRadius).toBe('10px')
+  expect(m.meterBottomRadius).toBe('10px')
+  expect(m.cardEdgeGap, 'the two halves meet with no gap').toBe(0)
 }
 
 test('final design check on a phone (390x844): items 6, 8 and 12', async ({ page }) => {

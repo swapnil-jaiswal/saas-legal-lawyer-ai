@@ -1,0 +1,42 @@
+/* Final design check, item 9: Settings on a phone.
+   While Settings is the screen in front, LanguageSettings marks the body with data-screen="settings". On a phone
+   the top bar's Sign out is not drawn there because Settings carries Sign out under Account; a laptop keeps its
+   bar. AppLayout is not touched. */
+@media (max-width: 639.98px) {
+  body[data-screen='settings'] .app-layout__signout {
+    display: none;
+  }
+}
+
+/* Account and the two usage meters stand in one card like the cards below them. The account block is the top of the
+   card and the full usage meter is the foot of the same card: one shared border, one shared white ground, 16 px
+   inside between the account's words and the meters. When the account block is absent (a laptop session with no
+   address) the meter falls back to a card of its own. */
+section[aria-labelledby='settings-heading'] > .settings-account {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  box-shadow: var(--shadow-card);
+}
+
+section[aria-labelledby='settings-heading'] > .usage-meter {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+section[aria-labelledby='settings-heading'] > .settings-account + .usage-meter {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
