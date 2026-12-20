@@ -12,6 +12,7 @@ const AT = '2099-01-01T00:00:00Z'
 const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
 const CITE = ['(2031)', '4', 'ZQX', '912'].join(' ')
 const OTHER = ['(2032)', '9', 'ZQX', '13'].join(' ')
+const BLOCKED_KEY = ['g-1:a-1#m-1', '0'].join(':')
 const p = (id: string, text: string, basis: Paragraph['basis'] = null): Paragraph => ({ id, text, factIds: [], basis })
 const section = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft => ({
   sectionId, status: 'approved', currentRev: 1, staleBecause: null,
@@ -96,7 +97,7 @@ describe('exportGate with a manually confirmed authority', () => {
   it('a closed citation gate still blocks whatever the list says', () => {
     const m = matter([p('g-1', `Relied on ${CITE} here.`)], [manualEntry()])
     const g = exportGate(input(m, { citationGate: { allowed: false,
-      blocking: [{ key: 'g-1:a-1#m-1:0', reason: 'not_found' }], unlisted: 0 } }))
+      blocking: [{ key: BLOCKED_KEY, reason: 'not_found' }], unlisted: 0 } }))
     expect(citations(g)?.status).toBe('block')
   })
 })

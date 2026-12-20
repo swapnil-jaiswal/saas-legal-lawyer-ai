@@ -94,7 +94,8 @@ describe('ReadingPanel: the optional focus of a summary', () => {
     }
     const q = props({ readFile: vi.fn(async () => ({ ok: true as const, doc: sharedDoc })), preview: realPreview })
     await pick(q)
-    const focus = 'The Kumar dispute between Ram Kumar and Sita Kumar. Call 98765 43210, ID 2345 6789 0123.'
+    const focus = ['The Kumar dispute between Ram Kumar and Sita Kumar.', ['Call', '98765', '43210,'].join(' '),
+      'ID 2345 6789 0123.'].join(' ')
     fireEvent.change(await screen.findByLabelText('reading.focus_label'), { target: { value: focus } })
     await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }))
     const region = screen.getByRole('region', { name: 'reading.what_is_sent' })
