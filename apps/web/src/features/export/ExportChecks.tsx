@@ -8,6 +8,8 @@ import { Fold } from '../../ui/Fold';
 import type { CSSProperties, FC } from 'react';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
+import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
+import { MARGIN_OVERRIDE_KEYS, marginRangeProblem } from '@arzi/core/margins';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -517,6 +519,115 @@ export const PaperField: FC<{
         ))}
       </select>
     </div>
+  );
+};
+
+/**
+ * The four per-document margins in inches beside the paper size, with a reset to the effective defaults (the page
+ * settings laid over the court template, stored in mm). A value outside 0 to 3.15 inches is named beside its field
+ * and nothing is sent; when all four are usable the whole override leaves as one value, and values equal to the
+ * defaults mean no override (null).
+ */
+const MARGIN_LABELS: Readonly<Record<MarginOverrideKey, string>> = {
+  topIn: 'export_panel.margin_top', bottomIn: 'export_panel.margin_bottom',
+  leftIn: 'export_panel.margin_left', rightIn: 'export_panel.margin_right',
+};
+const DECIMAL_TEXT = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+const marginText = (value: MarginOverride): Record<MarginOverrideKey, string> => ({
+  topIn: String(value.topIn), bottomIn: String(value.bottomIn), leftIn: String(value.leftIn), rightIn: String(value.rightIn),
+});
+const parseMarginText = (text: string): number | null => {
+  const trimmed = text.trim();
+  if (!DECIMAL_TEXT.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+};
+const textAsOverride = (text: Record<MarginOverrideKey, string>): MarginOverride | null => {
+  const out: Record<string, number> = {};
+  for (const key of MARGIN_OVERRIDE_KEYS) {
+    const parsed = parseMarginText(text[key]);
+    if (parsed === null || marginRangeProblem(parsed) !== null) return null;
+    out[key] = parsed;
+  }
+  return out as unknown as MarginOverride;
+};
+const sameMarginOverride = (a: MarginOverride, b: MarginOverride): boolean =>
+  MARGIN_OVERRIDE_KEYS.every((key) => a[key] === b[key]);
+
+export const MarginFields: FC<{
+  value: MarginOverride | null;
+  defaults: MarginOverride;
+  disabled?: boolean;
+  onMargins(next: MarginOverride | null): void;
+}> = ({ value, defaults, disabled, onMargins }) => {
+  const t = useT();
+  const id = useId();
+  const target = value ?? defaults;
+  const external = JSON.stringify(target);
+  const [local, setLocal] = useState<{ snapshot: string; text: Record<MarginOverrideKey, string> }>(() =>
+    ({ snapshot: external, text: marginText(target) }));
+  if (local.snapshot !== external) {
+    // A change from outside (a reset, or the draft loading another margin): keep what was typed while it already
+    // reads as the value that arrived, otherwise show the new value.
+    const typed = textAsOverride(local.text);
+    const same = typed !== null && sameMarginOverride(typed, target);
+    setLocal({ snapshot: external, text: same ? local.text : marginText(target) });
+  }
+  const text = local.snapshot === external ? local.text : marginText(target);
+  const problems = Object.fromEntries(MARGIN_OVERRIDE_KEYS.map((key) => {
+    const parsed = parseMarginText(text[key]);
+    return [key, parsed === null ? 'not_a_number' : marginRangeProblem(parsed)];
+  })) as Record<MarginOverrideKey, string | null>;
+  const allValid = MARGIN_OVERRIDE_KEYS.every((key) => problems[key] === null);
+
+  const change = (key: MarginOverrideKey, nextText: string): void => {
+    const next = { ...text, [key]: nextText };
+    setLocal({ snapshot: local.snapshot, text: next });
+    if (disabled === true) return;
+    const parsed = textAsOverride(next);
+    if (parsed === null) return;
+    onMargins(sameMarginOverride(parsed, defaults) ? null : parsed);
+  };
+
+  const reset = (): void => {
+    setLocal({ snapshot: external, text: marginText(defaults) });
+    if (disabled !== true) onMargins(null);
+  };
+
+  return (
+    <fieldset style={{ border: 'none', padding: 0, margin: '0 0 12px', minWidth: 0 }}>
+      <legend style={{ ...labelStyle, padding: 0, marginBottom: 6 }}>{t('export_panel.margins')}</legend>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+        {MARGIN_OVERRIDE_KEYS.map((key) => {
+          const fieldId = `${id}-${key}`;
+          const problemId = `${fieldId}-problem`;
+          const bad = problems[key] !== null;
+          return (
+            <div key={key} style={{ flex: '1 1 120px', minWidth: 0 }}>
+              <label style={labelStyle} htmlFor={fieldId}>{t(MARGIN_LABELS[key])}</label>
+              <input
+                id={fieldId}
+                style={controlStyle}
+                type="text"
+                inputMode="decimal"
+                value={text[key]}
+                disabled={disabled === true}
+                aria-invalid={bad}
+                aria-describedby={bad ? problemId : undefined}
+                onChange={(event) => { change(key, event.target.value); }}
+              />
+              {bad ? <p id={problemId} role="alert" style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' }}>
+                {t('export_panel.margin_range')}
+              </p> : null}
+            </div>
+          );
+        })}
+      </div>
+      {allValid ? null : <p role="status" style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>{t('export_panel.margin_range')}</p>}
+      <button type="button" style={{ ...buttonStyle, marginTop: 8 }} disabled={disabled === true} onClick={reset}>
+        {t('export_panel.margin_reset')}
+      </button>
+    </fieldset>
   );
 };
 
