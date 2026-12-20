@@ -8,7 +8,7 @@
 // Every page sent goes through findUnmasked as well as mask(): a word the masker could not hide is refused here rather
 // than sent, and the same guard is applied to a follow-up question before it goes out.
 import type { MaskMap } from '@arzi/core/masking'
-import { findUnmasked } from '@arzi/core/masking'
+import { findUnmasked, maskDeep } from '@arzi/core/masking'
 import type { ReadingRequest, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
 import type { MaskedPage, PlaceRef, ReadDocument, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
 import { READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
@@ -43,6 +43,20 @@ const usableRef = (ref: unknown): ref is PlaceRef => {
   if (!isRecord(ref)) return false
   const n = ref['n']
   return (ref['kind'] === 'page' || ref['kind'] === 'para') && typeof n === 'number' && Number.isInteger(n) && n >= 1
+}
+
+// A part reply is untrusted text and the join forwards its fields back to the relay. After masking, every string value
+// (and every key, since the relay prints the result as JSON) is read again by the guard: a registered name the masker
+// could not hide refuses the join here rather than going out.
+const holdsName = (value: unknown, map: MaskMap, depth = 0): boolean => {
+  if (depth > 32) return true
+  if (typeof value === 'string') return findUnmasked(value, map).length > 0
+  if (Array.isArray(value)) return value.some((item) => holdsName(item, map, depth + 1))
+  if (isRecord(value)) {
+    return Object.entries(value).some(([key, item]) =>
+      findUnmasked(key, map).length > 0 || holdsName(item, map, depth + 1))
+  }
+  return false
 }
 
 // A page of the masked document with something in it: an empty page would spend a place in a part and say nothing.
@@ -230,16 +244,21 @@ export const runReading: RunReading = async (args, deps) => {
         return { ok: true, output: { points }, truncated: true }
       }
     }
-    // More than one part: the parts are joined in one call, and the joined answer is the result. The part outputs go
-    // back exactly as the relay gave them. A join cut off with nothing readable still keeps the parts already read.
+    // More than one part: the parts are joined in one call, and the joined answer is the result. A part reply is
+    // untrusted text: every forwarded text field is masked with the effective map (the first paper's chained with the
+    // second's) before it goes back, and a registered name still readable after masking refuses the join locally.
+    // A join cut off with nothing readable still keeps the parts already read.
     if (parts.length > 1) {
+      const effective = refMap ?? masked.map
+      const forwarded = maskDeep(outputs, effective)
+      if (holdsName(forwarded, effective)) return { ok: false, outcome: refused('unmasked', REFUSED.unmasked) }
       const joined = await once({
         task: 'reading_join',
         docId,
         requestId: args.newRequestId(),
         part: { index: 0, count: 1 },
         pages: [],
-        partResults: outputs,
+        partResults: forwarded,
         purpose: task,
         ...language,
       })
