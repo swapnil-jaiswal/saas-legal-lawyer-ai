@@ -50,6 +50,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'cause_title', sectionId: null },
       { kind: 'model', section: 'reply' },
       { kind: 'model', section: 'rejoinder_affidavit' },
+      { kind: 'part', part: 'verification_block', sectionId: null },
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
