@@ -73,10 +73,6 @@ const done: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', ov
 
 /** The key of one offered date: one case and one day make one event. */
 const keyOf = (item: CalendarDateItem): string => `${item.caseId}\u0000${item.date}`;
-// A box id from a key. encodeURIComponent throws on a lone UTF-16 surrogate, which an imported draft id may hold
-// (review 25): each one is written as U+FFFD first, so such a draft's dates still draw instead of blanking the page.
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-const boxIdPart = (key: string): string => encodeURIComponent(key.replace(LONE_SURROGATE, '\uFFFD'));
 
 export const CalendarFilePanel = ({
   cases, items, today, stamp, offerNames = true, save = saveIcsFile, loadLatest, onSaved, t: given,
@@ -197,9 +193,10 @@ export const CalendarFilePanel = ({
       ) : (
         <fieldset style={group}>
           <legend style={legend}>{say('calendar.dates_question')}</legend>
-          {items.map((item) => {
+          {items.map((item, index) => {
             const key = keyOf(item);
-            const box = `${id}-${boxIdPart(key)}`;
+            // The row's place in the list, never the case id: two ids can share a normalised form (Sol, design PR 73).
+            const box = `${id}-date-${index}`;
             return (
               <label key={key} style={choiceRow} htmlFor={box}>
                 <input
