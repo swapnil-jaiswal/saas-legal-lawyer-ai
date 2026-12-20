@@ -34,6 +34,13 @@ export type CalendarKind = 'hearing' | 'next_date' | 'due_date'
 /** Whether the file shows the case reference alone, or the case reference and the party names. */
 export type CalendarNameMode = 'case_reference' | 'parties'
 
+/** Whether each event carries a reminder: none (the default), or one at 9:00 the day before, in the calendar's own
+ *  time. An all-day event starts at midnight, so the alarm is 15 hours before its start. */
+export type CalendarReminder = 'none' | 'day_before_9am'
+
+/** The reminder's offset from the start of the all-day event. */
+export const DAY_BEFORE_9AM_TRIGGER = '-PT15H'
+
 /** One draft a file may be made for. `parties` is empty for a draft whose matter is not open, e.g. on the list. */
 export interface CalendarCase {
   id: string
@@ -158,6 +165,7 @@ export const buildCalendar = (
   items: readonly CalendarDateItem[],
   mode: CalendarNameMode,
   stamp: IsoDateTime,
+  reminder: CalendarReminder = 'none',
 ): string => {
   const stampText = icsStamp(stamp)
   const known = new Map(cases.map((item) => [item.id, item]))
@@ -201,6 +209,11 @@ export const buildCalendar = (
       `DTEND;VALUE=DATE:${icsDate(nextDay(item.date))}`,
       `SUMMARY:${escapeIcsText(summaryOf(source, mode))}`,
       `DESCRIPTION:${escapeIcsText(descriptionOf(item, court(item.caseId)))}`,
+      // The alarm says only the kind of date, never a party name or the case reference: it shows on a lock screen.
+      ...(reminder === 'day_before_9am'
+        ? ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER;RELATED=START:${DAY_BEFORE_9AM_TRIGGER}`,
+            `DESCRIPTION:${escapeIcsText(KIND_WORDS[item.kind])}`, 'END:VALARM']
+        : []),
       'END:VEVENT',
     )
   }

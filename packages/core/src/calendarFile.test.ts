@@ -177,7 +177,20 @@ describe('buildCalendar', () => {
     expect(lines(text)).toContain('SUMMARY:सुनवाई का मामला संख्या १२३४');
   });
 
-  it('has no alarm, no attendee and no link to any service', () => {
+  it('with a reminder chosen, carries one alarm per event at 9:00 the day before, naming only the kind of date', () => {
+    const withAlarm = buildCalendar([CASE], [one('2026-12-24'), one('2026-12-28')], 'parties', STAMP, 'day_before_9am');
+    expect(withAlarm.split('BEGIN:VALARM')).toHaveLength(3);
+    expect(lines(withAlarm)).toContain('TRIGGER;RELATED=START:-PT15H');
+    expect(lines(withAlarm)).toContain('ACTION:DISPLAY');
+    const alarms = withAlarm.split('BEGIN:VALARM').slice(1).map((part) => part.split('END:VALARM')[0] ?? '');
+    for (const alarm of alarms) for (const name of CASE.parties) expect(alarm).not.toContain(name);
+    for (const alarm of alarms) expect(alarm).not.toContain(CASE.reference);
+    expect(buildCalendar([CASE], [one('2026-12-24')], 'parties', STAMP, 'none')).toBe(
+      buildCalendar([CASE], [one('2026-12-24')], 'parties', STAMP));
+  });
+
+  // Decision 2026-12-20 (calendar reminder, waiting for the owner's answer): an alarm only when the advocate chooses it.
+  it('has no alarm by default, no attendee and no link to any service', () => {
     expect(ics).not.toContain('BEGIN:VALARM');
     expect(ics).not.toContain('ATTENDEE');
     expect(ics).not.toContain('URL');
