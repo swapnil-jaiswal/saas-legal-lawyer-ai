@@ -99,6 +99,39 @@ const refuse = (code: ErrorCode, message: string, cors: Record<string, string>):
  */
 export const authorize: Authorize = (req, env, deps, need) => authorizeFor(req, env, deps, need)
 
+/** The sign-in check on its own: Google token verified, then the allow-list. The one path both the gate and the
+ *  router's oversize attribution use, so an account is recognised the same way in both places. */
+type IdentityCode = 'upstream_unavailable' | 'unauthenticated' | 'not_allowed'
+type Identity = { ok: true; email: string; account: string } | { ok: false; code: IdentityCode }
+
+const IDENTITY_MESSAGE: Record<IdentityCode, string> = {
+  upstream_unavailable: MESSAGES.upstream,
+  unauthenticated: MESSAGES.unauthenticated,
+  not_allowed: MESSAGES.notAllowed,
+}
+
+const identify = async (req: Request, env: Env, deps: RouterDeps): Promise<Identity> => {
+  const verified = await deps.verify(bearerToken(req), {
+    clientId: env.GOOGLE_CLIENT_ID,
+    nowMs: () => deps.now().getTime(),
+    fetchJwks: deps.fetchJwks,
+  })
+  if (!verified.ok) {
+    // Google's keys being down says nothing about the session, so it must not look like a bad token.
+    return { ok: false, code: verified.reason === 'keys_unavailable' ? 'upstream_unavailable' : 'unauthenticated' }
+  }
+  const { email, sub: account } = verified.identity
+  try {
+    const allowed = await deps.allowList.isAllowed(email, account)
+    if (!allowed) return { ok: false, code: 'not_allowed' }
+  } catch {
+    // The approved-email store being unreachable says nothing about the session or the account, so it is not a
+    // refusal: 503 upstream_unavailable, and the site must not sign the user out.
+    return { ok: false, code: 'upstream_unavailable' }
+  }
+  return { ok: true, email, account }
+}
+
 /**
  * The same gate. onAccount is told the account once the token has verified AND the allow-list has passed, so the
  * router's tally records an answer of a signed-in, allowed account only while the admin is on. A stranger whose
@@ -108,31 +141,9 @@ const authorizeFor = async (req: Request, env: Env, deps: RouterDeps, need: Usag
   onAccount?: (account: string) => void): Promise<AuthorizeResult> => {
   const cors = corsHeaders(req.headers.get('origin'), env.ALLOWED_ORIGINS)
 
-  const verified = await deps.verify(bearerToken(req), {
-    clientId: env.GOOGLE_CLIENT_ID,
-    nowMs: () => deps.now().getTime(),
-    fetchJwks: deps.fetchJwks,
-  })
-  if (!verified.ok) {
-    // Google's keys being down says nothing about the session, so it must not look like a bad token.
-    if (verified.reason === 'keys_unavailable') {
-      return refuse('upstream_unavailable', MESSAGES.upstream, cors)
-    }
-    return refuse('unauthenticated', MESSAGES.unauthenticated, cors)
-  }
-  const { email, sub: account } = verified.identity
-
-  let allowed: boolean
-  try {
-    allowed = await deps.allowList.isAllowed(email, account)
-  } catch {
-    // The approved-email store being unreachable says nothing about the session or the account, so it is not a
-    // refusal: 503 upstream_unavailable, and the site must not sign the user out.
-    return refuse('upstream_unavailable', MESSAGES.upstream, cors)
-  }
-  if (!allowed) {
-    return refuse('not_allowed', MESSAGES.notAllowed, cors)
-  }
+  const who = await identify(req, env, deps)
+  if (!who.ok) return refuse(who.code, IDENTITY_MESSAGE[who.code], cors)
+  const { email, account } = who
   // Fix AF-2 (Opus M2): the allow-list has passed, so this account is one of ours.
   onAccount?.(account)
   if (need !== undefined && !needIsValid(need)) {
@@ -509,16 +520,39 @@ const authDeps = async (deps: RouterDeps, env: Env, cors: Record<string, string>
   }
 }
 
+/** The routes whose oversize request is refused before the route itself signs in: POST /v1/model and /v1/reading. */
+const oversizeRefusalPath = (req: Request): boolean => {
+  try {
+    const { pathname } = new URL(req.url)
+    return pathname === API_PREFIX + '/model' || pathname === READING_PATH
+  } catch {
+    return false
+  }
+}
+
 /**
  * Routes are matched before methods, so an unknown path is 404 whatever the method. Admin page LATER items (9) and
  * (15): while the admin is on, every answer is also noted in the ledger's tally (error counts by code, refusal history
- * per account), one DO call through waitUntil for an error answer, never blocking or failing the request. Off, none
+ * per account), one DO call through waitUntil for an error answer, never blocking or failing the request. An oversize
+ * refusal is attributed by the sign-in check first, so its account is known before the tally is scheduled. Off, none
  * of it runs.
  */
 export const handleRequest: HandleRequest = async (req, env, deps) => {
   const adminOn = adminConfigured(env)
   const state: RequestState = { account: null, adminOn, later: adminOn ? laterLedgerOf(env) : null }
   const response = await route(req, env, deps, state)
+  // An oversize drafting or reading body is refused (413 payload_too_large) before its route checks sign-in, so the
+  // router has not been told who asked. While the admin is on, run the same sign-in check every other refusal uses,
+  // for its account alone: the refusal then belongs to a verified, approved advocate and to nobody else. No body is
+  // read or kept here (the route already answered it), and with the admin off nothing is checked or written.
+  if (adminOn && state.account === null && response.status === 413 && oversizeRefusalPath(req)) {
+    try {
+      const who = await identify(req, env, deps)
+      if (who.ok) state.account = who.account
+    } catch {
+      // A sign-in check that fails leaves the 413 answer as it is and tallies nothing.
+    }
+  }
   // Fix AF-2 (Opus H1): an answer of a signed-in, allowed account only. A 401 with no token, a 404 on an unknown
   // path, a 405 and origin_not_allowed never sign anyone in, so they cost the ledger nothing.
   if (adminOn && state.account !== null) {
