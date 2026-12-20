@@ -12,7 +12,7 @@ import type { MaskMap } from '@arzi/core/masking'
 import type { ReadingPanelProps } from '../../contractReading'
 import type { T } from '../../contractNext'
 import { useUiLang } from '../../i18n/language'
-import { monthUsedUp, readingShared } from '../../app/useReading'
+import { monthUsedUp, readingPanelSelection, readingShared } from '../../app/useReading'
 import { Icon } from '../../ui/Icon'
 import { EmptyState } from '../../ui/EmptyState'
 import { FileButton } from '../../ui/FileButton'
@@ -294,6 +294,16 @@ export function ReadingPanel({
     setShownRev((was) => was + 1)
   }
 
+  // The hook's Try again rebuilds a failed run from the papers, task and hidden words held here now, never from the
+  // stale request it kept. Published on every change of the selection and cleared when this panel goes away.
+  useEffect(() => {
+    const selection = { doc, docHidden, task, refDoc }
+    readingPanelSelection.show(selection)
+    return () => {
+      readingPanelSelection.clear(selection)
+    }
+  }, [doc, docHidden, task, refDoc])
+
   // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
   useEffect(() => {
     setShown(null)
@@ -322,6 +332,9 @@ export function ReadingPanel({
     : refDoc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
   const overLimit = doc !== null && doc.pages.length > maxPages
   const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
+  // A second paper that was chosen and could not be read is not the same as no second paper: Preview and Confirm
+  // wait until the advocate replaces it or removes it, so a Review never quietly drops the paper they meant to compare.
+  const refBlocked = task === 'review' && refFailure !== null && refDoc === null
   // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client uses.
   const refTooLong = refShown !== null
     && refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS
@@ -337,8 +350,8 @@ export function ReadingPanel({
   // A document whose failed run was the last one may be tried again on the last unit of the month, with a new tick.
   const retrySame = shared.retryDoc !== null && shared.retryDoc === doc
   const refReady = task !== 'review' || refDoc === null || refShown !== null
-  const canConfirm = doc !== null && shown !== null && refReady && !stillUnmasked && !nothingToSend && !overLimit
-    && !refOverLimit && !refTooLong && !waiting && (!monthSpent || retrySame) && !checked.waits
+  const canConfirm = doc !== null && shown !== null && refReady && !refBlocked && !stillUnmasked && !nothingToSend
+    && !overLimit && !refOverLimit && !refTooLong && !waiting && (!monthSpent || retrySame) && !checked.waits
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
     const chosen = event.target.files?.[0] ?? null
@@ -409,6 +422,12 @@ export function ReadingPanel({
     setRefShown(null)
   }
 
+  // Explicitly drops the second paper (a failed pick included): what was shown no longer counts.
+  const removeRef = (): void => {
+    clearRef()
+    dropShown()
+  }
+
   const hideWord = (): void => {
     const next = word.trim()
     if (next === '') return
@@ -430,7 +449,7 @@ export function ReadingPanel({
   }
 
   const showPreview = (): void => {
-    if (doc === null) return
+    if (doc === null || refBlocked) return
     const pair = previewPair(preview, doc, docHidden, task, refDoc)
     setShown(pair.shown)
     setRefShown(pair.refShown)
@@ -567,6 +586,18 @@ export function ReadingPanel({
                   {failureText(t, refFailure.reason, refFailure.pageCount, maxPages)}
                 </p>
               ) : null}
+              {refBlocked ? (
+                <p role="alert" className="callout callout--danger" style={alertStyle}>
+                  {t('reading.reference_failed_block')}
+                </p>
+              ) : null}
+              {refChosenName !== null ? (
+                <div style={actionRowStyle}>
+                  <button type="button" style={buttonStyle} disabled={waiting} onClick={removeRef}>
+                    {t('reading.reference_remove')}
+                  </button>
+                </div>
+              ) : null}
               {refDoc !== null ? (
                 <>
                   {refUnread.length > 0 ? (
@@ -637,7 +668,7 @@ export function ReadingPanel({
           </div>
 
           <div style={fieldStyle}>
-            <button type="button" style={buttonStyle} disabled={waiting} onClick={showPreview}>
+            <button type="button" style={buttonStyle} disabled={waiting || refBlocked} onClick={showPreview}>
               {t('reading.preview')}
             </button>
             <p style={hintStyle}>{t('reading.preview_hint')}</p>
