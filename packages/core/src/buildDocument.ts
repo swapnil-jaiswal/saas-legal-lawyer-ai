@@ -170,6 +170,9 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
   prayer: { lead: 'prayer_lead' },
   affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
   stay_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  application_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  rejoinder_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  deponent_particulars: { lead: 'affidavit_opening' },
   verification: { close: 'deponent_signature' },
 };
 

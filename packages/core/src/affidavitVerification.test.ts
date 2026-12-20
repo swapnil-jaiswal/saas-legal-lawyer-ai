@@ -154,4 +154,29 @@ describe('affidavit verification clauses', () => {
     expect(order.indexOf('verification_block')).toBeLessThan(order.indexOf('advocate_block'))
   })
 
+
+  it('prints the deponent opening and signature for application and rejoinder affidavits', () => {
+    const app = build('misc_application', matter({
+      application: sec('application', [['ap1', 'Invented application paragraph.', null]]),
+      application_affidavit: sec('application_affidavit', [['aa1', 'Invented application affidavit.', 'records']]),
+    }), { ap1: '1', aa1: '1' })
+    const appSection = app.sections.find((s) => s.sectionId === 'application_affidavit')
+    expect(appSection).toBeDefined()
+    const appTexts = textsOf(appSection!.blocks)
+    expect(appTexts.join('\n')).toContain('do hereby solemnly affirm')
+    expect(appTexts.indexOf(appTexts.find((t) => t.includes('do hereby solemnly affirm'))!))
+      .toBeLessThan(appTexts.indexOf('Invented application affidavit.'))
+    expect(appTexts[appTexts.length - 1]).toBe('DEPONENT')
+
+    const rejoinder = build('rejoinder', matter({
+      reply: sec('reply', [['rp1', 'Invented reply paragraph.', null]]),
+      rejoinder_affidavit: sec('rejoinder_affidavit', [['ra1', 'Invented rejoinder affidavit.', 'records']]),
+    }), { rp1: '1', ra1: '1' })
+    const rejoinderSection = rejoinder.sections.find((s) => s.sectionId === 'rejoinder_affidavit')
+    expect(rejoinderSection).toBeDefined()
+    const rejoinderTexts = textsOf(rejoinderSection!.blocks)
+    expect(rejoinderTexts.join('\n')).toContain('do hereby solemnly affirm')
+    expect(rejoinderTexts[rejoinderTexts.length - 1]).toBe('DEPONENT')
+  })
+
 })
