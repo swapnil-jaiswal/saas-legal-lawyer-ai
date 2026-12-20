@@ -81,7 +81,7 @@ describe('useExport and the page values of a draft', () => {
     // Nothing is laid over the template: the state hands out the shipped one, unchanged.
     expect(result.current.template).toEqual(shipped());
     expect(result.current.paperSize).toBe('A4');
-    expect(result.current.template?.paper.defaultSize).toBe('A4');
+    expect(result.current.template?.paper.defaultSize).toBe('legal');
 
     await act(async () => { result.current.onExport(); });
     await waitFor(() => { expect(result.current.lastExportAt).toBe(NOW); });
@@ -180,6 +180,6 @@ describe('useExport and the page values of a draft', () => {
     // A size out of the safe range is dropped where it is read, and the panel is told nothing of it either.
     const refused = mount(withSet({ paper: { size: 'custom', widthMm: 40, heightMm: 330 } }), steps).result.current;
     expect(refused.customPaper).toBeNull();
-    expect(refused.template?.paper.defaultSize).toBe('A4');
+    expect(refused.template?.paper.defaultSize).toBe('legal');
   });
 });

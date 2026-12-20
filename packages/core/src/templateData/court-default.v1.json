@@ -17,7 +17,7 @@
         "heightMm": 355.6
       }
     ],
-    "defaultSize": "A4"
+    "defaultSize": "legal"
   },
   "margins": {
     "topMm": 38.1,
@@ -314,7 +314,7 @@
       "source": "docs/BUILD_PLAN.md section 6",
       "checkedOn": null,
       "confirmed": false,
-      "note": "A4 or legal per document; which size the filing counter accepts is not confirmed"
+      "note": "Legal size used at the Lucknow Bench, per a practising advocate (Dec 2026); A4 remains selectable"
     },
     "margins": {
       "origin": "reported",

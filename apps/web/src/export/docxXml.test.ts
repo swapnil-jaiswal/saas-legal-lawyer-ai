@@ -178,6 +178,22 @@ describe('buildDocxParts: page setup', () => {
     });
   }
 
+  it('keeps a document with no stored paper size on A4, never the template default', () => {
+    const t = template({
+      paper: {
+        options: [{ size: 'A4', widthMm: 203, heightMm: 289 }, { size: 'legal', widthMm: 217, heightMm: 351 }],
+        defaultSize: 'legal',
+      },
+    });
+    const legacy = { ...doc(), paperSize: undefined } as unknown as CaseDocument;
+    const d = part(buildDocxParts(legacy, t), 'word/document.xml');
+    const sect = els(d, 'w:sectPr');
+    const pgSz = at(els(at(sect, 0), 'w:pgSz'), 0);
+    const a4 = t.paper.options.find((o) => o.size === 'A4')!;
+    expect(Number(pgSz.getAttribute('w:w'))).toBe(tw(a4.widthMm));
+    expect(Number(pgSz.getAttribute('w:h'))).toBe(tw(a4.heightMm));
+  });
+
   it('exactly one sectPr, the last child of the body', () => {
     const d = part(buildDocxParts(doc(), template()), 'word/document.xml');
     const body = at(els(d, 'w:body'), 0);
