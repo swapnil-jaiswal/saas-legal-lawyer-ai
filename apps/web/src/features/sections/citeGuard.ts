@@ -197,6 +197,8 @@ export const knownPassages = (entries: readonly AuthorityEntry[]): KnownPassages
  */
 export interface UnknownMark {
   mark: string; start: number; end: number; authorityId: string; authorityKnown: boolean; token?: boolean;
+  /** A token this box never showed for a mark (typed by hand or pasted from elsewhere), whatever its number. */
+  foreign?: true;
 }
 
 /**
@@ -263,8 +265,11 @@ interface Swap { boxStart: number; boxEnd: number; textStart: number; textEnd: n
 export interface TokenRead {
   /** The box with every token on the list put back as its exact stored mark; everything else as it is. */
   text: string;
-  /** Whole tokens whose number is not on the list, where they stand in the box. */
-  unknown: { token: string; start: number; end: number }[];
+  /**
+   * Whole tokens whose number is not on the list, where they stand in the box. `foreign`: a token whose number is on
+   * the list but that this box never showed for a mark (typed by hand, pasted from elsewhere).
+   */
+  unknown: { token: string; start: number; end: number; foreign?: true }[];
   /** Where the span [start, end) of `text` stands in the box (a span inside a mark put back takes the whole token). */
   boxSpan(start: number, end: number): { start: number; end: number };
 }
@@ -276,8 +281,12 @@ const listed = (digits: string, size: number): number | null => {
   return n <= size ? n : null;
 };
 
-/** Reads the box back: each whole token on the list becomes its stored mark again. With no list, the box as it is. */
-export const fromTokens = (box: string, table: readonly string[] | null): TokenRead => {
+/**
+ * Reads the box back: each whole token on the list becomes its stored mark again. With no list, the box as it is.
+ * `foreign`: where whole tokens stand in the box that this box never showed for a mark (typed by hand, pasted from
+ * another paragraph, or left from an earlier list): they stay as they are and are unknown, whatever their number.
+ */
+export const fromTokens = (box: string, table: readonly string[] | null, foreign: readonly number[] = []): TokenRead => {
   if (table === null) return { text: box, unknown: [], boxSpan: (start, end) => ({ start, end }) };
   const pattern = new RegExp(NUMBERED_CITE_SOURCE, 'g');
   const swaps: Swap[] = [];
@@ -286,11 +295,13 @@ export const fromTokens = (box: string, table: readonly string[] | null): TokenR
   let from = 0;
   let hit: RegExpExecArray | null;
   while ((hit = pattern.exec(box)) !== null) {
-    const n = listed(hit[1] ?? '', table.length);
-    const mark = n === null ? undefined : table[n - 1];
+    const onList = listed(hit[1] ?? '', table.length);
+    // A foreign token whose number is on the list is unknown too, and says why: it is not this box's own.
+    const notOwn = onList !== null && foreign.includes(hit.index);
+    const mark = onList === null || notOwn ? undefined : table[onList - 1];
     const end = hit.index + hit[0].length;
     if (mark === undefined) {
-      unknown.push({ token: hit[0], start: hit.index, end });
+      unknown.push({ token: hit[0], start: hit.index, end, ...(notOwn ? { foreign: true as const } : {}) });
       continue;
     }
     text += box.slice(from, hit.index);
@@ -334,6 +345,124 @@ export const tokenTable = (stored: string): readonly string[] | null => {
 
 /** The stored paragraph as the box opens on it. */
 export const boxForm = (stored: string): string => toTokens(stored, tokenTable(stored));
+
+// ---- The box's words while it is open (review 22, B1 and B2) -------------------------------------------------------
+//
+// The words the advocate is editing are held read back (`raw`: every token this box showed is its full stored mark),
+// so they never depend on a list that may change under them: another revision taking effect under the same paragraph
+// id, or the words coming back after a switch of tab. The box shows them as tokens only for display, numbered by the
+// list of the stored text in force. A mark not on that list stays a full mark in the box, and the guard on Save
+// checks it as any mark the advocate wrote. A whole token that this box never showed for a mark (typed by hand,
+// pasted from another paragraph, or a number that meant something else under an earlier list) is `foreign`: it
+// stays as it is in `raw` and the guard stops on it as unknown, so it is never read as this paragraph's citation.
+
+/** The words of an open box: read back (`raw`), as the box shows them (`box`), and where foreign tokens stand in it. */
+export interface BoxText { raw: string; box: string; foreign: readonly number[] }
+
+/**
+ * The box for words held read back: each whole mark on the list is its token; every whole token already in `raw` is
+ * foreign (a token the box showed is never held as a token). With no list, the words as they are.
+ */
+export const boxOf = (raw: string, table: readonly string[] | null): BoxText => {
+  if (table === null) return { raw, box: raw, foreign: [] };
+  const pattern = new RegExp(`${CITE_MARKER_SOURCE}|${NUMBERED_CITE_SOURCE}`, 'g');
+  const foreign: number[] = [];
+  let box = '';
+  let from = 0;
+  let hit: RegExpExecArray | null;
+  while ((hit = pattern.exec(raw)) !== null) {
+    if (hit[0].length === 0) { pattern.lastIndex += 1; continue; }
+    box += raw.slice(from, hit.index);
+    from = hit.index + hit[0].length;
+    const at = table.indexOf(hit[0]);
+    if (at >= 0) { box += citeToken(at + 1); continue; }
+    if (new RegExp(`^${NUMBERED_CITE_SOURCE}$`).test(hit[0])) foreign.push(box.length);
+    box += hit[0];
+  }
+  box += raw.slice(from);
+  return { raw, box, foreign };
+};
+
+/** The words held read back, re-read under another list (the stored text changed under an open box). */
+export const rebaseBox = (held: BoxText, table: readonly string[] | null): BoxText => boxOf(held.raw, table);
+
+/**
+ * The new words of the box after a change in [start, before.box.length - tail) became `next`'s
+ * [start, next.length - tail): a token outside the change keeps what it was; a token inside it is the box's own only
+ * as `own(token, offset)` says; anything else (a token formed across an edge of the change) is foreign.
+ */
+const rebuild = (
+  before: BoxText, next: string, start: number, tail: number, table: readonly string[],
+  own: (token: string, offset: number) => boolean,
+): BoxText => {
+  const oldForeign = new Set(before.foreign);
+  const shift = next.length - before.box.length;
+  const nextEnd = next.length - tail;
+  const foreign: number[] = [];
+  for (const { token, start: at } of citeTokens(next)) {
+    const end = at + token.length;
+    if (end <= start) { if (oldForeign.has(at)) foreign.push(at); continue; }
+    if (at >= nextEnd) { if (oldForeign.has(at - shift)) foreign.push(at); continue; }
+    if (at >= start && end <= nextEnd && own(token, at - start)) continue;
+    foreign.push(at);
+  }
+  return { raw: fromTokens(next, table, foreign).text, box: next, foreign };
+};
+
+/**
+ * The box after the advocate changed its words to `next` (typing, cutting, dictation, an input method): the change is
+ * the run between the longest common start and end. A token there is the box's own only up to the number of the same
+ * token this box showed in the run it replaced (an input method or a convert that rewrote words around a token keeps
+ * it); every other token there (typed by hand, dropped from elsewhere) is foreign.
+ */
+export const editBox = (before: BoxText, next: string, table: readonly string[] | null): BoxText => {
+  if (table === null) return { raw: next, box: next, foreign: [] };
+  const prev = before.box;
+  const most = Math.min(prev.length, next.length);
+  let start = 0;
+  while (start < most && prev.charCodeAt(start) === next.charCodeAt(start)) start += 1;
+  let tail = 0;
+  while (tail < most - start && prev.charCodeAt(prev.length - 1 - tail) === next.charCodeAt(next.length - 1 - tail)) tail += 1;
+  const prevEnd = prev.length - tail;
+  const oldForeign = new Set(before.foreign);
+  const spare = new Map<string, number>();
+  for (const { token, start: at } of citeTokens(prev)) {
+    if (at + token.length <= start || at >= prevEnd || oldForeign.has(at)) continue;
+    spare.set(token, (spare.get(token) ?? 0) + 1);
+  }
+  return rebuild(before, next, start, tail, table, (token) => {
+    const left = spare.get(token) ?? 0;
+    if (left === 0) return false;
+    spare.set(token, left - 1);
+    return true;
+  });
+};
+
+/**
+ * The box after `pasted` (text from the clipboard) replaced its [start, end): marks on the list show as their tokens,
+ * other marks stay full marks, and a whole token pasted bare is foreign (it did not come from this box: a copy from
+ * the box carries full marks). Returns the words and where the caret goes.
+ */
+export const pasteIntoBox = (
+  before: BoxText, start: number, end: number, pasted: string, table: readonly string[] | null,
+): { text: BoxText; caret: number } => {
+  const inserted = boxOf(pasted, table);
+  const next = before.box.slice(0, start) + inserted.box + before.box.slice(end);
+  const caret = start + inserted.box.length;
+  if (table === null) return { text: { raw: next, box: next, foreign: [] }, caret };
+  const foreignIn = new Set(inserted.foreign);
+  return {
+    text: rebuild(before, next, start, before.box.length - end, table, (_token, offset) => !foreignIn.has(offset)),
+    caret,
+  };
+};
+
+/** The words of the box's [start, end) read back, as a copy or a cut carries them: full marks, foreign tokens as they are. */
+export const readSlice = (held: BoxText, start: number, end: number, table: readonly string[] | null): string => {
+  const slice = held.box.slice(start, end);
+  const foreign = held.foreign.filter((at) => at >= start && at < end).map((at) => at - start);
+  return fromTokens(slice, table, foreign).text;
+};
 
 /** Every whole token in a text, in order, with its number and where it starts (on the list or not). */
 export const citeTokens = (text: string): { token: string; n: number; start: number }[] => {
@@ -396,13 +525,25 @@ export const tokenNumberOf = (code: string): number | null => {
  */
 export const boxCiteProblems = (
   stored: string, box: string, known: KnownPassages | null, table: readonly string[] | null,
+  foreign: readonly number[] = [],
 ): CiteProblems => {
-  const read = fromTokens(box, table);
+  const read = fromTokens(box, table, foreign);
   const base = citeProblems(stored, read.text, known);
-  if (table === null) return base;
+  if (table === null) {
+    // Review 22 (Major 3): stored text that already held text shaped like a token opens as it is, with no list. A
+    // changed save that still holds a whole numbered token stops, even where the token was there before (moved, it
+    // would print at its new place): nothing says which citation it is, so the advocate deletes or resolves it.
+    const reported = base.malformed;
+    const literal: UnknownMark[] = citeTokens(box)
+      .filter(({ token, start }) => !reported.some((span) => span.start <= start && span.end >= start + token.length))
+      .map(({ token, start }) => ({
+        mark: token, start, end: start + token.length, authorityId: '', authorityKnown: false, token: true, foreign: true as const,
+      }));
+    return literal.length === 0 ? base : { ...base, unknown: [...base.unknown, ...literal].sort((x, y) => x.start - y.start) };
+  }
   const inBox = (span: { start: number; end: number }): { start: number; end: number } => read.boxSpan(span.start, span.end);
-  const unknownTokens: UnknownMark[] = read.unknown.map(({ token, start, end }) => ({
-    mark: token, start, end, authorityId: '', authorityKnown: false, token: true,
+  const unknownTokens: UnknownMark[] = read.unknown.map(({ token, start, end, foreign: notOwn }) => ({
+    mark: token, start, end, authorityId: '', authorityKnown: false, token: true, ...(notOwn === true ? { foreign: true as const } : {}),
   }));
   const isUnknownToken = (span: MalformedSpan): boolean =>
     unknownTokens.some((entry) => entry.start === span.start && entry.end === span.end);

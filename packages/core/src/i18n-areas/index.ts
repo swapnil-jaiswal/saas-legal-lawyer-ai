@@ -63,6 +63,7 @@ import { design6CWords } from './stagesix_check'
 import { design6HWords } from './stagesix_home'
 import { design6WWords } from './stagesix_wiring'
 import { designFFWords } from './design_ff'
+import { designF1Words } from './design_f1'
 import { designK3Words } from './design_k3'
 import { designG2Words } from './design_g2'
 import { designG8Words } from './design_g8'
@@ -136,6 +137,7 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   stagesix_home: design6HWords,
   stagesix_wiring: design6WWords,
   design_ff: designFFWords,
+  design_f1: designF1Words,
   design_k3: designK3Words,
   design_g2: designG2Words,
   design_g8: designG8Words,

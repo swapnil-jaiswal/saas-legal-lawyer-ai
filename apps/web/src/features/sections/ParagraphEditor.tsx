@@ -31,8 +31,15 @@
 // (citeGuard.ts: tokenTable, toTokens, fromTokens). A token the advocate breaks or adds goes through the same guard,
 // read back first; a number not on the list is unknown. Dictation, Undo and Hindi typing work on the box's words as
 // they are, tokens and all. The notes under the box are one 14 px block.
+//
+// Review 22 (B1, B2): the words being edited are held read back, with every token the box showed as its full stored
+// mark, here and in the browser's copy (pendingEdits); they become tokens only for display, numbered by the list of
+// the stored text in force. So another revision taking effect under an open box re-numbers its tokens and never
+// re-points one, and a mark not on the new list stays a full mark the guard checks. A copy or a cut from the box
+// carries full marks; a paste shows the marks on this paragraph's list as its tokens, and a bare token pasted or typed
+// (one this box never showed) is unknown to the guard, never read as this paragraph's citation of that number.
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { ClipboardEvent, CSSProperties, DragEvent } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
@@ -45,10 +52,10 @@ import { useDictationBar } from '../dictation/dictationBar';
 import type { DictationBarPhase } from '../dictation/dictationBar';
 import { useWide } from '../../ui/useWide';
 import {
-  authorityOf, boxCiteProblems, boxForm, citeMarks, citeTokens, fromTokens, hasCiteProblems, knownPassages,
-  mayDropGone, tokenNumberOf, tokenTable, toTokens,
+  authorityOf, boxCiteProblems, boxOf, citeMarks, citeTokens, editBox, hasCiteProblems, knownPassages, mayDropGone,
+  pasteIntoBox, readSlice, rebaseBox, tokenNumberOf, tokenTable,
 } from './citeGuard';
-import type { CiteProblems } from './citeGuard';
+import type { BoxText, CiteProblems } from './citeGuard';
 import './paperSheet.css';
 
 // Phases in which the bar holds a dictation session for its target: the microphone is on, pieces are being written,
@@ -116,7 +123,16 @@ const choiceStyle: CSSProperties = { marginTop: 8 };
 // Unfinished words stay in the browser, keyed by the open draft, the section and the paragraph, so a switch of tab
 // (which unmounts this card) does not lose them. Paragraph ids repeat across sections (Facts and Grounds may both
 // hold a p1), so the section is part of every key. They are never sent anywhere, and Save or Cancel clears them.
-const pendingEdits = new Map<string, string>();
+// Review 22: they are held read back (full stored marks), with the box as the advocate left it and the stored text it
+// was shown under; under another stored text the box is shown again from the words read back (rebaseBox).
+const pendingEdits = new Map<string, { held: BoxText; under: string }>();
+
+/** The unfinished words held in the browser for a box, shown under the stored text in force; null when none. */
+const keptFor = (key: string, stored: string): BoxText | null => {
+  const kept = pendingEdits.get(key);
+  if (kept === undefined) return null;
+  return kept.under === stored ? kept.held : rebaseBox(kept.held, tokenTable(stored));
+};
 
 // The open draft's random id from the address, never a title or any word of the draft. Empty when there is none.
 const draftScope = (): string => {
@@ -209,19 +225,26 @@ export const ParagraphEditor = ({
   const t = useT();
   const fieldId = useId();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
-  const [held, setTyping] = useState<string | null>(() => {
-    const kept = pendingEdits.get(pendingKey(sectionId, paragraph.id)) ?? null;
+  // The list the box numbers its tokens by: that of the stored text in force.
+  const table = useMemo(() => tokenTable(paragraph.text), [paragraph.text]);
+  // The words of the open box, held read back and shown as tokens (review 22); null while the box is closed.
+  const [held, setTyping] = useState<BoxText | null>(() => {
+    const kept = keptFor(pendingKey(sectionId, paragraph.id), paragraph.text);
     if (open === false) return null;
-    return open === true ? kept ?? boxForm(paragraph.text) : kept;
+    return open === true ? kept ?? boxOf(paragraph.text, tokenTable(paragraph.text)) : kept;
   });
   // Another revision came into force under the same paragraph id (a redraft that kept the ids, an earlier revision
   // chosen): a box that still holds just the words it opened with takes the new stored words, so it never shows the
-  // old ones and never reports them as the advocate's unsaved edit. Words the advocate typed stay as they are.
+  // old ones and never reports them as the advocate's unsaved edit. Words the advocate typed stay as they are: held
+  // read back, they are shown again under the new list (review 22, B1), so a token never changes its citation.
   // Adjusted while rendering (React's way of following a prop), so no render ever shows the old words as pending.
   const [openedWith, setOpenedWith] = useState(paragraph.text);
   if (openedWith !== paragraph.text) {
     setOpenedWith(paragraph.text);
-    if (held !== null && held.trim() === boxForm(openedWith).trim()) setTyping(boxForm(paragraph.text));
+    if (held !== null) {
+      const nextTable = tokenTable(paragraph.text);
+      setTyping(held.raw.trim() === openedWith.trim() ? boxOf(paragraph.text, nextTable) : rebaseBox(held, nextTable));
+    }
   }
   // The same for the copy held in the browser: words that only repeat the old stored text are no edit of the new.
   const storedBefore = useRef(paragraph.text);
@@ -230,7 +253,7 @@ export const ParagraphEditor = ({
     storedBefore.current = paragraph.text;
     if (before === paragraph.text) return;
     const key = pendingKey(sectionId, paragraph.id);
-    if (pendingEdits.get(key)?.trim() === boxForm(before).trim()) pendingEdits.delete(key);
+    if (pendingEdits.get(key)?.held.raw.trim() === before.trim()) pendingEdits.delete(key);
   }, [sectionId, paragraph.id, paragraph.text]);
   // Closed by the workspace: nothing is open here in the same render, so the two views never hold one box at once.
   const typing = open === false ? null : held;
@@ -240,8 +263,10 @@ export const ParagraphEditor = ({
   // other view), else the stored ones; a closed one forgets its copy, but never the words held in the browser.
   useEffect(() => {
     if (open === undefined) return;
-    if (open) setTyping((current) => current ?? pendingEdits.get(pendingKey(sectionId, paragraph.id)) ?? boxForm(paragraph.text));
-    else setTyping(null);
+    if (open) {
+      setTyping((current) => current
+        ?? keptFor(pendingKey(sectionId, paragraph.id), paragraph.text) ?? boxOf(paragraph.text, tokenTable(paragraph.text)));
+    } else setTyping(null);
   }, [open, sectionId, paragraph.id, paragraph.text]);
   // A closed box that finds unfinished words held for it (a draft opened again) asks the workspace to open it, once.
   useEffect(() => {
@@ -252,7 +277,12 @@ export const ParagraphEditor = ({
   const [problem, setProblem] = useState(false);
   // The citation problems Save found in the box, and the exact words they were found in: the save waits for a choice.
   // `undoAsk`: "Undo my changes to this paragraph" was chosen and asks once before it replaces the words (review 17).
-  const [citeAsk, setCiteAsk] = useState<{ problems: CiteProblems; value: string; undoAsk?: boolean } | null>(null);
+  // `stored`: the stored text the problems were found against; once another is in force the question is gone, so
+  // "Save without" never drops marks the advocate was not shown (review 22, m4).
+  const [citeAsk, setCiteAsk] = useState<
+    { problems: CiteProblems; value: BoxText; stored: string; undoAsk?: boolean } | null
+  >(null);
+  const ask = citeAsk !== null && citeAsk.stored === paragraph.text ? citeAsk : null;
   const undoKeepRef = useRef<HTMLButtonElement | null>(null);
   // True once "Undo my changes to this paragraph" put the stored words back, for a status line until the words change.
   const [citeUndone, setCiteUndone] = useState(false);
@@ -297,17 +327,14 @@ export const ParagraphEditor = ({
     wantFocus.current = true;
     setProblem(false);
     setAsking(false);
-    setTyping((current) => current ?? boxForm(paragraph.text));
+    setTyping((current) => current ?? boxOf(paragraph.text, tokenTable(paragraph.text)));
     onOpenChangeRef.current?.(true);
   }, [openSignal, paragraph.text]);
   const key = pendingKey(sectionId, paragraph.id);
   const boxKey = paragraphBoxKey(sectionId, paragraph.id);
-  // The list the box numbers its tokens by, and the stored words as the box shows them.
-  const table = useMemo(() => tokenTable(paragraph.text), [paragraph.text]);
-  const storedInBox = useMemo(() => toTokens(paragraph.text, table), [paragraph.text, table]);
   // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed and the tokens
   // are read back, as Save reads.
-  const pending = typing !== null && fromTokens(typing, table).text.trim() !== paragraph.text;
+  const pending = typing !== null && typing.raw.trim() !== paragraph.text;
   // The bar is dictating into this box (listening, writing, or holding text for Insert): closing the box now would
   // leave that text without the box it was meant for.
   const bar = useDictationBar();
@@ -357,7 +384,7 @@ export const ParagraphEditor = ({
   // storing): a refusal keeps the box and its words open, so a guarded change of stage or Close does not go ahead.
   // dropGone: the advocate chose "Save without": marks of the stored paragraph that went may stay out, and nothing
   // else is let through (broken code and unknown marks still stop it).
-  const store = (value: string | null = typing, dropGone = false): boolean => {
+  const store = (value: BoxText | null = typing, dropGone = false): boolean => {
     if (value === null) return true;
     // While the section is busy (being drafted or redrafted) Save is disabled, and every way of saving (Ctrl+Enter,
     // the unsaved choice, a guarded change of stage) refuses the same way: an edit stored now would go into the
@@ -366,8 +393,8 @@ export const ParagraphEditor = ({
       setRefusedBusy(true);
       return false;
     }
-    // The box read back: each token on the list is its exact stored mark again.
-    const back = fromTokens(value, table).text;
+    // The box read back: each token the box showed is its exact stored mark again.
+    const back = value.raw;
     const text = back.trim();
     if (text === '') {
       setProblem(true);
@@ -381,9 +408,9 @@ export const ParagraphEditor = ({
     }
     // A stored mark no longer whole, broken citation code, or a new mark naming no known passage stops every way of
     // saving until the advocate chooses; the words stay exactly as they are.
-    const problems = boxCiteProblems(paragraph.text, value, known, table);
+    const problems = boxCiteProblems(paragraph.text, value.box, known, table, value.foreign);
     if (hasCiteProblems(problems) && !(dropGone && mayDropGone(problems))) {
-      setCiteAsk({ problems, value });
+      setCiteAsk({ problems, value, stored: paragraph.text });
       setCiteUndone(false);
       return false;
     }
@@ -403,7 +430,7 @@ export const ParagraphEditor = ({
   };
 
   // Save stores the words and closes the box.
-  const save = (value: string | null = typing, dropGone = false): boolean => {
+  const save = (value: BoxText | null = typing, dropGone = false): boolean => {
     if (!store(value, dropGone)) return false;
     setCiteUndone(false);
     unsavedStore?.report(unsavedId, null);
@@ -420,8 +447,8 @@ export const ParagraphEditor = ({
   // Keep editing: the box takes the focus, with the first broken code (else the first unknown mark) selected so the
   // advocate can mend it by hand. Nothing in the box changes.
   const keepEditing = (): void => {
-    if (citeAsk === null) return;
-    const first = citeAsk.problems.malformed[0] ?? citeAsk.problems.unknown[0];
+    if (ask === null) return;
+    const first = ask.problems.malformed[0] ?? ask.problems.unknown[0];
     setCiteAsk(null);
     const box = textRef.current;
     if (box === null) return;
@@ -432,10 +459,10 @@ export const ParagraphEditor = ({
   // Undo my changes to this paragraph asks once first (review 17, Opus n3): every word typed in the box since it was
   // stored goes, and cannot be had back. Keep editing there is the guard's own Keep editing.
   const askUndo = (): void => {
-    if (citeAsk === null) return;
-    setCiteAsk({ ...citeAsk, undoAsk: true });
+    if (ask === null) return;
+    setCiteAsk({ ...ask, undoAsk: true });
   };
-  const undoAsking = citeAsk?.undoAsk === true;
+  const undoAsking = ask?.undoAsk === true;
   useEffect(() => {
     if (undoAsking) undoKeepRef.current?.focus();
   }, [undoAsking]);
@@ -445,16 +472,59 @@ export const ParagraphEditor = ({
   const undoChanges = (): void => {
     setCiteAsk(null);
     selectAfter.current = { start: 0, end: 0 };
-    setTyping(storedInBox);
+    setTyping(boxOf(paragraph.text, table));
     pendingEdits.delete(key);
     setCiteUndone(true);
   };
 
   // Save without: offered only when marks went and nothing in the box is broken or unknown. It saves exactly the
-  // words the problems were found in.
+  // words the problems were found in, under the stored text they were found against.
   const saveWithout = (): void => {
-    if (citeAsk === null || typing !== citeAsk.value) return;
+    if (ask === null || typing === null || typing.raw !== ask.value.raw) return;
     if (!save(typing, true)) textRef.current?.focus();
+  };
+
+  // A change of the box's words by the advocate: held read back, and in the browser's copy.
+  const changeTo = (next: BoxText): void => {
+    setTyping(next);
+    pendingEdits.set(key, { held: next, under: paragraph.text });
+    // Changed words answer the question about a citation afresh: the next Save reads them again.
+    setCiteAsk(null);
+    setCiteUndone(false);
+  };
+  // Copy and cut (review 22, B2): the selection goes to the clipboard read back, with full marks, so pasted anywhere
+  // it carries its own citations, never a number of this box. Without a token in it the browser copies as usual.
+  const copyOut = (event: ClipboardEvent<HTMLTextAreaElement>, cut: boolean): void => {
+    if (typing === null) return;
+    const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+    if (start === end) return;
+    const text = readSlice(typing, start, end, table);
+    if (text === typing.box.slice(start, end)) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', text);
+    if (!cut || disabled) return;
+    selectAfter.current = { start, end: start };
+    changeTo(pasteIntoBox(typing, start, end, '', table).text);
+  };
+  // Paste: marks on this paragraph's list show as its tokens, other marks stay full marks the guard checks, and a bare
+  // token (not from this box) stays as it is and is unknown. Words with no citation code paste as usual.
+  const pasteIn = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    if (typing === null || disabled || table === null) return;
+    const pasted = event.clipboardData.getData('text/plain');
+    if (!pasted.includes('{{')) return;
+    event.preventDefault();
+    const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+    const { text, caret } = pasteIntoBox(typing, start, end, pasted, table);
+    selectAfter.current = { start: caret, end: caret };
+    changeTo(text);
+  };
+  // A drag of words carries them read back too, so a drop (here or in another box) brings full marks.
+  const dragOut = (event: DragEvent<HTMLTextAreaElement>): void => {
+    if (typing === null) return;
+    const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+    if (start === end) return;
+    const text = readSlice(typing, start, end, table);
+    if (text !== typing.box.slice(start, end)) event.dataTransfer.setData('text/plain', text);
   };
 
   // Phone: the box grows to its text whenever the words change, and again when the keyboard opens or closes.
@@ -511,7 +581,7 @@ export const ParagraphEditor = ({
               setProblem(false);
               setAsking(false);
               wantFocus.current = true;
-              setTyping(storedInBox);
+              setTyping(boxOf(paragraph.text, table));
               onOpenChangeRef.current?.(true);
             }}>
               {t('paragraph_edit.edit')}
@@ -532,11 +602,12 @@ export const ParagraphEditor = ({
 
   // The citations the box holds now, listed under it: each token on the list once, by its number, then any whole mark
   // written out in full in the box (typed or pasted by hand), by its short name.
-  const tokensHeld = [...new Set(citeTokens(typing)
-    .filter(({ token, n }) => table !== null && n >= 1 && n <= table.length && token === `{{cite:${String(n)}}}`)
+  const tokensHeld = [...new Set(citeTokens(typing.box)
+    .filter(({ token, n, start }) => table !== null && n >= 1 && n <= table.length && token === `{{cite:${String(n)}}}`
+      && !typing.foreign.includes(start))
     .map(({ n }) => n))]
     .sort((x, y) => x - y);
-  const marksHeld = citeMarks(typing);
+  const marksHeld = citeMarks(typing.box);
   const anyCites = tokensHeld.length > 0 || marksHeld.length > 0;
   // The short name of the citation that broken code names: a broken token names its number on the list; other code
   // names its authority, read from a whole mark of it in the stored paragraph, else from a known passage of it; null
@@ -571,21 +642,20 @@ export const ParagraphEditor = ({
         ref={textRef}
         className="sheet-text"
         style={boxStyle}
-        rows={phone ? PHONE_MIN_ROWS : Math.min(12, Math.max(3, Math.ceil(typing.length / 60)))}
-        value={typing}
+        rows={phone ? PHONE_MIN_ROWS : Math.min(12, Math.max(3, Math.ceil(typing.box.length / 60)))}
+        value={typing.box}
         // While the section is busy (its request in flight) an open box is read-only, not merely unsaveable: a reply
         // that brings new paragraph ids would otherwise strand words typed now. Words typed before Confirm and send
         // were asked about there. The Dictate bar holds its Insert for a disabled box in the same way.
         readOnly={disabled}
         onChange={(event) => {
           if (disabled) return;
-          const value = event.target.value;
-          setTyping(value);
-          pendingEdits.set(key, value);
-          // Changed words answer the question about a citation afresh: the next Save reads them again.
-          setCiteAsk(null);
-          setCiteUndone(false);
+          changeTo(editBox(typing, event.target.value, table));
         }}
+        onCopy={(event) => copyOut(event, false)}
+        onCut={(event) => copyOut(event, true)}
+        onPaste={pasteIn}
+        onDragStart={dragOut}
         onKeyDown={(event) => {
           // Escape is Cancel: with unfinished words or dictation in progress it raises the choice, otherwise it
           // closes the box at once. Ctrl (or Cmd) with Enter saves, as many editors do.
@@ -634,10 +704,11 @@ export const ParagraphEditor = ({
       <div style={rowStyle}>
         <BoxDictation
           boxRef={textRef}
-          value={typing}
+          value={typing.box}
           onChange={(next) => {
-            setTyping(next);
-            pendingEdits.set(key, next);
+            const text = editBox(typing, next, table);
+            setTyping(text);
+            pendingEdits.set(key, { held: text, under: paragraph.text });
           }}
           boxKey={boxKey}
           disabled={disabled}
@@ -672,17 +743,17 @@ export const ParagraphEditor = ({
           />
         </div>
       ) : null}
-      {citeAsk === null ? null : (
+      {ask === null ? null : (
         // Save stopped: each citation problem in plain words. Nothing is saved, and nothing in the box changes, until
         // the advocate chooses.
         <div role="group" aria-labelledby={`${fieldId}-cite-check`} className="callout callout--warn" style={choiceStyle}
           data-cite-guard="">
           <p id={`${fieldId}-cite-check`} role="alert" style={{ margin: 0 }}>{t('design_m.cite_check')}</p>
           <ul style={problemListStyle} data-cite-problems="">
-            {citeAsk.problems.gone.map((mark, index) => (
+            {ask.problems.gone.map((mark, index) => (
               <li key={`gone-${String(index)}`}>{t('design_m.cite_problem_gone', { name: render(mark) })}</li>
             ))}
-            {citeAsk.problems.malformed.map((span) => {
+            {ask.problems.malformed.map((span) => {
               const name = codeName(span.text);
               return (
                 <li key={`bad-${String(span.start)}`}>
@@ -692,9 +763,11 @@ export const ParagraphEditor = ({
                 </li>
               );
             })}
-            {citeAsk.problems.unknown.map((entry) => (
+            {ask.problems.unknown.map((entry) => (
               <li key={`unknown-${String(entry.start)}`}>
-                {entry.token === true
+                {entry.foreign === true
+                  ? t('design_f1.cite_problem_foreign_token', { code: entry.mark })
+                  : entry.token === true
                   ? t('design_p.cite_problem_unknown_number', { code: entry.mark })
                   : entry.authorityKnown
                     ? t('design_m.cite_problem_unknown_passage', { name: render(entry.mark), code: entry.mark })
@@ -702,7 +775,7 @@ export const ParagraphEditor = ({
               </li>
             ))}
           </ul>
-          {citeAsk.undoAsk === true ? (
+          {ask.undoAsk === true ? (
             // The one question before Undo replaces the words: Undo, or Keep editing (the safe choice, focused).
             <div role="group" aria-labelledby={`${fieldId}-cite-undo`} data-cite-undo-ask="">
               <p id={`${fieldId}-cite-undo`} style={{ margin: 0 }}>{t('design_m.cite_undo_ask')}</p>
@@ -717,9 +790,9 @@ export const ParagraphEditor = ({
             <div style={rowStyle}>
               <button type="button" className="btn-primary" onClick={keepEditing}>{t('design_m.cite_keep_editing')}</button>
               <button type="button" onClick={askUndo}>{t('design_m.cite_undo_changes')}</button>
-              {mayDropGone(citeAsk.problems) && typing === citeAsk.value ? (
+              {mayDropGone(ask.problems) && typing.raw === ask.value.raw ? (
                 <button type="button" onClick={saveWithout}>
-                  {t('design_m.cite_save_without', { name: citeAsk.problems.gone.map((mark) => render(mark)).join(', ') })}
+                  {t('design_m.cite_save_without', { name: ask.problems.gone.map((mark) => render(mark)).join(', ') })}
                 </button>
               ) : null}
             </div>

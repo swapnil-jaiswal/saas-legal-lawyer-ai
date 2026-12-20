@@ -307,6 +307,19 @@ export function PaperSheet({
     setJumpTo(null);
     jumpToSection(sheetRef.current, jumpTo);
   }, [jumpTo, outlineOpen]);
+  // The screen became wide while the phone's sheet was open (review 22, m1): the sheet closes for good, so it never
+  // comes back unasked on a phone again, any jump it held is dropped, and the focus, left on the sheet that went, is
+  // put on the paper.
+  useEffect(() => {
+    if (!wide || (!outlineOpen && jumpTo === null)) return;
+    setOutlineOpen(false);
+    setJumpTo(null);
+    const root = sheetRef.current;
+    const active = globalThis.document.activeElement;
+    if (root === null || (active !== null && active !== globalThis.document.body && active.isConnected)) return;
+    if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
+    root.focus({ preventScroll: true });
+  }, [wide, outlineOpen, jumpTo]);
   /** An outline row: on a laptop it jumps at once; on a phone the sheet closes first, then the paper jumps. */
   const goToSection = (sectionId: string): void => {
     if (wide) { jumpToSection(sheetRef.current, sectionId); return; }
@@ -687,18 +700,37 @@ export interface DraftViewSwitchProps {
   compact?: boolean;
 }
 
+// The view a switch was just pressed for (review 22, Sol 4). On a phone the switch of each view is drawn in a
+// different place, so pressing it removes the pressed button; the switch drawn for the new view then takes the focus
+// on its pressed half, so the keyboard is never left on the page's body.
+let switchedTo: DraftView | null = null;
+
 export function DraftViewSwitch({ view, onView, compact = false }: DraftViewSwitchProps) {
   const t = useT();
   const height = compact ? 48 : 44;
+  const pressedRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (switchedTo !== view) return;
+    switchedTo = null;
+    const active = globalThis.document.activeElement;
+    if (active !== null && active !== globalThis.document.body && active.isConnected) return;
+    pressedRef.current?.focus();
+  }, [view]);
+  const press = (next: DraftView): void => {
+    switchedTo = next === view ? null : next;
+    onView(next);
+  };
   return (
     <div className="draft-view-switch" data-compact={compact ? 'true' : 'false'}
       role="group" aria-label={t('stagesix_paper.view_reading')}>
       <button type="button" style={{ minHeight: height }} aria-pressed={view === 'sheet'}
-        aria-label={t('stagesix_paper.view_reading')} onClick={() => onView('sheet')}>
+        ref={view === 'sheet' ? pressedRef : undefined}
+        aria-label={t('stagesix_paper.view_reading')} onClick={() => press('sheet')}>
         {compact ? t('design_p.reading') : t('stagesix_paper.view_reading')}
       </button>
       <button type="button" style={{ minHeight: height }} aria-pressed={view === 'cards'}
-        aria-label={t('stagesix_paper.view_edit')} onClick={() => onView('cards')}>
+        ref={view === 'cards' ? pressedRef : undefined}
+        aria-label={t('stagesix_paper.view_edit')} onClick={() => press('cards')}>
         {compact ? t('design_p.edit') : t('stagesix_paper.view_edit')}
       </button>
     </div>

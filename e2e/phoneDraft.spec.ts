@@ -36,6 +36,44 @@ const MARK_PATTERN = /\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\}/;
 // Final design check, item 2: the box shows that mark as its short numbered token.
 const TOKEN = '{{cite:1}}';
 
+// The spec's own types hold no DOM: the box, the clipboard data and the event are named by what is used of them.
+interface Area {
+  value: string;
+  focus(): void;
+  setSelectionRange(start: number, end: number): void;
+  dispatchEvent(event: unknown): boolean;
+}
+interface Clip { getData(type: string): string; setData(type: string, value: string): void }
+interface PageWindow {
+  DataTransfer: new () => Clip;
+  ClipboardEvent: new (type: string, init: { clipboardData: Clip; bubbles: boolean; cancelable: boolean }) => unknown;
+}
+
+/**
+ * Review 22 (B2): what a copy of the whole box puts on the clipboard. The copy event is the browser's own, with its
+ * own clipboard data, so the page's handler writes the selection read back, with full marks.
+ */
+const copyAll = (box: Locator): Promise<string> => box.evaluate((el) => {
+  const area = el as unknown as Area;
+  const view = globalThis as unknown as PageWindow;
+  area.focus();
+  area.setSelectionRange(0, area.value.length);
+  const data = new view.DataTransfer();
+  area.dispatchEvent(new view.ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+  return data.getData('text/plain');
+});
+
+/** Review 22 (B2): pastes words at the end of the box, as the browser's paste event carries them. */
+const pasteAtEnd = (box: Locator, text: string): Promise<void> => box.evaluate((el, words) => {
+  const area = el as unknown as Area;
+  const view = globalThis as unknown as PageWindow;
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+  const data = new view.DataTransfer();
+  data.setData('text/plain', words);
+  area.dispatchEvent(new view.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}, text);
+
 /** Basis of verification has its label on its own line, above its list. */
 const expectBasisLabelAbove = async (sheet: Locator): Promise<void> => {
   const label = sheet.locator('label', { hasText: 'Basis of verification' }).first();
@@ -225,8 +263,14 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   // The fake model cited the marked passage of the known authority: the box shows {{cite:1}}, never the long code.
   expect(original).toContain(TOKEN);
   expect(original).not.toMatch(MARK_PATTERN);
+  // Review 22 (B2): a copy from the box carries the whole mark the token stands for.
+  const MARK = MARK_PATTERN.exec(await copyAll(editor))?.[0] ?? '';
+  expect(MARK).not.toBe('');
+  expect(await copyAll(editor)).toBe(original.replace(TOKEN, MARK));
   const cites = sheet.getByRole('list', { name: 'Citations in this paragraph:' });
   await expect(cites.getByRole('listitem')).toHaveCount(1);
+  const citeName = (await cites.getByRole('listitem').first().innerText()).trim();
+  expect(citeName).not.toBe('');
   expect(await cites.getByRole('listitem').first().getAttribute('value')).toBe('1');
   // The notes are one 14 px block under the box and its list, above Save.
   const notes = sheet.locator('[data-editor-notes]');
@@ -291,6 +335,13 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await expect(choice).toContainText('“{{cite:2}}” is not a number on the list of citations in this paragraph.');
   await expect(choice.getByRole('button', { name: /^Save without/ })).toHaveCount(0);
   await expectNoHorizontalScroll(page, WIDTH, 'an unknown citation number on a phone');
+  // Review 22 (B2): a bare token pasted from elsewhere, even with a number on this list, is unknown: Save stops.
+  await editor.fill(edited);
+  await pasteAtEnd(editor, ' As held in {{cite:1}}.');
+  await expect(editor).toHaveValue(`${edited} As held in {{cite:1}}.`);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(choice).toContainText('“{{cite:1}}” was typed or pasted as a number, so Arzi cannot tell which citation it is.');
+  await expect(choice.getByRole('button', { name: /^Save without/ })).toHaveCount(0);
   // The token taken out on purpose: Save stops, then Save without stores exactly the words of the box.
   const without = edited.replace(TOKEN, '').trim();
   await editor.fill(without);
@@ -311,6 +362,25 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
   await expect(editor).toHaveValue(edited);
   await expect(cites.getByRole('listitem')).toHaveCount(1);
+  // Review 22 (Opus m2, Sol 5): a whole mark of the known authority's marked passage, put back by hand into a paragraph
+  // that holds none, saves as it is through the workspace: the paper reads its citation, the box shows its token, and
+  // a copy of the box carries the exact mark.
+  await editor.fill(without);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await choice.getByRole('button', { name: /^Save without / }).click();
+  await expect(editor).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
+  await expect(editor).toHaveValue(without);
+  await editor.fill(`${without} ${MARK}`);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(sheet).toContainText(citeName);
+  await expect(sheet).not.toContainText('{{cite');
+  await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
+  const restored = `${without} ${TOKEN}`;
+  await expect(editor).toHaveValue(restored);
+  await expect(cites.getByRole('listitem')).toHaveCount(1);
+  expect(await copyAll(editor)).toBe(`${without} ${MARK}`);
   await expectNoHorizontalScroll(page, WIDTH, 'the paper after the citation checks');
 
   // ---- A laptop keeps its sheet as before: 72 px a side and its border; item 11 sets its width and the grid ----
@@ -321,7 +391,7 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   // Final design check, item 2 on a laptop: the token in the box, the numbered list, the 14 px notes block above
   // Save, and the Basis label on its own line.
   await sheet.getByRole('button', { name: 'Edit paragraph 1' }).click();
-  await expect(editor).toHaveValue(edited);
+  await expect(editor).toHaveValue(restored);
   expect(await editor.inputValue()).not.toMatch(MARK_PATTERN);
   await expect(cites.getByRole('listitem')).toHaveCount(1);
   for (const size of await notes.locator('.paragraph-editor__note').evaluateAll((els) =>

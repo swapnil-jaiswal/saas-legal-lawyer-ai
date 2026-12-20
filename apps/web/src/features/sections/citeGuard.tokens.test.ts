@@ -198,9 +198,24 @@ describe('boxCiteProblems: the guard on Save stays as it is, read through the to
       .toEqual(['8}}']);
   });
 
-  it('with no list (stored text shaped like a token) the guard reads the box exactly as before', () => {
+  it('with no list (stored text shaped like a token) the guard reads the box as before, and a changed save that still holds a numbered token stops (review 22, Major 3)', () => {
     const stored = `Odd {{cite:1}} prose ${A}.`;
     const box = `Odd {{cite:1}} prose ${A} more.`;
-    expect(boxCiteProblems(stored, box, KNOWN, null)).toEqual(citeProblems(stored, box, KNOWN));
+    const before = citeProblems(stored, box, KNOWN);
+    const found = boxCiteProblems(stored, box, KNOWN, null);
+    expect(found.gone).toEqual(before.gone);
+    expect(found.malformed).toEqual(before.malformed);
+    expect(found.unknown).toEqual([...before.unknown, {
+      mark: '{{cite:1}}', start: 4, end: 14, authorityId: '', authorityKnown: false, token: true, foreign: true,
+    }]);
+    expect(hasCiteProblems(found)).toBe(true);
+    expect(mayDropGone(found)).toBe(false);
+    // Moved elsewhere it stops the same way, where it now stands; taken out, the save goes ahead as before.
+    const moved = `Odd prose ${A} more {{cite:1}}.`;
+    expect(boxCiteProblems(stored, moved, KNOWN, null).unknown.map(({ mark, start }) => [mark, start]))
+      .toEqual([['{{cite:1}}', moved.indexOf('{{cite:1}}')]]);
+    const gone = `Odd prose ${A} more.`;
+    expect(boxCiteProblems(stored, gone, KNOWN, null)).toEqual(citeProblems(stored, gone, KNOWN));
+    expect(hasCiteProblems(boxCiteProblems(stored, gone, KNOWN, null))).toBe(false);
   });
 });
