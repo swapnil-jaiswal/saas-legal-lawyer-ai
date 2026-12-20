@@ -2546,13 +2546,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <StagePanel id="draft" shown={stage === 'draft'}
         foot={<ContinueFoot current="draft" t={t} onContinue={goStage} />}>
         <div>
-          <DraftViewSwitch view={draftView} onView={setDraftView} />
-          {/* The way from the draft to the citations it holds: "View citations" opens the Authorities stage. */}
-          {authorities.occurrences.length > 0 ? (
-            <button type="button" className="link-button" style={citationsLinkStyle}
-              onClick={() => guard(() => { setStage('authorities'); })}>
-              {t('polish_q.view_citations')}
-            </button>
+          {/* Final design check, item 4: in the reading view on a phone the paper draws the one 48 px row above
+              itself (the "Reading | Edit" switch and the Outline button), and "View citations" lives in the outline
+              sheet; a laptop and the cards keep the switch and the link here. */}
+          {wide || draftView !== 'sheet' ? (
+            <>
+              <DraftViewSwitch view={draftView} onView={setDraftView} compact={!wide} />
+              {/* The way from the draft to the citations it holds: "View citations" opens the Authorities stage. */}
+              {authorities.occurrences.length > 0 ? (
+                <button type="button" className="link-button" style={citationsLinkStyle}
+                  onClick={() => guard(() => { setStage('authorities'); })}>
+                  {t('polish_q.view_citations')}
+                </button>
+              ) : null}
+            </>
           ) : null}
           {drafting.preview !== null && previewRemade ? (
             <p role="status" className="muted" style={{ margin: '8px 0' }}>{t('design_y.preview_remade_after_save')}</p>
@@ -2651,6 +2658,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 focusNonceRef.current += 1;
                 setFocusParagraph({ sectionId, paragraphId: '', nonce: focusNonceRef.current, paper: true });
               }}
+              view={draftView}
+              onView={setDraftView}
+              {...(authorities.occurrences.length > 0
+                ? { onViewCitations: () => { guard(() => { setStage('authorities'); }); } }
+                : {})}
             />
           ) : null}
           <ComparePanel

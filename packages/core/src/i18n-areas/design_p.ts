@@ -13,4 +13,8 @@ export const designPWords: UiCatalogue = {
     en: '“{code}” is not a number on the list of citations in this paragraph.',
     hi: '“{code}” इस अनुच्छेद के उद्धरणों की सूची का कोई क्रमांक नहीं है।',
   },
+  // Final design check, reading view on a phone: the short words of the two-part view switch in the one 48 px row
+  // above the paper. The buttons keep their full names for a screen reader ("Reading view", "Edit sections").
+  'design_p.reading': { en: 'Reading', hi: 'पढ़ना' },
+  'design_p.edit': { en: 'Edit', hi: 'संपादन' },
 }
