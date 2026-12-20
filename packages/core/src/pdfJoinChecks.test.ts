@@ -118,6 +118,23 @@ describe('checkFiling blocks what cannot be filed', () => {
     expect(over.blocked).toBe(true)
   })
 
+  it('compares each application file with its own first page when the filing is split', () => {
+    // Decision: one PDF per application makes each application a filing of its own, so legal stay pages are not
+    // warned as different from the petition's A4 pages.
+    const split = { ...settings, onePerApplication: true }
+    const rows = [
+      { ...mainRow, application: 'stay' },
+      { ...annexureRow('a1', 2, 1000), application: 'main' },
+    ]
+    const report = checkFiling(plan(rows, { settings: split }),
+      [pdf('main', 3), pdf('a1', 2, { pageSizes: [LEGAL, LEGAL] })], 'laptop')
+    expect(item(report, 'paper_differs')).toEqual({ id: 'paper_differs', status: 'pass', pages: [] })
+    // A page that differs from the first page of its own application file still warns.
+    const mixed = checkFiling(plan(rows, { settings: split }),
+      [pdf('main', 3), pdf('a1', 2, { pageSizes: [LEGAL, A4] })], 'laptop')
+    expect(item(mixed, 'paper_differs')).toEqual({ id: 'paper_differs', status: 'warn', pages: [5] })
+  })
+
   it('blocks a password protected file and a damaged file, naming the pages they would have taken', () => {
     const rows = [mainRow, annexureRow('a1', 2, 900)]
     const encrypted = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 2, { encrypted: true })], 'laptop')

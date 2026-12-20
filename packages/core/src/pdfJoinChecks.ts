@@ -8,7 +8,8 @@
 import type {
   CheckFilingFn, CheckStatus, DeviceClass, FilingCheck, FilingPlan, PaperMm, SafeTotalMbFn, SourceFacts,
 } from './pdfJoinFormat'
-import { MAIN_PART_KEY, PAPER_TOLERANCE_MM, SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from './pdfJoinFormat'
+import { PAPER_TOLERANCE_MM, SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from './pdfJoinFormat'
+import { applicationOfPlanRow } from './pdfJoinPlan'
 
 /** Decimal MB: 1 MB is 1 000 000 bytes, and the words on the screen say MB (decision 10). */
 const BYTES_IN_MB = 1_000_000
@@ -35,13 +36,30 @@ const differsFrom = (paper: PaperMm, reference: PaperMm): boolean =>
 // The paper of the first page of the joined file: the page every other page is compared with (decision 12). It is
 // known only when the reader measured that page; when it was not measured the paper question has nothing to compare
 // against and is not answered at all, rather than answered as a pass.
-const referencePaper = (plan: FilingPlan, byKey: ReadonlyMap<string, SourceFacts>): PaperMm | null => {
-  for (const row of plan.rows) {
+const referencePaper = (rows: readonly FilingPlan['rows'][number][], byKey: ReadonlyMap<string, SourceFacts>):
+  PaperMm | null => {
+  for (const row of rows) {
     if (countOf(row.pages) === 0) continue
     const size = byKey.get(row.key)?.pageSizes[0]
     return isMeasured(size) ? size : null
   }
   return null
+}
+
+// One reference paper for each application file when the filing is split: a stay application on legal paper is
+// compared with its own first page, never with the petition's A4 page.
+const referenceByApplication = (
+  plan: FilingPlan,
+  byKey: ReadonlyMap<string, SourceFacts>,
+): ReadonlyMap<string, PaperMm | null> => {
+  const references = new Map<string, PaperMm | null>()
+  for (const row of plan.rows) {
+    const key = applicationOfPlanRow(row)
+    if (references.has(key) || countOf(row.pages) === 0) continue
+    const size = byKey.get(row.key)?.pageSizes[0]
+    references.set(key, isMeasured(size) ? size : null)
+  }
+  return references
 }
 
 // The total, in decimal MB, this feature agrees to read on that device (decision 11). An unknown device is read as
@@ -88,7 +106,12 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
   // used, so one input never answers differently from one run to the next.
   const byKey = new Map<string, SourceFacts>()
   for (const fact of facts) if (!byKey.has(fact.key)) byKey.set(fact.key, fact)
-  const reference = referencePaper(plan, byKey)
+  const splitByApplication = plan.settings.onePerApplication === true
+  const reference = splitByApplication ? null : referencePaper(plan.rows, byKey)
+  const referencesByApplication = splitByApplication ? referenceByApplication(plan, byKey) : new Map()
+  const paperReferenceKnown = splitByApplication
+    ? [...referencesByApplication.values()].some((value) => value !== null)
+    : reference !== null
 
   // One pass over the pages of the plan; each set holds joined page numbers (plan.rows[at].firstPage + n - 1).
   const encrypted = new Set<number>()
@@ -143,7 +166,10 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
       }
       const size = page <= sizes.length ? sizes[page - 1] : undefined
       if (isMeasured(size)) {
-        if (reference !== null && differsFrom(size, reference)) offPaper.add(joined)
+        const rowReference = splitByApplication
+          ? referencesByApplication.get(applicationOfPlanRow(row)) ?? null
+          : reference
+        if (rowReference !== null && differsFrom(size, rowReference)) offPaper.add(joined)
       } else {
         // Nothing was measured on this page: a picture has no layer to measure (decision 14), and a page the reader
         // never reported is just as unmeasured.
@@ -189,8 +215,7 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
     if (plan.settings.onePerApplication === true) {
       const groupBytes = new Map<string, number>()
       for (const row of plan.rows) {
-        const raw = row.application
-        const name = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : MAIN_PART_KEY
+        const name = applicationOfPlanRow(row)
         const bytes = Number.isFinite(row.bytes) ? Math.max(0, row.bytes) : 0
         groupBytes.set(name, (groupBytes.get(name) ?? 0) + bytes)
       }
@@ -203,7 +228,7 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
   push('too_large_for_device', totalBytes > safeBytes ? 'block' : 'pass')
   // The paper questions are asked only when the advocate left them on, and only about what was measured.
   if (checkPaper && unmeasured.size > 0) push('paper_unchecked', 'warn', unmeasured)
-  if (checkPaper && reference !== null) push('paper_differs', offPaper.size > 0 ? 'warn' : 'pass', offPaper)
+  if (checkPaper && paperReferenceKnown) push('paper_differs', offPaper.size > 0 ? 'warn' : 'pass', offPaper)
   if (answered > 0) push('no_text', withoutText.size > 0 ? 'warn' : 'pass', withoutText)
   push('text_unknown', unknownText.size > 0 ? 'warn' : 'pass', unknownText)
   push('rotated', rotated.size > 0 ? 'warn' : 'pass', rotated)
