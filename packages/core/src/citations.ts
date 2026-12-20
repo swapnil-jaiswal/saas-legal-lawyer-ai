@@ -144,9 +144,9 @@ const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_
 const NEUTRAL_CANONICAL = new RegExp(
   '(?<![\\w:])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(INSC|[A-Z]{1,6}HC)'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '([A-Z0-9]{1,6}))?'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_TOKEN + '))?'
   + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '(\\d{1,8})'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '([A-Z0-9]{1,6}))?'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_TOKEN + '))?'
   + '(?![\\d])', 'gi')
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.
