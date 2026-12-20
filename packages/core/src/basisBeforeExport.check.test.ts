@@ -335,7 +335,11 @@ describe('9 every document type: what a printed sworn text reads, and what its c
     it(`${document}: every section whose card asks a basis blocks when its paragraph has none`, () => {
       const allWithBasis = (over: Record<string, Basis | null> = {}): MatterBodyV1 => {
         // Decision (review r21): an appeal states its court fee before export, so a clean appeal here carries one.
-        let m = base(definition.family === 'appeal' ? { fieldValues: { court_fee: 'Rs 5,000' } } : {})
+        // Decision (p2-filed-under): every application, appeal and notice asks the provision it is filed under, so a
+        // clean matter of those kinds carries that answer as well as the court fee of an appeal.
+        let m = base({ interview: [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act',
+          notApplicable: false, answeredAt: AT }],
+          ...(definition.family === 'appeal' ? { fieldValues: { court_fee: 'Rs 5,000' } } : {}) })
         for (const s of definition.sections) {
           if (s.source !== 'model') continue
           const basis = Object.hasOwn(over, s.key) ? over[s.key] ?? null : 'records'

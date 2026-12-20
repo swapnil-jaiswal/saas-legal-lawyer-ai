@@ -99,7 +99,7 @@ describe('PdfJoinPanel, the real made bytes against the size limit', () => {
     fireEvent.click(make())
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     expect(await screen.findByText(fill('pdf_join.made_too_large', 'en',
-      { part: 'Petition, Zorvan', over: 832, limit: 1 }))).toBeTruthy()
+      { part: 'petition-zorvan-filing.pdf', over: 832, limit: 1 }))).toBeTruthy()
     expect(screen.getByText(pdfJoinWords['pdf_join.made_nothing_saved']!.en)).toBeTruthy()
     expect(save).not.toHaveBeenCalled()
   })
@@ -118,9 +118,9 @@ describe('PdfJoinPanel, the real made bytes against the size limit', () => {
     await chooseAll()
     fireEvent.click(make())
     expect(await screen.findByText(fill('pdf_join.made_too_large', 'en',
-      { part: 'Petition, Zorvan', over: 100, limit: 1 }))).toBeTruthy()
+      { part: 'petition-zorvan-1.pdf', over: 100, limit: 1 }))).toBeTruthy()
     expect(screen.getByText(fill('pdf_join.made_too_large', 'en',
-      { part: 'Annexure a1 Notice to Zorvan Quillfeather a1', over: 500, limit: 1 }))).toBeTruthy()
+      { part: 'petition-zorvan-2.pdf', over: 500, limit: 1 }))).toBeTruthy()
     expect(save).not.toHaveBeenCalled()
   })
 })

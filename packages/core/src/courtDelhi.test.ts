@@ -99,6 +99,8 @@ describe('Delhi High Court template', () => {
     (expected.margins as Record<string, number>).leftMm = 40;
     (expected.margins as Record<string, number>).rightMm = 40;
     (expected.body as Record<string, unknown>).lineSpacingMultiple = 1.5;
+    // Delhi High Court practice prints on A4; the Lucknow default is legal paper.
+    (expected.paper as Record<string, unknown>).defaultSize = 'A4';
     (expected.causeTitle as Record<string, unknown>).courtLines = ['IN THE HIGH COURT OF DELHI AT NEW DELHI'];
     expect(actual).toEqual(expected);
   });

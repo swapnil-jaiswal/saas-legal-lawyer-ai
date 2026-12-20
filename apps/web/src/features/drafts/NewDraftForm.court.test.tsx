@@ -39,7 +39,7 @@ describe('NewDraftForm and the court template', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented Lucknow writ');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledWith({
-      title: 'Invented Lucknow writ', paperSize: 'A4', docType: 'petition', draftLanguage: 'en',
+      title: 'Invented Lucknow writ', paperSize: 'legal', docType: 'petition', draftLanguage: 'en',
     });
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('templateId');
   });
@@ -53,7 +53,7 @@ describe('NewDraftForm and the court template', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented stay');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledWith({
-      title: 'Invented stay', paperSize: 'A4', docType: 'stay', draftLanguage: 'en',
+      title: 'Invented stay', paperSize: 'legal', docType: 'stay', draftLanguage: 'en',
     });
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('templateId');
   });

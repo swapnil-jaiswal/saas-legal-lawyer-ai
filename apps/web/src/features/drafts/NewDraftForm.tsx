@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import type { PaperSize } from '@arzi/core/types';
 import type { DocTypeId } from '@arzi/core/doctype';
-import { DEFAULT_TEMPLATE, PAPER_OPTIONS } from '@arzi/core/template';
+import { COURT_TEMPLATES, DEFAULT_TEMPLATE, PAPER_OPTIONS } from '@arzi/core/template';
 import { DEFAULT_COURT_TEMPLATE_ID, DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
@@ -242,10 +242,13 @@ export const NewDraftForm = ({
   const setNamed = setSize === undefined || setSize === 'custom' ? null : setSize;
   const setOwnSize = setPaper?.paper !== undefined && setSize === 'custom' ? setPaper.paper : null;
   // No radio can stand for a set's own size, so none is shown as chosen until the advocate picks one.
-  const shownPaper: PaperSize | null = ownPaper ?? setNamed ?? (setOwnSize === null ? defaultPaperSize : null);
+  // The court chosen sets the paper the draft starts on: Delhi High Court prints on A4, the Lucknow default on legal.
+  const courtPaper = (showCourt ? COURT_TEMPLATES.find((tpl) => tpl.id === courtTemplate)?.defaultPaperSize : undefined)
+    ?? defaultPaperSize;
+  const shownPaper: PaperSize | null = ownPaper ?? setNamed ?? (setOwnSize === null ? courtPaper : null);
   // What the draft is made on: the pick, else the set's named paper, else the standard paper (a set's own size is
   // carried by the copy of the set itself, so the draft's meta keeps the paper it was handed).
-  const paperSize: PaperSize = ownPaper ?? setNamed ?? defaultPaperSize;
+  const paperSize: PaperSize = ownPaper ?? setNamed ?? courtPaper;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
