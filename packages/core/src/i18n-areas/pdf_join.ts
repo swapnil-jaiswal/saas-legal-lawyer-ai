@@ -117,7 +117,7 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.saved': { en: 'Files made: {count}', hi: 'बनी फ़ाइलें: {count}' },
   'pdf_join.sign_notice': {
     en: 'Sign each PDF with your own digital signature before e-filing. Arzi does not sign files.',
-    hi: 'ई फाइलिंग से पहले हर पीडीएफ पर अपने डिजिटल हस्ताक्षर करें। आरज़ी फ़ाइलों पर हस्ताक्षर नहीं करता।',
+    hi: 'ई-फाइलिंग से पहले हर पीडीएफ पर अपने डिजिटल हस्ताक्षर लगाएँ। आरज़ी फ़ाइलों पर हस्ताक्षर नहीं करता है।',
   },
   // Said plainly, in both languages, before the file is made: the finished PDF is the advocate's own to look through.
   'pdf_join.read_before': {

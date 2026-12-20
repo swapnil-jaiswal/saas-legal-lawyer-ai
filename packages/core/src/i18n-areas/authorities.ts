@@ -88,10 +88,10 @@ export const authoritiesWords: UiCatalogue = {
   },
 
   // Q5 manual confirmation for a judgment that is not on Indian Kanoon.
-  'authorities.manual.open': { en: 'Confirm a judgment manually', hi: 'निर्णय को स्वयं पुष्ट करें' },
+  'authorities.manual.open': { en: 'Confirm a judgment manually', hi: 'निर्णय की स्वयं पुष्टि करें' },
   'authorities.manual.heading': {
     en: 'Confirm a judgment that is not on Indian Kanoon',
-    hi: 'उस निर्णय को पुष्ट करें जो इंडियन कानून पर नहीं है',
+    hi: 'उस निर्णय की पुष्टि करें जो इंडियन कानून पर नहीं है',
   },
   'authorities.manual.citation': { en: 'Citation', hi: 'हवाला' },
   'authorities.manual.passage': { en: 'Supporting passage', hi: 'समर्थक अंश' },
@@ -101,10 +101,10 @@ export const authoritiesWords: UiCatalogue = {
   },
   'authorities.manual.passage_count': { en: '{count} of 4000 characters', hi: '4000 में से {count} अक्षर' },
   'authorities.manual.paragraph': { en: 'Paragraph number', hi: 'अनुच्छेद संख्या' },
-  'authorities.manual.source': { en: 'Source link (https)', hi: 'स्रोत लिंक' },
+  'authorities.manual.source': { en: 'Source link (https)', hi: 'स्रोत लिंक (एचटीटीपीएस)' },
   'authorities.manual.source_hint': {
     en: 'An https link to the page where you read the passage, for example an SCC Online or LiveLaw page.',
-    hi: 'जिस पृष्ठ पर आपने अंश पढ़ा उसका सुरक्षित लिंक, जैसे किसी विधि रिपोर्ट या वेबसाइट का पृष्ठ।',
+    hi: 'जिस पृष्ठ पर आपने अंश पढ़ा उसका एचटीटीपीएस लिंक, जैसे किसी विधि रिपोर्ट या वेबसाइट का पृष्ठ।',
   },
   'authorities.manual.affirm': {
     en: "I have read this passage in the judgment and it states the point as the court's own view",
@@ -119,7 +119,7 @@ export const authoritiesWords: UiCatalogue = {
     hi: 'अंश अधिकतम 4000 अक्षरों का हो सकता है।',
   },
   'authorities.manual.problem.paragraph': { en: 'Write the paragraph number.', hi: 'अनुच्छेद संख्या लिखें।' },
-  'authorities.manual.problem.source_url': { en: 'Enter an https source link.', hi: 'सुरक्षित स्रोत लिंक डालें।' },
+  'authorities.manual.problem.source_url': { en: 'Enter an https source link.', hi: 'एचटीटीपीएस स्रोत लिंक डालें।' },
   'authorities.manual.problem.not_affirmed': {
     en: 'Tick the box to say what you are confirming.',
     hi: 'आप क्या पुष्टि कर रहे हैं, यह बताने के लिए बॉक्स पर निशान लगाएँ।',

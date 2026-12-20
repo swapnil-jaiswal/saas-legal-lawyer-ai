@@ -4,13 +4,13 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const defectChecksWords: UiCatalogue = {
-  'defect_checks.heading': { en: 'Registry defect checks', hi: 'रजिस्ट्री की दोष जाँचें' },
+  'defect_checks.heading': { en: 'Registry defect checks', hi: 'रजिस्ट्री दोषों की जाँचें' },
   'defect_checks.note': {
     en: 'Built-in checks come with the app and you can switch any of them off. Your own checks are reminders you tick yourself in the checklist before download.',
-    hi: 'बिल्ट-इन जाँचें ऐप के साथ आती हैं और आप उनमें से कोई भी बंद कर सकते हैं। आपकी अपनी जाँचें केवल स्मरण हैं जिन्हें आप डाउनलोड से पहले सूची में स्वयं टिक करते हैं।',
+    hi: 'अंतर्निहित जाँचें ऐप के साथ आती हैं और आप उनमें से कोई भी बंद कर सकते हैं। आपकी अपनी जाँचें केवल अनुस्मारक हैं, जिन्हें आप डाउनलोड से पहले जाँच सूची में स्वयं निशान लगाते हैं।',
   },
-  'defect_checks.built_in_heading': { en: 'Built-in checks', hi: 'बिल्ट-इन जाँचें' },
-  'defect_checks.built_in_empty': { en: 'This version has no built-in checks.', hi: 'इस संस्करण में कोई बिल्ट-इन जाँच नहीं है।' },
+  'defect_checks.built_in_heading': { en: 'Built-in checks', hi: 'अंतर्निहित जाँचें' },
+  'defect_checks.built_in_empty': { en: 'This version has no built-in checks.', hi: 'इस संस्करण में कोई अंतर्निहित जाँच नहीं है।' },
   'defect_checks.built_in_toggle': { en: 'Show this check: {title}', hi: 'यह जाँच दिखाएँ: {title}' },
   'defect_checks.own_heading': { en: 'Your own checks', hi: 'आपकी अपनी जाँचें' },
   'defect_checks.own_empty': { en: 'You have not added any checks.', hi: 'आपने कोई जाँच नहीं जोड़ी है।' },
@@ -26,6 +26,6 @@ export const defectChecksWords: UiCatalogue = {
   'defect_checks.delete_title': { en: 'Delete {title}', hi: '{title} को हटाएँ' },
   'defect_checks.enabled': { en: 'Show in the checklist', hi: 'सूची में दिखाएँ' },
   'defect_checks.title_required': { en: 'Enter a short title first.', hi: 'पहले एक छोटा शीर्षक लिखें।' },
-  'defect_checks.list_label': { en: 'Registry defect checks', hi: 'रजिस्ट्री की दोष जाँचें' },
+  'defect_checks.list_label': { en: 'Registry defect checks', hi: 'रजिस्ट्री दोषों की जाँचें' },
   'defect_checks.own_list_label': { en: 'Your own defect checks', hi: 'आपकी अपनी दोष जाँचें' },
 }

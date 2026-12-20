@@ -28,11 +28,11 @@ export const stayTitleWords: UiCatalogue = {
   'stay_title.ph_bench': { en: 'Name of the bench', hi: 'पीठ का नाम' },
   'stay_title.ph_application_number': {
     en: 'The stay application\'s own number',
-    hi: 'स्थगन आवेदन का अपना नंबर',
+    hi: 'स्थगन आवेदन की अपनी संख्या',
   },
   'stay_title.ph_case_number': {
     en: 'The case number of the main case',
-    hi: 'मुख्य मामले का केस नंबर',
+    hi: 'मुख्य वाद की संख्या',
   },
   'stay_title.ph_parties': {
     en: 'The numbered parties of both sides, each on its own line',
@@ -51,7 +51,7 @@ export const stayTitleWords: UiCatalogue = {
     hi: 'आप अधिकतम {max} पंक्तियाँ रख सकते हैं। दूसरी जोड़ने के लिए एक पंक्ति हटाएँ।',
   },
   'stay_title.unknown_placeholder': {
-    en: 'This title does not fill {token}. It will print as underscores that you complete by hand.',
-    hi: 'यह शीर्षक {token} को नहीं भरता। वह हाथ से भरने के लिए रेखाओं के रूप में छपेगा।',
+    en: 'This title does not fill {token}. It will print as a blank line.',
+    hi: 'यह शीर्षक {token} को नहीं भरता। वह खाली पंक्ति के रूप में छपेगा।',
   },
 }
