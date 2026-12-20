@@ -11,7 +11,7 @@ import type { MaskMap } from '@arzi/core/masking'
 import { findUnmasked } from '@arzi/core/masking'
 import type { ReadingRequest, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
 import type { MaskedPage, PlaceRef, ReadDocument, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
-import { READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
+import { READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import { maskDocument, maskQuestion, pickPartForQuestion, planParts } from '@arzi/core/reading/docMask'
 import { checkPoints, parseReadingOutput, readingOutputState } from '@arzi/core/reading/readingResult'
 import type { RunReading, RunReadingOutcome } from '../contractReading'
@@ -89,9 +89,40 @@ export const runReading: RunReading = async (args, deps) => {
   const pages = masked.pages.filter(sendable)
   if (pages.length === 0) return refused('nothing_readable', REFUSED.nothing_readable)
 
+  // 1b. Decision 10: the optional second paper, Review only. Absent (or another task) and nothing below changes
+  //     today's request. It is masked with the paper's OWN map and hidden words (one name, one token in both
+  //     papers), guarded the same way, and capped before any approval is asked for or anything is sent.
+  const refArg: ReadDocument | undefined = task === 'review' && args.refDoc !== undefined && args.refDoc !== null
+    ? args.refDoc : undefined
+  let refDoc: ReadDocument | null = null
+  let referencePages: MaskedPage[] = []
+  if (refArg !== undefined) {
+    if (!isRecord(refArg) || !Array.isArray(refArg.pages)) {
+      return refused('nothing_readable', REFUSED.nothing_readable)
+    }
+    refDoc = refArg
+    let refMasked: ReturnType<typeof maskDocument>
+    try {
+      refMasked = maskDocument(refArg, masked.map, docHidden)
+    } catch {
+      return refused('nothing_readable', REFUSED.nothing_readable)
+    }
+    if (refMasked.unmaskedHits.length > 0) return refused('unmasked', REFUSED.unmasked)
+    referencePages = refMasked.pages.filter(sendable)
+    if (referencePages.length === 0) return refused('nothing_readable', REFUSED.nothing_readable)
+    const chars = referencePages.reduce((total, page) => total + page.text.length, 0)
+    if (chars > READING_REFERENCE_MAX_CHARS) {
+      return { ok: false, stage: 'too_long', code: 'reference_too_long' }
+    }
+  }
+  const refOriginal: ReadDocument | null = refDoc
+  const hasReference = refOriginal !== null
+  // The reference rides with every review part, so the paper's parts leave room for its characters inside the cap.
+  const referenceChars = referencePages.reduce((total, page) => total + page.text.length, 0)
+
   // 2. Plan the parts. A document that cannot be sent whole or in parts is refused with the reason, before any
   //    approval is asked for and before anything is sent.
-  const plan = planParts(pages, READING_PART_MAX_CHARS)
+  const plan = planParts(pages, READING_PART_MAX_CHARS - referenceChars)
   if (!plan.ok) return { ok: false, stage: 'too_long', code: plan.reason }
 
   const parts = plan.parts
@@ -113,11 +144,13 @@ export const runReading: RunReading = async (args, deps) => {
   // Every page that would be sent, in the order it would be sent, before the first call.
   const approving: MaskedPage[] = task === 'followup' ? chosen : parts.flat()
 
-  // 4. Approval once. A reader that throws has not approved, and a missing page list sends nothing.
+  // 4. Approval once, for both papers when a second one was added: the reference is the second argument in the same
+  //    call. A reader that throws has not approved, and a missing page list sends nothing.
   const askApproval = async (): Promise<boolean> => {
     if (approving.length === 0) return false
     try {
-      return (await deps.approve(approving)) === true
+      const answer = hasReference ? await deps.approve(approving, referencePages) : await deps.approve(approving)
+      return answer === true
     } catch {
       return false
     }
@@ -174,6 +207,7 @@ export const runReading: RunReading = async (args, deps) => {
         ...language,
       })
     }
+    const reference = hasReference ? { reference: referencePages.map(wirePage) } : {}
     for (let index = 0; index < parts.length; index += 1) {
       const sent = await once({
         task: WIRE[task],
@@ -181,6 +215,7 @@ export const runReading: RunReading = async (args, deps) => {
         requestId: args.newRequestId(),
         part: { index, count: parts.length },
         pages: (parts[index] ?? []).map(wirePage),
+        ...reference,
         ...language,
       })
       // What the earlier parts gave was read and counted: it stays in the result that is marked not complete, also when
@@ -223,14 +258,17 @@ export const runReading: RunReading = async (args, deps) => {
   const lookedAt: PlaceRef[] | null = task === 'followup' && parts.length > 1
     ? chosen.map((page) => page.ref)
     : null
-  const result = checkPoints({
+  const checkArgs: Parameters<typeof checkPoints>[0] = {
     task,
     question: task === 'followup' ? ask : null,
     points,
     doc,
     map: masked.map,
     lookedAt,
-  })
+  }
+  // The ORIGINAL second paper, never the masked one: the reference quote is checked against its own text.
+  if (refOriginal !== null) checkArgs.refDoc = refOriginal
+  const result = checkPoints(checkArgs)
   if (!answered.truncated) return { ok: true, result, followUps }
   return { ok: true, result: { ...result, incomplete: true } as ReadingResult, followUps }
 }
