@@ -16,6 +16,10 @@ export interface ReadingRequest {
   question?: string                  // reading_followup only: 1 to 1000 characters, masked
   purpose?: 'summary' | 'review'     // reading_join only: what the parts were for
   language?: 'hi'                    // answer in Hindi; absent means English
+  // reading_review only (decision 10, reading/contract.ts): the masked pages of the optional second paper, sent with
+  // EVERY review part. At most READING_REFERENCE_MAX_CHARS of text, and pages + reference together at most
+  // READING_PART_MAX_CHARS. Any other task with this field is 400 bad_request. Absent: today's request, byte for byte.
+  reference?: ReadingWirePage[]
 }
 export interface ReadingResponse {
   task: ReadingWireTask; requestId: string; output: unknown; truncated: boolean

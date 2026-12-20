@@ -29,6 +29,18 @@
 //    unmasked in the browser only.
 // 9. The result never predicts an outcome and never drafts the reply: the parsers accept only the fixed fields below,
 //    and every field the model adds is dropped.
+// 10. Second paper (reference), Review only and optional: the advocate may add one more file (their own draft or the
+//    other side's earlier pleading) so a review can check the paper against it. It is read in the browser like the
+//    first (same readDocument, same page limit), masked with the SAME map the paper's masking produced (one name, one
+//    token in both papers) and the same words hidden for this document, shown in the same preview under the same one
+//    tick, and sent as `reference` with every reading_review part (never with a summary, follow-up or join). Its text
+//    is at most READING_REFERENCE_MAX_CHARS; the paper's parts are planned with READING_PART_MAX_CHARS minus the
+//    reference's characters, so one body never passes the part cap. Both papers are ONE document: one docId, one
+//    unit. A review point MAY name a place and a quote in the reference (refAt + refQuote, both or neither); on the
+//    wire the model writes refPage | refPara and refQuote beside its page | para and quote. The browser checks the
+//    reference quote with the same quoteIsOnPage on the ORIGINAL second paper: a failed reference quote, or an unknown
+//    token in it, moves the whole point to notFound. Its text is never stored; the record keeps refAt + refQuote only.
+//    Follow-ups read the first paper only. No second file: every request, result and record is exactly as before.
 import type { MaskMap } from '../masking'
 
 export const SCANNED_MIN_CHARS = 40 as const
@@ -38,6 +50,8 @@ export const MIN_QUOTE_CHARS = 12 as const
 export const MAX_QUOTE_CHARS = 400 as const
 export const READING_PART_MAX_CHARS = 120_000 as const
 export const READING_MAX_PARTS = 8 as const
+/** Decision 10: the most masked text the second paper of a review may carry; it rides with every review part. */
+export const READING_REFERENCE_MAX_CHARS = 60_000 as const
 
 /** Where a passage is: a page of a PDF or a paragraph of a Word or text file. Both are numbered from 1. */
 export interface PlaceRef { kind: 'page' | 'para'; n: number }
@@ -78,7 +92,9 @@ export type ReadingTask = 'summary' | 'review' | 'followup'
 export type SummaryHeading = 'facts' | 'issues' | 'findings' | 'order'
 export type ReviewHeading = 'admitted' | 'denied' | 'unanswered' | 'contradiction' | 'missing_document' | 'citation_to_check'
 export type PointHeading = SummaryHeading | ReviewHeading | 'answer'
-export interface ReadingPoint { heading: PointHeading; text: string; ref: PlaceRef; quote: string }
+export interface ReadingPoint { heading: PointHeading; text: string; ref: PlaceRef; quote: string
+  // Decision 10, review only: the place and quote in the second paper that answer this point. Both or neither.
+  refAt?: PlaceRef; refQuote?: string }
 export interface ReadingResult {
   task: ReadingTask
   question: string | null            // the follow-up question, unmasked; null for a summary or review
@@ -115,9 +131,11 @@ export type PickPartForQuestionFn = (parts: readonly (readonly MaskedPage[])[], 
  *  missing fields, a non-integer or < 1 place, and every extra field are dropped point by point. Not an object: null. */
 export type ParseReadingOutputFn = (task: ReadingTask, raw: unknown) => ReadingPoint[] | null
 /** Unmasks text and quote with the map, then sorts each point into points or notFound with quoteIsOnPage on the
- *  ORIGINAL document. A point whose text or quote still holds an unknown [[PARTY_n]] token goes to notFound. */
+ *  ORIGINAL document. A point whose text or quote still holds an unknown [[PARTY_n]] token goes to notFound.
+ *  Decision 10: a point with refAt + refQuote is good only when refQuote is also on refAt of refDoc (the ORIGINAL
+ *  second paper); no refDoc, a failed reference quote or an unknown token in it sends the point to notFound. */
 export type CheckPointsFn = (args: { task: ReadingTask; question: string | null; points: readonly ReadingPoint[];
-  doc: ReadDocument; map: MaskMap; lookedAt: PlaceRef[] | null }) => ReadingResult
+  doc: ReadDocument; map: MaskMap; lookedAt: PlaceRef[] | null; refDoc?: ReadDocument }) => ReadingResult
 /** Stored readings back from a draft body: drops every entry that is not a ReadingRecord, never throws. */
 export type SanitizeReadingsFn = (raw: unknown) => ReadingRecord[]
 /** Plain text of a result for copy and for the Word note. First line: READING_NOTE_MARK. */
