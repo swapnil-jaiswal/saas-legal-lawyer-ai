@@ -288,6 +288,7 @@ const parseAnnexures = (value: unknown, errors: string[]): Annexure[] => {
     }
     const id = readText(raw.id, `${at}.id`, errors)
     if (id === '') errors.push(`${at}.id is required`)
+    const application = typeof raw.application === 'string' ? raw.application.trim() : ''
     annexures.push({
       id,
       label: readText(raw.label, `${at}.label`, errors),
@@ -295,6 +296,7 @@ const parseAnnexures = (value: unknown, errors: string[]): Annexure[] => {
       date: readDate(raw.date, `${at}.date`, errors),
       attached: readBoolean(raw.attached, `${at}.attached`, errors, false),
       scanned: readBoolean(raw.scanned, `${at}.scanned`, errors, false),
+      ...(application === '' ? {} : { application }),
     })
   })
   return annexures
