@@ -682,7 +682,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       const value = details?.[key];
       if (typeof value === 'string' && value.trim() !== '') return value.trim();
     }
-    return '';
+    // An answer the advocate gave to the open question about the provision (the Questions panel's own mechanism).
+    const label = definition.questions.find((question) => question.key === 'filed_under')?.label ?? '';
+    const answered = m.questions.find((question) => question.status === 'answered' && question.answer !== null
+      && (question.factKey === 'filed_under' || question.text.trim() === label));
+    return answered?.answer?.trim() ?? '';
   };
   const filedUnderSection = (sections: readonly DocSection[]): DocSection[] => {
     if (!filedUnderAsked) return [...sections];
