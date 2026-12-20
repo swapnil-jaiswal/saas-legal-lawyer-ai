@@ -2,10 +2,14 @@
 // Pure: no I/O, no clock, no DOM. With no override every function leaves the template untouched, so a document
 // without an override exports byte for byte as it did before this feature.
 import type { CourtTemplateV1, ProvenanceEntry } from './courtFormat'
+import type { PaperSize } from './types'
+import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM } from './pageFormat'
 
 export const MM_PER_INCH = 25.4
-export const MARGIN_MIN_IN = 0.25
-export const MARGIN_MAX_IN = 3
+// Decision: the range matches the page-settings margin range of 0 to 80 mm, so a template with 0 or 80 mm margins
+// reads as valid here. 80 mm is 3.15 inches at the thousandth the inch field shows.
+export const MARGIN_MIN_IN = 0
+export const MARGIN_MAX_IN = 3.15
 export const MARGIN_SOURCE = 'Margins chosen by the advocate' as const
 
 export interface MarginOverride {
@@ -45,7 +49,7 @@ export const defaultMarginInches = (template: Pick<CourtTemplateV1, 'margins'>):
   rightIn: mmToInches(template.margins.rightMm),
 })
 
-/** null when the value is usable, else the problem code. Range is 0.25 to 3 inches inclusive. */
+/** null when the value is usable, else the problem code. Range is 0 to 3.15 inches inclusive (0 to 80 mm). */
 export const marginRangeProblem = (value: unknown): 'not_a_number' | 'too_small' | 'too_large' | null => {
   if (!isNum(value)) return 'not_a_number'
   if (value < MARGIN_MIN_IN) return 'too_small'
@@ -76,6 +80,22 @@ export const readMarginOverride = (raw: unknown): MarginOverride | null => {
   return out as unknown as MarginOverride
 }
 
+/**
+ * The text room left after an override on the paper the file prints on: null when it holds at least the minimum room
+ * across and down, else the direction that is too small. Same minimums as applyPageValues, re-run because an
+ * override is laid over the template after the page values have been checked.
+ */
+export const marginRoomProblem = (template: Pick<CourtTemplateV1, 'margins' | 'paper'>,
+  override: MarginOverride, paperSize: PaperSize): 'text_too_narrow' | 'text_too_short' | null => {
+  const option = template.paper.options.find((o) => o.size === paperSize)
+  if (option === undefined) return null
+  const mm = overrideToMm(override)
+  const round2 = (n: number): number => Math.round(n * 100) / 100
+  if (round2(option.widthMm - mm.leftMm - mm.rightMm) < MIN_TEXT_WIDTH_MM) return 'text_too_narrow'
+  if (round2(option.heightMm - mm.topMm - mm.bottomMm) < MIN_TEXT_HEIGHT_MM) return 'text_too_short'
+  return null
+}
+
 /** The override in millimetres for the document model and the Word writer. */
 export const overrideToMm = (override: MarginOverride): MarginMm => ({
   topMm: inchesToMm(override.topIn),
@@ -91,10 +111,18 @@ const chosenByAdvocate = (): ProvenanceEntry => ({
 /**
  * The template with the four body margins replaced, on a copy, with provenance marked chosen by the advocate on
  * each exact path. With no override the template given is returned as it is (same reference), so nothing changes.
+ * When `defaults` is given, a side whose override equals the default shown in inches keeps the template's exact
+ * millimetre margin, so keeping an unedited side never shifts it by the display rounding.
  */
-export function applyMarginOverride<T extends CourtTemplateV1>(template: T, override: MarginOverride | null | undefined): T {
+export function applyMarginOverride<T extends CourtTemplateV1>(template: T, override: MarginOverride | null | undefined,
+  defaults?: MarginOverride | null): T {
   if (override === null || override === undefined) return template
   const mm = overrideToMm(override)
+  if (defaults !== null && defaults !== undefined) {
+    for (const key of MARGIN_OVERRIDE_KEYS) {
+      if (override[key] === defaults[key]) mm[SIDE_MM[key]] = template.margins[SIDE_MM[key]]
+    }
+  }
   const copy = structuredClone(template)
   copy.margins = { ...copy.margins, ...mm }
   const provenance: Record<string, ProvenanceEntry> = { ...copy.provenance }

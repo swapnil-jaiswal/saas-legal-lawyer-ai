@@ -523,8 +523,8 @@ export const PaperField: FC<{
 };
 
 /**
- * The four per-document margins in inches beside the paper size, with a reset to the court default. The defaults
- * come from the court template's margins (stored in mm). A value outside 0.25 to 3 inches is named beside its field
+ * The four per-document margins in inches beside the paper size, with a reset to the effective defaults (the page
+ * settings laid over the court template, stored in mm). A value outside 0 to 3.15 inches is named beside its field
  * and nothing is sent; when all four are usable the whole override leaves as one value, and values equal to the
  * defaults mean no override (null).
  */

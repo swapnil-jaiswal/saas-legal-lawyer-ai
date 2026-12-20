@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  applyMarginOverride, defaultMarginInches, inchesToMm, marginRangeProblem, mmToInches, overrideToMm,
-  readMarginOverride, validateMarginOverride,
+  applyMarginOverride, defaultMarginInches, inchesToMm, marginRangeProblem, marginRoomProblem, mmToInches,
+  overrideToMm, readMarginOverride, validateMarginOverride,
 } from './margins'
 import type { MarginOverride } from './margins'
 import { validateMeta } from './drafts'
@@ -32,12 +32,14 @@ describe('margin override units and defaults', () => {
   })
 })
 
-describe('margin validation: 0.25 to 3 inches each', () => {
+// Decision: the override range is aligned with the page-settings margin range 0 to 80 mm, so a template with 0 or
+// 80 mm margins reads as valid and the 80 mm edge is 3.15 inches as the field displays it.
+describe('margin validation: 0 to 3.15 inches (0 to 80 mm) each', () => {
   it('accepts the inclusive bounds and rejects just outside them', () => {
-    expect(readMarginOverride({ topIn: 0.25, bottomIn: 3, leftIn: 1, rightIn: 2 })).toEqual(
-      { topIn: 0.25, bottomIn: 3, leftIn: 1, rightIn: 2 })
-    expect(readMarginOverride({ topIn: 0.24, bottomIn: 1, leftIn: 1, rightIn: 1 })).toBeNull()
-    expect(readMarginOverride({ topIn: 1, bottomIn: 3.01, leftIn: 1, rightIn: 1 })).toBeNull()
+    expect(readMarginOverride({ topIn: 0, bottomIn: 3.15, leftIn: 1, rightIn: 2 })).toEqual(
+      { topIn: 0, bottomIn: 3.15, leftIn: 1, rightIn: 2 })
+    expect(readMarginOverride({ topIn: -0.01, bottomIn: 1, leftIn: 1, rightIn: 1 })).toBeNull()
+    expect(readMarginOverride({ topIn: 1, bottomIn: 3.16, leftIn: 1, rightIn: 1 })).toBeNull()
     expect(readMarginOverride({ topIn: 1, bottomIn: 1, leftIn: 1, rightIn: 1.5 })).toEqual(
       { topIn: 1, bottomIn: 1, leftIn: 1, rightIn: 1.5 })
   })
@@ -48,18 +50,35 @@ describe('margin validation: 0.25 to 3 inches each', () => {
       { topIn: '1', bottomIn: 1, leftIn: 1, rightIn: 1 }]) {
       expect(readMarginOverride(raw)).toBeNull()
     }
+    expect(marginRangeProblem(0)).toBeNull()
     expect(marginRangeProblem(0.25)).toBeNull()
-    expect(marginRangeProblem(0.2)).toBe('too_small')
-    expect(marginRangeProblem(3.5)).toBe('too_large')
+    expect(marginRangeProblem(3.15)).toBeNull()
+    expect(marginRangeProblem(-0.1)).toBe('too_small')
+    expect(marginRangeProblem(3.16)).toBe('too_large')
     expect(marginRangeProblem('x')).toBe('not_a_number')
   })
 
   it('names every out-of-range path in validation', () => {
     expect(validateMarginOverride(VALID)).toEqual([])
     expect(validateMarginOverride('none')).toEqual(['margins is not an object'])
-    expect(validateMarginOverride({ topIn: 0, bottomIn: 4, leftIn: 1, rightIn: 'x' })).toEqual([
+    expect(validateMarginOverride({ topIn: -0.5, bottomIn: 4, leftIn: 1, rightIn: 'x' })).toEqual([
       'margins.topIn too_small', 'margins.bottomIn too_large', 'margins.rightIn not_a_number',
     ])
+  })
+})
+
+describe('text room after an override', () => {
+  it('names a direction that leaves too little room on the paper, and passes a fitting override', () => {
+    // 3 in left and right on A4 (210 mm) leaves 57.6 mm across, below the 60 mm minimum.
+    expect(marginRoomProblem(SHIPPED, { topIn: 1, bottomIn: 1, leftIn: 3, rightIn: 3 }, 'A4'))
+      .toBe('text_too_narrow')
+    expect(marginRoomProblem(SHIPPED, VALID, 'A4')).toBeNull()
+    // On a 120 mm tall sheet, 1 in top and bottom leaves 69.2 mm down, below the 100 mm minimum.
+    const short = structuredClone(SHIPPED)
+    const option = short.paper.options.find((o) => o.size === 'A4')
+    if (option === undefined) throw new Error('no A4')
+    option.heightMm = 120
+    expect(marginRoomProblem(short, { topIn: 1, bottomIn: 1, leftIn: 1, rightIn: 1 }, 'A4')).toBe('text_too_short')
   })
 })
 
@@ -96,7 +115,7 @@ describe('DraftMeta carries the margins like paperSize', () => {
   it('validates an absent override as before, accepts a valid one and rejects a bad one', () => {
     expect(validateMeta(baseMeta())).toEqual([])
     expect(validateMeta({ ...baseMeta(), margins: VALID })).toEqual([])
-    expect(validateMeta({ ...baseMeta(), margins: { topIn: 0.1, bottomIn: 1, leftIn: 1, rightIn: 1 } }))
+    expect(validateMeta({ ...baseMeta(), margins: { topIn: -0.1, bottomIn: 1, leftIn: 1, rightIn: 1 } }))
       .toEqual(['margins.topIn too_small'])
   })
 })
