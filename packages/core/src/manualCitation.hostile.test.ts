@@ -88,7 +88,7 @@ describe('isHttpsSourceUrl accepts only a clean absolute https link', () => {
     for (const raw of [
       ['https://a', 'b'].join('@'),
       ['https://a', 'example.com/judgment/1'].join('@'),
-      ['https://user', 'pass'].join(':') + ['@example.com/judgment/1'][0].replace('@', '@'),
+      ['https://user', 'pass'].join(':') + ['', 'example.com/judgment/1'].join('@'),
       'https://@example.com/judgment/1',
     ]) {
       expect(isHttpsSourceUrl(raw), raw).toBe(false)

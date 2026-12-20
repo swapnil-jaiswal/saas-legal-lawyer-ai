@@ -48,7 +48,7 @@ function setup(options: { annexures?: Annexure[]; docType?: string; document?: s
 }
 
 const ALL_OPTIONS = ['Main petition', 'Stay application', 'Miscellaneous application', 'Condonation of delay',
-  'Early hearing application', 'Amendment application', 'Substitution application']
+  'Early hearing application', 'Amendment application', 'Substitution application', 'Interim relief application']
 
 const open = async () => userEvent.click(screen.getByRole('button', { name: 'One PDF for e-filing' }))
 const rowOf = (text: string): HTMLElement =>
@@ -263,7 +263,8 @@ describe('PdfJoinPanel, filed with', () => {
     await userEvent.click(screen.getByRole('button', { name: 'ई फाइलिंग के लिए एक पीडीएफ' }))
     const box = screen.getAllByRole('combobox', { name: 'किसके साथ दायर' })[0] as HTMLSelectElement
     expect(Array.from(box.options).map((option) => option.textContent)).toEqual(['मुख्य याचिका', 'स्थगन आवेदन',
-      'विविध आवेदन', 'विलंब की क्षमा', 'शीघ्र सुनवाई आवेदन', 'संशोधन आवेदन', 'प्रतिस्थापन आवेदन'])
+      'विविध आवेदन', 'विलंब की क्षमा', 'शीघ्र सुनवाई आवेदन', 'संशोधन आवेदन', 'प्रतिस्थापन आवेदन',
+      'अंतरिम राहत आवेदन'])
     cleanup()
   })
 })

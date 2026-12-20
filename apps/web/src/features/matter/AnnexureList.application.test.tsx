@@ -30,7 +30,7 @@ describe('AnnexureList, filed with', () => {
     expect(second.value).toBe('stay');
     expect(Array.from(first.options).map((option) => option.textContent)).toEqual(['Main petition', 'Stay application',
       'Miscellaneous application', 'Condonation of delay', 'Early hearing application', 'Amendment application',
-      'Substitution application']);
+      'Substitution application', 'Interim relief application']);
   });
 
   it('stores the application chosen for an annexure, and removes the field when Main petition is chosen', async () => {
@@ -84,7 +84,8 @@ describe('AnnexureList, filed with', () => {
     renderHindi(<AnnexureList annexures={[a1, a2]} onChange={vi.fn()} template={template} docType="petition" />);
     const box = within(items()[0]!).getByRole('combobox', { name: 'किसके साथ दायर' }) as HTMLSelectElement;
     expect(Array.from(box.options).map((option) => option.textContent)).toEqual(['मुख्य याचिका', 'स्थगन आवेदन',
-      'विविध आवेदन', 'विलंब की क्षमा', 'शीघ्र सुनवाई आवेदन', 'संशोधन आवेदन', 'प्रतिस्थापन आवेदन']);
+      'विविध आवेदन', 'विलंब की क्षमा', 'शीघ्र सुनवाई आवेदन', 'संशोधन आवेदन', 'प्रतिस्थापन आवेदन',
+      'अंतरिम राहत आवेदन']);
     expect(englishLeft(document.body, ['Exhibit Q-1', 'Exhibit Q-2', 'Notice to Zorvan Quillfeather',
       'Reply of Mirel Tandakar', '2025'])).toEqual([]);
   });

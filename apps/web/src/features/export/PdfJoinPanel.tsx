@@ -975,7 +975,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                       {annexure.label}
                     </h3>
                     {annexure.description === '' ? null : <p style={lineStyle}>{annexure.description}</p>}
-                    {applicationSelect(annexure.id, effectiveApplication(annexure.application, effectiveDocType),
+                    {applicationSelect(annexure.id, effectiveApplication(annexure.application, docType),
                       (next) => sendAnnexureApplication(annexure.id, next), annexureApplicationIds,
                       `${id}-part-${elementKey(annexure.id)}`)}
                     {fileBox(annexure.id, t('pdf_join.annexure_file', { label: annexure.label }))}

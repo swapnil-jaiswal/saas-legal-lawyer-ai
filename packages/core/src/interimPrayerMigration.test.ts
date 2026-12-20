@@ -31,6 +31,7 @@ const OLD_PRAYER = [
 const oldInterimBody = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   ...emptyMatter(),
   docTypeId: 'interim_relief_application',
+  interview: [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }],
   sections: {
     application: sec('application', [para('ap1', 'Invented application text.')]),
     prayer: sec('prayer', OLD_PRAYER),

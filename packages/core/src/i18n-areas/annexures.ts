@@ -16,6 +16,7 @@ export const annexuresWords: UiCatalogue = {
   'annexures.list.application.early_hearing_application': { en: 'Early hearing application', hi: 'शीघ्र सुनवाई आवेदन' },
   'annexures.list.application.amendment_application': { en: 'Amendment application', hi: 'संशोधन आवेदन' },
   'annexures.list.application.substitution_application': { en: 'Substitution application', hi: 'प्रतिस्थापन आवेदन' },
+  'annexures.list.application.interim_relief_application': { en: 'Interim relief application', hi: 'अंतरिम राहत आवेदन' },
   'annexures.list.date': { en: 'Date', hi: 'दिनांक' },
   'annexures.list.attached': { en: 'Attached', hi: 'संलग्न' },
   'annexures.list.scanned': { en: 'Scanned', hi: 'स्कैन किया गया' },

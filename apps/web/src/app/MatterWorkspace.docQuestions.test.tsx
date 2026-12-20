@@ -55,7 +55,8 @@ describe('document type questions in the workspace', () => {
 
     const stepButton = await screen.findByRole('button', { name: /Questions about the case/ }, { timeout: 10_000 });
     fireEvent.click(stepButton);
-    const question = await screen.findByText('Is setting aside of abatement also sought?');
+    const labels = await screen.findAllByText('Is setting aside of abatement also sought?');
+    const question = labels.find((node) => node.closest('fieldset') !== null)!;
     const field = question.closest('fieldset') as HTMLElement;
     fireEvent.click(within(field).getByRole('radio', { name: 'Yes' }));
     await tick(50);
