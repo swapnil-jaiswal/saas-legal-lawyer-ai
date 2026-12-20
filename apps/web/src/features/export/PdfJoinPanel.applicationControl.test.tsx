@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { pdfJoinWords } from '@arzi/core/i18n-areas/pdf_join'
+import { defaultApplicationFor } from '@arzi/core/filingApplications'
 import type { Annexure } from '@arzi/core/matter'
 import type { FilingSettings, JoinInput, SourceFacts } from '@arzi/core/pdfJoinFormat'
 import type { T } from '../../contractNext'
@@ -151,7 +152,9 @@ describe('PdfJoinPanel, filed with', () => {
     cleanup()
   })
 
-  it('treats a petition draft switched to the stay document as a stay draft in the PDF panel', async () => {
+  it('defaults the main document to stay but an unset annexure to the main petition when switched to the stay document', async () => {
+    // Decision: the stay document is the stay application's own document; an annexure with no application stays in
+    // the main petition, the same default AnnexureList uses for a petition draft in either export mode.
     const { join } = setup({
       annexures: [a1],
       docType: 'petition',
@@ -162,15 +165,78 @@ describe('PdfJoinPanel, filed with', () => {
     const main = within(rowOf('Petition, Zorvan')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
     const annexure = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
     expect(main.value).toBe('stay')
-    expect(annexure.value).toBe('stay')
+    expect(annexure.value).toBe('main')
+    expect(Array.from(main.options).map((option) => option.textContent)).toEqual(['Main petition', 'Stay application'])
+    expect(Array.from(annexure.options).map((option) => option.textContent)).toEqual(ALL_OPTIONS)
     await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('stay.pdf'))
     await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), file('a1.pdf'))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     const input = join.mock.calls[0]![0] as JoinInput
-    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'stay']])
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'main']])
     cleanup()
+  })
+
+  it('keeps a stored miscellaneous application on an annexure in the stay export document', async () => {
+    // Decision: the annexure select offers the draft's applications in either export mode, so both screens agree.
+    const { join } = setup({
+      annexures: [{ ...a1, application: 'misc_application' }],
+      docType: 'petition',
+      document: 'stay',
+      settings: { ...DEFAULTS, onePerApplication: true },
+    })
+    await open()
+    const annexure = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    expect(annexure.value).toBe('misc_application')
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('stay.pdf'))
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), file('a1.pdf'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    const input = join.mock.calls[0]![0] as JoinInput
+    expect(input.parts.map((part) => [part.key, part.application]))
+      .toEqual([['main', 'stay'], ['a1', 'misc_application']])
+    cleanup()
+  })
+
+  it('stores an explicit stay choice in the stay export document and reads it back after reload', async () => {
+    // Decision: a stay choice differs from the petition draft's shared default (main), so it is stored, never absence.
+    const { onAnnexureChange } = setup({
+      annexures: [a1],
+      docType: 'petition',
+      document: 'stay',
+    })
+    await open()
+    await userEvent.selectOptions(
+      within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }), 'stay')
+    const saved = onAnnexureChange.mock.calls.at(-1)![0]
+    expect(saved[0]!.application).toBe('stay')
+    cleanup()
+    const reloaded = JSON.parse(JSON.stringify(saved)) as Annexure[]
+    setup({ annexures: reloaded, docType: 'petition', document: 'stay' })
+    await open()
+    const box = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    expect(box.value).toBe('stay')
+    // In the petition export mode the same stored choice still reads as stay.
+    cleanup()
+    setup({ annexures: reloaded, docType: 'petition', document: 'petition' })
+    await open()
+    const petitionBox = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+    expect(petitionBox.value).toBe('stay')
+    cleanup()
+  })
+
+  it('agrees with AnnexureList in both export modes for an unset annexure on a petition draft', async () => {
+    // Decision: both screens use one shared default function with the draft's document type.
+    expect(defaultApplicationFor('petition')).toBe('main')
+    for (const exportDocument of ['petition', 'stay']) {
+      setup({ annexures: [a1], docType: 'petition', document: exportDocument })
+      await open()
+      const box = within(rowOf('Annexure A-1')).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement
+      expect(box.value).toBe(defaultApplicationFor('petition'))
+      cleanup()
+    }
   })
 
   it('defaults the main document and an annexure with no field to the stay application on a stay draft', async () => {

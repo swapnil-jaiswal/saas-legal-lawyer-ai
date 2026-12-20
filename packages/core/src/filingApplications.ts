@@ -30,7 +30,11 @@ export const applicationIdsFor = (docTypeId?: string | null): readonly string[] 
   return ids
 }
 
-/** An application draft's own document and its affidavit belong to that application; every other draft is the main petition. */
+/**
+ * An application draft's own document and its affidavit belong to that application; every other draft, and an
+ * annexure with no application in any export document, belongs to the main petition. The list and the PDF panel
+ * both call this with the draft's document type.
+ */
 export const defaultApplicationFor = (docTypeId?: string | null): string => {
   const base = definitionOf(docTypeId)
   return base !== null && base.family === 'application' ? base.id : MAIN_PART_KEY

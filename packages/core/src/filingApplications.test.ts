@@ -67,6 +67,18 @@ describe('the default application', () => {
     expect(Object.prototype.hasOwnProperty.call(backToDefault, 'application')).toBe(false)
   })
 
+  it('stores a petition annexure choice that differs from the shared default, so a reload reads it back', () => {
+    // Decision: an annexure with no application belongs to the main petition, whichever export document is selected.
+    const sharedDefault = defaultApplicationFor('petition')
+    expect(sharedDefault).toBe(MAIN_PART_KEY)
+    const chosen = withAnnexureApplication(annexure(), 'stay', sharedDefault)
+    expect(chosen.application).toBe('stay')
+    const reloaded = JSON.parse(JSON.stringify(chosen)) as Annexure
+    expect(effectiveApplication(reloaded.application, 'petition')).toBe('stay')
+    expect(withAnnexureApplication(annexure(), MAIN_PART_KEY, sharedDefault))
+      .toEqual(annexure())
+  })
+
   it('treats blank or damaged stored applications as absent', () => {
     expect(effectiveApplication('   ', 'petition')).toBe(MAIN_PART_KEY)
     expect(effectiveApplication(7, 'petition')).toBe(MAIN_PART_KEY)

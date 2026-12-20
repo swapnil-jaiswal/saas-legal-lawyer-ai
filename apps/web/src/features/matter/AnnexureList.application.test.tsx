@@ -70,6 +70,16 @@ describe('AnnexureList, filed with', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('keeps an explicit stay choice on reload and defaults an unset petition annexure to the main petition', () => {
+    // Decision: the list and the PDF panel share one default, so an annexure without a field is in the main petition.
+    const chosen = [a1, a2];
+    setup(chosen, 'petition');
+    const unsetBox = within(items()[0]!).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement;
+    const stayBox = within(items()[1]!).getByRole('combobox', { name: 'Filed with' }) as HTMLSelectElement;
+    expect(unsetBox.value).toBe('main');
+    expect(stayBox.value).toBe('stay');
+  });
+
   it('speaks the select and its options in Hindi', () => {
     renderHindi(<AnnexureList annexures={[a1, a2]} onChange={vi.fn()} template={template} docType="petition" />);
     const box = within(items()[0]!).getByRole('combobox', { name: 'किसके साथ दायर' }) as HTMLSelectElement;
