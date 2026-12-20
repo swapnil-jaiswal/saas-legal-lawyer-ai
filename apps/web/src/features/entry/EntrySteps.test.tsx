@@ -461,6 +461,45 @@ describe('EntrySteps on a phone', () => {
     expect(factsFold).not.toBeNull();
     expect(within(factsFold as HTMLElement).getByText('Facts need checking')).toBeInTheDocument();
   });
+
+  it('puts the step status under the step name on a phone, so the name has the whole row (final design check, item 6)', () => {
+    render(<Harness wide={false} onFinish={vi.fn()} />);
+    const factsButton = foldButtonOf('facts');
+    const name = factsButton.querySelector('.entry-steps__fold-name');
+    const status = factsButton.querySelector('.entry-steps__fold-status');
+    expect(name).not.toBeNull();
+    expect(status).not.toBeNull();
+    // Name and status share one column: the status sits under the name, not beside it.
+    expect(name?.parentElement).toBe(status?.parentElement);
+    expect((name?.parentElement as HTMLElement).style.flexDirection).toBe('column');
+    expect(name?.textContent).toBe('Check facts and dates');
+    expect(status?.textContent).toContain('Facts need checking');
+    // The body of every step fold starts 12px under its header (the same padding as ui/Fold).
+    const body = document.getElementById('step-order');
+    expect(body?.style.paddingTop).toBe('12px');
+    expect(body?.style.paddingLeft).toBe('16px');
+    expect(body?.style.paddingBottom).toBe('16px');
+  });
+
+  it('keeps the status beside the name on a tablet with stacked folds (640 px and wider)', () => {
+    const own = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    const media = (query: string): MediaQueryList => ({
+      matches: query === '(min-width: 640px)', media: query, onchange: null,
+      addListener: () => undefined, removeListener: () => undefined,
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList;
+    Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: media });
+    try {
+      render(<Harness wide={false} onFinish={vi.fn()} />);
+      const factsButton = foldButtonOf('facts');
+      expect(factsButton.querySelector('.entry-steps__fold-name')).toBeNull();
+      expect(factsButton.querySelector('.fold__status')).not.toBeNull();
+    } finally {
+      if (own === undefined) Reflect.deleteProperty(window, 'matchMedia');
+      else Object.defineProperty(window, 'matchMedia', own);
+    }
+  });
 });
 
 describe('EntrySteps on a wider screen with stacked folds (a tablet, 640 to 1023 px)', () => {

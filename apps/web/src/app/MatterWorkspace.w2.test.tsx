@@ -104,9 +104,16 @@ describe('W2: the Brief in steps', () => {
     expect(screen.queryByRole('button', { name: 'Check what will be sent' })).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Party register' })).toBeTruthy();
     expect(screen.getByText('No parties yet')).toBeTruthy();
-    // The Hindi switch stays in sight and its help folds behind Typing options.
+    // The Hindi switch stays in sight and its help folds behind "How it works" (final design check, item 6: once
+    // one quiet line under the order box, its hint and example behind the disclosure).
     expect(screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Typing options' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: 'How it works' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByText(/Type a Hindi word in English letters/)).not.toBeVisible();
+    // "Read a document" stands in the same column as "Check what will be sent" (item 8).
+    const check = screen.getByRole('button', { name: 'Check what will be sent' });
+    const read = screen.getByRole('button', { name: 'Read a document' });
+    expect(read.parentElement).toBe(check.parentElement);
+    expect((check.parentElement as HTMLElement).style.gap).toBe('8px');
   });
 
   it('closes a step fold and opens it again, keeping its body mounted while closed', async () => {

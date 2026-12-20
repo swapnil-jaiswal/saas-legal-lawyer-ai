@@ -160,8 +160,8 @@ describe('the Hindi by sound switch on the screens of the app', () => {
     facts.setSelectionRange(pasted.length, pasted.length);
     fireEvent.input(facts, { inputType: 'insertFromPaste' });
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] aadesh ');
-    // The convert button folds behind "Typing options" (decision A-32).
-    await userEvent.click(screen.getByRole('button', { name: 'Typing options' }));
+    // The convert button folds behind the Brief's "How it works" disclosure (final design check, item 6).
+    await userEvent.click(screen.getByRole('button', { name: 'How it works' }));
     await userEvent.click(screen.getByRole('button', { name: 'Convert the pasted text' }));
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] आदेश ');
 

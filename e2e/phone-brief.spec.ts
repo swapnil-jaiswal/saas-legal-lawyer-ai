@@ -183,7 +183,8 @@ test('phone order and facts: no inner card, the order box is three lines and gro
   await expect(page.getByRole('button', { name: 'Keep imported text' })).toHaveCount(0);
 
   // The Hindi sound key opens in a sheet (a dialog) on a phone, the table inside it rather than in the step.
-  await page.getByRole('button', { name: 'Typing options' }).click();
+  // Final design check, item 6: in the Brief the help folds behind "How it works".
+  await page.getByRole('button', { name: 'How it works' }).click();
   await page.getByRole('button', { name: 'Sound key' }).click();
   const sheet = page.getByRole('dialog', { name: 'Sound key' });
   await expect(sheet).toBeVisible();
