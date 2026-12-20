@@ -249,8 +249,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                       currentUntil={announcement?.until}
                       onAnnounce={async (req) => {
                         const answer = await laterClient.announce(req);
-                        // A Set or Clear updates what the editor reopens with after Audit and Back (AH L1).
-                        if (answer.ok && answer.value.result === 'applied') {
+                        // A Set or Clear updates what the editor reopens with after Audit and Back (AH L1); a repeat
+                        // answer is a success too and carries the stored text after (AJ LOW 1).
+                        if (answer.ok) {
                           setAnnouncement(answer.value.after === ''
                             ? null
                             : { text: answer.value.after, ...(req.until === undefined ? {} : { until: req.until }) });
