@@ -69,8 +69,8 @@ export const annexureRulesWords: UiCatalogue = {
     hi: '{label} के पृष्ठ {page} से शुरू होते हैं, जो सूची में {other} के {before} के बाद नहीं है।',
   },
   'annexure_rules.warn.translation_missing': {
-    en: 'No translation is recorded for {label}.',
-    hi: '{label} के लिए कोई अनुवाद दर्ज नहीं है।',
+    en: 'No translation is recorded for {label}. The translation must be made by a certified translator, of the district court or another person certified in the field.',
+    hi: '{label} के लिए कोई अनुवाद दर्ज नहीं है। अनुवाद जिला न्यायालय के प्रमाणित अनुवादक से या इस क्षेत्र में प्रमाणित किसी अन्य व्यक्ति से करवाना होगा।',
   },
   'annexure_rules.warn.true_copy_missing': {
     en: 'No true copy marking is recorded for {label}.',

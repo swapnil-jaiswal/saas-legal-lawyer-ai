@@ -159,6 +159,23 @@ describe('SignInScreen', () => {
     }
   });
 
+  // The privacy note is optional: the policy is a plain link on the sign-in screen, with no box to tick and
+  // nothing held back until it is read.
+  it('links the privacy policy and accepts nothing before the advocate may continue', () => {
+    render(
+      <SignInScreen
+        status="signed_out"
+        renderGoogleButton={vi.fn()}
+        oneSignIn={{ notice: null, onBegin: vi.fn(), onChoose: vi.fn() }}
+      />,
+    );
+    const privacy = screen.getByRole('link', { name: 'Privacy policy' });
+    expect(privacy).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('link', { name: 'About Arzi' })).toHaveAttribute('href', '/about');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue with Google' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   // Final design check, item 12: the "Arzi" word with its brass rule above the heading (as in the app bar), the main
   // sentence first, then the button, then the masking note under the button.
   it('puts the Arzi mark above the heading, then the main sentence, the button and the masking note', () => {
