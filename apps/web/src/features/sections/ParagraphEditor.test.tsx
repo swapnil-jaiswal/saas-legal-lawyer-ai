@@ -59,8 +59,13 @@ describe('editing a paragraph by hand', () => {
     // The card reads the citation and the cross-reference as a reader would.
     expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
-    expect(box().value).toBe(STORED);
-    expect(box().value).toContain('{{cite:au1#p1}}');
+    // Final design check, item 2 changes this on purpose: the citation mark shows as its short numbered token, named
+    // in the list under the box; the paragraph reference and the real name stay as stored.
+    expect(box().value).toBe('Zorvan Quillfeather was dismissed as held {{cite:1}}, see {{para:g2}}.');
+    expect(box().value).not.toContain('{{cite:au1#p1}}');
+    const list = screen.getByRole('list', { name: 'Citations in this paragraph:' });
+    expect(within(list).getAllByRole('listitem').map((li) => [(li as HTMLLIElement).value, li.textContent]))
+      .toEqual([[1, '(2001) 1 INV 1']]);
     expect(box().value).toContain('{{para:g2}}');
     expect(box().value).toContain('Zorvan Quillfeather');
   });

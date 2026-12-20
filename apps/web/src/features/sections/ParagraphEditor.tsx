@@ -25,6 +25,12 @@
 // back exactly, and "Save without <name>", only when nothing in the box is broken or unknown, saves exactly what the
 // box holds. Review 17: only suspect spans new or changed against the stored text count, and what is left of a stored
 // mark after a cut ("{{cte:au1#p1}}", "s1}}") or a brace too many around one counts as broken.
+//
+// Final design check, item 2: the box shows each citation mark as a short numbered token, "{{cite:1}}", numbered as
+// in the "Citations in this paragraph" list under it, and Save puts the exact stored marks back, byte for byte
+// (citeGuard.ts: tokenTable, toTokens, fromTokens). A token the advocate breaks or adds goes through the same guard,
+// read back first; a number not on the list is unknown. Dictation, Undo and Hindi typing work on the box's words as
+// they are, tokens and all. The notes under the box are one 14 px block.
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
@@ -38,7 +44,10 @@ import { BoxDictation } from '../dictation/BoxDictation';
 import { useDictationBar } from '../dictation/dictationBar';
 import type { DictationBarPhase } from '../dictation/dictationBar';
 import { useWide } from '../../ui/useWide';
-import { authorityOf, citeMarks, citeProblems, hasCiteProblems, knownPassages, mayDropGone } from './citeGuard';
+import {
+  authorityOf, boxCiteProblems, boxForm, citeMarks, citeTokens, fromTokens, hasCiteProblems, knownPassages,
+  mayDropGone, tokenNumberOf, tokenTable, toTokens,
+} from './citeGuard';
 import type { CiteProblems } from './citeGuard';
 import './paperSheet.css';
 
@@ -67,6 +76,10 @@ const boxStyle: CSSProperties = {
 
 // The notes' size is in paperSheet.css (.paragraph-editor__note): 12 px on a laptop, 14 px on a phone.
 const noteStyle: CSSProperties = { margin: '2px 0 0' };
+
+// Final design check, item 2: the editor's notes are one block under the box, at 14 px on a laptop and a phone alike.
+const notesBlockStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
+const blockNoteStyle: CSSProperties = { margin: '2px 0 0', fontSize: 14 };
 
 const citeListStyle: CSSProperties = { margin: '2px 0 0', paddingInlineStart: 24 };
 
@@ -199,7 +212,7 @@ export const ParagraphEditor = ({
   const [held, setTyping] = useState<string | null>(() => {
     const kept = pendingEdits.get(pendingKey(sectionId, paragraph.id)) ?? null;
     if (open === false) return null;
-    return open === true ? kept ?? paragraph.text : kept;
+    return open === true ? kept ?? boxForm(paragraph.text) : kept;
   });
   // Another revision came into force under the same paragraph id (a redraft that kept the ids, an earlier revision
   // chosen): a box that still holds just the words it opened with takes the new stored words, so it never shows the
@@ -208,7 +221,7 @@ export const ParagraphEditor = ({
   const [openedWith, setOpenedWith] = useState(paragraph.text);
   if (openedWith !== paragraph.text) {
     setOpenedWith(paragraph.text);
-    if (held !== null && held.trim() === openedWith.trim()) setTyping(paragraph.text);
+    if (held !== null && held.trim() === boxForm(openedWith).trim()) setTyping(boxForm(paragraph.text));
   }
   // The same for the copy held in the browser: words that only repeat the old stored text are no edit of the new.
   const storedBefore = useRef(paragraph.text);
@@ -217,7 +230,7 @@ export const ParagraphEditor = ({
     storedBefore.current = paragraph.text;
     if (before === paragraph.text) return;
     const key = pendingKey(sectionId, paragraph.id);
-    if (pendingEdits.get(key)?.trim() === before.trim()) pendingEdits.delete(key);
+    if (pendingEdits.get(key)?.trim() === boxForm(before).trim()) pendingEdits.delete(key);
   }, [sectionId, paragraph.id, paragraph.text]);
   // Closed by the workspace: nothing is open here in the same render, so the two views never hold one box at once.
   const typing = open === false ? null : held;
@@ -227,7 +240,7 @@ export const ParagraphEditor = ({
   // other view), else the stored ones; a closed one forgets its copy, but never the words held in the browser.
   useEffect(() => {
     if (open === undefined) return;
-    if (open) setTyping((current) => current ?? pendingEdits.get(pendingKey(sectionId, paragraph.id)) ?? paragraph.text);
+    if (open) setTyping((current) => current ?? pendingEdits.get(pendingKey(sectionId, paragraph.id)) ?? boxForm(paragraph.text));
     else setTyping(null);
   }, [open, sectionId, paragraph.id, paragraph.text]);
   // A closed box that finds unfinished words held for it (a draft opened again) asks the workspace to open it, once.
@@ -284,13 +297,17 @@ export const ParagraphEditor = ({
     wantFocus.current = true;
     setProblem(false);
     setAsking(false);
-    setTyping((current) => current ?? paragraph.text);
+    setTyping((current) => current ?? boxForm(paragraph.text));
     onOpenChangeRef.current?.(true);
   }, [openSignal, paragraph.text]);
   const key = pendingKey(sectionId, paragraph.id);
   const boxKey = paragraphBoxKey(sectionId, paragraph.id);
-  // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed, as Save reads.
-  const pending = typing !== null && typing.trim() !== paragraph.text;
+  // The list the box numbers its tokens by, and the stored words as the box shows them.
+  const table = useMemo(() => tokenTable(paragraph.text), [paragraph.text]);
+  const storedInBox = useMemo(() => toTokens(paragraph.text, table), [paragraph.text, table]);
+  // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed and the tokens
+  // are read back, as Save reads.
+  const pending = typing !== null && fromTokens(typing, table).text.trim() !== paragraph.text;
   // The bar is dictating into this box (listening, writing, or holding text for Insert): closing the box now would
   // leave that text without the box it was meant for.
   const bar = useDictationBar();
@@ -349,7 +366,9 @@ export const ParagraphEditor = ({
       setRefusedBusy(true);
       return false;
     }
-    const text = value.trim();
+    // The box read back: each token on the list is its exact stored mark again.
+    const back = fromTokens(value, table).text;
+    const text = back.trim();
     if (text === '') {
       setProblem(true);
       return false;
@@ -362,7 +381,7 @@ export const ParagraphEditor = ({
     }
     // A stored mark no longer whole, broken citation code, or a new mark naming no known passage stops every way of
     // saving until the advocate chooses; the words stay exactly as they are.
-    const problems = citeProblems(paragraph.text, value, known);
+    const problems = boxCiteProblems(paragraph.text, value, known, table);
     if (hasCiteProblems(problems) && !(dropGone && mayDropGone(problems))) {
       setCiteAsk({ problems, value });
       setCiteUndone(false);
@@ -370,7 +389,7 @@ export const ParagraphEditor = ({
     }
     setCiteAsk(null);
     // The core edit decides the ids of new parts and returns the snapshot for Undo; the box never works them out.
-    const returned = onSave?.(paragraph.id, value);
+    const returned = onSave?.(paragraph.id, back);
     // The workspace refused the write: the words stay in the box and nothing is reported as saved.
     if (returned === null) return false;
     const before = returned === undefined
@@ -426,7 +445,7 @@ export const ParagraphEditor = ({
   const undoChanges = (): void => {
     setCiteAsk(null);
     selectAfter.current = { start: 0, end: 0 };
-    setTyping(paragraph.text);
+    setTyping(storedInBox);
     pendingEdits.delete(key);
     setCiteUndone(true);
   };
@@ -492,7 +511,7 @@ export const ParagraphEditor = ({
               setProblem(false);
               setAsking(false);
               wantFocus.current = true;
-              setTyping(paragraph.text);
+              setTyping(storedInBox);
               onOpenChangeRef.current?.(true);
             }}>
               {t('paragraph_edit.edit')}
@@ -511,10 +530,23 @@ export const ParagraphEditor = ({
     );
   }
 
-  // The whole citation marks the box holds now, listed under it.
+  // The citations the box holds now, listed under it: each token on the list once, by its number, then any whole mark
+  // written out in full in the box (typed or pasted by hand), by its short name.
+  const tokensHeld = [...new Set(citeTokens(typing)
+    .filter(({ token, n }) => table !== null && n >= 1 && n <= table.length && token === `{{cite:${String(n)}}}`)
+    .map(({ n }) => n))]
+    .sort((x, y) => x - y);
   const marksHeld = citeMarks(typing);
-  // The short name of an authority that broken code names: read from a whole mark of it in the stored paragraph, else
-  // from a known passage of it; null when neither says what it is (the code alone is shown then).
+  const anyCites = tokensHeld.length > 0 || marksHeld.length > 0;
+  // The short name of the citation that broken code names: a broken token names its number on the list; other code
+  // names its authority, read from a whole mark of it in the stored paragraph, else from a known passage of it; null
+  // when nothing says what it is (the code alone is shown then).
+  const codeName = (code: string): string | null => {
+    const n = tokenNumberOf(code);
+    const listedMark = n === null ? undefined : table?.[n - 1];
+    if (listedMark !== undefined) return render(listedMark);
+    return authorityName(authorityOf(code));
+  };
   const authorityName = (authorityId: string | null): string | null => {
     if (authorityId === null) return null;
     const stored = citeMarks(paragraph.text).find(({ mark }) => mark.startsWith(`{{cite:${authorityId}#`));
@@ -570,16 +602,35 @@ export const ParagraphEditor = ({
           }
         }}
       />
-      <p className="paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
-      {marksHeld.length === 0 ? null : (
-        // Each mark the box holds, by the short name the paper shows, so a code in the box has a meaning.
+      {!anyCites ? null : (
+        // Each citation the box holds, by the short name the paper shows and the number its token carries, so a code
+        // in the box has a meaning.
         <div className="paragraph-editor__note paragraph-editor__cites" data-cites="">
           <p id={`${fieldId}-cites`} style={noteStyle}>{t('design_m.cites_in_paragraph')}</p>
-          <ol aria-labelledby={`${fieldId}-cites`} style={citeListStyle}>
-            {marksHeld.map(({ mark, start }) => <li key={`${mark}-${String(start)}`}>{render(mark)}</li>)}
-          </ol>
+          {tokensHeld.length === 0 ? null : (
+            <ol aria-labelledby={`${fieldId}-cites`} style={citeListStyle} data-cite-tokens="">
+              {tokensHeld.map((n) => (
+                <li key={`token-${String(n)}`} value={n}>{render(table?.[n - 1] ?? '')}</li>
+              ))}
+            </ol>
+          )}
+          {marksHeld.length === 0 ? null : (
+            <ul aria-labelledby={`${fieldId}-cites`} style={citeListStyle} data-cite-marks="">
+              {marksHeld.map(({ mark, start }) => <li key={`${mark}-${String(start)}`}>{render(mark)}</li>)}
+            </ul>
+          )}
         </div>
       )}
+      <div className="muted paragraph-editor__notes" style={notesBlockStyle} data-editor-notes="">
+        {tokensHeld.length === 0 ? null : (
+          <p className="paragraph-editor__note" style={blockNoteStyle}>
+            {t('design_p.cite_tokens_note', { token: `{{cite:${String(tokensHeld[0] ?? 1)}}}` })}
+          </p>
+        )}
+        <p className="paragraph-editor__note" style={blockNoteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
+        <p className="paragraph-editor__note" style={blockNoteStyle}>{t('paragraph_edit.marks_kept')}</p>
+        <p className="paragraph-editor__note" style={blockNoteStyle}>{t('paragraph_edit.lapse_note')}</p>
+      </div>
       <div style={rowStyle}>
         <BoxDictation
           boxRef={textRef}
@@ -632,7 +683,7 @@ export const ParagraphEditor = ({
               <li key={`gone-${String(index)}`}>{t('design_m.cite_problem_gone', { name: render(mark) })}</li>
             ))}
             {citeAsk.problems.malformed.map((span) => {
-              const name = authorityName(authorityOf(span.text));
+              const name = codeName(span.text);
               return (
                 <li key={`bad-${String(span.start)}`}>
                   {name === null
@@ -643,9 +694,11 @@ export const ParagraphEditor = ({
             })}
             {citeAsk.problems.unknown.map((entry) => (
               <li key={`unknown-${String(entry.start)}`}>
-                {entry.authorityKnown
-                  ? t('design_m.cite_problem_unknown_passage', { name: render(entry.mark), code: entry.mark })
-                  : t('design_m.cite_problem_unknown_authority', { code: entry.mark })}
+                {entry.token === true
+                  ? t('design_p.cite_problem_unknown_number', { code: entry.mark })
+                  : entry.authorityKnown
+                    ? t('design_m.cite_problem_unknown_passage', { name: render(entry.mark), code: entry.mark })
+                    : t('design_m.cite_problem_unknown_authority', { code: entry.mark })}
               </li>
             ))}
           </ul>
@@ -680,8 +733,6 @@ export const ParagraphEditor = ({
       ) : null}
       {problem ? <p role="alert" style={problemStyle}>{t('paragraph_edit.blank')}</p> : null}
       {refusedBusy && disabled ? <p role="status" className="paragraph-editor__note" style={noteStyle}>{t('design_v.save_refused_busy')}</p> : null}
-      <p className="muted paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.marks_kept')}</p>
-      <p className="muted paragraph-editor__note" style={noteStyle}>{t('paragraph_edit.lapse_note')}</p>
     </div>
   );
 };

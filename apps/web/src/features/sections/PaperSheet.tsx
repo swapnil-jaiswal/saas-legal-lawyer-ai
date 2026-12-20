@@ -444,7 +444,8 @@ export function PaperSheet({
                 const label = labels.get(paragraph.id);
                 const basis = asksBasis ? (
                   <div className="paper-sheet__basis">
-                    <label htmlFor={`paper-basis-${spec.id}-${paragraph.id}`}>
+                    {/* Final design check, item 2: the label has its own line above the list, as every field has. */}
+                    <label htmlFor={`paper-basis-${spec.id}-${paragraph.id}`} style={{ flexBasis: '100%' }}>
                       {t('polish_paper.basis_of_verification')}
                     </label>
                     <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 44 }}

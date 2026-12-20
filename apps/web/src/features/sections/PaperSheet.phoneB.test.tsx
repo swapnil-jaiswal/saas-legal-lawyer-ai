@@ -189,7 +189,8 @@ describe('the paragraph box on a phone', () => {
     expect(box().style.height).not.toBe('');
     const note = screen.getByText(/Marks of an authority/);
     expect(note.className).toContain('paragraph-editor__note');
-    expect(note.style.fontSize).toBe('');
+    // Final design check, item 2 changes this on purpose: the notes are one block at 14 px on a laptop and a phone.
+    expect(note.style.fontSize).toBe('14px');
   });
 
   it('keeps the laptop rows as before (three for a short paragraph, no height of its own)', () => {
@@ -261,7 +262,8 @@ describe('the citation marks on Save', () => {
     const ask = within(screen.getByRole('group', { name: 'Undo all your changes to this paragraph?' }));
     await user.click(ask.getByRole('button', { name: 'Undo' }));
     expect(saves).toEqual([]);
-    expect(box().value).toBe(STORED);
+    // Final design check, item 2 changes this on purpose: the mark comes back as its short numbered token.
+    expect(box().value).toBe(`The appeal failed as held {{cite:1}} and costs followed.`);
     expect(box()).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('The paragraph is back as it was saved.');
     await user.click(screen.getByRole('button', { name: 'Save' }));

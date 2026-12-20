@@ -6,6 +6,11 @@
 // prose that merely looks like a piece are indistinguishable by text alone), so the advocate repairs by hand, undoes
 // the change to the paragraph, or (only when nothing in the box is broken or unknown) saves without the marks that
 // went. Nothing here sends, masks or stores anything.
+//
+// Final design check, item 2: the box shows each mark as a short numbered token, "{{cite:1}}", numbered as in the
+// list under the box, and Save puts the exact stored marks back, byte for byte (tokenTable, toTokens, fromTokens). The
+// guard reads the box through boxCiteProblems: tokens are mapped back first, a token whose number is not on the list
+// is unknown, and what is left of a token after a cut is broken code. Every position it reports is one in the box.
 import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
 import type { AuthorityEntry } from '@arzi/core/citations';
 
@@ -186,8 +191,13 @@ export const knownPassages = (entries: readonly AuthorityEntry[]): KnownPassages
   return known;
 };
 
-/** A whole mark of the box whose authority#passage is not a known passage of the draft. */
-export interface UnknownMark { mark: string; start: number; end: number; authorityId: string; authorityKnown: boolean }
+/**
+ * A whole mark of the box whose authority#passage is not a known passage of the draft. `token`: it is a short numbered
+ * token ("{{cite:9}}") whose number is not on the list under the box.
+ */
+export interface UnknownMark {
+  mark: string; start: number; end: number; authorityId: string; authorityKnown: boolean; token?: boolean;
+}
 
 /**
  * The whole marks of `box` that name no known passage. A mark the stored paragraph already holds (counted) is not the
@@ -237,3 +247,183 @@ export const hasCiteProblems = (problems: CiteProblems): boolean =>
 /** Whether "Save without" may be offered: only marks went, and nothing in the box is broken or unknown. */
 export const mayDropGone = (problems: CiteProblems): boolean =>
   problems.gone.length > 0 && problems.malformed.length === 0 && problems.unknown.length === 0;
+
+// ---- Short numbered tokens in the box (final design check, item 2) ------------------------------------------------
+
+/** A short numbered token, as the box shows a mark: "{{cite:1}}". Digits only, so it is never a whole mark. */
+const NUMBERED_CITE_SOURCE = '\\{\\{cite:([0-9]+)\\}\\}';
+
+/** The token for the n-th citation of the list under the box (1-based). */
+export const citeToken = (n: number): string => `{{cite:${String(n)}}}`;
+
+/** Where a run of the read-back text stands in the box. */
+interface Swap { boxStart: number; boxEnd: number; textStart: number; textEnd: number }
+
+/** The box read back: tokens on the list are their stored marks again. */
+export interface TokenRead {
+  /** The box with every token on the list put back as its exact stored mark; everything else as it is. */
+  text: string;
+  /** Whole tokens whose number is not on the list, where they stand in the box. */
+  unknown: { token: string; start: number; end: number }[];
+  /** Where the span [start, end) of `text` stands in the box (a span inside a mark put back takes the whole token). */
+  boxSpan(start: number, end: number): { start: number; end: number };
+}
+
+/** The number of a whole token if it names an entry of the list (written plainly: no 0, no leading zero), else null. */
+const listed = (digits: string, size: number): number | null => {
+  if (!/^[1-9][0-9]{0,5}$/.test(digits)) return null;
+  const n = Number(digits);
+  return n <= size ? n : null;
+};
+
+/** Reads the box back: each whole token on the list becomes its stored mark again. With no list, the box as it is. */
+export const fromTokens = (box: string, table: readonly string[] | null): TokenRead => {
+  if (table === null) return { text: box, unknown: [], boxSpan: (start, end) => ({ start, end }) };
+  const pattern = new RegExp(NUMBERED_CITE_SOURCE, 'g');
+  const swaps: Swap[] = [];
+  const unknown: TokenRead['unknown'] = [];
+  let text = '';
+  let from = 0;
+  let hit: RegExpExecArray | null;
+  while ((hit = pattern.exec(box)) !== null) {
+    const n = listed(hit[1] ?? '', table.length);
+    const mark = n === null ? undefined : table[n - 1];
+    const end = hit.index + hit[0].length;
+    if (mark === undefined) {
+      unknown.push({ token: hit[0], start: hit.index, end });
+      continue;
+    }
+    text += box.slice(from, hit.index);
+    swaps.push({ boxStart: hit.index, boxEnd: end, textStart: text.length, textEnd: text.length + mark.length });
+    text += mark;
+    from = end;
+  }
+  text += box.slice(from);
+  const at = (p: number, edge: 'start' | 'end'): number => {
+    let delta = 0;
+    for (const swap of swaps) {
+      if (p <= swap.textStart) break;
+      if (p >= swap.textEnd) { delta = swap.boxEnd - swap.textEnd; continue; }
+      return edge === 'start' ? swap.boxStart : swap.boxEnd;
+    }
+    return p + delta;
+  };
+  return { text, unknown, boxSpan: (start, end) => ({ start: at(start, 'start'), end: at(end, 'end') }) };
+};
+
+/** The stored paragraph as the box shows it: each whole mark on the list as its token. */
+export const toTokens = (stored: string, table: readonly string[] | null): string =>
+  (table === null ? stored : stored.replace(new RegExp(CITE_MARKER_SOURCE, 'g'), (mark) => {
+    const at = table.indexOf(mark);
+    return at < 0 ? mark : citeToken(at + 1);
+  }));
+
+/**
+ * The list the box numbers its tokens by: each distinct whole mark of the stored paragraph, in the order it first
+ * stands, so token n is entry n - 1 (a mark used twice is one number). null when the stored text already holds text
+ * shaped like a token, or when showing it as tokens would not read back byte for byte: the box then holds the stored
+ * text as it is, as before, so nothing could ever be read back as a mark it was not.
+ */
+export const tokenTable = (stored: string): readonly string[] | null => {
+  if (new RegExp(NUMBERED_CITE_SOURCE).test(stored)) return null;
+  const table: string[] = [];
+  for (const { mark } of citeMarks(stored)) if (!table.includes(mark)) table.push(mark);
+  if (table.length === 0) return table;
+  return fromTokens(toTokens(stored, table), table).text === stored ? table : null;
+};
+
+/** The stored paragraph as the box opens on it. */
+export const boxForm = (stored: string): string => toTokens(stored, tokenTable(stored));
+
+/** Every whole token in a text, in order, with its number and where it starts (on the list or not). */
+export const citeTokens = (text: string): { token: string; n: number; start: number }[] => {
+  const pattern = new RegExp(NUMBERED_CITE_SOURCE, 'g');
+  const found: { token: string; n: number; start: number }[] = [];
+  let hit: RegExpExecArray | null;
+  while ((hit = pattern.exec(text)) !== null) found.push({ token: hit[0], n: Number(hit[1] ?? '0'), start: hit.index });
+  return found;
+};
+
+// What is left of a token after a cut ("{{cite:1}", "{{cite:1", "{cite:1}}", "cite:1}}", "1}}", "{{cte:1}}", "cite:1"),
+// read in the box with whole tokens, whole marks and paragraph references blanked. Prose is never code: a lone
+// number, "{1}" or "see 1}" names no token.
+const TOKEN_DEBRIS = new RegExp([
+  `\\{\\{\\{?${SPACE}(?:[A-Za-z]+${SPACE})?:?${SPACE}[0-9]+(?![A-Za-z0-9_#-])(?:${SPACE}\\}{1,3})?`,
+  `\\{${SPACE}[A-Za-z]+${SPACE}:${SPACE}[0-9]+(?![A-Za-z0-9_#-])(?:${SPACE}\\}{1,3})?`,
+  `(?<![A-Za-z0-9_-])(?:[A-Za-z]+${SPACE}:${SPACE})?[0-9]+${SPACE}\\}\\}\\}?`,
+  '(?<![A-Za-z0-9_-])cite:[0-9]+(?![A-Za-z0-9_#-])',
+].join('|'), 'g');
+
+/** Token debris and whole tokens with a brace too many, in a text. */
+const tokenSpans = (text: string): MalformedSpan[] => {
+  const blank = (whole: string): string => BLANK.repeat(whole.length);
+  const blanked = text
+    .replace(new RegExp(NUMBERED_CITE_SOURCE, 'g'), blank)
+    .replace(new RegExp(CITE_MARKER_SOURCE, 'g'), blank)
+    .replace(new RegExp(PARA_REF_SOURCE, 'g'), blank);
+  const found: MalformedSpan[] = [];
+  const pattern = new RegExp(TOKEN_DEBRIS.source, 'g');
+  let hit: RegExpExecArray | null;
+  while ((hit = pattern.exec(blanked)) !== null) {
+    if (hit[0].length === 0) { pattern.lastIndex += 1; continue; }
+    found.push({ start: hit.index, end: hit.index + hit[0].length, text: text.slice(hit.index, hit.index + hit[0].length) });
+  }
+  for (const { token, start } of citeTokens(text)) {
+    let from = start;
+    while (from > 0 && text[from - 1] === '{') from -= 1;
+    let to = start + token.length;
+    while (to < text.length && text[to] === '}') to += 1;
+    if (from < start || to > start + token.length) found.push({ start: from, end: to, text: text.slice(from, to) });
+  }
+  return found;
+};
+
+/**
+ * The number a piece of broken token code names ("{{cite:1}" names 1), or null when it is not token code. Lets the
+ * guard name the citation the advocate broke.
+ */
+export const tokenNumberOf = (code: string): number | null => {
+  // A word before the number is a cut "cite" only with its colon: "s1}}" is what is left of a mark's passage id.
+  const hit = /^\{{0,3}[^\S\n]*(?:[A-Za-z]+[^\S\n]*:[^\S\n]*|:[^\S\n]*)?([0-9]+)[^\S\n]*\}{0,3}$/.exec(code);
+  return hit === null ? null : Number(hit[1]);
+};
+
+/**
+ * Finds every citation problem of the box (which shows tokens) against the `stored` paragraph. Tokens on the list are
+ * read back first, so the guard on Save stays as it is; a whole token whose number is not on the list is unknown, and
+ * what is left of a token is broken code when it is new against the stored text. Every span is where it stands in the
+ * box. Reads only: no text is ever changed.
+ */
+export const boxCiteProblems = (
+  stored: string, box: string, known: KnownPassages | null, table: readonly string[] | null,
+): CiteProblems => {
+  const read = fromTokens(box, table);
+  const base = citeProblems(stored, read.text, known);
+  if (table === null) return base;
+  const inBox = (span: { start: number; end: number }): { start: number; end: number } => read.boxSpan(span.start, span.end);
+  const unknownTokens: UnknownMark[] = read.unknown.map(({ token, start, end }) => ({
+    mark: token, start, end, authorityId: '', authorityKnown: false, token: true,
+  }));
+  const isUnknownToken = (span: MalformedSpan): boolean =>
+    unknownTokens.some((entry) => entry.start === span.start && entry.end === span.end);
+  const mapped = base.malformed.map((span) => {
+    const at = inBox(span);
+    return { start: at.start, end: at.end, text: box.slice(at.start, at.end) };
+  });
+  // Token code the stored paragraph already held as the box shows it, unchanged, is not the advocate's change (as
+  // newMalformed): prose like "Rule 7}}", or a stored mark with a brace too many, shown as a token.
+  const held = new Map<string, number>();
+  for (const { text } of tokenSpans(toTokens(stored, table))) held.set(text, (held.get(text) ?? 0) + 1);
+  const debris: MalformedSpan[] = [];
+  for (const span of tokenSpans(box)) {
+    const count = held.get(span.text) ?? 0;
+    if (count > 0) { held.set(span.text, count - 1); continue; }
+    debris.push(span);
+  }
+  return {
+    gone: base.gone,
+    malformed: ordered([...mapped, ...debris]).filter((span) => !isUnknownToken(span)),
+    unknown: [...base.unknown.map((entry) => ({ ...entry, ...inBox(entry) })), ...unknownTokens]
+      .sort((x, y) => x.start - y.start),
+  };
+};

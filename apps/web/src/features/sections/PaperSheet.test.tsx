@@ -174,6 +174,11 @@ describe('PaperSheet', () => {
     const factsSection = screen.getByRole('region', { name: 'Facts' });
     const select = within(factsSection).getByRole('combobox', { name: 'Basis of verification' });
     expect(select).toHaveStyle({ minHeight: '44px' });
+    // Final design check, item 2: its label has its own line above the list, as every other field has.
+    const basisLabel = within(factsSection).getByText('Basis of verification', { selector: 'label' });
+    expect(basisLabel.style.flexBasis).toBe('100%');
+    expect(basisLabel.parentElement).toBe(select.parentElement);
+    expect(basisLabel.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Below the text, not above it.
     const text = within(factsSection).getByText('The petitioner was appointed.');
     expect(text.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
