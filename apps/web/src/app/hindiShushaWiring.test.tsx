@@ -1,7 +1,7 @@
 // Wiring of the Shusha keys switch on the real app screens: Settings beside the by-sound switch,
 // and the two shortcuts with their mutual exclusion. No network leaves the page.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import { createApprovalStore } from './approval';

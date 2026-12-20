@@ -288,7 +288,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       document.removeEventListener('compositionstart', onCompositionStart, true)
       document.removeEventListener('compositionend', onCompositionEnd, true)
     }
-  }, [commit, mayConvert])
+  }, [commit, mayConvert, writeField])
 
   return { on, setOn, onKeyDown, convertField, convertLastField }
 }
