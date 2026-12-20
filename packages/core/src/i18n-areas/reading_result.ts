@@ -41,7 +41,7 @@ export const readingResultWords: UiCatalogue = {
   },
   'reading_result.quote': { en: 'Quote', hi: 'उद्धरण' },
   // Decision 10: where a review point stands in the second paper, under the point's own place and quote.
-  'reading_result.reference_place': { en: 'In the second paper: {places}', hi: 'दूसरे दस्तावेज़ में: {places}' },
+  'reading_result.reference_place': { en: 'In the second paper: {places}', hi: 'दूसरे काग़ज़ में: {places}' },
 
   // Every heading a point can carry.
   'reading_result.heading.facts': { en: 'Facts', hi: 'तथ्य' },
