@@ -134,6 +134,8 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   // After an Insert, Undo stands beside the mic for a few seconds: it moves with the mic over the navigation or the
   // keyboard, hides with it while the bar is up or the draft is folded, and uses the provider's one undo record.
   const canUndo = bar !== null && bar.canUndo
+  // A second Insert in a row keeps canUndo true, so the window also restarts on each new record (AJ M1).
+  const undoSerial = bar === null ? 0 : (bar.undoSerial ?? 0)
   const [undoShown, setUndoShown] = useState(false)
   useEffect(() => {
     if (!canUndo) {
@@ -147,7 +149,7 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     return () => {
       clearTimeout(id)
     }
-  }, [canUndo])
+  }, [canUndo, undoSerial])
 
   // A box chosen after a nudge takes the nudge away.
   const hasTarget = bar !== null && bar.target !== null

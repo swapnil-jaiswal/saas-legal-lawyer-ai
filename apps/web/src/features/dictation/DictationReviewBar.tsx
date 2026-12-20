@@ -47,7 +47,7 @@ const LANGUAGES: readonly { value: DictationBarLanguage; key: string }[] = [
 // Bar heights as a share of the strip at full level; at level 0 every bar is down (height 0%).
 const BAR_ROWS = [0.4, 0.7, 1, 0.8, 0.5] as const
 
-// On a phone the bar's Insert hands the foot to "Undo" for a few seconds (design item 10).
+// On a phone, after Insert the foot mic shows "Undo insert" beside it for a few seconds (design item 10).
 
 const formatClock = (totalMs: number): string => {
   const safe = Math.max(0, Math.floor(totalMs / 1000))

@@ -153,18 +153,20 @@ describe('dictation below the laptop width', () => {
     const undo = vi.fn()
     const view = render(tree(makeBar({ canUndo: false, undo })))
     expect(document.querySelector('.dictation-mic__undo')).toBeNull()
-    view.rerender(tree(makeBar({ canUndo: true, undo })))
+    view.rerender(tree(makeBar({ canUndo: true, undoSerial: 1, undo })))
     fireEvent.click(document.querySelector('.dictation-mic__undo')!)
     expect(undo).toHaveBeenCalledTimes(1)
     expect(document.querySelector('.dictation-mic__undo')).toBeNull()
 
-    view.rerender(tree(makeBar({ canUndo: false, undo })))
-    view.rerender(tree(makeBar({ canUndo: true, undo })))
+    view.rerender(tree(makeBar({ canUndo: true, undoSerial: 2, undo })))
     expect(document.querySelector('.dictation-mic__undo')!).toBeInTheDocument()
     act(() => {
       vi.advanceTimersByTime(5100)
     })
     expect(document.querySelector('.dictation-mic__undo')).toBeNull()
+    // AJ M1: a second Insert in a row keeps canUndo true; the new record still brings Undo back.
+    view.rerender(tree(makeBar({ canUndo: true, undoSerial: 3, undo })))
+    expect(document.querySelector('.dictation-mic__undo')).not.toBeNull()
     view.unmount()
   })
 

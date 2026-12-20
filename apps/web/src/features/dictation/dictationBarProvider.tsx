@@ -440,6 +440,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setComposing(true)
   }, [])
   const [undo, setUndo] = useState<UndoRecord | null>(null)
+  // One more for every Insert: the foot mic starts its Undo window on each new record (AJ M1).
+  const undoSerialRef = useRef(0)
   const undoRef = useRef(undo)
   undoRef.current = undo
   const renderedUndoRef = useRef<UndoRecord | null>(null)
@@ -1104,6 +1106,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   // with no input or change event disables Undo insert too (R3 undo invalidation).
   const undoIsNew = undo !== null && renderedUndoRef.current !== undo
   renderedUndoRef.current = undo
+  // Read where the record is read, so a new record and its number arrive in the same render.
+  const undoSerial = undo === null ? 0 : undoSerialRef.current
   const canUndo =
     undo !== null &&
     undoEntry !== undefined &&
@@ -1148,6 +1152,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setInsertUnavailable(false)
     const record = { boxKey: currentTarget.boxKey, before: current, after: result.value, caret: at.start }
     undoRef.current = record
+    undoSerialRef.current += 1
     setUndo(record)
     pendingFocusRef.current = { boxKey: currentTarget.boxKey, expected: result.value, caret: result.caret }
     r.onChange(result.value)
@@ -1324,6 +1329,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       gaps,
       canInsert,
       canUndo,
+      undoSerial,
       language: toBarLanguage(language),
       errorText,
       start,
@@ -1350,6 +1356,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       gaps,
       canInsert,
       canUndo,
+      undoSerial,
       language,
       errorText,
       start,

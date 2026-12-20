@@ -57,6 +57,8 @@ export interface DictationBarState {
   canInsert: boolean;
   // One-step undo of the last insert, only while the box still holds exactly the inserted value.
   canUndo: boolean;
+  // Counts Inserts, so a second Insert in a row (canUndo stays true) is still seen as new. Optional for fakes.
+  undoSerial?: number;
   language: DictationBarLanguage;
   // A plain-words message for the advocate (refusal, no microphone, minutes used up); null when none.
   errorText: string | null;
