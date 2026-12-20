@@ -38,6 +38,26 @@ describe('AuthoritiesPanel manual confirmation', () => {
     expect(item.queryByRole('button', { name: authoritiesWords['authorities.open']!.en })).not.toBeInTheDocument();
   });
 
+  it('shows the normal Indian Kanoon state when the gate does not accept the manual record', () => {
+    // Review recheck-q5: a legacy manual record on an entry the export gate refuses (an Indian Kanoon entry, or a
+    // non-manual source) is not shown as Confirmed by advocate; the panel shows the same state as without it.
+    const ikAuthority = manualEntry.authority;
+    const legacyIk: AuthorityEntry = { ...manualEntry, source: 'search', identity: 'found',
+      authority: { ...ikAuthority, id: 'a-ik', ikDocId: '777' },
+      manualConfirmation: { ...manualEntry.manualConfirmation!, authorityId: 'a-ik' } };
+    const legacyNotManual: AuthorityEntry = { ...manualEntry, source: 'link', identity: 'found',
+      authority: { ...ikAuthority, id: 'a-link', ikDocId: '' },
+      manualConfirmation: { ...manualEntry.manualConfirmation!, authorityId: 'a-link' } };
+    render(<AuthoritiesPanel entries={[legacyIk, legacyNotManual]} attribution={null} onSearch={vi.fn()}
+      onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
+      onRemove={vi.fn()} onOpen={vi.fn()} onManualConfirm={vi.fn()} />);
+    const item = within(screen.getByRole('list', { name: 'Authorities' }));
+    expect(item.queryAllByText(authoritiesWords['authorities.manual.badge_confirmed']!.en)).toHaveLength(0);
+    expect(item.getAllByText(authoritiesWords['authorities.identity.found']!.en)).toHaveLength(2);
+    expect(item.getAllByRole('button', { name: authoritiesWords['authorities.open']!.en })).toHaveLength(2);
+    expect(screen.queryByText(URL)).not.toBeInTheDocument();
+  });
+
   it('shows the refusal message when the citation belongs to an Indian Kanoon entry', async () => {
     const onManualConfirm = vi.fn(async () => ({ ok: false as const, code: 'ik_listed' as const }));
     render(<AuthoritiesPanel entries={[]} attribution={null} onSearch={vi.fn()}
