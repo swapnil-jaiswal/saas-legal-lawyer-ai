@@ -20,10 +20,12 @@ import type { PrintedText } from './printedTexts';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
+import { appealParticularsView, suggestedAnnexuresFor } from './doctypes/appeals';
+import { listedAnnexures } from './indexPlan';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed',
+  'appeal_particulars', 'details_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
@@ -311,13 +313,31 @@ function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtT
 }
 
 // An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only.
-function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] } {
+// An appeal lists only its impugned order or decree, so the gate reads exactly the annexures the file lists. Any
+// other annexure the advocate entered is named in the detail as extra, and the row warns.
+function annexureGaps(report: AnnexureReport, m: MatterBodyV1, document: DocumentId): { gap: boolean; detail: string[] } {
   const detail: string[] = [];
+  const restricted = suggestedAnnexuresFor(document).length > 0;
+  const listed = new Set(listedAnnexures(document, m.annexures, m).map((annexure) => annexure.id));
+  let extra = false;
   for (const item of report.items) {
+    if (restricted && item.annexureId !== null && !listed.has(item.annexureId)) {
+      extra = true;
+      detail.push(item.annexureId);
+      continue;
+    }
     if (item.status !== 'attached' && item.annexureId !== null) detail.push(item.annexureId);
   }
-  const gap = !report.complete || report.items.some((item) => item.status !== 'attached');
+  const gap = !report.complete || report.items.some((item) => item.status !== 'attached') || extra;
   return { gap, detail };
+}
+
+// A required particular of an appeal that the advocate has not stated: the court fee on the memo of appeal. The
+// detail names the field's own label, never a value from the matter. Missing it stops the download.
+function appealParticularGaps(m: MatterBodyV1, document: DocumentId): string[] {
+  const view = appealParticularsView(document, m.fieldValues);
+  if (view.missingRequired.length === 0) return [];
+  return view.rows.filter((row) => row.required && row.value === '').map((row) => row.label);
 }
 
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
@@ -369,7 +389,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   // screen. The detail says where each citation stands, in the words the panel shows. A citation the advocate checked
   // personally lifts the block in a paragraph only, and the item then says where it stands.
   const citations = citationReport(input.matter, document, input.template, input.selfCheckedCitations ?? []);
-  const annexures = annexureGaps(input.annexures);
+  const annexures = annexureGaps(input.annexures, input.matter, document);
+  const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
   const partyRoles = partyRoleRepairs(input.matter);
   const refs = missingReferences(input.matter, document, input.template);
@@ -392,6 +413,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     sworn_basis: { status: sworn.length > 0 ? 'block' : 'pass', detail: sworn },
     revision_missing: { status: broken.length > 0 ? 'block' : 'pass', detail: broken },
     annexures: { status: annexures.gap ? 'warn' : 'pass', detail: annexures.detail },
+    // The court fee on a memo of appeal is required: missing it stops the download.
+    appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
     details_missing: { status: details.length > 0 ? 'warn' : 'pass', detail: details },
     // A named party without a role is held back before the file is written: the cause title could not print it

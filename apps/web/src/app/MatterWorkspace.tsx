@@ -91,6 +91,7 @@ import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/S
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { docTypeName } from '../features/doctype/docTypeName';
+import { DocSuggestions } from '../features/doctype/DocSuggestions';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { sectionName } from '../features/questions/questionGroups';
@@ -2843,6 +2844,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               </NotesFramingContext.Provider>
             </>
           )}
+
+          <DocSuggestions docTypeId={docType} matter={matter} />
 
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
 

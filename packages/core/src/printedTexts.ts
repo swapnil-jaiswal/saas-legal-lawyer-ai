@@ -9,7 +9,8 @@ import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
 import { definitionFor, printsIndex } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted } from './filingChoices';
-import { listsAnnexures } from './indexPlan';
+import { listsAnnexures, listedAnnexures } from './indexPlan';
+import { appealParticularsView } from './doctypes/appeals';
 import { realParties } from './hiddenWords';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
@@ -211,6 +212,12 @@ const printedDeponentName = (typed: CaseDetails, register: readonly Party[]): st
 // citation in one of them is no reason to stop a download.
 export function printedTexts(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): PrintedText[] {
   const out: PrintedText[] = [];
+  // The typed particulars of an appeal print under the memo of parties; the gate reads the value exactly as printed.
+  for (const row of appealParticularsView(document, m.fieldValues).rows) {
+    if (row.value === '') continue;
+    out.push({ place: `Appeal particulars, ${row.key}`, section: 'Appeal particulars', text: row.value,
+      sectionId: 'memo_of_parties', itemId: row.key, checked: false });
+  }
   // A component the template leaves out is not printed; a template that does not carry the flags prints it.
   const prints = (component: boolean | undefined): boolean => component !== false;
   const typed: CaseDetails = m.caseDetails ?? {};
@@ -226,7 +233,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   if (printsIndex(definition, template) && listsAnnexures(document)) {
     // The columns are the writer's own, so a field the index does not print is not read.
     const fields = fieldsOfColumns(template?.index?.columns, INDEX_COLUMN_FIELD, ['label', 'description', 'date'] as const);
-    m.annexures.forEach((annexure, at) => {
+    listedAnnexures(document, m.annexures, m).forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;
       for (const field of fields) {
         // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.

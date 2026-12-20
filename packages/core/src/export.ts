@@ -36,7 +36,7 @@ export interface ImportResult { kind: ImportKind; text: string; paragraphCount: 
 // Async because the browser's DecompressionStream is async. Returns null when the entry is absent or unreadable.
 export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Array | null>;
 
-export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'details_missing'
+export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'appeal_particulars' | 'details_missing'
   | 'party_role_missing'
   | 'sections_missing' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'

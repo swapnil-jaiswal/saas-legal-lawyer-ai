@@ -23,7 +23,7 @@ const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
 const INTERVIEW_KEYS: readonly InterviewKey[] = [
   'territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay', 'earlier_proceedings',
-  'necessary_parties', 'urgency', 'deponent_authority',
+  'necessary_parties', 'urgency', 'deponent_authority', 'appeal_late',
 ]
 const SECTION_IDS: readonly SectionId[] = [
   'cause_title', 'synopsis', 'list_of_dates', 'facts', 'grounds', 'prayer', 'affidavit', 'verification',
@@ -54,7 +54,7 @@ const GUARDED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', '
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
-  'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'draftLanguage', 'draftNumerals',
+  'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'fieldValues', 'draftLanguage', 'draftNumerals',
   'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
@@ -540,6 +540,8 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (isDocTypeId(body.docTypeId)) matter.docTypeId = body.docTypeId
   const dateValues = parseDateValues(body.dateValues)
   if (dateValues !== null) matter.dateValues = dateValues
+  const fieldValues = parseDateValues(body.fieldValues)
+  if (fieldValues !== null) matter.fieldValues = fieldValues
   if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
   // The ticks are read against the type this matter is filed as, which the docTypeId check above has settled: a matter
