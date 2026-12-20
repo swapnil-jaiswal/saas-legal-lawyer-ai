@@ -220,12 +220,24 @@ const saysYes = (answer: string): boolean => {
 export const isAppealLate = (definitionId: string, matter: Pick<MatterBodyV1, 'interview' | 'questions'>): boolean => {
   const definition = appealById(definitionId)
   if (definition === undefined) return false
-  const direct = matter.interview.find((entry) => entry.key === 'appeal_late' && !entry.notApplicable)
-  if (direct !== undefined && direct.answer.trim() !== '') return saysYes(direct.answer)
+  // A blank or damaged entry is no answer at all: keep looking, so an earlier empty answer never hides a later
+  // filled one.
+  for (const entry of matter.interview) {
+    if (entry.key !== 'appeal_late' || entry.notApplicable) continue
+    const said = trimmedText(entry.answer)
+    if (said !== '') return saysYes(said)
+  }
   const asked = definition.questions.find((question) => question.key === 'appeal_late')
-  const answered = matter.questions.find((question) => question.status === 'answered'
-    && question.answer !== null && (question.factKey === 'appeal_late' || question.text === asked?.label))
-  return answered?.answer !== null && answered?.answer !== undefined && saysYes(answered.answer)
+  const label = trimmedText(asked?.label)
+  for (const question of matter.questions) {
+    if (question.status !== 'answered') continue
+    const byKey = question.factKey === 'appeal_late'
+    const byLabel = label !== '' && trimmedText(question.text) === label
+    if (!byKey && !byLabel) continue
+    const said = trimmedText(question.answer)
+    if (said !== '') return saysYes(said)
+  }
+  return false
 }
 
 /** True when an annexure is the impugned order or decree an appeal lists: its suggested description, or the
