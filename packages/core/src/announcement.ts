@@ -36,7 +36,11 @@ const BARE_DOMAIN = new RegExp(`([\\p{L}\\p{M}\\p{N}-]+)\\.(${BARE_TLDS.join('|'
 /** A numeric host: four dotted numbers followed by a path, port or query, or a bare one with a three-digit part. Dates
  *  (01.01.2027) have three parts, and paragraph numbers such as 4.1.2.3 have no three-digit part (LD-opus M2). A bare
  *  quad with no three-digit part (1.1.1.1) passes: an accepted residual, as the line is plain text and never a link. */
-const IPV4 = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}[/\\:?#]|(?<![\d.])(?=[\d.]*\d{3})\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/u
+const IPV4 = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}[/\\:?#]|(?<![\d.])(?=[\d.]*\d{3})\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/gu
+/** An explicit paragraph label right before a dotted number: after it the number is a citation, not a host. Only
+ *  words Para/Paragraph (with or without a full stop) and the pilcrow count; a number that follows a path, port or
+ *  query is a host whatever comes before it. */
+const PARAGRAPH_LABEL = /(?:¶\s*|(?<![A-Za-z])para(?:graph)?\.?\s*)$/iu
 /** Endings that are hosts, never words after an abbreviation: a match ending in one of these is always a link, whatever
  *  its label (no.com/x, mr.com, s.id/x, file.io/x, app.x.com; LD reviews). in, to, dev and online are left out because
  *  ordinary text uses them ("Sec.In force", "F.No.TO/123", "Sh.Dev Kumar", "The Ex.Online hearing"). */
@@ -58,9 +62,16 @@ const isOrdinary = (text: string, index: number, label: string, tld: string, bar
 }
 
 /** True when the text holds a link-shaped host: a domain with a path, port, query or fragment, a bare domain with a
- *  listed TLD, or a numeric host. */
+ *  listed TLD, or a numeric host. A bare four-part number with a three-digit part is a host unless an explicit
+ *  paragraph label stands right before it ("See Para 101.1.2.3 of the order"): then it is a citation. */
 const hasHost = (text: string): boolean => {
-  if (IPV4.test(text)) return true
+  for (const match of text.matchAll(IPV4)) {
+    const matched = match[0]
+    const last = matched[matched.length - 1]
+    // A path, port or query makes it a host whatever precedes it; a bare quad yields only after a paragraph label.
+    if (last === '/' || last === '\\' || last === ':' || last === '?' || last === '#') return true
+    if (!PARAGRAPH_LABEL.test(text.slice(0, match.index ?? 0))) return true
+  }
   for (const match of text.matchAll(PATH_DOMAIN)) {
     if (!isOrdinary(text, match.index ?? 0, match[1] ?? '', match[2] ?? '', false)) return true
   }

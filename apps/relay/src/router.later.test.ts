@@ -1,6 +1,7 @@
 // Admin page LATER pieces AL-2: router.ts wiring. The tally hook (error counts, refusal history), /v1/me's one
 // getMeAdmin call and the announcement line while the admin is on; nothing of it while the admin is off.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import type { Limits, UsageRecord } from '@arzi/core/types'
 import type { Env } from './env'
 import type { AllowList, RouterDeps, UsageLedger, VerifyGoogleIdToken } from './signatures'
@@ -131,6 +132,8 @@ function req(path: string, o: { method?: string; token?: string; body?: string }
 }
 
 const IK_SEARCH = JSON.stringify({ query: 'tenancy notice', page: 0 })
+// One byte over the body limit: the route refuses it before reading a field of it.
+const OVERSIZE = 'x'.repeat(MAX_MODEL_BODY_BYTES + 1)
 
 type MeAnswer = {
   usage: { drafts: { limit: number }; summaryReview: { limit: number } }
@@ -260,6 +263,61 @@ describe('admin on: the tally hook', () => {
     expect(res.status).toBe(200)
     await flush(pending)
     expect(pending).toHaveLength(0)
+    expect(fake.noteOutcome).not.toHaveBeenCalled()
+  })
+})
+
+describe('admin on: an oversize drafting or reading request is in the refusal history', () => {
+  it.each(['/v1/model', '/v1/reading'])("a signed-in, approved advocate's oversize %s request is tallied as payload_too_large", async (path) => {
+    const fake = fakeLater()
+    later.current = fake.ledger
+    const pending: Promise<unknown>[] = []
+    const res = await handleRequest(req(path, { method: 'POST', token: GOOD_TOKEN, body: OVERSIZE }),
+      ADMIN_ON, deps(fakeLedger(), pending))
+    expect(res.status).toBe(413)
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('payload_too_large')
+    await flush(pending)
+    expect(fake.noteOutcome).toHaveBeenCalledTimes(1)
+    expect(fake.noteOutcome).toHaveBeenCalledWith({ day: DAY, code: 'payload_too_large', account: SUB })
+  })
+
+  it.each(['/v1/model', '/v1/reading'])('an oversize %s request with no token, a bad token or an unlisted account is not tallied', async (path) => {
+    const fake = fakeLater()
+    later.current = fake.ledger
+    const asks: { name: string; token?: string; allowList?: AllowList }[] = [
+      { name: 'no token' },
+      { name: 'bad token', token: 'bad-' + 'token' },
+      { name: 'unlisted account', token: GOOD_TOKEN, allowList: { isAllowed: async () => false } },
+    ]
+    for (const ask of asks) {
+      const pending: Promise<unknown>[] = []
+      const d: TestDeps = ask.allowList === undefined ? deps(fakeLedger(), pending)
+        : { ...deps(fakeLedger(), pending), allowList: ask.allowList }
+      const res = await handleRequest(req(path, { method: 'POST', ...(ask.token === undefined ? {} : { token: ask.token }),
+        body: OVERSIZE }), ADMIN_ON, d)
+      expect(res.status, ask.name).toBe(413)
+      expect(((await res.json()) as { error: { code: string } }).error.code, ask.name).toBe('payload_too_large')
+      await flush(pending)
+      expect(pending, ask.name).toHaveLength(0)
+    }
+    expect(fake.noteOutcome).not.toHaveBeenCalled()
+  })
+
+  it.each(['/v1/model', '/v1/reading'])('with admin off an oversize %s request runs no check and writes nothing new', async (path) => {
+    const fake = fakeLater()
+    later.current = fake.ledger
+    for (const off of ADMIN_OFF) {
+      const pending: Promise<unknown>[] = []
+      const verifySpy = vi.fn(verify)
+      const res = await handleRequest(req(path, { method: 'POST', token: GOOD_TOKEN, body: OVERSIZE }),
+        off, { ...deps(fakeLedger(), pending), verify: verifySpy })
+      expect(res.status).toBe(413)
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe('payload_too_large')
+      await flush(pending)
+      expect(pending).toHaveLength(0)
+      expect(verifySpy).not.toHaveBeenCalled()
+    }
+    expect(later.created).toBe(0)
     expect(fake.noteOutcome).not.toHaveBeenCalled()
   })
 })

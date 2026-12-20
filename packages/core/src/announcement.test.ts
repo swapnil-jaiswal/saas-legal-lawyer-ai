@@ -120,6 +120,21 @@ describe('announcementText', () => {
     }
   })
 
+  it('keeps explicit paragraph citations with a three-digit part, and still refuses a numeric host with a path or port', () => {
+    for (const ok of [
+      'See Para 101.1.2.3 of the order',
+      'Paragraph 101.1.2.3 applies.',
+      'See para. 101.1.2.3 now.',
+      'Read ¶ 101.1.2.3 before the hearing.',
+      'Read ¶101.1.2.3 before the hearing.',
+    ]) {
+      expect(announcementText(ok), JSON.stringify(ok)).toBe(ok)
+    }
+    for (const bad of ['Para 101.1.2.3/x', 'Para 101.1.2.3:8080', 'go 101.1.2.3/pay', 'pay at 203.0.113.5']) {
+      expect(announcementText(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
   it('normalises with NFKC and returns the normalised text that was checked', () => {
     expect(announcementText('  Ｆees １０％ off  ')).toBe('Fees 10% off')
     expect(announcementText('\u3000Office closed.\u3000')).toBe('Office closed.')
