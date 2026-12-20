@@ -43,6 +43,10 @@ export const readingWords: UiCatalogue = {
     en: 'What the other side claims in this paper, checked against the paper itself.',
     hi: 'इस काग़ज़ में दूसरे पक्ष के दावे, काग़ज़ से ही मिलाकर जाँचे गए।',
   },
+  // Decision 10: an optional second paper under Review only, compared with the first. The Hindi waits for a check by
+  // a native speaker, as every other key in this area does.
+  'reading.reference_label': { en: 'Second paper to compare (optional)', hi: 'तुलना के लिए दूसरा काग़ज़ (वैकल्पिक)' },
+  'reading.reference_preview': { en: 'Second paper', hi: 'दूसरा काग़ज़' },
 
   // Words hidden for this document only: never the party list.
   'reading.hide_word': { en: 'Word to hide in this document', hi: 'इस दस्तावेज़ में छिपाने वाला शब्द' },
@@ -129,6 +133,11 @@ export const readingWords: UiCatalogue = {
   'reading.error.nothing_readable': {
     en: 'No part of this file has text the app can read. A scan of a paper page cannot be read here.',
     hi: 'इस फ़ाइल के किसी भाग में ऐसा पाठ नहीं जो ऐप पढ़ सके। काग़ज़ के पन्ने का स्कैन यहाँ नहीं पढ़ा जा सकता।',
+  },
+  // Decision 10: the second paper of a review is longer than the comparison limit; nothing was sent.
+  'reading.error.reference_too_long': {
+    en: 'The second paper is longer than the limit for a comparison. Choose a shorter second paper, or leave it out.',
+    hi: 'दूसरा काग़ज़ तुलना की सीमा से बड़ा है। छोटा दूसरा काग़ज़ चुनें, या उसे छोड़ दें।',
   },
 
   // A reading that was asked for and did not come back. Added by the wiring piece (S1-11), in this area.

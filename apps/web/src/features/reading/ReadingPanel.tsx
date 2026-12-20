@@ -227,6 +227,7 @@ export function ReadingPanel({
     heading: useId(),
     file: useId(),
     fileHint: useId(),
+    refFile: useId(),
     word: useId(),
     wordHint: useId(),
     task: useId(),
@@ -236,11 +237,19 @@ export function ReadingPanel({
   const [failure, setFailure] = useState<Failure | null>(null)
   const [reading, setReading] = useState(false)
   const [chosenName, setChosenName] = useState<string | null>(null)
+  // Decision 10: the optional second paper, only under Review. Its text stays in this panel's memory like the first's.
+  const [refDoc, setRefDoc] = useState<ReadDocument | null>(null)
+  const [refFailure, setRefFailure] = useState<Failure | null>(null)
+  const [refReading, setRefReading] = useState(false)
+  const [refChosenName, setRefChosenName] = useState<string | null>(null)
+  const [refShown, setRefShown] = useState<Shown | null>(null)
+  // Bumped for every pick of a second paper, so a read that finishes after Cancel or a return to Summary is dropped.
+  const refPick = useRef(0)
   const [word, setWord] = useState('')
   const [docHidden, setDocHidden] = useState<string[]>([])
   const [task, setTask] = useState<'summary' | 'review'>('summary')
   // What the preview showed for the state it was shown in. Any change to the file, the hidden words or the task drops
-  // it, so Confirm can only send pages the advocate has actually seen.
+  // it, so Confirm can only send pages the advocate has actually seen. Both papers are previewed and dropped together.
   const [shown, setShown] = useState<Shown | null>(null)
   // Bumped every time the shown preview is dropped, so a tick given to one preview never counts for a later one that
   // happens to read the same.
@@ -252,16 +261,18 @@ export function ReadingPanel({
   const resetsOn = monthSpent ? nextMonthStart(shared.month, lang) : null
   const seenRepreview = useRef(shared.repreview)
 
-  const waiting = busy || reading
+  const waiting = busy || reading || refReading
 
   const dropShown = (): void => {
     setShown(null)
+    setRefShown(null)
     setShownRev((was) => was + 1)
   }
 
   // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
   useEffect(() => {
     setShown(null)
+    setRefShown(null)
     setShownRev((was) => was + 1)
   }, [preview])
 
@@ -272,7 +283,8 @@ export function ReadingPanel({
     if (doc === null || !open) return
     setShownRev((was) => was + 1)
     setShown(preview(doc, docHidden))
-  }, [shared.repreview, doc, docHidden, open, preview])
+    setRefShown(task === 'review' && refDoc !== null ? preview(refDoc, docHidden) : null)
+  }, [shared.repreview, doc, docHidden, open, preview, task, refDoc])
 
   // The preview region takes focus when it opens, so a keyboard user reads what will be sent before Confirm.
   useEffect(() => {
@@ -280,17 +292,24 @@ export function ReadingPanel({
   }, [shown])
 
   const unread: readonly PlaceRef[] = doc === null ? [] : doc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
+  const refUnread: readonly PlaceRef[] = refDoc === null ? []
+    : refDoc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
   const overLimit = doc !== null && doc.pages.length > maxPages
-  const stillUnmasked = shown !== null && shown.unmaskedHits.length > 0
-  const nothingToSend = shown !== null && shown.pages.length === 0
-  const surnames = surnamesIn(shown)
-  const numberWarnings = shown === null ? [] : numberWarningsIn(shown.pages, shown.maskMap ?? EMPTY_MASK_MAP)
+  const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
+  const unmaskedWords = [...(shown?.unmaskedHits ?? []), ...(refShown?.unmaskedHits ?? [])]
+  const stillUnmasked = unmaskedWords.length > 0
+  const nothingToSend = (shown !== null && shown.pages.length === 0) || (refShown !== null && refShown.pages.length === 0)
+  // One tick covers both papers: the short names and the numbers of the second paper are listed with the first's.
+  const surnames = [...new Set([...surnamesIn(shown), ...surnamesIn(refShown)])]
+  const warningPages = [...(shown?.pages ?? []), ...(refShown?.pages ?? [])]
+  const numberWarnings = numberWarningsIn(warningPages, shown?.maskMap ?? refShown?.maskMap ?? EMPTY_MASK_MAP)
   const checked = useChecked(shown === null || surnames.length + numberWarnings.length === 0 ? null
-    : JSON.stringify([task, surnames, numberWarnings, shown.pages, shownRev]))
+    : JSON.stringify([task, surnames, numberWarnings, shown.pages, refShown === null ? null : refShown.pages, shownRev]))
   // A document whose failed run was the last one may be tried again on the last unit of the month, with a new tick.
   const retrySame = shared.retryDoc !== null && shared.retryDoc === doc
-  const canConfirm = doc !== null && shown !== null && !stillUnmasked && !nothingToSend && !overLimit && !waiting
-    && (!monthSpent || retrySame) && !checked.waits
+  const refReady = task !== 'review' || refDoc === null || refShown !== null
+  const canConfirm = doc !== null && shown !== null && refReady && !stillUnmasked && !nothingToSend && !overLimit
+    && !refOverLimit && !waiting && (!monthSpent || retrySame) && !checked.waits
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
     const chosen = event.target.files?.[0] ?? null
@@ -319,6 +338,46 @@ export function ReadingPanel({
       })
   }
 
+  // The optional second paper, read with the same reader and the same page limit as the first. Its text never leaves
+  // this panel until the one Confirm, and is dropped with it.
+  const pickRefFile = (event: ChangeEvent<HTMLInputElement>): void => {
+    const chosen = event.target.files?.[0] ?? null
+    event.target.value = ''
+    if (chosen === null) return
+    const pick = refPick.current + 1
+    refPick.current = pick
+    setRefChosenName(chosen.name)
+    setRefFailure(null)
+    setRefDoc(null)
+    dropShown()
+    setRefReading(true)
+    void readFile(chosen)
+      .then((outcome) => {
+        if (refPick.current !== pick) return
+        setRefReading(false)
+        if (outcome.ok) {
+          setRefDoc(outcome.doc)
+          return
+        }
+        setRefFailure({ reason: outcome.reason, pageCount: outcome.pageCount ?? null })
+      })
+      .catch(() => {
+        if (refPick.current !== pick) return
+        setRefReading(false)
+        setRefFailure({ reason: 'damaged', pageCount: null })
+      })
+  }
+
+  // Forgets the second paper: another task, or Cancel. A read still under way is dropped when it finishes.
+  const clearRef = (): void => {
+    refPick.current += 1
+    setRefDoc(null)
+    setRefChosenName(null)
+    setRefFailure(null)
+    setRefReading(false)
+    setRefShown(null)
+  }
+
   const hideWord = (): void => {
     const next = word.trim()
     if (next === '') return
@@ -335,27 +394,31 @@ export function ReadingPanel({
   const chooseTask = (next: 'summary' | 'review'): void => {
     setTask(next)
     dropShown()
+    // The second paper belongs to Review alone: going back to Summary drops it.
+    if (next !== 'review') clearRef()
   }
 
   const showPreview = (): void => {
     if (doc === null) return
     setShown(preview(doc, docHidden))
+    setRefShown(task === 'review' && refDoc !== null ? preview(refDoc, docHidden) : null)
   }
 
-  // One press hides every surname the preview listed. The masker takes them as the document's own hidden words, so the
-  // pages are masked again and shown at once: the advocate sees exactly what would now be sent.
+  // One press hides every surname the preview listed, in either paper. The masker takes them as the document's own
+  // hidden words, so the pages are masked again and shown at once: the advocate sees exactly what would now be sent.
   const hideSurnames = (): void => {
     if (doc === null || shown === null) return
     const next = [...docHidden]
-    for (const one of surnamesIn(shown)) if (!next.includes(one)) next.push(one)
+    for (const one of surnames) if (!next.includes(one)) next.push(one)
     setDocHidden(next)
     setShownRev((was) => was + 1)
     setShown(preview(doc, next))
+    setRefShown(task === 'review' && refDoc !== null ? preview(refDoc, next) : null)
   }
 
   const confirm = (): void => {
     if (!canConfirm || doc === null) return
-    onRun({ doc, docHidden, task })
+    onRun({ doc, docHidden, task, ...(task === 'review' && refDoc !== null ? { refDoc } : {}) })
   }
 
   const cancel = (): void => {
@@ -365,6 +428,7 @@ export function ReadingPanel({
     setWord('')
     setTask('summary')
     setChosenName(null)
+    clearRef()
     dropShown()
   }
 
@@ -453,6 +517,43 @@ export function ReadingPanel({
             <p style={hintStyle}>{t(task === 'summary' ? 'reading.task.summary_hint' : 'reading.task.review_hint')}</p>
           </div>
 
+          {task === 'review' ? (
+            <div style={fieldStyle}>
+              <FileButton
+                id={ids.refFile}
+                label={t('reading.reference_label')}
+                chosen={refChosenName ?? t('design_h.file.none')}
+                accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                disabled={waiting}
+                onChange={pickRefFile}
+              />
+              {refReading ? (
+                <p role="status" className="skeleton" style={loadingStyle}>
+                  <span className="visually-hidden">{t('reading.reading')}</span>
+                </p>
+              ) : null}
+              {refFailure !== null ? (
+                <p role="alert" className="callout callout--danger" style={alertStyle}>
+                  {failureText(t, refFailure.reason, refFailure.pageCount, maxPages)}
+                </p>
+              ) : null}
+              {refDoc !== null ? (
+                <>
+                  {refUnread.length > 0 ? (
+                    <p className="callout callout--warn" style={lineStyle}>
+                      {t(refUnread.length === 1 ? 'reading.unread' : 'reading.unread_many', { places: placesText(t, refUnread) })}
+                    </p>
+                  ) : null}
+                  {refOverLimit ? (
+                    <p className="callout callout--danger" style={alertStyle}>
+                      {t('reading.over_limit', { pages: refDoc.pages.length, max: maxPages })}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          ) : null}
+
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={ids.word}>
               {t('reading.hide_word')}
@@ -514,7 +615,7 @@ export function ReadingPanel({
                 {t('reading.what_is_sent')}
               </h3>
               {stillUnmasked ? (
-                <p className="callout callout--warn" style={alertStyle}>{t('reading.unmasked', { words: shown.unmaskedHits.join(', ') })}</p>
+                <p className="callout callout--warn" style={alertStyle}>{t('reading.unmasked', { words: unmaskedWords.join(', ') })}</p>
               ) : null}
               {surnames.length > 0 ? (
                 <div className="callout callout--warn" style={regionStyle} role="group" aria-label={t('reading.surname_heading')}>
@@ -548,6 +649,23 @@ export function ReadingPanel({
                   ))}
                 </ul>
               )}
+              {refShown !== null ? (
+                <>
+                  <h4 style={{ ...regionHeadingStyle, marginTop: 16 }}>{t('reading.reference_preview')}</h4>
+                  {refShown.pages.length === 0 ? (
+                    <EmptyState icon="inbox" text={t('reading.preview_empty')} />
+                  ) : (
+                    <ul style={listStyle}>
+                      {refShown.pages.map((page) => (
+                        <li style={pageItemStyle} key={`ref-${page.ref.kind}-${page.ref.n}`}>
+                          <p style={pageLabelStyle}>{placeText(t, page.ref)}</p>
+                          <p style={maskedTextStyle}>{page.text}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : null}
               {/* Every preview of pages that will be sent says what is not hidden by itself: names not in the
                   register, addresses and numbers. */}
               <p style={lineStyle}>{t('reading.number_warning_help')}</p>
