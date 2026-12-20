@@ -122,4 +122,21 @@ describe('the Shusha keys switch on the screens of the app', () => {
     expect(shushaBox()).toBeChecked();
     expect(soundBox()).not.toBeChecked();
   });
+
+  it('reaches the Shusha switch and convert action from the drafting screen', async () => {
+    renderApp();
+    await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
+    const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement;
+    const box = screen.getByRole('checkbox', { name: 'Type Hindi with Shusha keys' });
+    expect(box).not.toBeChecked();
+    await userEvent.click(box);
+    expect(box).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })).not.toBeChecked();
+
+    await userEvent.click(facts);
+    await userEvent.paste('rama iktaba');
+    expect(facts.value).toBe('rama iktaba');
+    await userEvent.click(screen.getByRole('button', { name: 'Convert the pasted text with Shusha keys' }));
+    expect(facts.value).toBe('राम किताब');
+  });
 });

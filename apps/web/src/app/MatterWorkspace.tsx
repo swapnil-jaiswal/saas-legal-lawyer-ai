@@ -168,8 +168,10 @@ import { PdfJoinPanel } from '../features/export/PdfJoinPanel';
 import { readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
 import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
+import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import type { HindiSoundTyping } from './useHindiSound';
+import type { HindiShushaTyping } from './useHindiShusha';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat';
@@ -254,6 +256,11 @@ export interface MatterWorkspaceProps {
    * fields that hold Hindi, and every field keeps its text.
    */
   hindiSound?: HindiSoundTyping;
+  /**
+   * The Shusha keys switch of the app, mounted beside the by-sound switch. Absent: the workspace draws no
+   * Shusha switch beside the fields.
+   */
+  hindiShusha?: HindiShushaTyping;
   /** The stage shown, when the app keeps it (the address bar). Absent: the workspace keeps its own stage. */
   stage?: Stage;
   /** Called when the advocate chooses another stage. Given with `stage`, the app keeps the chosen stage. */
@@ -2213,15 +2220,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             readingButton={reading.open ? undefined : <ReadingToggleButton t={t} onToggle={reading.onToggle} />}
             // Final design check, item 6: the one-line Hindi typing switch sits immediately under the order box,
             // before the bare facts and the buttons, its help behind "How it works" (review 24, Sol 3).
-            underOrder={p.hindiSound === undefined ? undefined : (
-              <HindiSoundToggle
-                t={t}
-                on={p.hindiSound.on === true}
-                onToggle={p.hindiSound.setOn}
-                scheme={HINDI_SOUND_SCHEME}
-                onConvert={p.hindiSound.convertLastField}
-                compact
-              />
+            underOrder={p.hindiSound === undefined && p.hindiShusha === undefined ? undefined : (
+              <>
+                {p.hindiSound === undefined ? null : (
+                  <HindiSoundToggle
+                    t={t}
+                    on={p.hindiSound.on === true}
+                    onToggle={p.hindiSound.setOn}
+                    scheme={HINDI_SOUND_SCHEME}
+                    onConvert={p.hindiSound.convertLastField}
+                    compact
+                  />
+                )}
+                {p.hindiShusha === undefined ? null : (
+                  <HindiShushaToggle
+                    t={t}
+                    on={p.hindiShusha.on === true}
+                    onToggle={p.hindiShusha.setOn}
+                    onConvert={p.hindiShusha.convertLastField}
+                    compact
+                  />
+                )}
+              </>
             )}
           />
           <ReadingPanel

@@ -2097,7 +2097,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onRelayCall={refreshMe}
         uiLang={uiLang}
         registerFlush={registerFlush}
-        {...(draftShown ? { hindiSound } : {})}
+        {...(draftShown ? {
+          hindiSound: { ...hindiSound, setOn: setHindiSoundOn },
+          hindiShusha: { ...hindiShusha, setOn: setHindiShushaOn },
+        } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
         {...(dictation === undefined ? {} : { dictation })}
         onClose={closeDraft}

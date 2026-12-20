@@ -71,6 +71,14 @@ export const hindiSoundWords: UiCatalogue = {
     en: 'The Shusha typewriter key layout: the short i matra is typed before its consonant and the reph after its syllable. The draft is saved in Unicode Devanagari (Mangal).',
     hi: 'शुशा टाइपराइटर कीबोर्ड: छोटी इ की मात्रा व्यंजन से पहले और रेफ अक्षर के बाद लिखा जाता है। मसौदा यूनिकोड देवनागरी (मंगल) में ही सुरक्षित रहता है।',
   },
+  'hindi.shusha.switch.shortcut': {
+    en: 'Press Alt and J to turn it on or off.',
+    hi: 'इसे चालू या बंद करने के लिए Alt और J दबाएँ।',
+  },
+  'hindi.shusha.switch.convert': {
+    en: 'Convert the pasted text with Shusha keys',
+    hi: 'चिपकाया हुआ पाठ शुशा कीबोर्ड से देवनागरी में बदलें',
+  },
   'hindi.shusha.help.open': { en: 'Shusha key chart', hi: 'शुशा कीबोर्ड तालिका' },
   'hindi.shusha.help.close': { en: 'Close the Shusha key chart', hi: 'शुशा कीबोर्ड तालिका बंद करें' },
   'hindi.shusha.help.typed': { en: 'You type', hi: 'आप लिखते हैं' },

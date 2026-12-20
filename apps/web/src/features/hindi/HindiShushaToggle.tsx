@@ -8,6 +8,7 @@ import { SHUSHA_SCHEME } from '@arzi/core/hindiShusha'
 const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 16px' },
   row: { display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', minWidth: 0, flexWrap: 'wrap' },
+  compactRow: { display: 'flex', alignItems: 'center', gap: 6, margin: 0, minWidth: 0, flexWrap: 'wrap' },
   box: { width: 24, height: 24, margin: 0, flex: '0 0 auto' },
   label: { minWidth: 0, fontWeight: 600, overflowWrap: 'anywhere' },
   state: { minWidth: 0, fontSize: 14, overflowWrap: 'anywhere' },
@@ -20,7 +21,9 @@ const styles = {
   sources: { margin: '8px 0 0', paddingInlineStart: 20, fontSize: 12, overflowWrap: 'anywhere' },
 } as const satisfies Record<string, CSSProperties>
 
-export const HindiShushaToggle: FC<HindiShushaToggleProps> = ({ t, on, onToggle }) => {
+export const HindiShushaToggle: FC<HindiShushaToggleProps & { onConvert?: () => boolean; compact?: boolean }> = ({
+  t, on, onToggle, onConvert, compact = false,
+}) => {
   const id = useId()
   const boxId = `${id}-box`
   const hintId = `${id}-hint`
@@ -30,12 +33,12 @@ export const HindiShushaToggle: FC<HindiShushaToggleProps> = ({ t, on, onToggle 
 
   return (
     <section style={styles.panel} aria-label={t('hindi.shusha.switch.label')}>
-      <div style={styles.row}>
+      <div style={compact ? styles.compactRow : styles.row}>
         <input
           id={boxId}
           type="checkbox"
           checked={on === true}
-          aria-describedby={hintId}
+          aria-describedby={compact ? undefined : hintId}
           onChange={(event) => {
             onToggle(event.currentTarget.checked)
           }}
@@ -48,9 +51,25 @@ export const HindiShushaToggle: FC<HindiShushaToggleProps> = ({ t, on, onToggle 
           {stateWord}
         </span>
       </div>
-      <p id={hintId} className="muted" style={styles.note}>
-        {t('hindi.shusha.switch.hint')}
+      {compact ? null : (
+        <p id={hintId} className="muted" style={styles.note}>
+          {t('hindi.shusha.switch.hint')}
+        </p>
+      )}
+      <p className="muted" style={styles.note}>
+        {t('hindi.shusha.switch.shortcut')}
       </p>
+      {onConvert === undefined ? null : (
+        <button
+          type="button"
+          onClick={() => {
+            onConvert()
+          }}
+          style={styles.button}
+        >
+          {t('hindi.shusha.switch.convert')}
+        </button>
+      )}
       <button
         type="button"
         aria-expanded={open}

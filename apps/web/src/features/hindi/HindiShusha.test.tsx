@@ -87,6 +87,8 @@ describe('the Shusha keys toggle', () => {
       'hindi.shusha.switch.on',
       'hindi.shusha.switch.off',
       'hindi.shusha.switch.hint',
+      'hindi.shusha.switch.shortcut',
+      'hindi.shusha.switch.convert',
       'hindi.shusha.help.open',
       'hindi.shusha.help.close',
       'hindi.shusha.help.typed',
