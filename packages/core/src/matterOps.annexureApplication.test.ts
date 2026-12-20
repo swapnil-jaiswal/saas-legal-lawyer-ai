@@ -23,4 +23,17 @@ describe('parseMatterBody annexure application', () => {
     expect(blank.ok).toBe(true)
     if (blank.ok) expect(blank.matter.annexures[0]?.application).toBeUndefined()
   })
+
+  it('survives a save and load round trip through stored JSON', () => {
+    const first = parseMatterBody(bodyWith('stay'))
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    const stored = JSON.parse(JSON.stringify(first.matter)) as Record<string, unknown>
+    const loaded = parseMatterBody(stored)
+    expect(loaded.ok).toBe(true)
+    if (loaded.ok) expect(loaded.matter.annexures[0]?.application).toBe('stay')
+    const savedAgain = JSON.parse(JSON.stringify(loaded.ok ? loaded.matter : {})) as Record<string, unknown>
+    const annexure = (savedAgain.annexures as Record<string, unknown>[])[0]
+    expect(annexure?.application).toBe('stay')
+  })
 })
