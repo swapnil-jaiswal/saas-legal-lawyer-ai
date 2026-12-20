@@ -198,7 +198,7 @@ const foldAll = (
  * Every field of a draft the advocate can edit, in one list: sync and backup restore both key a losing edit on it, so
  * a text that differs in any of them is a different edit and is kept as its own copy.
  */
-export const EDITABLE_FIELDS = ['title', 'status', 'dueDate', 'urgent', 'nextDate', 'nextDateFrom', 'orderNote', 'paperSize'] as const;
+export const EDITABLE_FIELDS = ['title', 'status', 'dueDate', 'urgent', 'nextDate', 'nextDateFrom', 'orderNote', 'paperSize', 'margins'] as const;
 
 /** "The same losing text": body and every field the advocate can edit. */
 export const editedKey = (record: DraftRecord): string => {
