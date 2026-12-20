@@ -204,7 +204,7 @@ const foldHindiReporters = (text: string): string =>
 // "S.C.C. OnLine".
 const hasTokenIn = (run: string, keys: ReadonlySet<string>): boolean => {
   if (typeof run !== 'string' || run.length === 0) return false
-  const words = run.split(/[ \t\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+/).filter((word) => word.length > 0)
+  const words = run.split(/(?=[(])|[ \t\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+/).filter((word) => word.length > 0)
   for (let i = 0; i < words.length; i += 1) {
     let joined = ''
     let raw = ''
