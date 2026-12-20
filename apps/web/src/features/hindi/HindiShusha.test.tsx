@@ -77,7 +77,11 @@ describe('the Shusha keys toggle', () => {
     expect(shushaToUnicode('Praqa-naa p~')).toBe('प्रार्थना पत्र')
   })
 
-  it('has its words in English and Hindi', () => {
+  it('has its words in English and Hindi, with state wording distinct from the sound switch', () => {
+    expect(hindiSoundWords['hindi.shusha.switch.on']?.en).not.toBe('On')
+    expect(hindiSoundWords['hindi.shusha.switch.off']?.en).not.toBe('Off')
+    expect(hindiSoundWords['hindi.shusha.switch.on']?.en).not.toBe(hindiSoundWords['hindi.switch.on']?.en)
+    expect(hindiSoundWords['hindi.shusha.switch.off']?.en).not.toBe(hindiSoundWords['hindi.switch.off']?.en)
     for (const key of [
       'hindi.shusha.switch.label',
       'hindi.shusha.switch.on',

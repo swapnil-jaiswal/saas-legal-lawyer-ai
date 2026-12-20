@@ -65,8 +65,8 @@ export const hindiSoundWords: UiCatalogue = {
 
   // Shusha keys (piece p8-shusha): the legacy typewriter layout many Hindi typists in UP courts use.
   'hindi.shusha.switch.label': { en: 'Type Hindi with Shusha keys', hi: 'शुशा कीबोर्ड से हिन्दी लिखें' },
-  'hindi.shusha.switch.on': { en: 'On', hi: 'चालू' },
-  'hindi.shusha.switch.off': { en: 'Off', hi: 'बंद' },
+  'hindi.shusha.switch.on': { en: 'Shusha: On', hi: 'शुशा: चालू' },
+  'hindi.shusha.switch.off': { en: 'Shusha: Off', hi: 'शुशा: बंद' },
   'hindi.shusha.switch.hint': {
     en: 'The Shusha typewriter key layout: the short i matra is typed before its consonant and the reph after its syllable. The draft is saved in Unicode Devanagari (Mangal).',
     hi: 'शुशा टाइपराइटर कीबोर्ड: छोटी इ की मात्रा व्यंजन से पहले और रेफ अक्षर के बाद लिखा जाता है। मसौदा यूनिकोड देवनागरी (मंगल) में ही सुरक्षित रहता है।',
