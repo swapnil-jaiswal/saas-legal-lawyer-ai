@@ -6,6 +6,8 @@ import type { UiCatalogue } from '../signaturesNext'
 export const filingWords: UiCatalogue = {
   // The panel itself.
   'filing.heading': { en: 'Before filing', hi: 'दायर करने से पहले' },
+  // The tag on a reminder the advocate added in Settings, shown after the built-in points.
+  'filing.own_tag': { en: 'Your own check', hi: 'आपकी अपनी जाँच' },
   // The file these ticks belong to, shown where one draft prints two files.
   'filing.for_document': { en: 'Document: {document}', hi: 'दस्तावेज़: {document}' },
   'filing.not_checked': {

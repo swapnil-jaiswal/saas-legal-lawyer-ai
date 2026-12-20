@@ -49,6 +49,8 @@ import { WeekView } from '../features/drafts/WeekView';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import { calendarCasesOf, calendarItemsOf } from '../features/calendar/draftsCalendar';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { DefectChecksSettings } from '../features/settings/DefectChecksSettings';
+import { getDefectSettings, saveDefectSettings } from '../lib/defectSettingsStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
@@ -887,7 +889,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
-      const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records }, password);
+      const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records, defectChecks: getDefectSettings() }, password);
       // The same check once more: the encryption takes long enough for the account to change.
       if (!isOpen(store)) throw new Error('The account changed');
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
@@ -903,6 +905,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
       // A bad password or a file that is not a backup throws before anything is written.
       const payload = await decryptBackup(JSON.parse(await file.text()), password);
+      // The defect checks come back with the file when it holds them; an older file leaves this device's as they are.
+      if (payload.defectChecks !== undefined) saveDefectSettings(payload.defectChecks);
 
       const outcome = await restoreBackup(payload.drafts, {
         store,
@@ -2186,6 +2190,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             onReset={annexureRules.resetCourtRules}
           />
         )}
+        {/* The advocate's own registry-defect checks and the built-in ones switched off, kept on this device. */}
+        <DefectChecksSettings />
         {/* Disconnecting Google belongs in settings and is offered to every one sign-in session: signing out ends this
             browser's session, so this is the one control that withdraws the permission. A device-only session says
             "Disconnect Google" and its question does not speak of Drive. It stays on the page once shown, so the

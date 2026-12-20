@@ -24,7 +24,9 @@ export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: s
   // Set only on a row the model proposed whose words could not be placed in the source, so it has no quote to show.
   // Without it such a row would look like one the advocate typed, and would print before anyone confirmed it.
   proposedBy?: 'model' }
-export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean }
+export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean
+  /** The application this paper is filed with. Absent means the petition. */
+  application?: string }
 export type InterviewKey =
   | 'territorial_jurisdiction' | 'maintainability_alternative_remedy' | 'delay' | 'earlier_proceedings'
   | 'necessary_parties' | 'urgency' | 'deponent_authority';

@@ -95,6 +95,10 @@ export interface FilingSettings {
   /** Annexure ids in the order the advocate chose. Empty means the annexure list order. */
   order: readonly string[]
   oneFile: boolean
+  /** One PDF for the petition and each application filed with it separately, instead of one PDF for all. */
+  onePerApplication: boolean
+  /** The application the main document is filed with; absent means the draft default (Q15). */
+  mainApplication?: string
   bookmarks: boolean
   pageNumbers: boolean
   numberPlace: NumberPlace
@@ -166,6 +170,8 @@ export interface FilingRowInput {
   /** The part's own name: the document's name, or the annexure's description. Data, never made up here. */
   title: string
   annexureId: string | null
+  /** The application this part is filed in. Absent means the petition (MAIN_PART_KEY). */
+  application?: string
   pages: number
   bytes: number
 }
@@ -176,6 +182,8 @@ export interface PlanRow {
   label: string | null
   title: string
   annexureId: string | null
+  /** The application this part is filed in; MAIN_PART_KEY for the petition. */
+  application?: string
   /** 1-based page in the joined file where this part begins. */
   firstPage: number
   pages: number
@@ -242,6 +250,8 @@ export type SafeTotalMbFn = (device: DeviceClass) => number
 // The drawing and the copy (apps/web/src/export/pdfJoin.ts). pdf-lib is imported inside the function, never at the
 // top of the file: the first page load carries none of it.
 export interface JoinPart { key: string; kind: FilingPartKind; label: string | null; pages: number
+  /** The application this part is filed in. Absent means the petition (MAIN_PART_KEY). */
+  application?: string
   /**
    * The part's own name beside its label: the annexure's description, or the document's own name for the main part
    * (decision 6 asks the bookmark of an annexure to carry the label and the description). Optional, so a caller with

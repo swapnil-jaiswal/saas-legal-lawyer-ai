@@ -37,6 +37,16 @@ export const pdfJoinWords: UiCatalogue = {
     hi: '{refused} फ़ाइल स्वीकार नहीं हुई क्योंकि चुनी गई फ़ाइलें मिलकर {mb} एमबी से अधिक हो जातीं, इसलिए यह डिवाइस उन्हें स्मृति में नहीं रख सकता। {kept} ही अब भी उपयोग में है। इसी फ़ाइल के साथ आगे बढ़ने के लिए यही फ़ाइल रखने का बटन दबाएँ, या दूसरी फ़ाइल चुनें।',
   },
 
+  // The application each filing part belongs to (Q15).
+  'pdf_join.filed_with': { en: 'Filed with', hi: 'किसके साथ दायर' },
+  'pdf_join.main_petition': { en: 'Main petition', hi: 'मुख्य याचिका' },
+  'pdf_join.application.stay': { en: 'Stay application', hi: 'स्थगन आवेदन' },
+  'pdf_join.application.misc_application': { en: 'Miscellaneous application', hi: 'विविध आवेदन' },
+  'pdf_join.application.condonation_application': { en: 'Condonation of delay', hi: 'विलंब की क्षमा' },
+  'pdf_join.application.early_hearing_application': { en: 'Early hearing application', hi: 'शीघ्र सुनवाई आवेदन' },
+  'pdf_join.application.amendment_application': { en: 'Amendment application', hi: 'संशोधन आवेदन' },
+  'pdf_join.application.substitution_application': { en: 'Substitution application', hi: 'प्रतिस्थापन आवेदन' },
+
   // The order, by drag or by the keyboard, and the two ways it can be wrong.
   'pdf_join.order': { en: 'Order in the joined file', hi: 'जुड़ी फ़ाइल में क्रम' },
   'pdf_join.order_note': {
@@ -54,6 +64,7 @@ export const pdfJoinWords: UiCatalogue = {
   // The settings for one court's filing.
   'pdf_join.settings': { en: 'Settings for this filing', hi: 'इस फाइलिंग की सेटिंग' },
   'pdf_join.one_file': { en: 'One file for the whole filing', hi: 'पूरी फाइलिंग के लिए एक ही फ़ाइल' },
+  'pdf_join.one_per_application': { en: 'One PDF per application', hi: 'हर आवेदन के लिए एक पीडीएफ' },
   'pdf_join.bookmarks': { en: 'Add a bookmark for each paper', hi: 'हर काग़ज़ के लिए बुकमार्क जोड़ें' },
   'pdf_join.page_numbers': { en: 'Print a page number on every page', hi: 'हर पृष्ठ पर पृष्ठ संख्या छापें' },
   'pdf_join.number_place': { en: 'Place of the page number', hi: 'पृष्ठ संख्या का स्थान' },
@@ -104,6 +115,10 @@ export const pdfJoinWords: UiCatalogue = {
   },
   'pdf_join.whole_filing': { en: 'the whole filing', hi: 'पूरी फाइलिंग' },
   'pdf_join.saved': { en: 'Files made: {count}', hi: 'बनी फ़ाइलें: {count}' },
+  'pdf_join.sign_notice': {
+    en: 'Sign each PDF with your own digital signature before e-filing. Arzi does not sign files.',
+    hi: 'ई फाइलिंग से पहले हर पीडीएफ पर अपने डिजिटल हस्ताक्षर करें। आरज़ी फ़ाइलों पर हस्ताक्षर नहीं करता।',
+  },
   // Said plainly, in both languages, before the file is made: the finished PDF is the advocate's own to look through.
   'pdf_join.read_before': {
     en: 'Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you.',
