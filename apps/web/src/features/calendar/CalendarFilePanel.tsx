@@ -171,18 +171,22 @@ export const CalendarFilePanel = ({
             </label>
           ))}
           <p className="muted" style={note}>{say('calendar.names_note')}</p>
-          <label style={choiceRow} htmlFor={`${id}-remind`}>
-            <input
-              id={`${id}-remind`}
-              type="checkbox"
-              checked={remind}
-              onChange={(event) => setRemind(event.target.checked)}
-              style={choiceBox}
-            />
-            <span style={choiceWords}>{say('calendar.remind_day_before')}</span>
-          </label>
         </fieldset>
       ) : null}
+
+      {items.length === 0 ? null : (
+        // The reminder is offered whenever there is a date to save, whether or not the name choice is (CZ M2).
+        <label style={choiceRow} htmlFor={`${id}-remind`}>
+          <input
+            id={`${id}-remind`}
+            type="checkbox"
+            checked={remind}
+            onChange={(event) => setRemind(event.target.checked)}
+            style={choiceBox}
+          />
+          <span style={choiceWords}>{say('calendar.remind_day_before')}</span>
+        </label>
+      )}
 
       {items.length === 0 ? (
         <p className="muted" style={note}>{say('calendar.none')}</p>

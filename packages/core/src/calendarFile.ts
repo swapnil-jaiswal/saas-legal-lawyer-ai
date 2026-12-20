@@ -209,7 +209,8 @@ export const buildCalendar = (
       `DTEND;VALUE=DATE:${icsDate(nextDay(item.date))}`,
       `SUMMARY:${escapeIcsText(summaryOf(source, mode))}`,
       `DESCRIPTION:${escapeIcsText(descriptionOf(item, court(item.caseId)))}`,
-      // The alarm says only the kind of date, never a party name or the case reference: it shows on a lock screen.
+      // The alarm's own text is only the kind of date. A calendar's alert usually shows the event's title (SUMMARY)
+      // instead, which holds the party names only when the advocate chose them.
       ...(reminder === 'day_before_9am'
         ? ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER;RELATED=START:${DAY_BEFORE_9AM_TRIGGER}`,
             `DESCRIPTION:${escapeIcsText(KIND_WORDS[item.kind])}`, 'END:VALARM']

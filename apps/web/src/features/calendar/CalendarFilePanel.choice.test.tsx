@@ -96,6 +96,7 @@ it('offers no choice of names for a draft without a title or a party, on a Hindi
       stamp="2026-12-15T00:00:00.000Z"
     />,
   );
-  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  // One box for the date and one for the reminder, which is offered whatever the name choice (CZ M2).
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
   expect(screen.queryAllByRole('radio')).toHaveLength(0);
 });

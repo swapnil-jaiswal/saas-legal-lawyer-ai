@@ -77,6 +77,26 @@ describe('CalendarFilePanel reminder', () => {
     expect(text).not.toContain('BEGIN:VALARM');
   });
 
+  it('is offered when the name choice is not, e.g. a case with no party name (CZ M2)', async () => {
+    save.mockClear();
+    const plain: CalendarPanelCase[] = [{ id: 'draft-1', reference: 'W.P. 99 of 2026', court: '', parties: [] }];
+    render(<CalendarFilePanel cases={plain} items={ITEMS} today={TODAY} stamp={STAMP} save={save} />);
+    await userEvent.click(screen.getByLabelText(LABEL_EN));
+    await userEvent.click(screen.getByRole('button', { name: SAVE_NAME }));
+    const [, text] = save.mock.calls[0] as [string, string];
+    expect(alarmsOf(text)).toHaveLength(2);
+  });
+
+  it('places each alarm inside its own event, after the event\'s other lines', async () => {
+    save.mockClear();
+    renderPanel();
+    await userEvent.click(screen.getByLabelText(LABEL_EN));
+    await userEvent.click(screen.getByRole('button', { name: SAVE_NAME }));
+    const [, text] = save.mock.calls[0] as [string, string];
+    const events = text.split('BEGIN:VEVENT').slice(1).map((part) => part.split('END:VEVENT')[0] ?? '');
+    for (const event of events) expect(event.trimEnd().endsWith('END:VALARM')).toBe(true);
+  });
+
   it('shows the reminder words in Hindi on a Hindi screen', () => {
     renderPanel({ hi: true });
     expect(screen.getByLabelText(LABEL_HI)).not.toBeChecked();
