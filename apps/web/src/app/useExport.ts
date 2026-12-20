@@ -20,6 +20,7 @@ import type { MarginOverride } from '@arzi/core/margins';
 import { paperChoicesOf, paperTemplate } from '@arzi/core/paperChoices';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import { effectivePageValues, readDraftPageSettings } from '@arzi/core/pageSets';
+import { applyStayTitleOverride, readStayTitleOverride } from '@arzi/core/stayTitle';
 import { parseDefectChecklist } from '@arzi/core/defects';
 import { deponentOnRegister } from '@arzi/core/filingChoices';
 import { formatNumber } from '@arzi/core/numbering';
@@ -181,7 +182,10 @@ export const useExport = (o: ExportOptions): ExportState => {
     const withMargins = applyMarginOverride(laid.template, marginOverride);
     // The draft's own choices on the parts of the paper: whether the index pages are numbered as pages 1, and one flag
     // for the bold of every heading. They are laid over the page values, never into the stored template.
-    return { ...laid, template: paperTemplate(withMargins, paperChoicesOf(matter)) };
+    const withPaper = paperTemplate(withMargins, paperChoicesOf(matter));
+    // The draft's own stay application title lines, laid over the copy last. With no override the template returned
+    // here is the one above unchanged, so the file prints byte-for-byte as before.
+    return { ...laid, template: applyStayTitleOverride(withPaper, readStayTitleOverride(matter)) };
   }, [template, pageValues, paperSize, matter, marginOverride]);
   const printed = applied?.template ?? null;
   const printedPaper = applied?.paperSize ?? paperSize;

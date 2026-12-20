@@ -181,6 +181,9 @@ import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA } from '@arzi/core/templ
 import {
   effectivePageValues, readDraftPageSettings, setOwnPageValue, withDraftPageSettings,
 } from '@arzi/core/pageSets';
+import {
+  defaultStayTitleLines, readStayTitleOverride, withStayTitleOverride,
+} from '@arzi/core/stayTitle';
 import { DraftPagePanel } from '../features/pages/DraftPagePanel';
 import type { CaseDocument } from '@arzi/core/document';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
@@ -1531,6 +1534,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     writePaperSize(named.size);
   }, [edit, matter, paperSize, writePaperSize]);
 
+  // The stay application's title lines are edited for this draft only and stored with the matter body, the same
+  // way page settings are; reset removes the key and the court default prints again.
+  const onStayTitleOverride = useCallback((lines: readonly string[] | null): void => {
+    edit(withStayTitleOverride(matter, lines));
+  }, [edit, matter]);
+
   // An imported text waits until the advocate keeps it: nothing enters the matter before that. Kept text joins the
   // impugned order, and an attached PDF joins the annexure list, labelled by the template like every other annexure.
   const onKeepImport = useCallback((result: ImportResult): void => {
@@ -2693,6 +2702,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onFocusUsed={onCardsFocusUsed}
               openEditors={editorPlace === 'cards' ? openEditors : NO_OPEN_EDITORS}
               onEditorOpen={onEditorOpen}
+              stayTitleDefault={pageStandard === null ? undefined : defaultStayTitleLines(pageStandard)}
+              stayTitleOverride={readStayTitleOverride(matter)}
+              onStayTitleOverride={onStayTitleOverride}
             />
           </div>
           {draftView === 'sheet' ? (
