@@ -340,6 +340,8 @@ export function ReadingPanel({
     setDoc(null)
     dropShown()
     setDocHidden([])
+    // A new main paper drops the second paper chosen for the old one (TX L2): the comparison must be chosen again.
+    clearRef()
     setReading(true)
     void readFile(chosen)
       .then((outcome) => {

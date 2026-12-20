@@ -183,11 +183,6 @@ function parseRequest(value: unknown): ReadingRequest | null {
     reference: reference as ReadingWirePage[], ...language }
 }
 
-/**
- * The user message is the data of the request and nothing more: the instructions are the prompt records in KV.
- * Pages go as numbered blocks, one block per page or paragraph, in the order the browser read them; a follow-up
- * adds its question after them; a join carries the results of the parts it joins and the purpose they were read for.
- */
 /** True when a point of any part result names a place in the second paper (refPage, refPara or refQuote). */
 function partsCarryReference(partResults: unknown): boolean {
   if (!Array.isArray(partResults)) return false
@@ -198,6 +193,11 @@ function partsCarryReference(partResults: unknown): boolean {
   })
 }
 
+/**
+ * The user message is the data of the request and nothing more: the instructions are the prompt records in KV.
+ * Pages go as numbered blocks, one block per page or paragraph, in the order the browser read them; a follow-up
+ * adds its question after them; a join carries the results of the parts it joins and the purpose they were read for.
+ */
 function userText(request: ReadingRequest): string {
   if (request.task === 'reading_join') {
     return `Purpose: ${request.purpose ?? ''}\n\nPart results:\n${JSON.stringify(request.partResults ?? [])}`
