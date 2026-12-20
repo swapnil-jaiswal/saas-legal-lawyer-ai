@@ -8,7 +8,7 @@
 import type {
   CheckFilingFn, CheckStatus, DeviceClass, FilingCheck, FilingPlan, PaperMm, SafeTotalMbFn, SourceFacts,
 } from './pdfJoinFormat'
-import { PAPER_TOLERANCE_MM, SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from './pdfJoinFormat'
+import { MAIN_PART_KEY, PAPER_TOLERANCE_MM, SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from './pdfJoinFormat'
 
 /** Decimal MB: 1 MB is 1 000 000 bytes, and the words on the screen say MB (decision 10). */
 const BYTES_IN_MB = 1_000_000
@@ -181,8 +181,24 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
   push('encrypted', encrypted.size > 0 || lockedPart ? 'block' : 'pass', encrypted)
   push('damaged', damaged.size > 0 || tornPart ? 'block' : 'pass', damaged)
   // The limit belongs to the court's portal and is off by default (decision 10): with no limit there is no question.
+  // When the filing is split into one PDF per application, each output is filed on its own, so the limit is asked
+  // of each application's bytes (the same grouping the join uses), never of the whole filing's total.
   if (typeof limitMb === 'number' && Number.isFinite(limitMb) && limitMb > 0) {
-    push('over_limit', totalBytes > limitMb * BYTES_IN_MB ? 'block' : 'pass')
+    const limitBytes = limitMb * BYTES_IN_MB
+    let overLimit: boolean
+    if (plan.settings.onePerApplication === true) {
+      const groupBytes = new Map<string, number>()
+      for (const row of plan.rows) {
+        const raw = row.application
+        const name = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : MAIN_PART_KEY
+        const bytes = Number.isFinite(row.bytes) ? Math.max(0, row.bytes) : 0
+        groupBytes.set(name, (groupBytes.get(name) ?? 0) + bytes)
+      }
+      overLimit = [...groupBytes.values()].some((bytes) => bytes > limitBytes)
+    } else {
+      overLimit = totalBytes > limitBytes
+    }
+    push('over_limit', overLimit ? 'block' : 'pass')
   }
   push('too_large_for_device', totalBytes > safeBytes ? 'block' : 'pass')
   // The paper questions are asked only when the advocate left them on, and only about what was measured.
