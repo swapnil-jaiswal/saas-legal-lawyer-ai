@@ -203,7 +203,7 @@ describe('hostile numeric inputs and boundaries', () => {
     expect(marginRoomProblem(withPaper(212.4, 252.39), edge, 'A4')).toBe('text_too_short');
     // An unknown paper size cannot be judged, so it never invents a failure.
     const noPaper = structuredClone(SHIPPED);
-    (noPaper.paper as { options: unknown[] }).options = [];
+    noPaper.paper = { ...noPaper.paper, options: [] };
     expect(marginRoomProblem(noPaper, VALID, 'A4')).toBeNull();
   });
 });
