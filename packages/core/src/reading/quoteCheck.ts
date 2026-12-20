@@ -105,6 +105,19 @@ const runsOverTheEnd = (pages: readonly unknown[], n: number, wanted: string): b
   return false
 }
 
+// The one length rule of a quote, measured on its normalised text: padding it with spaces or quotes does not make a
+// short fragment long enough, and a long one is not shortened by its own spaces. The live check below and the stored
+// read in readingResult measure the same version (the unmasked original, normalised), so a quote that passed live
+// passes again on save and reopen. A masked quote on the wire is bounded separately and judged here after its unmask.
+const lengthFits = (normalised: string): boolean =>
+  normalised.length >= MIN_QUOTE_CHARS && normalised.length <= MAX_QUOTE_CHARS
+
+/** True when the unmasked quote meets the MIN..MAX_QUOTE_CHARS rule on its normalised text. */
+export const quoteLengthFits = (quote: unknown): boolean => {
+  if (typeof quote !== 'string') return false
+  return lengthFits(normaliseForMatch(quote))
+}
+
 export const quoteIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
   const document = asRecord(doc)
   const at = asRecord(ref)
@@ -119,9 +132,7 @@ export const quoteIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
   const found = pageAtRef(pages, kind, n)
   if (found === null) return false
   const wanted = normaliseForMatch(quote)
-  // The length rule is applied to the normalised quote: padding it with spaces or quotes does not make a short
-  // fragment long enough, and a long one is not shortened by its own spaces.
-  if (wanted.length < MIN_QUOTE_CHARS || wanted.length > MAX_QUOTE_CHARS) return false
+  if (!lengthFits(wanted)) return false
   if (!HAS_LETTER_OR_DIGIT.test(wanted)) return false
   if (normalisedPageText(found.page, found.text).includes(wanted)) return true
   // A name cut by the end of a page is hidden as its whole token on both pages, so a right quotation of it comes
