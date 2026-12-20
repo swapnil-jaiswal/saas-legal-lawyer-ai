@@ -32,6 +32,9 @@ export type ExportWarningCode = 'template_unconfirmed' | 'template_fallback' | '
   | 'dates_not_confirmed';
 export interface ExportWarning { code: ExportWarningCode; detail: string | null }   // detail: a path or id, never matter text
 export interface CaseDocument { kind: 'case-document'; version: 1; document: DocumentId; title: string;
+  // The title the document type carries for this draft, when an answer selected a title variant. Absent when the
+  // definition's own title applies, so a draft that selects no variant writes the same bytes as before.
+  documentTitle?: string;
   templateId: string; templateRevision: number; paperSize: PaperSize; sections: readonly DocSection[];
   bookmarks: readonly string[]; warnings: readonly ExportWarning[]; builtAt: IsoDateTime;
   // Nonprinting metadata, one entry per citation this file prints that carries a standing confirmation, in the order

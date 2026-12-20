@@ -98,6 +98,10 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // the settings never reaches them, so an existing draft's file never changes under the advocate.
   docTypeId?: DocTypeId; dateValues?: Record<string, string>; draftLanguage?: 'en' | 'hi';
   draftNumerals?: 'latin' | 'devanagari';
+  // Answers to the questions the document type asks (doctype.ts DocQuestion), kept with the draft. A yes/no question
+  // holds true or false; a text question holds text. Absent on a draft whose type asks nothing or that predates the
+  // field, so an older draft opens and saves back exactly as it was.
+  docAnswers?: Record<string, string | boolean>;
   // The ids of the "Before filing" points this advocate has ticked (filingChecklist.ts). Ticks are a note to
   // themselves: they are never printed, never block a download and never leave the browser. Absent on a matter that
   // has none, so every matter saved before this field opens and saves exactly as it was.

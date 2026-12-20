@@ -18,6 +18,7 @@ import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from 
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
+import { matchingTitleVariant } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -237,6 +238,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   if (definition === null) throw new Error(`unknown document type: ${i.document}`);
   const slots: readonly ResolvedSlot[] = resolveSlots(definition);
   const sectionDefs = new Map(definition.sections.map((section) => [section.key, section]));
+  const titleVariant = matchingTitleVariant(definition, m.docAnswers);
 
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
   // prints its paragraph numbers in Devanagari, an English draft and every version 1 matter keep the digits the labels
@@ -682,6 +684,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     version: 1,
     document: i.document,
     title: i.title,
+    ...(titleVariant === null ? {} : { documentTitle: titleVariant.title }),
     templateId: t.id,
     templateRevision: t.revision,
     paperSize: i.paperSize,

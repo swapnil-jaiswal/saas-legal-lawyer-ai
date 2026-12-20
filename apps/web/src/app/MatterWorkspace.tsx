@@ -90,7 +90,8 @@ import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
-import { docTypeName } from '../features/doctype/docTypeName';
+import { docTypeName, docTypeDisplayTitle } from '../features/doctype/docTypeName';
+import { DocQuestionsPanel } from '../features/doctype/DocQuestionsPanel';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { sectionName } from '../features/questions/questionGroups';
@@ -475,10 +476,11 @@ const V1_DOCUMENT_KEYS: readonly { id: DocumentId; labelKey: string }[] = [
 ];
 
 /** The document tabs of one draft: a petition keeps both version 1 documents, any other type has only itself. */
-const documentsFor = (docType: DocumentId, t: T): readonly DocumentChoice[] => {
+const documentsFor = (docType: DocumentId, t: T, answers?: Readonly<Record<string, string | boolean>>):
+  readonly DocumentChoice[] => {
   if (docType === 'petition') return V1_DOCUMENT_KEYS.map((entry) => ({ id: entry.id, label: t(entry.labelKey) }));
   const definition = definitionFor(docType);
-  return definition === null ? [] : [{ id: definition.id, label: docTypeName(definition.id, t) }];
+  return definition === null ? [] : [{ id: definition.id, label: docTypeDisplayTitle(definition, answers, t) }];
 };
 
 /** The stored interface language, read once when the workspace opens. A browser that refuses storage reads English. */
@@ -1222,7 +1224,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [document, guard, isAsking, setStage]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
-  const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
+  const documentChoices = useMemo(() => documentsFor(docType, t, matter.docAnswers),
+    [docType, t, matter.docAnswers]);
   // The stay application of a petition draft is the one other file of the same draft: it keeps its own before-filing
   // ticks. Any other type's one document, including a draft filed as a stay application, keeps them in filingChecks.
   const stayDocument = document === 'stay' && docType === 'petition';
@@ -2272,17 +2275,29 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       id: 'questions' as const,
       status: stepStatusOf('questions', matter, extraStatus),
       content: (
-        <Interview
-          answers={matter.interview}
-          mode={matter.entryMode}
-          onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
-          onAnswer={(answer) => edit({
-            ...matter,
-            interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
-          })}
-          stay={matter.stay}
-          onStayChange={(stay) => edit({ ...matter, stay })}
-        />
+        <>
+          <Interview
+            answers={matter.interview}
+            mode={matter.entryMode}
+            onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
+            onAnswer={(answer) => edit({
+              ...matter,
+              interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
+            })}
+            stay={matter.stay}
+            onStayChange={(stay) => edit({ ...matter, stay })}
+          />
+          {definition === null ? null : (
+            <DocQuestionsPanel
+              definition={definition}
+              answers={matter.docAnswers ?? {}}
+              onChange={(key, value) => edit({
+                ...matter,
+                docAnswers: { ...(matter.docAnswers ?? {}), [key]: value },
+              })}
+            />
+          )}
+        </>
       ),
     },
     {
