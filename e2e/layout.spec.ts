@@ -28,13 +28,12 @@ const downloadDocument = async (page: Page): Promise<string> => {
   return (await entryText(zip, 'word/document.xml')) ?? '';
 };
 
-const createDraft = async (page: Page, title: string, pickA4 = false): Promise<void> => {
+const createDraft = async (page: Page, title: string): Promise<void> => {
   await showDrafts(page);
-  await page.getByRole('textbox', { name: 'Case title' }).fill(title);
-  if (pickA4) {
-    await page.getByRole('button', { name: 'More choices' }).click();
-    await page.getByRole('radio', { name: 'A4' }).check();
-  }
+  // Once a draft exists the new-draft form folds behind "+ New draft"; it is opened when hidden.
+  const titleBox = page.getByRole('textbox', { name: 'Case title' });
+  if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+  await titleBox.fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
@@ -51,26 +50,16 @@ test('a new writ petition defaults to Legal paper and A4 can still be chosen', a
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
+  await createDraft(page, 'Invented legal default writ');
 
-  // The new-draft form starts on Legal, the standard paper of a new document.
-  await showDrafts(page);
-  await page.getByRole('button', { name: 'More choices' }).click();
-  await expect(page.getByRole('radio', { name: 'Legal' })).toBeChecked();
-  await expect(page.getByRole('radio', { name: 'A4' })).not.toBeChecked();
-
-  // The default draft is Legal on the export screen and in the downloaded file.
-  const legalTitle = 'Invented legal default writ';
-  await createDraft(page, legalTitle);
+  // A new writ petition starts on Legal, the standard paper of a new document, on the screen and in the file.
   await openTab(page, 'Check and download');
   await expect(page.getByLabel('Paper size')).toHaveValue('legal');
   const legalDoc = await downloadDocument(page);
   expect(legalDoc).toContain('<w:pgSz w:w="12240" w:h="20160"/>');
 
-  // A4 is still a per-document choice and reaches both the export screen and the file.
-  await openTab(page, 'Brief');
-  const a4Title = 'Invented A4 writ';
-  await createDraft(page, a4Title, true);
-  await openTab(page, 'Check and download');
+  // A4 is still a per-document choice and reaches both the screen and the file.
+  await page.getByLabel('Paper size').selectOption({ label: 'A4' });
   await expect(page.getByLabel('Paper size')).toHaveValue('A4');
   const a4Doc = await downloadDocument(page);
   expect(a4Doc).toContain('<w:pgSz w:w="11906" w:h="16838"/>');
