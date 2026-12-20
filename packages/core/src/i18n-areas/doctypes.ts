@@ -94,4 +94,34 @@ export const doctypeWords: UiCatalogue = {
     en: 'Date the tenancy began',
     hi: 'किरायेदारी शुरू होने की तिथि (Date the tenancy began)',
   },
+
+  // The questions and typed particulars added with the December lawyer changes. The definition keeps the English
+  // label for the draft and the register; the screen reads these lines in the reader's language.
+  'doctype.question.filed_under': {
+    en: 'Filed under (section, order or rule, and the Act)',
+    hi: 'किस धारा, आदेश या नियम और अधिनियम के अंतर्गत दायर',
+  },
+  'doctype.question.appeal_late': {
+    en: 'Is the appeal filed after the limitation period?',
+    hi: 'क्या अपील परिसीमा अवधि के बाद दायर की गई है?',
+  },
+  'doctype.field.court_fee': {
+    en: 'Court fee paid on the memo of appeal',
+    hi: 'अपील के ज्ञापन पर दिया गया न्यायालय शुल्क',
+  },
+  'doctype.field.valuation': {
+    en: 'Valuation of the appeal',
+    hi: 'अपील का मूल्यांकन',
+  },
+  'doctype.field.other_proceedings': {
+    en: 'Declaration about other proceedings',
+    hi: 'अन्य कार्यवाहियों के बारे में घोषणा',
+  },
+  'doctype.field.maintainability': {
+    en: 'Maintainability of the appeal',
+    hi: 'अपील की पोषणीयता',
+  },
+  // The one annexure an appeal suggests for its impugned decree or order.
+  'doctype.annexure.impugned_decree': { en: 'Impugned decree', hi: 'आक्षेपित डिक्री' },
+  'doctype.annexure.impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' },
 }
