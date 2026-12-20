@@ -1,0 +1,28 @@
+# Review: n21/p9-report-order (DeepSeek)
+
+Verdict: CHANGES NEEDED
+
+Scope reviewed: `git diff origin/main...origin/n21/p9-report-order` (20 files, +677/-7). Typecheck clean; targeted tests (125 new/affected tests) and related existing suites pass. Privacy and XSS look clean: no relay request is added, report order stays in localStorage and inside the encrypted backup, and all new text renders through React/escaped DOCX output. Main problems are data loss in citation reordering, degraded-storage state loss, and backup-import ordering.
+
+1. MEDIUM — `packages/core/src/reportOrder.ts:55-60` (`orderCitationText`)
+   When a citation field holds two or more citations, the function collects only the matched spans, sorts them, and joins them with `'; '`. Every character between and around the citations is discarded. For example `Relied on AIR 2032 SC 597 and (2031) 5 SCC 123 (DB).` becomes `(2031) 5 SCC 123; AIR 2032 SC 597`, losing `Relied on `, ` and `, ` (DB)` and the full stop. Because `orderMatterCitations` (`apps/web/src/app/exportDeps.ts:152-161`) uses this before building the DOCX, the loss reaches the printed court document and the authority metadata confirmations, not just the screen.
+   Fix: reorder the matched spans in place while preserving the untouched prefix, gaps and suffix (e.g. replace each span with the corresponding reordered span at its original position, or only reorder strings that consist solely of citations separated by punctuation). Add tests with prose around citations, parentheticals between them, and different separators.
+
+2. MEDIUM — `apps/web/src/features/settings/reportOrderStore.ts:30-39,46-48`
+   If `localStorage.setItem` throws (quota exceeded, private mode, storage disabled), the comment says the choice lasts for this page, but `writeReportOrder` still dispatches `arzi:reportOrder`, and every `useReportOrder` listener responds by calling `readReportOrder()`, which reads the unchanged/absent storage and returns the default order. Other mounted components (`AuthoritiesPanel`, `JudgmentViewer`) therefore revert immediately to the default while the settings component shows the new order, and the choice is lost on remount.
+   Fix: keep a module-level in-memory fallback order used by `readReportOrder` when storage is unavailable (or have listeners use the event's `detail` when present), and add a test with a throwing/missing `localStorage` asserting the new order survives for the page and propagates to mounted hooks.
+
+3. MEDIUM — `apps/web/src/app/App.tsx:908-920`
+   `importBackup` calls `writeReportOrder(payload.settings.reportOrder)` immediately after decrypt, before `restoreBackup` runs and without re-checking `isOpen(store)`/account identity after the slow PBKDF2 decrypt (export does check twice). A restore that then fails or is interrupted by an account switch still changes this device's report order from the imported file; a partial restore applies settings even though the draft restore report may say part of the backup was lost.
+   Fix: apply the restored settings only after a successful restore for the still-open account (check `isOpen(store)` after decrypt and after restore), and add an App/backup integration test covering: export includes settings, import restores them, an older backup without settings leaves the current order untouched, and a failed restore leaves it unchanged. Currently only `packages/core/src/backup.test.ts` is tested; the App wiring for both export and import is untested.
+
+4. LOW — `packages/core/src/citations.ts:135-138`
+   `NEUTRAL_TRAILING_BENCH` uses `(?:DASH|:)` and `[A-Z0-9]{1,6}` with optional surrounding spaces, so a neutral citation followed by a colon or dash and a number/token is absorbed into the citation. Examples: `2036:AHC:224293: 5 witnesses` would include `: 5`, and `2036:AHC:224293 - 2024` would include `- 2024`. This inflates matches used by `findCitations`, masking/removal and report detection. Trailing bench parts in practice are letter codes (`DB`, `LKO`), and the comment says they follow the number as a bench part.
+   Fix: narrow the trailing bench form to a dash (or the specific court form) and uppercase letter code, not `:`/digits, and add tests that punctuation followed by numbers is not swallowed. `NEUTRAL_CANONICAL` (lines 141-147) should mirror the same rule.
+
+5. LOW — `packages/core/src/citations.ts:541-554` (`citationReport`)
+   A single authority citation field may carry parallel citations, but `citationReport` returns only one report using fixed check order (neutral searched anywhere first, then LiveLaw, AIR, ... ACC before SCC). Thus `(2024) 5 SCC 123; AIR 2024 SC 45` is classified as `AIR` even though SCC is first/preferred, and `orderCitations` ranks the whole authority under `AIR`; a neutral citation anywhere in the string makes the whole string `neutral`. `orderCitationText` already knows how to handle multiple citations.
+   Fix: define multi-citation behaviour explicitly — e.g. split with `findCitations` and classify by the first citation or by the highest-ranked report present under the given order — and test parallel citations in `orderCitations` and `orderCitationText`.
+
+6. LOW — tests
+   Unit tests cover the new helpers and the settings component well, but no test exercises reachability from the actual Settings screen (`App.tsx` mounts `ReportOrderSettings` at line 2170) or live propagation from the setting to `AuthoritiesPanel`/`JudgmentViewer` after a move. The new filing-checklist points are covered in core, and the panel uses the dynamic list, so existing panel tests exercise them. Add a screen-level test that opens Settings, moves a report and sees the new order in the authorities display/export, plus the edge tests noted in findings 1, 2, 3 and 5.
