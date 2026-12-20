@@ -6,7 +6,9 @@ import type { ComponentProps } from 'react'
 import { translate } from '@arzi/core/i18n'
 import { renderHindi, englishLeft } from '../../i18n/testing'
 import type { StayTitleOverride } from '@arzi/core/stayTitle'
-import { STAY_TITLE_PLACEHOLDERS } from '@arzi/core/stayTitle'
+import {
+  MAX_STAY_TITLE_LINE_LENGTH, MAX_STAY_TITLE_LINES, STAY_TITLE_PLACEHOLDERS,
+} from '@arzi/core/stayTitle'
 import { StayTitleEditor } from './StayTitleEditor'
 
 const DEFAULT_LINES = ['{{court}}', '{{bench}}', 'Civil Misc. Stay Application No. {{application_number}}', 'In re:',
@@ -68,6 +70,29 @@ describe('StayTitleEditor', () => {
   it('warns in plain words about a placeholder the court title does not fill', () => {
     setup({ override: overrideOf(['{{court}}', 'No. {{invented_thing}}']) })
     expect(screen.getByText(/\{\{invented_thing\}\}/)).toBeInTheDocument()
+  })
+
+  it('limits each input to the stored line length', () => {
+    setup()
+    for (const input of screen.getAllByRole('textbox') as HTMLInputElement[]) {
+      expect(input.maxLength).toBe(MAX_STAY_TITLE_LINE_LENGTH)
+    }
+  })
+
+  it('stops at the line limit: Add is disabled and a message explains why', () => {
+    const many = Array.from({ length: MAX_STAY_TITLE_LINES }, (_, i) => `Line ${i + 1}`)
+    setup({ override: overrideOf(many) })
+    const add = screen.getByRole('button', { name: 'Add a line' }) as HTMLButtonElement
+    expect(add.disabled).toBe(true)
+    expect(screen.getByText(translate('en', 'stay_title.lines_limit', { max: MAX_STAY_TITLE_LINES }))).toBeInTheDocument()
+    fireEvent.click(add)
+    expect(screen.getAllByRole('textbox')).toHaveLength(MAX_STAY_TITLE_LINES)
+  })
+
+  it('allows adding while below the line limit', () => {
+    const many = Array.from({ length: MAX_STAY_TITLE_LINES - 1 }, (_, i) => `Line ${i + 1}`)
+    setup({ override: overrideOf(many) })
+    expect((screen.getByRole('button', { name: 'Add a line' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('reads in Hindi without leaving English interface words on the screen', () => {

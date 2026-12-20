@@ -1,9 +1,11 @@
 // Per-document stay title override: the title lines of the stay application can be edited for one draft, kept in
 // the matter body as an extension field, and with no override the printed title is byte-for-byte the shipped one.
 import { describe, expect, it } from 'vitest'
-import { buildPart } from './parts'
+import { BLANK_DETAIL, buildPart } from './parts'
 import { parseMatterBody } from './matterOps'
 import { COURT_TEMPLATE_DATA } from './templateData'
+import { TEMPLATE_PLACEHOLDERS } from './courtFormat'
+import { translate } from './i18n'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1 } from './matter'
 import type { PartContext, PartValues } from './export'
@@ -121,5 +123,45 @@ describe('stay title override: laying the lines over the template', () => {
       expect(known.has(token as `{{${string}}}`), token).toBe(true)
     }
     expect(unknownStayTitlePlaceholders(['{{court}} and {{invented_thing}}'])).toEqual(['{{invented_thing}}'])
+  })
+
+  it('never reports a placeholder the template grammar supports as unknown', () => {
+    for (const token of TEMPLATE_PLACEHOLDERS) {
+      expect(unknownStayTitlePlaceholders([`Line with ${token} inside`]), token).toEqual([])
+    }
+    expect(unknownStayTitlePlaceholders(['{{advocate_name}}, {{counsel_for}} and {{invented_thing}}']))
+      .toEqual(['{{invented_thing}}'])
+  })
+
+  it('keeps the editor catalogue on tokens the template grammar supports', () => {
+    for (const entry of STAY_TITLE_PLACEHOLDERS) {
+      expect(TEMPLATE_PLACEHOLDERS).toContain(entry.token)
+    }
+  })
+
+  it('explains that an unknown placeholder prints as underscores, as parts.ts does', () => {
+    const en = translate('en', 'stay_title.unknown_placeholder', { token: '{{invented_thing}}' })
+    expect(en).toContain('{{invented_thing}}')
+    expect(en.toLowerCase()).toContain('underscore')
+    const hi = translate('hi', 'stay_title.unknown_placeholder', { token: '{{invented_thing}}' })
+    expect(hi).not.toContain('खाली स्थान')
+    // And the printed text really is the blank, with the placeholder_missing warning.
+    const t = tpl()
+    const m = withStayTitleOverride(matter(), ['Before {{invented_thing}} after'])
+    const built = stayTitle(applyStayTitleOverride(t, readStayTitleOverride(m)), m)
+    expect(lines(built.blocks)).toEqual([`Before ${BLANK_DETAIL} after`])
+    expect(built.warnings).toContainEqual({ code: 'placeholder_missing', detail: '{{invented_thing}}' })
+  })
+
+  it('caps stored lines at the documented limits', () => {
+    const long = 'x'.repeat(400)
+    const many = Array.from({ length: 45 }, (_, i) => `line ${i + 1}`)
+    const stored = parseStayTitleOverride({ kind: 'arzi-stay-title', version: 1, lines: [long, ...many] })
+    expect(stored).not.toBeNull()
+    expect(stored?.[0]).toHaveLength(300)
+    expect(stored).toHaveLength(40)
+    const saved = readStayTitleOverride(withStayTitleOverride(matter(), [long, ...many]))
+    expect(saved?.lines).toHaveLength(40)
+    expect(saved?.lines[0]).toHaveLength(300)
   })
 })

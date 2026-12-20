@@ -14,8 +14,10 @@
 // 4. Reset removes the key (withStayTitleOverride(matter, null)). A draft made before this feature has no key and
 //    prints exactly as before.
 // 5. Placeholders in a line are the template's own (courtFormat.ts TEMPLATE_PLACEHOLDERS), filled by parts.ts as
-//    before. The editor explains the ones a stay title commonly uses in plain words; any other token is reported as
-//    placeholder_missing by parts.ts and prints as a blank, as it always did.
+//    before. The editor explains the ones a stay title commonly uses in plain words; any token outside the template
+//    grammar is reported as placeholder_missing by parts.ts and prints as underscores (parts.ts BLANK_DETAIL), as it
+//    always did. Which tokens are known comes from TEMPLATE_PLACEHOLDERS itself, so the two lists cannot drift.
+import { TEMPLATE_PLACEHOLDERS } from './courtFormat'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1 } from './matter'
 
@@ -113,7 +115,7 @@ export const applyStayTitleOverride = (template: CourtTemplateV1, override: Stay
   return copy
 }
 
-const KNOWN_TOKENS: ReadonlySet<string> = new Set(STAY_TITLE_PLACEHOLDERS.map((entry) => entry.token))
+const KNOWN_TOKENS: ReadonlySet<string> = new Set<string>(TEMPLATE_PLACEHOLDERS)
 
 /** Tokens in these lines that the stay title does not fill, in the order they first appear. */
 export const unknownStayTitlePlaceholders = (lines: readonly string[]): string[] => {
