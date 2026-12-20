@@ -570,6 +570,13 @@ function paperSpec(doc: CaseDocument, t: CourtTemplateV1): PaperSpec | null {
     ?? null;
 }
 
+// The margins this file prints with: the document's own override (in mm) when it carries one, else the template's.
+// With no override the template's object is returned untouched, so nothing of the file changes.
+function pageMargins(doc: CaseDocument, t: CourtTemplateV1): CourtTemplateV1['margins'] {
+  if (doc.margins === undefined) return t.margins;
+  return { ...t.margins, ...doc.margins };
+}
+
 // ECMA-376 asks every page margin element for a gutter, whether or not the template sets one. The template as shipped
 // carries no gutter, so the value is zero; a template that does carry one has it written in twips.
 function gutterTwips(m: CourtTemplateV1['margins']): number {
@@ -587,7 +594,7 @@ function sectPrXml(doc: CaseDocument, t: CourtTemplateV1, references: readonly s
   const type = settings.continuous ? '<w:type w:val="continuous"/>' : '';
   const pgSz = spec === null ? '' : `<w:pgSz${attr('w:w', twips(spec.widthMm))}${attr('w:h', twips(spec.heightMm))}`
     + `${spec.widthMm > spec.heightMm ? ' w:orient="landscape"' : ''}/>`;
-  const m = t.margins;
+  const m = pageMargins(doc, t);
   const pgMar = `<w:pgMar${attr('w:top', twips(m.topMm))}${attr('w:right', twips(m.rightMm))}`
     + `${attr('w:bottom', twips(m.bottomMm))}${attr('w:left', twips(m.leftMm))}`
     + `${attr('w:header', twips(m.headerMm))}${attr('w:footer', twips(m.footerMm))}`
@@ -759,7 +766,8 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
     }
   }
   const spec = paperSpec(doc, t);
-  const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
+  const pageMar = pageMargins(doc, t);
+  const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(pageMar.leftMm) - twips(pageMar.rightMm);
   const memo = classifyMemoParties(doc);
   const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc),
     party: partyParagraphs(doc, memo), partyPrefix: memo.prefixes, particulars: partyParticulars(memo),
