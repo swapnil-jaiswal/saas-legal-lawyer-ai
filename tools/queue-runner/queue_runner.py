@@ -636,7 +636,7 @@ class Runner:
         if dry_run:
             ensure_claims_file(self.base)
             limit = max(0, free)
-            picks = [c for c in candidates if c[0] not in {p for p, _ in skipped_invalid}][:limit]
+            picks = candidates[:limit]
             for piece, b in picks:
                 meta = b["meta"]
                 cmd, cwd, _ = self.make_cmd(b)
