@@ -15,7 +15,7 @@ import { checkAnnexures } from '@arzi/core/annexures';
 import { definitionFor, printsIndex } from '@arzi/core/buildDocument';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { applyPageValues } from '@arzi/core/pageSettings';
-import { applyMarginOverride, defaultMarginInches, overrideToMm, readMarginOverride } from '@arzi/core/margins';
+import { applyMarginOverride, defaultMarginInches, marginRoomProblem, overrideToMm, readMarginOverride } from '@arzi/core/margins';
 import type { MarginOverride } from '@arzi/core/margins';
 import { paperChoicesOf, paperTemplate } from '@arzi/core/paperChoices';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
@@ -172,17 +172,28 @@ export const useExport = (o: ExportOptions): ExportState => {
   const onMarginsProp = o.onMargins;
   const onMarginsCallback = useCallback((next: MarginOverride | null): void => { onMarginsProp?.(next); },
     [onMarginsProp]);
-  const marginDefaults = useMemo(() => (template === null ? null : defaultMarginInches(template)), [template]);
   const pageValues = useMemo(() => effectivePageValues(readDraftPageSettings(matter)), [matter]);
+  // The page values laid over the template, before any per-document margin override: the effective layout every
+  // control and check below reads.
+  const laid = useMemo(
+    () => (template === null ? null : applyPageValues(template, pageValues, paperSize)),
+    [template, pageValues, paperSize],
+  );
+  // The defaults shown in the margin fields, the base of a one-side edit and what Reset prints are the margins of
+  // the effective template after the page settings, so the three never disagree.
+  const marginDefaults = useMemo(() => (laid === null ? null : defaultMarginInches(laid.template)), [laid]);
   const applied = useMemo(() => {
-    if (template === null) return null;
-    const laid = applyPageValues(template, pageValues, paperSize);
-    // The per-document margin override, laid over the template's four body margins when the advocate set one.
-    const withMargins = applyMarginOverride(laid.template, marginOverride);
+    if (laid === null) return null;
+    // The per-document margin override is laid over the effective template, but only when the text still has room
+    // on the paper the file prints on; an override that leaves too little is dropped and named in the page notes.
+    const overrideDropped = marginOverride !== null
+      && marginRoomProblem(laid.template, marginOverride, laid.paperSize) !== null;
+    const effective = overrideDropped ? null : marginOverride;
+    const withMargins = applyMarginOverride(laid.template, effective, marginDefaults);
     // The draft's own choices on the parts of the paper: whether the index pages are numbered as pages 1, and one flag
     // for the bold of every heading. They are laid over the page values, never into the stored template.
-    return { ...laid, template: paperTemplate(withMargins, paperChoicesOf(matter)) };
-  }, [template, pageValues, paperSize, matter, marginOverride]);
+    return { ...laid, overrideDropped, template: paperTemplate(withMargins, paperChoicesOf(matter)) };
+  }, [laid, matter, marginOverride, marginDefaults]);
   const printed = applied?.template ?? null;
   const printedPaper = applied?.paperSize ?? paperSize;
   const dropped = applied?.dropped ?? [];
@@ -190,6 +201,7 @@ export const useExport = (o: ExportOptions): ExportState => {
   const hindi = languageSettingsFor(matter);
   const pageNotes: string[] = [];
   if (dropped.length > 0) pageNotes.push(t('pages_draft.values_dropped'));
+  if (applied?.overrideDropped === true) pageNotes.push(t('export_panel.margin_dropped'));
   if (ownPaper?.size === 'custom' && !dropped.includes('paper')) {
     pageNotes.push(t('pages_draft.custom_paper', { width: String(ownPaper.widthMm), height: String(ownPaper.heightMm) }));
   }
