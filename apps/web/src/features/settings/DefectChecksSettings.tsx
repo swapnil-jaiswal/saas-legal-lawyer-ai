@@ -1,7 +1,7 @@
 // Registry defect checks: the built-in checks with a switch to turn each off, and the advocate's own checks, which
 // they can add, edit, switch off and delete. Own checks are reminders the advocate ticks in the checklist before
 // download; they are never automatic checks and never hold a download back. Every word comes from the catalogue.
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FC } from 'react'
 import type { DefectCheck } from '@arzi/core/courtFormat'
 import { DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData'
@@ -79,6 +79,25 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
   const [editDescription, setEditDescription] = useState('')
+  const editTitleRef = useRef<HTMLInputElement | null>(null)
+  const addTitleRef = useRef<HTMLInputElement | null>(null)
+  const editButtons = useRef(new Map<string, HTMLButtonElement>())
+  const lastEditingId = useRef<string | null>(null)
+
+  // Entering the edit form moves the keyboard into its title field; saving or cancelling returns focus to the Edit
+  // button the form came from, so focus never drops to the page body.
+  useEffect(() => {
+    if (editingId !== null) {
+      lastEditingId.current = editingId
+      editTitleRef.current?.focus()
+      return
+    }
+    const last = lastEditingId.current
+    if (last !== null) {
+      lastEditingId.current = null
+      editButtons.current.get(last)?.focus()
+    }
+  }, [editingId])
 
   const commit = (next: typeof settings): void => {
     if (isValidDefectSettings(next)) saveDefectSettings(next)
@@ -128,6 +147,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
         <ul style={styles.list} aria-label={t('defect_checks.list_label')}>
           {builtIns.map((check, index) => {
             const boxId = `${prefix}-builtin-${index}`
+            const detailId = `${boxId}-detail`
             return (
               <li key={check.id} style={styles.item}>
                 <div style={styles.row}>
@@ -136,6 +156,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
                     type="checkbox"
                     style={styles.box}
                     aria-label={check.question}
+                    aria-describedby={detailId}
                     checked={!settings.disabledBuiltIn.includes(check.id)}
                     onChange={(event) => {
                       commit(setBuiltInEnabled(settings, check.id, event.target.checked))
@@ -143,7 +164,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
                   />
                   <label htmlFor={boxId} style={styles.label}>
                     <span>{check.question}</span>
-                    <span className="muted" style={styles.detail}>{check.lookAt}</span>
+                    <span id={detailId} className="muted" style={styles.detail}>{check.lookAt}</span>
                   </label>
                 </div>
               </li>
@@ -160,23 +181,35 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
           {settings.own.map((check, index) => {
             const boxId = `${prefix}-own-${index}`
             const editing = editingId === check.id
+            const detailId = `${boxId}-detail`
+            const stateId = `${boxId}-state`
+            const ownDescription = check.description === '' ? stateId : `${detailId} ${stateId}`
+            const editTitleId = `${prefix}-edit-title-${index}`
+            const editErrorId = `${editTitleId}-error`
+            const editTitleMissing = editing && editTitle.trim() === ''
             return (
               <li key={check.id} style={styles.item}>
                 {editing ? (
                   <div>
-                    <label htmlFor={`${prefix}-edit-title-${index}`} style={styles.field}>
+                    <label htmlFor={editTitleId} style={styles.field}>
                       {t('defect_checks.title_label')}
                     </label>
                     <input
-                      id={`${prefix}-edit-title-${index}`}
+                      ref={editTitleRef}
+                      id={editTitleId}
                       type="text"
                       style={styles.input}
                       value={editTitle}
                       maxLength={MAX_OWN_TITLE}
+                      aria-invalid={editTitleMissing}
+                      aria-describedby={editTitleMissing ? editErrorId : undefined}
                       onChange={(event) => {
                         setEditTitle(event.target.value)
                       }}
                     />
+                    {editTitleMissing ? (
+                      <p id={editErrorId} role="alert" style={styles.error}>{t('defect_checks.title_required')}</p>
+                    ) : null}
                     <label htmlFor={`${prefix}-edit-desc-${index}`} style={styles.field}>
                       {t('defect_checks.description_label')}
                     </label>
@@ -193,7 +226,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
                       <button
                         type="button"
                         style={styles.button}
-                        disabled={editTitle.trim() === ''}
+                        disabled={editTitleMissing}
                         onClick={saveEdit}
                       >
                         {t('defect_checks.save')}
@@ -217,6 +250,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
                         type="checkbox"
                         style={styles.box}
                         aria-label={check.title}
+                        aria-describedby={ownDescription}
                         checked={check.enabled}
                         onChange={(event) => {
                           commit(setOwnCheckEnabled(settings, check.id, event.target.checked))
@@ -225,15 +259,19 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
                       <label htmlFor={boxId} style={styles.label}>
                         <span style={{ fontWeight: 600 }}>{check.title}</span>
                         {check.description === '' ? null : (
-                          <span className="muted" style={styles.detail}>{check.description}</span>
+                          <span id={detailId} className="muted" style={styles.detail}>{check.description}</span>
                         )}
                       </label>
                     </div>
-                    <span className="muted" style={styles.detail}>{t('defect_checks.enabled')}</span>
+                    <span id={stateId} className="muted" style={styles.detail}>{t('defect_checks.enabled')}</span>
                     <div style={styles.actions}>
                       <button
                         type="button"
                         style={styles.button}
+                        ref={(node) => {
+                          if (node === null) editButtons.current.delete(check.id)
+                          else editButtons.current.set(check.id, node)
+                        }}
                         aria-label={t('defect_checks.edit_title', { title: check.title })}
                         onClick={() => {
                           startEdit(check.id, check.title, check.description)
@@ -247,6 +285,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
                         aria-label={t('defect_checks.delete_title', { title: check.title })}
                         onClick={() => {
                           commit(deleteOwnCheck(settings, check.id))
+                          addTitleRef.current?.focus()
                         }}
                       >
                         {t('defect_checks.delete')}
@@ -265,11 +304,14 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
         {t('defect_checks.title_label')}
       </label>
       <input
+        ref={addTitleRef}
         id={`${prefix}-new-title`}
         type="text"
         style={styles.input}
         value={title}
         maxLength={MAX_OWN_TITLE}
+        aria-invalid={addError}
+        aria-describedby={addError ? `${prefix}-new-title-error` : undefined}
         onChange={(event) => {
           setTitle(event.target.value)
           if (addError) setAddError(false)
@@ -287,7 +329,9 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
           setDescription(event.target.value)
         }}
       />
-      {addError ? <p role="alert" style={styles.error}>{t('defect_checks.title_required')}</p> : null}
+      {addError ? (
+        <p id={`${prefix}-new-title-error`} role="alert" style={styles.error}>{t('defect_checks.title_required')}</p>
+      ) : null}
       <div style={styles.actions}>
         <button type="button" style={styles.button} onClick={add}>{t('defect_checks.add')}</button>
       </div>

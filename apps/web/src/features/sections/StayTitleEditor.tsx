@@ -38,6 +38,8 @@ const styles = {
 export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, override, onChange }) => {
   const t = useT()
   const headingId = useId()
+  const unknownId = `${headingId}-unknown`
+  const limitId = `${headingId}-limit`
   const [extraKey, setExtraKey] = useState(0)
   const lines = override === null ? defaultLines : override.lines
   const unknown = unknownStayTitlePlaceholders(lines)
@@ -69,11 +71,15 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
         {override === null ? t('stay_title.using_default') : t('stay_title.own')}
       </p>
 
-      {lines.map((line, index) => (
+      {lines.map((line, index) => {
+        const lineUnknown = unknownStayTitlePlaceholders([line]).length > 0
+        return (
         <div key={`${String(extraKey)}-${String(index)}`} style={styles.row}>
           <input
             type="text"
             aria-label={t('stay_title.line', { number: index + 1 })}
+            aria-invalid={lineUnknown}
+            aria-describedby={lineUnknown ? unknownId : undefined}
             value={line}
             maxLength={MAX_STAY_TITLE_LINE_LENGTH}
             onChange={(event) => {
@@ -92,10 +98,12 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
             {t('stay_title.remove', { number: index + 1 })}
           </button>
         </div>
-      ))}
+        )
+      })}
 
       <div style={styles.row}>
-        <button type="button" onClick={addLine} disabled={atLineLimit} style={styles.button}>
+        <button type="button" onClick={addLine} disabled={atLineLimit} style={styles.button}
+          aria-describedby={atLineLimit ? limitId : undefined}>
           {t('stay_title.add')}
         </button>
         {override === null ? null : (
@@ -104,13 +112,13 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
       </div>
 
       {atLineLimit ? (
-        <p role="status" className="muted" style={styles.warning}>
+        <p id={limitId} role="status" className="muted" style={styles.warning}>
           {t('stay_title.lines_limit', { max: MAX_STAY_TITLE_LINES })}
         </p>
       ) : null}
 
       {unknown.length === 0 ? null : (
-        <p role="status" className="muted" style={styles.warning}>
+        <p id={unknownId} role="status" className="muted" style={styles.warning}>
           {unknown.map((token) => t('stay_title.unknown_placeholder', { token })).join(' ')}
         </p>
       )}
