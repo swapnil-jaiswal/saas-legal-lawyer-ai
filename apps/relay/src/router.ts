@@ -546,12 +546,23 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
   // for its account alone: the refusal then belongs to a verified, approved advocate and to nobody else. No body is
   // read or kept here (the route already answered it), and with the admin off nothing is checked or written.
   if (adminOn && state.account === null && response.status === 413 && oversizeRefusalPath(req)) {
-    try {
-      const who = await identify(req, env, deps)
-      if (who.ok) state.account = who.account
-    } catch {
-      // A sign-in check that fails leaves the 413 answer as it is and tallies nothing.
-    }
+    // The answer never waits for this check (RV L2): it runs after the response, through waitUntil.
+    const nowMs = deps.now().getTime()
+    const waitUntil = waitUntilOf(deps)
+    // A copy for the tally: the caller may read the answer's body before this check finishes.
+    const answered = response.clone()
+    waitUntil(
+      (async () => {
+        try {
+          const who = await identify(req, env, deps)
+          if (!who.ok) return
+          noteOutcome({ adminOn, ledger: state.later, response: answered, account: who.account, nowMs, waitUntil })
+        } catch {
+          // A sign-in check that fails tallies nothing; the 413 has already been answered.
+        }
+      })(),
+    )
+    return response
   }
   // Fix AF-2 (Opus H1): an answer of a signed-in, allowed account only. A 401 with no token, a 404 on an unknown
   // path, a 405 and origin_not_allowed never sign anyone in, so they cost the ledger nothing.

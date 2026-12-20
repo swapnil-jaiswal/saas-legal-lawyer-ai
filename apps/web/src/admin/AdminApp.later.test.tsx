@@ -178,26 +178,28 @@ describe('AdminApp: later sections', () => {
     expect(screen.queryByText('Current: Office closed on Monday.')).toBeNull();
   });
 
-  it('a repeated announce answer (result repeat) also refreshes the stored announcement (AJ LOW 1)', async () => {
+  it('a repeated announce answer reads the stored announcement again instead of trusting its old text (RV L3)', async () => {
     const c = makeClient();
     const announce = vi.fn(repeatedAnnounce);
-    const l = makeLater({ errors: vi.fn(errorsAnnounced), announce });
+    const STORED = 'Stored by the latest change.';
+    const errors = vi.fn(errorsAnnounced)
+      .mockImplementationOnce(errorsAnnounced)
+      .mockImplementationOnce(async () => {
+        const first = await errorsAnnounced();
+        return first.ok ? { ...first, value: { ...first.value, announcement: { text: STORED } } } : first;
+      });
+    const l = makeLater({ errors, announce });
     render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
     const input = await screen.findByRole('textbox', { name: 'Announcement' });
     await waitFor(() => expect(input).toHaveValue(ANNOUNCED_TEXT));
     fireEvent.change(input, { target: { value: NEW_TEXT } });
-    fireEvent.change(screen.getByLabelText('Show until'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Set' }));
     await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
-    expect(announce.mock.calls[0]?.[0]).toMatchObject({ text: NEW_TEXT });
-    expect('until' in (announce.mock.calls[0]?.[0] as object)).toBe(false);
+    await waitFor(() => expect(errors).toHaveBeenCalledTimes(2));
     await userEvent.click(screen.getByRole('button', { name: 'Audit' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
     const reopened = await screen.findByRole('textbox', { name: 'Announcement' });
-    expect(reopened).toHaveValue(NEW_TEXT);
-    expect(screen.getByLabelText('Show until')).toHaveValue('');
-    expect(screen.queryByText(/Shown until/)).toBeNull();
-    expect(screen.queryByText('Current: Office closed on Monday.')).toBeNull();
+    await waitFor(() => expect(reopened).toHaveValue(STORED));
   });
 
   it('without the later client renders no Errors section, no Announcement form and asks for nothing', async () => {

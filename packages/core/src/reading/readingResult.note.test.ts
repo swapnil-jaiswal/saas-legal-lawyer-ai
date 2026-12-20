@@ -44,4 +44,16 @@ describe('readingNoteText, in the language it is asked for', () => {
     expect(followUp).toContain('Question: Was rent paid?')
     expect(followUp).toContain(readingResultWords['reading_result.heading.answer']?.hi ?? '')
   })
+
+  it('names all six review headings, with the empty line under each heading that holds no point (RV M1)', () => {
+    const review = readingNoteText('reply.pdf', result({ task: 'review',
+      points: [{ heading: 'admitted', text: 'The tenancy is admitted.', ref: { kind: 'page', n: 2 }, quote: QUOTE }] }))
+    const empty = readingResultWords['reading_result.heading_empty']?.en ?? ''
+    for (const heading of ['admitted', 'denied', 'unanswered', 'contradiction', 'missing_document', 'citation_to_check']) {
+      expect(review).toContain(readingResultWords[`reading_result.heading.${heading}`]?.en ?? 'missing key')
+    }
+    expect(review.split(empty)).toHaveLength(6)
+    // A summary keeps only the headings that hold a point.
+    expect(readingNoteText('judgment.pdf', result())).not.toContain(empty)
+  })
 })

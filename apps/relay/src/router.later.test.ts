@@ -276,9 +276,22 @@ describe('admin on: an oversize drafting or reading request is in the refusal hi
       ADMIN_ON, deps(fakeLedger(), pending))
     expect(res.status).toBe(413)
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe('payload_too_large')
+    // The sign-in check runs after the answer (waitUntil), and the tally it schedules is a second waitUntil.
+    await flush(pending)
     await flush(pending)
     expect(fake.noteOutcome).toHaveBeenCalledTimes(1)
     expect(fake.noteOutcome).toHaveBeenCalledWith({ day: DAY, code: 'payload_too_large', account: SUB })
+  })
+
+  it.each(['/v1/model', '/v1/reading'])('the oversize %s answer never waits for the sign-in check (a stalled allow-list read)', async (path) => {
+    const fake = fakeLater()
+    later.current = fake.ledger
+    const pending: Promise<unknown>[] = []
+    const stalled: AllowList = { isAllowed: () => new Promise<boolean>(() => undefined) }
+    const res = await handleRequest(req(path, { method: 'POST', token: GOOD_TOKEN, body: OVERSIZE }),
+      ADMIN_ON, { ...deps(fakeLedger(), pending), allowList: stalled })
+    expect(res.status).toBe(413)
+    expect(fake.noteOutcome).not.toHaveBeenCalled()
   })
 
   it.each(['/v1/model', '/v1/reading'])('an oversize %s request with no token, a bad token or an unlisted account is not tallied', async (path) => {
@@ -298,7 +311,7 @@ describe('admin on: an oversize drafting or reading request is in the refusal hi
       expect(res.status, ask.name).toBe(413)
       expect(((await res.json()) as { error: { code: string } }).error.code, ask.name).toBe('payload_too_large')
       await flush(pending)
-      expect(pending, ask.name).toHaveLength(0)
+      await flush(pending)
     }
     expect(fake.noteOutcome).not.toHaveBeenCalled()
   })

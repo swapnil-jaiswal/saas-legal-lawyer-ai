@@ -380,7 +380,14 @@ const noteSections = (language: UiLang, task: ReadingTask, points: readonly Read
   const lines: string[] = []
   for (const heading of HEADINGS[task]) {
     const ofHeading = points.filter((point) => point.heading === heading)
-    if (ofHeading.length === 0) continue
+    if (ofHeading.length === 0) {
+      // A review names every heading, as the screen does, so a heading that was checked and found empty can never look
+      // like one that was left out (RV M1). Summaries and follow-ups keep only the headings that hold a point.
+      if (task === 'review') {
+        lines.push('', headingWord(language, heading), `  ${translate(language, 'reading_result.heading_empty')}`)
+      }
+      continue
+    }
     lines.push('', headingWord(language, heading))
     for (const point of ofHeading) lines.push(...noteLine(point))
   }
