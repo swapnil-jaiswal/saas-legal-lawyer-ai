@@ -77,8 +77,8 @@ describe('citationReport: aliases and non-string input', () => {
 // ---- citationReport: empty, malformed and boundary input -------------------------------------------------------
 
 describe('citationReport: empty, malformed and boundary input', () => {
-  it.each(['', ' ', '   \t\n', '\u00A0', '\u200B', '\u200D', '...', '—', '🔥', 'निर्णय', 'The petition was dismissed on 4 April 2031.'])
-  ('returns null for empty or report-less input %j', (text) => {
+  it.each(['', ' ', '   \t\n', '\u00A0', '\u200B', '\u200D', '...', '—', '🔥', 'निर्णय', 'The petition was dismissed on 4 April 2031.'])(
+    'returns null for empty or report-less input %j', (text) => {
     expect(citationReport(text)).toBeNull()
   })
 
@@ -469,7 +469,7 @@ describe('normalizeCitation and citationKey: neutral and report formats under ho
       neutral(2036, 'AHC', 224293) + ' \u2013 5',
     ]) {
       const normalized = normalizeCitation(text)
-      expect(normalized, text).not.toBe(neutral(2036, 'AHC-224293') + ':5')
+      expect(normalized, text).not.toBe([2036, 'AHC-224293', 5].join(':'))
       expect(normalized, text).not.toContain('AHC-224293')
       expect(normalizeCitation(normalized), text).toBe(normalized)
     }
