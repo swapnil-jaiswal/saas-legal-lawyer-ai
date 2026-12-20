@@ -27,7 +27,9 @@ describe('backup with defect settings', () => {
     expect(read).toEqual(base())
   })
 
-  it('refuses damaged defect settings', async () => {
+  // Decision: a damaged defectChecks field is dropped on its own, not the whole backup, so the drafts and every
+  // other field still restore; this replaces the earlier refusal of the whole file.
+  it('drops damaged defect settings and restores everything else', async () => {
     for (const bad of [
       'junk', null, [], {}, { kind: 'other', version: 1, own: [], disabledBuiltIn: [] },
       { kind: 'arzi-defect-checks', version: 1, own: 'none', disabledBuiltIn: [] },
@@ -35,8 +37,11 @@ describe('backup with defect settings', () => {
         disabledBuiltIn: [] },
       { kind: 'arzi-defect-checks', version: 1, own: [], disabledBuiltIn: [7] },
     ]) {
-      const file = await encryptBackup(base({ defectChecks: bad as never }), PASSWORD, { iterations: 1000 })
-      await expect(decryptBackup(file, PASSWORD)).rejects.toMatchObject({ code: 'bad_format' })
+      const sent = base({ defectChecks: bad as never })
+      const file = await encryptBackup(sent, PASSWORD, { iterations: 1000 })
+      const read = await decryptBackup(file, PASSWORD)
+      expect(read.defectChecks).toBeUndefined()
+      expect(read).toEqual(base())
     }
   })
 })
