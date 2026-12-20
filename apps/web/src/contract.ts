@@ -4,6 +4,7 @@ import type { ErrorCode, HealthResponse, MeResponse } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { PaperChoice } from '@arzi/core/pageFormat';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { MergeDraftsFn, EnforceGroundingFn, GroundExtractionFn, AppendRevisionFn, BuildSectionRequestFn,
   IdentityFromMetaFn, CiteOccurrencesFn, PropositionForFn } from '@arzi/core/signatures';
 import type { OutgoingBodies, ModelResponse, ModelUsage, IkSearchResponse, IkMetaResponse, IkDocResponse,
@@ -149,11 +150,11 @@ export interface DraftsListProps { drafts: DraftMeta[]; today: IsoDate; onOpen(i
 export interface NewDraftSetPaper { paper?: PaperChoice; setName: string }
 // docTypeChoices: the definitions the new-draft form offers, in the order given (petition first). Absent or empty: the
 // version 1 form, with no picker and no docType in what onCreate receives. defaultDocType: chosen to begin with; the
-// first choice when absent. setPaperFor: asked again whenever the type changes; a paper picked by the advocate wins
-// over it, and travels in ownPaper so the draft can keep it beside the copy of the set.
-export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId; ownPaper?: PaperSize; draftLanguage?: 'en' | 'hi'; templateId?: string }): void;
+// first choice when absent. setPaperFor: asked again whenever the type or court template changes; a paper picked by
+// the advocate wins over it, and travels in ownPaper so the draft can keep it beside the copy of the set.
+export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId; ownPaper?: PaperSize; draftLanguage?: 'en' | 'hi'; templateId?: CourtTemplateId }): void;
   defaultPaperSize?: PaperSize; docTypeChoices?: DocTypeChoice[]; defaultDocType?: DocTypeId; t?: T;
-  setPaperFor?(docType: DocTypeId | undefined): NewDraftSetPaper | null }
+  setPaperFor?(docType: DocTypeId | undefined, templateId?: CourtTemplateId): NewDraftSetPaper | null }
 export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number }>;
   persistence: PersistState; onRequestPersistence(): void }
 // Drive sync for one signed-in account: apps/web/src/app/syncSession.ts exports createSyncSession: CreateSyncSession.

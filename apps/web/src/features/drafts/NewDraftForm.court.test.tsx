@@ -4,8 +4,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { translate } from '@arzi/core/i18n';
+import { translate, UI_CATALOGUE } from '@arzi/core/i18n';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { DocTypeChoice } from '../../contractNext';
+import type { NewDraftFormProps } from '../../contract';
 import { NewDraftForm } from './NewDraftForm';
 
 const CHOICES: DocTypeChoice[] = [
@@ -58,11 +60,38 @@ describe('NewDraftForm and the court template', () => {
     expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty('templateId');
   });
 
+  it('types the template id as the known court template ids only', () => {
+    type OnCreateInput = Parameters<NewDraftFormProps['onCreate']>[0];
+    const shown: OnCreateInput = { title: 'Invented Delhi writ', paperSize: 'A4', templateId: 'delhi-hc' };
+    const id: CourtTemplateId = 'delhi-hc';
+    expect(shown.templateId).toBe(id);
+    // @ts-expect-error an unknown template id is refused by the form contract
+    const unknown: OnCreateInput = { title: 'Invented Delhi writ', paperSize: 'A4', templateId: 'delhi' };
+    expect(unknown.templateId).toBe('delhi');
+  });
+
   it('reads the court labels in Hindi when the catalogue is bound to Hindi', () => {
     const hi = (key: string, params?: Record<string, string | number>): string => translate('hi', key, params);
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} t={hi} />);
-    const group = screen.getByRole('group', { name: hi('stagesix_home.court.label') });
-    expect(within(group).getByRole('radio', { name: hi('stagesix_home.court.lucknow') })).toBeChecked();
-    expect(within(group).getByRole('radio', { name: hi('stagesix_home.court.delhi_hc') })).toBeInTheDocument();
+    const group = screen.getByRole('group', { name: 'न्यायालय' });
+    expect(within(group).getByRole('radio', { name: 'लखनऊ बेंच (अनंतिम)' })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: 'दिल्ली उच्च न्यायालय' })).toBeInTheDocument();
+  });
+
+  it('has real Hindi entries for every court label key', () => {
+    const keys = ['stagesix_home.court.label', 'stagesix_home.court.lucknow', 'stagesix_home.court.delhi_hc'] as const;
+    for (const key of keys) {
+      const entry = UI_CATALOGUE[key];
+      expect(entry, key).toBeDefined();
+      if (entry === undefined) continue;
+      expect(entry.hi, key).toMatch(/[\u0900-\u097F]/);
+      expect(entry.hi, key).not.toBe(entry.en);
+      expect(entry.hi, key).not.toBe(key);
+      expect(translate('hi', key), key).not.toBe(translate('en', key));
+      expect(translate('hi', key), key).not.toBe(key);
+    }
+    expect(translate('hi', 'stagesix_home.court.label')).toBe('न्यायालय');
+    expect(translate('hi', 'stagesix_home.court.lucknow')).toBe('लखनऊ बेंच (अनंतिम)');
+    expect(translate('hi', 'stagesix_home.court.delhi_hc')).toBe('दिल्ली उच्च न्यायालय');
   });
 });

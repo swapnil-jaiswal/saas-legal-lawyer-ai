@@ -4,6 +4,7 @@ import type { PaperSize } from '@arzi/core/types';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { COURT_TEMPLATES, DEFAULT_TEMPLATE, PAPER_OPTIONS } from '@arzi/core/template';
 import { DEFAULT_COURT_TEMPLATE_ID, DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
@@ -82,7 +83,7 @@ type TypeChoice = 'petition' | 'stay' | 'other';
 
 // The court templates a writ petition may be filed in. Lucknow Bench is first and the default, so a draft that keeps
 // it writes no template id at all. The labels come from the catalogue in English and Hindi.
-const COURT_CHOICES: readonly { id: string; labelKey: string }[] = [
+const COURT_CHOICES: readonly { id: CourtTemplateId; labelKey: string }[] = [
   { id: DEFAULT_COURT_TEMPLATE_ID, labelKey: 'stagesix_home.court.lucknow' },
   { id: DELHI_HC_COURT_TEMPLATE_ID, labelKey: 'stagesix_home.court.delhi_hc' },
 ];
@@ -215,7 +216,7 @@ export const NewDraftForm = ({
   const [ownLanguage, setOwnLanguage] = useState<'en' | 'hi' | null>(null);
   const draftLanguage = ownLanguage ?? defaultDraftLanguage;
   // The court template of a writ petition, Lucknow Bench to begin with. Stay and other documents keep no court choice.
-  const [courtTemplate, setCourtTemplate] = useState<string>(DEFAULT_COURT_TEMPLATE_ID);
+  const [courtTemplate, setCourtTemplate] = useState<CourtTemplateId>(DEFAULT_COURT_TEMPLATE_ID);
   const showCourt = docType === undefined || docType === 'petition';
 
   const pickType = (choice: TypeChoice): void => {
@@ -237,7 +238,9 @@ export const NewDraftForm = ({
 
   // The paper the default set of the chosen type prints on, asked again on every change of the type. Until the
   // advocate picks a paper this is the paper the control shows; a set that prints on its own size has no radio here.
-  const setPaper = setPaperFor === undefined ? null : setPaperFor(docType);
+  const setPaper = setPaperFor === undefined
+    ? null
+    : setPaperFor(docType, showCourt ? courtTemplate : DEFAULT_COURT_TEMPLATE_ID);
   const setSize = setPaper?.paper?.size;
   const setNamed = setSize === undefined || setSize === 'custom' ? null : setSize;
   const setOwnSize = setPaper?.paper !== undefined && setSize === 'custom' ? setPaper.paper : null;

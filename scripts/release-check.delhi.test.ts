@@ -54,6 +54,20 @@ describe('Delhi High Court template release check', () => {
     expect(stylesXml).toContain('w:sz w:val="28"');
     expect(stylesXml).toContain('w:line="360"');
 
+    // The stay application of the same sample prints the Delhi court heading and Delhi wording, with no blank court
+    // or bench placeholder lines and none of the Lucknow wording.
+    const stayDir = join(expected, 'clean', 'stay', 'word');
+    expect(readdirSync(stayDir)).toContain('document.xml');
+    const stayXml = readFileSync(join(stayDir, 'document.xml'), 'utf8');
+    expect(stayXml).not.toContain('LUCKNOW');
+    expect(stayXml).not.toContain('Civil Misc. Stay Application');
+    const stayRuns = [...stayXml.matchAll(/<w:t>([\s\S]*?)<\/w:t>/g)].map((match) => match[1]!.trim());
+    const titleAt = stayRuns.indexOf('IN THE HIGH COURT OF DELHI AT NEW DELHI');
+    expect(titleAt).toBeGreaterThanOrEqual(0);
+    expect(stayRuns.slice(titleAt, titleAt + 3)).toEqual([
+      'IN THE HIGH COURT OF DELHI AT NEW DELHI', 'C.M. Application No. __________', 'In re:',
+    ]);
+
     // A second run over the stored XML is clean: the same template and sample give the same bytes.
     const again = await mod.runReleaseCheck({ build: realBuild, template: delhiTemplate, samples, expected });
     expect(again.ok).toBe(true);

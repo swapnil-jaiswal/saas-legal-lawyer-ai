@@ -7,5 +7,7 @@ import registryDefects from './templateData/registry-defects.v1.json';
 
 export const DEFAULT_COURT_TEMPLATE_ID = 'default' as const;
 export const DELHI_HC_COURT_TEMPLATE_ID = 'delhi-hc' as const;
+/** Every court template id the shipped catalogue holds. */
+export type CourtTemplateId = typeof DEFAULT_COURT_TEMPLATE_ID | typeof DELHI_HC_COURT_TEMPLATE_ID;
 export const COURT_TEMPLATE_DATA: readonly unknown[] = [courtDefault, courtDelhi];
 export const DEFECT_CHECKLIST_DATA: unknown = registryDefects;
