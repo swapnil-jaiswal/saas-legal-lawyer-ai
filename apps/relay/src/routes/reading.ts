@@ -143,7 +143,7 @@ function parseRequest(value: unknown): ReadingRequest | null {
   if (value.focus !== undefined) {
     if (typeof value.focus !== 'string') return null
     const trimmed = value.focus.trim()
-    if (trimmed.length === 0 || value.focus.length > MAX_FOCUS_CHARS) return null
+    if (trimmed.length === 0 || trimmed.length > MAX_FOCUS_CHARS) return null
     focus = trimmed
   }
   // One masked UUID, the same for every call of this document; never a name, and never a file name.

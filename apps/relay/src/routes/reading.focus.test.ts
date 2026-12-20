@@ -172,6 +172,13 @@ describe('POST /v1/reading with an optional focus', () => {
     expect((await send(h, summary({ focus: 'f'.repeat(MAX_FOCUS_CHARS) }))).status).toBe(200)
   })
 
+  it('accepts a space-padded focus whose trimmed text is within MAX_FOCUS_CHARS and stores it trimmed', async () => {
+    const h = harness()
+    const trimmed = 'g'.repeat(MAX_FOCUS_CHARS)
+    expect((await send(h, summary({ focus: `  ${trimmed}  ` }))).status).toBe(200)
+    expect(userOf(upstream(h))).toContain(`The advocate's case concerns: ${trimmed}.`)
+  })
+
   it('without a focus the user message and schema are exactly today\'s', async () => {
     const h = harness()
     expect((await send(h, summary())).status).toBe(200)
