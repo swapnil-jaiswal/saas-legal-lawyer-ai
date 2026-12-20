@@ -32,6 +32,11 @@ const codePointLength = (text: string): number => {
   return count
 }
 
+// A paragraph number is a positive whole number in ASCII digits: never zero, negative, fractional or Devanagari.
+const isParagraphNumber = (value: string): boolean =>
+  value !== '' && value.length <= MAX_MANUAL_PARAGRAPH && !LINE_BREAKS.test(value)
+  && /^[0-9]+$/.test(value) && /[1-9]/.test(value)
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -39,6 +44,7 @@ const LINE_BREAKS = /[\n\r\u2028\u2029]/
 const HASH = /^[0-9a-f]{64}$/
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 // A link carries no control character, no spacing character (edge or embedded) and no invisible format mark.
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point of this check
 const UNSAFE_URL_CHAR = /[\u0000-\u001f\u007f-\u009f\s\u200b-\u200f\u202a-\u202e\u2060\ufeff]/
 // The form trims ordinary spaces around a field; tabs and other controls are left for the checks below to refuse.
 const trimSpaces = (value: string): string => value.replace(/^ +| +$/g, '')
@@ -66,10 +72,8 @@ export const validateManualConfirmation = (raw: unknown): ManualConfirmationVerd
   const passage = typeof raw.passage === 'string' ? raw.passage.trim() : ''
   if (passage === '') return { ok: false, problem: 'passage' }
   if (codePointLength(passage) > MAX_MANUAL_PASSAGE) return { ok: false, problem: 'passage_too_long' }
-  const paragraphNumber = typeof raw.paragraphNumber === 'string' ? raw.paragraphNumber.trim() : ''
-  if (paragraphNumber === '' || paragraphNumber.length > MAX_MANUAL_PARAGRAPH || LINE_BREAKS.test(paragraphNumber)) {
-    return { ok: false, problem: 'paragraph' }
-  }
+  const paragraphNumber = typeof raw.paragraphNumber === 'string' ? trimSpaces(raw.paragraphNumber) : ''
+  if (!isParagraphNumber(paragraphNumber)) return { ok: false, problem: 'paragraph' }
   const sourceUrl = typeof raw.sourceUrl === 'string' ? trimSpaces(raw.sourceUrl) : ''
   if (!isHttpsSourceUrl(sourceUrl)) return { ok: false, problem: 'source_url' }
   if (raw.affirmed !== true) return { ok: false, problem: 'not_affirmed' }
@@ -91,8 +95,8 @@ export const manualConfirmationRecord = async (authorityId: string, entry: Manua
 const cleanRecord = (raw: unknown): ManualConfirmationRecord | null => {
   if (!isObject(raw)) return null
   if (typeof raw.authorityId !== 'string' || raw.authorityId.trim() === '' || raw.authorityId.length > 1024) return null
-  const paragraphNumber = typeof raw.paragraphNumber === 'string' ? raw.paragraphNumber.trim() : ''
-  if (paragraphNumber === '' || paragraphNumber.length > MAX_MANUAL_PARAGRAPH || LINE_BREAKS.test(paragraphNumber)) return null
+  const paragraphNumber = typeof raw.paragraphNumber === 'string' ? trimSpaces(raw.paragraphNumber) : ''
+  if (!isParagraphNumber(paragraphNumber)) return null
   const sourceUrl = typeof raw.sourceUrl === 'string' ? trimSpaces(raw.sourceUrl) : ''
   if (!isHttpsSourceUrl(sourceUrl)) return null
   if (typeof raw.passageHash !== 'string' || !HASH.test(raw.passageHash)) return null
