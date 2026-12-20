@@ -38,6 +38,11 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   const [foot, setFoot] = useState<FootOffset>(() => readFootOffset())
   const footRef = useRef(foot)
   footRef.current = foot
+  // The foot-bar cell: a phone with the bar at its foot and the keyboard closed. CSS places the circle in the cell
+  // (12 px above the bar's top edge); every other screen keeps the floating mic as before.
+  const cell = phone && !foot.keyboard && foot.px > 0
+  // The nav's reserved centre cell for the mic (AppLayout reserves it while the body carries data-dictate-cell).
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
   const [nudge, setNudge] = useState<false | 'no_box' | 'not_a_box'>(false)
   const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // The draft is in front (App.tsx sets document.body.dataset.draftFront): never draw the mic on Due, Backup or
@@ -111,6 +116,38 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     }
   }, [draftFront])
 
+  // DM-2: only when the mic is actually in the phone cell does the layout reserve the fifth cell and the page keep
+  // the smaller cell clearance (layout.css). Keyboard open, a short landscape window or a screen under 300 px keep
+  // the floating mic and the base clearance.
+  const drawn = bar !== null && draftFront
+  useEffect(() => {
+    if (!drawn || !cell) return undefined
+    document.body.dataset.dictateCell = 'on'
+    return () => {
+      delete document.body.dataset.dictateCell
+    }
+  }, [drawn, cell])
+
+  // DM-2: portal the mic into the nav's slot (between Drafts and Backup) so focus order and the navigation landmark
+  // match the screen. The slot comes and goes with the body mark; watch for it and re-target the portal.
+  useEffect(() => {
+    if (!cell) {
+      setSlot(null)
+      return undefined
+    }
+    const find = (): HTMLElement | null =>
+      document.querySelector<HTMLElement>('.app-layout__nav > [data-dictate-cell="true"]')
+    const sync = (): void => {
+      const next = find()
+      setSlot((prev) => (prev === next ? prev : next))
+    }
+    sync()
+    if (typeof MutationObserver !== 'function') return undefined
+    const watch = new MutationObserver(sync)
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dictate-cell'] })
+    return () => watch.disconnect()
+  }, [cell])
+
   useEffect(
     () => () => {
       if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current)
@@ -160,14 +197,13 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
   if (bar === null || typeof document === 'undefined' || !draftFront) return null
 
   const writing = bar.phase === 'writing'
-  // The foot-bar cell: a phone with the bar at its foot and the keyboard closed. CSS places the circle in the cell
-  // (12 px above the bar's top edge); every other screen keeps the floating mic as before.
-  const cell = phone && !foot.keyboard && foot.px > 0
   const style = cell
-    ? undefined
+    ? ({ bottom: `${foot.px - 44}px` } as CSSProperties)
     : ({
         bottom: foot.px > 0 ? `${foot.px + 12}px` : 'calc(12px + env(safe-area-inset-bottom, 0px))',
       } as CSSProperties)
+  // Undo and the nudge share the strip above the circle; while Undo is shown the nudge stays in the live region only.
+  const showNudge = nudge !== false && !(cell && showUndo)
   const nudgeText =
     nudge === 'not_a_box' ? t('dictation.mic.not_a_box') : t(touch ? 'dictation.mic.no_box_touch' : 'dictation.mic.no_box')
   // The foot Undo names the box it undoes, so on a phone the header's "Undo insert" and this one differ.
@@ -188,7 +224,7 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
       <p className="visually-hidden" role="status">
         {nudge !== false ? nudgeText : ''}
       </p>
-      {nudge !== false ? (
+      {showNudge ? (
         <p className="dictation-mic__nudge" aria-hidden="true">
           {nudgeText}
         </p>
@@ -252,5 +288,18 @@ export const DictationMicButton: FC<DictationMicButtonProps> = ({ describedBy })
     </div>
   )
 
-  return createPortal(mic, document.body)
+  // DM-2: in the cell the mic is drawn inside the nav's slot (the navigation landmark and the focus order match the
+  // screen); the visible cell word is in the slot too, in the flow, so a taller bar keeps the 12 px raise. Elsewhere
+  // the mic stays at the end of <body> as before.
+  const inSlot = cell && slot !== null
+  const target = inSlot ? slot : document.body
+  const node = inSlot ? (
+    <>
+      {mic}
+      <span className="dictation-mic__cell-word" aria-hidden="true">
+        {t('dictation.button.dictate')}
+      </span>
+    </>
+  ) : mic
+  return createPortal(node, target)
 }

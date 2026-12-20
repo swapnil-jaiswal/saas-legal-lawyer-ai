@@ -40,11 +40,11 @@ function useWideFrame(): boolean {
   return useSyncExternalStore(subscribeWide, wideSnapshot, () => true);
 }
 
-// DM-1: while a draft with Dictate is in front on a phone, the foot bar reserves a centre cell for the mic. The mic
-// (features/dictation/DictationMicButton) marks the body with data-dictation-mic="on" while it is drawn; the layout
-// reads that mark and adds the empty cell, no dictation state moving into the frame.
+// DM-2: the foot bar reserves a centre cell only while the mic is actually in the cell. The mic
+// (features/dictation/DictationMicButton) marks the body with data-dictate-cell="on" when a phone's bar is at its
+// foot and the keyboard is closed; the layout reads that mark and adds the empty cell, no dictation state in the frame.
 const readDictateCell = (): boolean =>
-  typeof document !== 'undefined' && document.body.dataset.dictationMic === 'on';
+  typeof document !== 'undefined' && document.body.dataset.dictateCell === 'on';
 
 function useDictateCell(): boolean {
   const [on, setOn] = useState<boolean>(readDictateCell);
@@ -61,7 +61,7 @@ function useDictateCell(): boolean {
             }
           })
         : null;
-    watch?.observe(document.body, { attributes: true, attributeFilter: ['data-dictation-mic'] });
+    watch?.observe(document.body, { attributes: true, attributeFilter: ['data-dictate-cell'] });
     return () => watch?.disconnect();
   }, []);
   return on;
@@ -97,7 +97,7 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
   const navRef = useRef<HTMLElement>(null);
   const wide = useWideFrame();
   const dictateCellOn = useDictateCell();
-  // A phone with a draft's Dictate drawn: the bar keeps its four views and reserves the centre cell (third of five).
+  // A phone with the mic in the bar's centre cell: the bar keeps its four views and reserves the centre cell (third of five).
   const dictateCell = !wide && dictateCellOn;
 
   // On a phone the views stick to the foot of the window. A field that takes the focus behind them is moved up
@@ -120,7 +120,9 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
       const box = target.getBoundingClientRect();
       const barTop = bar.getBoundingClientRect().top;
       if (box.height > barTop - 16) return;
-      const under = box.bottom - barTop + 8;
+      // DM-2: while the foot mic is drawn it stands raised 12 px above the bar, so the field keeps 16 px from its rise.
+      const clearance = document.body.dataset.dictationMic === 'on' ? 16 : 8;
+      const under = box.bottom - barTop + clearance;
       if (under > 0) window.scrollBy(0, under);
     };
     document.addEventListener('focusin', clear);
@@ -136,7 +138,7 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
         return (
           <Fragment key={item.id}>
             {dictateCell && index === Math.floor(nav.length / 2) ? (
-              <span className="app-layout__nav-slot" data-dictate-cell="true" aria-hidden="true" />
+              <span className="app-layout__nav-slot" data-dictate-cell="true" />
             ) : null}
             <button
               type="button"

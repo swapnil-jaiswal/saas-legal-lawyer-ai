@@ -207,9 +207,14 @@
     border-top: 1px solid var(--line);
   }
 
-  /* DM-1: the bar reserves the centre cell for the foot mic while a draft's Dictate is drawn: five equal cells. */
+  /* DM-1/DM-2: the bar reserves the centre cell for the foot mic while the mic is in the cell: five equal cells.
+     The slot stacks the mic (fixed, out of flow) and the cell word (in flow), so a wrapped word grows the bar. */
   .app-layout__nav > .app-layout__nav-slot {
+    display: flex;
     flex: 1 1 0;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
     min-width: 0;
   }
 
@@ -490,11 +495,19 @@
   }
 }
 
-/* The round foot mic (features/dictation/DictationMicButton, body[data-dictation-mic="on"] while it is shown) sits
-   raised 12 px above the foot bar (DM-1) and can cover the lower part of a focused box. The scrolling main area keeps
-   room at its foot for the bar, its raise and 16 px over. */
+/* The round foot mic (features/dictation/DictationMicButton, body[data-dictation-mic="on"] while it is shown) can
+   cover the lower part of a focused box. The scrolling main area keeps room at its foot for the mic, its offset and
+   16 px over. Where the mic floats (tablet, wide screens, a phone too small for the sticky bar, the keyboard mic) it
+   is 72 px tall. DM-2: only while the mic is actually in the phone's foot-bar cell (data-dictate-cell="on") is the
+   bar's 56 px cell used, inside the phone width rule. */
 body[data-dictation-mic="on"] .app-layout .app-layout__main {
-  --foot-mic-height: 56px;
+  --foot-mic-height: 72px;
   --foot-mic-offset: 12px;
   padding-bottom: calc(var(--foot-mic-height) + var(--foot-mic-offset) + 16px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 639.98px) {
+  body[data-dictate-cell="on"] .app-layout .app-layout__main {
+    --foot-mic-height: 56px;
+  }
 }

@@ -410,13 +410,13 @@ body[data-dictation-bar="open"] .dictation-mic {
   overflow-wrap: anywhere;
 }
 
-/* DM-1: on a phone the mic is the centre cell of the foot bar (apps/web/src/ui/AppLayout.tsx reserves the slot while
-   the body carries data-dictation-mic="on"): a 56 px navy circle raised 12 px above the bar's top edge, centred in
-   the cell, with its word under it inside the bar. The bar is 56 px tall with a 1 px top border; the container's
-   bottom stands 13 px above the safe-area line, so the circle's top sits 12 px above the bar's top edge. */
+/* DM-1/DM-2: on a phone the mic is the centre cell of the foot bar (apps/web/src/ui/AppLayout.tsx reserves the slot
+   while the body carries data-dictate-cell="on"): a 56 px navy circle raised 12 px above the bar's top edge, centred
+   in the cell, with its word under it inside the bar. The inline bottom (foot.px - 44) keeps the circle's top 12 px
+   above the measured bar height, so the raise holds with large text or a wrapped word. The visible word is the slot's
+   flow child (.dictation-mic__cell-word); it is at the phone type floor, like a nav word, and may wrap to two lines. */
 @media (max-width: 639.98px) {
   .dictation-mic--cell {
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 13px);
     gap: 0;
   }
 
@@ -427,20 +427,34 @@ body[data-dictation-bar="open"] .dictation-mic {
     overflow: visible;
   }
 
+  /* The word inside the circle names the button for screen readers only; the visible cell word stands in the slot. */
   .dictation-mic--cell .dictation-mic__label {
     position: absolute;
-    top: calc(100% - 1px);
-    left: 50%;
-    transform: translateX(-50%);
-    max-width: 80px;
-    color: var(--ink-soft);
-    font-size: 0.6875rem;
-    font-weight: 500;
-    line-height: 12px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
     white-space: nowrap;
   }
 
-  /* Undo insert and the nudge stand just above the bar, never over the Dictate circle. */
+  /* The word under the circle, in the nav slot's flow. The 43 px top clears the circle's lower part below the bar's
+     1 px border (56 px circle - 12 px raise - 1 px border); 14 px text on two lines grows the bar and the circle
+     follows foot.px. Same weight and colour as .app-layout__nav-word. */
+  .dictation-mic__cell-word {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 43px 2px 6px;
+    color: var(--ink-soft);
+    font-size: var(--small-text, 13px);
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  /* Undo insert and the nudge stand just above the bar, never over the Dictate circle. The nudge keeps its full
+     sentence width (max-content, capped by its max-width) instead of shrinking to a one-word column. */
   .dictation-mic--cell .dictation-mic__undo,
   .dictation-mic--cell .dictation-mic__nudge {
     position: absolute;
@@ -449,6 +463,10 @@ body[data-dictation-bar="open"] .dictation-mic {
     left: 50%;
     bottom: calc(100% + 8px);
     transform: translateX(-50%);
+  }
+
+  .dictation-mic--cell .dictation-mic__nudge {
+    width: max-content;
   }
 }
 
