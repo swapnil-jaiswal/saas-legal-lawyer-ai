@@ -808,13 +808,14 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
           }
         }
         const nameOfOutput = (index: number): string => {
-          const madeName = outputs[index]?.fileName;
-          if (typeof madeName === 'string' && madeName.trim() !== '') return madeName;
           if (usedSettings.onePerApplication) {
+            const madeName = outputs[index]?.fileName;
+            if (typeof madeName === 'string' && madeName.trim() !== '') return madeName;
             const groupKey = groupKeys[index];
             if (groupKey !== undefined) {
               return groupKey === MAIN_PART_KEY ? draftTitle : applicationLabel(groupKey);
             }
+            return draftTitle;
           }
           return usedSettings.oneFile ? draftTitle : partNameOf(usedRows[index]);
         };
