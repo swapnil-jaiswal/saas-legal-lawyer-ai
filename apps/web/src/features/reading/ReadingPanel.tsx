@@ -7,9 +7,8 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, FC, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
 import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
-import { maskQuestion } from '@arzi/core/reading/docMask'
-import { previewMask } from '@arzi/core/masking'
 import type { MaskMap } from '@arzi/core/masking'
+import { previewMask } from '@arzi/core/masking'
 import type { ReadingPanelProps } from '../../contractReading'
 import type { T } from '../../contractNext'
 import { useUiLang } from '../../i18n/language'
@@ -17,6 +16,8 @@ import { monthUsedUp, readingShared } from '../../app/useReading'
 import { Icon } from '../../ui/Icon'
 import { EmptyState } from '../../ui/EmptyState'
 import { FileButton } from '../../ui/FileButton'
+import { maskFocus } from '../../reading/focusMask'
+import type { FocusMask } from '../../reading/focusMask'
 
 const MAX_MB = Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))
 
@@ -330,30 +331,40 @@ export function ReadingPanel({
   const refTooLong = refShown !== null
     && refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS
   const unmaskedWords = [...(shown?.unmaskedHits ?? []), ...(refShown?.unmaskedHits ?? [])]
-  const stillUnmasked = unmaskedWords.length > 0
   const nothingToSend = (shown !== null && shown.pages.length === 0) || (refShown !== null && refShown.pages.length === 0)
   // One tick covers both papers: the short names and the numbers of the second paper are listed with the first's.
   const surnames = [...new Set([...surnamesIn(shown), ...surnamesIn(refShown)])]
   const warningPages = [...(shown?.pages ?? []), ...(refShown?.pages ?? [])]
   const numberWarnings = numberWarningsIn(warningPages, refShown?.maskMap ?? shown?.maskMap ?? EMPTY_MASK_MAP)
-  const checked = useChecked(shown === null || surnames.length + numberWarnings.length === 0 ? null
-    : JSON.stringify([task, surnames, numberWarnings, shown.pages, refShown === null ? null : refShown.pages, shownRev]))
   // A document whose failed run was the last one may be tried again on the last unit of the month, with a new tick.
   const retrySame = shared.retryDoc !== null && shared.retryDoc === doc
-  // The focus as it will go out, masked with the preview's own map: shown with the pages, never kept here.
+  // The focus as it will go out, masked with the preview's own map and read through the full result: its doubtful
+  // words, visible name parts and number warnings are shown with the pages and need the same tick.
   const focusText = focus.trim()
   const previewMap = refShown?.maskMap ?? shown?.maskMap
-  let shownFocus: string | null = null
+  let focusMaskResult: FocusMask | null = null
   if (task === 'summary' && focusText !== '' && previewMap !== undefined) {
     try {
-      shownFocus = maskQuestion(focusText, previewMap).text
+      focusMaskResult = maskFocus(focusText, previewMap)
     } catch {
-      shownFocus = null
+      focusMaskResult = null
     }
   }
+  const shownFocus = focusMaskResult?.masked ?? null
+  const focusDoubtful = focusMaskResult?.doubtful ?? []
+  const focusVisible = focusMaskResult?.visibleParts ?? []
+  const focusWarnings = focusMaskResult?.warnings ?? []
+  const focusUnmasked = focusMaskResult?.unmaskedHits ?? []
+  const focusTooLong = focusMaskResult?.tooLong === true
+  const focusWarned = focusDoubtful.length + focusVisible.length + focusWarnings.length > 0
+  const shownUnmasked = [...unmaskedWords, ...focusUnmasked]
+  const stillUnmasked = shownUnmasked.length > 0
+  const checked = useChecked(shown === null || (surnames.length + numberWarnings.length === 0 && !focusWarned) ? null
+    : JSON.stringify([task, surnames, numberWarnings, shown.pages, refShown === null ? null : refShown.pages, shownRev,
+      focusText, shownFocus, focusDoubtful, focusVisible, focusWarnings]))
   const refReady = task !== 'review' || refDoc === null || refShown !== null
   const canConfirm = doc !== null && shown !== null && refReady && !stillUnmasked && !nothingToSend && !overLimit
-    && !refOverLimit && !refTooLong && !waiting && (!monthSpent || retrySame) && !checked.waits
+    && !refOverLimit && !refTooLong && !focusTooLong && !waiting && (!monthSpent || retrySame) && !checked.waits
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
     const chosen = event.target.files?.[0] ?? null
@@ -577,7 +588,11 @@ export function ReadingPanel({
                 value={focus}
                 aria-describedby={ids.focusHint}
                 disabled={waiting}
-                onChange={(event) => setFocus(event.target.value)}
+                onChange={(event) => {
+                  setFocus(event.target.value)
+                  // A changed focus is no longer the one shown and ticked: Preview must be opened again.
+                  if (shown !== null || refShown !== null) dropShown()
+                }}
               />
               <span id={ids.focusHint} style={hintStyle}>
                 {t('reading.focus_hint', { max: MAX_FOCUS_CHARS })}
@@ -688,7 +703,7 @@ export function ReadingPanel({
                 {t('reading.what_is_sent')}
               </h3>
               {stillUnmasked ? (
-                <p className="callout callout--warn" style={alertStyle}>{t('reading.unmasked', { words: unmaskedWords.join(', ') })}</p>
+                <p className="callout callout--warn" style={alertStyle}>{t('reading.unmasked', { words: shownUnmasked.join(', ') })}</p>
               ) : null}
               {surnames.length > 0 ? (
                 <div className="callout callout--warn" style={regionStyle} role="group" aria-label={t('reading.surname_heading')}>
@@ -710,10 +725,32 @@ export function ReadingPanel({
                   </ul>
                 </div>
               ) : null}
+              {focusTooLong ? (
+                <p role="alert" className="callout callout--danger" style={alertStyle}>{t('reading.error.focus_too_long')}</p>
+              ) : null}
               {shownFocus !== null ? (
                 <div>
                   <p style={pageLabelStyle}>{t('reading.focus_preview')}</p>
                   <p style={maskedTextStyle}>{shownFocus}</p>
+                  {focusDoubtful.length > 0 ? (
+                    <p className="callout callout--warn" style={lineStyle}>
+                      {t('reading.focus_warn.doubtful', { words: focusDoubtful.join(', ') })}
+                    </p>
+                  ) : null}
+                  {focusVisible.length > 0 ? (
+                    <p className="callout callout--warn" style={lineStyle}>
+                      {t('reading.focus_warn.visible', { words: focusVisible.join(', ') })}
+                    </p>
+                  ) : null}
+                  {focusWarnings.length > 0 ? (
+                    <ul className="callout callout--warn" aria-label={t('masking.warnings_label')} style={listStyle}>
+                      {focusWarnings.map((kind) => (
+                        <li style={lineStyle} key={kind}>
+                          {t(kind === 'phone' ? 'reading.focus_warn.phone' : 'reading.focus_warn.aadhaar_like')}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               ) : null}
               {shown.pages.length === 0 ? (
