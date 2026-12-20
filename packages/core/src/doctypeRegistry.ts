@@ -204,7 +204,8 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
           else if (kind !== 'yes_no') out.push(fault(at(p, 'question'), 'not a yes/no question'))
         }
         boolField(out, at(p, 'answer'), variant.answer)
-        strField(out, at(p, 'title'), variant.title)
+        if (!isStr(variant.title)) out.push(fault(at(p, 'title'), 'not a string'))
+        else if (variant.title.trim() === '') out.push(fault(at(p, 'title'), 'empty'))
       })
     }
   }

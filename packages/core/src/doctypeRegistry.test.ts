@@ -189,7 +189,8 @@ describe('buildRegistry and definitionById', () => {
     expect(r.definitions).toEqual([])
     expect(r.rejected).toEqual([
       { index: 0, errors: ['invalid doctype: questions.0.kind (unexpected value)'] },
-      { index: 1, errors: ['invalid doctype: titleVariants.0.answer (not a boolean)'] },
+      { index: 1, errors: ['invalid doctype: titleVariants.0.question (not a yes/no question)',
+        'invalid doctype: titleVariants.0.answer (not a boolean)'] },
     ])
   })
 })
