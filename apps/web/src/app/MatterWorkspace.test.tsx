@@ -832,7 +832,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     // the stored mark back, byte for byte (ParagraphEditor.citeTokens tests).
     expect(box.value).toBe(PARA.replace('{{cite:a1#ps1}}', '{{cite:1}}'));
     // One editor for the paragraph on the whole Draft screen: the hidden card holds none.
-    expect(Array.from(document.querySelectorAll('textarea')).filter((el) => el.value === PARA)).toHaveLength(1);
+    expect(Array.from(document.querySelectorAll('textarea')).filter((el) => el.value === PARA.replace('{{cite:a1#ps1}}', '{{cite:1}}'))).toHaveLength(1);
     expect(within(sheet()).queryByRole('button', { name: /^Edit paragraph/ })).toBeNull();
     await act(async () => {
       fireEvent.keyDown(box, { key: 'Escape' });
