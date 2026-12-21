@@ -179,14 +179,16 @@ function checkPayload(payload: unknown): BackupPayload {
   // Settings travel with the file, optional so older backups open as before. The report order is cleaned when it is
   // restored. Like the defect checks, a damaged optional settings block (not an object) or report order (not a list
   // of text) is dropped on its own: the drafts and every other field are still worth restoring.
-  if (clean.settings !== undefined) {
-    if (!isPlainObject(clean.settings)) {
+  const settings = clean.settings
+  if (settings !== undefined) {
+    if (!isPlainObject(settings)) {
       delete clean.settings
     } else {
-      const reportOrder = clean.settings.reportOrder
+      const reportOrder = settings.reportOrder
       if (reportOrder !== undefined && (!Array.isArray(reportOrder) || reportOrder.some((entry) => typeof entry !== 'string'))) {
-        clean.settings = { ...clean.settings }
-        delete clean.settings.reportOrder
+        const copied = { ...settings }
+        delete copied.reportOrder
+        clean.settings = copied
       }
     }
   }
