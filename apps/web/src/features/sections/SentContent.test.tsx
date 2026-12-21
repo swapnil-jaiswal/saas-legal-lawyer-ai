@@ -8,6 +8,9 @@ import type { MatterBodyV1, Paragraph, SectionDraft } from '@arzi/core/matter';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { buildMaskMapFromParties, maskDeep } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { translate } from '@arzi/core/i18n';
+import { docQuestionName } from '../doctype/docTypeName';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { SentContent, TECHNICAL_KEYS } from './SentContent';
 
@@ -372,5 +375,58 @@ describe('SentContent', () => {
     expect(screen.getByRole('heading', { name: 'माँगी गई राहत' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'अंतरिम राहत' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'यह भी भेजा जाएगा' })).toBeInTheDocument();
+  });
+
+  it('shows every document-type question in the language the question box shows, all 19 types', () => {
+    const hiT = (key: string): string => translate('hi', key);
+    const enT = (key: string): string => translate('en', key);
+    for (const definition of ALL_DEFINITIONS) {
+      const answers = definition.questions.map((question) => ({
+        question: question.label,
+        answer: question.kind === 'yes_no' ? 'Yes' : 'Invented typed answer',
+      }));
+      const json = JSON.stringify({ task: 'draft_section', docType: definition.id, matter: { answers } });
+      const hindi = renderHindi(<SentContent json={json} />);
+      const shownHindi = hindi.container.textContent ?? '';
+      for (const question of definition.questions) {
+        const label = docQuestionName(definition.id, question, hiT);
+        const answer = question.kind === 'yes_no' ? hiT('doctype.answer.yes') : 'Invented typed answer';
+        expect(shownHindi, `${definition.id}.${question.key} in Hindi`).toContain(`${label} — ${answer}`);
+      }
+      expect(hindi.container.textContent).not.toContain('Invented question');
+      hindi.unmount();
+      const english = render(<SentContent json={json} />);
+      const shownEnglish = english.container.textContent ?? '';
+      for (const question of definition.questions) {
+        const label = docQuestionName(definition.id, question, enT);
+        const answer = question.kind === 'yes_no' ? 'Yes' : 'Invented typed answer';
+        expect(shownEnglish, `${definition.id}.${question.key} in English`).toContain(`${label} — ${answer}`);
+      }
+      english.unmount();
+    }
+  });
+
+  it('shows the Hindi question and Yes/No word while keeping the answer as typed and the sent json English', () => {
+    const hi = (key: string): string => translate('hi', key);
+    const json = JSON.stringify({
+      task: 'draft_section', docType: 'substitution_application',
+      matter: {
+        answers: [
+          { question: 'Which party has died?', answer: 'Which party has died?' },
+          { question: 'Is setting aside of abatement also sought?', answer: 'Yes' },
+          { question: 'A question from an older draft', answer: 'An old stored answer' },
+        ],
+      },
+    });
+    renderHindi(<SentContent json={json} />);
+    expect(screen.getByText(`${hi('doctype.question.deceased_party')} — Which party has died?`))
+      .toBeInTheDocument();
+    expect(screen.getByText(`${hi('doctype.question.setting_aside_abatement')} — ${hi('doctype.answer.yes')}`))
+      .toBeInTheDocument();
+    expect(screen.getByText('A question from an older draft — An old stored answer')).toBeInTheDocument();
+    // The body that will be sent still holds the English question label and the stored Yes.
+    expect(json).toContain('"question":"Which party has died?"');
+    expect(json).toContain('"answer":"Yes"');
+    expect(json).not.toContain(hi('doctype.question.deceased_party'));
   });
 });

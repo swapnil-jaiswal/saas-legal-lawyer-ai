@@ -428,3 +428,45 @@ for (const condition of [
     expect(world.escaped, 'no real network').toEqual([]);
   });
 }
+
+test('the Hindi send preview shows the question box labels while the request keeps the English labels', async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await startHindi(page, 'काल्पनिक हिंदी पूर्वावलोकन');
+  await enterPartiesAndFactsHi(page, world);
+  await answerQuestionsHi(page, { court: COURT_LINE, suitNumber: SUIT_NUMBER });
+  await openSectionCardsHi(page);
+  const card = page.getByRole('region', { name: sectionHi('Brief facts'), exact: true });
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: hi('stagesix_paper.draft_section'), exact: true }).click();
+  const preview = page.getByRole('region', { name: hi('sections.preview.heading') });
+  await expect(preview).toBeVisible();
+  const shown = await preview.innerText();
+  const lines = shown.split('\n').map((line) => line.replace(/·$/, '').trim());
+  const answerFor = (label: string): string => {
+    const line = lines.find((one) => one.startsWith(`${label} — `));
+    expect(line, `preview line for ${label}`).toBeDefined();
+    return (line ?? '').slice(`${label} — `.length);
+  };
+  const filed = answerFor(questionHi('filed_under'));
+  const court = answerFor(questionHi('court'));
+  const suit = answerFor(questionHi('suit_number'));
+  expect(filed, 'filed under answer').toBe(INJUNCTION_FILED_UNDER_DEFAULT);
+  expect(shown, 'no English Filed under label').not.toContain('Filed under (section, order or rule, and the Act)');
+  const tick = preview.getByRole('checkbox');
+  if (await tick.count() > 0) await tick.first().check();
+  await preview.getByRole('button', { name: hi('sections.preview.confirm') }).click();
+  await expect.poll(() => world.sent.filter((sent) => sent.path === '/v1/model'
+    && sent.body.includes('"task":"draft_section"')).length).toBe(1);
+  const sent = world.sent.filter((entry) => entry.path === '/v1/model'
+    && entry.body.includes('"task":"draft_section"'));
+  const body = JSON.parse(sent[0]?.body ?? '{}') as {
+    matter?: { answers?: { question: string; answer: string }[] };
+  };
+  const answers = body.matter?.answers ?? [];
+  expect(answers).toContainEqual({
+    question: 'Filed under (section, order or rule, and the Act)', answer: filed,
+  });
+  expect(answers).toContainEqual({ question: 'Court', answer: court });
+  expect(answers).toContainEqual({ question: 'Suit number and date of filing', answer: suit });
+  expect(world.escaped, 'no real network').toEqual([]);
+});
