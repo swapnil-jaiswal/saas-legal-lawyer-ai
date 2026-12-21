@@ -222,7 +222,7 @@ export function spendOnSettle(values: ReadonlyMap<string, unknown>, account: Acc
   const day = indiaDayOf(nowMs)
   if (day === null) throw new RangeError('invalid date')
   if (Object.hasOwn(days, day)) {
-    days[day] = addAmount(days[day], a)
+    days[day] = addAmount(days[day] ?? 0, a)
   } else if (Object.keys(days).length < SPEND_SPLIT_DAYS_MAX) {
     days[day] = a
   }
@@ -237,7 +237,7 @@ export function spendOnSettle(values: ReadonlyMap<string, unknown>, account: Acc
     },
     days,
   }
-  return new Map([[byKey, nextBy], [splitKey, nextSplit]])
+  return new Map<string, unknown>([[byKey, nextBy], [splitKey, nextSplit]])
 }
 
 /** Release: give the reservation back from the advocate's month money and its paper tally. */
