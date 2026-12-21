@@ -47,6 +47,7 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.application.amendment_application': { en: 'Amendment application', hi: 'संशोधन आवेदन' },
   'pdf_join.application.substitution_application': { en: 'Substitution application', hi: 'प्रतिस्थापन आवेदन' },
   'pdf_join.application.interim_relief_application': { en: 'Interim relief application', hi: 'अंतरिम राहत आवेदन' },
+  'pdf_join.application.injunction_application': { en: 'Application for temporary injunction', hi: 'अस्थायी निषेधाज्ञा आवेदन' },
 
   // The order, by drag or by the keyboard, and the two ways it can be wrong.
   'pdf_join.order': { en: 'Order in the joined file', hi: 'जुड़ी फ़ाइल में क्रम' },

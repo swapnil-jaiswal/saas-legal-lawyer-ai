@@ -90,6 +90,73 @@ const INTERIM_LAYOUT = [
   { kind: 'part', part: 'advocate_block', sectionId: null },
 ] as const
 
+
+// The provision the injunction application is filed under. Wording confirmed by the consulting lawyer on 21 December
+// 2026: Roman numerals are right and Section 151 is optional. The advocate may edit or clear it in the question box.
+export const INJUNCTION_FILED_UNDER_DEFAULT =
+  'Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908'
+
+// A suit is filed in a district or civil court, so this application names plaintiff and defendant, not the
+// applicant and opposite party of an application in a pending High Court case.
+const INJUNCTION_SIDES = [
+  { role: 'petitioner', label: 'Plaintiff' },
+  { role: 'respondent', label: 'Defendant' },
+] as const
+
+const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
+  { ...FILED_UNDER, defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT,
+    guidance: 'Section 151 is optional; it asks the court to use its inherent power.' },
+  { key: 'court', label: 'Court', interviewKey: null, required: true },
+  // Neutral-placeholder rule forbids the word "year"; the example of a suit number includes its year in the value.
+  { key: 'suit_number', label: 'Suit number and date of filing', interviewKey: null, required: true },
+  { key: 'subject_matter', label: 'What is the property or subject matter?', interviewKey: null },
+  { key: 'act_restrained', label: 'What act is to be restrained?', interviewKey: null },
+  { key: 'ex_parte_ad_interim', label: 'Is an ex parte ad interim order sought?', interviewKey: null,
+    kind: 'yes_no',
+    guidance: 'If an ex parte order is sought, state the reasons for not giving notice first (the proviso to Rule 3).' },
+  { key: 'urgency', label: 'Why is the injunction urgent?', interviewKey: 'urgency' },
+]
+
+// The injunction application follows the four tests of Order XXXIX and ends with a supporting affidavit. The urgency
+// and ex parte relief section is optional and prints only when it holds text.
+const INJUNCTION_SECTIONS = [
+  { key: 'brief_facts', title: 'Brief facts', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [] },
+  { key: 'prima_facie_case', title: 'Prima facie case', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [], blocksWhenEmpty: true },
+  { key: 'balance_of_convenience', title: 'Balance of convenience', source: 'model', sworn: false, required: true,
+    requiresFacts: true, contextFrom: [], blocksWhenEmpty: true },
+  { key: 'irreparable_injury', title: 'Irreparable injury', source: 'model', sworn: false, required: true,
+    requiresFacts: true, contextFrom: [], blocksWhenEmpty: true },
+  { key: 'urgency_and_ex_parte_relief', title: 'Urgency and ex parte relief', source: 'model', sworn: false, required: false,
+    requiresFacts: true, contextFrom: [], printOnlyWithText: true },
+  { key: 'injunction_prayer', title: 'Prayer', source: 'model', sworn: false, required: true, requiresFacts: true,
+    contextFrom: [] },
+  { key: 'application_affidavit', title: 'Affidavit in support', source: 'model', sworn: true, required: true,
+    requiresFacts: true,
+    contextFrom: ['brief_facts', 'prima_facie_case', 'balance_of_convenience', 'irreparable_injury',
+      'urgency_and_ex_parte_relief'] },
+] as const
+const INJUNCTION_NUMBERING = {
+  brief_facts: { group: 'brief_facts', style: 'arabic' },
+  prima_facie_case: { group: 'prima_facie_case', style: 'arabic' },
+  balance_of_convenience: { group: 'balance_of_convenience', style: 'arabic' },
+  irreparable_injury: { group: 'irreparable_injury', style: 'arabic' },
+  urgency_and_ex_parte_relief: { group: 'urgency_and_ex_parte_relief', style: 'arabic' },
+  injunction_prayer: { group: 'injunction_prayer', style: 'arabic' },
+  application_affidavit: { group: 'application_affidavit', style: 'arabic' },
+}
+const INJUNCTION_LAYOUT = [
+  { kind: 'part', part: 'cause_title', sectionId: null },
+  { kind: 'model', section: 'brief_facts' },
+  { kind: 'model', section: 'prima_facie_case' },
+  { kind: 'model', section: 'balance_of_convenience' },
+  { kind: 'model', section: 'irreparable_injury' },
+  { kind: 'model', section: 'urgency_and_ex_parte_relief' },
+  { kind: 'model', section: 'injunction_prayer' },
+  { kind: 'model', section: 'application_affidavit' },
+  { kind: 'part', part: 'verification_block', sectionId: null, closes: 'application_affidavit' },
+  { kind: 'part', part: 'advocate_block', sectionId: null },
+] as const
+
 export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
     kind: 'arzi-doctype', version: 1, id: 'misc_application', title: 'Miscellaneous application',
@@ -128,5 +195,13 @@ export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
     family: 'application', forum: 'high_court', confirmed: false, parent: null,
     parties: SIDES, sections: INTERIM_SECTIONS, layout: INTERIM_LAYOUT,
     questions: INTERIM_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INTERIM_NUMBERING,
+  },
+  {
+    kind: 'arzi-doctype', version: 1, id: 'injunction_application', title: 'Application for temporary injunction',
+    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    parties: INJUNCTION_SIDES, sections: INJUNCTION_SECTIONS, layout: INJUNCTION_LAYOUT,
+    questions: INJUNCTION_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INJUNCTION_NUMBERING,
+    titleHeading: true,
+    causeTitleQuestions: { court: 'court', suitNumber: 'suit_number' },
   },
 ]

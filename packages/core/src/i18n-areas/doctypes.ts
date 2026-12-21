@@ -30,6 +30,10 @@ export const doctypeWords: UiCatalogue = {
     en: 'Interim relief application',
     hi: 'अंतरिम राहत आवेदन (Interim relief application)',
   },
+  'doctype.title.injunction_application': {
+    en: 'Application for temporary injunction',
+    hi: 'अस्थायी निषेधाज्ञा आवेदन (Application for temporary injunction)',
+  },
   'doctype.title.notice_tpa_106': {
     en: 'Notice under section 106 of the Transfer of Property Act',
     hi: 'संपत्ति अंतरण अधिनियम की धारा 106 का नोटिस (Notice under section 106 of the Transfer of Property Act)',
@@ -64,6 +68,10 @@ export const doctypeWords: UiCatalogue = {
   'doctype.short.interim_relief_application': {
     en: 'Interim relief',
     hi: 'अंतरिम राहत (Interim relief)',
+  },
+  'doctype.short.injunction_application': {
+    en: 'Injunction',
+    hi: 'निषेधाज्ञा (Injunction)',
   },
   'doctype.short.notice_tpa_106': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
   'doctype.short.notice_ni_138': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
@@ -189,6 +197,38 @@ export const doctypeWords: UiCatalogue = {
   'doctype.question.interim_relief': {
     en: 'What interim relief is sought?',
     hi: 'क्या अंतरिम राहत माँगी गई है? (What interim relief is sought?)',
+  },
+  'doctype.question.injunction_application.court': {
+    en: 'Court',
+    hi: 'न्यायालय (Court)',
+  },
+  'doctype.question.injunction_application.suit_number': {
+    en: 'Suit number and date of filing',
+    hi: 'वाद संख्या और दाख़िला तिथि (Suit number and date of filing)',
+  },
+  'doctype.guidance.injunction_application.filed_under': {
+    en: 'Section 151 is optional; it asks the court to use its inherent power.',
+    hi: 'धारा 151 वैकल्पिक है; यह न्यायालय से उसकी अंतर्निहित शक्ति का प्रयोग करने को कहती है। (Section 151 is optional; it asks the court to use its inherent power.)',
+  },
+  'doctype.question.subject_matter': {
+    en: 'What is the property or subject matter?',
+    hi: 'संपत्ति या विषय-वस्तु क्या है? (What is the property or subject matter?)',
+  },
+  'doctype.question.act_restrained': {
+    en: 'What act is to be restrained?',
+    hi: 'किस कार्य से रोक माँगी गई है? (What act is to be restrained?)',
+  },
+  'doctype.question.ex_parte_ad_interim': {
+    en: 'Is an ex parte ad interim order sought?',
+    hi: 'क्या एकपक्षीय अंतरिम आदेश माँगा गया है? (Is an ex parte ad interim order sought?)',
+  },
+  'doctype.question.injunction_application.urgency': {
+    en: 'Why is the injunction urgent?',
+    hi: 'निषेधाज्ञा क्यों तात्कालिक है? (Why is the injunction urgent?)',
+  },
+  'doctype.guidance.injunction_application.ex_parte_ad_interim': {
+    en: 'If an ex parte order is sought, state the reasons for not giving notice first (the proviso to Rule 3).',
+    hi: 'यदि एकपक्षीय आदेश माँगा गया है, तो पहले नोटिस न देने के कारण लिखें (नियम 3 का परंतुक)। (If an ex parte order is sought, state the reasons for not giving notice first (the proviso to Rule 3).)',
   },
   // Questions whose label differs from another type sharing the same key.
   'doctype.question.first_appeal.earlier_proceedings': {
