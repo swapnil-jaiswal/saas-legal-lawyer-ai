@@ -7,6 +7,7 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
+import { KNOWN_PUBLIC_PLACE_PHRASES, publicBodyWordAt } from '@arzi/core/publicBodies';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 
 // Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear: "Hindu
@@ -23,44 +24,27 @@ const LEGAL_WORDS: ReadonlySet<string> = new Set([
 const ORGANISATION_WORDS: ReadonlySet<string> = new Set([
   'bank', 'banks', 'corporation', 'authority', 'government', 'govt', 'state', 'states', 'union', 'india', 'indian',
   'limited', 'ltd', 'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council',
-  'ministry', 'department', 'insurance', 'university', 'institute', 'institution', 'committee', 'society', 'trust',
-  'municipal', 'municipality', 'panchayat', 'police',
+  'ministry', 'department', 'directorate', 'bureau', 'insurance', 'assurance', 'insurer', 'university', 'institute',
+  'institution', 'committee', 'society', 'trust', 'municipal', 'municipality', 'panchayat', 'police',
 ]);
 export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([...LEGAL_WORDS, ...ORGANISATION_WORDS]);
-// Single-word states, union territories and major cities that may stand in a public body's name ("Punjab National
-// Bank"). A word outside these, the paper words and the office words is read as a person's name.
-const PUBLIC_PLACES: ReadonlySet<string> = new Set(`
-  andhra pradesh arunachal assam bihar chhattisgarh goa gujarat haryana himachal jharkhand karnataka kerala madhya
-  maharashtra manipur meghalaya mizoram nagaland odisha orissa punjab rajasthan sikkim tamil nadu telangana tripura
-  uttar uttarakhand bengal delhi chandigarh jammu kashmir ladakh lakshadweep puducherry pondicherry andaman nicobar
-  dadra haveli daman diu mumbai bombay kolkata calcutta chennai madras bengaluru bangalore hyderabad ahmedabad pune
-  surat jaipur lucknow kanpur nagpur indore thane bhopal visakhapatnam patna vadodara ghaziabad ludhiana agra nashik
-  faridabad meerut rajkot varanasi srinagar amritsar prayagraj allahabad ranchi coimbatore jabalpur gwalior
-  vijayawada jodhpur madurai raipur kota guwahati solapur bareilly noida gurugram gurgaon aurangabad mysuru mysore
-  thiruvananthapuram kochi cochin ernakulam dehradun shimla panaji imphal shillong aizawl kohima gangtok agartala
-  itanagar dispur bhubaneswar cuttack blair kavaratti new old greater
-`.trim().split(/\s+/u));
-// Connectors and qualifiers of a body's name that name no person: "Life Insurance Corporation", "Northern Railway
-// Board", "Reserve Bank of India".
-const ORGANISATION_QUALIFIERS: ReadonlySet<string> = new Set([
-  'of', 'the', 'and', 'for', 'at', 'in', 'on', 'to', 'by', 'life', 'north', 'south', 'east', 'west', 'northern',
-  'southern', 'eastern', 'western', 'reserve',
-]);
-const normalWord = (word: string): string => word.toLowerCase().replace(/[^a-z]/gu, '');
+// The states, cities, office words, bank and insurer names a public body's name may hold live in one shared list
+// (@arzi/core/publicBodies), the same one the register mask reads, so the two paths cannot drift apart.
+const normalWord = (word: string): string => word.toLowerCase().match(/[\p{L}\p{M}]+/gu)?.join('') ?? '';
 /** True when every word of the run belongs to a public body's name and at least one is an office word. */
 const publicOrganisationWords = (words: readonly string[]): boolean =>
   words.some((word) => ORGANISATION_WORDS.has(word))
-  && words.every((word) => LEGAL_WORDS.has(word) || ORGANISATION_WORDS.has(word) || PAPER_WORDS.has(word)
-    || PUBLIC_PLACES.has(word) || ORGANISATION_QUALIFIERS.has(word));
+  && words.every((word, index) => LEGAL_WORDS.has(word) || PAPER_WORDS.has(word) || publicBodyWordAt(words, index));
 /** True when a run names or contains a statute, forum or public body rather than a person. */
 export const isLegalOrInstitutionRun = (run: string): boolean => {
   const words = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
-  return words.some((word) => LEGAL_WORDS.has(word)) || publicOrganisationWords(words);
+  // An office word in the run sends the whole run to the every-word check, so a neighbouring legal word ("court")
+  // never lets a person's name in an office phrase through ("Ramesh Kelvar Trust Court").
+  if (words.some((word) => ORGANISATION_WORDS.has(word))) return publicOrganisationWords(words);
+  return words.some((word) => LEGAL_WORDS.has(word));
 };
 // States and cities written in two words, which the name check reads as a first name and a surname.
-const KNOWN_PLACES: ReadonlySet<string> = new Set(['andhra pradesh', 'arunachal pradesh', 'himachal pradesh',
-  'madhya pradesh', 'uttar pradesh', 'tamil nadu', 'west bengal', 'new delhi', 'old delhi', 'greater noida',
-  'greater mumbai', 'navi mumbai', 'port blair', 'andaman nicobar', 'dadra nagar haveli', 'daman diu']);
+const KNOWN_PLACES: ReadonlySet<string> = KNOWN_PUBLIC_PLACE_PHRASES;
 // Ordinary words of offices, posts and court papers. None of them is a first name or a surname, and a run stays in
 // clear only when every word of it is here: "Show Cause Notice" does, "Hotel Manager Ramesh Verma" does not.
 const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant additional address administrative
@@ -97,17 +81,28 @@ export const isPlaceOrPaperRun = (run: string): boolean => {
   const own = words.filter((word) => !PAPER_WORDS.has(word) && !INSTITUTION_ENDS.has(word));
   return own.length === 0 || (own.length === 1 && INSTITUTION_ENDS.has(words[words.length - 1] ?? ''));
 };
+// A Devanagari name before an English office word ("सरिता Trust") is not a two-word Hindi run, which is all
+// suggestHindiNames offers; the name is still a person's name and is hidden.
+const HINDI_BEFORE_OFFICE = new RegExp(
+  `(\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*(?:\\s+\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*){0,3})`
+  + `\\s+(?:${[...ORGANISATION_WORDS].sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}])`, 'giu');
+const hindiBeforeOffice = (text: string): string[] =>
+  [...text.matchAll(HINDI_BEFORE_OFFICE)].map((match) => match[1] ?? '').filter((name) => name !== '');
 /** The runs of person names, the legal and institutional phrases left in clear. A run followed by a legal word
  *  ("Negotiable Instruments" before "Act") is part of the phrase, not a name. */
 const personNameRuns = (text: string): string[] => {
-  const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text)];
+  const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
+    ...hindiBeforeOffice(text)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const pattern = new RegExp(`${escaped}\\s+(\\p{L}+)`, 'gu');
     const runWords = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
+    const hasOffice = runWords.some((word) => ORGANISATION_WORDS.has(word));
     for (const match of text.matchAll(pattern)) {
       const next = normalWord(match[1] ?? '');
-      if (next !== '' && (LEGAL_WORDS.has(next)
+      // A legal word after an office phrase does not exempt it: "Ramesh Kelvar Trust" before "Court" is still a
+      // person's name, while "Negotiable Instruments" before "Act" stays part of the statute.
+      if (next !== '' && ((LEGAL_WORDS.has(next) && !hasOffice)
         || (ORGANISATION_WORDS.has(next) && publicOrganisationWords(runWords)))) return true;
     }
     return false;

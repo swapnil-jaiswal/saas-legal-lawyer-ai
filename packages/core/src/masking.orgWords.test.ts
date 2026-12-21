@@ -26,4 +26,40 @@ describe('an organisation phrase behind through', () => {
     const text = `${office} replied.`;
     expect(mask(text, map)).toBe(text);
   });
+
+  it.each([
+    'Uttar Pradesh Power Corporation', 'Lucknow Development Authority', 'Delhi Jal Board',
+    'Delhi Development Authority', 'Rajasthan State Road Transport Corporation', 'Bank of Baroda',
+    'Canara Bank', 'New India Assurance', 'Oriental Insurance', 'Bar Council of India',
+    'State Bank of India', 'Allahabad Bank', 'Board of Revenue', 'Life Insurance Corporation of India',
+    'Punjab National Bank', 'Central Board of Secondary Education',
+    'New India Assurance Company Limited', 'Oriental Insurance Company Limited',
+    'Greater Noida Industrial Development Authority', 'Nainital Bank', 'HDFC Bank', 'ICICI Bank Limited',
+    'Central Bureau of Investigation', 'Food Corporation of India', 'Indian Oil Corporation',
+    'Directorate of Enforcement', 'Power Grid Corporation', 'Bharat Petroleum Corporation',
+    'Oriental Bank of Commerce', 'Nagar Nigam',
+  ])('keeps the real public body "%s" in clear', (office) => {
+    const map = buildMaskMapFromParties(register(`M/s Zorvan Traders through ${office}`));
+    const text = `${office} replied.`;
+    expect(mask(text, map)).toBe(text);
+  });
+
+  it.each(['Ramesh Kelvar Trust', 'Sunita Dorawat Company', 'Kelvar Trust', 'Ramesh Kelvar Trust Court',
+    'Power Nigam'])('still hides the person in "%s" behind through', (org) => {
+    const map = buildMaskMapFromParties(register(`M/s Zorvan Traders through ${org}`));
+    const text = `${org} replied.`;
+    const masked = mask(text, map);
+    expect(masked).not.toMatch(/Ramesh|Kelvar|Sunita|Dorawat|Power Nigam/);
+    expect(masked).not.toBe(text);
+    expect(unmask(masked, map)).toBe(text);
+  });
+
+  it.each(['सरिता Trust', 'सरिता देवी Trust', 'सरिता Bank'])('registers and masks the Hindi name in "%s"', (org) => {
+    const map = buildMaskMapFromParties(register(`M/s Zorvan Traders through ${org}`));
+    const text = `${org} replied.`;
+    const masked = mask(text, map);
+    expect(masked).not.toContain('सरिता');
+    expect(masked).toMatch(/\[\[PARTY_\d+\]\]/);
+    expect(unmask(masked, map)).toBe(text);
+  });
 });

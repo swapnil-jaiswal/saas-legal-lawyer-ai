@@ -1,4 +1,5 @@
 import type { Party } from './matter';
+import { PUBLIC_PLACES, allPublicBodyWords } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap { entries: MaskEntry[] }
@@ -957,26 +958,17 @@ const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natur
 /** A role that is also a given name: "through its Pradhan, X" but "through his father Pradhan Kumar". */
 const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'driver']);
 /** Words that only a public body or an office has in its name. "Nigam" is not one of them: it is a common surname. */
-const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|boards|corporation|corporations|university|college|committee|committees|commission|commissions|commissioner|parishad|municipal|municipality|railways?|force|sabha|samiti|bank|banks|trust|trusts|company|companies|limited|ltd|society|societies|institute|institution|council|authority|panchayat)(?!\p{L})/iu;
-// Words a public body's name may hold. A name in front of an office word that holds any other word is a person's
-// name ("Ramesh Kelvar Board") and stays hidden; only a public body ("Northern Railway Board") is left in clear.
-const PUBLIC_BODY_WORDS: ReadonlySet<string> = new Set(`
-  union india indian state states government govt ministry department deptt dept directorate office officer board boards
-  corporation corporations university college committee committees commission commissions commissioner council councils
-  authority authorities municipal municipality panchayat panchayati parishad sabha samiti railways railway force forces
-  bank banks trust trusts company companies limited ltd society societies institute institution police public central
-  national regional zonal district division circle branch north south east west northern southern eastern western new
-  old greater reserve life education basic secondary higher technical medical health family welfare affairs finance
-  revenue home works irrigation power energy defence labour labor transport forest excise food civil supplies
-  agriculture cooperative rural urban development shiksha personnel law justice information technology human rights
-  women child children social tribal scheduled castes tribes environment water housing industrial commerce trade tax
-  taxes income customs goods services corporate nagar nigam tehsil of the and for at in on to by
-`.trim().split(/\s+/u));
-/** True when the name is a public body: an office word with every other word a public-body word. */
+const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|bureau|bureaus|office|board|boards|corporation|corporations|university|college|committee|committees|commission|commissions|commissioner|parishad|municipal|municipality|railways?|force|sabha|samiti|bank|banks|insurance|assurance|insurer|insurers|trust|trusts|company|companies|limited|ltd|society|societies|institute|institution|council|authority|panchayat)(?!\p{L})/iu;
+/**
+ * True when the name is a public body: an office word, and every word (Unicode letters, so a Hindi word is never
+ * dropped) one the shared public-body list allows. "Nagar Nigam" is a body; "Power Nigam" and "सरिता Trust" are not.
+ */
 const isPublicBody = (name: string): boolean => {
-  if (!INSTITUTION.test(name)) return false;
-  const words = name.toLowerCase().match(/[a-z]+/gu) ?? [];
-  return words.length > 0 && words.every((word) => PUBLIC_BODY_WORDS.has(word));
+  const words = name.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  if (words.length === 0 || !allPublicBodyWords(words)) return false;
+  return words.some((word, index) => INSTITUTION.test(word)
+    || (word === 'nigam' && index > 0
+      && ((words[index - 1] ?? '') === 'nagar' || PUBLIC_PLACES.has(words[index - 1] ?? ''))));
 };
 /** Roles of a private person: a single word behind one of them is a name, not a place. */
 const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;
@@ -1024,13 +1016,16 @@ const throughIn = (typed: string): string[] =>
       const isRole = (word: string): boolean =>
         word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
       const all = [...words];
+      const whole = plainName(all.join(' ')).replace(AND_OTHERS, '');
       while (titled === null && words.length > 0 && isRole(words[0] ?? '')) words.shift();
       const before = all[all.length - words.length - 1];
       if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
       // One bare word after a comma is a place or a department ("through Collector, Unnao").
       const place = index > 0 && titled === null && !isPrivate && !/\s/u.test(name);
-      return longEnough(name) && !place && (titled !== null || !isPublicBody(name)) ? [name] : [];
+      // The whole piece is checked too: role stripping takes "Bank of Baroda" down to "Baroda", which alone names no
+      // office.
+      return longEnough(name) && !place && (titled !== null || (!isPublicBody(name) && !isPublicBody(whole))) ? [name] : [];
     });
   });
 

@@ -130,6 +130,41 @@ describe('legal and institutional phrases in document-type answers', () => {
     expect((unmaskDeep({ text: hidden.text }, map) as { text: string }).text).toBe(text);
   });
 
+  it.each([
+    'Uttar Pradesh Power Corporation', 'Lucknow Development Authority', 'Delhi Jal Board',
+    'Delhi Development Authority', 'Rajasthan State Road Transport Corporation', 'Bank of Baroda',
+    'Canara Bank', 'New India Assurance', 'Oriental Insurance', 'Bar Council of India',
+    'State Bank of India', 'Allahabad Bank', 'Board of Revenue', 'Life Insurance Corporation of India',
+    'Punjab National Bank', 'Central Board of Secondary Education',
+    'New India Assurance Company Limited', 'Oriental Insurance Company Limited',
+    'Greater Noida Industrial Development Authority', 'Nainital Bank', 'HDFC Bank', 'ICICI Bank Limited',
+    'Central Bureau of Investigation', 'Food Corporation of India', 'Indian Oil Corporation',
+    'Directorate of Enforcement', 'Power Grid Corporation', 'Bharat Petroleum Corporation',
+    'Oriental Bank of Commerce',
+  ])('leaves the real public body "%s" in clear and offers it as no name', (phrase) => {
+    const text = `${phrase} is invoked.`;
+    const answers = answersOf(text);
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
+    expect(names.join('|')).not.toContain(phrase);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
+    const hidden = maskDeep({ text }, map) as { text: string };
+    expect(hidden.text).toBe(text);
+    expect(hidden.text).not.toMatch(/\[\[PARTY_\d+\]\]/);
+  });
+
+  it.each(['Ramesh Kelvar Trust', 'Sunita Dorawat Company', 'Kelvar Trust', 'Ramesh Kelvar Trust Court',
+    'सरिता Trust', 'सरिता देवी Trust'])('still hides the person in "%s"', (phrase) => {
+    const text = `${phrase} is invoked.`;
+    const answers = answersOf(text);
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
+    expect(names.some((found) => found.includes(phrase.split(' ')[0] ?? ''))).toBe(true);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
+    const hidden = maskDeep({ text }, map) as { text: string };
+    expect(hidden.text).not.toContain(phrase.split(' ')[0] ?? '');
+    expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
+    expect((unmaskDeep({ text: hidden.text }, map) as { text: string }).text).toBe(text);
+  });
+
   it('still hides a real-looking invented person name and offers it in the preview', () => {
     const answers = answersOf('Ramesh Kumar Verma signed the application.');
     expect(outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather'])).toContain('Ramesh Kumar Verma');
