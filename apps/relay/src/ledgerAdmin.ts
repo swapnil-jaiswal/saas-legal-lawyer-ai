@@ -583,6 +583,22 @@ function applyPause(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct,
   return okAct(response, null, writes)
 }
 
+/**
+ * Fix round FIX3B (1): true when a NEW add is for an address the ledger knows is not on the allow list, so its
+ * left-over note is deleted. The address is off the list when the latest completed change is a removal, or when
+ * the email's (stale) in-flight lock still names a removal whose done record started and never finished: its
+ * allowFinish never arrived, so the KV entry is gone, yet the removal was never recorded as the latest change.
+ * An address still allowed (the latest completed change is an add) keeps its note; a repeat of the same add id
+ * never reaches applyAllowStart, so a repeat never deletes a note.
+ */
+function addDropsLeftOverNote(values: ReadonlyMap<string, unknown>, email: string): boolean {
+  if (findLatestAllowChange(values, email)?.change === 'remove') return true
+  const lock = findAllowBusy(values, email)
+  if (lock === null) return false
+  const done = findDone(values, lock.idempotencyId)
+  return done !== null && done.outcome === 'started' && done.kvStep === 'delete'
+}
+
 function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'allowStart' }>,
   session: AdminSessionClaim, nowMs: number, idempotencyId: string, bodyHash: string,
   gateWrites: Map<string, unknown>) {
@@ -599,10 +615,10 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   // of this holder (ok or kv_failed) releases it only while the token it carries matches.
   const token = newLockToken()
   writes.set(adminAllowBusyKey(act.email), lockRecord(idempotencyId, seq, nowMs, token))
-  // T2: adding an advocate who was removed earlier must not bring a left-over note back. The note is deleted in
-  // this same step only when the latest completed allow-list change is a removal (so the address was not on the
-  // list before this add); an address already on the list keeps its note.
-  if (act.change === 'add' && findLatestAllowChange(values, act.email)?.change === 'remove') {
+  // T2 / FIX3B (1): adding an advocate who was removed earlier must not bring a left-over note back. The note is
+  // deleted in this same step when the address is not on the allow list before this new add (the latest completed
+  // change is a removal, or a removal started and never finished); an address still allowed keeps its note.
+  if (act.change === 'add' && addDropsLeftOverNote(values, act.email)) {
     writes.set(noteKey(act.email), null)
   }
   // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
@@ -919,8 +935,17 @@ export const adminKeys: AdminKeys = (op, first) => {
   }
   // T2: a remove that ends ok deletes the advocate's note (advocateNote:<email>, keyed by the act's own email).
   if (act.act === 'allowFinish' && act.change === 'remove') keys.push(noteKey(act.email))
-  // T2: an add deletes a left-over note when the latest completed change was a removal, so the add reads the note.
+  // T2: an add deletes a left-over note when the address is not on the allow list, so the add reads the note.
   if (act.act === 'allowStart' && act.change === 'add') keys.push(noteKey(act.email))
+  // FIX3B (1): the add also judges a removal that started and never finished, named by the stale lock read in the
+  // first pass, so a second pass reads that removal's done record.
+  if (act.act === 'allowStart' && act.change === 'add' && first !== undefined) {
+    const lock = first.get(adminAllowBusyKey(act.email))
+    if (isRecord(lock) && typeof lock.idempotencyId === 'string' && lock.idempotencyId.length > 0
+      && !lock.idempotencyId.includes(':')) {
+      keys.push(adminDoneKey(lock.idempotencyId))
+    }
+  }
   if (act.act === 'allowStart') keys.push(adminAllowSeqKey(act.email))
   // LW-1 N3: a remove's override clear runs at allowFinish ok. The account is in the done record read in the
   // first pass, so the second pass names the override keys of that account.

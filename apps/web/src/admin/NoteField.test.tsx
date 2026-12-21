@@ -75,7 +75,7 @@ describe('NoteField', () => {
   });
 
   it('keeps the typed text on a failed save and offers Retry with retry true', async () => {
-    const onSave = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.' })
+    const onSave = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.', retry: true })
       .mockResolvedValueOnce({ ok: true });
     render(<NoteField note="" onSave={onSave} />);
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Delhi High Court, Court 32' } });
@@ -88,8 +88,18 @@ describe('NoteField', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Note saved.');
   });
 
+  it('a definite refusal keeps its message and shows no Retry', async () => {
+    const onSave = vi.fn().mockResolvedValue({ ok: false, message: 'The relay did not accept these values. Check them and try again.', retry: false });
+    render(<NoteField note="" onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Delhi High Court, Court 32' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The relay did not accept these values. Check them and try again.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('keeps the remove direction on retry', async () => {
-    const onSave = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.' })
+    const onSave = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.', retry: true })
       .mockResolvedValueOnce({ ok: true });
     render(<NoteField note="Delhi High Court, Court 32" onSave={onSave} />);
     await userEvent.click(screen.getByRole('button', { name: 'Remove note' }));
@@ -118,6 +128,36 @@ describe('NoteField', () => {
     rerender(<NoteField note="New note" onSave={vi.fn()} />);
     expect(screen.getByLabelText('Note')).toHaveValue('Typed but unsaved');
     expect(screen.getByText('This note was changed elsewhere: New note')).toBeInTheDocument();
+  });
+
+  it('says the note was removed elsewhere when the note becomes empty while typing', () => {
+    const { rerender } = render(<NoteField note="Old note" onSave={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Typed but unsaved' } });
+    rerender(<NoteField note="" onSave={vi.fn()} />);
+    expect(screen.getByLabelText('Note')).toHaveValue('Typed but unsaved');
+    expect(screen.getByText('This note was removed elsewhere.')).toBeInTheDocument();
+  });
+
+  it("never reports the admin's own save arriving in the props as changed elsewhere", async () => {
+    const onSave = vi.fn().mockResolvedValue({ ok: true });
+    const { rerender } = render(<NoteField note="Old note" onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Saved note' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Note saved.'));
+    // Typing after the save, then the overview read carrying the save arrives as the new note prop.
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Saved note, more typing' } });
+    rerender(<NoteField note="Saved note" onSave={onSave} />);
+    expect(screen.getByLabelText('Note')).toHaveValue('Saved note, more typing');
+    expect(screen.queryByText(/elsewhere/)).toBeNull();
+  });
+
+  it('clears the changed-elsewhere line when the text equals the stored note again', () => {
+    const { rerender } = render(<NoteField note="Old note" onSave={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Typed but unsaved' } });
+    rerender(<NoteField note="New note" onSave={vi.fn()} />);
+    expect(screen.getByText('This note was changed elsewhere: New note')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'New note' } });
+    expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
   });
 
   it('takes over a changed note when nothing was typed', () => {

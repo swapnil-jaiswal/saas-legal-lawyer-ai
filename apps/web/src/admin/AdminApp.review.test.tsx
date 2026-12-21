@@ -65,13 +65,14 @@ describe('AdminApp review fixes', () => {
     render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Resume as before' }));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, resume as before' }));
-    expect(await screen.findByRole('alert'))
-      .toHaveTextContent('Nothing to put back. Use the three switches one by one.');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Nothing to put back. Use the three switches one by one.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(pauseAll).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
   });
 
-  it('Retry after a settled refusal sends nothing and asks for a Refresh; a reload clears the failure box', async () => {
+  it('a definite refusal keeps its message and shows no Retry; only Refresh clears the failure box', async () => {
     const c = makeClient();
     const pauseAll = vi.fn(() => refused(400, 'bad_request'));
     const l = makeLater({ pauseAll });
@@ -80,15 +81,15 @@ describe('AdminApp review fixes', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Yes, pause all AI' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The change did not go through.');
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
-    const before = vi.mocked(pauseAll).mock.calls.length;
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh before trying again.');
-    expect(pauseAll).toHaveBeenCalledTimes(before);
+    // The refusal's own re-read of the overview did not wipe the message; no Retry is offered for a settled id.
+    expect(screen.getByRole('alert')).toHaveTextContent('The change did not go through.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(pauseAll).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
-  it('a single switch retry with no kept id sends nothing', async () => {
+  it('a single switch refusal keeps its message and shows no Retry', async () => {
     const c = makeClient();
     const pause = vi.fn(() => refused(400, 'bad_request'));
     const l = makeLater();
@@ -96,11 +97,29 @@ describe('AdminApp review fixes', () => {
     render(<AdminApp client={withPause} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Pause drafting' }));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, pause drafting' }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    const before = vi.mocked(pause).mock.calls.length;
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh before trying again.');
-    expect(pause).toHaveBeenCalledTimes(before);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change did not go through.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reload after another change keeps the pause failure and its Retry; Refresh clears them', async () => {
+    const c = makeClient();
+    c.pause = vi.fn(() => Promise.resolve({ ok: false as const, kind: 'network' as const }));
+    render(
+      <AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater()}
+        renderAdvocates={({ reload }) => <button type="button" onClick={reload}>reload others</button>} />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause drafting' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, pause drafting' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the relay. Try again.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'reload others' }));
+    await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not reach the relay. Try again.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('mounts the alert status region from the first render, while the overview loads', async () => {
@@ -111,6 +130,7 @@ describe('AdminApp review fixes', () => {
     const banner = container.querySelector('.admin-alert');
     expect(banner).not.toBeNull();
     expect(banner).toHaveAttribute('role', 'status');
+    expect(banner).toHaveAttribute('aria-label', 'Limit alerts');
     expect(banner?.textContent).toBe('');
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     answer({ ok: true, value: OVERVIEW });

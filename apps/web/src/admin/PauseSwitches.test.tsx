@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PauseSwitches } from './PauseSwitches';
 
@@ -38,8 +38,8 @@ describe('PauseSwitches', () => {
     await waitFor(() => expect(onPause).toHaveBeenCalledWith('dictation', false));
   });
 
-  it('shows the failure and offers Retry when the call fails', async () => {
-    const onPause = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.' })
+  it('shows the failure and offers Retry when the call fails with a kept id', async () => {
+    const onPause = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.', retry: true })
       .mockResolvedValueOnce({ ok: true });
     render(<PauseSwitches paused={paused} onPause={onPause} />);
     await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
@@ -49,6 +49,16 @@ describe('PauseSwitches', () => {
     await waitFor(() => expect(onPause).toHaveBeenCalledTimes(2));
     // Decision (AF3, Fable M4): Retry tells the caller this is the same failure's retry, so it keeps the pause id.
     expect(onPause).toHaveBeenLastCalledWith('drafting', true, true);
+  });
+
+  it('a definite refusal keeps its message and shows no Retry', async () => {
+    const onPause = vi.fn().mockResolvedValueOnce({ ok: false, message: 'That service is paused.', retry: false });
+    render(<PauseSwitches paused={paused} onPause={onPause} />);
+    await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('That service is paused.');
+    expect(within(alert).queryByRole('button', { name: /retry/i })).toBeNull();
   });
 
   // Decision (AF3, Fable L5): a ref guard stops a second send however fast Yes is clicked.

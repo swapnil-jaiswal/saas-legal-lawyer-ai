@@ -214,11 +214,11 @@ describe('AdminApp: alert banner and pause all', () => {
     await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: 'fake pause all' }));
     await waitFor(() => expect(captured.results).toHaveLength(1));
-    expect(captured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.' });
+    expect(captured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.', retry: true });
     const first = vi.mocked(pauseAll).mock.calls[0]![0] as AdminPauseAllRequest;
     await userEvent.click(screen.getByRole('button', { name: 'fake pause all' }));
     await waitFor(() => expect(captured.results).toHaveLength(2));
-    expect(captured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT });
+    expect(captured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT, retry: true });
     expect(pauseAll).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'fake retry' }));
     await waitFor(() => expect(pauseAll).toHaveBeenCalledTimes(2));
@@ -237,7 +237,7 @@ describe('AdminApp: alert banner and pause all', () => {
     await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: 'fake pause all' }));
     await waitFor(() => expect(captured.results).toHaveLength(1));
-    expect(captured.results[0]).toEqual({ ok: false, message: 'The change did not go through. Try again.' });
+    expect(captured.results[0]).toEqual({ ok: false, message: 'The change did not go through. Try again.', retry: true });
     // The 503 answer kept the id: Retry of that change repeats it.
     await userEvent.click(screen.getByRole('button', { name: 'fake retry' }));
     await waitFor(() => expect(pauseAll).toHaveBeenCalledTimes(2));

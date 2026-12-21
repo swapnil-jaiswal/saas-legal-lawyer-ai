@@ -299,9 +299,9 @@ describe('AdvocateDrawer: Give extra', () => {
     });
   });
 
-  // Decision (AF3, Opus M6): a definite refusal starts a new change, but a 429 keeps the id so a later Confirm
-  // repeats the same change and cannot apply it twice.
-  it('takes a new id after a definite refusal, and keeps it on a 429 so a later Confirm repeats the same change', async () => {
+  // Decision (AF3, Opus M6): a definite refusal starts a new change, but a 429 keeps the id so Retry repeats the
+  // same change and cannot apply it twice.
+  it('takes a new id after a definite refusal, and keeps it on a 429 for Retry to repeat the same change', async () => {
     const { previewBonus, giveBonus, newId } = setup();
     previewBonus.mockResolvedValue(preview());
     giveBonus
@@ -317,10 +317,39 @@ describe('AdvocateDrawer: Give extra', () => {
     // Nothing changed, so the preview still stands and Confirm can be clicked again: a new id.
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many changes in a short time');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(3));
     expect(giveBonus).toHaveBeenNthCalledWith(2, expect.objectContaining({ idempotencyId: 'id-2' }));
     expect(giveBonus).toHaveBeenNthCalledWith(3, expect.objectContaining({ idempotencyId: 'id-2' }));
+    expect(newId).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a kept grant id after a Refresh so the same values start a new change with a new id', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, newId } = setup({ pending });
+    previewBonus.mockResolvedValue(preview());
+    giveBonus
+      .mockResolvedValueOnce({ ok: false, kind: 'refused', status: 503, code: 'upstream_unavailable' })
+      .mockResolvedValueOnce(acted('applied', 5, 8));
+
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      pending.settleAll();
+    });
+    // No close and reopen: the drawer stays open, and a fresh Preview + Confirm after the Refresh is a new change.
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(2));
+    expect(giveBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 3, idempotencyId: 'id-2',
+    });
     expect(newId).toHaveBeenCalledTimes(2);
   });
 
@@ -600,7 +629,7 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     typeNote('Delhi High Court, Court 32');
     fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
     await waitFor(() => expect(noteCaptured.results).toHaveLength(1));
-    expect(noteCaptured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.' });
+    expect(noteCaptured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.', retry: true });
     expect(kept).toHaveLength(1);
     expect(kept[0]).not.toContain('Court');
     expect(kept[0]).not.toContain('Delhi');
@@ -608,7 +637,7 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     // A fresh tap while the answer is unknown sends nothing.
     fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
     await waitFor(() => expect(noteCaptured.results).toHaveLength(2));
-    expect(noteCaptured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT });
+    expect(noteCaptured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT, retry: true });
     expect(setNote).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'fake retry note' }));
     await waitFor(() => expect(setNote).toHaveBeenCalledTimes(2));
@@ -624,13 +653,13 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     if (onSave === undefined) throw new Error('NoteField was not rendered');
     for (const text of bad) {
       expect(await onSave(text)).toEqual({
-        ok: false, message: 'Plain text on one line, no links, at most 120 characters.',
+        ok: false, message: 'Plain text on one line, no links, at most 120 characters.', retry: false,
       });
     }
     // A retry of a refused text is refused the same way and sends nothing.
     const first = bad[0] ?? '';
     expect(await onSave(first, true)).toEqual({
-      ok: false, message: 'Plain text on one line, no links, at most 120 characters.',
+      ok: false, message: 'Plain text on one line, no links, at most 120 characters.', retry: false,
     });
     expect(setNote).not.toHaveBeenCalled();
   });
@@ -666,10 +695,12 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     typeNote('Delhi High Court, Court 32');
     fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
     await waitFor(() => expect(noteCaptured.results).toHaveLength(1));
-    expect(noteCaptured.results[0]).toEqual({ ok: false, message: 'The relay did not accept these values. Check them and try again.' });
+    expect(noteCaptured.results[0]).toEqual({
+      ok: false, message: 'The relay did not accept these values. Check them and try again.', retry: false,
+    });
     fireEvent.click(screen.getByRole('button', { name: 'fake retry note' }));
     await waitFor(() => expect(noteCaptured.results).toHaveLength(2));
-    expect(noteCaptured.results[1]).toEqual({ ok: false, message: 'Refresh before trying again.' });
+    expect(noteCaptured.results[1]).toEqual({ ok: false, message: 'Refresh before trying again.', retry: false });
     expect(setNote).toHaveBeenCalledTimes(1);
   });
 });

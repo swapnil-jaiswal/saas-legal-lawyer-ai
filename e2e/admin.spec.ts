@@ -272,7 +272,12 @@ test.describe('admin page on a laptop', () => {
     await expect(page.getByText('The last change may have gone through. Refresh before trying again.')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Confirm' })).toBeEnabled();
     await page.getByRole('button', { name: 'Confirm' }).click();
-    await expect(page.getByRole('status')).toContainText('the limit with extra is now 8');
+    // The always mounted alert status region has its own name now; select the give-extra status inside the drawer.
+    await expect(
+      page.getByRole('dialog', { name: `Advocate ${ADVOCATE}` })
+        .getByRole('region', { name: 'Give extra' })
+        .getByRole('status'),
+    ).toContainText('the limit with extra is now 8');
     await expect.poll(() => relay.giveIds.length).toBe(2);
     expect(relay.giveIds[1]).not.toBe(relay.giveIds[0]);
   });

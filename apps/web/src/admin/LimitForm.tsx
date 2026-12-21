@@ -8,7 +8,8 @@ import type { SharedLimitName } from '@arzi/core/apiAdminLimits';
 import { IK_OWNER_RUPEES } from '@arzi/core/apiAdminLimits';
 import { limitValueText, rupees, shownHighest, shownLowest } from './limitText';
 
-export type LimitSaveResult = { ok: true } | { ok: false; message: string };
+/** retry true only while the caller still keeps an idempotency id for this change. */
+export type LimitSaveResult = { ok: true } | { ok: false; message: string; retry: boolean };
 
 export interface LimitFormProps {
   name: SharedLimitName;
@@ -70,6 +71,7 @@ interface Failure {
   message: string;
   value: number | null;
   above: boolean;
+  retry: boolean;
 }
 
 export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, reloadKey }) => {
@@ -159,7 +161,7 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
     try {
       answer = await onSave(value, above, retry);
     } catch {
-      answer = { ok: false, message: 'The change did not finish. Retry is safe; it is not applied twice.' };
+      answer = { ok: false, message: 'The change did not finish. Retry is safe; it is not applied twice.', retry: true };
     }
     busyRef.current = false;
     setBusy(false);
@@ -167,7 +169,7 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
       setResult('Limit changed.');
       return;
     }
-    setFailure({ message: answer.message, value, above });
+    setFailure({ message: answer.message, value, above, retry: answer.retry });
   };
 
   const openChange = (): void => {
@@ -292,15 +294,17 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
       {failure !== null ? (
         <div className="lim-warn" role="alert">
           <p>{failure.message}</p>
-          <button
-            ref={retryRef}
-            type="button"
-            className="admin-btn"
-            disabled={busy}
-            onClick={() => { void send(failure.value, failure.above, true); }}
-          >
-            Retry
-          </button>
+          {failure.retry ? (
+            <button
+              ref={retryRef}
+              type="button"
+              className="admin-btn"
+              disabled={busy}
+              onClick={() => { void send(failure.value, failure.above, true); }}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
       {result !== null ? <p className="lim-note" role="status">{result}</p> : null}

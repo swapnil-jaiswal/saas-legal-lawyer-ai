@@ -325,7 +325,8 @@ test.describe('admin page: shared limits, pause all and the advocate note', () =
     await expect(failed).toContainText('That is less than what is already used ($30.01). Choose at least that.');
     await expect(page.getByTestId('meter-drafting')).toContainText('$30.00 of $40.00 this month');
     await expect(form).toContainText('Now $40.00. Default: $20.00. Used so far: $30.00. Lowest allowed: $30.01.');
-    await expect(form.getByRole('button', { name: 'Retry' })).toBeVisible();
+    // A definite refusal settles the id: the message stays and no Retry is offered.
+    await expect(form.getByRole('button', { name: 'Retry' })).toHaveCount(0);
   });
 
   test('goes back to the default', async ({ page }) => {

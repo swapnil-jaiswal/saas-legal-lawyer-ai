@@ -93,7 +93,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // S8: which shared-limit card's "Change limit" form is open, and whether a set-limit call is in flight.
   const [limitOpen, setLimitOpen] = useState<SharedLimitName | null>(null);
   const [limitBusy, setLimitBusy] = useState(false);
-  // Bumped on every successful overview read, so a stale failure box (and its Retry) clears after a Refresh.
+  // Bumped only on the admin's own Refresh (the event that also drops the kept ids), so a reload after another
+  // change never wipes a form's failure box and its Retry.
   const [reloadSeq, setReloadSeq] = useState(0);
   const goneRef = useRef(false);
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
@@ -110,17 +111,18 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     onSignOut();
   }, [onSignOut]);
 
-  const load = useCallback(async (clearPending = false, bump = true): Promise<AdminOverviewResponse | null> => {
+  const load = useCallback(async (clearPending = false): Promise<AdminOverviewResponse | null> => {
     setLoading(true);
     setLoadError(null);
     const answer = await client.overview();
     if (goneRef.current) return null;
     if (answer.ok) {
       // Decision (SG3, SFR-opus N2): only an explicit Refresh drops kept ids, after the overview has been read.
-      if (clearPending) pending.settleAll();
+      if (clearPending) {
+        pending.settleAll();
+        setReloadSeq((n) => n + 1);
+      }
       setOverview(answer.value);
-      // Only a reload that is not part of a refusal's own re-read clears old failure boxes.
-      if (bump) setReloadSeq((n) => n + 1);
       setLoading(false);
       return answer.value;
     }
@@ -190,21 +192,24 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     // Only this failure's Retry (retry true) reuses the kept id. A new confirm for the same service and value while
     // its answer is unknown asks for a Refresh instead of minting a new id.
     if (!retry && pending.get(key) !== null) {
-      return { ok: false, message: PENDING_CHANGE_TEXT };
+      return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
     }
     // Retry never mints a new id: with no kept id it sends nothing and asks for a Refresh.
     let id = pending.get(key);
-    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
-        return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
+        return {
+          ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.',
+          retry: false,
+        };
       }
       id = fresh;
       pending.keep(key, id);
     }
     const answer = await client.pause({ service, paused: value, idempotencyId: id });
-    if (goneRef.current) return { ok: false, message: 'This page is not available.' };
+    if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
       await load();
@@ -213,7 +218,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.kind === 'gone') {
       failClosed();
       pending.settle(key);
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     // Decision (AF3, Opus M6): keep the id on a network failure, a 503 and a 429, so a retry repeats the same change.
     const keep = answer.kind === 'network'
@@ -223,6 +228,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       ok: false,
       message: answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
         : 'Could not reach the relay. Try again.',
+      retry: keep,
     };
   }, [client, failClosed, load, pending]);
 
@@ -230,18 +236,21 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // unknown (a network failure, a 503 or a 429), so Retry repeats the same change and never applies it twice.
   const saveLimit = useCallback(async (
     name: SharedLimitName, value: number | null, aboveOwnerAmount: boolean, retry = false,
-  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+  ): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }> => {
     if (laterClient === undefined || laterClient.setLimit === undefined) {
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const key = `limit|${name}|${value === null ? 'default' : String(value)}|${aboveOwnerAmount ? 'above' : 'no'}`;
-    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
     let id = pending.get(key);
-    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
-        return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
+        return {
+          ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.',
+          retry: false,
+        };
       }
       id = fresh;
       pending.keep(key, id);
@@ -252,7 +261,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       : { limit: name, value, idempotencyId: id };
     const answer = await laterClient.setLimit(req);
     setLimitBusy(false);
-    if (goneRef.current) return { ok: false, message: 'This page is not available.' };
+    if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
       await load();
@@ -261,52 +270,69 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.kind === 'gone') {
       failClosed();
       pending.settle(key);
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keep) pending.settle(key);
-    if (answer.kind === 'network') return { ok: false, message: 'Could not reach the relay. Try again.' };
+    if (answer.kind === 'network') return { ok: false, message: 'Could not reach the relay. Try again.', retry: keep };
     if (answer.code === 'bonus_cap_reached') {
       // The amounts may have moved since the page was read: read them again, so the text names the ones that ruled.
       const limit = (await load())?.meters[name].limit;
       if (limit === undefined) {
-        return { ok: false, message: 'The change was refused and the newest numbers could not be read. Press Refresh and try again.' };
+        return {
+          ok: false,
+          message: 'The change was refused and the newest numbers could not be read. Press Refresh and try again.',
+          retry: false,
+        };
       }
       const target = value === null ? limit.default : value;
       if (target < limit.min) {
-        return { ok: false, message: `That is less than what is already used (${limitValueText(name, shownLowest(name, limit.min))}). Choose at least that.` };
+        return {
+          ok: false,
+          message: `That is less than what is already used (${limitValueText(name, shownLowest(name, limit.min))}). Choose at least that.`,
+          retry: false,
+        };
       }
       if (target > limit.max) {
-        return { ok: false, message: `That is above the highest allowed (${limitValueText(name, shownHighest(name, limit.max))}). The highest is a server setting.` };
+        return {
+          ok: false,
+          message: `That is above the highest allowed (${limitValueText(name, shownHighest(name, limit.max))}). The highest is a server setting.`,
+          retry: false,
+        };
       }
-      return { ok: false, message: 'The amount used has just changed. Check the numbers and try again.' };
+      return {
+        ok: false, message: 'The amount used has just changed. Check the numbers and try again.', retry: false,
+      };
     }
-    return { ok: false, message: limitRefusedText(answer.code, answer.status) };
+    return { ok: false, message: limitRefusedText(answer.code, answer.status), retry: keep };
   }, [laterClient, failClosed, load, pending]);
 
   // PR 2a: "Pause all AI" (true) and "Resume as before" (false). Like pause and saveLimit: one id per change, kept
   // only while its answer is unknown (a network failure, a 503 or a 429), so Retry repeats the same change.
   const pauseAll = useCallback(async (
     value: boolean, retry = false,
-  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+  ): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }> => {
     if (laterClient === undefined || laterClient.pauseAll === undefined) {
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const key = `pause-all|${String(value)}`;
-    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
     let id = pending.get(key);
-    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
-        return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
+        return {
+          ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.',
+          retry: false,
+        };
       }
       id = fresh;
       pending.keep(key, id);
     }
     const answer = await laterClient.pauseAll({ paused: value, idempotencyId: id });
-    if (goneRef.current) return { ok: false, message: 'This page is not available.' };
+    if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
       await load();
@@ -315,23 +341,24 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.kind === 'gone') {
       failClosed();
       pending.settle(key);
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keep) pending.settle(key);
     if (answer.kind === 'refused') {
-      // After any refusal read the overview again, so the button shows the true state. This re-read does not bump
-      // reloadSeq: it must not wipe the refusal's own message.
-      await load(false, false);
+      // After any refusal read the overview again, so the button shows the true state. This re-read never clears
+      // the refusal's own message: only the admin's own Refresh does that.
+      await load();
       if (!value && answer.code === 'bad_request') {
-        return { ok: false, message: 'Nothing to put back. Use the three switches one by one.' };
+        return { ok: false, message: 'Nothing to put back. Use the three switches one by one.', retry: false };
       }
     }
     return {
       ok: false,
       message: answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
         : 'Could not reach the relay. Try again.',
+      retry: keep,
     };
   }, [laterClient, failClosed, load, pending]);
 
@@ -382,7 +409,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         {overview !== null && view === 'overview' ? (
           <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
         ) : null}
-        <AlertBanner meters={overview === null ? QUIET_METERS : overview.meters} />
+        <AlertBanner meters={overview === null || view !== 'overview' ? QUIET_METERS : overview.meters} />
         {overview !== null && view === 'overview' ? (
           <>
             <section className="admin-section" aria-label="Meters and pauses">

@@ -58,7 +58,7 @@ A new value applies to the period that is running now. The use already counted s
 
 ## The alert lines
 
-The page shows a line for each service that has reached 50, 75, 90 or 100 percent of its shared limit. The line sits above the cards. One line for each service, at the highest step it has reached.
+The page shows a line for each service that has reached 50, 75, 90 or 100 percent of its shared limit. The line sits above the cards, on the overview only. One line for each service, at the highest step it has reached.
 
 Below 50 percent there is no line. The percent is rounded down, so 89.9 percent reads as 89 percent and not as 90 percent.
 
@@ -86,11 +86,11 @@ Resume puts each service back to the state it was in before the pause. A service
 
 The page keeps the state from before the pause only until you use a single switch. If you pause or resume one service with its own switch, the page forgets the earlier state. The button then reads "Pause all AI" again.
 
-If all three services were paused one by one, the button is off. There is no earlier state to put back.
+If all three services were paused one by one, there is no button. The page says "All three are paused. Use the three switches to turn them on again."
 
 If the remembered state has gone by the time Resume is sent, nothing is changed. The page says there is nothing to put back and asks you to use the three switches one by one.
 
-If the answer was lost or the page could not reach the relay, the page shows "Retry". Retry sends the same request again. The change is not applied twice.
+If the answer was lost or the relay could not finish the change, the page shows "Retry". Retry sends the same request again. The change is not applied twice. After a plain refusal the page shows the reason and no Retry. After Refresh a change is made afresh.
 
 The action log records "paused all AI" and "put the switches back as before the pause".
 
@@ -128,8 +128,9 @@ The log carries counts and emails only. It never carries a note's text or case d
 
 - "Loading…" while the page reads the numbers.
 - "Could not reach the relay. Try again." with a "Try again" button when the page cannot reach the server.
-- "The change did not go through." when a change is refused.
-- "This page is not available." when the sign-in has ended. Sign in again.
+- A refused change shows the reason in plain words; often it says "The change did not go through.", and for some refusals it says what to do instead.
+- "Your session ended. Sign in again." on the sign-in screen when the sign-in has ended.
+- "This page is not available." when the admin page is off at this address.
 - "Refresh" reads the numbers and the last actions again.
 
 Next: [the monthly limits](14-monthly-limits.md).
