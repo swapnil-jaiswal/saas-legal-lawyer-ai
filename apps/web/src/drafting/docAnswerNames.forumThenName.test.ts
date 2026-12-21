@@ -89,6 +89,12 @@ const nameWords = (name: string): RegExp =>
 
 const expectHidden = (text: string, name: string, clear: string[] = []): void => {
   const pattern = nameWords(name);
+  // In the whole JSON body, field ids like "r-1" and "m-1" are fixed app values: a one-letter initial is checked
+  // in the answer lines, and the body is checked for the name's longer words.
+  const words = name.trim().split(/\s+/u).map((word) => word.replace(/\.$/u, '')).filter((word) => word.length > 1);
+  const bodyPattern = words.length > 0
+    ? new RegExp(words.map((word) => `(?<![\\p{L}\\p{M}])${escapeRe(word)}(?![\\p{L}\\p{M}])`).join('|'), 'iu')
+    : new RegExp(`(?<![\\p{L}\\p{M}])${escapeRe(name.trim())}(?![\\p{L}\\p{M}])`, 'iu');
   const doc = docSentOf(text);
   const rev = revSentOf(text);
   const out = outgoingHiddenOf(text);
@@ -97,8 +103,8 @@ const expectHidden = (text: string, name: string, clear: string[] = []): void =>
     expect(sent, `${label}: ${text}`).not.toMatch(pattern);
     for (const kept of clear) expect(sent, `${label}: ${text}`).toContain(kept);
   }
-  expect(doc.json, text).not.toMatch(pattern);
-  expect(rev.json, text).not.toMatch(pattern);
+  expect(doc.json, text).not.toMatch(bodyPattern);
+  expect(rev.json, text).not.toMatch(bodyPattern);
   expect(doc.restored, text).toBe(text);
   expect(rev.restoredInstruction, text).toBe(text);
   expect(rev.restoredCurrent, text).toBe(text);
