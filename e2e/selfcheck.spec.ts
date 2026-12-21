@@ -222,6 +222,16 @@ for (const width of [375, 1280]) {
     const world = await fakeWorld(page, 'connected');
     let downloads = 0;
     page.on('download', () => { downloads += 1; });
+    // Every code the app makes ends in twelve digits here, as some do by chance: such an ending reads like an identity
+    // number, and hiding it would take the citation out of a redraft.
+    await page.addInitScript(() => {
+      const make = crypto.randomUUID.bind(crypto);
+      let count = 0;
+      crypto.randomUUID = () => {
+        count += 1;
+        return `${make().slice(0, 24)}${String(307239900000 + count)}` as ReturnType<typeof make>;
+      };
+    });
 
       await page.goto('/');
     await signIn(page);

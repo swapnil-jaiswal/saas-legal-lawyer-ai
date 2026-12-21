@@ -12,14 +12,19 @@ import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
 import { deponentEntry, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
+import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
+import { hasVisibleText } from './visibleText';
+import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
-const LIST_LINE = /^\{\{(parties|petitioners|respondents)\}\}$/;
+const LIST_LINE = /^\{\{\s*(parties|petitioners|respondents)\s*\}\}$/;
 // The number the data's pattern carries for the place of a party's number: the first, second, third party of a side.
 const PARTY_NUMBER = /\{n\}/g;
-const PLACEHOLDER = /\{\{([a-z_]+)\}\}/g;
+// A template placeholder, with or without spaces inside the braces: the builder and the printed-text checks read
+// one rule, so "{{ court }}" and "{{court}}" print and check alike.
+const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
 // The stay title's line already names the application, so the same label typed into the number box is dropped there.
@@ -49,7 +54,7 @@ function fillLine(line: string, values: Readonly<Record<string, string | null>>,
       if (!missing.includes(token)) missing.push(token);
       return BLANK_DETAIL;
     }
-    return value.trim() === '' ? BLANK_DETAIL : value;
+    return hasVisibleText(value) ? value : BLANK_DETAIL;
   });
 }
 
@@ -92,14 +97,14 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
   const v = c.values;
   const d: CaseDetails = c.matter.caseDetails ?? {};
   const or = (typed: string | undefined, kept: string | null | undefined): string => {
-    if (typeof typed === 'string' && typed.trim() !== '') return typed;
-    if (typeof kept === 'string' && kept.trim() !== '') return kept;
+    if (typeof typed === 'string' && hasVisibleText(typed)) return typed;
+    if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
     return BLANK_DETAIL;
   };
   const deponent = or(d.deponent, v.deponent);
   const entry = deponentEntry(c.matter, deponent);
   const held = (value: string | undefined): string =>
-    typeof value === 'string' && value.trim() !== '' ? value : BLANK_DETAIL;
+    hasVisibleText(value) ? (value as string) : BLANK_DETAIL;
   const applicationNumber = (): string => {
     const typed = or(d.applicationNumber, null).replace(STAY_LABEL, '').trim();
     return typed === '' ? BLANK_DETAIL : typed;
@@ -121,7 +126,8 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     place: or(d.place, v.place),
     // The date the app writes itself takes the one form the draft asks for; a date the advocate typed into a sentence
     // is never rewritten.
-    date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle),
+    date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle, c.matter.draftLanguage,
+      draftNumerals(c.matter)),
     petitioners: names(r.petitioners),
     respondents: names(onTheOtherSide(r)),
     parties: all,
@@ -130,12 +136,59 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
 
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const t: CourtTemplateV1 = ctx.template;
+  const hindiDraft = printLanguageOf(ctx.matter) === 'hi';
   // The choice of the draft on whether a side's label follows the number of parties. Default: the bracketed label the
   // court format prints today.
   const byCount = labelsByCount(paperChoicesOf(ctx.matter));
   const register = registerOrder(ctx.matter);
   const values = placeholderValues(ctx, register);
   const missing: string[] = [];
+
+  // The English side label this part would print: the document type's own label when it supplies one that means a
+  // different word from the template's side, else the template's side wording with its ellipsis and plural bracket.
+  const templateSide = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+    const c = t.causeTitle;
+    if (c.partyLayout !== undefined) {
+      return role === 'petitioner' ? c.partyLayout.petitionerSide
+        : role === 'respondent' ? c.partyLayout.respondentSide : c.partyLayout.proformaSide;
+    }
+    return role === 'petitioner' ? c.petitionerLabel : role === 'respondent' ? c.respondentLabel : c.proformaLabel;
+  };
+  const englishSide = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+    const fallback = templateSide(role);
+    const given = ctx.partyLabels?.[role];
+    if (given === undefined) return fallback;
+    return sameEnglishLabel(given, fallback) ? fallback : given;
+  };
+  const namedParties = (parties: readonly Party[]): boolean => parties.some((p) => p.name.trim() !== '');
+  const presentRoles = ([
+    namedParties(register.petitioners) ? 'petitioner' : null,
+    namedParties(register.respondents) ? 'respondent' : null,
+    namedParties(register.proforma) ? 'proforma' : null,
+  ].filter((role) => role !== null)) as ('petitioner' | 'respondent' | 'proforma')[];
+  // The language of every side label of one document type is decided by the type's own side labels when the type
+  // supplies them, not by which party happens to have a name now.
+  const allRoles = ['petitioner', 'respondent', 'proforma'] as const;
+  const typeRoles = allRoles.filter((role) => ctx.partyLabels?.[role] !== undefined);
+  const languageRoles = ctx.partyLabels !== undefined ? typeRoles : presentRoles;
+  // A pair never prints half in Hindi and half in English: every side of the type must have its exact Hindi word,
+  // else all sides print their English label.
+  const hindiSides = new Map<string, string | null>();
+  if (hindiDraft) {
+    for (const role of languageRoles) hindiSides.set(role, hindiPartyLabel(englishSide(role)));
+  }
+  const sidesHindi = hindiDraft && languageRoles.length > 0
+    && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
+  const sideLabel = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+    if (sidesHindi) {
+      const held = hindiSides.get(role);
+      if (held !== undefined) return held as string;
+      return hindiPartyLabel(englishSide(role)) ?? englishSide(role);
+    }
+    // A pair with no Hindi word stays wholly in the document type's own English side labels.
+    if (hindiDraft && ctx.partyLabels?.[role] !== undefined) return ctx.partyLabels[role] as string;
+    return englishSide(role);
+  };
 
   // Emphasis is a template permission: a run is bold or italic only where the template allows that use.
   const run = (text: string, use: EmphasisUse | null): DocRun => ({
@@ -189,13 +242,14 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     };
     const petitioned = which === 'respondents' ? [] : register.petitioners;
     const answered = which === 'petitioners' ? [] : onTheOtherSide(register);
-    const last = side(petitioned, layout.petitionerSide, 0);
+    const label = (role: 'petitioner' | 'respondent' | 'proforma'): string => sideLabel(role);
+    const last = side(petitioned, label('petitioner'), 0);
     const other = answered.filter((p) => p.name.trim() !== '');
     if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
       out.push(paragraph(t.causeTitle.versus, t.causeTitle.align));
     }
-    const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, layout.respondentSide, 0);
-    side(which === 'petitioners' ? [] : register.proforma, layout.proformaSide, lastRespondent);
+    const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, label('respondent'), 0);
+    side(which === 'petitioners' ? [] : register.proforma, label('proforma'), lastRespondent);
     return out;
   };
 
@@ -214,7 +268,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align, use));
     }
     const text = fillLine(raw, values, missing);
-    return text.trim() === '' ? [] : [paragraph(text, align, use)];
+    return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
   };
 
   // The body of a block without its heading: where a choice decides which wording prints under one heading.
@@ -225,14 +279,17 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const block = (spec: BlockSpec, extra: readonly DocParagraph[] = []): DocBlock[] => {
     const body = [...lines(spec), ...extra];
     if (body.length === 0) return [];
-    const head = spec.heading === null || spec.heading.trim() === '' ? [] : [heading(spec.heading, 'heading')];
+    const rawHeading = spec.heading;
+    const headingText = rawHeading === null ? null
+      : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
+    const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
     return [...head, ...body];
   };
 
   // What the matter says about one question, in the advocate's own words, printed after the template lines.
   const answers = (key: InterviewKey, align: BlockAlign, refs: readonly string[] = []): DocParagraph[] => {
-    const said = ctx.matter.interview.filter((a) => a.key === key && !a.notApplicable && a.answer.trim() !== '');
-    return [...refs.filter((ref) => ref.trim() !== ''), ...said.map((a) => a.answer)].map((text) => paragraph(text, align));
+    const said = ctx.matter.interview.filter((a) => a.key === key && !a.notApplicable && hasVisibleText(a.answer));
+    return [...refs.filter((ref) => hasVisibleText(ref)), ...said.map((a) => a.answer)].map((text) => paragraph(text, align));
   };
 
   const done = (blocks: DocBlock[]): { blocks: DocBlock[]; warnings: ExportWarning[] } => ({
@@ -266,28 +323,35 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const c = t.causeTitle;
       const blocks: DocBlock[] = [];
       // The court name is a heading of the paper like MEMO OF PARTIES, INDEX and FACTS: it reads the same flag for
-      // bold, so the four can never drift apart again.
-      for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
-      if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+      // bold, so the four can never drift apart again. A type whose court line and suit number are typed in its own
+      // questions prints those in place of the template's court heading and case-number line.
+      if (ctx.causeTitleLines !== undefined) {
+        blocks.push(paragraph(ctx.causeTitleLines.court, c.align, 'heading'));
+        blocks.push(paragraph(ctx.causeTitleLines.suitNumber, c.align));
+      } else {
+        for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
+        if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+      }
       // The provision the document is filed under, directly below the built case-number line and above the parties.
       if (ctx.underLine !== undefined) blocks.push(paragraph(ctx.underLine, 'center'));
       if (c.partyLayout !== undefined) {
         blocks.push(...partyBlock('both'));
         return done(blocks);
       }
-      const group = (parties: readonly Party[], rawLabel: string): void => {
+      const group = (parties: readonly Party[], role: 'petitioner' | 'respondent' | 'proforma'): void => {
         const named = parties.filter((p) => p.name.trim() !== '').length;
-        const label = byCount ? partyLabel(rawLabel, named) : rawLabel;
+        const chosen = ctx.partyLabels?.[role] !== undefined && !hindiDraft ? ctx.partyLabels[role] : sideLabel(role);
+        const label = byCount ? partyLabel(chosen, named) : chosen;
         for (const p of parties) {
           if (p.name.trim() === '') continue;
           blocks.push(paragraph(label.trim() === '' ? p.name : `${label}: ${p.name}`, c.align));
         }
       };
       const both = register.petitioners.length > 0 && onTheOtherSide(register).length > 0;
-      group(register.petitioners, c.petitionerLabel);
+      group(register.petitioners, 'petitioner');
       if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
-      group(register.respondents, c.respondentLabel);
-      group(register.proforma, c.proformaLabel);
+      group(register.respondents, 'respondent');
+      group(register.proforma, 'proforma');
       return done(blocks);
     }
 
@@ -304,7 +368,9 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         body.push(...partyBlock(which, true));
       }
       if (body.length === 0) return done([]);
-      const head = spec.heading === null || spec.heading.trim() === '' ? [] : [heading(spec.heading, 'heading')];
+      const memoTitle = spec.heading === null ? null
+        : (hindiDraft ? (hindiHeading(spec.heading) ?? spec.heading) : spec.heading);
+      const head = memoTitle === null || memoTitle.trim() === '' ? [] : [heading(memoTitle, 'heading')];
       return done([...head, ...body]);
     }
 
@@ -339,8 +405,14 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     case 'affidavit_opening':
       return done(t.parts.affidavitOpening === undefined ? [] : block(t.parts.affidavitOpening));
 
-    case 'deponent_signature':
-      return done(t.parts.deponentSignature === undefined ? [] : block(t.parts.deponentSignature));
+    case 'deponent_signature': {
+      const spec = t.parts.deponentSignature;
+      if (spec === undefined) return done([]);
+      const word = hindiDraft ? hindiRoleLabel('deponent') : null;
+      const lines = word === null ? spec.lines
+        : spec.lines.map((line) => (line.trim().toLowerCase() === 'deponent' ? word : line));
+      return done(block({ ...spec, lines }));
+    }
 
     case 'prayer_lead':
       return done(t.parts.prayerLead === undefined ? [] : block(t.parts.prayerLead));

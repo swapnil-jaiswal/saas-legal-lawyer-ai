@@ -25,6 +25,8 @@ const BRACKET_PAIR = /\[\[[^[\]]{0,200}\]\]/g;
 const BRACKETS = /\[\[|\]\]/g;
 // A closing pair with no opening pair. It stands for nothing, so it is dropped.
 const STRAY_CLOSE = /\}\}/g;
+// A single-brace placeholder-like word, which the builder does not fill and so prints as it stands.
+const SINGLE_PLACEHOLDER = /\{\s*[A-Za-z_][A-Za-z0-9_:-]*\s*\}/;
 
 // What a removed piece is reported as. The pieces themselves are matter text, so a warning names the shape only.
 const TOKEN_SHAPE = '{{\u2026}}';
@@ -77,14 +79,26 @@ const CITATION_REMOVED_ALL = /\[\s*citation\s+removed\s*\]/gi;
 // is not here: that is a blank line the advocate typed for their own pen, and it prints as it stands.
 export type PlaceholderKind = 'citation_removed' | 'marker';
 
-export const leftoverPlaceholders = (text: string): PlaceholderKind[] => {
+export interface LeftoverOptions {
+  /** True when the builder resolves paragraph and citation markers in this text. False for a heading it prints raw. */
+  readonly refsSettled?: boolean;
+}
+
+export const leftoverPlaceholders = (text: string, options: LeftoverOptions = {}): PlaceholderKind[] => {
   if (typeof text !== 'string' || text === '') return [];
+  const refsSettled = options.refsSettled !== false;
   const kinds: PlaceholderKind[] = [];
   const add = (kind: PlaceholderKind): void => { if (!kinds.includes(kind)) kinds.push(kind); };
   if (CITATION_REMOVED.test(text)) add('citation_removed');
   const pairs = text.replace(CITATION_REMOVED_ALL, ' ');
-  for (const match of pairs.matchAll(TOKEN_PAIR)) if (!SETTLED_PAIR.test(match[0])) add('marker');
-  if (new RegExp(HALF_TOKEN.source).test(pairs.replace(TOKEN_PAIR, ' '))) add('marker');
+  for (const match of pairs.matchAll(TOKEN_PAIR)) {
+    if (!SETTLED_PAIR.test(match[0]) || !refsSettled) add('marker');
+  }
+  const outsidePairs = pairs.replace(TOKEN_PAIR, ' ');
+  if (new RegExp(HALF_TOKEN.source).test(outsidePairs)) add('marker');
+  // A single-brace placeholder such as "{ court }" is printed as it stands by the builder, so it is reported too.
+  // A lone brace, a bracketed word ("[sic]") and a numbered list mark ("(1)") never match this shape.
+  if (SINGLE_PLACEHOLDER.test(outsidePairs)) add('marker');
   return kinds;
 };
 

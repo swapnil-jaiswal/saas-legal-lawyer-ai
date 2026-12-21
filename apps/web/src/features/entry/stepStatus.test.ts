@@ -145,6 +145,35 @@ describe('stepStatusOf', () => {
     }
   });
 
+  it('court counts only the details the document type needs: an injunction draft is done without court, bench or number', () => {
+    const injunctionDetails: CaseDetails = {
+      advocateName: 'Advocate Example', advocateEnrolment: 'UP/1234/2020', counselFor: 'Plaintiff',
+      deponent: 'Plaintiff', place: 'Lucknow', date: '10 February 2027',
+    };
+    const injunction = (details: CaseDetails): MatterBodyV1 =>
+      baseMatter({ docTypeId: 'injunction_application', caseDetails: details });
+    expect(stepStatusOf('court', injunction(injunctionDetails), { diaryCount: 0 })).toEqual({ kind: 'done' });
+    expect(stepStatusOf('court', injunction({ ...injunctionDetails, date: '' }), { diaryCount: 0 }))
+      .toEqual({ kind: 'started' });
+    expect(stepStatusOf('court', injunction({}), { diaryCount: 0 })).toEqual({ kind: 'not_started' });
+    // With a court value left in the old draft too, the step is still done: those three are not counted.
+    expect(stepStatusOf('court', injunction({ ...injunctionDetails, court: 'Old Court', bench: 'Old Bench',
+      caseNumber: 'Old 1' }), { diaryCount: 0 })).toEqual({ kind: 'done' });
+  });
+
+  it('court still counts all nine details for a petition and every other type', () => {
+    const six: CaseDetails = {
+      advocateName: 'Advocate Example', advocateEnrolment: 'UP/1234/2020', counselFor: 'Petitioner',
+      deponent: 'Petitioner', place: 'Lucknow', date: '10 February 2027',
+    };
+    for (const docTypeId of [undefined, 'petition', 'replication', 'evidence_affidavit']) {
+      expect(stepStatusOf('court', baseMatter({ docTypeId, caseDetails: six }), { diaryCount: 0 }), String(docTypeId))
+        .toEqual({ kind: 'started' });
+      expect(stepStatusOf('court', baseMatter({ docTypeId, caseDetails: allDetails }), { diaryCount: 0 }),
+        String(docTypeId)).toEqual({ kind: 'done' });
+    }
+  });
+
   it('annexures is started when there is one and never done', () => {
     expect(stepStatusOf('annexures', baseMatter(), { diaryCount: 0 })).toEqual({ kind: 'not_started' });
     expect(stepStatusOf('annexures', baseMatter({ annexures: [annexure] }), { diaryCount: 0 })).toEqual({ kind: 'started' });

@@ -140,4 +140,31 @@ describe('PdfJoinPanel, a paper-only application packet', () => {
     await userEvent.selectOptions(screen.getByLabelText(pdfJoinWords['pdf_join.add_application_paper']!.hi), 'stay')
     cleanup()
   })
+
+  it('moves focus to the next Remove button, else the previous one, else the Add list', async () => {
+    const split: FilingSettings = {
+      ...DEFAULTS, oneFile: false, onePerApplication: true,
+      paperApplications: ['stay', 'early_hearing_application'],
+    }
+    const { applyChange, update } = setup({ settings: split })
+    await open()
+    const first = screen.getByRole('button', { name: 'Remove the Stay application paper' })
+    const second = screen.getByRole('button', { name: 'Remove the Early hearing application paper' })
+    first.focus()
+    await userEvent.keyboard('{Enter}')
+    applyChange()
+    expect(document.activeElement).toBe(second)
+    second.focus()
+    await userEvent.keyboard('{Enter}')
+    applyChange()
+    expect(document.activeElement).toBe(screen.getByLabelText('Add an application paper'))
+    // A row that goes away while its Remove button holds the focus also lands on the Add list.
+    const one: FilingSettings = { ...split, paperApplications: ['stay'] }
+    update({ settings: one })
+    const remove = screen.getByRole('button', { name: 'Remove the Stay application paper' })
+    remove.focus()
+    update({ settings: one, annexures: [{ ...a1, application: 'stay' }] })
+    expect(document.activeElement).toBe(screen.getByLabelText('Add an application paper'))
+    cleanup()
+  })
 })

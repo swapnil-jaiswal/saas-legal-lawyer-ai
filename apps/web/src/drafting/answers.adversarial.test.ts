@@ -523,10 +523,11 @@ describe('a press is what pays for a call', () => {
   })
 
   it('section: the body the advocate previewed is the body sent, byte for byte, and no second one is built', async () => {
-    const preview = buildOutgoing('model', S.buildSectionRequest({
+    const request = S.buildSectionRequest({
       m: matter(), matterId: MATTER_ID, sectionId: 'facts', instruction: null, requestId: 'request-1',
       passageText: () => null,
-    }), K.buildMaskMapFromParties(PARTIES))
+    })
+    const preview = buildOutgoing('model', request, K.buildMaskMapFromParties(PARTIES))
     if (!preview.ok) throw new Error(preview.code)
     const sentJson: string[] = []
     const call = vi.fn(async (body: OutgoingBody<'model'>) => {
@@ -541,7 +542,7 @@ describe('a press is what pays for a call', () => {
       built.push(JSON.stringify(req))
       return buildOutgoing(op, req, map)
     }) as BuildOutgoing
-    const r = await runSection({ ...sectionOf(matter()), body: preview.body },
+    const r = await runSection({ ...sectionOf(matter()), body: preview.body, request },
       { ...deps, client: { call }, build: countingBuild })
     if (!r.ok) throw new Error(r.code)
     expect(sentJson).toEqual([preview.body.json])

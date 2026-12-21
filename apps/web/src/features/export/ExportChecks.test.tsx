@@ -2,7 +2,7 @@
 // then one quiet button that unfolds the rows that passed; the one primary Download with its reason directly under it;
 // and the paper control, which shows the size the draft's own page values really print on.
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
@@ -11,7 +11,7 @@ import { englishLeft, renderHindi } from '../../i18n/testing'
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks'
 
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
+  'details_missing', 'party_role_missing', 'sections_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
   'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
   'placeholder_left']
 const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
@@ -88,7 +88,7 @@ describe('the checks of an export', () => {
     expect(within(blocked).getByText('List of dates, row 3')).toBeInTheDocument()
     expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
     // Every id the gate can report is named in plain words, never by the key it is filed under.
-    await userEvent.click(screen.getByRole('button', { name: 'Show 15 passed checks' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 16 passed checks' }))
     for (const id of ALL_IDS) {
       const row = rowOf(id)
       expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()
@@ -156,6 +156,41 @@ describe('the repair link of a blocked check', () => {
     await userEvent.click(within(rowOf('details_missing')).getByRole('button', { name: 'Fix this in Brief' }))
     await userEvent.click(within(rowOf('sworn_basis')).getByRole('button', { name: 'Fix this in Draft' }))
     expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['sections']])
+  })
+
+  it('opens the Questions step of Brief and focuses the first empty required answer', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-questions'
+    pane.innerHTML = '<div><label for="q-court">Court</label><textarea id="q-court">Invented Court</textarea></div>'
+      + '<div><label for="q-suit">Suit number and date of filing</label><textarea id="q-suit"></textarea></div>'
+    document.body.appendChild(pane)
+    const view = render(<ExportChecks gate={gateOf([item('required_answer_missing', 'block',
+      ['Court', 'Suit number and date of filing'])])} gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('required_answer_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    // Finding 3 (review 2): the repair hands the workspace the exact field to focus, so EntrySteps puts the
+    // keyboard there after its reveal instead of on the step heading.
+    expect(onRepair.mock.calls).toEqual([['entry', undefined, 'q-suit']])
+    await waitFor(() => expect(document.getElementById('q-suit')).toHaveFocus())
+    view.unmount()
+    pane.remove()
+  })
+
+  it('finds the empty answer while the whole Brief stage is hidden, and opens the step when no box is found', async () => {
+    const onRepair = vi.fn()
+    const stage = document.createElement('div')
+    stage.hidden = true
+    stage.innerHTML = '<div id="step-questions" hidden><label for="q-suit">Suit number and date of filing</label>'
+      + '<textarea id="q-suit"></textarea></div>'
+    document.body.appendChild(stage)
+    const view = render(<ExportChecks gate={gateOf([item('required_answer_missing', 'block',
+      ['Suit number and date of filing'])])} gateText={gateText} onRepair={onRepair} />)
+    const press = () => userEvent.click(within(rowOf('required_answer_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    await press()
+    stage.remove()
+    await press()
+    expect(onRepair.mock.calls).toEqual([['entry', undefined, 'q-suit'], ['entry', 'questions']])
+    view.unmount()
   })
 
   it('shows no repair link on a warning, a passed check or a block with no known screen', async () => {

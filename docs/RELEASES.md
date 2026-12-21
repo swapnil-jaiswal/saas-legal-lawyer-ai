@@ -195,6 +195,55 @@ an issue for the cause.
 
 ## Releases
 
+- Next version, unreleased. New documents, Hindi typing and dates change as set out below. The app still marks these document types "Not yet confirmed".
+
+  New documents
+  - An application for a temporary injunction in a suit can be drafted. The advocate types the court and the suit number. The provision is prefilled as Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908. The advocate can edit it. Section 151 is optional. The three conditions (prima facie case, balance of convenience and irreparable injury), the prayer and the affidavit in support each need text before the application can be downloaded. When an ex parte order is sought, the urgency and ex parte relief section needs text too.
+
+  Drafting and printing
+  - A counter affidavit whose typed verification names paragraph numbers that no longer match shows a warning before download. The app does not change the typed text.
+  - The two legal notices have a new box, "The sender's label". It starts with Sender. The advocate can type another word, such as Landlord or Payee, and the word is sent with the draft. The layout of the notice does not change.
+  - The counter affidavit prints its DEPONENT signature line after its sworn verification.
+  - A placeholder with spaces inside its brackets is filled or reported like any other.
+  - The stay application asks for Filed under but its box can stay empty. An empty box prints no line and does not hold the download back.
+  - A document type's answer with a pre-filled text, such as the injunction application's provision, is sent with the draft until the advocate edits or clears it.
+  - Before a section is sent, "What will be sent" marks single words in document answers and confirmed facts that may be names. Each word has a Hide button. The list is a help only and can miss a name, so the advocate must still read the text before sending. At most 20 words are listed, with a line for the number not shown.
+  - On the Check and download stage, a blocked Filed under row or Required answers row has a repair button that opens Brief, the Questions about the case step, and puts the cursor in the empty box.
+  - Download waits for a margin save that is still running before it makes the file, and uses the margins that were saved.
+  - If a margin save fails, the fields keep the number typed and the screen says so, while the file prints with the last saved margins.
+  - A saved margin outside 0.25 to 3 inches is named beside the margin fields, and that side uses the court default.
+  - After an application paper is removed in the PDF panel, the keyboard focus moves to the next Remove button, or the previous one, or the Add an application paper list.
+  - A change to the reason the Make the PDF button is off is read once by a screen reader.
+
+  Hindi
+  - Hindi can be typed with Shusha keys. Typed keys turn into Devanagari letters when a word is finished.
+  - Comma: directly after a Shusha letter that takes a nukta (k, K, ga, ja, D, Z, f), a comma adds the nukta; anywhere else it types a plain comma; a second comma straight after that nukta removes the nukta and leaves the plain letter with a comma.
+  - Full stop: after a letter it types a danda; after a digit, a space or at the start of a field it stays a plain full stop; a second full stop straight after a freshly typed danda replaces it with a plain full stop.
+  - Shusha typing fixes keep numbers and dates as typed, leave existing Devanagari alone and keep a leading full stop plain. They also let Backspace or the convert button take back a conversion straight after it.
+  - Shusha typing works in the middle of existing text. Only the typed word changes and the text before and after it stays as it is. A matra typed beside a matra or nasal sign already in the text is kept.
+  - Dates in Hindi drafts print in Hindi. Date facts the app writes and dates it writes in words use Hindi month names and the numerals the draft asks for. A date the app writes with dots or with slashes uses Devanagari numerals when the draft asks for Devanagari numbers. English drafts do not change. A date already saved as an English fact stays as saved.
+  - A Hindi draft prints its section headings, VERIFICATION and DEPONENT and the party labels that match an exact Hindi word in Hindi. A pair of side labels stays wholly English if either side has no exact Hindi word. Other headings, document titles and party labels stay English until a certified translator confirms them.
+
+  Privacy
+  - In the answers to a document type's questions, the unregistered names the app finds, email addresses and phone numbers are hidden before drafting. A phone number is hidden even when it is written with dots between the digits or with no spaces.
+  - The same hiding now covers every text a request sends: all interview answers, the answers typed in the Questions tab, the relief sought, the chronology, the annexure labels and descriptions, the impugned order, the party descriptions and the drafted sections. The text of cited judgments stays readable, except for names in the parties list and names or numbers hidden elsewhere in the same request.
+  - In Hindi text, dates and ordinary legal words such as अस्थायी निषेधाज्ञा are no longer hidden as if they were names.
+  - The words typed for a redraft are read for names too: a full name asks for a look before the send, and a single name is marked with a Hide button.
+  - A date typed in a date box counts as a confirmed fact even when the same date is still waiting to be confirmed in the facts list.
+  - Finding facts and checking a citation hide unregistered names and phone or identity numbers too, and the "This is what will be sent" sheet shows exactly that text.
+  - Schools, hospitals, states and terms of court papers such as Show Cause Notice stay in clear.
+  - Dates, amounts, case numbers, legal phrases and legal numbers stay in clear in those answers. A PAN is hidden only when it is written without spaces.
+  - The suit number of an injunction application is hidden like a case number before the draft goes out.
+
+  Fixes
+  - A backup that holds an old draft with no paper size is restored with a note instead of being refused. The draft keeps the paper size it already has on this device, and A4 is used only when neither the backup nor the device has a size.
+  - An answer or section that holds only blank or invisible characters counts as empty.
+
+  Known limits
+  - Name marks in the send preview can miss a name. Read the text before sending it.
+  - Some words in Hindi drafts stay English until the translator confirms them.
+  - The heading of a district court paper waits for the lawyer. The advocate types the court line in the Court box.
+
 - 0.1.0, 21 December 2026. The advocate's answers of December 2026 are built in. New documents, drafting, citations, filing and Hindi all change as set out below.
 
   New documents

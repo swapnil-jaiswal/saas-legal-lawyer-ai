@@ -14,26 +14,31 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
-  sectionHasText, verificationPrints } from './buildDocument';
+  verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
-import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
+import { PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
+import { neededCaseDetailsFor } from './neededCaseDetails';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
+import { docAnswerOf } from './docAnswers';
 import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
+import { hasVisibleText } from './visibleText';
+import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
-// A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
-const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraph.text.trim() !== '';
+// A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
+// shows no visible character is blank, read through the one shared test (visibleText.ts).
+const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && hasVisibleText(paragraph.text);
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
 // definition order. A printed sworn text (a verification or any affidavit, source model, with text in force) swears
@@ -77,7 +82,7 @@ export function unclosedAffidavitTitles(m: MatterBodyV1, definition: DocTypeDefi
     if (slot.kind !== 'model') return [];
     const section = definition.sections.find((one) => one.key === slot.section);
     if (section === undefined || section.source !== 'model' || !section.sworn) return [];
-    return sectionHasText(m, section.key) ? [section.title] : [];
+    return sectionHasVisibleText(m, section.key) ? [section.title] : [];
   });
 }
 
@@ -93,19 +98,28 @@ function brokenRevisions(m: MatterBodyV1): string[] {
   return ids;
 }
 
+// A cross-reference marker, exactly the form the export resolves.
+const PARA_REF = /\{\{para:([A-Za-z0-9_-]+)\}\}/g;
+const refIdsIn = (text: string): string[] => [...text.matchAll(PARA_REF)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+const withoutParaRefs = (text: string): string => text.replace(PARA_REF, '');
+
+// Whether a section holds at least one paragraph with a visible character of its own, once its paragraph reference
+// markers are taken out. The gate's own test, so a paragraph of zero-width marks or NBSP is as empty here as it looks
+// on the page, and a section whose only text is a reference to another paragraph still has no text of its own.
+const sectionHasVisibleText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
+  const revision = revisionInForce(m.sections[sectionId]);
+  return revision !== null && revision.paragraphs.some((p) => hasVisibleText(withoutParaRefs(p.text)));
+};
+
 // The required sections of this document that hold no text yet. A pointer that names no revision is the other item's
 // business, so it is not counted as missing text here.
 function sectionsWithoutText(m: MatterBodyV1, document: DocumentId): SectionId[] {
   return requiredSectionsFor(document).filter((sectionId) => {
     const draft = m.sections[sectionId];
     if (draft !== undefined && draft.revisions.length > 0 && revisionInForce(draft) === null) return false;
-    return !sectionHasText(m, sectionId);
+    return !sectionHasVisibleText(m, sectionId);
   });
 }
-
-// A cross-reference marker, exactly the form the export resolves.
-const PARA_REF = /\{\{para:([A-Za-z0-9_-]+)\}\}/g;
-const refIdsIn = (text: string): string[] => [...text.matchAll(PARA_REF)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 
 // A citation marker, exactly the form the export resolves into a citation.
 const CITE_MARKER = new RegExp(CITE_MARKER_SOURCE);
@@ -366,7 +380,7 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
     if (slot.kind !== 'part' || slot.part !== 'verification_block') continue;
     const verified = slot.sectionId ?? slot.closes;
     if (verified === undefined || verified === null) continue;
-    if (!swornScope(definition, verified, slot.sectionId === null).some((key) => sectionHasText(m, key))) continue;
+    if (!swornScope(definition, verified, slot.sectionId === null).some((key) => sectionHasVisibleText(m, key))) continue;
     if (verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes }, labelOf)) continue;
     const line = `${definition.title}: Verification is empty`;
     if (!gaps.includes(line)) gaps.push(line);
@@ -374,22 +388,42 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
   return gaps;
 }
 
-// A reference that will print as a blank line: one to a paragraph of the other document, to a paragraph whose section
-// the template does not number, or to a paragraph that is gone. Said before the download, one line per section, and
-// never blocking: which paragraph is meant is the lawyer's question, not the app's.
-function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
-  if (template === null) return [];
+// A reference that will print as a blank line: one to a paragraph that is gone or holds nothing visible, or one to
+// a paragraph whose section the template does not number. One line per section names where it stands. A broken
+// reference to a missing or non-printing paragraph blocks the download under this row; a reference to a paragraph that
+// prints without a number, or in another document, stays an advisory as before.
+function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null):
+  { lines: string[]; blocking: boolean } {
+  if (template === null) return { lines: [], blocking: false };
   // The same labels the screen shows and the file prints.
   const labels = paragraphLabels(m, document, template.numbering);
-  const counts = new Map<string, number>();
-  for (const printed of printedTexts(m, document, template)) {
-    for (const id of refIdsIn(asRead(printed.text))) {
-      if (labels.has(id)) continue;
-      counts.set(printed.section, (counts.get(printed.section) ?? 0) + 1);
+  // Every paragraph the matter holds in force, and which of them prints text. A reference is broken when its
+  // paragraph does not exist in force or holds nothing visible, so the page would print a blank line there.
+  const existing = new Set<string>();
+  const printing = new Set<string>();
+  for (const draft of Object.values(m.sections)) {
+    const revision = revisionInForce(draft);
+    if (revision === null) continue;
+    for (const paragraph of revision.paragraphs) {
+      existing.add(paragraph.id);
+      if (hasVisibleText(paragraph.text)) printing.add(paragraph.id);
     }
   }
-  return [...counts].map(([section, count]) =>
-    `${section}: ${String(count)} ${count === 1 ? 'reference' : 'references'}`);
+  const printed = printedTexts(m, document, template);
+  const counts = new Map<string, number>();
+  let blocking = false;
+  for (const one of printed) {
+    for (const id of refIdsIn(asRead(one.text))) {
+      if (labels.has(id)) continue;
+      counts.set(one.section, (counts.get(one.section) ?? 0) + 1);
+      if (!existing.has(id) || !printing.has(id)) blocking = true;
+    }
+  }
+  return {
+    lines: [...counts].map(([section, count]) =>
+      `${section}: ${String(count)} ${count === 1 ? 'reference' : 'references'}`),
+    blocking,
+  };
 }
 
 // Places where a party token would print as it stands. The register makes no difference: nothing in the export puts a
@@ -406,6 +440,32 @@ function tokenPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTempl
   return places;
 }
 
+// A text question the document type marks required that holds no answer yet. The detail names the question's own
+// label, never matter text. A required text answer must be a string with a visible character: a boolean or a run of
+// zero-width marks or NBSP is no answer and would leave a blank where the advocate must state it.
+function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinition | null): string[] {
+  if (definition === null) return [];
+  return definition.questions
+    .filter((question) => question.required === true)
+    .filter((question) => {
+      const value = docAnswerOf(m.docAnswers, question.key);
+      if (question.kind === 'yes_no') return value !== true && value !== false;
+      return typeof value !== 'string' || !hasVisibleText(value);
+    })
+    .map((question) => question.label);
+}
+
+// The reasons for seeking an ex parte order without notice (the proviso to Order XXXIX Rule 3): while the answer says
+// an ex parte ad interim order is sought, the print-only-with-text section holding those reasons must have text. The
+// detail names the section's heading, never its key.
+function exParteReasonGaps(m: MatterBodyV1, definition: DocTypeDefinition | null): string[] {
+  if (definition === null || docAnswerOf(m.docAnswers, 'ex_parte_ad_interim') !== true) return [];
+  return definition.sections
+    .filter((section) => section.printOnlyWithText === true && section.required !== true
+      && !sectionHasVisibleText(m, section.key))
+    .map((section) => section.title);
+}
+
 // What each placeholder prints as, and what the advocate can do about it. The words are fixed phrases: never a value
 // from the matter and never a name.
 const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
@@ -418,7 +478,8 @@ const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
 function placeholderPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   const lines: string[] = [];
   for (const printed of printedTexts(m, document, template)) {
-    for (const kind of readings(printed.text).flatMap((text) => leftoverPlaceholders(text))) {
+    const options = printed.refsResolved === false ? { refsSettled: false } : undefined;
+    for (const kind of readings(printed.text).flatMap((text) => leftoverPlaceholders(text, options))) {
       const line = `${printed.place}: ${PLACEHOLDER_TEXT[kind]}`;
       if (!lines.includes(line)) lines.push(line);
     }
@@ -494,14 +555,14 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const typed = m.caseDetails ?? {};
   const real = realParties(m.parties).filter((party) => party.roleChosen !== false);
   const detail: string[] = [];
-  for (const { field, label } of DETAIL_LABELS) {
+  for (const { field, label } of neededCaseDetailsFor(document)) {
     const value = typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
-    if (typeof value !== 'string' || asRead(value).trim() === '') detail.push(label);
+    if (typeof value !== 'string' || !hasVisibleText(asRead(value))) detail.push(label);
   }
   // The stay application's own number is a blank of the stay file alone, and only where the template prints it.
   if (document === 'stay' && holdsPlaceholder(template?.parts?.stayTitle, 'application_number')
-    && asRead(typed.applicationNumber ?? '').trim() === '') detail.push('stay application number');
+    && !hasVisibleText(asRead(typed.applicationNumber ?? ''))) detail.push('stay application number');
   const named = (role: MatterBodyV1['parties'][number]['role']): boolean =>
     real.some((party) => party.role === role && party.name.trim() !== '');
   if (!named('petitioner')) detail.push('petitioner');
@@ -538,7 +599,25 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     ...(definition === null ? [] : unclosedAffidavitTitles(input.matter, definition))])];
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
+  const requiredAnswers = requiredQuestionGaps(input.matter, definition);
+  const sectionDefs = definition === null ? [] : definition.sections;
+  const sectionById = new Map(sectionDefs.map((section) => [section.key, section]));
+  // A section marked blocksWhenEmpty stops the download while it holds no text; its heading is named in the detail,
+  // never its key. Every other required section keeps the advisory warning and the key it always reported. An ex parte
+  // request whose urgency reasons section is empty blocks the same way (the proviso to Order XXXIX Rule 3).
+  const blockingSections = sectionDefs.filter((section) =>
+    section.blocksWhenEmpty === true && unstored.includes(section.key));
+  const blockingTitles = [...new Set([...blockingSections.map((section) => section.title),
+    ...exParteReasonGaps(input.matter, definition)])];
+  const sectionsDetail = unstored.map((key) => {
+    const section = sectionById.get(key);
+    return section?.blocksWhenEmpty === true ? section.title : key;
+  });
+  for (const title of blockingTitles) {
+    if (!sectionsDetail.includes(title)) sectionsDetail.push(title);
+  }
   const verifications = verificationGaps(input.matter, document, definition, input.template);
+  const verificationNumbers = counterAffidavitVerificationWarnings(input.matter, document, input.template);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
   // screen. The detail says where each citation stands, in the words the panel shows. A citation the advocate checked
   // personally lifts the block in a paragraph only, and the item then says where it stands.
@@ -578,14 +657,22 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',
       detail: filedUnderMissing ? [FILED_UNDER_DETAIL] : [] },
+    // A required answer of this document type is empty: the file would carry a blank where the advocate must state
+    // it. The detail names the questions by their own labels, never matter text.
+    required_answer_missing: { status: requiredAnswers.length > 0 ? 'block' : 'pass', detail: requiredAnswers },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
-    // What is missing is said before the download: the file can still be written, it just says so.
-    sections_missing: { status: unstored.length > 0 ? 'warn' : 'pass', detail: unstored },
+    // What is missing is said before the download: the file can still be written, it just says so. A section marked
+    // blocksWhenEmpty stops the download instead, and its heading is named in the detail.
+    sections_missing: { status: blockingTitles.length > 0 ? 'block' : unstored.length > 0 ? 'warn' : 'pass',
+      detail: sectionsDetail },
     // An affidavit or a verified text with text in it and no verification printed: the file would be signed by no one.
     // Blocks, and the detail names the document only.
     verification_missing: { status: verifications.length > 0 ? 'block' : 'pass', detail: verifications },
+    // A typed verification whose paragraph numbers no longer match the counter affidavit: a warning only, and the
+    // detail names the numbers the parts now print. The typed text is never changed.
+    verification_numbers: { status: verificationNumbers.length > 0 ? 'warn' : 'pass', detail: verificationNumbers },
     // Rows of the list of dates the advocate has not confirmed are left out of the file, so they are named here, with
     // the count, before the download. The file is written either way.
     dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },
@@ -600,9 +687,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // detail names the type. The template item stays about the template, which is not at fault here.
     doctype_unknown: { status: unknownType ? 'block' : 'pass', detail: unknownType ? [document] : [] },
     template_invalid: { status: input.template === null ? 'block' : 'pass', detail: [] },
-    // A reference that will print as a blank line: the advocate hears about it before the file is written, and it
-    // never stops the file.
-    refs_missing: { status: refs.length > 0 ? 'warn' : 'pass', detail: refs },
+    // A broken reference stops the file and a harmless one only warns: the page would otherwise carry a blank where
+    // a paragraph number belongs.
+    refs_missing: { status: refs.blocking ? 'block' : refs.lines.length > 0 ? 'warn' : 'pass', detail: refs.lines },
     // A party token that would print means a name is missing where it prints, so this blocks.
     token_unknown: { status: tokens.length > 0 ? 'block' : 'pass', detail: tokens },
     // A placeholder the advocate did not write would print as their own words or as a blank line, so this blocks too.

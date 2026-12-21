@@ -154,3 +154,36 @@ describe('CaseDetails in Hindi', () => {
     expect(onChange.mock.calls.at(-1)![0]).toEqual({ court: 'दूसरा न्यायालय' });
   });
 });
+
+
+// Hindi, temporary injunction application: the court, the bench and the case number come from the document type's
+// own questions, so the three boxes are not asked here; a stored value stays visible and editable.
+describe('CaseDetails in Hindi: case details by document type', () => {
+  it('hides the three cause-title fields for the injunction application and keeps the rest in Hindi', () => {
+    const { container } = renderHindi(<CaseDetails docType="injunction_application" details={{}} onChange={vi.fn()} />);
+    for (const label of ['न्यायालय', 'न्यायपीठ', 'वाद संख्या']) {
+      expect(screen.queryByRole('textbox', { name: label }), label).not.toBeInTheDocument();
+    }
+    const needed = screen.getByRole('group', { name: 'फ़ाइल के लिए ज़रूरी' });
+    expect(within(needed).getByRole('textbox', { name: 'अधिवक्ता का नाम' })).toBeInTheDocument();
+    expect(within(needed).getAllByRole('textbox')).toHaveLength(1);
+    const later = screen.getByRole('group', { name: 'Word में खाली छपेगा' });
+    expect(within(later).getByRole('textbox', { name: 'स्थान' })).toBeInTheDocument();
+    expect(within(later).getAllByRole('textbox')).toHaveLength(6);
+    expect(englishLeft(container, ALLOWED)).toEqual([]);
+  });
+
+  it('keeps a stored Bench visible and editable in Hindi for the injunction application', async () => {
+    const onChange = vi.fn<(details: CaseDetailsValue) => void>();
+    const { container } = renderHindi(
+      <CaseDetails docType="injunction_application" details={{ bench: 'Invented Bench' }} onChange={onChange} />,
+    );
+    expect(screen.getByText('न्यायपीठ: Invented Bench')).toBeInTheDocument();
+    const line = screen.getByText('न्यायपीठ: Invented Bench').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'बदलें' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'न्यायपीठ' }), { target: { value: 'Other Invented Bench' } });
+    expect(onChange.mock.calls.at(-1)![0]).toEqual({ bench: 'Other Invented Bench' });
+    expect(screen.queryByRole('textbox', { name: 'न्यायालय' })).not.toBeInTheDocument();
+    expect(englishLeft(container, [...ALLOWED, 'Invented Bench'])).toEqual([]);
+  });
+});

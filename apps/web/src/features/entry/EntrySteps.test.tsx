@@ -332,6 +332,42 @@ describe('EntrySteps reveal on a nonce', () => {
   });
 });
 
+describe('EntrySteps reveal with a field target (finding 3)', () => {
+  const fieldSteps: readonly EntryStepPane[] = ENTRY_STEPS.map((entry) => ({
+    id: entry.id,
+    content: entry.id === 'questions'
+      ? <><input aria-label="First control in the pane" /><textarea id="repair-answer-box" aria-label="Repaired answer" /></>
+      : <input aria-label={`Note for ${entry.id}`} />,
+    status: statusOf(entry.id),
+  }));
+
+  it('on a wide screen focuses the named field, not the step heading', () => {
+    const onFinish = vi.fn();
+    const view = (nonce: number) => (
+      <EntrySteps steps={fieldSteps} step="questions" onStep={vi.fn()} wide onFinish={onFinish}
+        finishLabel="Next: Draft" revealNonce={nonce} revealField="repair-answer-box" />
+    );
+    const { rerender } = render(view(0));
+    rerender(view(1));
+    const field = document.getElementById('repair-answer-box') as HTMLElement;
+    expect(document.activeElement).toBe(field);
+    expect(document.activeElement).not.toBe(document.getElementById('step-questions-heading'));
+  });
+
+  it('on a phone opens the fold and focuses the named field, not the heading or first control', () => {
+    const onFinish = vi.fn();
+    const view = (nonce: number) => (
+      <EntrySteps steps={fieldSteps} step="questions" onStep={vi.fn()} wide={false} onFinish={onFinish}
+        finishLabel="Next: Draft" revealNonce={nonce} revealField="repair-answer-box" />
+    );
+    const { rerender } = render(view(0));
+    rerender(view(1));
+    const field = document.getElementById('repair-answer-box') as HTMLElement;
+    expect(field.closest('[hidden]')).toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe('EntrySteps on a phone', () => {
   const foldButtonOf = (id: EntryStep): HTMLElement => {
     const fold = (document.getElementById(`step-${id}`) as HTMLElement).closest('section.fold');

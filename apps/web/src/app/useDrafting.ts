@@ -28,7 +28,7 @@ import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
-import { withDocAnswerHidden } from '../drafting/docAnswerNames';
+import { withRequestHidden } from '../drafting/docAnswerNames';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -194,6 +194,8 @@ const omitKind = (state: string): OmitKind => {
 export interface SendPreview {
   sectionId: ModelSectionId;
   instruction: string | null;
+  /** The request the body was built from, before masking: the texts the possible-names list reads. */
+  request?: unknown;
   /** The exact bytes that go to the relay, masked and guarded. */
   json: string;
   body: OutgoingBody<'model'>;
@@ -532,9 +534,6 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(NO_REGISTER));
       return;
     }
-    const mapForType = chosenDocType ?? basedOn.docTypeId;
-    const personalMap = mapForType !== undefined && !V1_DOC_TYPES.includes(mapForType)
-      ? withDocAnswerHidden(map, definition, basedOn.docAnswers, basedOn.facts) : map;
     let request: ReturnType<typeof requestOf>;
     try {
       request = requestOf(basedOn, sectionId, instruction);
@@ -546,13 +545,14 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
+    const personalMap = withRequestHidden(map, definition, basedOn, request);
     const built = deps.build('model', request, personalMap);
     if (!built.ok) {
       setError(built.message === '' ? t(SECTION_FAILED) : built.message);
       return;
     }
     setError(null);
-    setPreview({ sectionId, instruction, json: built.body.json, body: built.body, basedOn,
+    setPreview({ sectionId, instruction, request, json: built.body.json, body: built.body, basedOn,
       omitted: omittedReasons(basedOn, passageText, passageState) });
   }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType]);
 
@@ -610,8 +610,6 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     const sendType = chosenDocType ?? currentMatter.docTypeId;
-    const personalMap = sendType !== undefined && !V1_DOC_TYPES.includes(sendType)
-      ? withDocAnswerHidden(map, definitionFor(sendType), currentMatter.docAnswers, currentMatter.facts) : map;
     let request;
     try {
       request = requestOf(currentMatter, sending.sectionId, sending.instruction);
@@ -620,6 +618,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
+    const personalMap = withRequestHidden(map, definitionFor(sendType ?? 'petition'), currentMatter, request);
     const rebuilt = deps.build('model', request, personalMap);
     if (!rebuilt.ok) {
       setError(rebuilt.message === '' ? t(SECTION_FAILED) : rebuilt.message);
@@ -650,6 +649,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         // The dates the advocate entered stand behind a paragraph only for the type they were entered under.
         docType: chosenDocType ?? sending.basedOn.docTypeId,
         body: sending.body,
+        request,
       }, depsOf());
     } catch {
       if (!stopped()) setError(t(SECTION_FAILED));

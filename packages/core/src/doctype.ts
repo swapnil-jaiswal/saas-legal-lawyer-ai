@@ -32,6 +32,10 @@ export interface DocSectionDef {
   required: boolean                   // the export gate names it when empty
   requiresFacts: boolean
   contextFrom: readonly SectionKey[]  // keys of this definition, or of its parent definition
+  /** A model section that prints only when its revision in force holds a paragraph with text. */
+  printOnlyWithText?: boolean
+  /** A required section the export gate blocks on while it holds no text (empty, spaces or blank paragraphs only). */
+  blocksWhenEmpty?: boolean
 }
 
 /** One place in the filing order. Same meaning as the private Slot of buildDocument.ts, with `required` read from the
@@ -52,7 +56,16 @@ export interface DocQuestion {
   label: string
   interviewKey: InterviewKey | null
   kind?: DocQuestionKind
+  /** Text pre-filled in the question box when no answer is saved, and printed when the question is unanswered. */
+  defaultAnswer?: string
+  /** A reminder shown beside the question for the advocate. Never printed in the document. */
+  guidance?: string
+  /** A text question that must be answered before export: an empty answer blocks the download. */
+  required?: boolean
 }
+
+/** The two answers that print as the cause title's court line and suit number line in place of the template's. */
+export interface DocCauseTitleQuestions { court: string; suitNumber: string }
 
 /** A title the definition takes instead of its usual one once a yes/no question is answered with `answer`. */
 export interface DocTitleVariant { question: string; answer: boolean; title: string }
@@ -80,6 +93,10 @@ export interface DocTypeDefinition {
   dateFields: readonly DateFieldDef[]
   limitationCheck: boolean            // true: show LIMITATION_NOTICE_KEY beside the date fields
   numbering: Readonly<Record<SectionKey, DocNumberingRule>>
+  /** True: the definition title prints as a heading in the body, after the cause title. */
+  titleHeading?: boolean
+  /** Question keys whose answers print as the typed court line and suit number line in place of the template's. */
+  causeTitleQuestions?: DocCauseTitleQuestions
 }
 
 /** The section catalogue row version 1 uses (SectionSpec), with a string document id. */

@@ -8,7 +8,7 @@
 // second draft would otherwise be read as an older save of the first and its text would never be written. Restoring
 // a later save of the same draft listed twice is not that case: the merge brings the draft up to date.
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
-import { duplicateDraftRefusal, duplicateDraftTitles } from '@arzi/core/backup';
+import { DEFAULT_RESTORE_PAPER_SIZE, duplicateDraftRefusal, duplicateDraftTitles, normalizeDraftForRestore, wasRestoredWithDefaultPaper } from '@arzi/core/backup';
 import { bumpVersion } from '@arzi/core/drafts';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import type { DraftStore } from '../contract';
@@ -21,6 +21,8 @@ export interface RestoreOutcome {
   conflictCopies: number;
   /** Drafts left untouched because a write was refused or failed. */
   failed: number;
+  /** Titles of the drafts written with the A4 default because the file had no paperSize for them. */
+  defaultPaperTitles?: string[];
 }
 
 export interface RestoreDeps {
@@ -48,13 +50,22 @@ const sameRecord = (a: DraftRecord, b: DraftRecord): boolean =>
   versionKey(a.meta.versions) === versionKey(b.meta.versions) &&
   a.meta.title === b.meta.title &&
   a.meta.deleted === b.meta.deleted &&
+  a.meta.paperSize === b.meta.paperSize &&
   JSON.stringify(a.body) === JSON.stringify(b.body);
 
 interface OneDraft {
   written: number;
   copies: number;
   failed: boolean;
+  /** The written record got the A4 default because neither side had a paper size. */
+  defaultedPaper: boolean;
 }
+
+// A copy of a draft with the A4 default, used only when neither the backup nor the device has a size.
+const withDefaultPaper = (draft: DraftRecord): DraftRecord => ({
+  ...draft,
+  meta: { ...draft.meta, paperSize: DEFAULT_RESTORE_PAPER_SIZE },
+});
 
 const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft> => {
   // Copies already kept for this draft, so a refused write is not retried into a
@@ -62,9 +73,14 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
   // list sync.ts shares): a later save that changes only the note is a different copy
   // and is kept.
   const kept = new Set<string>();
+  // The backup said nothing about the paper size: decrypt or normalising filled the A4 default, but the device's
+  // own size must win when it has one.
+  const remoteDefaulted = wasRestoredWithDefaultPaper(remote);
 
-  const giveUp = (): OneDraft => ({ written: 0, copies: kept.size, failed: true });
-  const done = (written: number): OneDraft => ({ written, copies: kept.size, failed: false });
+  const giveUp = (): OneDraft => ({ written: 0, copies: kept.size, failed: true, defaultedPaper: false });
+  const done = (written: number, defaultedPaper: boolean): OneDraft => ({
+    written, copies: kept.size, failed: false, defaultedPaper: defaultedPaper && written > 0,
+  });
 
   for (let attempt = 0; attempt < MAX_WRITES; attempt += 1) {
     if (!d.isCurrent()) return giveUp();
@@ -77,7 +93,24 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
     }
     if (!d.isCurrent()) return giveUp();
 
-    const merged = d.merge(local, remote, d.now(), d.newId);
+    // Fill a missing size from the copy that has one, before merging. The device size wins when the backup says
+    // nothing; a size the backup states keeps its usual merge rule. Only neither side having one gets A4.
+    let localForMerge = local;
+    let remoteForMerge = remote;
+    let defaultedPaper = false;
+    const localSize = local?.meta.paperSize;
+    if (remoteDefaulted) {
+      if (local !== null && localSize !== undefined) {
+        remoteForMerge = { ...remote, meta: { ...remote.meta, paperSize: localSize } };
+      } else {
+        defaultedPaper = true;
+        if (local !== null) localForMerge = withDefaultPaper(local);
+      }
+    } else if (local !== null && localSize === undefined) {
+      localForMerge = { ...local, meta: { ...local.meta, paperSize: remote.meta.paperSize } };
+    }
+
+    const merged = d.merge(localForMerge, remoteForMerge, d.now(), d.newId);
 
     // The copy is stored first: if it cannot be kept, the local draft stays untouched.
     const copy = merged.conflictCopy;
@@ -97,13 +130,13 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
     }
 
     let record = merged.record;
-    if (record === null) return done(0);
+    if (record === null) return done(0, false);
     // The draft was deleted after the backup was made. The advocate asks for it back, so the draft of the file is
     // written as a new save on top of the deletion, which every other device then follows.
     if (local !== null && local.meta.deleted && record.meta.deleted && !remote.meta.deleted && d.deviceId !== undefined) {
-      record = { ...remote, meta: bumpVersion({ ...remote.meta, versions: record.meta.versions }, d.deviceId, d.now()) };
+      record = { ...remoteForMerge, meta: bumpVersion({ ...remoteForMerge.meta, versions: record.meta.versions }, d.deviceId, d.now()) };
     }
-    if (local !== null && sameRecord(local, record)) return done(0);
+    if (local !== null && sameRecord(local, record)) return done(0, false);
 
     let written: boolean;
     try {
@@ -112,7 +145,7 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
       return giveUp();
     }
     if (!d.isCurrent()) return giveUp();
-    if (written) return done(1);
+    if (written) return done(1, defaultedPaper);
     // Another tab saved first: read the draft again and merge onto that copy.
   }
 
@@ -121,19 +154,27 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
 
 export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Promise<RestoreOutcome> => {
   const outcome: RestoreOutcome = { imported: 0, conflictCopies: 0, failed: 0 };
+  // A draft saved before paperSize was kept is restored on the workspace's A4 default. Copies are made before
+  // validation and merging, so the records the caller handed in are never changed.
+  const records = drafts.map((draft) => normalizeDraftForRestore(draft));
 
   // The file is checked for a repeated id on the way in, and a caller that hands records over already read gets the
   // same refusal here: nothing is written before it, so no half restore is left on the device.
-  const duplicated = duplicateDraftTitles(drafts);
+  const duplicated = duplicateDraftTitles(records);
   if (duplicated !== null) throw duplicateDraftRefusal(duplicated);
 
-  for (const remote of drafts) {
+  const defaultPaperTitles: string[] = [];
+  for (const remote of records) {
     if (!d.isCurrent()) break;
     const one = await restoreOne(remote, d);
     outcome.imported += one.written;
     outcome.conflictCopies += one.copies;
     if (one.failed) outcome.failed += 1;
+    if (one.defaultedPaper && !defaultPaperTitles.includes(remote.meta.title)) {
+      defaultPaperTitles.push(remote.meta.title);
+    }
   }
+  if (defaultPaperTitles.length > 0) outcome.defaultPaperTitles = defaultPaperTitles;
 
   return outcome;
 };

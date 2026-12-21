@@ -1,6 +1,6 @@
 // Answers to a document type's questions, and the title variant they select. Pure: no I/O, no clock.
 import type { DocTitleVariant, DocTypeDefinition } from './doctype';
-import { translate } from './i18n';
+import { catalogueHindi } from './hindiPrint';
 
 export type DocAnswer = string | boolean;
 export type DocAnswers = Readonly<Record<string, DocAnswer>>;
@@ -28,10 +28,9 @@ export const matchingTitleVariant = (definition: DocTypeDefinition,
  */
 export const docAnswerLines = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): { question: string; answer: string }[] => {
-  if (answers === undefined) return [];
   const lines: { question: string; answer: string }[] = [];
   for (const question of definition.questions ?? []) {
-    const value = docAnswerOf(answers, question.key);
+    const value = docAnswerOf(answers, question.key) ?? question.defaultAnswer;
     if (value === undefined) continue;
     const answer = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value.trim();
     if (answer !== '') lines.push({ question: question.label, answer });
@@ -39,16 +38,33 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   return lines;
 };
 
+/**
+ * Every free-text answer a drafting request carries: each interview answer, whatever its key, since the request sends
+ * the whole interview (an older draft may hold there the answer of a question that now has a box of its own, such as
+ * Filed under), and the typed text of each text question (the default kind). Yes/no answers are not free text and are
+ * left out. The questions are read from the definition, so a question added to one is covered without a list of its
+ * own. A question's own pre-filled wording is the app's, not the advocate's, and holds nothing personal.
+ */
+export const docAnswerFreeTexts = (definition: DocTypeDefinition, answers: DocAnswers | undefined,
+  interview: readonly { key: string; answer: string }[] = []): string[] => {
+  const out = interview.map((entry) => entry.answer).filter((answer) => answer.trim() !== '');
+  for (const question of definition.questions ?? []) {
+    if ((question.kind ?? 'text') !== 'text') continue;
+    const value = docAnswerOf(answers, question.key);
+    if (typeof value === 'string' && value.trim() !== '') out.push(value);
+  }
+  return out;
+};
+
 /** The language a draft is written in: Hindi drafts print the Hindi catalogue word of a variant, all others English. */
 export type TitleLanguage = 'en' | 'hi';
 
-/** One variant's title in the draft's language: its Hindi catalogue word for a Hindi draft, else the variant's own title. */
+/** One variant's title in the draft's language: a printable Hindi catalogue word for a Hindi draft, else its title. */
 export const titleVariantTextFor = (definition: DocTypeDefinition, variant: DocTitleVariant,
   language: TitleLanguage = 'en'): string => {
   if (language !== 'hi') return variant.title;
   const key = `doctype.title_variant.${definition.id}.${variant.question}.${variant.answer ? 'yes' : 'no'}`;
-  const word = translate('hi', key);
-  return word === key || word.trim() === '' ? variant.title : word;
+  return catalogueHindi(key) ?? variant.title;
 };
 
 /**

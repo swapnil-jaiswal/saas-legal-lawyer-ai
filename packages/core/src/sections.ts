@@ -2,7 +2,7 @@
 // Pure data and pure functions: no I/O, no clock, no id generation. Section numbering, annexure labels and the
 // paper choice come only from CourtTemplate, so nothing here names a style, a label pattern or a layout value.
 import type {
-  Basis, MatterBodyV1, Paragraph, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
+  Basis, MatterBodyV1, Paragraph, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
 } from './matter'
 import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from './api'
 import type { NumberingGroup } from './numbering'
@@ -11,6 +11,7 @@ import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromp
 import { V1_DEFINITIONS } from './doctypes/v1'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
+import { hasVisibleText } from './visibleText'
 
 // matter.ts keeps at most 20 revisions per section.
 const MAX_REVISIONS = 20
@@ -74,6 +75,25 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
       .map((q) => ({ question: q.text, answer: q.answer ?? '' })),
   }
 }
+
+/**
+ * Every piece of the advocate's own free text the prompt matter carries and a request sends: the confirmed facts,
+ * the confirmed chronology dates and events, the annexure descriptions, EVERY interview answer (whatever its key,
+ * since the whole interview travels), the impugned order text, the relief and the interim relief sought, and the
+ * answers typed in the Questions tab. It reads the view toPromptMatter builds, so a field added to the body can be
+ * covered here once and every masking path follows. The question beside an answer is the model's own text, so only
+ * the answer is taken; blank entries are left out.
+ */
+export const promptMatterFreeTexts = (view: PromptMatter): string[] => [
+  ...view.facts.map((fact) => fact.text),
+  ...view.chronology.flatMap((entry) => [entry.dateText, entry.event]),
+  ...view.annexures.map((entry) => entry.description),
+  ...view.interview.map((entry) => entry.answer),
+  ...(view.impugnedOrder === null ? [] : [view.impugnedOrder.text]),
+  view.reliefSought,
+  view.stay.interimRelief,
+  ...view.answers.map((entry) => entry.answer),
+].filter((text) => text.trim() !== '')
 
 // Only the sections the catalogue allows as context, each taken from its current revision.
 const contextFor = (m: MatterBodyV1, spec: SectionSpec): PromptSection[] => {
@@ -164,7 +184,7 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   const entries: Entry[] = []
   for (const section of sections) {
     section.paragraphs.forEach((p, position) => {
-      if (p.text.trim() === '') return
+      if (!hasVisibleText(p.text)) return
       entries.push({ labelOf: section.labelOf, p, position, basis: p.basis, printedAt: entries.length })
     })
   }
@@ -227,7 +247,7 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
 // with blank text is not the prayer, so it stays where it is and the search goes on above it.
 const lastPrinted = (paragraphs: readonly { id: string; text: string }[]): number => {
   for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
-    if ((paragraphs[index]?.text ?? '').trim() !== '') return index
+    if (hasVisibleText(paragraphs[index]?.text)) return index
   }
   return -1
 }
