@@ -72,8 +72,12 @@ describe('the filed_under question and its UNDER line', () => {
     }
   })
 
-  it('is not asked by the writ petition or its stay application', () => {
-    for (const d of V1_DEFINITIONS) expect(d.questions.some((q) => q.key === 'filed_under'), d.id).toBe(false)
+  it('is asked by the stay application, whose field stays available, and not by the writ petition', () => {
+    expect(def('petition').questions.some((q) => q.key === 'filed_under')).toBe(false)
+    // Lawyer's answer (21 Dec): filed under is NOT mandatory for a stay application, but the field stays available.
+    expect(def('stay').questions.find((q) => q.key === 'filed_under')).toEqual({
+      key: 'filed_under', label: LABEL, interviewKey: null,
+    })
   })
 
   it.each([
@@ -211,11 +215,45 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
     }
   })
 
-  it('does not block the writ petition or the stay application, which do not ask filed_under', () => {
+  it('does not block the writ petition or the stay application: filed under is optional on a stay', () => {
     for (const d of V1_DEFINITIONS) {
       const g = gateOf(filled(d), d.id)
       expect(gateItem(g, 'filed_under_missing')?.status, d.id).toBe('pass')
       expect(g.blockedBy, d.id).not.toContain('filed_under_missing')
+    }
+  })
+
+  it('a stay application with an empty Filed under downloads and prints no UNDER line', () => {
+    const m = filled(def('stay'))
+    const g = gateOf(m, 'stay')
+    expect(gateItem(g, 'filed_under_missing')?.status).toBe('pass')
+    expect(g.blockedBy).not.toContain('filed_under_missing')
+    const doc = build(m, 'stay')
+    expect(parasOf(doc).some((p) => textOf(p).startsWith('UNDER '))).toBe(false)
+    expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under')).toBe(false)
+  })
+
+  it('a stay application with a Filed under value prints it and passes the gate', () => {
+    const answer = 'Section 151 of the Invented Code of Civil Procedure'
+    for (const over of [
+      { docAnswers: { filed_under: answer } },
+      { interview: [{ key: 'filed_under' as const, answer, notApplicable: false, answeredAt: NOW }] },
+    ]) {
+      const m = filled(def('stay'), over)
+      const g = gateOf(m, 'stay')
+      expect(gateItem(g, 'filed_under_missing')?.status).toBe('pass')
+      const paras = parasOf(build(m, 'stay'))
+      const found = paras.find((p) => textOf(p) === `UNDER ${answer}`)
+      expect(found).toBeDefined()
+      expect((found as { align: string }).align).toBe('center')
+    }
+  })
+
+  it('still blocks the other applications when Filed under is empty', () => {
+    for (const d of APPLICATION_DEFINITIONS) {
+      const g = gateOf(filled(d), d.id)
+      expect(gateItem(g, 'filed_under_missing')?.status, d.id).toBe('block')
+      expect(g.blockedBy, d.id).toContain('filed_under_missing')
     }
   })
 

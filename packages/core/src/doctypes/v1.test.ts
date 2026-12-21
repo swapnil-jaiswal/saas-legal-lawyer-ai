@@ -86,7 +86,9 @@ describe('version 1 definitions', () => {
       'territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay', 'earlier_proceedings',
       'necessary_parties', 'urgency', 'deponent_authority'].map((k) => [k, k]))
     for (const q of byId('petition').questions) expect(q.label.trim()).not.toBe('')
-    expect(byId('stay').questions).toEqual([])
+    // Lawyer's answer (21 Dec): a stay application offers the Filed under field, optional.
+    expect(byId('stay').questions).toEqual([
+      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }])
   })
 
   it('show no date fields and no limitation notice, as version 1 does', () => {

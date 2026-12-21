@@ -98,7 +98,11 @@ const STAY: DocTypeDefinition = {
     { kind: 'part', part: 'verification_block', sectionId: null, closes: 'stay_affidavit' },
     { kind: 'part', part: 'advocate_block', sectionId: null },
   ],
-  questions: [],
+  // Lawyer's answer (21 Dec): Filed under is NOT mandatory on a stay application (filed with the writ). The field
+  // stays available and prints if filled; empty prints no line and does not block the download.
+  questions: [
+    { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null },
+  ],
   dateFields: [],
   limitationCheck: false,
   numbering: {

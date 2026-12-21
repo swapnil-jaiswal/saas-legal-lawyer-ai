@@ -12,6 +12,13 @@ export const FILED_UNDER_DETAIL = 'Filed under'
 export const asksFiledUnder = (definition: DocTypeDefinition | null): boolean =>
   definition !== null && definition.questions.some((question) => question.key === FILED_UNDER_KEY)
 
+// The stay application is filed with the writ petition, and the lawyer's answer of 21 Dec 2026 is that its Filed
+// under is NOT mandatory: the field stays available and prints if filled, but an empty value neither blocks the
+// download nor prints an empty UNDER line. Every other application, appeal and notice still requires it.
+export const FILED_UNDER_OPTIONAL_IDS: readonly string[] = ['stay']
+export const filedUnderRequired = (definition: DocTypeDefinition | null): boolean =>
+  asksFiledUnder(definition) && definition !== null && !FILED_UNDER_OPTIONAL_IDS.includes(definition.id)
+
 // A stored value that is not text, or is only whitespace, is no answer: a damaged field never throws.
 const trimmedText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 

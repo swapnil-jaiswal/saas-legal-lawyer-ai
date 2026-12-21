@@ -20,7 +20,7 @@ import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
-import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
+import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { documentTitleFor, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
@@ -271,9 +271,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The answer is the advocate's own: when it is empty the line prints the app's blank and warns, and no provision
   // is ever invented here. The gate reads the same answer and blocks until it is filled in.
   const filedUnderAsked = asksFiledUnder(definition);
+  const filedUnderMust = filedUnderRequired(definition);
   const filedUnder = filedUnderAnswer(m, definition);
-  if (filedUnderAsked && filedUnder === '') warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
-  const underLine = filedUnderAsked ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
+  // A required answer left empty still prints the app's blank and warns (the gate blocks it); a stay application's
+  // optional answer left empty prints no UNDER line at all (lawyer, 21 Dec).
+  if (filedUnderAsked && filedUnder === '' && filedUnderMust) {
+    warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
+  }
+  const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
+    ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
 
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
   // prints its paragraph numbers in Devanagari, an English draft and every version 1 matter keep the digits the labels
