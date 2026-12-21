@@ -1,0 +1,261 @@
+// PLAN3 piece A2: the monthly per-advocate money, the month's split by paper and IST day, and days used.
+// Pure tests with invented accounts, papers and amounts only.
+import { describe, expect, it } from 'vitest'
+import {
+  SPEND_SPLIT_DAYS_MAX, daysUsedKey, markDayUsed, readDaysUsed, readSpendBy, readSpendSplit, spendByKey, spendOnClaim,
+  spendOnRelease, spendOnSettle, spendSplitKey,
+} from './ledgerSpendBy'
+
+const A = 'sub-0001'
+const B = 'sub-0002'
+const JAN = '2030-01'
+const IST_OFFSET = 330 * 60_000
+
+/** An instant at an IST date and time. */
+const ist = (y: number, m: number, d: number, h = 12, min = 0): number =>
+  Date.UTC(y, m - 1, d, h, min) - IST_OFFSET
+
+/** Applies a writes map to a copy of a store, as the Durable Object does before the next op. */
+const run = (values: ReadonlyMap<string, unknown>, writes: Map<string, unknown>): Map<string, unknown> => {
+  const next = new Map(values)
+  for (const [key, value] of writes) next.set(key, value)
+  return next
+}
+
+const claim = (values: ReadonlyMap<string, unknown>, paper: string, max: number): Map<string, unknown> =>
+  spendOnClaim(values, A, JAN, paper, max)
+const settle = (values: ReadonlyMap<string, unknown>, paper: string, reserved: number, actual: number,
+  nowMs: number): Map<string, unknown> => spendOnSettle(values, A, JAN, paper, reserved, actual, nowMs)
+
+describe('keys and empty readers', () => {
+  it('key names are the contract', () => {
+    expect(spendByKey(JAN, A)).toBe(`spendBy:${JAN}:${A}`)
+    expect(spendSplitKey(JAN)).toBe(`spendSplit:${JAN}`)
+    expect(daysUsedKey(JAN, A)).toBe(`daysUsed:${JAN}:${A}`)
+  })
+
+  it('missing keys read as zero / null / empty, per account and month', () => {
+    const empty = new Map<string, unknown>()
+    expect(readSpendBy(empty, JAN, A)).toEqual({ microUsd: 0, settledMicroUsd: 0, calls: 0, papers: {} })
+    expect(readSpendSplit(empty, JAN)).toBeNull()
+    expect(readDaysUsed(empty, JAN, A)).toEqual({})
+    const values = new Map<string, unknown>([[spendByKey(JAN, B), { microUsd: 5, settledMicroUsd: 5, calls: 1,
+      papers: { petition: { calls: 1, microUsd: 5 } } }]])
+    expect(readSpendBy(values, JAN, A)).toEqual({ microUsd: 0, settledMicroUsd: 0, calls: 0, papers: {} })
+    expect(readSpendBy(values, '2030-02', B).microUsd).toBe(0)
+  })
+})
+
+describe('claim, settle and release move the money', () => {
+  it('claim reserves max in the advocate and the paper; settle replaces the reserve by the actual in one write set', () => {
+    const now = ist(2030, 1, 15, 12)
+    let values: ReadonlyMap<string, unknown> = new Map()
+    const claimed = claim(values, 'petition', 100)
+    expect([...claimed.keys()]).toEqual([spendByKey(JAN, A)])
+    values = run(values, claimed)
+    expect(readSpendBy(values, JAN, A)).toEqual({ microUsd: 100, settledMicroUsd: 0, calls: 0,
+      papers: { petition: { calls: 0, microUsd: 100 } } })
+    expect(readSpendSplit(values, JAN)).toBeNull()
+
+    const settled = settle(values, 'petition', 100, 40, now)
+    expect(settled.has(spendByKey(JAN, A))).toBe(true)
+    expect(settled.has(spendSplitKey(JAN))).toBe(true)
+    values = run(values, settled)
+    expect(readSpendBy(values, JAN, A)).toEqual({ microUsd: 40, settledMicroUsd: 40, calls: 1,
+      papers: { petition: { calls: 1, microUsd: 40 } } })
+    expect(readSpendSplit(values, JAN)).toEqual({
+      fromMs: now,
+      papers: { petition: { calls: 1, microUsd: 40 } },
+      days: { '2030-01-15': 40 },
+    })
+  })
+
+  it('actual above the reserve moves spendBy (and the split) by the difference only', () => {
+    const earlier = ist(2030, 1, 10, 9)
+    const later = ist(2030, 1, 11, 9)
+    let values: ReadonlyMap<string, unknown> = new Map()
+    values = run(values, claim(values, 'petition', 100))
+    values = run(values, settle(values, 'petition', 100, 40, earlier))
+    values = run(values, claim(values, 'review', 50))
+    values = run(values, settle(values, 'review', 50, 75, later))
+    expect(readSpendBy(values, JAN, A)).toEqual({
+      microUsd: 115,
+      settledMicroUsd: 115,
+      calls: 2,
+      papers: { petition: { calls: 1, microUsd: 40 }, review: { calls: 1, microUsd: 75 } },
+    })
+    // fromMs is the first settle and never moves; the day map sums each IST day.
+    expect(readSpendSplit(values, JAN)).toEqual({
+      fromMs: earlier,
+      papers: { petition: { calls: 1, microUsd: 40 }, review: { calls: 1, microUsd: 75 } },
+      days: { '2030-01-10': 40, '2030-01-11': 75 },
+    })
+  })
+
+  it('release gives the reserve back, leaves settled money and settled calls alone, and touches no split', () => {
+    let values: ReadonlyMap<string, unknown> = new Map()
+    values = run(values, claim(values, 'petition', 100))
+    values = run(values, settle(values, 'petition', 100, 40, ist(2030, 1, 15)))
+    values = run(values, claim(values, 'petition', 60))
+    const before = values.get(spendSplitKey(JAN))
+    const released = spendOnRelease(values, A, JAN, 'petition', 60)
+    expect([...released.keys()]).toEqual([spendByKey(JAN, A)])
+    values = run(values, released)
+    expect(readSpendBy(values, JAN, A)).toEqual({ microUsd: 40, settledMicroUsd: 40, calls: 1,
+      papers: { petition: { calls: 1, microUsd: 40 } } })
+    expect(values.get(spendSplitKey(JAN))).toEqual(before)
+  })
+
+  it('an old reservation with no stored reserve adds its actual alone', () => {
+    const values0 = new Map<string, unknown>()
+    const values = run(values0, settle(values0, 'other', 80, 30, ist(2030, 1, 15)))
+    expect(readSpendBy(values, JAN, A)).toEqual({ microUsd: 30, settledMicroUsd: 30, calls: 1,
+      papers: { other: { calls: 1, microUsd: 30 } } })
+    expect(readSpendSplit(values, JAN)?.papers.other).toEqual({ calls: 1, microUsd: 30 })
+  })
+
+  it('a reservation on another month or account does not mix', () => {
+    const values = run(new Map<string, unknown>(), spendOnClaim(new Map(), A, JAN, 'petition', 100))
+    expect(readSpendBy(values, JAN, B).microUsd).toBe(0)
+    expect(readSpendBy(values, '2030-02', A).microUsd).toBe(0)
+  })
+})
+
+describe('the split by paper and IST day stays bounded', () => {
+  it('a 41st paper goes to other and the table never passes 40 keys', () => {
+    let values: ReadonlyMap<string, unknown> = new Map()
+    for (let i = 1; i <= 41; i++) values = run(values, claim(values, `paper-${i}`, 10))
+    const spend = readSpendBy(values, JAN, A)
+    expect(spend.microUsd).toBe(410)
+    expect(Object.keys(spend.papers).length).toBeLessThanOrEqual(40)
+    expect(spend.papers.other?.microUsd).toBeGreaterThan(0)
+    expect(spend.papers['paper-41']).toBeUndefined()
+  })
+
+  it('a 34th IST day key is not written; the money stays in the paper totals and calls', () => {
+    const days: Array<[number, number, number]> = []
+    for (let d = 1; d <= 31; d++) days.push([2030, 3, d])
+    days.push([2030, 4, 1], [2030, 4, 2])
+    expect(days.length).toBe(SPEND_SPLIT_DAYS_MAX)
+    let values: ReadonlyMap<string, unknown> = new Map()
+    for (const [y, m, d] of days) {
+      values = run(values, settle(values, 'petition', 0, 10, ist(y, m, d)))
+    }
+    expect(Object.keys(readSpendSplit(values, JAN)?.days ?? {}).length).toBe(SPEND_SPLIT_DAYS_MAX)
+    values = run(values, settle(values, 'petition', 0, 20, ist(2030, 4, 3)))
+    const split = readSpendSplit(values, JAN)
+    expect(split).not.toBeNull()
+    expect(Object.keys(split?.days ?? {}).length).toBe(SPEND_SPLIT_DAYS_MAX)
+    expect(split?.days['2030-04-03']).toBeUndefined()
+    expect(split?.papers.petition).toEqual({ calls: 34, microUsd: 350 })
+    expect(readSpendBy(values, JAN, A).papers.petition).toEqual({ calls: 34, microUsd: 350 })
+  })
+})
+
+describe('days used', () => {
+  it('same IST day twice is 1; the next IST day is 2; counters are separate', () => {
+    let values: ReadonlyMap<string, unknown> = new Map()
+    values = run(values, markDayUsed(values, A, JAN, 'drafting', ist(2030, 1, 15, 0, 10)))
+    values = run(values, markDayUsed(values, A, JAN, 'drafting', ist(2030, 1, 15, 23, 50)))
+    expect(readDaysUsed(values, JAN, A)).toEqual({ drafting: { n: 1, last: '2030-01-15' } })
+    // 00:10 IST on the 16th is still the 15th in UTC (18:40), inside the same UTC month key.
+    values = run(values, markDayUsed(values, A, JAN, 'drafting', ist(2030, 1, 16, 0, 10)))
+    expect(readDaysUsed(values, JAN, A)).toEqual({ drafting: { n: 2, last: '2030-01-16' } })
+    values = run(values, markDayUsed(values, A, JAN, 'summaryReview', ist(2030, 1, 16, 12)))
+    values = run(values, markDayUsed(values, A, JAN, 'ik', ist(2030, 1, 16, 12)))
+    values = run(values, markDayUsed(values, A, JAN, 'dictation', ist(2030, 1, 16, 12)))
+    expect(readDaysUsed(values, JAN, A)).toEqual({
+      drafting: { n: 2, last: '2030-01-16' },
+      summaryReview: { n: 1, last: '2030-01-16' },
+      ik: { n: 1, last: '2030-01-16' },
+      dictation: { n: 1, last: '2030-01-16' },
+    })
+    expect(readDaysUsed(values, JAN, B)).toEqual({})
+  })
+
+  it('an unknown counter is refused', () => {
+    expect(() => markDayUsed(new Map(), A, JAN, 'other' as never, ist(2030, 1, 15))).toThrow(RangeError)
+  })
+})
+
+describe('damaged stored values throw unreadable', () => {
+  const badSpendBy: unknown[] = [
+    'garbage', null, [], -1, 1.5, true,
+    { microUsd: 1, settledMicroUsd: 0, calls: 0 },
+    { microUsd: -1, settledMicroUsd: 0, calls: 0, papers: {} },
+    { microUsd: 1, settledMicroUsd: 0, calls: 0, papers: {}, extra: true },
+    { microUsd: 1, settledMicroUsd: 0, calls: 0, papers: [] },
+    { microUsd: 1, settledMicroUsd: 0, calls: 0, papers: { petition: { calls: 1 } } },
+    { microUsd: 1, settledMicroUsd: 0, calls: 0, papers: { petition: { calls: 1, microUsd: -2 } } },
+  ]
+  const badSplit: unknown[] = [
+    'garbage', null, [], true,
+    { fromMs: -1, papers: {}, days: {} },
+    { fromMs: 1, papers: {}, days: [], },
+    { fromMs: 1, papers: {}, days: {}, extra: 1 },
+    { fromMs: 1, papers: {}, days: { '2030-13-40': 5 } },
+    { fromMs: 1, papers: {}, days: { '2030-01-15': -5 } },
+  ]
+  const badDays: unknown[] = [
+    'garbage', null, [], 7,
+    { drafting: { n: 1 } },
+    { drafting: { n: -1, last: '2030-01-15' } },
+    { drafting: { n: 1, last: '2030-1-1' } },
+    { unknown: { n: 1, last: '2030-01-15' } },
+    { drafting: { n: 1, last: '2030-01-15', extra: true } },
+  ]
+
+  it('readers throw for every damaged shape', () => {
+    for (const bad of badSpendBy) {
+      const values = new Map<string, unknown>([[spendByKey(JAN, A), bad]])
+      expect(() => readSpendBy(values, JAN, A), JSON.stringify(bad)).toThrow(/unreadable/)
+    }
+    for (const bad of badSplit) {
+      const values = new Map<string, unknown>([[spendSplitKey(JAN), bad]])
+      expect(() => readSpendSplit(values, JAN), JSON.stringify(bad)).toThrow(/unreadable/)
+    }
+    for (const bad of badDays) {
+      const values = new Map<string, unknown>([[daysUsedKey(JAN, A), bad]])
+      expect(() => readDaysUsed(values, JAN, A), JSON.stringify(bad)).toThrow(/unreadable/)
+    }
+  })
+
+  it('mutators throw unreadable and never invent a fresh record', () => {
+    for (const bad of badSpendBy) {
+      const values = new Map<string, unknown>([[spendByKey(JAN, A), bad]])
+      expect(() => spendOnClaim(values, A, JAN, 'petition', 10), JSON.stringify(bad)).toThrow(/unreadable/)
+      expect(() => spendOnSettle(values, A, JAN, 'petition', 0, 5, ist(2030, 1, 15)))
+        .toThrow(/unreadable/)
+      expect(() => spendOnRelease(values, A, JAN, 'petition', 5)).toThrow(/unreadable/)
+      expect(values.get(spendByKey(JAN, A))).toBe(bad)
+    }
+    const badSplitValues = new Map<string, unknown>([[spendSplitKey(JAN), 'garbage']])
+    expect(() => spendOnSettle(badSplitValues, A, JAN, 'petition', 0, 5, ist(2030, 1, 15)))
+      .toThrow(/unreadable/)
+    const badDaysValues = new Map<string, unknown>([[daysUsedKey(JAN, A), { drafting: { n: 1 } }]])
+    expect(() => markDayUsed(badDaysValues, A, JAN, 'drafting', ist(2030, 1, 15))).toThrow(/unreadable/)
+  })
+})
+
+describe('purity and argument checks', () => {
+  it('never mutates the values or the stored records given', () => {
+    const stored = { microUsd: 100, settledMicroUsd: 0, calls: 0,
+      papers: { petition: { calls: 0, microUsd: 100 } } }
+    const snapshot = JSON.stringify(stored)
+    const values = new Map<string, unknown>([[spendByKey(JAN, A), stored]])
+    settle(values, 'petition', 100, 40, ist(2030, 1, 15))
+    claim(values, 'review', 20)
+    spendOnRelease(values, A, JAN, 'petition', 10)
+    expect(JSON.stringify(stored)).toBe(snapshot)
+    expect(stored.papers.petition.microUsd).toBe(100)
+  })
+
+  it('refuses a damaged amount or date from the caller', () => {
+    expect(() => spendOnClaim(new Map(), A, JAN, 'petition', -1)).toThrow(RangeError)
+    expect(() => spendOnClaim(new Map(), A, JAN, 'petition', 1.5)).toThrow(RangeError)
+    expect(() => spendOnClaim(new Map(), A, JAN, '', 1)).toThrow(RangeError)
+    expect(() => spendOnSettle(new Map(), A, JAN, 'petition', 1, 1, -1)).toThrow(RangeError)
+    expect(() => spendOnSettle(new Map(), A, JAN, 'petition', 1, 1, 1.5)).toThrow(RangeError)
+    expect(() => markDayUsed(new Map(), A, JAN, 'drafting', -1)).toThrow(RangeError)
+  })
+})
