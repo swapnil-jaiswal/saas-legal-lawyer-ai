@@ -48,7 +48,7 @@ const cors = (origin: string) => ({
 
 const fakeGisScript = `
 (() => {
-  const b64url = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\\\\+/g, '-').replace(/\\\\//g, '_');
+  const b64url = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');
   let cb = null;
   window.google = { accounts: { id: {
     initialize: (cfg) => { cb = cfg.callback; },
@@ -148,11 +148,6 @@ const ALLOWANCE_WORDS = [
   'allowance.hour',
   'allowance.day',
   'allowance.request_more',
-  'allowance.send_request',
-  'allowance.note_label',
-  'allowance.note_hint',
-  'allowance.sent',
-  'allowance.failed',
   'allowance.cost_too_much',
   'allowance.cost_about',
 ] as const;
@@ -287,11 +282,12 @@ const visitAllScreens = async (page: Page, lang: UiLang, width: number,
 // ---- reading PDFs ---------------------------------------------------------------------------------------------
 
 const QUOTE = 'The tenant denied the claim.';
+const PAGE_TEXT = `${QUOTE} The landlord proved the rent for the invented year before the invented court.`;
 const makePdf = async (pages: number): Promise<Buffer> => {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   for (let n = 0; n < pages; n += 1) {
-    pdf.addPage([595, 842]).drawText(QUOTE, { x: 40, y: 800, size: 8, font });
+    pdf.addPage([595, 842]).drawText(PAGE_TEXT, { x: 50, y: 780, size: 10, font, maxWidth: 500 });
   }
   return Buffer.from(await pdf.save());
 };
@@ -391,6 +387,8 @@ for (const { lang, width } of COMBOS) {
     expect(readingSent(world)[0]?.body).toContain('"task":"reading_summary"');
 
     // 50 pages asks nothing: the reading is sent at once, with no cost dialog.
+    await page.getByRole('button', { name: t(lang, 'reading.open'), exact: true }).click();
+    await expect(page.getByRole('heading', { name: t(lang, 'reading.heading'), exact: true })).toBeVisible();
     await prepareReading(page, lang, 'invented-50-pages.pdf', 50);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(() => readingSent(world).length, { timeout: 15_000 }).toBe(2);
