@@ -14,14 +14,17 @@ import { affidavitVerificationClauseOf, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
+import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
 import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
+import { hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
-import { documentTitleFor, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { hasVisibleText } from './visibleText';
+import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -147,7 +150,7 @@ export const verificationScopeLabelsOk = (m: MatterBodyV1, definition: DocTypeDe
     if (revision === null) continue;
     for (let at = 0; at < revision.paragraphs.length; at += 1) {
       const paragraph = revision.paragraphs[at]!;
-      if (paragraph.text.trim() === '') continue;
+      if (!hasVisibleText(paragraph.text)) continue;
       const label = labelOf(paragraph, at);
       if (label === null || seen.has(label)) return false;
       seen.add(label);
@@ -188,7 +191,7 @@ export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinitio
 // lives in sections.ts, so this answer and the exported file always agree.
 export const sectionHasText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
   const revision = revisionInForce(m.sections[sectionId]);
-  return revision !== null && revision.paragraphs.some((p) => p.text.trim() !== '');
+  return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
 };
 
 // Word-safe bookmark name: a letter first, then letters, digits and underscores, at most forty characters. Uniqueness
@@ -262,7 +265,7 @@ function keepSignatureTogether(blocks: DocBlock[], lastDrafted: DocParagraph | u
 // The maintainability declaration is printed only when the advocate answered the question about another remedy.
 function wantsAlternativeRemedy(m: MatterBodyV1): boolean {
   const answer = m.interview.find((a) => a.key === 'maintainability_alternative_remedy');
-  return answer !== undefined && !answer.notApplicable && answer.answer.trim() !== '';
+  return answer !== undefined && !answer.notApplicable && hasVisibleText(answer.answer);
 }
 
 // The index table without one column, its remaining widths widened in proportion so the table still fills the text
@@ -281,11 +284,11 @@ function dropIndexColumn(columns: readonly TableColumnSpec[], drop: IndexColumnK
 }
 
 function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pageSource'], bold: boolean,
-  dateStyle: PaperChoices['dateStyle']): DocCell {
+  dateStyle: PaperChoices['dateStyle'], lang: 'en' | 'hi', numerals: 'latin' | 'devanagari'): DocCell {
   switch (key) {
     case 'serial': return { value: { text: String(row.serial) }, bold };
     case 'description': return { value: { text: row.description }, bold };
-    case 'date': return { value: { text: formatPaperDate(row.dateText, dateStyle) }, bold };
+    case 'date': return { value: { text: formatPaperDate(row.dateText, dateStyle, lang, numerals) }, bold };
     case 'annexure': return { value: { text: row.annexureLabel ?? '' }, bold };
     // A field only where the file really places a bookmark: Word prints an error over a name it cannot find.
     case 'page': return { value: pageSource === 'field' && row.targetBookmark !== null
@@ -324,6 +327,44 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   }
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
     ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
+
+  // A document type whose answers print as a district or civil court line and suit number: the template's court
+  // heading and case-number line are not printed for it. Every other type leaves these absent and prints as before.
+  const causeTitleQuestions = definition.causeTitleQuestions;
+  const typedAnswer = (key: string): string => {
+    const value = docAnswerOf(m.docAnswers, key);
+    return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
+  };
+  // A notice's own label for the side that sends it: the advocate's answer to the sender_label question, the
+  // question's default Sender when that answer is empty or cleared, else the definition's fixed label. The
+  // question is optional, so an empty answer never blocks the file and never adds a printed line of its own.
+  const answeredSenderLabel = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
+    (role === 'petitioner' && definition.questions.some((one) => one.key === SENDER_LABEL_KEY)
+      ? noticeSenderLabel(m.docAnswers) : undefined);
+  const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
+    answeredSenderLabel(role) ?? definition.parties.find((side) => side.role === role)?.label;
+  const hindiDraft = printLanguageOf(m) === 'hi';
+  const definitionPartyLabels = {
+    petitioner: labelForRole('petitioner') ?? '',
+    respondent: labelForRole('respondent') ?? '',
+    ...(labelForRole('proforma_respondent') === undefined
+      ? {} : { proforma: labelForRole('proforma_respondent') as string }),
+  };
+  // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
+  // when the English label is exactly a catalogue word. Every other draft keeps its old path: the template wording
+  // unless the type asks for its own cause-title questions.
+  const partyLabels = hindiDraft
+    ? (definition.parties.length > 0 ? definitionPartyLabels : undefined)
+    : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
+  const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
+    ...(causeTitleQuestions === undefined ? {} : {
+      causeTitleLines: {
+        court: typedAnswer(causeTitleQuestions.court),
+        suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
+      },
+    }),
+    ...(partyLabels === undefined ? {} : { partyLabels }),
+  };
 
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
   // prints its paragraph numbers in Devanagari, an English draft and every version 1 matter keep the digits the labels
@@ -418,7 +459,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text, with every warning the part raised kept. One route for every part, so the lines set inside a drafted section
   // cannot be printed by a looser rule than the parts that stand alone.
   const partBlocks = (part: StandardPartId): DocBlock[] => {
-    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine }, i.newId);
+    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine,
+      ...causeTitleContext }, i.newId);
     warnings.push(...out.warnings);
     return out.blocks.map(blockReferenced);
   };
@@ -463,7 +505,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const out: DocParagraph[] = [];
     for (const p of revision.paragraphs) {
       let text = referenced(p.text, p.id);
-      if (text.trim() === '') continue;
+      if (!hasVisibleText(text)) continue;
       // The opening words of a pleading are a lead-in line above paragraph 1, not part of it. An old draft whose first
       // paragraph begins with them prints right without the stored text being changed: the line is set above the
       // paragraph, unnumbered, and keeps with it.
@@ -502,9 +544,12 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
     const fromTemplate = t.sectionTitles[sectionId];
-    if (fromTemplate !== undefined) return fromTemplate.trim() === '' ? null : fromTemplate;
-    const fromDefinition = sectionDefs.get(sectionId)?.title;
-    return fromDefinition === undefined || fromDefinition.trim() === '' ? null : fromDefinition;
+    const definitionTitle = sectionDefs.get(sectionId)?.title;
+    const english = fromTemplate !== undefined
+      ? (fromTemplate.trim() === '' ? null : fromTemplate)
+      : (definitionTitle === undefined || definitionTitle.trim() === '' ? null : definitionTitle);
+    if (english === null || !hindiDraft) return english;
+    return hindiHeading(english, sectionId) ?? english;
   };
 
   const modelSection = (sectionId: SectionId, required: boolean): DocSection | null => {
@@ -514,6 +559,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       if (required && !broken) warnings.push({ code: 'section_missing', detail: sectionId });
       return null;
     }
+    // A section marked to print only with text stays out of the file entirely (heading included) while empty.
+    // The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
+    if (sectionDefs.get(sectionId)?.printOnlyWithText === true
+      && !revision.paragraphs.some((p) => hasVisibleText(p.text))) return null;
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
@@ -594,7 +643,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (left.length > 0) warnings.push({ code: 'dates_not_confirmed', detail: String(left.length) });
     const entries = printedChronology(m);
     if (entries.length === 0) return null;
-    const title = t.sectionTitles.list_of_dates ?? t.listOfDates.title;
+    const rawTitle = t.sectionTitles.list_of_dates ?? t.listOfDates.title;
+    const title = hindiDraft
+      ? (hindiHeading(rawTitle, 'list_of_dates') ?? rawTitle)
+      : rawTitle;
     const columns = t.listOfDates.columns;
     const rows = entries.map((entry, at) => ({
       header: false,
@@ -638,7 +690,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         // prints the paragraph number, with the same resolver and the same label map as the body, and one that
         // resolves to nothing is reported before the file is written.
         cells: columns.map((c) => {
-          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle);
+          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle, m.draftLanguage ?? 'en', numerals);
           return 'text' in cell.value ? { ...cell, value: { text: referencesOf(cell.value.text).text } } : cell;
         }),
       })),
@@ -776,7 +828,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (!sectionDefs.has(key) && otherSectionKeys.has(key)) continue;   // the other document's sections are not this file's
     const revision = revisionInForce(draft);
     if (revision === null) continue;                                    // a pointer that names nothing is revision_missing
-    if (!revision.paragraphs.some((p) => p.text.trim() !== '')) continue;
+    if (!revision.paragraphs.some((p) => hasVisibleText(p.text))) continue;
     warnings.push({ code: 'section_not_printed', detail: key });
   }
   // A paper whose filing order holds no index lists no annexure anywhere, so annexures entered for it are named once.
@@ -810,6 +862,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       const particulars = appealParticularsSection();
       if (particulars !== null) body.push(particulars);
     }
+  }
+  // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
+  const printedTitle = hindiDraft ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
+  if (definition.titleHeading === true && printedTitle.trim() !== '') {
+    const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
+      blocks: [heading(printedTitle, null, 'document_title_heading')] };
+    const causeAt = body.findIndex((section) => section.part === 'cause_title');
+    body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
   }
 
   // A cause-title type prints its UNDER line inside the cause title (parts.ts, after the built court and case-number

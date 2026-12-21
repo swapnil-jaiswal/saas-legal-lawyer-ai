@@ -5,6 +5,9 @@
 import type { CourtTemplateV1 } from './courtFormat';
 import type { DocSection } from './document';
 import type { MatterBodyV1 } from './matter';
+import type { NumeralScript } from './signaturesNext';
+import { dateInWords } from './dateWords';
+import { applyNumeralScript } from './devanagari';
 
 /** The three forms of a date the app writes itself. A date inside the advocate's or the model's text is never touched. */
 export type PaperDateStyle = 'dmy_dot' | 'dmy_words' | 'dmy_slash';   // 31.01.2026, 31 January 2026, 31/01/2026
@@ -144,6 +147,8 @@ export const splitLeadIn = (text: string): LeadInSplit | null => {
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'] as const;
+const MONTHS_HI = ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर',
+  'दिसंबर'] as const;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 // A Gregorian leap year: every fourth year, except a century that four hundred does not divide.
@@ -155,20 +160,33 @@ const daysInMonth = (year: number, month: number): number =>
  * A date the app writes itself, in the one form the draft asks for. Text that is not a plain stored date is returned
  * as it stands: a date the advocate typed into a sentence stays exactly as written.
  */
-export const formatPaperDate = (text: string, style: PaperDateStyle | undefined): string => {
+export const formatPaperDate = (text: string, style: PaperDateStyle | undefined,
+  lang: 'en' | 'hi' = 'en', numerals: NumeralScript = 'latin'): string => {
   if (style === undefined) return text;
   const found = ISO_DATE.exec(text.trim());
   if (found === null) return text;
-  const year = Number(found[1]);
+  const yearText = found[1] ?? '';
+  const year = Number(yearText);
   const month = Number(found[2]);
   const day = Number(found[3]);
   if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return text;
   const dd = String(day).padStart(2, '0');
   const mm = String(month).padStart(2, '0');
+  // A Hindi draft that asked for Devanagari numerals gets them in every form of the date.
+  const script: NumeralScript = lang === 'hi' ? numerals : 'latin';
   switch (style) {
-    case 'dmy_dot': return `${dd}.${mm}.${year}`;
-    case 'dmy_slash': return `${dd}/${mm}/${year}`;
-    case 'dmy_words': return `${day} ${MONTHS[month - 1] as string} ${year}`;
+    case 'dmy_dot': return applyNumeralScript(`${dd}.${mm}.${yearText}`, script);
+    case 'dmy_slash': return applyNumeralScript(`${dd}/${mm}/${yearText}`, script);
+    case 'dmy_words': {
+      // A Hindi draft writes the month with the Hindi name the catalogue already holds. The default lang keeps the
+      // English words for every existing caller.
+      if (lang === 'hi') {
+        const words = dateInWords(`${yearText}-${mm}-${dd}`, 'hi');
+        if (words !== null) return applyNumeralScript(words, script);
+      }
+      const monthWord = lang === 'hi' ? MONTHS_HI[month - 1] as string : MONTHS[month - 1] as string;
+      return applyNumeralScript(`${day} ${monthWord} ${yearText}`, script);
+    }
   }
 };
 

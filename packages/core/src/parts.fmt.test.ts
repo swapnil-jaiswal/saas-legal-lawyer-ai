@@ -264,6 +264,22 @@ describe('FM1: the party block numbers what prints, and nothing else', () => {
       '3. Invented Proforma Body', '\u2026Proforma Respondent(s)'])
   })
 
+  it('prints the same party-list blocks when the known placeholders carry spaces inside their braces', () => {
+    const plain = tpl();
+    plain.parts = { ...plain.parts, memoOfParties: { heading: null,
+      lines: ['{{parties}}', '{{petitioners}}', '{{respondents}}'], align: 'left' } };
+    const spaced = tpl();
+    spaced.parts = { ...spaced.parts, memoOfParties: { heading: null,
+      lines: ['{{ parties }}', '{{ petitioners }}', '{{ respondents }}'], align: 'left' },
+      stayTitle: { ...spaced.parts.stayTitle, lines: ['{{ parties }}'] } };
+    const stayPlain = tpl();
+    stayPlain.parts = { ...stayPlain.parts, stayTitle: { ...stayPlain.parts.stayTitle, lines: ['{{parties}}'] } };
+    expect(texts(run('memo_of_parties', { t: spaced }).blocks))
+      .toEqual(texts(run('memo_of_parties', { t: plain }).blocks));
+    expect(texts(run('stay_title', { t: spaced }).blocks))
+      .toEqual(texts(run('stay_title', { t: stayPlain }).blocks));
+  });
+
   it('prints the flat lists, both sides, for a template that carries no party layout', () => {
     const t = tpl(); delete t.causeTitle.partyLayout
     t.parts = { ...t.parts, memoOfParties: { heading: null, lines: ['{{parties}}', '{{petitioners}}'], align: 'left' } }

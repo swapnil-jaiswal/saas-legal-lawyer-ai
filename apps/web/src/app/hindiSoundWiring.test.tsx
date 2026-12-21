@@ -61,17 +61,15 @@ const settingsBox = async (): Promise<HTMLElement> => {
 };
 
 const openDraft = async (): Promise<void> => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
 };
 
-/** Types into a field one character at a time, as a keyboard does; the value the hook writes is the value read next. */
-const typeInto = (field: HTMLTextAreaElement, text: string): void => {
-  for (const char of text) {
-    const native = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-    native?.call(field, `${field.value}${char}`);
-    field.setSelectionRange(field.value.length, field.value.length);
-    fireEvent.input(field, { inputType: 'insertText' });
-  }
+/** Inserts text in one typing step; the hook sees each step as the field's owner does. */
+const insertText = (field: HTMLTextAreaElement, text: string): void => {
+  const native = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+  native?.call(field, `${field.value}${text}`);
+  field.setSelectionRange(field.value.length, field.value.length);
+  fireEvent.input(field, { inputType: 'insertText' });
 };
 
 /** A press of Alt and H on an element, as the browser delivers it: it bubbles up to the one document listener. */
@@ -140,34 +138,36 @@ describe('the Hindi by sound switch on the screens of the app', () => {
     const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement;
 
     // Off: the letters stay as they were typed.
-    await userEvent.click(facts);
-    await userEvent.paste('nyayalaya kal ');
+    act(() => facts.focus());
+    insertText(facts, 'nyayalaya kal ');
     expect(facts.value).toBe('nyayalaya kal ');
 
     // On, from the shortcut, in the field the advocate is in.
     pressAltH(facts);
-    await userEvent.clear(facts);
-    // Typed letter by letter: the half-typed word stays as it is, and the space finishes it.
-    typeInto(facts, 'nyayalaya kal ');
-    expect(facts.value).toBe('न्यायालय कल ');
-    // A mask is never a word, even beside the words that are.
-    typeInto(facts, '[[PARTY_1]] ');
+    const native = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    native?.call(facts, '');
+    facts.setSelectionRange(0, 0);
+    fireEvent.input(facts, { inputType: 'deleteContentBackward' });
+    // A half-typed word stays as it is, and the space finishes it (each step is one keyboard input).
+    insertText(facts, 'nyayalaya');
+    expect(facts.value).toBe('nyayalaya');
+    // The space finishes the half-typed word; a mask is never a word, even beside the words that are.
+    insertText(facts, ' kal [[PARTY_1]] ');
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] ');
     // A paste is not converted until the advocate asks for it with the switch's own button.
     const pasted = `${facts.value}aadesh `;
-    const native = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
     native?.call(facts, pasted);
     facts.setSelectionRange(pasted.length, pasted.length);
     fireEvent.input(facts, { inputType: 'insertFromPaste' });
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] aadesh ');
     // The convert button folds behind the Brief's "How it works" disclosure (final design check, item 6).
-    await userEvent.click(screen.getByRole('button', { name: 'How it works' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Convert the pasted text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'How it works' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Convert the pasted text' }));
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] आदेश ');
 
     // The settings screen reads the same switch, not a copy of it.
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    await userEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
+    fireEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeChecked();
   });
 

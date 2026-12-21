@@ -52,9 +52,11 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
+  'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
   'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
+  'export_panel.check.verification_numbers': { en: 'Verification paragraph numbers', hi: 'सत्यापन के अनुच्छेद नंबर' },
   'export_panel.check.dates_unconfirmed': { en: 'Dates on the list', hi: 'सूची की तारीखें' },
   'export_panel.check.dates_not_printed': { en: 'Dates in the text', hi: 'पाठ में तारीखें' },
   'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },
@@ -98,6 +100,24 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Sections to open and choose a basis in',
     hi: 'जिन खंडों को खोलकर आधार चुनना है',
   },
+  'export_panel.places.sections_missing': { en: 'Sections still to write', hi: 'जिन खंडों को अभी लिखना है' },
+  'export_panel.places.required_answer_missing': {
+    en: 'Questions still to answer',
+    hi: 'जिन प्रश्नों के उत्तर अभी देने हैं',
+  },
+  'export_panel.places.verification_numbers': {
+    en: 'Numbers the paragraphs now have',
+    hi: 'अनुच्छेदों के अभी के नंबर',
+  },
+  'export_panel.detail.preliminary_numbers': {
+    en: 'Preliminary submissions: {numbers}',
+    hi: 'प्रारंभिक बातें: {numbers}',
+  },
+  'export_panel.detail.parawise_numbers': {
+    en: 'Para-wise reply to the writ petition: {numbers}',
+    hi: 'लिखित याचिका का पैरा-वार उत्तर: {numbers}',
+  },
+  'export_panel.detail.no_numbers': { en: 'none', hi: 'कोई नहीं' },
   // A case detail the check reports as still blank is shown in the words of the field the advocate fills in on the
   // Brief (parties.case.*), so a Hindi screen never lists English field names. The one detail that is not a field
   // of the form is a party whose role is not printed: the check counts it, and the screen counts it here. The English

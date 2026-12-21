@@ -20,14 +20,15 @@ it.each([
   const matter: M.MatterBodyV1 = { ...emptyMatter(), bareFacts: `${first} ${second}`,
     parties: [{ id: 'a', role: 'petitioner', order: 1, name, aliases: [alias], description: '' },
       { id: 'b', role: 'respondent', order: 2, name: 'Murvek Selk', aliases: ['3'], description: '' }] };
-  const map = K.buildMaskMapFromParties(matter.parties);
-  const output: M.ExtractOutput = { facts: [first, second].map((line) => ({ text: K.mask(line, map), quote: K.mask(line, map) })),
-    chronology: [], questions: [] };
   let n = 0;
   const deps = { build: buildOutgoing, now: () => AT, newId: () => `00000000-0000-4000-8000-${String((n += 1)).padStart(12, '0')}`,
     core: { ...K, ...G, ...S },
     client: { call: async (body: { json: string }) => {
       const sent = JSON.parse(body.json) as ExtractRequest;
+      // The model works from the masked text it was sent, sentence by sentence, as it does in use.
+      const sentences = sent.maskedText.split(/(?<=[.।])\s*/u).filter((part) => part.trim() !== '');
+      const output: M.ExtractOutput = { facts: sentences.map((line) => ({ text: line, quote: line })),
+        chronology: [], questions: [] };
       return { ok: true, data: { requestId: sent.requestId, task: 'extract', output, truncated: false,
         usage: { model: 'light-model', promptVersion: 'e3', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 } } };
     } } } as unknown as DraftingDeps;

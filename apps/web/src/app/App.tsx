@@ -84,6 +84,11 @@ import { CreditsView } from '../features/authorities/CreditsView';
 import { anyDraftHoldsIkData } from '../features/authorities/ikCreditHold';
 import { useHindiSound } from './useHindiSound';
 import { createHindiSoundStore } from '../lib/hindiSoundStore';
+import { useHindiShusha } from './useHindiShusha';
+import { createHindiShushaStore } from '../lib/hindiShushaStore';
+import { reconcileHindiModes } from '../lib/hindiModes';
+import { HINDI_SOUND_STORAGE_KEY } from '../contractHindiSound';
+import { HINDI_SHUSHA_STORAGE_KEY } from '../contractHindiShusha';
 import './global.css';
 
 // What the workspace needs from the app's own wiring: the template data and the one way out
@@ -281,6 +286,19 @@ const hindiSoundStore = (): ReturnType<typeof createHindiSoundStore> =>
     })(),
   ));
 
+// The Shusha keys choice of this browser, under its own key and off until the advocate turns it on.
+let cachedHindiShushaStore: ReturnType<typeof createHindiShushaStore> | null = null;
+const hindiShushaStore = (): ReturnType<typeof createHindiShushaStore> =>
+  (cachedHindiShushaStore ??= createHindiShushaStore(
+    (() => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    })(),
+  ));
+
 // The fields that keep every press that lands on them: a select and the date family of inputs have keys of their own,
 // so Alt and H there belongs to the field and never turns the sound switch.
 const DATE_INPUT_TYPES: ReadonlySet<string> = new Set(['date', 'datetime-local', 'month', 'time', 'week']);
@@ -401,10 +419,66 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The Hindi by sound switch is mounted here, once, because two screens read it: the settings screen draws the box and
   // the open draft takes the typing. One state for both, so the box and a press of the shortcut can never disagree, and
   // the choice is this browser's, so it survives a reload.
-  const hindiSound = useHindiSound(hindiSoundStore());
+  // If both stored modes were left on (two tabs, or hand-edited storage), Shusha wins at load: the sound
+  // store is written off before either listener mounts, and the reconciled choice is what both hooks load.
+  const [hindiInitialStores] = useState(() => {
+    const sound = hindiSoundStore();
+    const shusha = hindiShushaStore();
+    const choice = reconcileHindiModes({ sound, shusha });
+    return {
+      sound: { load: () => choice.sound, save: (on: boolean): void => sound.save(on) },
+      shusha: { load: () => choice.shusha, save: (on: boolean): void => shusha.save(on) },
+    };
+  });
+  const hindiSound = useHindiSound(hindiInitialStores.sound);
   const hindiSoundOn = hindiSound.on;
-  const setHindiSoundOn = hindiSound.setOn;
   const hindiSoundKey = hindiSound.onKeyDown;
+  // The Shusha keys switch is a second typing mode beside by-sound. Turning one on turns the other off, so
+  // two listeners never convert the same field; with both off the app types plain text as before.
+  const hindiShusha = useHindiShusha(hindiInitialStores.shusha);
+  const hindiShushaKey = hindiShusha.onKeyDown;
+  const setHindiSoundOn = useCallback(
+    (next: boolean): void => {
+      hindiSound.setOn(next);
+      if (next === true) hindiShusha.setOn(false);
+    },
+    [hindiSound, hindiShusha],
+  );
+  const setHindiShushaOn = useCallback(
+    (next: boolean): void => {
+      hindiShusha.setOn(next);
+      if (next === true) hindiSound.setOn(false);
+    },
+    [hindiSound, hindiShusha],
+  );
+
+  // Another tab can leave both stored choices on. Keep Shusha on, turn by-sound off and write that back;
+  // two listeners never stay active together. A storage that throws leaves this page as it is.
+  const soundChoiceOn = hindiSound.on;
+  const soundChoiceSetOn = hindiSound.setOn;
+  const shushaChoiceOn = hindiShusha.on;
+  const shushaChoiceSetOn = hindiShusha.setOn;
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key !== null && event.key !== HINDI_SOUND_STORAGE_KEY && event.key !== HINDI_SHUSHA_STORAGE_KEY) return;
+      try {
+        const rawSound = hindiSoundStore().load() === true;
+        const rawShusha = hindiShushaStore().load() === true;
+        if (rawSound === true && rawShusha === true) {
+          soundChoiceSetOn(false);
+          if (shushaChoiceOn !== true) shushaChoiceSetOn(true);
+          return;
+        }
+        if (rawSound !== soundChoiceOn) soundChoiceSetOn(rawSound);
+        if (rawShusha !== shushaChoiceOn) shushaChoiceSetOn(rawShusha);
+      } catch {
+        // A storage that throws leaves the choices already open on this page.
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [soundChoiceOn, soundChoiceSetOn, shushaChoiceOn, shushaChoiceSetOn]);
 
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -526,11 +600,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (keepsItsOwnKeys(event.target) === true) return;
-      if (hindiSoundKey(event) === true) event.preventDefault();
+      if (hindiSoundKey(event, setHindiSoundOn) === true) event.preventDefault();
+      if (hindiShushaKey(event, setHindiShushaOn) === true) event.preventDefault();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [hindiSoundKey]);
+  }, [hindiSoundKey, hindiShushaKey, setHindiSoundOn, setHindiShushaOn]);
 
   const chooseUiLang = useCallback((lang: UiLang): void => {
     setUiLang(lang);
@@ -901,7 +976,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   );
 
   const importBackup = useCallback(
-    async (file: File, password: string): Promise<{ imported: number; conflictCopies: number }> => {
+    async (file: File, password: string): Promise<{
+      imported: number; conflictCopies: number; defaultPaperTitles?: string[];
+    }> => {
       if (account === null) throw new Error('No account is open');
       const store = account.store;
       setRestoreNotice(null);
@@ -932,7 +1009,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
       if (isOpen(store) && outcome.failed > 0) setRestoreNotice(PART_OF_BACKUP_LOST);
-      return { imported: outcome.imported, conflictCopies: outcome.conflictCopies };
+      return {
+        imported: outcome.imported,
+        conflictCopies: outcome.conflictCopies,
+        ...(outcome.defaultPaperTitles === undefined ? {} : { defaultPaperTitles: outcome.defaultPaperTitles }),
+      };
     },
     [account, isOpen, now, newId, reload],
   );
@@ -984,6 +1065,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const pendingGlanceRef = useRef<boolean | undefined>(undefined);
   // Counts the asks to show a draft: an awaited flush answers the latest ask only.
   const switchSeq = useRef(0);
+  // The account and the open draft a queued history question belongs to (finding 5, review 2): a queued question is
+  // dropped when either changes before it runs, so it never asks for another account or draft.
+  const askSessionRef = useRef(sessionSub);
+  askSessionRef.current = sessionSub;
+  const askOpenIdRef = useRef(drafts.openId);
+  askOpenIdRef.current = drafts.openId;
   // The address handles of useNavHistory (replace the next entry, put a kept place back in the address).
   const navHandleRef = useRef<NavHistoryHandle | null>(null);
   // The "Go back" answer of that notice: the keyboard moves to it when the notice appears.
@@ -1081,14 +1168,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // change it.
       const replay = navHandleRef.current?.returnToShown() ?? null;
       if (!frontNowRef.current) setDraftInFront(true);
-      handle.guard(() => {
-        // The move runs only once the browser is back on the very entry the question held (review 25): when it went
-        // anywhere else, or never moved, nothing runs and the place still shown stays, as Keep editing leaves it.
-        void (navHandleRef.current?.goAgain(replay) ?? Promise.resolve(true)).then((arrived) => {
-          if (arrived) proceed();
-          else endHold(true);
-        });
-      }, () => { endHold(true); });
+      const sessionAtAsk = askSessionRef.current;
+      const draftAtAsk = askOpenIdRef.current;
+      const ask = (): void => {
+        if (askSessionRef.current !== sessionAtAsk || askOpenIdRef.current !== draftAtAsk) return;
+        handle.guard(() => {
+          // The move runs only once the browser is back on the very entry the question held (review 25): when it went
+          // anywhere else, or never moved, nothing runs and the place still shown stays, as Keep editing leaves it.
+          void (navHandleRef.current?.goAgain(replay) ?? Promise.resolve(true)).then((arrived) => {
+            if (arrived) proceed();
+            else endHold(true);
+          });
+        }, () => { endHold(true); });
+      };
+      // The question opens once the browser is back on the entry shown, so its address and the answer's replay agree.
+      const nav = navHandleRef.current;
+      if (nav !== null) nav.whenSettled(ask);
+      else ask();
       return true;
     }
     if (!frontNowRef.current) setDraftInFront(true);
@@ -2100,7 +2196,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onRelayCall={refreshMe}
         uiLang={uiLang}
         registerFlush={registerFlush}
-        {...(draftShown ? { hindiSound } : {})}
+        {...(draftShown ? {
+          hindiSound: { ...hindiSound, setOn: setHindiSoundOn },
+          hindiShusha: { ...hindiShusha, setOn: setHindiShushaOn },
+        } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
         {...(dictation === undefined ? {} : { dictation })}
         onClose={closeDraft}
@@ -2197,6 +2296,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onDevanagariNumerals={chooseDevanagariNumerals}
           hindiSoundOn={hindiSoundOn}
           onHindiSound={setHindiSoundOn}
+          hindiShushaOn={hindiShusha.on}
+          onHindiShusha={setHindiShushaOn}
         />
         <ReportOrderSettings t={t} />
         {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}

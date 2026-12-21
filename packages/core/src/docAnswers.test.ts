@@ -2,7 +2,7 @@
 // dropped without refusing the matter, and a yes answer selects the matching title variant on the built document.
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument, definitionFor } from './buildDocument'
-import { docAnswerOf, documentTitleFor, matchingTitleVariant } from './docAnswers'
+import { docAnswerLines, docAnswerOf, documentTitleFor, matchingTitleVariant } from './docAnswers'
 import { emptyMatter, parseMatterBody } from './matterOps'
 import { buildIndexPlan } from './indexPlan'
 import { buildPart } from './parts'
@@ -55,6 +55,22 @@ describe('docAnswers on the matter body', () => {
     expect(parsed.matter).toEqual(body)
   })
 })
+
+describe('docAnswerLines', () => {
+  const definition = definitionFor('injunction_application')!;
+  const filedUnder = 'Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908';
+
+  it('sends the default answer of a question that was never edited, and omits one the advocate cleared', () => {
+    const untouched = docAnswerLines(definition, { court: 'Invented Court' });
+    expect(untouched).toContainEqual({ question: 'Filed under (section, order or rule, and the Act)', answer: filedUnder });
+    expect(docAnswerLines(definition, undefined)).toContainEqual({
+      question: 'Filed under (section, order or rule, and the Act)', answer: filedUnder });
+    const cleared = docAnswerLines(definition, { filed_under: '' });
+    expect(cleared.some((line) => line.question.startsWith('Filed under'))).toBe(false);
+    const edited = docAnswerLines(definition, { filed_under: 'Order XXXIX Rule 3' });
+    expect(edited).toContainEqual({ question: 'Filed under (section, order or rule, and the Act)', answer: 'Order XXXIX Rule 3' });
+  });
+});
 
 describe('title variants from answers', () => {
   const definition = definitionFor('substitution_application')!

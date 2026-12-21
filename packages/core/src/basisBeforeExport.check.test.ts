@@ -345,7 +345,13 @@ describe('9 every document type: what a printed sworn text reads, and what its c
         // Decision (review r21): an appeal states its court fee before export, so a clean appeal here carries one.
         // Decision (p2-filed-under): every application, appeal and notice asks the provision it is filed under, so a
         // clean matter of those kinds carries that answer as well as the court fee of an appeal.
-        let m = base({ interview: [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act',
+        // Decision (injunction application): a document type's required questions block the gate when empty, so a
+        // clean matter of any type carries an invented answer to each required question.
+        const requiredAnswers = Object.fromEntries(definition.questions
+          .filter((q) => q.required === true)
+          .map((q) => [q.key, q.kind === 'yes_no' ? true : `Invented ${q.label}`]))
+        let m = base({ docAnswers: requiredAnswers,
+          interview: [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act',
           notApplicable: false, answeredAt: AT }],
           ...(definition.family === 'appeal' ? { fieldValues: { court_fee: 'Rs 5,000' } } : {}) })
         for (const s of definition.sections) {
