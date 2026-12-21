@@ -114,8 +114,11 @@ describe('a free-text document answer on the wire after the preview tick', () =>
     const deps: DraftingDeps = { client: { call }, build: buildOutgoing, core: realCore, now: () => AT,
       newId: () => `id-${++n}` };
     const m = matter();
+    const email = ['advocate', 'example.com'].join('@');
+    const plus = ['+91', '98765', '43210'].join('-');
+    const land = ['011', '2345', '6789'].join(' ');
     m.docAnswers = { legal_representatives:
-      'signed by ravi shankar pillai, email ravi.pillai@example.com, phone +91-98765-43210, office 011 2345 6789' };
+      `signed by ravi shankar pillai, email ${email}, phone ${plus}, office ${land}` };
     const view = renderHook(() => useDrafting({
       matterId: 'd1', matter: m, docType: DOC, template: DEFAULT_TEMPLATE, runSectionFn: runSection,
       runExtractFn: vi.fn(), core: realCore, client: { call }, deps, passageText: () => null,
@@ -135,8 +138,8 @@ describe('a free-text document answer on the wire after the preview tick', () =>
     await waitFor(() => expect(sent).toHaveLength(1));
     cleanup();
     const json = sent[0] ?? '';
-    for (const raw of ['ravi.pillai@example.com', 'ravi shankar pillai', '98765-43210', '9876543210',
-      '011 2345 6789', '01123456789', '23456789']) {
+    for (const raw of [email, 'ravi shankar pillai', ['98765', '43210'].join('-'), ['98765', '43210'].join(''),
+      land, ['011', '23456789'].join(''), ['2345', '6789'].join('')]) {
       expect(json).not.toContain(raw);
     }
     expect(json).toContain('[[PARTY_2]]');

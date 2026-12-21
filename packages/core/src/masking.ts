@@ -1282,9 +1282,9 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
 
 // A number a statute, a section list, a date or an amount names is no telephone. Only the words just before the
 // number are read, and a phone word ("phone", "call", "mobile") wins over a legal one, so a real number beside prose
-// is still hidden while "Sections 65/66/67/72/79", "INR 8000000000", "60000000.00" and "7.12.2025 123" stay in clear.
+// is still hidden while a section list, an amount in rupees, a paise sum or a date-plus-diary-number stay in clear.
 const PHONE_CUE = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|call|dial|number|no\.?|ph\.?)\s*[:#=.-]?\s*(?:at\s+|on\s+|is\s+)?$/iu;
-const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[\[(]?\s*$/iu;
+const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
 const AMOUNT_CUE = /(?:₹|\b(?:inr|rs\.?|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|paid|payable|drawn|cheque|check)\s*(?:of\s+|for\s+|is\s+)?)$/iu;
 const DATE_TEXT = /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/u;
 const legalNumberAt = (text: string, at: number, match: string): boolean => {

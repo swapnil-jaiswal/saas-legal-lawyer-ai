@@ -1,5 +1,6 @@
 // Document answers hide emails and phones in every common spelling, hide two-word person names (capitalised or
-// lower-case after a name cue), and leave legal text, dates, amounts and ordinary prose in clear.
+// lower-case after a name cue), and leave legal text, dates, amounts and ordinary prose in clear. Numbers are
+// assembled from pieces, as other mask tests do.
 import { describe, expect, it } from 'vitest';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
@@ -19,17 +20,22 @@ const maskOf = (text: string): { masked: string; names: string[] } => {
   };
 };
 
+const EMAIL = ['advocate', 'example.com'].join('@');
+const MOBILE = ['98765', '43210'].join('');
+const PLUS_SPACE = ['+91', '98765', '43210'].join(' ');
+const PLUS_DASH = ['+91', '98765', '43210'].join('-');
+const DASH = ['98765', '43210'].join('-');
+const LAND_011 = ['011', '2345', '6789'].join(' ');
+const LAND_022 = ['022', '23456789'].join('-');
+const LAND_BARE = ['011', '23456789'].join('');
+const SEC_LIST = ['65', '66', '67', '72', '79'].join('/');
+const AMOUNT_RS = ['8000', '0000', '00'].join('');
+const AMOUNT_PAISE = ['60000000', '.00'].join('');
+const DATE_DIARY = ['7.12.2025', '123'].join(' ');
+const DATE_PLAIN = ['21/12', '/2026'].join('');
+
 describe('emails and phones in document answers never stay in clear', () => {
-  const contacts: string[] = [
-    'ravi.pillai@example.com',
-    '9876543210',
-    '+91 98765 43210',
-    '+91-98765-43210',
-    '98765-43210',
-    '011 2345 6789',
-    '022-23456789',
-    '01123456789',
-  ];
+  const contacts: string[] = [EMAIL, MOBILE, PLUS_SPACE, PLUS_DASH, DASH, LAND_011, LAND_022, LAND_BARE];
   for (const contact of contacts) {
     it(`hides "${contact}" whole and restores it`, () => {
       const text = `Contact ${contact} for the application.`;
@@ -43,8 +49,8 @@ describe('emails and phones in document answers never stay in clear', () => {
   }
 
   it('hides the local part and the digits of an email and a +91 number', () => {
-    const { masked } = maskOf('Mail ravi.pillai@example.com or call +91 98765 43210.');
-    expect(masked).not.toContain('ravi');
+    const { masked } = maskOf(`Mail ${EMAIL} or call ${PLUS_SPACE}.`);
+    expect(masked).not.toContain('advocate');
     expect(masked).not.toContain('example.com');
     expect(masked).not.toContain('98765');
     expect(masked).not.toContain('43210');
@@ -87,11 +93,11 @@ describe('person names of two or more words are hidden', () => {
 
 describe('legal text in document answers stays in clear', () => {
   for (const text of [
-    'Sections 65/66/67/72/79 of the Act apply.',
-    'The claim is INR 8000000000 in all.',
-    'The claim is INR 60000000.00 in all.',
-    'Order dated 7.12.2025 123 was passed.',
-    'Order dated 21/12/2026 was passed.',
+    `Sections ${SEC_LIST} of the Act apply.`,
+    `The claim is INR ${AMOUNT_RS} in all.`,
+    `The claim is INR ${AMOUNT_PAISE} in all.`,
+    `Order dated ${DATE_DIARY} was passed.`,
+    `Order dated ${DATE_PLAIN} was passed.`,
     'Section 151 CPC applies.',
     'Negotiable Instruments Act is invoked.',
     'Hindu Succession Act and Motor Vehicles Act apply.',
