@@ -199,6 +199,9 @@ test('a saved margin outside 0.25 to 3 inches is announced or tied to the margin
   await signIn(page);
   const title = 'Invented a11y saved margin';
   await openNewDraft(page, title);
+  // The workspace writes the chosen type once as it opens. Wait until that save is finished ("Saved") before putting
+  // the older margins in the store, so its base meta cannot land over them and hide the note.
+  await expect(page.locator('.draft-header__saved')).toHaveText(/^Saved/);
   await setStoredMargins(page, title, { topIn: 3.15, bottomIn: 1, leftIn: 1.75, rightIn: 0.5 });
   await page.reload();
   await signIn(page);

@@ -35,8 +35,8 @@ const swornWithoutBasis = (sectionId: SectionId): SectionDraft => ({
 });
 
 const foldButton = (prefix: RegExp): HTMLElement => {
-  const found = screen.getAllByRole('button', { name: prefix })
-    .find((element) => element.hasAttribute('aria-expanded'));
+  const found = Array.from(document.querySelectorAll<HTMLElement>('button[aria-expanded]'))
+    .find((element) => prefix.test((element.textContent ?? '').trim()));
   if (found === undefined) throw new Error(`no fold button for ${String(prefix)}`);
   return found;
 };
@@ -54,6 +54,15 @@ const tick = async (ms = 0) => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
+};
+
+// Waits for the workspace state the test needs, flushing the pending store read and React updates without moving the
+// fake clock.
+const waitForState = async (ready: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 100 && !ready(); attempt += 1) {
+    await act(async () => { await Promise.resolve(); });
+  }
+  if (!ready()) throw new Error('the workspace did not reach the expected state');
 };
 
 const mount = (body: Record<string, unknown>, o: { hindi?: boolean } = {}) => {
@@ -93,7 +102,7 @@ afterEach(() => {
 describe('W2: the Brief in steps', () => {
   it('opens every step fold and keeps the paste box in sight, with the typing options fold closed', async () => {
     mount({}, { hindi: true });
-    await tick(20);
+    await waitForState(() => screen.queryByLabelText('Bare facts') !== null);
 
     // On the narrow layout the eight steps of Brief are stacked folds, all open at first.
     for (const name of [/^Overview/, /^The order and the facts/, /^Parties/, /^Questions about the case/,
