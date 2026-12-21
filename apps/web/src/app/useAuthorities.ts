@@ -80,6 +80,7 @@ import type { DocPermissions } from '../authorities/docPermissions';
 import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
 import type { HeldText } from '../features/authorities/heldText';
 import { HELD_SUPPORT_REASON } from '../authorities/runChecks';
+import { withRequestHidden } from '../drafting/docAnswerNames';
 import { allParagraphs } from './matterBody';
 
 export type ViewerStatus = 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
@@ -1615,7 +1616,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const request: SupportCheckRequest = { task: 'support_check', matterId,
       requestId: `preview-${occurrenceStart(key)}`, proposition: core.propositionFor(paragraph.text, occurrenceStart(key)),
       passage };
-    const body = build('model', request, map);
+    // The same walk as the check itself, so the preview is the exact masked body that would go.
+    const requestMap = withRequestHidden(map, null, matter, request);
+    const body = build('model', request, requestMap);
     return body.ok ? { ok: true, text: body.body.json } : { ok: false, message: body.message };
   }, [passageOf, matter, matterId, occurrenceParagraph, occurrenceStart, passageText, core, build, map, permissionsFor]);
 

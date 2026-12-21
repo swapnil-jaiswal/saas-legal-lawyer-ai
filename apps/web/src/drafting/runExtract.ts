@@ -5,6 +5,7 @@ import type { ExtractRequest } from '@arzi/core/api';
 import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunExtract } from '../contract';
 import { answersThis, hasStrangeToken } from './answerChecks';
+import { withRequestHidden } from './docAnswerNames';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
@@ -165,15 +166,20 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   const { build, client, core } = deps;
 
   // An empty register means no name can be masked, so no request is built or sent.
-  const map = core.buildMaskMapFromParties(matter.parties);
-  if (map.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
+  const registerMap = core.buildMaskMapFromParties(matter.parties);
+  if (registerMap.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
 
   const pasted = extractText(matter);
   if (pasted === '') return failed('bad_request', NOTHING_PASTED, false);
 
+  // Walk the request text as it will be sent (the register already masked), so only unregistered names and numbers
+  // are added. The same map masks the body and unmasks the reply, so the advocate's own words come back whole.
+  const initialMasked = core.maskDeep(pasted, registerMap);
+  const draftRequest: ExtractRequest = { task: 'extract', matterId, requestId: deps.newId(), maskedText: initialMasked };
+  const map = withRequestHidden(registerMap, null, matter, draftRequest);
   const maskedText = core.maskDeep(pasted, map);
 
-  const request: ExtractRequest = { task: 'extract', matterId, requestId: deps.newId(), maskedText };
+  const request: ExtractRequest = { ...draftRequest, maskedText };
   const body = build('model', request, map);
   if (!body.ok) return failed(body.code, body.message, false);
 

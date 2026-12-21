@@ -9,7 +9,7 @@ import { translate } from '@arzi/core/i18n';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
-import { withOutgoingHidden, withRequestHidden } from './docAnswerNames';
+import { withRequestHidden } from './docAnswerNames';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Facts and dates, not an Entry tab.
@@ -84,10 +84,11 @@ export const runSection: RunSection = async (input, deps) => {
       m: matter, matterId, sectionId, instruction, requestId: deps.newId(), passageText,
     });
   }
-  const map = request !== undefined
-    ? withRequestHidden(registerMap, definition, matter, request)
-    : withOutgoingHidden(registerMap, definition, matter, instruction);
-  if (outgoing === undefined && request !== undefined) {
+  // A body without the request it was built from cannot be walked for the names it carries: refuse it rather than
+  // guess a different map from the matter view.
+  if (request === undefined) return failed('invalid_output', INVALID_OUTPUT, false);
+  const map = withRequestHidden(registerMap, definition, matter, request);
+  if (outgoing === undefined) {
     const body = build('model', request, map);
     if (!body.ok) return failed(body.code, body.message, false);
     outgoing = body.body;
