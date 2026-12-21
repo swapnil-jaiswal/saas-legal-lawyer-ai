@@ -1001,6 +1001,10 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         plain,
         selfCheckedCitations,
       };
+      // The self-check fingerprints above were awaited after the first generation check: a run that was cancelled or
+      // overtaken meanwhile must not land, or it overwrites the newer snapshot with one for an older body and the
+      // gate stays shut with nothing left to recompute it.
+      if (cancelled || mine !== generation.current) return;
       // Remembered so the rows of the body on screen do not blank out while the next snapshot is hashed.
       lastLive.current = next;
       setSnapshot(next);
