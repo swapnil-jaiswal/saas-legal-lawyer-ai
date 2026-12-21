@@ -95,6 +95,57 @@ describe('the Shusha keys switch on the screens of the app', () => {
     expect(localStorage.getItem(HINDI_SHUSHA_STORAGE_KEY)).toBe('off');
   });
 
+  it('keeps Shusha on and clears by-sound when both stored choices are on at load', async () => {
+    localStorage.setItem(HINDI_SOUND_STORAGE_KEY, 'on');
+    localStorage.setItem(HINDI_SHUSHA_STORAGE_KEY, 'on');
+    renderApp();
+    await openSettings();
+    expect(shushaBox()).toBeChecked();
+    expect(soundBox()).not.toBeChecked();
+    expect(localStorage.getItem(HINDI_SOUND_STORAGE_KEY)).toBe('off');
+    expect(localStorage.getItem(HINDI_SHUSHA_STORAGE_KEY)).toBe('on');
+  });
+
+  it('loads a single stored choice without touching it', async () => {
+    localStorage.setItem(HINDI_SHUSHA_STORAGE_KEY, 'on');
+    renderApp();
+    await openSettings();
+    expect(shushaBox()).toBeChecked();
+    expect(soundBox()).not.toBeChecked();
+    expect(localStorage.getItem(HINDI_SOUND_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(HINDI_SHUSHA_STORAGE_KEY)).toBe('on');
+  });
+
+  it('loads with neither choice and reads a damaged value as off', async () => {
+    renderApp();
+    await openSettings();
+    expect(shushaBox()).not.toBeChecked();
+    expect(soundBox()).not.toBeChecked();
+  });
+
+  it('reads damaged stored values as off, so one valid choice still stands alone', async () => {
+    localStorage.setItem(HINDI_SHUSHA_STORAGE_KEY, 'on');
+    localStorage.setItem(HINDI_SOUND_STORAGE_KEY, '{');
+    renderApp();
+    await openSettings();
+    expect(shushaBox()).toBeChecked();
+    expect(soundBox()).not.toBeChecked();
+  });
+
+  it('reconciles when another tab leaves both stored choices on', async () => {
+    renderApp();
+    await openSettings();
+    localStorage.setItem(HINDI_SOUND_STORAGE_KEY, 'on');
+    localStorage.setItem(HINDI_SHUSHA_STORAGE_KEY, 'on');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: HINDI_SOUND_STORAGE_KEY, newValue: 'on' }));
+    });
+    expect(shushaBox()).toBeChecked();
+    expect(soundBox()).not.toBeChecked();
+    expect(localStorage.getItem(HINDI_SOUND_STORAGE_KEY)).toBe('off');
+    expect(localStorage.getItem(HINDI_SHUSHA_STORAGE_KEY)).toBe('on');
+  });
+
   it('turns the other mode off through Alt and H and Alt and J', async () => {
     renderApp();
     await openSettings();

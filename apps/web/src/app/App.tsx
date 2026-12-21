@@ -82,6 +82,9 @@ import { useHindiSound } from './useHindiSound';
 import { createHindiSoundStore } from '../lib/hindiSoundStore';
 import { useHindiShusha } from './useHindiShusha';
 import { createHindiShushaStore } from '../lib/hindiShushaStore';
+import { reconcileHindiModes } from '../lib/hindiModes';
+import { HINDI_SOUND_STORAGE_KEY } from '../contractHindiSound';
+import { HINDI_SHUSHA_STORAGE_KEY } from '../contractHindiShusha';
 import './global.css';
 
 // What the workspace needs from the app's own wiring: the template data and the one way out
@@ -412,12 +415,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The Hindi by sound switch is mounted here, once, because two screens read it: the settings screen draws the box and
   // the open draft takes the typing. One state for both, so the box and a press of the shortcut can never disagree, and
   // the choice is this browser's, so it survives a reload.
-  const hindiSound = useHindiSound(hindiSoundStore());
+  // If both stored modes were left on (two tabs, or hand-edited storage), Shusha wins at load: the sound
+  // store is written off before either listener mounts, and the reconciled choice is what both hooks load.
+  const [hindiInitialStores] = useState(() => {
+    const sound = hindiSoundStore();
+    const shusha = hindiShushaStore();
+    const choice = reconcileHindiModes({ sound, shusha });
+    return {
+      sound: { load: () => choice.sound, save: (on: boolean): void => sound.save(on) },
+      shusha: { load: () => choice.shusha, save: (on: boolean): void => shusha.save(on) },
+    };
+  });
+  const hindiSound = useHindiSound(hindiInitialStores.sound);
   const hindiSoundOn = hindiSound.on;
   const hindiSoundKey = hindiSound.onKeyDown;
   // The Shusha keys switch is a second typing mode beside by-sound. Turning one on turns the other off, so
   // two listeners never convert the same field; with both off the app types plain text as before.
-  const hindiShusha = useHindiShusha(hindiShushaStore());
+  const hindiShusha = useHindiShusha(hindiInitialStores.shusha);
   const hindiShushaKey = hindiShusha.onKeyDown;
   const setHindiSoundOn = useCallback(
     (next: boolean): void => {
@@ -433,6 +447,30 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     },
     [hindiSound, hindiShusha],
   );
+
+  // Another tab can leave both stored choices on. Keep Shusha on, turn by-sound off and write that back;
+  // two listeners never stay active together. A storage that throws leaves this page as it is.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key !== null && event.key !== HINDI_SOUND_STORAGE_KEY && event.key !== HINDI_SHUSHA_STORAGE_KEY) return;
+      try {
+        const rawSound = hindiSoundStore().load() === true;
+        const rawShusha = hindiShushaStore().load() === true;
+        if (rawSound === true && rawShusha === true) {
+          hindiSound.setOn(false);
+          if (hindiShusha.on !== true) hindiShusha.setOn(true);
+          return;
+        }
+        if (rawSound !== hindiSound.on) hindiSound.setOn(rawSound);
+        if (rawShusha !== hindiShusha.on) hindiShusha.setOn(rawShusha);
+      } catch {
+        // A storage that throws leaves the choices already open on this page.
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [hindiSound.on, hindiSound.setOn, hindiShusha.on, hindiShusha.setOn]);
 
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);

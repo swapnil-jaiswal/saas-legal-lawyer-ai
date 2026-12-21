@@ -84,4 +84,21 @@ export const hindiSoundWords: UiCatalogue = {
   'hindi.shusha.help.typed': { en: 'You type', hi: 'आप लिखते हैं' },
   'hindi.shusha.help.result': { en: 'It gives', hi: 'यह बनता है' },
   'hindi.shusha.help.sources': { en: 'Where the key mapping comes from', hi: 'कीबोर्ड मैपिंग के स्रोत' },
+  'hindi.shusha.help.rules': { en: 'Comma and full stop rules', hi: 'कॉमा और पूर्ण विराम के नियम' },
+  'hindi.shusha.help.rule.comma': {
+    en: 'A comma after a letter that takes a nukta (क ख ग ज ड ढ फ) adds the nukta; anywhere else it types a plain comma.',
+    hi: 'क, ख, ग, ज, ड, ढ या फ के बाद कॉमा दबाने पर नुक़्ता लगता है; कहीं और यह साधारण कॉमा लिखता है।',
+  },
+  'hindi.shusha.help.rule.comma_again': {
+    en: 'A second comma straight after that nukta removes the nukta and leaves the plain letter followed by a plain comma (ek,, gives एक,).',
+    hi: 'उस नुक़्ते के तुरंत बाद दूसरा कॉमा दबाने पर नुक़्ता हट जाता है और साधारण अक्षर के बाद साधारण कॉमा लिखा जाता है (ek,, से एक, बनता है)।',
+  },
+  'hindi.shusha.help.rule.fullstop': {
+    en: 'A full stop becomes a danda; directly after a digit it stays a plain full stop (1.5 and 1.).',
+    hi: 'पूर्ण विराम दंड । बन जाता है; किसी अंक के ठीक बाद वह साधारण फुल स्टॉप (.) ही रहता है (1.5 और 1.)।',
+  },
+  'hindi.shusha.help.rule.fullstop_again': {
+    en: 'A second full stop straight after a freshly typed danda replaces it with a plain full stop.',
+    hi: 'नए लिखे दंड के तुरंत बाद दूसरा फुल स्टॉप दबाने पर वह साधारण फुल स्टॉप (.) से बदल जाता है।',
+  },
 }

@@ -18,6 +18,9 @@ const styles = {
   table: { width: '100%', fontSize: 14 },
   cell: { padding: '6px 10px', textAlign: 'left', verticalAlign: 'top', overflowWrap: 'anywhere' },
   head: { padding: '6px 10px', textAlign: 'left', verticalAlign: 'top', overflowWrap: 'anywhere' },
+  rulesTitle: { margin: '14px 0 4px', fontSize: 14, fontWeight: 600 },
+  rules: { margin: '10px 0 0', paddingInlineStart: 20, maxWidth: '100%' },
+  rule: { margin: '0 0 6px', overflowWrap: 'anywhere' },
   sources: { margin: '8px 0 0', paddingInlineStart: 20, fontSize: 12, overflowWrap: 'anywhere' },
 } as const satisfies Record<string, CSSProperties>
 
@@ -101,6 +104,14 @@ export const HindiShushaToggle: FC<HindiShushaToggleProps & { onConvert?: () => 
               </tbody>
             </table>
           </div>
+          <p style={styles.rulesTitle}>{t('hindi.shusha.help.rules')}</p>
+          <ul style={styles.rules}>
+            {SHUSHA_SCHEME.rules.map((rule) => (
+              <li key={rule} style={styles.rule}>
+                {t(`hindi.shusha.help.rule.${rule}`)}
+              </li>
+            ))}
+          </ul>
           <p className="muted" style={styles.note}>{t('hindi.shusha.help.sources')}</p>
           <ul style={styles.sources}>
             {SHUSHA_SCHEME.sources.map((url) => (

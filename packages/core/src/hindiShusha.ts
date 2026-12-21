@@ -21,7 +21,10 @@
 //   chain (`ist` -> स्ति).
 // - Reph (र्) is typed as `-` AFTER the syllable (`kma-` -> कर्म), then moved in front of it.
 // - Conjunct keys: & = ज्ञ, ~ = त्र, > = क्त, x = क्ष् (xa = क्ष), E = श्र्, w = द्ध, V = द्य, W = द्व.
-// - . = । (danda), ; = ऌ, : = ः, ! = ॐ, ? = ऋ, , = ़, \\ = ्, ` = ्र.
+// - . = । (danda) after anything other than a digit; a digit keeps a plain full stop, and a second
+//   full stop right after a freshly typed danda replaces it with a plain full stop.
+// - , = ़ (nukta) directly after a letter that takes one; everywhere else it is a plain comma, and
+//   a second comma after a nukta leaves the plain letter with a plain comma.
 // Keys not listed (digits, spaces, Devanagari letter already in the field, other symbols) pass through as typed.
 
 /** The public sources the mapping was taken from. */
@@ -186,6 +189,52 @@ const VOWEL_SIGNS = new Set(Array.from('ािीुूृेैोौ'))
 const MATRA_OR_NASAL = new Set(Array.from('ािीुूृेैोौंँ'))
 const NASAL = new Set(Array.from('ंँ॰'))
 const HALANT = '्'
+const NUKTA_SIGN = '\u093C'
+
+// Letters that take a nukta in this layout have both a precomposed code point (U+0958-U+095F) and a
+// decomposed base + nukta form. NUKTA_BASE_BY_PRECOMPOSED lets a second comma take the nukta back off.
+const NUKTA_PRECOMPOSED_BY_BASE: Readonly<Record<string, string>> = {
+  'क': '\u0958',
+  'ख': '\u0959',
+  'ग': '\u095A',
+  'ज': '\u095B',
+  'ड': '\u095C',
+  'ढ': '\u095D',
+  'फ': '\u095E',
+  'य': '\u095F',
+}
+const NUKTA_BASE_BY_PRECOMPOSED: Readonly<Record<string, string>> = {
+  '\u0958': 'क',
+  '\u0959': 'ख',
+  '\u095A': 'ग',
+  '\u095B': 'ज',
+  '\u095C': 'ड',
+  '\u095D': 'ढ',
+  '\u095E': 'फ',
+  '\u095F': 'य',
+}
+
+const isDigit = (cp: string): boolean => (cp >= '0' && cp <= '9') || (cp >= '०' && cp <= '९')
+
+// Removes the nukta at the end of the emitted pieces, keeping a trailing halant where one is there.
+// Returns true when a nukta (precomposed or combining) was removed.
+const stripNuktaAtEnd = (out: string[]): boolean => {
+  let end = out.length
+  if (end === 0) return false
+  if (out[end - 1] === HALANT) end -= 1
+  if (end === 0) return false
+  const last = out[end - 1] ?? ''
+  const base = NUKTA_BASE_BY_PRECOMPOSED[last]
+  if (base !== undefined) {
+    out[end - 1] = base
+    return true
+  }
+  if (last === NUKTA_SIGN && end >= 2) {
+    out.splice(end - 1, 1)
+    return true
+  }
+  return false
+}
 
 // Longest token first, read once at module load; each token is itself a list of code points.
 const TOKENS: readonly { keys: readonly string[]; value: string }[] = Object.entries(SHUSHA_KEYS)
@@ -203,7 +252,38 @@ const mapKeys = (keys: string): string[] => {
   const cps = Array.from(keys)
   const out: string[] = []
   let index = 0
+  let lastDandaTyped = false
   while (index < cps.length) {
+    const cp = cps[index] ?? ''
+    if (cp === ',') {
+      if (stripNuktaAtEnd(out)) {
+        out.push(',')
+      } else {
+        const previous = out[out.length - 1]
+        const precomposed = previous === undefined ? undefined : NUKTA_PRECOMPOSED_BY_BASE[previous]
+        if (precomposed !== undefined) out[out.length - 1] = precomposed
+        else out.push(',')
+      }
+      lastDandaTyped = false
+      index += 1
+      continue
+    }
+    if (cp === '.') {
+      const previous = out[out.length - 1]
+      if (lastDandaTyped === true && previous === '।') {
+        out[out.length - 1] = '.'
+        lastDandaTyped = false
+      } else if (previous !== undefined && isDigit(previous)) {
+        out.push('.')
+        lastDandaTyped = false
+      } else {
+        out.push('।')
+        lastDandaTyped = true
+      }
+      index += 1
+      continue
+    }
+    lastDandaTyped = false
     let matched = false
     for (const token of TOKENS) {
       if (startsWith(cps, index, token.keys)) {
@@ -214,7 +294,7 @@ const mapKeys = (keys: string): string[] => {
       }
     }
     if (matched === false) {
-      out.push(cps[index] ?? '')
+      out.push(cp)
       index += 1
     }
   }
@@ -502,10 +582,14 @@ export const SHUSHA_HELP_ROWS: readonly { reading: string; keys: string; result:
   { reading: 'kshetra', keys: 'xao~', result: shushaToUnicode('xao~') },
 ]
 
+/** The four comma and full stop rules shown under the key chart; the catalogue holds their words. */
+export const SHUSHA_RULE_IDS: readonly string[] = ['comma', 'comma_again', 'fullstop', 'fullstop_again']
+
 /** The mode as the toggle shows it. */
 export const SHUSHA_SCHEME = {
   id: 'arzi-shusha-v1' as const,
   name: 'Shusha keys',
   rows: SHUSHA_HELP_ROWS,
+  rules: SHUSHA_RULE_IDS,
   sources: SHUSHA_SOURCES,
 }

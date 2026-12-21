@@ -53,7 +53,9 @@ describe('Shusha hostile inputs', () => {
     expect(shushaToUnicode('2026')).toBe('2026')
     expect(shushaToUnicode('0123456789')).toBe('0123456789')
     // Single punctuation keys the existing tests confirm.
-    expect(shushaToUnicode('..')).toBe('।।')
+    // Changed for the shusha-keys piece: the second full stop right after a freshly typed danda
+    // replaces that danda with a plain full stop, so '..' gives '.' and not '।।'.
+    expect(shushaToUnicode('..')).toBe('.')
     expect(shushaToUnicode('!!')).toBe('ॐॐ')
     expect(shushaToUnicode('.:')).toBe('।ः')
   })

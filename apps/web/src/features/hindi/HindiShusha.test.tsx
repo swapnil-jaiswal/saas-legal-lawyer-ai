@@ -75,6 +75,16 @@ describe('the Shusha keys toggle', () => {
     expect(screen.getByText('nyaayaalaya')).toBeDefined()
     expect(screen.getByText('न्यायालय')).toBeDefined()
     expect(shushaToUnicode('Praqa-naa p~')).toBe('प्रार्थना पत्र')
+    // The four comma and full stop rules are shown in the key help.
+    expect(screen.getByText('[hindi.shusha.help.rules]')).toBeDefined()
+    for (const key of [
+      'hindi.shusha.help.rule.comma',
+      'hindi.shusha.help.rule.comma_again',
+      'hindi.shusha.help.rule.fullstop',
+      'hindi.shusha.help.rule.fullstop_again',
+    ]) {
+      expect(screen.getByText(`[${key}]`)).toBeDefined()
+    }
   })
 
   it('has its words in English and Hindi, with state wording distinct from the sound switch', () => {
@@ -94,6 +104,11 @@ describe('the Shusha keys toggle', () => {
       'hindi.shusha.help.typed',
       'hindi.shusha.help.result',
       'hindi.shusha.help.sources',
+      'hindi.shusha.help.rules',
+      'hindi.shusha.help.rule.comma',
+      'hindi.shusha.help.rule.comma_again',
+      'hindi.shusha.help.rule.fullstop',
+      'hindi.shusha.help.rule.fullstop_again',
     ]) {
       const entry = hindiSoundWords[key]
       expect(entry, key).toBeDefined()
@@ -213,6 +228,25 @@ describe('the Shusha keys listener', () => {
       fireEvent.keyDown(el, { key: 'Backspace' })
     })
     expect(el.value).toBe('rama ')
+  })
+
+  it('takes back a conversion with a comma or full stop replacement using the one undo', () => {
+    const store = createHindiShushaStore(memory())
+    const hook = renderHook(() => useHindiShusha(store))
+    const el = field('')
+    el.focus()
+    act(() => {
+      hook.result.current.setOn(true)
+    })
+    act(() => {
+      el.value = 'ek,, '
+      el.dispatchEvent(new Event('input', { bubbles: true, inputType: 'insertText' } as InputEventInit))
+    })
+    expect(el.value).toBe('एक, ')
+    act(() => {
+      fireEvent.keyDown(el, { key: 'z', ctrlKey: true })
+    })
+    expect(el.value).toBe('ek,, ')
   })
 
   it('let the caller coordinate the shortcut toggle with the other typing mode', () => {
