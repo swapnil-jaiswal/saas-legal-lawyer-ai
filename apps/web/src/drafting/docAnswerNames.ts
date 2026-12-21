@@ -107,6 +107,8 @@ const JUDGE_TITLES: ReadonlySet<string> = new Set(['justice', 'judge']);
 const nameWordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? '';
   if (!knownRunWordAt(words, index)) return true;
+  // "Nagar" and "Date" after a word that may be a name are its surname ("Ramesh Nagar", "Sunita Date").
+  if ((word === 'nagar' || word === 'date') && index > 0) return nameWordAt(words, index - 1);
   if (!ALSO_NAMES.has(word)) return false;
   if (STATUTE_NAME_WORDS.has(word)) return !words.some((other) => STATUTE_COMPANIONS.has(other));
   if (!PUBLIC_PLACES.has(word)) return true;
@@ -231,7 +233,7 @@ const titleSingleNames = (text: string): string[] => {
     // A longer run of capitalised words is offered by suggestNames and judged there.
     if (/^\s+\p{Lu}/u.test(after)) continue;
     const key = normalWord(word);
-    if (key === '' || CALENDAR_WORDS.has(key) || (knownRunWordAt([key], 0) && !ALSO_NAMES.has(key))) continue;
+    if (key === '' || CALENDAR_WORDS.has(key) || (knownRunWordAt([key], 0) && !ALSO_NAMES.has(key) && key !== 'nagar')) continue;
     found.push(word);
   }
   return found;

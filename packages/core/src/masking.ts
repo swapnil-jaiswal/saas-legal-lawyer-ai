@@ -1,5 +1,5 @@
 import type { Party } from './matter';
-import { allPublicBodyWords, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
+import { allPublicBodyWords, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES, PUBLIC_PLACES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap {
@@ -1552,11 +1552,18 @@ const AMOUNT_IN_WORDS: ReadonlySet<string> = new Set([
   'amount', 'dollar', 'dollars', 'cent', 'cents',
 ]);
 const NAME_START_ACTION = /^(signed|executed|verified|deposed|affirmed|aged|holder|owner|driver|deceased|widow|resident|residing)\b/u;
-const leadingName = (text: string): string => {
+// "Gautam" typed small after a cue is a name; "nagar" is one only as the last word after a cue that brings a person,
+// never after "r/o" (an address).
+const isLowerCommon = (word: string): boolean => word !== 'gautam' && LOWER_COMMON.has(word);
+const leadingName = (text: string, person = false): string => {
   const out: string[] = [];
   for (const token of text.trim().split(/\s+/u).slice(0, 4)) {
     const word = /^([a-z]+)(?:[^A-Za-z].*)?$/u.exec(token)?.[1];
-    if (word === undefined || LOWER_COMMON.has(word)) break;
+    if (word === 'nagar' && person && out.length > 0 && !NAGAR_LOCALITIES.has(out[0]!)) {
+      out.push(word);
+      break;
+    }
+    if (word === undefined || isLowerCommon(word)) break;
     out.push(word);
     if (word.length !== token.length) break;
   }
@@ -1564,10 +1571,11 @@ const leadingName = (text: string): string => {
 };
 const lowerNameRuns = (text: string): string[] => {
   const found: string[] = [];
-  const add = (candidate: string): void => {
+  const add = (candidate: string, person = false): void => {
     const words = candidate.split(' ');
     if (words.length < 2 || words.length > 4) return;
-    if (words.some((word) => word.length < 2 || LOWER_COMMON.has(word))) return;
+    if (words.some((word, at) => word.length < 2
+      || (isLowerCommon(word) && !(person && word === 'nagar' && at === words.length - 1)))) return;
     if (words.every((word) => AMOUNT_IN_WORDS.has(word))) return;
     if (words.reduce((sum, word) => sum + word.length, 0) < 6) return;
     if (!found.includes(candidate)) found.push(candidate);
@@ -1577,11 +1585,13 @@ const lowerNameRuns = (text: string): string[] => {
   for (const sentence of text.split(/[.!?;\n]+/u)) {
     let cueAt = -1;
     let cueEnd = 0;
+    let person = false;
     for (const match of sentence.matchAll(new RegExp(NAME_CUE.source, 'giu'))) {
       cueAt = match.index ?? 0;
       cueEnd = cueAt + match[0].length;
+      person = !/^[rc]\/o/iu.test(match[0]);
     }
-    if (cueAt >= 0) add(leadingName(sentence.slice(cueEnd)));
+    if (cueAt >= 0) add(leadingName(sentence.slice(cueEnd), person), person);
     // A name that opens a sentence and is followed by what a person does in a paper ("... signed the application").
     const opening = leadingName(sentence);
     if (opening !== '') {
@@ -1605,6 +1615,53 @@ const INITIAL_WORD = /^\p{Lu}\.$/u;
 const INITIALS_WORD = /^\p{Lu}(?:\.\p{Lu})*\.$/u;
 const endsSentence = (word: string, base: string): boolean =>
   word.endsWith('.') && !INITIALS_WORD.test(word) && !NAME_ABBREVIATION.has(base);
+
+// Three words of NOT_A_NAME are people's names as well: Nagar and Date are surnames, Gautam is a first name and a
+// surname. Which one it is, the words around it say. When they say nothing it is offered: an extra suggestion costs
+// less than a missed real name.
+// Localities everybody writes as "... Nagar" (own list, first words only). A first name that is a locality too, such
+// as Ashok or Vijay, is not here: only the words around it can tell.
+const NAGAR_LOCALITIES: ReadonlySet<string> = new Set(['gomti', 'indira', 'gandhi', 'lajpat', 'sarojini', 'nehru',
+  'shastri', 'nirala', 'adarsh', 'model', 'sarvodaya', 'kidwai', 'azad', 'ambedkar', 'tilak', 'malviya', 'jawahar',
+  'buddh', 'budh', 'buddha', 'new', 'old', 'greater']);
+const PERSON_BEFORE = /(?:\b(?:shri|shree|sri|smt|mr|mrs|ms|dr|prof|late|km|kumari|named|namely|name\s+is|son\s+of|daughter\s+of|wife\s+of|widow\s+of|husband\s+of|signed\s+by|filed\s+by|petitioner|respondent|applicant|plaintiff|defendant|deponent|witness|accused|complainant|advocate)|\b[swdSWD]\/o)\.?[ \t]+$/iu;
+const PLACE_BEFORE = /(?:\b(?:at|in|near|opposite|behind|around|mohalla|muhalla|locality|sector|ward|block|area\s+of|resident\s+of|residents\s+of|residing\s+(?:at|in)|living\s+(?:at|in)|house\s+no|plot\s+no)|\br\/o|\d[\w/-]*,?)\.?[ \t]+$/iu;
+const PLACE_AFTER = /^[ \t]*,?[ \t]*(?:police|p\.?\s?s\.?(?![\p{L}])|thana|colony|market|metro|sector|block|phase|extension|extn|branch|road|marg|ward|chowk|post|area|locality|tehsil|district|nigam|palika|panchayat|city|scheme|yojana|park|pin(?![\p{L}])|\d)/iu;
+const ADDRESS_WORDS: ReadonlySet<string> = new Set(['r/o', 'resident', 'residing', 'mohalla', 'muhalla', 'locality',
+  'sector', 'ward', 'block', 'plot', 'flat', 'near', 'opposite', 'behind', 'area', 'sub-tehsil', 'kasba', 'moza', 'mauza']);
+const DATE_LABELS: ReadonlySet<string> = new Set(['filing', 'hearing', 'due', 'next', 'last', 'first', 'final', 'birth',
+  'joining', 'start', 'starting', 'end', 'effective', 'expiry', 'issue', 'execution', 'registration', 'payment',
+  'delivery', 'appointment', 'retirement', 'possession', 'decision', 'listing', 'service', 'receipt', 'agreement',
+  'marriage', 'death', 'incident', 'accident', 'closing', 'opening', 'target', 'return', 'renewal', 'invoice', 'bill',
+  'cheque', 'notice', 'lease', 'sale', 'deed', 'letter', 'policy', 'commencement', 'completion', 'termination',
+  'submission', 'relevant', 'actual', 'original', 'new', 'old', 'correct', 'earlier', 'later', 'said', 'current',
+  'today', 'place', 'signature', 'name', 'time', 'serial', 'document', 'disposal', 'institution', 'admission',
+  'suspension', 'dismissal', 'knowledge', 'limitation', 'cut-off', 'cutoff', 'maturity', 'loan', 'sanction',
+  'examination', 'evidence', 'argument', 'arguments', 'remarks', 'event', 'events', 'particulars', 'description']);
+const isNameHere = (text: string, base: string, at: number, end: number, run: readonly { word: string; at: number }[],
+  runEnd: number): boolean => {
+  const after = text.slice(end, end + 40);
+  if (base === 'gautam') return !/^[ \t]+(?:budd?ha?|nagar|marg|vihar|palli)(?![\p{L}])/iu.test(after);
+  if (base !== 'nagar' && base !== 'date') return false;
+  // A surname stands after a name on the same line, never first.
+  if (run.length === 0 || !/^[ \t\u00a0]+$/u.test(text.slice(runEnd, at))) return false;
+  const words = run.map((part) => baseWord(part.word));
+  if (words.every((word) => HONORIFICS.has(word) || JOB_TITLES.has(word))) return false;
+  if (base === 'date') {
+    return !/^[ \t]*(?:[:=]|[-\u2013][ \t]*\d|\d)|^[ \t]+(?:of|on|for|fixed)(?![\p{L}])/iu.test(after)
+      && !words.some((word) => DATE_LABELS.has(word));
+  }
+  if (PLACE_AFTER.test(after)) return false;
+  // An address word may stand in the run itself, written with a capital: "R/o Ashok Nagar", "Mohalla Vijay Nagar".
+  if (words.some((word) => ADDRESS_WORDS.has(word))) return false;
+  const before = text.slice(Math.max(0, run[0]!.at - 40), run[0]!.at);
+  if (PERSON_BEFORE.test(before)) return true;
+  if (words.length === 1 && NAGAR_LOCALITIES.has(words[0]!)) return false;
+  if (words.some((word) => PUBLIC_PLACES.has(word) && !PUBLIC_BODY_ALSO_NAMES.has(word))) return false;
+  const city = /^[ \t]*,[ \t]*(\p{L}+)/u.exec(after)?.[1]?.toLowerCase();
+  if (city !== undefined && PUBLIC_PLACES.has(city)) return false;
+  return !PLACE_BEFORE.test(before);
+};
 
 // local heuristic; output never leaves the browser
 export function suggestNames(text: string): string[];
@@ -1637,7 +1694,8 @@ export function suggestNames(text: string): string[] {
     const word = match[0];
     const at = match.index ?? 0;
     const base = baseWord(word);
-    const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word)) && !NOT_A_NAME.has(base);
+    const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word))
+      && (!NOT_A_NAME.has(base) || isNameHere(text, base, at, at + word.length, run, runEnd));
     if (!eligible) {
       flush();
       continue;
