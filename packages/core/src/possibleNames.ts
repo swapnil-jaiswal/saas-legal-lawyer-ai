@@ -113,8 +113,23 @@ const HINDI_WORD_LIST: ReadonlySet<string> = new Set(`
 
 // Legal terms, courts, Acts, months, places the app knows, abbreviations and reference words that are not names.
 const EXTRA_COMMON: ReadonlySet<string> = new Set(`
- h e i r s w d o m n b f c a y l t p u j g v q
- k z x hindu succession negotiable instruments motor vehicles accident claims state bank punjab national life insurance corporation consumer protection criminal procedure civil indian penal evidence limitation transfer property contract companies partnership specific registration stamp fees suits arbitration conciliation mediation courts guardians wards minorities mental healthcare medical termination pregnancy maternity wages minimum payment bonus gratuity factories industrial disputes electricity environment forest wildlife water air pollution municipalities panchayat revenue tenancy rent premises eviction competition securities banking insolvency bankruptcy trademarks copyright patents designs information technology goods services income customs excise prohibition dowry domestic violence women children juvenile atrocities scheduled castes tribes prevention corruption laundering unlawful activities society registration cooperative
+ heir heirs widow widower minor minors nominee nominees beneficiary beneficiaries claimant claimants deponent deponents defendant defendants plaintiff plaintiffs appellant appellants respondent respondents petitioner petitioners
+ applicant applicants accused complainant informant witness witnesses tribunal tribunals forum forums bench judge judges magistrate magistrates subsection subsections statute statutes ordinance decree decrees suit
+ suits revision writ writs summons warrant complaint rejoinder replication quash quashed quashing allowed dismissed rejected pending served issued passed payable rupees rupee inr compensation
+ damages costs fee fees hearing hearings proceeding proceedings trial trials testimony deposition sworn affirm affirmed verified verification legal lawful valid invalid void null voidable
+ enforceable cause ground grounds synopsis submission submissions argument arguments learned honble honourable shri sri smt kumari mr mrs ms dr prof late master india
+ indian delhi mumbai kolkata chennai pune jaipur lucknow kanpur noida allahabad prayagraj uttar pradesh gautam buddh nagar district tehsil village thana police station state
+ union government govt ministry department authority board commission corporation company limited ltd pvt private bank society trust university college school hospital temple mosque gurudwara
+ church public prosecutor versus v etc viz namely whereas therefore hereby herein thereof aforesaid above below same such other another any all both each
+ every either neither one two three four five six seven eight nine ten first second third fourth fifth last next previous following without prejudice
+ ex parte inter alia prima facie suo motu bona fide no nos sec secs art arts para paras anr ors co crpc cpc ipc
+ bns bnss bsa fir firs wb wp crl cmp misc cbi objection reply notice dated date month months january february march april may june
+ july august september october november december monday tuesday wednesday thursday friday saturday sunday today tomorrow yesterday day days week weeks year years time meantime
+ pendency pendente lite abinitio ab initio apply applies applied applying hindu succession negotiable instruments motor vehicles accident claims punjab national life insurance consumer protection
+ criminal procedure civil penal evidence limitation transfer property contract companies partnership specific registration stamp arbitration conciliation mediation courts guardians wards minorities mental healthcare medical
+ termination pregnancy maternity wages minimum payment bonus gratuity factories industrial disputes electricity environment forest wildlife water air pollution municipalities panchayat revenue tenancy rent premises
+ eviction competition securities banking insolvency bankruptcy trademarks copyright patents designs information technology goods services income customs excise prohibition dowry domestic violence women children juvenile
+ atrocities scheduled castes tribes prevention corruption laundering unlawful activities cooperative cl cls
 `.split(/\s+/u).filter((word) => word !== ''));
 
 const HINDI_EXTRA: ReadonlySet<string> = new Set(`
@@ -133,7 +148,7 @@ const HINDI_EXTRA: ReadonlySet<string> = new Set(`
 // A token of the app, a word, or the punctuation between them. The token branch keeps [[PARTY_1]] out of the words.
 const TOKEN_OR_WORD = /\[\[PARTY_\d+\]\]|[\p{L}\p{M}]+/gu;
 // Contact details and links are hidden elsewhere; their pieces are no possible name.
-const CONTACT_OR_LINK = /[^\s<>()\[\]]+@[^\s<>()\[\]]+|https?:\/\/[^\s<>]+/gu;
+const CONTACT_OR_LINK = /[^\s<>()[\]]+@[^\s<>()[\]]+|https?:\/\/[^\s<>]+/gu;
 const LATIN = /^[A-Za-z][A-Za-z'’]*$/u;
 const DEVANAGARI = /^[\u0900-\u097F]+$/u;
 const UPPER_WORD = /^[A-Z]{2,}$/u;

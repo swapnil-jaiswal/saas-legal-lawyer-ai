@@ -2,7 +2,7 @@
 // its token in the request and comes back whole in the reply. Nothing is hidden without that entry.
 import { describe, expect, it, vi } from 'vitest';
 import type { MatterBodyV1 } from '@arzi/core/matter';
-import type { ModelResponse } from '@arzi/core/api';
+import type { ModelRequest, ModelResponse } from '@arzi/core/api';
 import * as C from '@arzi/core/citations';
 import * as G from '@arzi/core/grounding';
 import * as K from '@arzi/core/masking';
@@ -34,9 +34,9 @@ const matter = (hidden: boolean): MatterBodyV1 => ({
 });
 
 const sent: string[] = [];
-const call = vi.fn(async (body: OutgoingBody<'model'>) => {
+const call = vi.fn(async (body: OutgoingBody<'model'>): Promise<CallResult<ModelResponse>> => {
   sent.push(body.json);
-  const req = JSON.parse(body.json) as { task: string; requestId: string };
+  const req = JSON.parse(body.json) as ModelRequest;
   return { ok: true as const, data: { task: req.task, requestId: req.requestId,
     output: { paragraphs: [{ id: 'new-1', text: 'The heir is [[PARTY_2]] today.', factIds: ['f1'] }], questions: [] },
     truncated: false, usage: { model: 'm', promptVersion: 'p', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 },

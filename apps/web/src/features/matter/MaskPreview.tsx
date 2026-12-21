@@ -355,6 +355,7 @@ export interface HiddenWordsProps {
 
 export const HiddenWordsNotice = ({ hiddenWords = [], onShowWord }: HiddenWordsProps) => {
   const t = useT();
+  const hiddenId = useId();
   if (hiddenWords.length === 0) return null;
   return (
     <section style={styles.section} aria-labelledby={hiddenId}>

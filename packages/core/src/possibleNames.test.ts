@@ -30,7 +30,7 @@ describe('possible names in the advocate text', () => {
   it('never marks a word already hidden or in the register', () => {
     expect(names('The heir is Ramesh today.', ['Ramesh'])).toEqual([]);
     const map = buildMaskMapFromParties([
-      { id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: ['Ramesh'], description: '' },
+      { id: 'pa', order: 1, name: 'Zorvan Quillfeather', aliases: ['Ramesh'] },
     ]);
     const excluded = map.entries.map((entry) => entry.original);
     expect(names('The heir is Ramesh today; Zorvan signed.', excluded)).toEqual([]);
@@ -83,8 +83,8 @@ describe('possible names in the advocate text', () => {
 describe('a hidden possible name is restored whole in the reply', () => {
   it('masks every occurrence in the request and puts the word back on the way back', () => {
     const map = buildMaskMapFromParties([
-      { id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-      { id: 'ph', role: 'other_person', order: 2, name: 'Ramesh', aliases: [], description: '', hidden: true },
+      { id: 'pa', order: 1, name: 'Zorvan Quillfeather', aliases: [] },
+      { id: 'ph', order: 2, name: 'Ramesh', aliases: [], hidden: true },
     ]);
     const sent = maskDeep({ text: 'The heir is Ramesh and Ramesh signed.' }, map) as { text: string };
     expect(sent.text).not.toContain('Ramesh');

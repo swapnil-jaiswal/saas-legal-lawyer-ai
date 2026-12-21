@@ -179,9 +179,10 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {shownPossible.length > 0 ? (
         <section style={possibleStyles.section} aria-labelledby={possibleId}>
-          <h3 id={possibleId} role="status" className="section-title" style={{ fontSize: 15, margin: '0 0 6px' }}>
+          <h3 id={possibleId} className="section-title" style={{ fontSize: 15, margin: '0 0 6px' }}>
             {t('masking.possible_names_heading')}
           </h3>
+          <p role="status" className="visually-hidden">{t('masking.possible_names_heading')}</p>
           <p style={{ margin: '0 0 6px' }}>{t('masking.possible_names_help')}</p>
           <ul aria-label={t('masking.possible_names_heading')} style={possibleStyles.list}>
             {shownPossible.map((word) => (
