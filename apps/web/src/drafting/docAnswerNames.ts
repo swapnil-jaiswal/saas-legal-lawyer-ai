@@ -7,6 +7,37 @@ import { personalNumberRuns, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 
+// Words that name a statute, a forum or an institution, never a person. A capitalised run holding one of these stays
+// in clear: "Hindu Succession Act", "Negotiable Instruments Act", "Motor Accident Claims Tribunal", "State Bank of
+// India", "Punjab National Bank", "Life Insurance Corporation", court names. A person's name holds none of them.
+export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([
+  'act', 'acts', 'code', 'codes', 'rule', 'rules', 'order', 'orders', 'section', 'sections', 'regulation',
+  'regulations', 'schedule', 'article', 'tribunal', 'tribunals', 'court', 'courts', 'bench', 'bank', 'banks',
+  'corporation', 'authority', 'government', 'govt', 'state', 'states', 'union', 'india', 'indian', 'limited', 'ltd',
+  'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council', 'ministry',
+  'department', 'insurance', 'university', 'institute', 'institution', 'committee', 'society', 'trust', 'municipal',
+  'municipality', 'panchayat', 'police', 'judge', 'justice', 'high', 'supreme', 'district', 'sessions',
+]);
+const normalWord = (word: string): string => word.toLowerCase().replace(/[^a-z]/gu, '');
+/** True when a run names or contains a statute, forum or institution rather than a person. */
+export const isLegalOrInstitutionRun = (run: string): boolean =>
+  run.split(/\s+/u).map(normalWord).some((word) => word !== '' && LEGAL_OR_INSTITUTION_WORDS.has(word));
+/** The runs of person names, the legal and institutional phrases left in clear. A run followed by a legal word
+ *  ("Negotiable Instruments" before "Act") is part of the phrase, not a name. */
+const personNameRuns = (text: string): string[] => {
+  const runs = [...suggestNames(text), ...suggestHindiNames(text)];
+  const followedByLegal = (run: string): boolean => {
+    const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const pattern = new RegExp(`${escaped}\\s+(\\p{L}+)`, 'gu');
+    for (const match of text.matchAll(pattern)) {
+      const next = normalWord(match[1] ?? '');
+      if (next !== '' && LEGAL_OR_INSTITUTION_WORDS.has(next)) return true;
+    }
+    return false;
+  };
+  return runs.filter((run) => !isLegalOrInstitutionRun(run) && !followedByLegal(run));
+};
+
 /** The names in the answers that the register does not hold, in the order found; none when the type has no definition. */
 export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined,
   registerNames: readonly string[]): string[] => {
@@ -15,7 +46,7 @@ export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null
   const texts = docAnswerLines(definition, answers).map((line) => line.answer);
   if (texts.length === 0) return [];
   const known = new Set(registerNames.map((name) => name.toLowerCase()));
-  const found = texts.flatMap((text) => [...suggestNames(text), ...suggestHindiNames(text)]);
+  const found = texts.flatMap(personNameRuns);
   return [...new Set(found)].filter((name) => !known.has(name.toLowerCase()));
 };
 
@@ -37,7 +68,7 @@ export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition 
     add.push(text.trim());
   };
   for (const text of texts) {
-    for (const name of [...suggestNames(text), ...suggestHindiNames(text)]) remember(name);
+    for (const name of personNameRuns(text)) remember(name);
     for (const digits of personalNumberRuns(text)) remember(digits);
   }
   if (add.length === 0) return map;
