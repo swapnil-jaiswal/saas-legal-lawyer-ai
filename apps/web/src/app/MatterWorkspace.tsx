@@ -179,7 +179,7 @@ import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
 import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { docAnswerNamesNotInRegister, withDocAnswerHidden } from '../drafting/docAnswerNames';
-import { docAnswerLines } from '@arzi/core/docAnswers';
+import { docAnswerFreeTexts } from '@arzi/core/docAnswers';
 import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import type { HindiSoundTyping } from './useHindiSound';
 import type { HindiShushaTyping } from './useHindiShusha';
@@ -1465,18 +1465,19 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : visibleNameParts(textOfBody(drafting.preview.json), matter.parties)), [drafting.preview, matter.parties]);
   // The names in the document-type answers that the register does not hold: the same suggestion the masking preview
   // makes for the facts, read over the answers that are sent with the body.
-  const suggestedInSend = useMemo(() => docAnswerNamesNotInRegister(definition, matter.docAnswers, registerNames),
-    [definition, matter.docAnswers, registerNames]);
+  const suggestedInSend = useMemo(() => docAnswerNamesNotInRegister(definition, matter.docAnswers, registerNames,
+    matter.interview), [definition, matter.docAnswers, matter.interview, registerNames]);
   // Possible names left in clear in document answers and confirmed facts: single names and words the word list does
   // not hold. Read over those texts alone, and never over a word the register or the request's own map already hides.
   const possibleNamesInSend = useMemo(() => {
     const texts = [
-      ...(definition === null ? [] : docAnswerLines(definition, matter.docAnswers).map((line) => line.answer)),
+      ...(definition === null ? [] : docAnswerFreeTexts(definition, matter.docAnswers, matter.interview)),
       ...matter.facts.filter((fact) => fact.status === 'confirmed').map((fact) => fact.text),
     ];
     if (texts.length === 0) return { names: [] as string[], total: 0, more: 0 };
     const registerMap = buildMaskMapFromParties(matter.parties);
-    const requestMap = definition === null ? registerMap : withDocAnswerHidden(registerMap, definition, matter.docAnswers, matter.facts);
+    const requestMap = definition === null ? registerMap
+      : withDocAnswerHidden(registerMap, definition, matter.docAnswers, matter.facts, matter.interview);
     return findPossibleNamesIn(texts, {
       exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
     });

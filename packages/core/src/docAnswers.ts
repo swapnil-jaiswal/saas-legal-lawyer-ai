@@ -39,6 +39,28 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   return lines;
 };
 
+/**
+ * Every free-text answer of this document type that a drafting request carries: the typed text of each text question
+ * (the default kind) and, for a question reusing a version 1 interview topic (interviewKey), the interview answer
+ * that stands in for it. Yes/no answers are not free text and are left out. Read from the definition's own
+ * questions, so a question added to a definition is covered without a list of its own.
+ */
+export const docAnswerFreeTexts = (definition: DocTypeDefinition, answers: DocAnswers | undefined,
+  interview: readonly { key: string; answer: string }[] = []): string[] => {
+  const out: string[] = [];
+  for (const question of definition.questions ?? []) {
+    if ((question.kind ?? 'text') !== 'text') continue;
+    if (question.interviewKey !== null) {
+      for (const entry of interview) {
+        if (entry.key === question.interviewKey && entry.answer.trim() !== '') out.push(entry.answer);
+      }
+    }
+    const value = docAnswerOf(answers, question.key);
+    if (typeof value === 'string' && value.trim() !== '') out.push(value);
+  }
+  return out;
+};
+
 /** The language a draft is written in: Hindi drafts print the Hindi catalogue word of a variant, all others English. */
 export type TitleLanguage = 'en' | 'hi';
 

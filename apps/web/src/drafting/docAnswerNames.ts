@@ -1,7 +1,7 @@
 // The unregistered names a document type's typed answers hold. The send preview offers them the way the masking preview
 // offers the names of the facts: the same two suggestion functions, read over the answers that are sent.
 import type { DocTypeDefinition } from '@arzi/core/doctype';
-import { docAnswerLines, docAnswerOf } from '@arzi/core/docAnswers';
+import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
@@ -40,10 +40,10 @@ const personNameRuns = (text: string): string[] => {
 
 /** The names in the answers that the register does not hold, in the order found; none when the type has no definition. */
 export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined,
-  registerNames: readonly string[]): string[] => {
+  registerNames: readonly string[], interview: readonly { key: string; answer: string }[] = []): string[] => {
   if (definition === null) return [];
   // Each answer is read on its own: two answers side by side would read as one name ("Zorvan Quillfeather Ravi ...").
-  const texts = docAnswerLines(definition, answers).map((line) => line.answer);
+  const texts = docAnswerFreeTexts(definition, answers, interview);
   if (texts.length === 0) return [];
   const known = new Set(registerNames.map((name) => name.toLowerCase()));
   const found = texts.flatMap(personNameRuns);
@@ -56,10 +56,13 @@ export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null
  * never in clear text. The matter and its register are not changed; the entries live only on this request's map.
  */
 export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition | null,
-  answers: DocAnswers | undefined, facts: readonly { text: string; status?: string }[] = []): MaskMap => {
+  answers: DocAnswers | undefined, facts: readonly { text: string; status?: string }[] = [],
+  interview: readonly { key: string; answer: string }[] = []): MaskMap => {
   // The same hiding covers the confirmed facts sent beside the answers: they travel in the same masked body.
+  // Every free-text answer the type's own questions hold is read, including the interview answer that stands in for
+  // a question reusing a version 1 interview topic, so no question (old or new) travels unscanned.
   const texts = [
-    ...(definition === null ? [] : docAnswerLines(definition, answers).map((line) => line.answer)),
+    ...(definition === null ? [] : docAnswerFreeTexts(definition, answers, interview)),
     ...facts.filter((fact) => fact.status === undefined || fact.status === 'confirmed').map((fact) => fact.text),
   ];
   if (texts.length === 0) return map;
