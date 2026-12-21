@@ -6,9 +6,9 @@ import type { PaperSize } from './types'
 import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM } from './pageFormat'
 
 export const MM_PER_INCH = 25.4
-// Decision (review n21): a margin the advocate enters is 0.25 to 3 inches a side. The earlier range of 0 to 3.15
-// inches (the page-settings range of 0 to 80 mm) let two 3.15 inch sides leave no text room; it stays only as the
-// range a stored draft may hold (STORED_MAX_IN below) so a draft saved by an earlier build still opens.
+// Decision (review n21): a margin the advocate enters, or a draft stores, is 0.25 to 3 inches a side (one rule for
+// both). The earlier range of 0 to 3.15 inches (the page-settings range of 0 to 80 mm) let two 3.15 inch sides leave
+// no text room. A stored value outside the range is never dropped silently: the settings say so (storedMarginsOutOfRange).
 export const MARGIN_MIN_IN = 0.25
 export const MARGIN_MAX_IN = 3
 const STORED_MIN_IN = 0
@@ -73,7 +73,8 @@ export const parseMarginText = (text: string): number | null => {
 
 /**
  * Every fault of a stored override, naming paths only, never values. Empty when usable. A stored draft may hold the
- * earlier range of 0 to 3.15 inches so it still opens; readMarginOverride reads such a value as no override.
+ * earlier range of 0 to 3.15 inches so it still opens (a fault here would refuse the draft); readMarginOverride reads
+ * such a value as no override, and the settings name it (storedMarginsOutOfRange).
  */
 export const validateMarginOverride = (raw: unknown): string[] => {
   if (!isObj(raw)) return ['margins is not an object']
@@ -173,6 +174,22 @@ export const marginsForDocument = (store: MarginStore, documentId: string): Marg
   const byDoc = store.marginsByDoc
   if (isObj(byDoc) && has(byDoc, documentId)) return readMarginOverride(byDoc[documentId])
   return readMarginOverride(store.margins)
+}
+
+/**
+ * The sides of the value that applies to one document (the same one marginsForDocument reads) that hold a number
+ * outside 0.25 to 3 inches. readMarginOverride drops such a value, so the settings use this list to say why.
+ */
+export const storedMarginsOutOfRange = (store: MarginStore, documentId: string): { key: MarginOverrideKey; inches: number }[] => {
+  const byDoc = store.marginsByDoc
+  const raw: unknown = isObj(byDoc) && has(byDoc, documentId) ? byDoc[documentId] : store.margins
+  if (!isObj(raw)) return []
+  const out: { key: MarginOverrideKey; inches: number }[] = []
+  for (const key of MARGIN_OVERRIDE_KEYS) {
+    const value = raw[key]
+    if (isNum(value) && marginRangeProblem(value) !== null) out.push({ key, inches: value })
+  }
+  return out
 }
 
 /**

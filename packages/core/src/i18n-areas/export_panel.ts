@@ -30,6 +30,10 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Your margin change was not saved. The draft still prints with the last margins saved.',
     hi: 'आपका हाशिया बदलाव सहेजा नहीं गया। मसौदा अभी भी पिछले सहेजे हाशियों से छपेगा।',
   },
+  'export_panel.margin_outside_range': {
+    en: 'A saved margin of {value} in was outside 0.25 to 3 in, so the court default is used.',
+    hi: 'सहेजा गया हाशिया {value} इंच था, जो 0.25 से 3 इंच के बाहर है, इसलिए अदालत का डिफ़ॉल्ट उपयोग होता है।',
+  },
 
   // The checks before the file is written, and the word each check ends with.
   'export_panel.checks_heading': { en: 'Before the file is written', hi: 'फ़ाइल लिखने से पहले' },

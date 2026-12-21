@@ -553,8 +553,10 @@ export const MarginFields: FC<{
   value: MarginOverride | null;
   defaults: MarginOverride;
   disabled?: boolean;
+  /** Stored sides outside 0.25 to 3 inches: named here, since the fields then show the court default. */
+  outOfRange?: readonly number[];
   onMargins(next: MarginOverride | null): void;
-}> = ({ value, defaults, disabled, onMargins }) => {
+}> = ({ value, defaults, disabled, outOfRange, onMargins }) => {
   const t = useT();
   const id = useId();
   const target = value ?? defaults;
@@ -619,6 +621,11 @@ export const MarginFields: FC<{
         })}
       </div>
       {allValid ? null : <p role="status" style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>{t('export_panel.margin_range')}</p>}
+      {(outOfRange ?? []).map((inches, index) => (
+        <p key={`${index}-${inches}`} style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>
+          {t('export_panel.margin_outside_range', { value: String(inches) })}
+        </p>
+      ))}
       <button type="button" style={{ ...buttonStyle, marginTop: 8 }} disabled={disabled === true} onClick={reset}>
         {t('export_panel.margin_reset')}
       </button>
