@@ -19,11 +19,13 @@
 //   and settled are both 0 the unit is given back (summaryReview - 1, counted false). Only the first settle or release
 //   of a reservation changes anything; a passed reservation that differs from the stored one in any field changes
 //   nothing. Bad docId (not a UUID), bad amount or another word than 'failed': RangeError, nothing written.
+import type { PaperKey } from '@arzi/core/period'
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
 
+// period/paper as on Reservation (PLAN3 K8): absent = no period / 'other'.
 export interface DocReservation { id: string; account: AccountId; month: MonthKey; microUsd: number; docId: string;
-  purpose: DocPurpose }
+  purpose: DocPurpose; period?: number; paper?: PaperKey }
 export type DocPurpose = 'read' | 'followup'
 export interface DocNeed { docId: string; purpose: DocPurpose; maxCostMicroUsd: number }
 export type DocClaimResult =

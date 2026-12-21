@@ -126,6 +126,9 @@ export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody |
       if (text === null) return null
       return { path: 'set-note', email, text, idempotencyId }
     }
+    // PLAN3 3a contract: 'spend' is not in LATER_PATHS yet, so it never gets here. Piece A7 parses it.
+    case 'spend':
+      return null
   }
 }
 

@@ -1,4 +1,5 @@
 import type { TokenUsage, Prices } from '@arzi/core/types';
+import type { PaperKey } from '@arzi/core/period'
 import type { ModelSectionId } from '@arzi/core/matter';
 import type { ModelRequest, ModelTask, IkAttribution, IkDocMeta, IkSearchHit, IkOperation } from '@arzi/core/api';
 import type { EstimateMaxCostFn, CostMicroUsdFn, IkCostFn } from '@arzi/core/signatures';
@@ -42,7 +43,9 @@ export type AccountId = string;
 // kind 'model': model spend against the global monthly ceiling (and the unit counted by claim).
 // kind 'ik': Indian Kanoon spend against the per-account monthly cap (claimIk).
 // The caller keeps the Reservation as given and hands it back unchanged to settle or release.
-export interface Reservation { id: string; kind: 'model' | 'ik'; account: AccountId; month: MonthKey; microUsd: number }
+// period: n of the period charged (absent = none); paper: what the call was for (absent = 'other'). PLAN3 K8.
+export interface Reservation { id: string; kind: 'model' | 'ik'; account: AccountId; month: MonthKey; microUsd: number;
+  period?: number; paper?: PaperKey }
 export type ClaimResult = { ok: true; reservation: Reservation; countsNew: boolean; record: UsageRecord }
   | { ok: false; reason: Extract<QuotaDenyReason, 'quota_exceeded' | 'spend_ceiling_reached'> | ServicePaused; record: UsageRecord };
 export type IkClaimResult = { ok: true; reservation: Reservation; record: UsageRecord }
@@ -133,8 +136,9 @@ export interface RouterDeps { verify: VerifyGoogleIdToken; fetchJwks: FetchGoogl
 // It is a conservative upper bound, never an estimate: it covers the input size, the output limit the call enforces
 // and every billable feature of the call. A caller that cannot work it out refuses the request instead of guessing;
 // 0 is only for a call that is really free.
-export type UsageNeed = { kind: Extract<UsageKind, 'draft'>; matterId: string; maxCostMicroUsd: number }
-  | { kind: Extract<UsageKind, 'summaryReview'>; maxCostMicroUsd: number };
+// paper (PLAN3): what the call is for; absent = 'other'. Counted only, never refused on.
+export type UsageNeed = { kind: Extract<UsageKind, 'draft'>; matterId: string; maxCostMicroUsd: number; paper?: PaperKey }
+  | { kind: Extract<UsageKind, 'summaryReview'>; maxCostMicroUsd: number; paper?: PaperKey };
 // ok: account is identity.sub; countsNew and reservation come from ledger.claim (false and null without need, and
 // then record comes from ledger.getUsage). The caller settles or releases the reservation.
 export type AuthorizeResult = { ok: true; email: string; account: AccountId; month: MonthKey; record: UsageRecord; limits: Limits;

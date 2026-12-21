@@ -1,4 +1,5 @@
 import type { DefectSettings } from './defectSettings'
+import type { DraftPeriodSetting } from './period'
 
 export type IsoDate = string;      // YYYY-MM-DD
 export type IsoDateTime = string;  // ISO 8601, UTC, ends in Z
@@ -55,6 +56,9 @@ export interface Limits {
   modelSpendCeilingMaxMicroUsd?: number;
   ikSpendCapMaxMicroUsdTotal?: number;
   microUsdPerRupee?: number;
+  // Drafting periods (PLAN3, period.ts). Missing = the field is left out and PERIOD_DEFAULTS apply (rule 'off');
+  // parseLimits completes a present object with the defaults. Only PR 3b enforces it.
+  draftPeriod?: DraftPeriodSetting;
 }
 export interface UsageRecord { month: MonthKey; draftMatterIds: string[]; summaryReview: number; ikSpendMicroUsd: number }
 export interface UsageCounter { used: number; limit: number; remaining: number }
