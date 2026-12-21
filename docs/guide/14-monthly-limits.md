@@ -26,7 +26,7 @@ When it is reached the line says "Summary and review limit reached for this mont
 
 ## When a limit is reached
 
-At the draft limit the meter says "Draft limit reached for this month. New drafts wait until next month.". The drafts you have keep working, and every section can still be read and revised.
+At the draft limit the meter says "Draft limit reached for this month. New drafts wait until next month.". The drafts you have keep working and every section can still be read and revised.
 
 A step the office's allowance refuses comes back as "You have used your allowance for this month. Wait for the month to start again, or ask for more.".
 
@@ -36,13 +36,13 @@ If the office has set a ceiling on what the month may cost, a step refused by it
 
 A month is counted in UTC, the same clock everywhere. It starts at half past five in the morning on the first day here, which is the moment the count resets.
 
-Nothing waits for that moment. A draft you need tonight is worth starting tonight, and a month that is nearly used is worth a word with the office.
+Nothing waits for that moment. A draft you need tonight is worth starting tonight and a month that is nearly used is worth a word with the office.
 
 ## The research searches
 
 Searches on Indian Kanoon have their own allowance for the day. When it is used up the search says "Your research searches for today are used up. Try again tomorrow.".
 
-The rest of the app still works. An authority you already added stays in the list, and its passages stay marked while the tab is open.
+The rest of the app still works. An authority you already added stays in the list and its passages stay marked while the tab is open.
 
 ## When the meter is quiet
 

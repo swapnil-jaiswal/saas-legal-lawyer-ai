@@ -1098,6 +1098,25 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:h="${twips(ZETA_PAPER.legal.heightMm)}"`));
   });
 
+  it('a stored legacy document with paperSize A4 stays on A4 through the shipped template and export', async () => {
+    // A real stored record always carries a valid paperSize ('A4' or 'legal'); a draft made before the legal
+    // default keeps the A4 it stored, through the shipped template and the real export path.
+    const legacy = exportable({ templateId: DEFAULT_TEMPLATE.id });
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented legacy writ', paperSize: 'A4' }, legacy)]);
+    const f = relay();
+    mount({ store, fetchImpl: f.impl, templates: [DEFAULT_TEMPLATE, ZETA_STAGE2] });
+    await tick(20);
+    await goTab('Check and download');
+    expect((screen.getByLabelText('Paper size') as HTMLSelectElement).value).toBe('A4');
+    expect(pageText()).not.toContain('Zeta format (made up)');
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+    expect(rows.get('d1')?.meta.paperSize).toBe('A4');
+    const xml = await documentXml(saved[0]!.blob);
+    expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:w="${twips(210)}"`));
+    expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:h="${twips(297)}"`));
+  });
+
   it('an unconfirmed citation blocks the download: no file, no URL, no click, no relay call', async () => {
     const body = exportable({
       authorities: [{

@@ -3,8 +3,9 @@ import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
-import { stripUnlisted, CITE_MARKER_SOURCE } from './citations';
-import type { Authority } from './citations';
+import { stripUnlisted, CITE_MARKER_SOURCE, findCitations, resolveAuthorities } from './citations';
+import type { Authority, AuthorityEntry, ManualConfirmationRecord } from './citations';
+import { sanitizeManualConfirmations } from './manualCitation';
 // The one place format the workspace writes and this gate reads, so the two sides of the rule cannot drift.
 import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
 import { revisionInForce } from './sections';
@@ -13,17 +14,22 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
-  sectionHasText } from './buildDocument';
+  sectionHasText, verificationPrints } from './buildDocument';
+import { resolveSlots } from './doctypeRegistry';
+import type { DocTypeDefinition } from './doctype';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
+import { asksFiledUnder, filedUnderAnswer, FILED_UNDER_DETAIL } from './filedUnder';
+import { appealParticularsView } from './doctypes/appeals';
+import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
@@ -56,6 +62,21 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
     ...(parent === null ? [] : missing(parent.id, parent.sections.filter((section) => context.has(section.key) && !held.has(section.key)))),
     ...missing(document, definition.sections),
   ];
+}
+
+// Sol #2: the sworn affidavits this layout lays out that hold text in force while the layout has no closing verification
+// at all, so the file would swear to them unsigned. A verification that closes a section (`closes`) or a petition-style
+// verification (`sectionId`) counts as a closing. The scope of a closing (which sworn sections its clause swears to) is
+// not read here: an evidence affidavit's facts and documents scope is a separate open item. The title is the one the file prints.
+export function unclosedAffidavitTitles(m: MatterBodyV1, definition: DocTypeDefinition): string[] {
+  const slots = resolveSlots(definition);
+  if (slots.some((slot) => slot.kind === 'part' && slot.part === 'verification_block')) return [];
+  return slots.flatMap((slot) => {
+    if (slot.kind !== 'model') return [];
+    const section = definition.sections.find((one) => one.key === slot.section);
+    if (section === undefined || section.source !== 'model' || !section.sworn) return [];
+    return sectionHasText(m, section.key) ? [section.title] : [];
+  });
 }
 
 // Every draft whose pointer names no stored revision, whichever document it belongs to: the screen, the checks and
@@ -190,6 +211,83 @@ const blockingCount = (text: string, list: readonly Authority[], allow: readonly
   return blocking
 }
 
+// The manual confirmation the export gate accepts for one entry (manualCitation.ts), or null. Only an entry with no
+// Indian Kanoon judgment and source 'manual' can be hand-confirmed: an IK authority keeps its own findings and never
+// becomes confirmed by a manual record attached to it. The panel reads this same rule so its badge matches the gate.
+export function acceptedManualConfirmation(
+  entry: Pick<AuthorityEntry, 'source' | 'authority' | 'manualConfirmation'> | null | undefined,
+): ManualConfirmationRecord | null {
+  const authority = entry?.authority;
+  if (typeof authority?.id !== 'string' || authority.id === '') return null;
+  if (typeof authority.ikDocId !== 'string' || authority.ikDocId.trim() !== '') return null;
+  if (entry?.source !== 'manual') return null;
+  const [record] = sanitizeManualConfirmations([entry.manualConfirmation]);
+  return record !== undefined && record.authorityId === authority.id ? record : null;
+}
+
+// The ids of the authorities whose manual confirmation the export gate accepts.
+export function manualAuthorityIds(entries: readonly AuthorityEntry[]): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const record = acceptedManualConfirmation(entry);
+    if (record !== null) ids.add(record.authorityId);
+  }
+  return ids;
+}
+
+// Whether one citation text stands for a judgment the advocate confirmed by hand. The same resolver the export gate
+// reads (resolveAuthorities), so a confirmation of a judgment covers each of its parallel citations, in every gate.
+export function manualCitationCover(entries: readonly AuthorityEntry[]): (citation: string) => boolean {
+  const ids = manualAuthorityIds(entries);
+  if (ids.size === 0) return () => false;
+  const list = entries.map((entry) => entry.authority);
+  return (citation) => {
+    if (typeof citation !== 'string' || citation === '') return false;
+    const [resolved] = resolveAuthorities([{ text: citation, start: 0, end: citation.length }], list);
+    return resolved?.authorityId != null && ids.has(resolved.authorityId);
+  };
+}
+
+// The authorities the advocate confirmed by hand: a citation of one of these judgments is accepted like a checked
+// one, while every other citation keeps its block.
+function manuallyConfirmed(m: MatterBodyV1): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of m.authorities) {
+    const record = acceptedManualConfirmation(entry);
+    if (record !== null) ids.add(record.authorityId);
+  }
+  return ids;
+}
+
+// Where the citations of manually confirmed authorities stand in the text, so the gate can lift their places
+// without losing the index numbering of the other citations in the same paragraph.
+function manualCitationStarts(text: string, list: readonly Authority[], manual: ReadonlySet<string>): Set<number> {
+  if (manual.size === 0) return new Set<number>();
+  const resolved = resolveAuthorities(findCitations(text), list as Authority[]);
+  return new Set(resolved.filter((entry) => entry.authorityId !== null && manual.has(entry.authorityId))
+    .map((entry) => entry.match.start));
+}
+
+// The same text with citations of manually confirmed authorities blanked out, so stripUnlisted no longer counts
+// them. One boolean records whether any was found, so the panel can say a check by the advocate freed this place.
+function maskManualCitations(text: string, list: readonly Authority[], manual: ReadonlySet<string>): { text: string; present: boolean } {
+  if (manual.size === 0) return { text, present: false };
+  const matches = findCitations(text).map((match) => match);
+  const resolved = resolveAuthorities(matches, list as Authority[]);
+  const spans = resolved.filter((entry) => entry.authorityId !== null && manual.has(entry.authorityId))
+    .map((entry) => entry.match).sort((a, b) => a.start - b.start);
+  if (spans.length === 0) return { text, present: false };
+  let out = '';
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor) continue;
+    out += text.slice(cursor, span.start) + ' '.repeat(span.end - span.start);
+    cursor = span.end;
+  }
+  out += text.slice(cursor);
+  return { text: out, present: true };
+}
+
 // The places the citations item reports: where the download still stops, and where a self-check is the only reason
 // it no longer does. A place named as covered is one that would have stopped the file but for the self-check, so the
 // panel says "checked by you, not by the app" only about a citation the advocate's own record carried.
@@ -198,6 +296,7 @@ function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTe
   const list = m.authorities.map((entry) => entry.authority);
   const allow = m.earlierProceedingRefs;
   const covered = coveredPlaces(selfChecked);
+  const manual = manuallyConfirmed(m);
   const blocking: string[] = [];
   const coveredHere: string[] = [];
   const add = (places: string[], place: string): void => {
@@ -218,18 +317,59 @@ function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTe
   }
   for (const one of printed) {
     const texts = readings(one.text);
-    const before = texts.some((text) => stripUnlisted(text, list, allow).blocking > 0);
+    const manualRead = texts.map((text) => maskManualCitations(text, list, manual));
+    const manualHere = manualRead.some((read) => read.present);
+    const before = manualHere || texts.some((text) => stripUnlisted(text, list, allow).blocking > 0);
     // Only a place the citation check reads can carry a self-check, and only the copy whose own fingerprint is
     // current is in the list: a second paragraph with the same id but another sentence is another copy, so it keeps
     // its block.
     const mine = one.checked ? coveredAt(covered, one, copyAt.get(one), printedCopies) : undefined;
-    const after = mine === undefined ? before
-      : texts.some((text) => blockingCount(text, list, allow, mine) > 0);
+    const after = manualHere
+      ? texts.some((text) => {
+        // Manual citations are lifted by their own place in the citation order, alongside the places a self-check
+        // covers, so a plain citation checked by the advocate in the same paragraph stays covered.
+        const covered = new Set<number>(mine ?? []);
+        const starts = manualCitationStarts(text, list, manual);
+        citationSpans(text, list, allow).forEach((span, at) => { if (starts.has(span.start)) covered.add(at); });
+        return blockingCount(text, list, allow, covered) > 0;
+      })
+      : mine === undefined ? before
+        : texts.some((text) => blockingCount(text, list, allow, mine) > 0);
     const unchecked = !one.checked && texts.some((text) => CITE_MARKER.test(text));
     if (unchecked || after) add(blocking, one.place);
     else if (before) add(coveredHere, one.place);
   }
   return { blocking, covered: coveredHere };
+}
+
+// The text a verification slot swears to: its own section (or the affidavit it closes) and the sworn sections it reads. A
+// verification that reads no sworn section (a pleading verified as a whole: the counter affidavit, the replication)
+// reads the body it verifies. Unsworn context such as the facts of a petition is not an affidavit and is not read here.
+function swornScope(definition: DocTypeDefinition, verified: string, closing: boolean): string[] {
+  const context = definition.sections.find((section) => section.key === verified)?.contextFrom ?? [];
+  const sworn = context.filter((key) => definition.sections.find((section) => section.key === key)?.sworn === true);
+  return [verified, ...(closing || sworn.length > 0 ? sworn : context)];
+}
+
+// The verification slots of this layout that print nothing while the affidavit text they swear to is drafted. The
+// printing rule is the builder's own (verificationPrints), so the gate and the file cannot disagree. The detail names
+// the document only.
+function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: DocTypeDefinition | null,
+  template: CourtTemplateV1 | null): string[] {
+  if (definition === null) return [];
+  const labels = paragraphLabels(m, document, template?.numbering);
+  const labelOf = (paragraph: Paragraph): string | null => labels.get(paragraph.id) ?? null;
+  const gaps: string[] = [];
+  for (const slot of resolveSlots(definition)) {
+    if (slot.kind !== 'part' || slot.part !== 'verification_block') continue;
+    const verified = slot.sectionId ?? slot.closes;
+    if (verified === undefined || verified === null) continue;
+    if (!swornScope(definition, verified, slot.sectionId === null).some((key) => sectionHasText(m, key))) continue;
+    if (verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes }, labelOf)) continue;
+    const line = `${definition.title}: Verification is empty`;
+    if (!gaps.includes(line)) gaps.push(line);
+  }
+  return gaps;
 }
 
 // A reference that will print as a blank line: one to a paragraph of the other document, to a paragraph whose section
@@ -310,7 +450,8 @@ function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtT
   return entered.filter((field) => !holdsWrittenDate(printed, field.date)).map((field) => field.label);
 }
 
-// An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only.
+// An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only. Every
+// annexure is listed in the file (an appeal lists the ticked impugned order first), so none is reported as left out.
 function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] } {
   const detail: string[] = [];
   for (const item of report.items) {
@@ -318,6 +459,22 @@ function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] 
   }
   const gap = !report.complete || report.items.some((item) => item.status !== 'attached');
   return { gap, detail };
+}
+
+// An appeal needs its impugned order or decree ticked in the annexure list: the index and the PDF put it first. An old
+// draft has no tick, and the description is never read to guess one. The detail is a fixed label, never matter text.
+const IMPUGNED_DETAIL = 'Impugned order or decree';
+function impugnedOrderGaps(m: MatterBodyV1, document: DocumentId): string[] {
+  return requiresImpugnedAnnexure(document) && impugnedAnnexuresOf(document, m.annexures).length === 0
+    ? [IMPUGNED_DETAIL] : [];
+}
+
+// A required particular of an appeal that the advocate has not stated: the court fee on the memo of appeal. The
+// detail names the field's own label, never a value from the matter. Missing it stops the download.
+function appealParticularGaps(m: MatterBodyV1, document: DocumentId): string[] {
+  const view = appealParticularsView(document, m.fieldValues);
+  if (view.missingRequired.length === 0) return [];
+  return view.rows.filter((row) => row.required && row.value === '').map((row) => row.label);
 }
 
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
@@ -361,15 +518,25 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   // A document type this build has no definition for cannot be laid out at all: no filing order, no sections, no
   // file. The download is refused before it is built, with an item of its own whose message says what to do, and its
   // detail names the type. No template is at fault, so the template item is left out of it.
-  const unknownType = definitionFor(document) === null;
-  const sworn = swornWithoutBasis(input.matter, document);
+  const definition = definitionFor(document);
+  const unknownType = definition === null;
+  // An application, appeal or notice must say which provision it is filed under: the builder prints the same answer
+  // as a centred UNDER line, and an empty one leaves a blank line in the filed document. Petitions do not ask it.
+  const filedUnderMissing = definition !== null && asksFiledUnder(definition)
+    && filedUnderAnswer(input.matter, definition) === '';
+  // A nonempty affidavit that prints no closing verification is held with the sworn texts: the file would swear to it unsigned.
+  const sworn = [...new Set([...swornWithoutBasis(input.matter, document),
+    ...(definition === null ? [] : unclosedAffidavitTitles(input.matter, definition))])];
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
+  const verifications = verificationGaps(input.matter, document, definition, input.template);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
   // screen. The detail says where each citation stands, in the words the panel shows. A citation the advocate checked
   // personally lifts the block in a paragraph only, and the item then says where it stands.
   const citations = citationReport(input.matter, document, input.template, input.selfCheckedCitations ?? []);
   const annexures = annexureGaps(input.annexures);
+  const impugned = impugnedOrderGaps(input.matter, document);
+  const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
   const partyRoles = partyRoleRepairs(input.matter);
   const refs = missingReferences(input.matter, document, input.template);
@@ -392,13 +559,24 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     sworn_basis: { status: sworn.length > 0 ? 'block' : 'pass', detail: sworn },
     revision_missing: { status: broken.length > 0 ? 'block' : 'pass', detail: broken },
     annexures: { status: annexures.gap ? 'warn' : 'pass', detail: annexures.detail },
+    // The impugned order or decree of an appeal must be ticked in the annexure list: missing it stops the download.
+    impugned_order_missing: { status: impugned.length > 0 ? 'block' : 'pass', detail: impugned },
+    // The court fee on a memo of appeal is required: missing it stops the download.
+    appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
     details_missing: { status: details.length > 0 ? 'warn' : 'pass', detail: details },
+    // The provision a document is filed under is required on every application, appeal and notice: the file would
+    // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
+    filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',
+      detail: filedUnderMissing ? [FILED_UNDER_DETAIL] : [] },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
     // What is missing is said before the download: the file can still be written, it just says so.
     sections_missing: { status: unstored.length > 0 ? 'warn' : 'pass', detail: unstored },
+    // An affidavit or a verified text with text in it and no verification printed: the file would be signed by no one.
+    // Blocks, and the detail names the document only.
+    verification_missing: { status: verifications.length > 0 ? 'block' : 'pass', detail: verifications },
     // Rows of the list of dates the advocate has not confirmed are left out of the file, so they are named here, with
     // the count, before the download. The file is written either way.
     dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },

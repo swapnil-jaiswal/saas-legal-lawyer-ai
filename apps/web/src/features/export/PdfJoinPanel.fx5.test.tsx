@@ -27,7 +27,7 @@ const fill = (key: string, lang: 'en' | 'hi', params: Record<string, string | nu
 }
 
 const DEFAULTS: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 
@@ -88,6 +88,8 @@ const chooseAll = async () => {
 describe('PdfJoinPanel, the real made bytes against the size limit', () => {
   // Input: a 1 MB limit and 999,687 bytes of input, which pass the pre-join check. The made PDF is 1,000,832 bytes.
   // Expected: the real output is checked before any save, nothing is saved, and the overrun is said in bytes.
+  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
+  // The over-limit line names the part by the draft's title when one file is made, not by the made file's name.
   it('saves nothing and says how far the made file is over the limit', async () => {
     const { save, join } = setup({
       settings: { ...DEFAULTS, sizeLimitMb: 1 },
@@ -106,6 +108,8 @@ describe('PdfJoinPanel, the real made bytes against the size limit', () => {
 
   // Input: separate files, both made outputs over the 1 MB limit.
   // Expected: neither is saved and each part is named with its own overrun.
+  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
+  // Separate files name each part by its plan row: the draft title for the paper, the annexure label and description for an annexure.
   it('names every part over the limit and saves none of them', async () => {
     const { save } = setup({
       settings: { ...DEFAULTS, oneFile: false, sizeLimitMb: 1 },

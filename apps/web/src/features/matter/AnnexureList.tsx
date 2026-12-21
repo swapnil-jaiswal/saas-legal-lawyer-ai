@@ -9,6 +9,11 @@ import { annexureLabelMaker, numberAnnexures, renumberInOrder } from '@arzi/core
 import type { AnnexureReference } from '@arzi/core/annexures';
 import type { AnnexureListProps } from '../../contract';
 import type { T } from '../../contractNext';
+import { MAIN_PART_KEY } from '@arzi/core/pdfJoinFormat';
+import { requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
+import {
+  applicationIdsFor, defaultApplicationFor, withAnnexureApplication,
+} from '@arzi/core/filingApplications';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
@@ -64,16 +69,30 @@ const place = (t: T, reference: AnnexureReference): string =>
     ? t('annexures.list.place_unnamed', { place: reference.place })
     : t('annexures.list.place_named', { label: reference.label, place: reference.place });
 
+// The application label from the annexures catalogue, with the shared doctype name for a type this area has no key for.
+const applicationLabel = (t: T, id: string): string => {
+  if (id === MAIN_PART_KEY) return t('annexures.list.main_petition');
+  const own = `annexures.list.application.${id}`;
+  const text = t(own);
+  return text === own ? t(`doctype.title.${id}`) : text;
+};
+
 interface AnnexureRowProps {
   annexure: Annexure;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  applicationIds: readonly string[];
+  defaultApplication: string;
+  askImpugned: boolean;
   onPatch(patch: Partial<Annexure>): void;
+  onApplication(application: string): void;
+  onImpugned(ticked: boolean): void;
   onMove(by: -1 | 1): void;
   onRemove(): void;
 }
 
-const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemove }: AnnexureRowProps) => {
+const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, defaultApplication, askImpugned,
+  onPatch, onApplication, onImpugned, onMove, onRemove }: AnnexureRowProps) => {
   const fieldId = useId();
   const dateId = `${fieldId}-date`;
   const descriptionRef = useRef<HTMLInputElement | null>(null);
@@ -82,7 +101,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
 
   return (
     <li style={cardStyle}>
-      <span style={annexureLabelStyle}>{annexure.label}</span>
+      <span id={`${fieldId}-label`} style={annexureLabelStyle}>{annexure.label}</span>
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-description`}>
@@ -107,6 +126,26 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
       </div>
 
       <div style={fieldStyle}>
+        <label style={labelStyle} htmlFor={`${fieldId}-application`}>
+          {t('annexures.list.filed_with')}
+        </label>
+        <select
+          id={`${fieldId}-application`}
+          style={controlStyle}
+          aria-describedby={`${fieldId}-label`}
+          value={(() => {
+            const named = typeof annexure.application === 'string' ? annexure.application.trim() : '';
+            return named !== '' && applicationIds.includes(named) ? named : defaultApplication;
+          })()}
+          onChange={(event) => onApplication(event.target.value)}
+        >
+          {applicationIds.map((id) => (
+            <option key={id} value={id}>{applicationLabel(t, id)}</option>
+          ))}
+        </select>
+      </div>
+
+      <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={dateId}>
           {t('annexures.list.date')}
         </label>
@@ -120,6 +159,20 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
         />
         <DateWords id={dateId} value={annexure.date ?? ''} />
       </div>
+
+      {askImpugned ? (
+        <div style={checkRowStyle}>
+          <input
+            id={`${fieldId}-impugned`}
+            type="checkbox"
+            checked={annexure.impugned === true}
+            onChange={(event) => onImpugned(event.target.checked)}
+          />
+          <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 }} htmlFor={`${fieldId}-impugned`}>
+            {t('annexures.list.impugned')}
+          </label>
+        </div>
+      ) : null}
 
       <div style={checkRowStyle}>
         <input
@@ -190,10 +243,16 @@ const Places = ({ references, heading, note }: { references: readonly AnnexureRe
 // `used` is the highest number ever used in this matter, so a removed number is never given to another paper. The
 // second argument of onChange is true only for the advocate's own "Number again in this order".
 export interface AnnexureListReferencesProps { references?: readonly AnnexureReference[]; used?: number;
+  /** The draft's document type, for the applications the select offers. Absent reads as the main petition. */
+  docType?: string;
   onChange(annexures: Annexure[], numberedAgain?: boolean): void }
 
-export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0 }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
+export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0, docType }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
   const t = useT();
+  const applicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
+  const defaultApplication = defaultApplicationFor(docType);
+  // Only an appeal asks which annexure is the impugned order or decree.
+  const askImpugned = requiresImpugnedAnnexure(docType ?? 'petition');
   // The first press of "Number again in this order" only shows the sentences to correct; the second press renumbers.
   const [askedOnce, setAskedOnce] = useState(false);
   // The places whose number now belongs to another annexure than before, kept here rather than in the matter.
@@ -211,6 +270,21 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
 
   const patch = (id: string, change: Partial<Annexure>) =>
     onChange(annexures.map((annexure) => (annexure.id === id ? { ...annexure, ...change } : annexure)));
+
+  // Changing only the application never renumbers: the label and the order stay as they are.
+  const setApplication = (id: string, application: string) =>
+    onChange(annexures.map((annexure) =>
+      (annexure.id === id ? withAnnexureApplication(annexure, application, defaultApplication) : annexure)));
+
+  // The tick is stored only when set: an old annexure and an unticked one hold exactly what they held before.
+  const setImpugned = (id: string, ticked: boolean) =>
+    onChange(annexures.map((annexure) => {
+      if (annexure.id !== id) return annexure;
+      const next: Annexure = { ...annexure };
+      if (ticked) next.impugned = true;
+      else delete next.impugned;
+      return next;
+    }));
 
   const move = (index: number, by: -1 | 1) => {
     const next = [...annexures];
@@ -253,7 +327,12 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
               annexure={annexure}
               canMoveUp={index > 0}
               canMoveDown={index < annexures.length - 1}
+              applicationIds={applicationIds}
+              defaultApplication={defaultApplication}
+              askImpugned={askImpugned}
+              onImpugned={(ticked) => setImpugned(annexure.id, ticked)}
               onPatch={(change) => patch(annexure.id, change)}
+              onApplication={(application) => setApplication(annexure.id, application)}
               onMove={(by) => move(index, by)}
               onRemove={() => remove(annexure.id)}
             />

@@ -15,6 +15,9 @@ export const sectionsWords: UiCatalogue = {
   'sections.title.list_of_dates': { en: 'List of dates', hi: 'तारीखों की सूची' },
   'sections.title.facts': { en: 'Facts', hi: 'तथ्य' },
   'sections.title.grounds': { en: 'Grounds', hi: 'आधार' },
+  'sections.title.grounds_of_appeal': { en: 'Grounds of appeal', hi: 'अपील के आधार' },
+  'sections.title.questions_of_law': { en: 'Questions of law', hi: 'विधि के प्रश्न' },
+  'sections.title.para_wise_reply': { en: 'Para-wise reply to the writ petition', hi: 'रिट याचिका का पैरा-वार उत्तर' },
   'sections.title.prayer': { en: 'Prayer', hi: 'प्रार्थना' },
   'sections.title.affidavit': { en: 'Affidavit', hi: 'शपथपत्र' },
   'sections.title.verification': { en: 'Verification', hi: 'सत्यापन' },
@@ -40,6 +43,12 @@ export const sectionsWords: UiCatalogue = {
   'sections.title.body_of_the_notice': { en: 'Body of the notice', hi: 'नोटिस का मुख्य भाग' },
   'sections.title.reply_to_the_written_statement': { en: 'Reply to the written statement', hi: 'लिखित कथन का उत्तर' },
   'sections.title.reply_to_the_replication': { en: 'Reply to the replication', hi: 'प्रत्युत्तर का उत्तर' },
+  'sections.title.preliminary_submissions': { en: 'Preliminary submissions', hi: 'प्रारंभिक प्रस्तुतियाँ' },
+  'sections.title.para_wise_reply_to_the_writ_petition': {
+    en: 'Para-wise reply to the writ petition',
+    hi: 'रिट याचिका का पैरा-वार उत्तर',
+  },
+  'sections.title.appeal_particulars': { en: 'Appeal particulars', hi: 'अपील के विवरण' },
 
   // The toolbar and an empty document.
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },

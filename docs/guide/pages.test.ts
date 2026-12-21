@@ -333,7 +333,7 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '18-document-types.md',
     subject: 'the document types and their layout',
-    mustSay: ['sixteen', 'placeholder', 'lawyer', 'limitation'],
+    mustSay: ['eighteen', 'placeholder', 'lawyer', 'limitation'],
     mustQuote: [
       'Title',
       'Document type',
@@ -444,7 +444,7 @@ export const PAGES: readonly PageSpec[] = [
   },
   {
     file: '22-dictate.md',
-    subject: 'the Dictate button',
+    subject: 'the "Dictate" button',
     mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text to check', 'हिंदी में', 'Devanagari',
       'before you start', 'still uses its seconds'],
     mustQuote: [
@@ -545,12 +545,12 @@ describe('the dictate page', () => {
   it('names the one Dictate button, where it sits, and lists the boxes that take dictation, and only those', () => {
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain('one "Dictate" button for the whole draft');
-    expect(flat).toContain('in the workspace header on a laptop, and at the bottom of the screen on a phone or a touch tablet');
+    expect(flat).toContain('in the workspace header on a laptop and at the bottom of the screen on a phone or a touch tablet');
     expect(flat).toContain(
       'the section instruction, the paragraph editor, each fact, each chronology event and each question answer',
     );
     expect(flat).toContain(
-      "the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do, and the description of an annexure or a party",
+      "the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do and the description of an annexure or a party",
     );
     expect(flat).not.toContain('court or judge');
   });

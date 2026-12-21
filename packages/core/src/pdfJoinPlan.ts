@@ -6,10 +6,10 @@
 // of the wrong type is dropped on its own and the rest of the record is kept, so a damaged filing never blocks a draft
 // from opening or from its Word download.
 import {
-  DRAFT_FILING_KEY, FILING_KIND, FILING_LIMITS, FILING_VERSION, MAIN_PART_KEY, NUMBER_PLACES,
+  DRAFT_FILING_KEY, FILING_KIND, FILING_LIMITS, FILING_VERSION, MAIN_PART_KEY, NUMBER_PLACES, PRINCIPAL_PAPER_PREFIX,
 } from './pdfJoinFormat'
 import type {
-  Bookmark, BookmarksOfFn, DefaultFilingSettingsFn, FilingRowInput, FilingSettings,
+  Bookmark, BookmarksOfFn, DefaultFilingSettingsFn, FilingPlan, FilingRowInput, FilingSettings,
   MissingPart, MoveFilingPartFn, NumberPlace, ParseFilingSettingsFn, PlanFilingFn, PlanRow, PrintedNumberFn,
   ReadFilingSettingsFn, WithFilingSettingsFn,
 } from './pdfJoinFormat'
@@ -20,7 +20,7 @@ const GUARDED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', '
 
 /** Every key the stored record may hold. A key this list does not name is dropped and counted. */
 const SETTING_KEYS: ReadonlySet<string> = new Set<string>([
-  'kind', 'version', 'order', 'oneFile', 'bookmarks', 'pageNumbers', 'numberPlace', 'numberStart', 'labelAnnexures',
+  'kind', 'version', 'order', 'oneFile', 'onePerApplication', 'mainApplication', 'bookmarks', 'pageNumbers', 'numberPlace', 'numberStart', 'labelAnnexures',
   'checkPaper', 'sizeLimitMb',
 ])
 
@@ -110,8 +110,9 @@ const readOrder = (record: Record<string, unknown>, tally: Tally): string[] => {
 // -- the defaults and the tolerant read -------------------------------------------------------------------------
 
 export const defaultFilingSettings: DefaultFilingSettingsFn = () => ({
-  kind: FILING_KIND, version: FILING_VERSION, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
-  numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
+  kind: FILING_KIND, version: FILING_VERSION, order: [], oneFile: true, onePerApplication: false, bookmarks: true,
+  pageNumbers: true, numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true,
+  sizeLimitMb: null,
 })
 
 export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
@@ -131,6 +132,7 @@ export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
     version: FILING_VERSION,
     order: readOrder(raw, tally),
     oneFile: readBoolean(raw, 'oneFile', defaults.oneFile, tally),
+    onePerApplication: readBoolean(raw, 'onePerApplication', defaults.onePerApplication, tally),
     bookmarks: readBoolean(raw, 'bookmarks', defaults.bookmarks, tally),
     pageNumbers: readBoolean(raw, 'pageNumbers', defaults.pageNumbers, tally),
     numberPlace: readNumberPlace(raw, defaults.numberPlace, tally),
@@ -138,6 +140,14 @@ export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
     labelAnnexures: readBoolean(raw, 'labelAnnexures', defaults.labelAnnexures, tally),
     checkPaper: readBoolean(raw, 'checkPaper', defaults.checkPaper, tally),
     sizeLimitMb: readSizeLimit(raw, tally),
+  }
+  // The main part's application is kept only when stored: an older record keeps its exact shape and an invalid value
+  // is dropped on its own.
+  const mainApplication = readField(raw, 'mainApplication')
+  if (mainApplication !== undefined) {
+    const named = typeof mainApplication === 'string' ? mainApplication.trim() : ''
+    if (named !== '' && !GUARDED_KEYS.has(named)) settings.mainApplication = named
+    else tally.dropped += 1
   }
   return { settings, dropped: tally.dropped }
 }
@@ -159,6 +169,8 @@ const storedRecord = (settings: FilingSettings): FilingSettings => {
     version: FILING_VERSION,
     order: [...read.order],
     oneFile: read.oneFile,
+    onePerApplication: read.onePerApplication,
+    ...(read.mainApplication === undefined ? {} : { mainApplication: read.mainApplication }),
     bookmarks: read.bookmarks,
     pageNumbers: read.pageNumbers,
     numberPlace: read.numberPlace,
@@ -187,7 +199,18 @@ const wholeOrNothing = (value: number): number =>
 
 const isMainRow = (row: FilingRowInput): boolean => row.kind === 'main' || row.key === MAIN_PART_KEY
 
+/** A principal paper: the application document of one application other than the main petition, keyed by its prefix. */
+const isPrincipalRow = (row: FilingRowInput): boolean =>
+  row.kind === 'main' && typeof row.key === 'string' && row.key.startsWith(PRINCIPAL_PAPER_PREFIX)
+
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+/** The application a row names, or the one it inherits when the name is missing, blank or not text. */
+const applicationOf = (value: unknown, fallback: string): string => {
+  if (typeof value !== 'string') return fallback
+  const name = value.trim()
+  return name !== '' ? name : fallback
+}
 
 /** An annexure's id from stored data: a non-empty name, or nothing at all when the entry is damaged. */
 const idOf = (value: unknown): string | null =>
@@ -210,7 +233,7 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
 
   // The main part is the document and is never reordered; an order entry for it is ignored, and a second file given
   // for the main part is not filed, because a filing holds one document.
-  const mainRow = givenRows.find((row) => isRecord(row) && isMainRow(row))
+  const mainRow = givenRows.find((row) => isRecord(row) && isMainRow(row) && !isPrincipalRow(row))
 
   // One file per annexure: the first file given for an id is the one filed, and a file that names no annexure of
   // this draft is reported and never filed under a name the advocate did not choose.
@@ -245,25 +268,61 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
 
   let page = 1
   const planned: PlanRow[] = []
-  if (mainRow !== undefined) {
-    const pages = wholeOrNothing(mainRow.pages)
+  const mainApplication = mainRow === undefined ? MAIN_PART_KEY : applicationOf(mainRow.application, MAIN_PART_KEY)
+
+  // Each other application's principal paper: its own file, the first one given per application. A paper for the main
+  // application, or one with no application, is not a packet and is ignored.
+  const paperOf = new Map<string, FilingRowInput>()
+  for (const row of givenRows) {
+    if (!isRecord(row) || !isPrincipalRow(row)) continue
+    const application = applicationOf(row.application, '')
+    if (application === '' || application === mainApplication || GUARDED_KEYS.has(application)
+      || paperOf.has(application)) continue
+    paperOf.set(application, row)
+  }
+
+  // An annexure keeps the application it names. It is filed in that application's packet only when the application
+  // has its principal paper; otherwise it goes to the main packet, so no packet ever holds annexures alone. An annexure
+  // with no stored application of its own inherits the main application. Each one filed in the main packet although
+  // it named another application is listed as unassigned, and an application with annexures but no paper is listed.
+  const unassigned: string[] = []
+  const withoutPaper: string[] = []
+  const mainGroup: { id: string; row: FilingRowInput }[] = []
+  const groupOf = new Map<string, { id: string; row: FilingRowInput }[]>()
+  for (const id of order) {
+    const row = fileOf.get(id)
+    if (row === undefined || !byId.has(id)) continue
+    const application = applicationOf(row.application, mainApplication)
+    if (application !== mainApplication && paperOf.has(application)) {
+      const group = groupOf.get(application)
+      if (group === undefined) groupOf.set(application, [{ id, row }])
+      else group.push({ id, row })
+      continue
+    }
+    if (applicationOf(row.application, '') !== mainApplication) unassigned.push(id)
+    if (application !== mainApplication && !withoutPaper.includes(application)) withoutPaper.push(application)
+    mainGroup.push({ id, row })
+  }
+
+  // The flat order: the main petition, the main packet's annexures, then each application's principal paper and its
+  // annexures, applications in the order their papers were given. An output per application is then contiguous.
+  const place = (row: FilingRowInput, label: string | null, annexureId: string | null, application: string): void => {
+    const pages = wholeOrNothing(row.pages)
     planned.push({
-      key: textOf(mainRow.key), kind: 'main', label: null, title: textOf(mainRow.title), annexureId: null,
-      firstPage: page, pages, bytes: wholeOrNothing(mainRow.bytes),
+      key: textOf(row.key), kind: annexureId === null ? 'main' : 'annexure', label, title: textOf(row.title),
+      annexureId, application, firstPage: page, pages, bytes: wholeOrNothing(row.bytes),
     })
     page += pages
   }
-  for (const id of order) {
-    const row = fileOf.get(id)
+  const labelOf = (id: string, row: FilingRowInput): string | null => {
     const annexure = byId.get(id)
-    if (row === undefined || annexure === undefined) continue
-    const pages = wholeOrNothing(row.pages)
-    const label = typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
-    planned.push({
-      key: textOf(row.key), kind: 'annexure', label, title: textOf(row.title), annexureId: id,
-      firstPage: page, pages, bytes: wholeOrNothing(row.bytes),
-    })
-    page += pages
+    return annexure !== undefined && typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
+  }
+  if (mainRow !== undefined) place(mainRow, null, null, mainApplication)
+  for (const { id, row } of mainGroup) place(row, labelOf(id, row), id, mainApplication)
+  for (const [application, paper] of paperOf) {
+    place(paper, null, null, application)
+    for (const { id, row } of groupOf.get(application) ?? []) place(row, labelOf(id, row), id, application)
   }
 
   const missing: MissingPart[] = []
@@ -282,14 +341,75 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     rows: planned,
     missing,
     unmatched,
+    unassigned,
+    withoutPaper,
     totalPages: page - 1,
     totalBytes: planned.reduce((sum, row) => sum + row.bytes, 0),
     settings: planSettings,
   }
 }
 
-// -- moving one part ---------------------------------------------------------------------------------------------
+// -- one PDF per application ------------------------------------------------------------------------------------
 
+/** The application a plan row belongs to. Absence, a blank name or a damaged one is the main petition. */
+export const applicationOfPlanRow = (row: unknown): string => {
+  if (!isRecord(row)) return MAIN_PART_KEY
+  return applicationOf(row.application, MAIN_PART_KEY)
+}
+
+/**
+ * Splits a plan into one filing per application, in the order each application first appears. Every input row lands
+ * in exactly one output, and each output counts its pages from one, so its bookmarks and page numbers start fresh.
+ * The settings are a copy per output, and nothing in the plan given is changed.
+ */
+export const planApplicationOutputs = (plan: FilingPlan): readonly FilingPlan[] => {
+  if (!isRecord(plan) || !Array.isArray(plan.rows)) return []
+  const settings = parseFilingSettings(isRecord(plan.settings)
+    ? { ...plan.settings, kind: FILING_KIND, version: FILING_VERSION }
+    : plan.settings).settings
+  const groups = new Map<string, PlanRow[]>()
+  for (const raw of plan.rows as readonly unknown[]) {
+    if (!isRecord(raw)) continue
+    const application = applicationOfPlanRow(raw)
+    const row: PlanRow = {
+      key: textOf(raw.key),
+      kind: raw.kind === 'annexure' ? 'annexure' : 'main',
+      label: typeof raw.label === 'string' ? raw.label : null,
+      title: textOf(raw.title),
+      annexureId: typeof raw.annexureId === 'string' ? raw.annexureId : null,
+      application,
+      firstPage: 1,
+      pages: wholeOrNothing(typeof raw.pages === 'number' ? raw.pages : 0),
+      bytes: wholeOrNothing(typeof raw.bytes === 'number' ? raw.bytes : 0),
+    }
+    const group = groups.get(application)
+    if (group === undefined) groups.set(application, [row])
+    else group.push(row)
+  }
+  const outputs: FilingPlan[] = []
+  for (const [application, group] of groups) {
+    let page = 1
+    const rows = group.map((row) => {
+      const placed: PlanRow = { ...row, application, firstPage: page }
+      page += row.pages
+      return placed
+    })
+    outputs.push({
+      rows,
+      missing: [],
+      unmatched: [],
+      // Each output is one application's file; the unassigned list belongs to the whole filing plan (planFiling).
+      unassigned: [],
+      withoutPaper: [],
+      totalPages: page - 1,
+      totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0),
+      settings: parseFilingSettings({ ...settings, kind: FILING_KIND, version: FILING_VERSION }).settings,
+    })
+  }
+  return outputs
+}
+
+// -- moving one part ---------------------------------------------------------------------------------------------
 export const moveFilingPart: MoveFilingPartFn = (settings, currentOrder, from, to) => {
   // The order the caller holds is the one moved, and it is copied: an out of range or still move returns it as it is,
   // so a part added since the last move is never lost.

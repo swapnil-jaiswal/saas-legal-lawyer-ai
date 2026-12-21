@@ -34,10 +34,31 @@ describe('stage 4 contract', () => {
     expect(t.paper.options.map((o) => o.size).sort()).toEqual(PAPER_OPTIONS.map((o) => o.value).sort())
   })
 
-  it('every top-level group has provenance and nothing is marked confirmed', () => {
+  it('bumps the template revision when template data changes', () => {
+    expect(t.revision).toBe(3)
+  })
+
+  it('uses legal paper by default at the Lucknow Bench and keeps A4 available', () => {
+    expect(t.paper.defaultSize).toBe('legal')
+    expect(t.paper.options.map((o) => o.size)).toContain('A4')
+    expect(t.provenance.paper).toMatchObject({
+      origin: 'lawyer',
+      source: 'Practising advocate at the Lucknow Bench, December 2026',
+      checkedOn: '2026-12-20',
+      confirmed: true,
+    })
+    expect(t.provenance.paper?.note).toBe(
+      'Legal size used at the Lucknow Bench, per a practising advocate (Dec 2026); A4 remains selectable',
+    )
+  })
+
+  it('every top-level group has provenance and only the paper is marked confirmed', () => {
     const groups = Object.keys(t).filter((k) => !['kind', 'version', 'id', 'name', 'revision', 'provenance'].includes(k))
     for (const g of groups) expect(Object.keys(t.provenance).some((p) => p === g || p.startsWith(`${g}.`))).toBe(true)
-    for (const p of Object.values(t.provenance)) expect(p.confirmed).toBe(false)
+    expect(t.provenance.paper?.confirmed).toBe(true)
+    for (const [key, p] of Object.entries(t.provenance)) {
+      if (key !== 'paper') expect(p.confirmed, key).toBe(false)
+    }
   })
 
   it('template lines use only the allowed placeholders', () => {

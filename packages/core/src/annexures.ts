@@ -282,6 +282,8 @@ const ANSWER_PLACES: Readonly<Record<M.InterviewKey, string>> = {
   necessary_parties: 'Necessary parties, written answer',
   urgency: 'Urgency, written answer',
   deponent_authority: "Deponent's authority, written answer",
+  filed_under: 'Filed under, written answer',
+  appeal_late: 'Late appeal, written answer',
 }
 
 // The texts the advocate typed that a draft later repeats: a section drafted from one of them prints the number it

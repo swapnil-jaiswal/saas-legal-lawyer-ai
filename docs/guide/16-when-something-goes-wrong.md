@@ -1,12 +1,12 @@
 # What to do when something goes wrong
 
-Almost every failure in the app is shown in one line at the top of the screen, and most of them cost you nothing. Your drafts are on your device and in your Drive.
+Almost every failure in the app is shown in one line at the top of the screen and most of them cost you nothing. Your drafts are on your device and in your Drive.
 
 ## The line at the top
 
 A line with an offer of "Try again" is a step that did not finish. Press it once. A step that fails twice is usually the connection, not the app.
 
-Nothing you typed is lost by a failed step. The draft was saved before the step ran, and it is saved again when it works.
+Nothing you typed is lost by a failed step. The draft was saved before the step ran and it is saved again when it works.
 
 ## The messages and what they mean
 

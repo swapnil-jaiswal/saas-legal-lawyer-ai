@@ -9,6 +9,7 @@ import { sha256Mark } from './hash'
 import { readDiary } from './caseDiary'
 import { mergeDiary } from './caseDiaryMerge'
 import { nextDatePatch } from './caseDiaryTracker'
+import { validateMarginOverride } from './margins'
 
 export const ORDER_NOTE_MAX = 280
 
@@ -139,6 +140,16 @@ export const validateMeta: ValidateMetaFn = (meta) => {
     errors.push('status is not a known status')
   }
   if (meta.paperSize !== 'A4' && meta.paperSize !== 'legal') errors.push('paperSize is not a known size')
+  if (meta.margins !== undefined) errors.push(...validateMarginOverride(meta.margins))
+  if (meta.marginsByDoc !== undefined) {
+    const byDoc: unknown = meta.marginsByDoc
+    if (typeof byDoc !== 'object' || byDoc === null || Array.isArray(byDoc)) errors.push('marginsByDoc is not an object')
+    else {
+      for (const entry of Object.values(byDoc)) {
+        if (entry !== null) errors.push(...validateMarginOverride(entry).map((e) => `marginsByDoc entry: ${e}`))
+      }
+    }
+  }
   if (meta.dueDate !== null && !isIsoDate(meta.dueDate)) errors.push('dueDate is not a valid date')
   if (meta.nextDate !== null && !isIsoDate(meta.nextDate)) errors.push('nextDate is not a valid date')
   if (!isIsoDateTime(meta.createdAt)) errors.push('createdAt is not a valid date and time')

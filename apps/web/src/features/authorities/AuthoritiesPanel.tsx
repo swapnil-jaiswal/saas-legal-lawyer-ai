@@ -14,6 +14,10 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import type { HeldText } from './heldText';
 import { heldTicket } from '../../app/useAuthorities';
+import { ManualConfirmForm } from './ManualConfirmForm';
+import { acceptedManualConfirmation } from '@arzi/core/exportGate';
+import { orderCitationText } from '@arzi/core/reportOrder';
+import { useReportOrder } from '../settings/reportOrderStore';
 // N5: a refused search is told from its code, in the advocate's words, and never in the relay's own English.
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
@@ -188,8 +192,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   onOpen,
   searchHold,
   ikNotConnected,
+  onManualConfirm,
 }: AuthoritiesHeldProps) => {
   const t = useT();
+  const [reportOrder] = useReportOrder();
   const ids = { query: useId(), link: useId(), results: useId(), list: useId(), hint: useId() };
   // True on a laptop; false on a phone, where item 14's keyboard and scroll apply.
   const wide = useWide('(min-width: 640px)');
@@ -220,6 +226,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const [linkError, setLinkError] = useState<Line | RelayFault | null>(null);
   const [linkNotice, setLinkNotice] = useState<Line | null>(null);
   const [addingLink, setAddingLink] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const manualButtonRef = useRef<HTMLButtonElement>(null);
+  const wasManualOpen = useRef(false);
+  const [manualError, setManualError] = useState<string | null>(null);
 
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
     setSearching(true);
@@ -245,6 +255,16 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   // Item 14: after a search that found judgments on a phone, the keyboard goes down (the field that had the focus
   // lets it go) and the "Search results" heading comes to the top, so the first authority is on the screen. On a
   // laptop the results already stand beside the search box and the page stays where it is.
+  useEffect(() => {
+    if (manualOpen) {
+      wasManualOpen.current = true;
+      return;
+    }
+    if (!wasManualOpen.current) return;
+    wasManualOpen.current = false;
+    manualButtonRef.current?.focus();
+  }, [manualOpen]);
+
   useEffect(() => {
     if (landAtResults === 0 || landAtResults === landedAt.current || wide) return;
     landedAt.current = landAtResults;
@@ -515,6 +535,40 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         ) : null}
       </section>
 
+      {onManualConfirm === undefined ? null : (
+        <section className="card" style={{ padding: '0 16px 16px' }}
+          aria-label={manualOpen ? t('authorities.manual.open') : undefined}>
+          {manualError !== null ? <p role="alert" style={alertStyle}>{manualError}</p> : null}
+          {manualOpen ? (
+            <ManualConfirmForm
+              citation=""
+              onConfirm={(citation, entry) => {
+                if (onManualConfirm === undefined) return;
+                void (async () => {
+                  try {
+                    const result = await onManualConfirm(citation, entry);
+                    if (result === undefined || result.ok) {
+                      setManualError(null);
+                      setManualOpen(false);
+                      return;
+                    }
+                    setManualError(t(result.code === 'ik_listed'
+                      ? 'authorities.manual.problem.ik_listed' : 'authorities.manual.problem.failed'));
+                  } catch {
+                    setManualError(t('authorities.manual.problem.failed'));
+                  }
+                })();
+              }}
+              onCancel={() => { setManualOpen(false); setManualError(null); }}
+            />
+          ) : (
+            <button ref={manualButtonRef} type="button" onClick={() => { setManualError(null); setManualOpen(true); }}>
+              {t('authorities.manual.open')}
+            </button>
+          )}
+        </section>
+      )}
+
       <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.list}-heading`}>
         <h2 id={`${ids.list}-heading`} className="section-title" style={sectionHeadingStyle}>
           <Icon name="book-open" size={18} />
@@ -527,14 +581,32 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           <p className="muted" style={emptyStyle}>{t('authorities.empty')}</p>
         ) : (
           <ul aria-label={t('authorities.title')} className="row-list" style={rowListStyle}>
-            {entries.map((entry) => (
+            {entries.map((entry) => {
+              // The same rule the export gate reads: a manual record on an Indian Kanoon entry is not shown as
+              // confirmed, and the row keeps its normal Indian Kanoon state.
+              const confirmed = acceptedManualConfirmation(entry);
+              return (
               <li key={entry.authority.id} style={rowItemStyle}>
                 <div style={titleStyle}>{entry.authority.title}</div>
                 <div className="muted figures" style={metaStyle}>
-                  {[entry.authority.citation, entry.authority.court, entry.authority.date].filter(Boolean).join(' · ')}
+                  {[orderCitationText(entry.authority.citation, reportOrder), entry.authority.court, entry.authority.date].filter(Boolean).join(' · ')}
                 </div>
                 <div style={{ margin: '6px 0' }}>
-                  <IdentityBadge identity={entry.identity} />
+                  {confirmed === null ? (
+                    <IdentityBadge identity={entry.identity} />
+                  ) : (
+                    <>
+                      <span className="badge" style={badgeStyle}>{t('authorities.manual.badge_confirmed')}</span>
+                      <p className="muted" style={metaStyle}>{t('authorities.manual.not_app_checked')}</p>
+                      <p className="muted" style={metaStyle}>
+                        {t('authorities.manual.paragraph_line', { paragraph: confirmed.paragraphNumber })}
+                      </p>
+                      <p style={metaStyle}>{confirmed.sourceUrl}</p>
+                      <a href={confirmed.sourceUrl} target="_blank" rel="noopener noreferrer">
+                        {t('authorities.manual.source_open')}
+                      </a>
+                    </>
+                  )}
                   {entry.identity === 'lookup_failed' ? (
                     // The panel runs no lookup itself: opening the authority again is the
                     // workspace's retry path, which reads its details afresh.
@@ -544,15 +616,18 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   ) : null}
                 </div>
                 <div style={rowStyle}>
-                  <button type="button" onClick={() => onOpen(entry.authority.id)}>
-                    {t('authorities.open')}
-                  </button>
+                  {confirmed === null ? (
+                    <button type="button" onClick={() => onOpen(entry.authority.id)}>
+                      {t('authorities.open')}
+                    </button>
+                  ) : null}
                   <button type="button" onClick={() => onRemove(entry.authority.id)}>
                     {t('authorities.remove')}
                   </button>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>

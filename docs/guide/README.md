@@ -1,10 +1,10 @@
 # Arzi: a guide for the advocate
 
-This folder is the guide for the advocate who drafts in Arzi. It is written for someone who has never used a tool of this kind, in short plain sentences, and it starts with the fastest path through the app.
+This folder is the guide for the advocate who drafts in Arzi. It is written for someone who has never used a tool of this kind, in short plain sentences and it starts with the fastest path through the app.
 
 ## How to use it
 
-Read the first page below first, with the app open. It is one pass through a whole matter, and it is enough for the first day.
+Read the first page below first, with the app open. It is one pass through a whole matter and it is enough for the first day.
 
 The pages after it are for the moments when the first page is not enough: an account that will not open, a name that will not hide, a citation that will not confirm, a download that is blocked.
 
@@ -12,53 +12,53 @@ Every page can be read on its own. Each ends with the page to read next.
 
 ## How the app is quoted here
 
-A word that belongs to the app is in double quotes, and it is printed exactly as the app prints it: a button, a tab, a heading or a line on the screen. If a page says press "Try again", that is the whole label of the button.
+A word that belongs to the app is in double quotes and it is printed exactly as the app prints it: a button, a tab, a heading or a line on the screen. If a page says press "Try again", that is the whole label of the button.
 
 Text in double quotes comes from the app's own source. The test beside these pages checks each one against it, so a page cannot drift away from the screen it describes.
 
-Where an example fills a name or a count into a message the app builds, the page says so, and the words around it are the app's own.
+Where an example fills a name or a count into a message the app builds, the page says so and the words around it are the app's own.
 
 ## The pages
 
 1. [Your first petition in 20 minutes](01-first-petition.md): one matter, from an empty screen to a Word file.
-2. [Signing in and the approved list](02-sign-in.md): the account that works, and the one that does not.
+2. [Signing in and the approved list](02-sign-in.md): the account that works and the one that does not.
 3. [Pasting the order and the facts](03-order-and-facts.md): the two boxes the whole draft grows from.
-4. [The parties and the hidden names](04-parties-and-hidden-names.md): what is hidden, what is not, and how to hide one more word.
-5. [The questions the app asks](05-questions.md): answers, dismissed questions and contradictions.
-6. [The sections and revising them](06-sections-and-revising.md): drafting, instructions, revisions and approval.
+4. [The parties and the hidden names](04-parties-and-hidden-names.md): what is hidden, what is not and how to hide one more word.
+5. [The questions the app asks](05-questions.md): answers, dismissed questions, contradictions and the questions a document type asks.
+6. [The sections and revising them](06-sections-and-revising.md): drafting, instructions, revisions, approval and the stay title.
 7. [The basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md): the one choice the app will not make for you.
-8. [The authorities and the four checks](08-authorities-and-the-four-checks.md): searching, marking a passage and confirming a citation.
-9. [The annexures](09-annexures.md): numbering, the check, and the file that is never kept.
-10. [The Word file and what to check in Word](10-the-word-file.md): the download, the index fields and the last look.
+8. [The authorities and the four checks](08-authorities-and-the-four-checks.md): searching, marking a passage, confirming a citation and the report formats the app reads.
+9. [The annexures](09-annexures.md): numbering, the check, your own defect checks and the file that is never kept.
+10. [The Word file and what to check in Word](10-the-word-file.md): the download, margins, the PDF and the last look.
 11. [The drafts list and the dates](11-drafts-list-and-dates.md): the two views, the four fields and the dates they carry.
 12. [The phone and the laptop](12-phone-and-laptop.md): one account, one Drive, two devices.
 13. [The backup and the restore](13-backup-and-restore.md): the file to keep and the password that opens it.
-14. [The monthly limits](14-monthly-limits.md): what is counted, when the month turns, and what waits.
+14. [The monthly limits](14-monthly-limits.md): what is counted, when the month turns and what waits.
 15. [What the app never does](15-what-the-app-never-does.md): it does not file, decide, invent or sign.
-16. [What to do when something goes wrong](16-when-something-goes-wrong.md): every message that matters, and the step to take.
+16. [What to do when something goes wrong](16-when-something-goes-wrong.md): every message that matters and the step to take.
 17. [The list to read before you sign](17-before-you-sign.md): one page, to read with the file in front of you.
-18. [The document types and their layout](18-document-types.md): the sixteen types, the badge, and what is not confirmed.
+18. [The document types and their layout](18-document-types.md): the eighteen types, the badge, Filed under, appeals, the Delhi format and what is not confirmed.
 19. [The tracker and the week](19-tracker-and-week.md): the two new views, the filters and the order they keep.
-20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals, and the old font that stays off.
-21. [Reading a document](21-reading-a-document.md): reading a file in the browser, what is hidden, and the monthly count.
-22. [The Dictate button](22-dictate.md): speech into a preview, and what to check before you insert it.
+20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals and the old font that stays off.
+21. [Reading a document](21-reading-a-document.md): reading a file in the browser, your point, what is hidden and the monthly count.
+22. [The Dictate button](22-dictate.md): speech into a preview and what to check before you insert it.
 
 ## The open points
 
-Two things are not settled, and the guide says so where they come up rather than talking around them.
+Two things are not settled and the guide says so where they come up rather than talking around them.
 
-- The values of the court format that the office has not confirmed yet. The "Check and download" stage lists them behind a button under "Not confirmed", and the file prints them as they are.
-- How a judgment's later treatment should be handled. The app shows the row and says "Not checked by the app". Whether that check should come later, and from where, is open.
+- The values of the court format that the office has not confirmed yet. The "Check and download" stage lists them behind a button under "Not confirmed" and the file prints them as they are.
+- How a judgment's later treatment should be handled. The app shows the row and says "Not checked by the app". Whether that check should come later and from where, is open.
 
 Neither blocks your work today. Both are the office's to close.
 
 ## The tests beside the pages
 
-The two files beside these pages are tests, and they are as much a part of the guide as the pages are.
+The two files beside these pages are tests and they are as much a part of the guide as the pages are.
 
-`pages.test.ts` holds every page to its subject and to its quotes. It reads the app's own source, and it fails a page that quotes a label the app does not show.
+`pages.test.ts` holds every page to its subject and to its quotes. It reads the app's own source and it fails a page that quotes a label the app does not show.
 
-`wording.test.ts` holds the guide to the house rules: short sentences, made-up names only, and not one citation, address or number that the privacy check would refuse.
+`wording.test.ts` holds the guide to the house rules: short sentences, made-up names only and not one citation, address or number that the privacy check would refuse.
 
 Both run with the rest of the tests, so a label that changes in the app fails here until the page is put right.
 

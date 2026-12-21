@@ -6,10 +6,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { ExportPanelProps } from '../../contract45';
+import type { MarginOverride } from '@arzi/core/margins';
 import type { DocumentId } from '@arzi/core/matter';
 import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
-import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, PaperField } from './ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, MarginFields, PaperField } from './ExportChecks';
 import { NotesFramingContext } from './NotesBeforeDownloadPanel';
 import type { NotesFraming } from './NotesBeforeDownloadPanel';
 import { DownloadReceipt } from './DownloadReceipt';
@@ -107,6 +108,11 @@ export const ExportPanel: FC<ExportPanelProps & {
   fileTools?: ReactNode
   /** True when the sign-in granted Google Drive (not proof of a sync); absent, read from the stored sign-in record. */
   driveSynced?: boolean
+  /** Per-document margins in inches, shown beside the paper size with the effective defaults. */
+  margins?: MarginOverride | null
+  marginDefaults?: MarginOverride | null
+  onMargins?(next: MarginOverride | null): void
+  marginError?: boolean
 }> = ({
   documentId,
   onDocument,
@@ -134,6 +140,10 @@ export const ExportPanel: FC<ExportPanelProps & {
   notes,
   fileTools,
   driveSynced,
+  margins,
+  marginDefaults,
+  onMargins,
+  marginError,
 }: ExportPanelProps & {
   selfChecked?: boolean
   checklist?: ReactNode
@@ -146,6 +156,10 @@ export const ExportPanel: FC<ExportPanelProps & {
   fileTools?: ReactNode
   /** True when the sign-in granted Google Drive (not proof of a sync); absent, read from the stored sign-in record. */
   driveSynced?: boolean
+  margins?: MarginOverride | null
+  marginDefaults?: MarginOverride | null
+  onMargins?(next: MarginOverride | null): void
+  marginError?: boolean
 }) => {
   const ids = {
     document: useId(),
@@ -267,6 +281,15 @@ export const ExportPanel: FC<ExportPanelProps & {
             disabled={busy}
             onPaperSize={onPaperSize}
           />
+          {marginDefaults === undefined || marginDefaults === null || onMargins === undefined ? null : (
+            <MarginFields
+              value={margins ?? null}
+              defaults={marginDefaults}
+              disabled={busy}
+              onMargins={onMargins}
+            />
+          )}
+          {marginError === true ? <p role="alert" style={lineStyle}>{t('export_panel.margin_not_saved')}</p> : null}
         </section>
 
         <section id={ids.checks} className="card" style={{ ...sectionStyle, padding: 16 }}

@@ -12,7 +12,7 @@ One page, nineteen lines. Read it with the file open in front of you, before you
 
 4. Every fact in the draft is a fact you gave the app. Nothing appeared that you did not type.
 5. No paragraph in the affidavit is outside your knowledge or the deponent's.
-6. Every paragraph of the affidavit and the verification has a "Basis" set, and each one is true.
+6. Every paragraph of the affidavit and the verification has a "Basis" set and each one is true.
 7. Nothing marked "Stale" is still in the file as an old version.
 
 ## The authorities
@@ -29,19 +29,19 @@ One page, nineteen lines. Read it with the file open in front of you, before you
 
 ## The file
 
-14. The "Citation checks" panel says "Citation checks passed" and not "Download blocked", and you have read every "Warning".
-15. In Microsoft Word you updated the fields, and the index page numbers match the body.
-16. The paper size is the one the court wants, and the page numbers in the footer are right.
+14. The "Citation checks" panel says "Citation checks passed" and not "Download blocked" and you have read every "Warning".
+15. In Microsoft Word you updated the fields and the index page numbers match the body.
+16. The paper size is the one the court wants and the page numbers in the footer are right.
 
 ## The last three
 
 17. The date and the place above the signature are the ones you will sign on and at.
 18. You have read the whole file once, on paper or on a screen, from the first line to the signature.
-19. A backup was taken today, and the password is somewhere you can find it.
+19. A backup was taken today and the password is somewhere you can find it.
 
 ## If something is wrong
 
-Stop. Nothing in the app is a filing, and a file that is not filed can be fixed.
+Stop. Nothing in the app is a filing and a file that is not filed can be fixed.
 
 - If a download is blocked, press "Try again" on the stage that shows the reason, or read the list in the "Check and download" stage.
 - If the words are wrong, revise the section and approve it again.

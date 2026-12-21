@@ -269,6 +269,8 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       // bold, so the four can never drift apart again.
       for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
       if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+      // The provision the document is filed under, directly below the built case-number line and above the parties.
+      if (ctx.underLine !== undefined) blocks.push(paragraph(ctx.underLine, 'center'));
       if (c.partyLayout !== undefined) {
         blocks.push(...partyBlock('both'));
         return done(blocks);

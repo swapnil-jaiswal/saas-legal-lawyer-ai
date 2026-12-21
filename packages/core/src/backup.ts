@@ -1,6 +1,7 @@
 import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftMeta, DraftRecord } from './types'
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
 import { isIsoTimestamp, validateMeta } from './drafts'
+import { isValidDefectSettings } from './defectSettings'
 
 const FORMAT = 'arzi-backup'
 const VERSION = 1
@@ -134,8 +135,26 @@ function checkPayload(payload: unknown): BackupPayload {
   // Each id, and the draft that first carried it. Two different drafts under one id cannot be told apart when
   // they are restored, so the file is refused before anything on the device is touched, and the refusal names
   // the drafts it is about. The same draft listed twice is not damage: the second one writes nothing.
+  // Defect settings are optional so files made before them open as before. A damaged defectChecks field is dropped
+  // on its own, not the whole file: the drafts and every other field are still worth restoring.
+  if (payload.defectChecks !== undefined && !isValidDefectSettings(payload.defectChecks)) {
+    delete payload.defectChecks
+  }
   const titles = duplicateDraftTitles(payload.drafts as unknown as DraftRecord[])
   if (titles !== null) throw duplicateDraftRefusal(titles)
+  // Settings travel with the file, optional so older backups open as before. The report order is cleaned when it is
+  // restored. Like the defect checks, a damaged optional settings block (not an object) or report order (not a list
+  // of text) is dropped on its own: the drafts and every other field are still worth restoring.
+  if (payload.settings !== undefined) {
+    if (!isPlainObject(payload.settings)) {
+      delete payload.settings
+    } else {
+      const reportOrder = payload.settings.reportOrder
+      if (reportOrder !== undefined && (!Array.isArray(reportOrder) || reportOrder.some((entry) => typeof entry !== 'string'))) {
+        delete payload.settings.reportOrder
+      }
+    }
+  }
   return payload as unknown as BackupPayload
 }
 

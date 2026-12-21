@@ -141,6 +141,29 @@ describe('backup', () => {
     await expect(decryptBackup(file, PASSWORD)).resolves.toEqual(future)
   })
 
+  it('round trips settings in the backup with the drafts', async () => {
+    const withSettings: BackupPayload = { ...payload, settings: { reportOrder: ['LiveLaw', 'SCC'] } }
+    const file = await encryptBackup(withSettings, PASSWORD, { iterations: 1000 })
+    expect(await decryptBackup(file, PASSWORD)).toEqual(withSettings)
+  })
+
+  // Decision (Sol #13): an optional settings field that is damaged is dropped on its own; the drafts and the other
+  // fields are still restored, so one bad optional field never refuses the whole backup.
+  it('drops a damaged settings block or report order and keeps the drafts', async () => {
+    const cases: unknown[] = [
+      { ...payload, settings: null },
+      { ...payload, settings: 'SCC' },
+      { ...payload, settings: { reportOrder: 'SCC' } },
+      { ...payload, settings: { reportOrder: ['SCC', 7] } },
+    ]
+    for (const value of cases) {
+      const file = await encryptBackup(value as unknown as BackupPayload, PASSWORD, { iterations: 1000 })
+      const read = await decryptBackup(file, PASSWORD)
+      expect(read.drafts).toEqual(payload.drafts)
+      expect(read.settings?.reportOrder).toBeUndefined()
+    }
+  })
+
   it('default iterations', async () => {
     // Spy only: record the requested iteration count, then derive with 1 iteration to keep the test fast.
     const seen: number[] = []

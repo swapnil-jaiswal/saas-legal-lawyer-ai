@@ -6,16 +6,18 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, FC, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
-import { MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
-import { previewMask } from '@arzi/core/masking'
+import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import type { MaskMap } from '@arzi/core/masking'
+import { previewMask } from '@arzi/core/masking'
 import type { ReadingPanelProps } from '../../contractReading'
 import type { T } from '../../contractNext'
 import { useUiLang } from '../../i18n/language'
-import { monthUsedUp, readingShared } from '../../app/useReading'
+import { monthUsedUp, readingPanelSelection, readingShared } from '../../app/useReading'
 import { Icon } from '../../ui/Icon'
 import { EmptyState } from '../../ui/EmptyState'
 import { FileButton } from '../../ui/FileButton'
+import { maskFocus } from '../../reading/focusMask'
+import type { FocusMask } from '../../reading/focusMask'
 
 const MAX_MB = Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))
 
@@ -256,6 +258,8 @@ export function ReadingPanel({
     word: useId(),
     wordHint: useId(),
     task: useId(),
+    focus: useId(),
+    focusHint: useId(),
     sent: useId(),
   }
   const [doc, setDoc] = useState<ReadDocument | null>(null)
@@ -271,6 +275,7 @@ export function ReadingPanel({
   // Bumped for every pick of a second paper, so a read that finishes after Cancel or a return to Summary is dropped.
   const refPick = useRef(0)
   const [word, setWord] = useState('')
+  const [focus, setFocus] = useState('')
   const [docHidden, setDocHidden] = useState<string[]>([])
   const [task, setTask] = useState<'summary' | 'review'>('summary')
   // What the preview showed for the state it was shown in. Any change to the file, the hidden words or the task drops
@@ -293,6 +298,17 @@ export function ReadingPanel({
     setRefShown(null)
     setShownRev((was) => was + 1)
   }
+
+  // The hook's Try again rebuilds a failed run from the papers, task and hidden words held here now, never from the
+  // stale request it kept (the focus text included). Published on every change of the selection and cleared when
+  // this panel goes away.
+  useEffect(() => {
+    const selection = { doc, docHidden, task, refDoc, focus: task === 'summary' ? focus.trim() : '' }
+    readingPanelSelection.show(selection)
+    return () => {
+      readingPanelSelection.clear(selection)
+    }
+  }, [doc, docHidden, task, refDoc, focus])
 
   // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
   useEffect(() => {
@@ -322,23 +338,48 @@ export function ReadingPanel({
     : refDoc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
   const overLimit = doc !== null && doc.pages.length > maxPages
   const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
+  // A second paper that was chosen and could not be read is not the same as no second paper: Preview and Confirm
+  // wait until the advocate replaces it or removes it, so a Review never quietly drops the paper they meant to compare.
+  const refBlocked = task === 'review' && refFailure !== null && refDoc === null
   // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client uses.
   const refTooLong = refShown !== null
     && refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS
   const unmaskedWords = [...(shown?.unmaskedHits ?? []), ...(refShown?.unmaskedHits ?? [])]
-  const stillUnmasked = unmaskedWords.length > 0
   const nothingToSend = (shown !== null && shown.pages.length === 0) || (refShown !== null && refShown.pages.length === 0)
   // One tick covers both papers: the short names and the numbers of the second paper are listed with the first's.
   const surnames = [...new Set([...surnamesIn(shown), ...surnamesIn(refShown)])]
   const warningPages = [...(shown?.pages ?? []), ...(refShown?.pages ?? [])]
   const numberWarnings = numberWarningsIn(warningPages, refShown?.maskMap ?? shown?.maskMap ?? EMPTY_MASK_MAP)
-  const checked = useChecked(shown === null || surnames.length + numberWarnings.length === 0 ? null
-    : JSON.stringify([task, surnames, numberWarnings, shown.pages, refShown === null ? null : refShown.pages, shownRev]))
   // A document whose failed run was the last one may be tried again on the last unit of the month, with a new tick.
   const retrySame = shared.retryDoc !== null && shared.retryDoc === doc
+  // The focus as it will go out, masked with the preview's own map and read through the full result: its doubtful
+  // words, visible name parts and number warnings are shown with the pages and need the same tick.
+  const focusText = focus.trim()
+  const previewMap = refShown?.maskMap ?? shown?.maskMap
+  let focusMaskResult: FocusMask | null = null
+  if (task === 'summary' && focusText !== '' && previewMap !== undefined) {
+    try {
+      focusMaskResult = maskFocus(focusText, previewMap)
+    } catch {
+      focusMaskResult = null
+    }
+  }
+  const shownFocus = focusMaskResult?.masked ?? null
+  const focusDoubtful = focusMaskResult?.doubtful ?? []
+  const focusVisible = focusMaskResult?.visibleParts ?? []
+  const focusWarnings = focusMaskResult?.warnings ?? []
+  const focusUnmasked = focusMaskResult?.unmaskedHits ?? []
+  const focusTooLong = focusMaskResult?.tooLong === true
+  const focusWarned = focusDoubtful.length + focusVisible.length + focusWarnings.length > 0
+  const shownUnmasked = [...unmaskedWords, ...focusUnmasked]
+  const stillUnmasked = shownUnmasked.length > 0
+  const checked = useChecked(shown === null || (surnames.length + numberWarnings.length === 0 && !focusWarned) ? null
+    : JSON.stringify([task, surnames, numberWarnings, shown.pages, refShown === null ? null : refShown.pages, shownRev,
+      focusText, shownFocus, focusDoubtful, focusVisible, focusWarnings]))
   const refReady = task !== 'review' || refDoc === null || refShown !== null
-  const canConfirm = doc !== null && shown !== null && refReady && !stillUnmasked && !nothingToSend && !overLimit
-    && !refOverLimit && !refTooLong && !waiting && (!monthSpent || retrySame) && !checked.waits
+  const canConfirm = doc !== null && shown !== null && refReady && !refBlocked && !stillUnmasked && !nothingToSend
+    && !overLimit && !refOverLimit && !refTooLong && !focusTooLong && !waiting && (!monthSpent || retrySame)
+    && !checked.waits
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
     const chosen = event.target.files?.[0] ?? null
@@ -409,6 +450,12 @@ export function ReadingPanel({
     setRefShown(null)
   }
 
+  // Explicitly drops the second paper (a failed pick included): what was shown no longer counts.
+  const removeRef = (): void => {
+    clearRef()
+    dropShown()
+  }
+
   const hideWord = (): void => {
     const next = word.trim()
     if (next === '') return
@@ -430,7 +477,7 @@ export function ReadingPanel({
   }
 
   const showPreview = (): void => {
-    if (doc === null) return
+    if (doc === null || refBlocked) return
     const pair = previewPair(preview, doc, docHidden, task, refDoc)
     setShown(pair.shown)
     setRefShown(pair.refShown)
@@ -451,7 +498,8 @@ export function ReadingPanel({
 
   const confirm = (): void => {
     if (!canConfirm || doc === null) return
-    onRun({ doc, docHidden, task, ...(task === 'review' && refDoc !== null ? { refDoc } : {}) })
+    onRun({ doc, docHidden, task, ...(task === 'summary' && focusText !== '' ? { focus: focusText } : {}),
+      ...(task === 'review' && refDoc !== null ? { refDoc } : {}) })
   }
 
   const cancel = (): void => {
@@ -459,6 +507,7 @@ export function ReadingPanel({
     setFailure(null)
     setDocHidden([])
     setWord('')
+    setFocus('')
     setTask('summary')
     setChosenName(null)
     clearRef()
@@ -547,6 +596,31 @@ export function ReadingPanel({
             <p style={hintStyle}>{t(task === 'summary' ? 'reading.task.summary_hint' : 'reading.task.review_hint')}</p>
           </div>
 
+          {task === 'summary' ? (
+            <div style={fieldStyle}>
+              <label style={labelStyle} htmlFor={ids.focus}>
+                {t('reading.focus_label')}
+              </label>
+              <textarea
+                id={ids.focus}
+                style={controlStyle}
+                rows={2}
+                maxLength={MAX_FOCUS_CHARS}
+                value={focus}
+                aria-describedby={ids.focusHint}
+                disabled={waiting}
+                onChange={(event) => {
+                  setFocus(event.target.value)
+                  // A changed focus is no longer the one shown and ticked: Preview must be opened again.
+                  if (shown !== null || refShown !== null) dropShown()
+                }}
+              />
+              <span id={ids.focusHint} style={hintStyle}>
+                {t('reading.focus_hint', { max: MAX_FOCUS_CHARS })}
+              </span>
+            </div>
+          ) : null}
+
           {task === 'review' ? (
             <div style={fieldStyle}>
               <FileButton
@@ -566,6 +640,18 @@ export function ReadingPanel({
                 <p role="alert" className="callout callout--danger" style={alertStyle}>
                   {failureText(t, refFailure.reason, refFailure.pageCount, maxPages)}
                 </p>
+              ) : null}
+              {refBlocked ? (
+                <p role="alert" className="callout callout--danger" style={alertStyle}>
+                  {t('reading.reference_failed_block')}
+                </p>
+              ) : null}
+              {refChosenName !== null ? (
+                <div style={actionRowStyle}>
+                  <button type="button" style={buttonStyle} disabled={waiting} onClick={removeRef}>
+                    {t('reading.reference_remove')}
+                  </button>
+                </div>
               ) : null}
               {refDoc !== null ? (
                 <>
@@ -637,7 +723,7 @@ export function ReadingPanel({
           </div>
 
           <div style={fieldStyle}>
-            <button type="button" style={buttonStyle} disabled={waiting} onClick={showPreview}>
+            <button type="button" style={buttonStyle} disabled={waiting || refBlocked} onClick={showPreview}>
               {t('reading.preview')}
             </button>
             <p style={hintStyle}>{t('reading.preview_hint')}</p>
@@ -650,7 +736,7 @@ export function ReadingPanel({
                 {t('reading.what_is_sent')}
               </h3>
               {stillUnmasked ? (
-                <p className="callout callout--warn" style={alertStyle}>{t('reading.unmasked', { words: unmaskedWords.join(', ') })}</p>
+                <p className="callout callout--warn" style={alertStyle}>{t('reading.unmasked', { words: shownUnmasked.join(', ') })}</p>
               ) : null}
               {surnames.length > 0 ? (
                 <div className="callout callout--warn" style={regionStyle} role="group" aria-label={t('reading.surname_heading')}>
@@ -670,6 +756,34 @@ export function ReadingPanel({
                       </li>
                     ))}
                   </ul>
+                </div>
+              ) : null}
+              {focusTooLong ? (
+                <p role="alert" className="callout callout--danger" style={alertStyle}>{t('reading.error.focus_too_long')}</p>
+              ) : null}
+              {shownFocus !== null ? (
+                <div>
+                  <p style={pageLabelStyle}>{t('reading.focus_preview')}</p>
+                  <p style={maskedTextStyle}>{shownFocus}</p>
+                  {focusDoubtful.length > 0 ? (
+                    <p className="callout callout--warn" style={lineStyle}>
+                      {t('reading.focus_warn.doubtful', { words: focusDoubtful.join(', ') })}
+                    </p>
+                  ) : null}
+                  {focusVisible.length > 0 ? (
+                    <p className="callout callout--warn" style={lineStyle}>
+                      {t('reading.focus_warn.visible', { words: focusVisible.join(', ') })}
+                    </p>
+                  ) : null}
+                  {focusWarnings.length > 0 ? (
+                    <ul className="callout callout--warn" aria-label={t('masking.warnings_label')} style={listStyle}>
+                      {focusWarnings.map((kind) => (
+                        <li style={lineStyle} key={kind}>
+                          {t(kind === 'phone' ? 'reading.focus_warn.phone' : 'reading.focus_warn.aadhaar_like')}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               ) : null}
               {shown.pages.length === 0 ? (

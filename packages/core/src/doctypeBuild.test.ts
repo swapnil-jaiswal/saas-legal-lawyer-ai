@@ -13,6 +13,7 @@ import { DEFAULT_PAPER_ORDER, PAPER_ORDER_KEYS } from './paperChoices'
 import type { PaperOrderKey } from './paperChoices'
 import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
+import { suggestedAnnexuresFor } from './doctypes/appeals'
 import { resolveExportRefs } from './exportRefs'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { messageFor } from './messages'
@@ -150,9 +151,23 @@ describe('a document type other than version 1 comes from its definition', () =>
 })
 
 describe('the export gate of another document type', () => {
+  // Decision (review r21): a memo of appeal states its court fee before it can be exported, so a matter of an appeal
+  // that has no court fee typed is refused by the appeal_particulars item. The other kinds need no such field.
+  // Decision (p2-filed-under): every application, appeal and notice asks the provision it is filed under; the gate
+  // blocks until it is answered, so a clean matter for these kinds carries one. Decision (n21 review, Opus #4 /
+  // Sol #4): an appeal also blocks until the advocate ticks its impugned order or decree, so a clean one has it.
+  const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
+    const filedUnder: Pick<MatterBodyV1, 'interview'> = { interview: [{ key: 'filed_under',
+      answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }] }
+    return suggestedAnnexuresFor(definition.id).length === 0 ? { ...emptyMatter(), ...filedUnder }
+      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...filedUnder,
+        annexures: [{ id: 'made-up-1', label: 'A-1', description: 'Invented copy of the decision', date: null,
+          attached: true, scanned: false, impugned: true }] }
+  }
+
   for (const id of AFTER_V1) {
     it(`names the required sections of ${id}, not the petition's`, () => {
-      const g = gate({ matter: emptyMatter(), documentId: id })
+      const g = gate({ matter: gateMatter(def(id)), documentId: id })
       expect(g.canExport).toBe(true)
       const item = g.items.find((i) => i.id === 'sections_missing')
       expect(item?.status).toBe('warn')
@@ -178,7 +193,7 @@ describe('the export gate of another document type', () => {
 
   it('holds for every shipped document type, not only the three tried above', () => {
     for (const definition of ALL_DEFINITIONS) {
-      const g = gate({ matter: emptyMatter(), documentId: definition.id })
+      const g = gate({ matter: gateMatter(definition), documentId: definition.id })
       expect(g.canExport, definition.id).toBe(true)
       expect(g.items.find((i) => i.id === 'sections_missing')?.detail, definition.id)
         .toEqual(requiredSectionsOf(definition))
@@ -324,7 +339,9 @@ describe('the numerals of a Hindi draft', () => {
 describe('an annexure row is read by the gate exactly when the file prints it', () => {
   for (const definition of ALL_DEFINITIONS) {
     it(`holds for ${definition.id}`, () => {
-      const description = 'Copy of order, see (2031) 4 ZQX 912'
+      // An appeal lists only its impugned order or decree (review r21), so its annexure is described as one.
+      const suggested = suggestedAnnexuresFor(definition.id)[0]?.description
+      const description = suggested === undefined ? 'Copy of order, see (2031) 4 ZQX 912' : `${suggested}, see (2031) 4 ZQX 912`
       const m: MatterBodyV1 = { ...filled(definition), annexures: [{ id: 'x-probe', label: 'Made-up 1', description,
         date: null, attached: true, scanned: false }] }
       const printed = JSON.stringify(build({ m, document: definition.id }).sections).includes(description)

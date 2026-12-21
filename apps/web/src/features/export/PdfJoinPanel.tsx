@@ -13,14 +13,18 @@ import type { Annexure } from '@arzi/core/matter';
 import type {
   DeviceClass, FilingRowInput, FilingSettings, JoinPart, NumberPlace, PlanRow, SourceFacts,
 } from '@arzi/core/pdfJoinFormat';
-import { FILING_LIMITS, MAIN_PART_KEY, NUMBER_PLACES } from '@arzi/core/pdfJoinFormat';
+import { FILING_LIMITS, MAIN_PART_KEY, NUMBER_PLACES, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat';
 import { defaultFilingSettings, moveFilingPart, parseFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan';
+import { impugnedAnnexuresOf, listedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
 import { checkFiling, finishedOverLimit, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
 import type { PdfJoinPanelProps } from '../../contractS3B';
 import { readSource } from '../../export/pdfRead';
 import { joinPdfs } from '../../export/pdfJoin';
 import { Icon } from '../../ui/Icon';
 import { FileButton } from '../../ui/FileButton';
+import {
+  applicationIdsFor, defaultApplicationFor, effectiveApplication, storedApplicationFor, withAnnexureApplication,
+} from '@arzi/core/filingApplications';
 
 /** The kinds a part may be. Anything else is named as not accepted, never guessed at. */
 const ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
@@ -216,6 +220,14 @@ const NumberBox = ({ id, words, value, limits, emptyMeans, disabled, onValue }: 
  * The whole panel is a region named by pdf_join.open, whose button carries aria-expanded. Nothing is read and no
  * pdf-lib or pdfjs code is loaded while the panel is closed or before a file is chosen.
  */
+/** An application's name on the screen: its own words, else the document type's title. The main part is the petition. */
+const applicationTitleOf = (t: PdfJoinPanelProps['t'], id: string): string => {
+  if (id === MAIN_PART_KEY) return t('pdf_join.main_petition');
+  const own = `pdf_join.application.${id}`;
+  const text = t(own);
+  return text === own ? t(`doctype.title.${id}`) : text;
+};
+
 interface Refusal {
   refused: string;
   kept: string;
@@ -239,7 +251,17 @@ interface ActiveRead {
 type ReaderWithSignal = (key: string, name: string, type: string, bytes: Uint8Array,
   signal?: AbortSignal) => Promise<SourceFacts>;
 
-export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
+/** Extra props for the application select: the draft's type and the way an annexure change reaches the matter. */
+export interface PdfJoinPanelApplicationProps extends PdfJoinPanelProps {
+  /** The draft's document type; absent reads as the main petition. */
+  docType?: string;
+  /** The export document chosen in the draft, so a petition's stay document reads as a stay draft here. */
+  document?: string;
+  /** Writes the annexures with their chosen application; optional where the caller keeps them read-only. */
+  onAnnexureChange?(annexures: Annexure[]): void;
+}
+
+export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   t,
   annexures,
   settings,
@@ -249,6 +271,9 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
   read = readSource,
   join = joinPdfs,
   device,
+  docType,
+  document,
+  onAnnexureChange,
 }) => {
   const id = useId();
   const bodyId = `${id}-body`;
@@ -289,16 +314,45 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     [settings],
   );
 
+  const effectiveDocType = docType === 'petition' && document === 'stay' ? 'stay' : docType;
+  // The main part follows the export document: the stay document is the stay application's own document.
+  const mainApplicationIds = useMemo(() => applicationIdsFor(effectiveDocType), [effectiveDocType]);
+  const defaultMainApplication = defaultApplicationFor(effectiveDocType);
+  const mainApplication = effectiveApplication(current.mainApplication, effectiveDocType);
+  // An annexure belongs to the draft's shared default (the main petition unless the draft is an application
+  // draft), whichever export document is selected; AnnexureList reads the same function with the same draft type.
+  const annexureApplicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
+  const annexureDefaultApplication = defaultApplicationFor(docType);
+  const applicationLabel = (id: string): string => applicationTitleOf(t, id);
+
   const deviceInUse: DeviceClass = device ?? deviceFromWindow();
 
   // The annexures in the filing order: the stored order first, then any annexure it does not name yet, in list order.
+  // An appeal's ticked impugned order or decree comes first, from the same function the index reads (listedAnnexures),
+  // so the PDF and the index never disagree and no annexure is dropped. The stay paper lists none of them.
+  const listDocument = document === 'stay' ? 'stay' : (docType ?? 'petition');
   const ordered: readonly Annexure[] = useMemo(() => {
     const byId = new Map(annexures.map((annexure) => [annexure.id, annexure]));
     const named = Array.from(new Set(current.order)).filter((key) => byId.has(key));
     const namedSet = new Set(named);
     const rest = annexures.filter((annexure) => !namedSet.has(annexure.id)).map((annexure) => annexure.id);
-    return [...named, ...rest].map((key) => byId.get(key)!);
-  }, [annexures, current.order]);
+    return [...listedAnnexures(listDocument, [...named, ...rest].map((key) => byId.get(key)!))];
+  }, [annexures, current.order, listDocument]);
+  const askImpugned = document !== 'stay' && requiresImpugnedAnnexure(listDocument);
+  const impugnedTicked = impugnedAnnexuresOf(listDocument, annexures).length > 0;
+
+  const principalKey = (application: string): string => `${PRINCIPAL_PAPER_PREFIX}${application}`;
+
+  // Each application with annexures filed with it has its own principal-paper slot. An annexure with no application of
+  // its own is filed with the main petition, as planFiling files it; the slots are the applications that get a packet.
+  const paperApplications: readonly string[] = useMemo(() => {
+    const named: string[] = [];
+    for (const annexure of ordered) {
+      const application = storedApplicationFor(annexure.application, docType) ?? mainApplication;
+      if (application !== mainApplication && !named.includes(application)) named.push(application);
+    }
+    return named;
+  }, [ordered, docType, mainApplication]);
 
   // Only a part whose file has been read can be planned, so a part with no file is named by the plan as missing.
   const rowInputs: readonly FilingRowInput[] = useMemo(() => {
@@ -307,7 +361,15 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     if (mainFacts !== undefined) {
       rows.push({
         key: MAIN_PART_KEY, kind: 'main', label: null, title: draftTitle, annexureId: null,
-        pages: mainFacts.pages, bytes: mainFacts.bytes,
+        application: mainApplication, pages: mainFacts.pages, bytes: mainFacts.bytes,
+      });
+    }
+    for (const application of paperApplications) {
+      const paperFacts = facts[principalKey(application)];
+      if (paperFacts === undefined) continue;
+      rows.push({
+        key: principalKey(application), kind: 'main', label: null, title: applicationTitleOf(t, application), annexureId: null,
+        application, pages: paperFacts.pages, bytes: paperFacts.bytes,
       });
     }
     for (const annexure of ordered) {
@@ -315,13 +377,16 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
       if (fileFacts === undefined) continue;
       rows.push({
         key: annexure.id, kind: 'annexure', label: annexure.label, title: annexure.description,
-        annexureId: annexure.id, pages: fileFacts.pages, bytes: fileFacts.bytes,
+        annexureId: annexure.id, application: storedApplicationFor(annexure.application, docType),
+        pages: fileFacts.pages, bytes: fileFacts.bytes,
       });
     }
     return rows;
-  }, [facts, ordered, draftTitle]);
+  }, [facts, ordered, draftTitle, mainApplication, docType, paperApplications, t]);
 
-  const plan = useMemo(() => planFiling(rowInputs, annexures, current), [rowInputs, annexures, current]);
+  // The plan reads the order the panel shows, so the ticked paper is first in the file as well as on the screen.
+  const planSettings = useMemo(() => ({ ...current, order: ordered.map((annexure) => annexure.id) }), [current, ordered]);
+  const plan = useMemo(() => planFiling(rowInputs, annexures, planSettings), [rowInputs, annexures, planSettings]);
 
   const report = useMemo(
     () => checkFiling(plan, plan.rows.map((row) => facts[row.key]).filter((one): one is SourceFacts => one !== undefined),
@@ -329,7 +394,8 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     [plan, facts, deviceInUse],
   );
 
-  const everyPartChosen = plan.rows.length === ordered.length + 1
+  const everyPartChosen = facts[MAIN_PART_KEY] !== undefined
+    && ordered.every((annexure) => facts[annexure.id] !== undefined)
     && plan.missing.length === 0
     && plan.unmatched.length === 0;
   // Over a limit of this version the join refuses, so the button is off and the reason is on the screen beside it:
@@ -338,6 +404,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
   const overPages = plan.totalPages > FILING_LIMITS.pages.max;
   const canMake = !report.blocked && !overParts && !overPages && !busy && reading === 0 && everyPartChosen
     && Object.keys(refused).length === 0;
+  // Why the button is off, in the words the screen already uses for the other reasons. Shown beside the button, and
+  // named by it, so a disabled button is never silent.
+  const makeReason: string | null = canMake || busy || overParts || overPages ? null
+    : reading > 0 ? t('pdf_join.make_reading')
+      : Object.keys(refused).length > 0 ? t('pdf_join.make_refused')
+        : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
   // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) has no page in the
   // plan, so the checks name the block but not the part. Its own words are printed here with the reason, so the
@@ -351,7 +423,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     if (why === null) return [];
     const label = (row.label ?? '').trim();
     const own = (row.title ?? '').trim();
-    const name = row.kind === 'main' ? draftTitle : (label !== '' && own !== '' ? `${label} ${own}` : label || own);
+    const name = row.key === MAIN_PART_KEY ? draftTitle : (label !== '' && own !== '' ? `${label} ${own}` : label || own);
     return [{ key: row.key, name, why }];
   });
 
@@ -360,7 +432,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
   const stamp = JSON.stringify({
     settings: current,
     ordered: ordered.map((annexure) => annexure.id),
-    rows: plan.rows.map((row) => [row.key, row.kind, row.label, row.title, row.pages, row.bytes]),
+    rows: plan.rows.map((row) => [row.key, row.kind, row.label, row.title, row.application, row.pages, row.bytes]),
     draftTitle,
     filesRev: filesRev.current,
   });
@@ -374,6 +446,49 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     setChangedWhileMaking(false);
     onChange({ ...current, ...change });
   };
+
+  // The main part's application: a choice equal to the document's default leaves the key out of the stored record.
+  const sendMainApplication = (application: string) => {
+    if (making.current) return;
+    const next: FilingSettings = { ...current };
+    if (application === defaultMainApplication) delete next.mainApplication;
+    else next.mainApplication = application;
+    setMadeOver([]);
+    setChangedWhileMaking(false);
+    onChange(next);
+  };
+
+  // An annexure's application: a choice equal to the shared annexure default leaves the field out; every other
+  // choice is stored explicitly, whichever export document is selected.
+  const sendAnnexureApplication = (annexureId: string, application: string) => {
+    if (making.current || onAnnexureChange === undefined) return;
+    setMadeOver([]);
+    setChangedWhileMaking(false);
+    onAnnexureChange(annexures.map((annexure) =>
+      (annexure.id === annexureId
+        ? withAnnexureApplication(annexure, application, annexureDefaultApplication) : annexure)));
+  };
+
+  const applicationSelect = (key: string, value: string, change: (next: string) => void,
+    ids: readonly string[], rowHeadingId: string) => (
+    <div style={fieldStyle}>
+      <label style={labelStyle} htmlFor={`${id}-application-${elementKey(key)}`}>
+        {t('pdf_join.filed_with')}
+      </label>
+      <select
+        id={`${id}-application-${elementKey(key)}`}
+        style={controlStyle}
+        value={value}
+        disabled={busy}
+        aria-describedby={rowHeadingId}
+        onChange={(event: ChangeEvent<HTMLSelectElement>) => change(event.target.value)}
+      >
+        {ids.map((applicationId) => (
+          <option key={applicationId} value={applicationId}>{applicationLabel(applicationId)}</option>
+        ))}
+      </select>
+    </div>
+  );
 
   // The newest choice for each place, counted. A read that started before a newer choice of the same place, before
   // the file was removed, or before the place left the filing writes nothing when it finishes: the bytes and the facts
@@ -695,7 +810,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
   // with its description for an annexure. Data, never made up here.
   const partNameOf = (row: PlanRow | undefined): string => {
     if (row === undefined) return t('pdf_join.whole_filing');
-    if (row.kind === 'main') return draftTitle;
+    if (row.key === MAIN_PART_KEY) return draftTitle;
     const label = (row.label ?? '').trim();
     const own = (row.title ?? '').trim();
     return label !== '' && own !== '' ? `${label} ${own}` : label || own;
@@ -715,6 +830,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     try {
       const parts: readonly JoinPart[] = usedRows.map((row) => ({
         key: row.key, kind: row.kind, label: row.label, title: row.title, pages: row.pages,
+        ...(row.application === undefined ? {} : { application: row.application }),
         bytes: bytesOf.current[row.key] ?? new Uint8Array(),
       }));
       const outputs = await join({ parts, settings: usedSettings, mainTitle: draftTitle });
@@ -729,8 +845,30 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
       const over = finishedOverLimit(outputs, usedSettings.sizeLimitMb);
       if (over.length > 0) {
         const limit = usedSettings.sizeLimitMb ?? 0;
+        // In one-per-application mode an output index is the application group's place, not a plan row's place.
+        // The groups keep the order their first row appears in, the same way the join groups them.
+        const groupKeys: string[] = [];
+        if (usedSettings.onePerApplication) {
+          for (const row of usedRows) {
+            const raw = typeof row.application === 'string' ? row.application.trim() : '';
+            const key = raw !== '' ? raw : MAIN_PART_KEY;
+            if (!groupKeys.includes(key)) groupKeys.push(key);
+          }
+        }
+        const nameOfOutput = (index: number): string => {
+          if (usedSettings.onePerApplication) {
+            const madeName = outputs[index]?.fileName;
+            if (typeof madeName === 'string' && madeName.trim() !== '') return madeName;
+            const groupKey = groupKeys[index];
+            if (groupKey !== undefined) {
+              return groupKey === MAIN_PART_KEY ? draftTitle : applicationLabel(groupKey);
+            }
+            return draftTitle;
+          }
+          return usedSettings.oneFile ? draftTitle : partNameOf(usedRows[index]);
+        };
         setMadeOver(over.map((entry) => ({
-          part: usedSettings.oneFile ? draftTitle : partNameOf(usedRows[entry.index]),
+          part: nameOfOutput(entry.index),
           over: entry.overBytes,
           limit,
         })));
@@ -801,11 +939,13 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
       <input
         id={`${id}-${key}`}
         type="checkbox"
+        style={{ boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 }}
         checked={checked}
         disabled={busy}
         onChange={(event: ChangeEvent<HTMLInputElement>) => change(event.target.checked)}
       />
-      <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${id}-${key}`}>{words}</label>
+      <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center',
+        minHeight: 'var(--tap-min, 44px)' }} htmlFor={`${id}-${key}`}>{words}</label>
     </div>
   );
 
@@ -836,11 +976,19 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
             <div style={sectionStyle}>
               <h2 className="section-title" style={headingStyle}>{t('pdf_join.order')}</h2>
               <p style={lineStyle}>{t('pdf_join.order_note')}</p>
+              {askImpugned && !impugnedTicked ? <p style={lineStyle} role="status">{t('pdf_join.impugned_missing')}</p> : null}
               <ul style={listStyle}>
                 <li style={rowStyle} key="main">
-                  <h3 className="section-title" style={rowHeadingStyle}>{draftTitle}</h3>
+                  <h3 id={`${id}-part-main`} className="section-title" style={rowHeadingStyle}>{draftTitle}</h3>
+                  {applicationSelect(MAIN_PART_KEY, mainApplication, sendMainApplication, mainApplicationIds, `${id}-part-main`)}
                   {fileBox(MAIN_PART_KEY, t('pdf_join.main_file'))}
                 </li>
+                {paperApplications.map((application) => (
+                  <li style={rowStyle} key={principalKey(application)}>
+                    <h3 className="section-title" style={rowHeadingStyle}>{applicationLabel(application)}</h3>
+                    {fileBox(principalKey(application), t('pdf_join.principal_file', { application: applicationLabel(application) }))}
+                  </li>
+                ))}
                 {ordered.map((annexure, at) => (
                   <li
                     key={annexure.id}
@@ -869,8 +1017,14 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
                       move(fromAt, toAt);
                     }}
                   >
-                    <h3 className="section-title" style={rowHeadingStyle}>{annexure.label}</h3>
+                    <h3 id={`${id}-part-${elementKey(annexure.id)}`} className="section-title" style={rowHeadingStyle}>
+                      {annexure.label}
+                    </h3>
                     {annexure.description === '' ? null : <p style={lineStyle}>{annexure.description}</p>}
+                    {askImpugned && annexure.impugned === true ? <p style={lineStyle}>{t('pdf_join.impugned_first')}</p> : null}
+                    {applicationSelect(annexure.id, effectiveApplication(annexure.application, docType),
+                      (next) => sendAnnexureApplication(annexure.id, next), annexureApplicationIds,
+                      `${id}-part-${elementKey(annexure.id)}`)}
                     {fileBox(annexure.id, t('pdf_join.annexure_file', { label: annexure.label }))}
                     {facts[annexure.id] === undefined
                       ? <p style={lineStyle}>{t('pdf_join.missing', { label: annexure.label })}</p>
@@ -900,7 +1054,24 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
 
             <div style={sectionStyle}>
               <h2 className="section-title" style={headingStyle}>{t('pdf_join.settings')}</h2>
-              {checkBox('one-file', t('pdf_join.one_file'), current.oneFile, (next) => send({ oneFile: next }))}
+              {checkBox('one-file', t('pdf_join.one_file'), current.oneFile && !current.onePerApplication,
+                (next) => send(next ? { oneFile: true, onePerApplication: false } : { oneFile: false }))}
+              {checkBox('one-per-application', t('pdf_join.one_per_application'), current.onePerApplication,
+                (next) => send(next ? { onePerApplication: true, oneFile: false } : { onePerApplication: false }))}
+              {current.onePerApplication && plan.unassigned.length > 0 ? (
+                <p style={lineStyle} role="alert">
+                  {t('pdf_join.unassigned_warning', {
+                    list: plan.unassigned.map((id) => annexures.find((a) => a.id === id)?.label ?? id).join(', '),
+                  })}
+                </p>
+              ) : null}
+              {current.onePerApplication && plan.withoutPaper.length > 0 ? (
+                <p style={lineStyle} role="alert">
+                  {t('pdf_join.without_paper', {
+                    list: plan.withoutPaper.map((application) => applicationLabel(application)).join(', '),
+                  })}
+                </p>
+              ) : null}
               {checkBox('bookmarks', t('pdf_join.bookmarks'), current.bookmarks, (next) => send({ bookmarks: next }))}
               {checkBox('page-numbers', t('pdf_join.page_numbers'), current.pageNumbers,
                 (next) => send({ pageNumbers: next }))}
@@ -994,13 +1165,20 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
                 type="button"
                 style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                 disabled={!canMake}
+                aria-describedby={
+                  [report.blocked ? `${id}-blocked` : null, overParts || overPages ? `${id}-over-limits` : null,
+                    makeReason === null ? null : `${id}-make-reason`]
+                    .filter((one): one is string => one !== null).join(' ') || undefined
+                }
                 onClick={() => { void make(); }}
               >
                 <Icon name="paperclip" size={18} />
                 {t('pdf_join.download')}
               </button>
-              {report.blocked ? <p style={lineStyle}>{t('pdf_join.blocked')}</p> : null}
-              {overParts || overPages ? <p style={lineStyle}>{t('pdf_join.over_limits')}</p> : null}
+              <p role="note" style={lineStyle}>{t('pdf_join.sign_notice')}</p>
+              {makeReason === null ? null : <p id={`${id}-make-reason`} style={lineStyle}>{makeReason}</p>}
+              {report.blocked ? <p id={`${id}-blocked`} style={lineStyle}>{t('pdf_join.blocked')}</p> : null}
+              {overParts || overPages ? <p id={`${id}-over-limits`} style={lineStyle}>{t('pdf_join.over_limits')}</p> : null}
               {busy ? <p style={lineStyle} role="status">{t('pdf_join.busy')}</p> : null}
               {changedWhileMaking ? (
                 <p style={lineStyle} role="alert">{t('pdf_join.changed_while_making')}</p>

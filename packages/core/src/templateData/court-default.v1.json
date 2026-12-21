@@ -3,7 +3,7 @@
   "version": 1,
   "id": "default",
   "name": "Lucknow Bench (provisional)",
-  "revision": 2,
+  "revision": 3,
   "paper": {
     "options": [
       {
@@ -17,7 +17,7 @@
         "heightMm": 355.6
       }
     ],
-    "defaultSize": "A4"
+    "defaultSize": "legal"
   },
   "margins": {
     "topMm": 38.1,
@@ -310,11 +310,11 @@
   },
   "provenance": {
     "paper": {
-      "origin": "plan",
-      "source": "docs/BUILD_PLAN.md section 6",
-      "checkedOn": null,
-      "confirmed": false,
-      "note": "A4 or legal per document; which size the filing counter accepts is not confirmed"
+      "origin": "lawyer",
+      "source": "Practising advocate at the Lucknow Bench, December 2026",
+      "checkedOn": "2026-12-20",
+      "confirmed": true,
+      "note": "Legal size used at the Lucknow Bench, per a practising advocate (Dec 2026); A4 remains selectable"
     },
     "margins": {
       "origin": "reported",

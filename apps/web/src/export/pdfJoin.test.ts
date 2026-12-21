@@ -12,7 +12,7 @@ import { joinPdfs } from './pdfJoin'
 const A4: [number, number] = [595.28, 841.89]
 
 const SETTINGS: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 

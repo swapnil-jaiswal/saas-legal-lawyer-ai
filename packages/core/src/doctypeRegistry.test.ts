@@ -113,6 +113,35 @@ describe('validateDefinition', () => {
   it('reports every fault at once, not only the first', () => {
     expect(errorsOf({ ...mini(), kind: 'x', id: 'X' }).length).toBeGreaterThanOrEqual(2)
   })
+
+  it('accepts the two question kinds and refuses any other value', () => {
+    const question = (kind: unknown) => ({ ...mini(),
+      questions: [{ key: 'urgency', label: 'Why?', interviewKey: null, kind }] })
+    expect(errorsOf(question('text'))).toEqual([])
+    expect(errorsOf(question('yes_no'))).toEqual([])
+    expect(errorsOf(question('yesno'))).toContain('invalid doctype: questions.0.kind (unexpected value)')
+    expect(errorsOf(question(7))).toContain('invalid doctype: questions.0.kind (unexpected value)')
+  })
+
+  it('accepts a well-formed title variant and refuses malformed ones', () => {
+    const base = { ...mini(), questions: [{ key: 'urgency', label: 'Why?', interviewKey: null, kind: 'yes_no' }] }
+    expect(errorsOf({ ...base,
+      titleVariants: [{ question: 'urgency', answer: true, title: 'Urgent application' }] })).toEqual([])
+    expect(errorsOf({ ...base, titleVariants: 'x' }))
+      .toContain('invalid doctype: titleVariants (not a list)')
+    expect(errorsOf({ ...base, titleVariants: ['x'] }))
+      .toContain('invalid doctype: titleVariants.0 (not a title variant)')
+    expect(errorsOf({ ...base, titleVariants: [{ question: 'urgency', answer: 'yes', title: 'A title' }] }))
+      .toContain('invalid doctype: titleVariants.0.answer (not a boolean)')
+    expect(errorsOf({ ...base, titleVariants: [{ question: 'missing', answer: true, title: 'A title' }] }))
+      .toContain('invalid doctype: titleVariants.0.question (unknown question)')
+    expect(errorsOf({ ...base, titleVariants: [{ answer: true, title: 'A title' }] }))
+      .toContain('invalid doctype: titleVariants.0.question (not a key)')
+    expect(errorsOf({ ...base, titleVariants: [{ question: 'urgency', answer: true, title: 7 }] }))
+      .toContain('invalid doctype: titleVariants.0.title (not a string)')
+    expect(errorsOf({ ...base, titleVariants: [{ question: 'urgency', answer: true, title: '  ' }] }))
+      .toContain('invalid doctype: titleVariants.0.title (empty)')
+  })
 })
 
 describe('buildRegistry and definitionById', () => {
@@ -149,6 +178,20 @@ describe('buildRegistry and definitionById', () => {
 
   it('a parent listed after its child still counts', () => {
     expect(buildRegistry([child, parent]).rejected).toEqual([])
+  })
+
+  it('rejects definitions with a malformed question kind or title variant', () => {
+    const badKind = { ...mini({ id: 'bad_kind' }),
+      questions: [{ key: 'urgency', label: 'Why?', interviewKey: null, kind: 'yesno' }] }
+    const badVariant = { ...mini({ id: 'bad_variant' }),
+      titleVariants: [{ question: 'urgency', answer: 'yes', title: 'A title' }] }
+    const r = buildRegistry([badKind, badVariant])
+    expect(r.definitions).toEqual([])
+    expect(r.rejected).toEqual([
+      { index: 0, errors: ['invalid doctype: questions.0.kind (unexpected value)'] },
+      { index: 1, errors: ['invalid doctype: titleVariants.0.question (not a yes/no question)',
+        'invalid doctype: titleVariants.0.answer (not a boolean)'] },
+    ])
   })
 })
 

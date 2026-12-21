@@ -27,6 +27,7 @@ import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
+import { docAnswerLines } from '@arzi/core/docAnswers';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -374,8 +375,11 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   if (adopted.length + own.length > 0) {
     throw new Error(`a sworn section needs a basis for every paragraph: ${[...adopted, ...own].join(', ')}`);
   }
+  const prompt = toPromptMatter(withDateFacts(i.matter, definition));
+  // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
+  const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)];
   const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    docType: i.docType, sectionId: i.sectionId, matter: toPromptMatter(withDateFacts(i.matter, definition)), context,
+    docType: i.docType, sectionId: i.sectionId, context, matter: { ...prompt, answers },
     authorities: authoritiesFor(i.matter, i.passageText) }
   // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
   if (i.matter.draftLanguage === 'hi') base.language = 'hi';

@@ -12,11 +12,17 @@ A review answers under six headings, always in this order: "Admitted", "Denied",
 
 ## A second paper to compare
 
-A review may take one more file under "Second paper to compare (optional)": your own draft, or an earlier pleading of the other side. Without it, the review checks the paper against itself only. With it, a point may also name the place in the second paper that answers it, shown as "In the second paper:" with its own quote. That quote is checked in your browser against the second paper, as the first one is. The preview shows the second paper apart, under "Second paper", and one tick covers both. The two papers together use one unit of the month.
+A review may take one more file under "Second paper to compare (optional)": your own draft, or an earlier pleading of the other side. Without it, the review checks the paper against itself only. With it, a point may also name the place in the second paper that answers it, shown as "In the second paper:" with its own quote. That quote is checked in your browser against the second paper, as the first one is. The preview shows the second paper apart, under "Second paper" and one tick covers both. The two papers together use one unit of the month.
 
 Press "See what will be sent" to see the masked pages. The panel says: "This is exactly the text that leaves the browser. Nothing else from the file is sent." Press "Confirm and send" only when you are ready.
 
 Each point comes with a place and a short quote: a page for a PDF, a paragraph for a Word or text file. A point whose quotation is not found in the document is marked apart under "Not found in the document". Never treat it as a point from the paper.
+
+## A summary with your point
+
+Under "Summary" there is an optional box that asks what your case is about: the nature of your suit or the point you need. It takes up to 300 characters. When you fill it, the summary starts with the heading "Ratio for your point" before "Facts", "Issues", "Findings" and "Order". Without it the summary is laid out as before.
+
+The words in the box are masked with the rest of the document. The preview shows them under "Your case (masked)". If a word could be a name, or part of a name is still visible, the panel warns you as it does for the pages. Tick that you have checked it before you send. A change to the box drops the preview, so open it again before you send. If the text is too long after masking, the panel asks you to shorten it.
 
 ## What is hidden and what is not
 
@@ -32,7 +38,7 @@ A summary or a review uses one unit of the month. The allowance is 15 a month, s
 
 After a reading, you may ask follow-up questions on the same document while it is still open in the panel. The follow-ups do not use another unit of the month. They have their own count for the document, shown with the answer.
 
-When all 15 units of the month are used, Confirm stays off. A line says "All summaries and reviews for this month are used. The count starts again on the first day of next month, at half past five in the morning." Nothing is sent for a new reading. A follow-up on a document already counted stays possible as the relay allows.
+When all 15 units of the month are used, "Confirm" stays off. A line says "All summaries and reviews for this month are used. The count starts again on the first day of next month, at half past five in the morning." Nothing is sent for a new reading. A follow-up on a document already counted stays possible as the relay allows.
 
 ## What was asked and what failed
 
@@ -44,6 +50,6 @@ If a run fails, the error line says so. The earlier result stays below it under 
 
 The app makes a working note only. "An AI made working note. Check every point against the document before you rely on it." Read the judgment or the paper itself before you rely on any point in it.
 
-The note is not legal advice, and it does not decide your case. Write the draft in your own words after you read the judgment.
+The note is not legal advice and it does not decide your case. Write the draft in your own words after you read the judgment.
 
 Next: [the Dictate button](22-dictate.md).

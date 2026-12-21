@@ -37,14 +37,25 @@ export interface DocSectionDef {
 /** One place in the filing order. Same meaning as the private Slot of buildDocument.ts, with `required` read from the
  * section definition instead of being repeated here. */
 export type DocSlot =
-  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties' }
+  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties';
+    closes?: SectionKey }
   | { kind: 'model'; section: SectionKey }
   | { kind: 'list_of_dates' }
   | { kind: 'earlier_proceedings' }
   | { kind: 'alternative_remedy' }
 
+/** The kind of answer a question takes: free text (the default when kind is omitted) or yes or no. */
+export type DocQuestionKind = 'text' | 'yes_no'
 /** interviewKey: the v1 interview question this reuses, or null for a question of this type only. */
-export interface DocQuestion { key: string; label: string; interviewKey: InterviewKey | null }
+export interface DocQuestion {
+  key: string
+  label: string
+  interviewKey: InterviewKey | null
+  kind?: DocQuestionKind
+}
+
+/** A title the definition takes instead of its usual one once a yes/no question is answered with `answer`. */
+export interface DocTitleVariant { question: string; answer: boolean; title: string }
 
 /** A date the advocate types. The app shows the field and never computes a period or a last day from it. */
 export interface DateFieldDef { key: string; label: string; required: boolean }
@@ -57,6 +68,7 @@ export interface DocTypeDefinition {
   version: 1
   id: DocTypeId
   title: string
+  titleVariants?: readonly DocTitleVariant[]
   family: DocFamily
   forum: ForumKind
   confirmed: boolean                  // false: a neutral placeholder no advocate has checked; the screen says so
@@ -76,7 +88,8 @@ export interface DocSectionSpec { id: SectionKey; document: DocTypeId; title: st
 
 /** The slot shape buildDocument.ts uses today, `required` included, so the wiring piece can swap its constants. */
 export type ResolvedSlot =
-  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties' }
+  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties';
+    closes?: SectionKey }
   | { kind: 'model'; section: SectionKey; required: boolean }
   | { kind: 'list_of_dates' }
   | { kind: 'earlier_proceedings' }

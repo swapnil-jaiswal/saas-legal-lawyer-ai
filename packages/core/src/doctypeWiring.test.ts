@@ -16,10 +16,11 @@ const def = (id: string) => {
 }
 
 describe('the shipped definitions', () => {
-  it('all load, sixteen of them, with unique ids', () => {
+  it('all load, eighteen of them, with unique ids', () => {
     const r = buildRegistry(ALL_DEFINITIONS)
     expect(r.rejected).toEqual([])
-    expect(r.definitions).toHaveLength(16)
+    // Base definitions plus counter_affidavit (q1) and interim_relief_application (q2).
+    expect(r.definitions).toHaveLength(18)
   })
 
   it('give back the v1 catalogue and the v1 required sections', () => {

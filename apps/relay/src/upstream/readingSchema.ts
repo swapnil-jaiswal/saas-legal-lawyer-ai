@@ -14,14 +14,18 @@
 import type { ReadingWireTask } from '@arzi/core/apiReading'
 import type { AnthropicTool } from '../signatures'
 
-/** Decision 10 (reading/contract.ts): a review that carries a second paper may also name a place and quote in it. */
-export interface ReadingToolOptions { reference?: boolean }
+/** Decision 10 (reading/contract.ts): a review that carries a second paper may also name a place and quote in it.
+ *  With a focus on a summary (or its join) the schema also allows the 'ratio' heading, first. Without one the schema
+ *  is exactly today's. */
+export interface ReadingToolOptions { reference?: boolean; ratio?: boolean }
 export type ReadingTool = (task: ReadingWireTask, description: string, options?: ReadingToolOptions) => AnthropicTool
 
 type Schema = Record<string, unknown>
 
-/** The headings a summary may answer under (reading/contract.ts: SummaryHeading). */
+/** The headings a summary may answer under without a focus: today's exact four (reading/contract.ts: SummaryHeading). */
 const SUMMARY_HEADINGS = ['facts', 'issues', 'findings', 'order'] as const
+/** With a focus the ratio on that point comes first. */
+const FOCUSED_SUMMARY_HEADINGS = ['ratio', ...SUMMARY_HEADINGS] as const
 /** The headings a review of the other side's draft may answer under (ReadingHeading in the contract). */
 const REVIEW_HEADINGS = ['admitted', 'denied', 'unanswered', 'contradiction', 'missing_document',
   'citation_to_check'] as const
@@ -33,13 +37,14 @@ const ANSWER_HEADINGS = ['answer'] as const
  * own task is not repeated here: the relay joins what the parts already said and adds no heading of its own.
  */
 const JOIN_HEADINGS = [...SUMMARY_HEADINGS, ...REVIEW_HEADINGS] as const
+const FOCUSED_JOIN_HEADINGS = [...FOCUSED_SUMMARY_HEADINGS, ...REVIEW_HEADINGS] as const
 
-const headingsFor = (task: ReadingWireTask): readonly string[] => {
+const headingsFor = (task: ReadingWireTask, ratio: boolean): readonly string[] => {
   switch (task) {
-    case 'reading_summary': return SUMMARY_HEADINGS
+    case 'reading_summary': return ratio ? FOCUSED_SUMMARY_HEADINGS : SUMMARY_HEADINGS
     case 'reading_review': return REVIEW_HEADINGS
     case 'reading_followup': return ANSWER_HEADINGS
-    case 'reading_join': return JOIN_HEADINGS
+    case 'reading_join': return ratio ? FOCUSED_JOIN_HEADINGS : JOIN_HEADINGS
   }
 }
 
@@ -63,8 +68,8 @@ const strictObject = (properties: Schema): Schema => ({
  * The provider accepts no number limits in an output schema and refuses the whole request for one, so "from 1" is not
  * written here. The browser's reader (reading/readingResult.ts) drops a point whose place is below 1.
  */
-const pointSchema = (task: ReadingWireTask, reference: boolean): Schema => {
-  const head = (): Schema => ({ type: 'string', enum: [...headingsFor(task)] })
+const pointSchema = (task: ReadingWireTask, reference: boolean, ratio: boolean): Schema => {
+  const head = (): Schema => ({ type: 'string', enum: [...headingsFor(task, ratio)] })
   const fields = (place: 'page' | 'para'): Schema => ({ heading: head(), text: text(), [place]: { type: 'integer' },
     quote: text() })
   const pagePoint = strictObject(fields('page'))
@@ -85,6 +90,6 @@ export const readingTool: ReadingTool = (task, description, options) => ({
   name: 'arzi_' + task,
   description,
   inputSchema: strictObject({
-    points: { type: 'array', items: pointSchema(task, options?.reference === true) },
+    points: { type: 'array', items: pointSchema(task, options?.reference === true, options?.ratio === true) },
   }),
 })

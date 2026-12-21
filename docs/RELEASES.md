@@ -195,5 +195,53 @@ an issue for the cause.
 
 ## Releases
 
+- 0.1.0, 21 December 2026. The advocate's answers of December 2026 are built in. New documents, drafting, citations, filing and Hindi all change as set out below.
+
+  New documents
+  - Counter affidavits can be drafted, with their own Hindi labels.
+  - Interim relief applications can be drafted. The app asks for the pending case, the relief sought and the urgency.
+  - Substitution abatement is handled. The app asks the abatement question and drafts the answer.
+  - Appeals ask for the appeal particulars and whether the appeal is late. Condonation of delay is offered only for a late appeal. Only the impugned order or decree is attached. The advocate ticks it before the document can be exported.
+  - Applications, appeals and notices ask for a required "Filed under" line and print it.
+  - Every affidavit carries its own full verification clause.
+  - New writ petitions can use the Delhi High Court format, chosen when the draft starts.
+
+  Drafting and printing
+  - Margins can be set for each document, in inches. Values from 0.25 to 3 inches are accepted, with a decimal comma too. Values outside that range are refused.
+  - The title of the stay application can be edited. Placeholders the court format does not use are not offered. An unfilled placeholder prints as underscores.
+  - New documents for the Lucknow Bench default to Legal-size paper. Existing drafts keep the size they already have. Delhi drafts stay on A4.
+  - A warning is shown where a translation is needed, naming a certified translator in English and Hindi.
+  - The privacy note is optional and no longer holds up any work.
+  - The judgment summary opens with the ratio for the advocate's point. The advocate can give the case focus.
+  - The selected title is printed as the application heading and in its index entry.
+  - The advocate's own registry-defect list can be edited in Settings. It is kept in backups.
+  - The order of law reports can be chosen in Settings.
+
+  Citations
+  - Citations are recognised from SCC, SCC OnLine, LiveLaw, AIR, ADJ, ACJ, RD, ARC and neutral citations, including parallel citations.
+  - A judgment that is not on Indian Kanoon can be entered by hand. A citation the advocate has confirmed is marked "Confirmed by advocate". One confirmation covers each parallel citation.
+  - Citation checks saved earlier stay valid.
+
+  Downloads and e-filing
+  - Each application is exported as one PDF, with a reminder to sign it digitally.
+  - Annexures not assigned to an application go into the main PDF.
+  - Where filing is split, each application option gets its own PDF. The size limit is checked for each one. An over-limit file is named.
+  - Annexures and PDF parts can be marked with the court they are filed with.
+  - E-filing checklist points are added.
+
+  Hindi
+  - Document-type questions, appeal particulars and the counter affidavit appear in Hindi on the real screens.
+  - Wording is corrected for the counter affidavit and for setting aside. The advocate's own defect checks read in natural Hindi word order.
+  - Calendar alarm text follows the language of the screen.
+
+  Fixes
+  - A margin set saved for an older draft applies to both the petition and the stay application.
+  - Try again uses the current focus text. An edited or removed focus is never resent.
+  - A damaged saved court choice no longer blocks a draft.
+  - A backup with a damaged optional setting restores everything else, instead of being refused.
+  - Spaces typed in the court-fee box are kept.
+  - The late-appeal question skips blank answers.
+  - A single-document filing no longer makes an annexure-only packet.
+
 - 0.0.0, unreleased. The project scaffold, the sign-in shell and the drafting
   workspace under construction. No release has been made yet.

@@ -183,18 +183,50 @@ describe('the new draft form and the paper of the default set', () => {
     expect(effectivePageValues(settings).paper).toEqual({ size: 'custom', widthMm: 203, heightMm: 330 });
   });
 
-  it('stores a draft of a type with no default set exactly as before', async () => {
+  it('does not copy the default Lucknow page set into a Delhi High Court draft', async () => {
+    // A set saved against the Lucknow default: margins, font, spacing and paper all differ from the Delhi template.
+    const lucknowSet = {
+      id: 'set-lucknow',
+      name: 'Invented Lucknow Pages',
+      values: { paper: { size: 'legal' as const }, topMm: 25.4, fontFamily: 'Cambria', lineSpacingMultiple: 1.8 },
+      updatedAt: NOW,
+    };
+    seedSets([lucknowSet], { petition: lucknowSet.id });
+    const { store } = fakeStore();
+    renderApp(store);
+    await goToDrafts();
+
+    // Choosing the Delhi court means the Lucknow set does not decide the paper of this draft either.
+    await userEvent.click(screen.getByRole('radio', { name: 'Delhi High Court' }));
+    expect(screen.getByText('A4 · English')).toBeInTheDocument();
+    await openMore();
+    expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
+
+    await create('Invented Delhi writ');
+    await vi.waitFor(() => expect(store.put).toHaveBeenCalled());
+
+    const stored = storedRecord(store);
+    expect(stored.meta.paperSize).toBe('A4');
+    expect(stored.body.templateId).toBe('delhi-hc');
+    // The Delhi template's own margins, font and spacing stand: no Lucknow page set is attached to the draft.
+    expect(Object.hasOwn(stored.body, 'pageSettings')).toBe(false);
+    expect(readDraftPageSettings(stored.body as MatterBodyV1)).toBeNull();
+  });
+
+  // Decision: a new document starts on the standard legal paper of the Lucknow Bench; A4 stays a per-document pick.
+  it('stores a draft of a type with no default set on the standard legal paper', async () => {
     const { store } = fakeStore();
     renderApp(store);
     await goToDrafts();
     await openMore();
-    expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
 
     await create('Invented petition');
     await vi.waitFor(() => expect(store.put).toHaveBeenCalled());
 
     const stored = storedRecord(store);
-    expect(stored.meta.paperSize).toBe('A4');
+    expect(stored.meta.paperSize).toBe('legal');
     expect(stored.body).toEqual({});
   });
 });

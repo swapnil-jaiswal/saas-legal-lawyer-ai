@@ -5,7 +5,9 @@ import { APPLICATION_DEFINITIONS } from './applications'
 import { NOTICE_DEFINITIONS } from './notices'
 import { PLEADING_DEFINITIONS } from './pleadings'
 import { APPEAL_DEFINITIONS } from './appeals'
+import { COUNTER_AFFIDAVIT_DEFINITIONS } from './counterAffidavit'
 
 export const ALL_DEFINITIONS: readonly DocTypeDefinition[] = [
   ...V1_DEFINITIONS, ...APPLICATION_DEFINITIONS, ...NOTICE_DEFINITIONS, ...PLEADING_DEFINITIONS, ...APPEAL_DEFINITIONS,
+  ...COUNTER_AFFIDAVIT_DEFINITIONS,
 ]

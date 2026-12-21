@@ -6,6 +6,8 @@ import type { UiCatalogue } from '../signaturesNext'
 export const filingWords: UiCatalogue = {
   // The panel itself.
   'filing.heading': { en: 'Before filing', hi: 'दायर करने से पहले' },
+  // The tag on a reminder the advocate added in Settings, shown after the built-in points.
+  'filing.own_tag': { en: 'Your own check', hi: 'आपकी अपनी जाँच' },
   // The file these ticks belong to, shown where one draft prints two files.
   'filing.for_document': { en: 'Document: {document}', hi: 'दस्तावेज़: {document}' },
   'filing.not_checked': {
@@ -37,5 +39,13 @@ export const filingWords: UiCatalogue = {
   'filing.item.order_copy_attached': {
     en: 'Copy of the order under appeal attached',
     hi: 'जिस आदेश के विरुद्ध अपील है उसकी प्रति संलग्न है',
+  },
+  'filing.item.pdf_signed_digital_signature': {
+    en: "Each PDF signed with the advocate's digital signature (e-filing)",
+    hi: 'हर पीडीएफ पर अधिवक्ता के डिजिटल हस्ताक्षर हैं (ई-फाइलिंग)',
+  },
+  'filing.item.court_fee_paid': {
+    en: 'Court fee worked out and paid',
+    hi: 'न्यायालय शुल्क निकाल कर भुगतान किया गया',
   },
 }

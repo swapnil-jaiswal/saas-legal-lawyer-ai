@@ -10,6 +10,7 @@ import { buildCaseDocument } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import { buildPart } from './parts';
 import { listsAnnexures, buildIndexPlan } from './indexPlan';
+import { suggestedAnnexuresFor } from './doctypes/appeals';
 import { resolveExportRefs } from './exportRefs';
 import { COURT_TEMPLATE_DATA } from './templateData';
 import { exportGate } from './exportGate';
@@ -290,7 +291,11 @@ const WITHOUT_INDEX = ALL_DEFINITIONS.filter((d) => !printsAnnexures(d));
 // The same matter with a citation written into the annexure description, the field the index page prints.
 const citedAnnexure = (definition: DocTypeDefinition): MatterBodyV1 => {
   const m = matterFor(definition, LANGUAGES[0]);
-  return { ...m, annexures: m.annexures.map((annexure) => ({ ...annexure, description: CITATION })) };
+  // An appeal lists only its impugned order or decree (review r21): its annexure is described as one so the index
+  // prints it, and a document of any other kind keeps the citation as the whole description.
+  const suggested = suggestedAnnexuresFor(definition.id)[0]?.description;
+  const description = suggested === undefined ? CITATION : `${suggested}, ${CITATION}`;
+  return { ...m, annexures: m.annexures.map((annexure) => ({ ...annexure, description })) };
 };
 it.each(WITHOUT_INDEX.map((d) => [d.id, d] as const))(
   'prints no annexure row of a %s, whose index lists none or which holds no index', (id, definition) => {

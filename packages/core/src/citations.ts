@@ -99,7 +99,7 @@ const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, RE
 
 // Reporter first: AIR (also its online series) and ILR, plain or dotted (A.I.R., A. I. R.; never bare letters, which a plan or a table may hold), each with a year, an optional volume, reporter tokens and a page, so an ILR report
 // with a volume and a court abbreviation is taken whole.
-const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const REPORTER_FIRST_SOURCE = ['(?<![\\w/])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
 const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
@@ -129,9 +129,25 @@ const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
 // the bench part may be joined by a colon instead of a hyphen ("2031:AHC:LKO:1234"). A file number such as
 // 2098:GST:42 carries no court code, so it stays where it is.
 const NEUTRAL_GAP = SPACE + '*'
-const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + '[A-Z0-9]{1,6}'
+// A bench code such as DB, LKO or DB2 carries at least one letter. A bare number after the case number is prose
+// (such as a dash and five weeks), never a bench part.
+const BENCH_CODE = '(?=[A-Z0-9]{0,5}[A-Z])[A-Z0-9]{1,6}'
+const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_CODE
+// A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
+// whole token, never the start of a longer word.
+const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_CODE + '(?![A-Za-z0-9])'
 const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_GAP
   + '(?:INSC|[A-Z]{1,6}HC)' + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
+  + '(?:' + NEUTRAL_TRAILING_BENCH + ')?'
+// The same neutral citation in one canonical spelling: no spaces round the colons, a hyphen before a bench part,
+// and capital letters in the court and bench codes.
+const NEUTRAL_CANONICAL = new RegExp(
+  '(?<![\\w:])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + ':' + NEUTRAL_GAP
+  + '(INSC|[A-Z]{1,6}HC)'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
+  + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '(\\d{1,8})'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
+  + '(?![\\d])', 'gi')
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.
 interface CitationSource { source: string; needsKnownReporter: boolean }
@@ -149,6 +165,7 @@ const citationSources = (): CitationSource[] => [
 // square-bracketed year.
 const CERTAIN_TOKENS: readonly string[] = [
   'SCC', 'SCC OnLine', 'SCR', 'AIR', 'AIRONLINE', 'ILR', 'INSC', 'Cri LJ', 'CrLJ', 'AWC', 'UPLBEC', 'ALL LR', 'LBESR',
+  'ACJ', 'LiveLaw',
 ]
 
 // AMBIGUOUS: an abbreviation an advocate also uses for an ordinary thing (ADJ the Additional District Judge, ITR an
@@ -187,7 +204,7 @@ const foldHindiReporters = (text: string): string =>
 // "S.C.C. OnLine".
 const hasTokenIn = (run: string, keys: ReadonlySet<string>): boolean => {
   if (typeof run !== 'string' || run.length === 0) return false
-  const words = run.split(/[ \t\u00A0]+/).filter((word) => word.length > 0)
+  const words = run.split(/(?=[(])|[ \t\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+/).filter((word) => word.length > 0)
   for (let i = 0; i < words.length; i += 1) {
     let joined = ''
     let raw = ''
@@ -290,10 +307,14 @@ const isCitationRun = (run: string, before: string): boolean => {
 const overlapsAny = (span: RawSpan, others: RawSpan[]): boolean =>
   others.some((other) => span.start < other.end && other.start < span.end)
 
+// The next index after the character at index, moving over a whole code point so a surrogate pair is never split.
+const nextChar = (text: string, index: number): number =>
+  (text.codePointAt(index) ?? 0) > 0xFFFF ? index + 2 : index + 1
+
 // Where a marker stops: at its closing braces, at a lone closing brace, or at anything that cannot be in one.
 // Stopping at a lone brace keeps a damaged marker from swallowing the sound marker that follows it.
 const markerEnd = (text: string, from: number): number => {
-  for (let i = from; i < text.length; i += 1) {
+  for (let i = from; i < text.length; i = nextChar(text, i)) {
     const char = text.charAt(i)
     if (char === '{') return i
     if (char === '}') return text.charAt(i + 1) === '}' ? i + 2 : i + 1
@@ -352,7 +373,7 @@ const wholeWordAt = (haystack: string, needle: string): boolean => {
     const boundedBefore = before === '' || !/[A-Za-z0-9]/.test(before)
     const boundedAfter = after === '' || !/[A-Za-z0-9]/.test(after)
     if (boundedBefore && boundedAfter) return true
-    from = haystack.indexOf(needle, from + 1)
+    from = haystack.indexOf(needle, nextChar(haystack, from))
   }
   return false
 }
@@ -375,12 +396,12 @@ export const findCitations = (source: string): CitationMatch[] => {
     let match: RegExpExecArray | null = pattern.exec(text)
     while (match !== null) {
       if (match[0].length === 0) {
-        pattern.lastIndex += 1
+        pattern.lastIndex = nextChar(text, match.index)
       } else {
         const span: RawSpan = { start: match.index, end: match.index + match[0].length }
         if (!overlapsAny(span, skip) && (!kind.needsKnownReporter || isCitationRun(match[0], text.slice(0, match.index)))) found.push(span)
         // A run that is no citation may still hold the start of one, so the search goes on inside it.
-        else pattern.lastIndex = match.index + 1
+        else pattern.lastIndex = nextChar(text, match.index)
       }
       match = pattern.exec(text)
     }
@@ -397,12 +418,29 @@ export const resolveAuthorities = (matches: CitationMatch[], list: Authority[]):
     const key = citationKey(authority.citation)
     if (key !== '' && !byCitation.has(key)) byCitation.set(key, authority.id)
   }
+  // A field may carry parallel citations of one judgment ("X; Y"): each one the field names stands for that
+  // authority too, so a citation of any one of them resolves to it. A whole-field key always comes first.
+  let byParallel: Map<string, string> | null = null   // built only when a citation is not a whole field
+  const parallelIndex = (): Map<string, string> => {
+    if (byParallel !== null) return byParallel
+    const index = new Map<string, string>()
+    for (const authority of authorityList(list)) {
+      for (const span of findCitations(authority.citation)) {
+        const spanKey = citationKey(span.text)
+        if (spanKey !== '' && !byCitation.has(spanKey) && !index.has(spanKey)) index.set(spanKey, authority.id)
+      }
+    }
+    byParallel = index
+    return index
+  }
   return matches.map((match) => {
     if (!isSpan(match)) return { match, authorityId: null }
     const key = citationKey(match.text)
     if (key === '') return { match, authorityId: null }
     const exact = byCitation.get(key)
     if (exact !== undefined) return { match, authorityId: exact }
+    const parallel = parallelIndex().get(key)
+    if (parallel !== undefined) return { match, authorityId: parallel }
     // A draft may cite the short form of an entry that carries a longer reported citation.
     for (const [listed, id] of byCitation) {
       if (listed.length > key.length && wholeWordAt(listed, key)) return { match, authorityId: id }
@@ -455,9 +493,13 @@ export const parseIndianKanoonUrl = (url: string): { docId: string } | null => {
 export type CitationStatus = 'found' | 'found_details_differ' | 'found_passage_unsupported' | 'not_found' | 'lookup_failed' | 'not_checked';
 export const CITE_MARKER_SOURCE = '\\{\\{cite:([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)\\}\\}';
 export interface AuthorityPassage { id: string; start: number; end: number; sha256: string }   // offsets into IkDocResponse.text; no text stored
+// The advocate's own confirmation of a judgment that is not on Indian Kanoon: the paragraph number, the https source
+// link and a digest of the passage the advocate read. The passage itself is never stored in the draft.
+export interface ManualConfirmationRecord { authorityId: string; paragraphNumber: string; sourceUrl: string;
+  passageHash: string; affirmed: true; confirmedAt: IsoDateTime }
 // Persist metadata and offsets only, never judgment text. A failed lookup does not erase a past confirmation.
-export interface AuthorityEntry { authority: Authority; source: 'search' | 'link'; addedAt: IsoDateTime;
-  identity: IdentityCheck | 'pending'; passages: AuthorityPassage[] }
+export interface AuthorityEntry { authority: Authority; source: 'search' | 'link' | 'manual'; addedAt: IsoDateTime;
+  identity: IdentityCheck | 'pending'; passages: AuthorityPassage[]; manualConfirmation?: ManualConfirmationRecord }
 export interface CiteOccurrence { key: string; paragraphId: string; authorityId: string; passageId: string; start: number; end: number }
   // key = `${paragraphId}:${authorityId}#${passageId}:${n}`; n is zero-based within the paragraph, not a display number.
 // Session only. Support is advisory. Later treatment is always not_checked.
@@ -478,8 +520,9 @@ export interface DownloadGate { allowed: boolean; blocking: { key: string; reaso
 
 const REMOVED = '[citation removed]'
 
-// One canonical spelling, so that a citation written in two ways compares equal.
-export const normalizeCitation = (c: string): string => {
+// One canonical spelling, so that a citation written in two ways compares equal. `rewriteReports` is off only for the
+// older rule (legacyNormalizeCitation), kept so that a self-check saved under it still reads as current.
+const normalizeWith = (c: string, rewriteReports: boolean): string => {
   if (typeof c !== 'string') return ''
   let text = c.normalize('NFC')
   text = foldHindiReporters(text)
@@ -487,6 +530,11 @@ export const normalizeCitation = (c: string): string => {
   text = text.replace(/[\u2010-\u2015\u2212\u2043]/g, '-')
   text = text.replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D]/g, '"')
   text = text.replace(/\s+/g, ' ').trim()
+  if (rewriteReports) text = text.replace(/\blivelaw\b/gi, 'LiveLaw')
+  if (rewriteReports) text = text.replace(NEUTRAL_CANONICAL, (_all, year: string, court: string, _sep1: string | undefined,
+    bench1: string | undefined, number: string, _sep2: string | undefined, bench2: string | undefined) =>
+    `${year}:${court.toUpperCase()}${bench1 === undefined ? '' : `-${bench1.toUpperCase()}`}:${number}`
+    + `${bench2 === undefined ? '' : `-${bench2.toUpperCase()}`}`)
   text = text.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')')
   text = text.replace(/([^\s(])\s*\(/g, '$1 (')
   text = text.replace(/\)\s*(?=[^\s)])/g, ') ')
@@ -500,6 +548,11 @@ export const normalizeCitation = (c: string): string => {
   return text
 }
 
+export const normalizeCitation = (c: string): string => normalizeWith(c, true)
+
+/** The spelling rule before lower-case LiveLaw and spaced or lower-case neutral citations were rewritten. */
+export const legacyNormalizeCitation = (c: string): string => normalizeWith(c, false)
+
 // For comparing only: neither capitals nor the dots of an abbreviation make another citation, so SCC OnLine and SCC
 // ONLINE are one reporter and so are A.I.R., A. I. R. and AIR, or All. and All. Letters are joined across a space only
 // where every one of them stands apart, so M.P. D.B. stays two words.
@@ -511,6 +564,61 @@ export const normalizeCitation = (c: string): string => {
 const DOTTED_LETTERS = /(?<![A-Z.])(?:(?:[A-Z]\.){1,6}[A-Z]|(?:[A-Z]\.\s){1,6}[A-Z])(?![A-Z])\.?/g
 export const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
   .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, '')).replace(/(?<=[A-Z])\./g, '')
+
+// The report a citation names, so the advocate can group or order citations by report. Null when the text names no
+// report this list knows. A report is read from the canonical key, so a dotted, spaced, lower-case or Hindi spelling
+// of the same report gives the same name.
+export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC' | 'LiveLaw' | 'ADJ' | 'neutral'
+export type ReportName = CitationReport
+const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)(?:\s*[-:]\s*[A-Z0-9]{1,6})?\s*:\s*\d{1,8}(?!\d)/
+const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
+const BRACKETED_YEAR_ANY = /[([]\s*(?:19|20)\d{2}\s*[)\]]/
+const BARE_YEAR_BRACKETED_VOLUME = /\b(?:19|20)\d{2}\s*\(\s*\d{1,6}\s*\)/
+// An ambiguous token (RD, ARC, ADJ) counts only in a citation shape: a round- or a square-bracketed year before it,
+// or a volume in round brackets after a bare year. A bare year alone or ordinary prose is never enough. The shape is
+// looked for in the same clause as the token, cut at a sentence stop.
+const shapedAmbiguousToken = (key: string, token: string): boolean => {
+  const pattern = new RegExp('\\b' + token + '\\b', 'g')
+  let match: RegExpExecArray | null = pattern.exec(key)
+  while (match !== null) {
+    const before = key.slice(0, match.index)
+    const clause = before.slice(Math.max(before.lastIndexOf('.'), before.lastIndexOf(';'), before.lastIndexOf('!'), before.lastIndexOf('?')) + 1)
+    if (BRACKETED_YEAR_ANY.test(clause) || BARE_YEAR_BRACKETED_VOLUME.test(clause)) return true
+    match = pattern.exec(key)
+  }
+  return false
+}
+const reportOfKey = (key: string): CitationReport | null => {
+  if (key === '') return null
+  if (REPORT_NEUTRAL_COLON.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
+  if (/\bSCC\s*ONLINE\b/.test(key)) return 'SCC OnLine'
+  if (/\bLIVELAW\b/.test(key)) return 'LiveLaw'
+  if (/\bAIR(?:ONLINE)?\b/.test(key)) return 'AIR'
+  if (/\bACJ\b/.test(key)) return 'ACJ'
+  if (shapedAmbiguousToken(key, 'RD')) return 'RD'
+  if (shapedAmbiguousToken(key, 'ARC')) return 'ARC'
+  if (shapedAmbiguousToken(key, 'ADJ')) return 'ADJ'
+  if (/\bSCC\b/.test(key)) return 'SCC'
+  return null
+}
+export const citationReport = (citation: string): CitationReport | null => {
+  if (typeof citation !== 'string') return null
+  const key = citationKey(citation).trim()
+  if (key === '') return null
+  // A field that carries parallel citations is classified by the first citation it names whose report this list
+  // knows, reading left to right, so an unknown first reporter does not hide a later known report.
+  const found = findCitations(citation)
+  if (found.length >= 2) {
+    for (const span of found) {
+      const report = reportOfKey(citationKey(span.text).trim())
+      if (report !== null) return report
+    }
+    return reportOfKey(key)
+  }
+  return reportOfKey(key)
+}
+export const reportName = citationReport
+export const reportOfCitation = citationReport
 
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
 // which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as

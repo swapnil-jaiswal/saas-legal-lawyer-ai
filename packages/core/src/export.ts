@@ -13,7 +13,10 @@ export type StandardPartId = 'index' | 'cause_title' | 'memo_of_parties' | 'earl
 // the placeholder in place and adds a placeholder_missing warning; nothing is guessed.
 export interface PartValues { advocateName: string | null; advocateEnrolment: string | null; place: string | null;
   date: IsoDate | null; caseNumber: string | null; deponent: string | null }
-export interface PartContext { matter: M.MatterBodyV1; template: CourtTemplateV1; labels: ReadonlyMap<string, string>; values: PartValues }
+export interface PartContext { matter: M.MatterBodyV1; template: CourtTemplateV1; labels: ReadonlyMap<string, string>; values: PartValues;
+  // The centred UNDER line an application, appeal or notice prints in its cause title, built by buildDocument from
+  // the advocate's own answer. Absent for every other part and for the writ petition and stay.
+  underLine?: string }
 
 export type AnnexureStatus = 'attached' | 'not_attached' | 'scanned_not_read' | 'referenced_not_listed' | 'listed_not_referenced';
 export interface AnnexureReportItem { annexureId: string | null; label: string; status: AnnexureStatus;
@@ -36,9 +39,9 @@ export interface ImportResult { kind: ImportKind; text: string; paragraphCount: 
 // Async because the browser's DecompressionStream is async. Returns null when the entry is absent or unreadable.
 export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Array | null>;
 
-export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'details_missing'
-  | 'party_role_missing'
-  | 'sections_missing' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
+export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'impugned_order_missing' | 'appeal_particulars' | 'details_missing'
+  | 'filed_under_missing' | 'party_role_missing'
+  | 'sections_missing' | 'verification_missing' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'
   | 'refs_missing' | 'token_unknown' | 'placeholder_left';
 export interface ExportGateItem { id: ExportGateItemId; status: 'pass' | 'warn' | 'block'; detail: readonly string[] }   // detail: ids, paths or short plain labels only, never matter text

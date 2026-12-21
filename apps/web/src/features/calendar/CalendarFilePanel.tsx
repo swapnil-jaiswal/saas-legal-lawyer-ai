@@ -133,7 +133,13 @@ export const CalendarFilePanel = ({
       };
     });
     const chosenReminder: CalendarReminder = remind ? 'day_before_9am' : 'none';
-    const text = buildCalendar(fileCases, chosen, chosenMode, stamp, chosenReminder);
+    // The alarm names the kind of date in the screen language; the event's own text stays as it was.
+    const alarmWords = {
+      hearing: say('calendar.kind.hearing'),
+      next_date: say('calendar.kind.next_date'),
+      due_date: say('calendar.kind.due_date'),
+    };
+    const text = buildCalendar(fileCases, chosen, chosenMode, stamp, chosenReminder, alarmWords);
     if (text === '') {
       setSaid('choose_one');
       return;

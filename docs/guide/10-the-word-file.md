@@ -1,10 +1,10 @@
 # The Word file and what to check in Word
 
-The "Check and download" stage turns the matter into a Word file. This page is about the file, and about the two minutes of work it needs in Microsoft Word before you file it.
+The "Check and download" stage turns the matter into a Word file. This page is about the file and about the two minutes of work it needs in Microsoft Word before you file it.
 
 ## Before the file is written
 
-The part headed "Before the file is written" names each check that needs you. The blocked ones come first and then the warnings. Each line says what to do and ends in a word. The checks that passed are only counted, and a press on that count lists them.
+The part headed "Before the file is written" names each check that needs you. The blocked ones come first and then the warnings. Each line says what to do and ends in a word. The checks that passed are only counted and a press on that count lists them.
 
 - "Pass" means the check found nothing.
 - "Warning" means read it and decide. A gap in the annexure list is a warning.
@@ -23,32 +23,46 @@ These come from the court format and they print as they are. They are a to-do fo
 ## The two choices
 
 - "Document": "Petition" or "Stay application".
-- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres.
+- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft for the Lucknow Bench starts on "Legal" and "A4" stays in the list for a draft you want on A4.
 
 Changing either one changes only the file in your hand. The matter is untouched.
 
-## Download
+## Margins
 
-The stage opens with a verdict line, then the list of checks under "Before the file is written", and a receipt after the file is written. The Download panel carries two buttons and one line.
+Below the paper size you can set the four margins for this file only. The panel is headed "Margins (inches)", with fields for "Top", "Bottom", "Left" and "Right". Each field starts on the value the court format uses. Type a value from 0.25 to 3 inches; a comma can be used as the decimal mark, for example 1,5 for 1.5. A value outside that range is named beside its field and nothing is saved with it.
+
+A margin you change is kept with the draft. To go back to the court format, press "Reset to court default". If your margins leave too little room for the text, the file prints with the margins from the page settings and the stage says so. If a change cannot be saved, a line says the draft still prints with the last margins saved.
+
+## "Download"
+
+The stage opens with a verdict line, then the list of checks under "Before the file is written" and a receipt after the file is written. The "Download" panel carries two buttons and one line.
 
 - "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
 - "Download Word file" writes the file. While it is off, the line under it says why. The line above it reads "File name:" and then the name the file will get.
 
-The name is your title with dashes, then the date, then .docx. Refused characters become dashes, and a long title is cut short, so the name is safe on any computer.
+The name is your title with dashes, then the date, then .docx. Refused characters become dashes and a long title is cut short, so the name is safe on any computer.
 
 The file is built in your browser. No draft, name or file name is sent anywhere to make it.
 
 ## What is in the file
 
-The document you chose, laid out as the court format asks. The index comes first, then the sections with their numbering, and the footer carries the page number.
+The document you chose, laid out as the court format asks. The index comes first, then the sections with their numbering and the footer carries the page number.
 
-In a petition the list of dates, the memo of parties, the petition itself, the affidavit and the verification each start on a new page. The parties are numbered on each side, with the word versus between the two sides. The app prints the opening line of the prayer and of the affidavit, and the word "DEPONENT" for the signature.
+In a petition the list of dates, the memo of parties, the petition itself, the affidavit and the verification each start on a new page. The parties are numbered on each side, with the word versus between the two sides. The app prints the opening line of the prayer and of the affidavit and the word "DEPONENT" for the signature.
 
-The stay application has a title of its own, with its number and the number of the writ. Type its number in "Stay application number" in the Brief step "Court and counsel", or leave it empty for a line to fill in by hand.
+The stay application has a title of its own, with its number and the number of the writ. Type its number in "Stay application number" in the "Brief" step "Court and counsel", or leave it empty for a line to fill in by hand.
+
+## "One PDF for e-filing"
+
+Under the download is a button for "One PDF for e-filing". Press it to open a panel that joins the papers into a PDF. Choose the finished Word file saved as PDF and the file for each annexure. The panel names every paper and keeps them in order.
+
+The panel has a setting for one file for the whole filing and a setting for one PDF per application. With one PDF per application, every paper is filed with the main petition or with an application. Choose that in the application list beside the paper, here or in the annexure list. The app then makes one PDF for the petition and one for each application, in the order their first paper appears. Each PDF is numbered from the first number you chose.
+
+Press "Make the PDF". After the files are made the panel says how many were made. Beside the button it reminds you to sign each PDF with your own digital signature before e-filing. Arzi does not sign files. The panel also says "Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you."
 
 ## The statement on an earlier petition
 
-Under "Case details" is the question "Earlier petition on this cause". "Not answered yet" prints only the cases you listed, with no statement about them, and the app warns you. "No earlier petition was filed" prints that statement. "An earlier petition was filed" prints the cases you listed and the answer you gave.
+Under "Case details" is the question "Earlier petition on this cause". "Not answered yet" prints only the cases you listed, with no statement about them and the app warns you. "No earlier petition was filed" prints that statement. "An earlier petition was filed" prints the cases you listed and the answer you gave.
 
 The statement is yours. The app never prints it on its own.
 
@@ -56,7 +70,7 @@ Each paragraph is numbered from one place, so a cross reference in the text prin
 
 ## The index and the fields
 
-An index in Word can carry page numbers in two ways, and the template decides which.
+An index in Word can carry page numbers in two ways and the template decides which.
 
 - A page column that you fill in Word. Then the "Index" panel says "The page column is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in. Annexure rows have no page number here, so write them in by hand.".
 - A page column that is left blank. Then it says "The index leaves the page column blank, so nothing has to be updated in Word.".
@@ -76,7 +90,7 @@ Look at the page numbers in the index, the page numbers in the footer and the nu
 
 Once the file is written, a line reads "The file was written. It still needs this before you file it:". Below it is one line per kind of gap, with how many times it came up.
 
-Those lines are the warnings from the same list you read before the download. Nothing is lost by downloading with a warning, and nothing is hidden by it either.
+Those lines are the warnings from the same list you read before the download. Nothing is lost by downloading with a warning and nothing is hidden by it either.
 
 "Last export:" shows the time of the last download, so you can tell which file is in your hand.
 

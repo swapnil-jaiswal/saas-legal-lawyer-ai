@@ -1,11 +1,11 @@
 // Expects pdfJoinChecks.ts: safeTotalMb and checkFiling, typed by pdfJoinFormat.ts. The plan is built by hand here so
 // this file tests the checks alone: page numbers in a report are joined page numbers, which the plan supplies.
 import { describe, expect, it } from 'vitest'
-import type { FilingPlan, FilingRowInput, FilingSettings, SourceFacts } from '@arzi/core/pdfJoinFormat'
+import type { FilingCheck, FilingCheckId, FilingPlan, FilingRowInput, FilingSettings, SourceFacts } from '@arzi/core/pdfJoinFormat'
 import { checkFiling, safeTotalMb } from '@arzi/core/pdfJoinChecks'
 
 const settings: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 
@@ -25,10 +25,13 @@ const plan = (rows: readonly FilingRowInput[], over: Partial<FilingPlan> = {}): 
     return at
   })
   return {
-    rows: placed, missing: [], unmatched: [], totalPages: page - 1,
+    rows: placed, missing: [], unmatched: [], unassigned: [], withoutPaper: [], totalPages: page - 1,
     totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0), settings, ...over,
   }
 }
+
+const item = (report: { items: readonly FilingCheck[] }, id: FilingCheckId): FilingCheck | undefined =>
+  report.items.find((entry) => entry.id === id)
 
 const pdf = (key: string, pages: number, over: Partial<SourceFacts> = {}): SourceFacts => ({
   key, kind: 'pdf', pages, bytes: 1000, encrypted: false, damaged: false, signed: false,
@@ -87,6 +90,49 @@ describe('checkFiling blocks what cannot be filed', () => {
     const onLimit = checkFiling(plan([mainRow], { totalBytes: 1_000_000, settings: { ...settings, sizeLimitMb: 1 } }),
       [pdf('main', 3)], 'laptop')
     expect(onLimit.items.find((item) => item.id === 'over_limit')?.status).toBe('pass')
+  })
+
+  it('checks the size limit per application when the filing is split, and blocks only when one file is over', () => {
+    const split = { ...settings, onePerApplication: true, sizeLimitMb: 1 }
+    const rows = [
+      { ...mainRow, bytes: 600_000 },
+      { ...annexureRow('a1', 2, 600_000), application: 'stay' },
+    ]
+    // Total 1.2 MB is over 1 MB, but each application's own file is 600 kB.
+    const under = checkFiling(plan(rows, { settings: split }), [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    expect(item(under, 'over_limit')).toEqual({ id: 'over_limit', status: 'pass', pages: [] })
+    expect(under.blocked).toBe(false)
+    // The same total still blocks when the filing is one whole PDF.
+    const whole = checkFiling(plan(rows, { settings: { ...settings, sizeLimitMb: 1 } }),
+      [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    expect(item(whole, 'over_limit')?.status).toBe('block')
+    // One application's own file over the limit blocks, even when the other is small.
+    const oneOver = [
+      { ...mainRow, bytes: 600_000, application: 'petition' },
+      { ...annexureRow('a1', 2, 500_000), application: 'petition' },
+      { ...annexureRow('a2', 1, 100_000), application: 'stay' },
+    ]
+    const over = checkFiling(plan(oneOver, { settings: split }),
+      [pdf('main', 3), pdf('a1', 2), pdf('a2', 1)], 'laptop')
+    expect(item(over, 'over_limit')?.status).toBe('block')
+    expect(over.blocked).toBe(true)
+  })
+
+  it('compares each application file with its own first page when the filing is split', () => {
+    // Decision: one PDF per application makes each application a filing of its own, so legal stay pages are not
+    // warned as different from the petition's A4 pages.
+    const split = { ...settings, onePerApplication: true }
+    const rows = [
+      { ...mainRow, application: 'stay' },
+      { ...annexureRow('a1', 2, 1000), application: 'main' },
+    ]
+    const report = checkFiling(plan(rows, { settings: split }),
+      [pdf('main', 3), pdf('a1', 2, { pageSizes: [LEGAL, LEGAL] })], 'laptop')
+    expect(item(report, 'paper_differs')).toEqual({ id: 'paper_differs', status: 'pass', pages: [] })
+    // A page that differs from the first page of its own application file still warns.
+    const mixed = checkFiling(plan(rows, { settings: split }),
+      [pdf('main', 3), pdf('a1', 2, { pageSizes: [LEGAL, A4] })], 'laptop')
+    expect(item(mixed, 'paper_differs')).toEqual({ id: 'paper_differs', status: 'warn', pages: [5] })
   })
 
   it('blocks a password protected file and a damaged file, naming the pages they would have taken', () => {

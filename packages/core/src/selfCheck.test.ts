@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CitationCheck, ConfirmationState, DownloadGate } from './citations'
 import { contextText, sha256Hex } from './checks'
-import { normalizeCitation } from './citations'
+import { legacyNormalizeCitation, normalizeCitation } from './citations'
 import {
   MAX_SELF_CHECK_REFERENCE, citationOutcome, gateWithSelfChecks, ikSideOf, plainCitationOccurrences, recordSelfCheck,
   sanitizeSelfChecks, selfCheckFingerprint, selfCheckProposition, selfCheckState, validateSelfCheckEntry,
@@ -268,5 +268,59 @@ describe('recordSelfCheck', () => {
       propositionHash: 'b'.repeat(64) }
     const e = { where: 'website' as const, reference: 'para 9', checkedOn: '2031-03-10', affirmed: true as const }
     expect(recordSelfCheck(e, fp, '2031-03-14T10:00:00.000Z')).toEqual({ ...fp, ...e, recordedAt: '2031-03-14T10:00:00.000Z' })
+  })
+})
+
+// Decision (review Opus #5): normalizeCitation now rewrites a lower-case LiveLaw and a spaced or lower-case neutral
+// citation, so a self-check saved under the older spelling rule must still read as current.
+describe('self-checks saved before the citation spelling rule changed', () => {
+  const NEUTRAL = ['2031', ' : ', 'ahc-lko', ' : ', '1234'].join('')
+  const LIVE = ['2032', 'livelaw', '(SC)', '88'].join(' ')
+  const hindi = (cite: string): string => `याचिकाकर्ता 😀 का तर्क है — ${cite}. आदेश अवैध है।`
+  const fingerprintOf = async (cite: string, para: string) => {
+    const start = para.indexOf(cite)
+    return selfCheckFingerprint({ key: k('p1', 'plain', '0'), paragraphId: 'p1', citation: cite, start, end: start + cite.length }, para)
+  }
+  const savedUnderOldRule = async (cite: string, para: string): Promise<SelfCheckRecord> => {
+    const now = await fingerprintOf(cite, para)
+    return record({ key: now.key, paragraphHash: now.paragraphHash, propositionHash: now.propositionHash,
+      citationHash: await sha256Hex(legacyNormalizeCitation(cite)) })
+  }
+  it('keeps the older rule exactly: no LiveLaw or neutral rewriting', () => {
+    expect(legacyNormalizeCitation(NEUTRAL)).toBe(NEUTRAL)
+    expect(legacyNormalizeCitation(LIVE)).toBe(LIVE)
+    expect(normalizeCitation(LIVE)).not.toBe(LIVE)
+    expect(legacyNormalizeCitation(CITE)).toBe(normalizeCitation(CITE))
+    expect(legacyNormalizeCitation(null as unknown as string)).toBe('')
+  })
+  it('reads an old record as current for each rewritten form, in English, Hindi and emoji text', async () => {
+    for (const cite of [NEUTRAL, LIVE]) {
+      for (const para of [`See ${cite}. Void.`, hindi(cite)]) {
+        const fp = await fingerprintOf(cite, para)
+        expect(fp.citationHash).not.toBe(await sha256Hex(legacyNormalizeCitation(cite)))
+        expect(selfCheckState(await savedUnderOldRule(cite, para), fp)).toBe('current')
+      }
+    }
+  })
+  it('still lapses when the citation, the paragraph or the key really changed', async () => {
+    const para = hindi(NEUTRAL)
+    const old = await savedUnderOldRule(NEUTRAL, para)
+    const other = ['2031', ' : ', 'ahc-lko', ' : ', '1235'].join('')
+    expect(selfCheckState(old, await fingerprintOf(other, hindi(other)))).toBe('lapsed')
+    expect(selfCheckState(old, await fingerprintOf(NEUTRAL, para.replace('अवैध', 'वैध')))).toBe('lapsed')
+    expect(selfCheckState({ ...old, key: k('p9', 'plain', '0') }, await fingerprintOf(NEUTRAL, para))).toBe('lapsed')
+    expect(selfCheckState({ ...old, citationHash: 'f'.repeat(64) }, await fingerprintOf(NEUTRAL, para))).toBe('lapsed')
+    // A damaged record with no hash at all never matches the absent older hash of a citation that did not change.
+    const plainNow = await fingerprintOf(CITE, PARA)
+    expect(plainNow.legacyCitationHash).toBeUndefined()
+    expect(selfCheckState({ ...record(), citationHash: undefined as unknown as string, key: plainNow.key,
+      paragraphHash: plainNow.paragraphHash, propositionHash: plainNow.propositionHash }, plainNow)).toBe('lapsed')
+  })
+  it('records new self-checks under the new rule only', async () => {
+    const para = `See ${NEUTRAL}. Void.`
+    const fp = await fingerprintOf(NEUTRAL, para)
+    const saved = recordSelfCheck({ where: 'book', reference: 'p 1', checkedOn: '2031-03-10', affirmed: true }, fp, '2031-03-14T10:00:00.000Z')
+    expect(saved.citationHash).toBe(await sha256Hex(normalizeCitation(NEUTRAL)))
+    expect('legacyCitationHash' in saved).toBe(false)
   })
 })

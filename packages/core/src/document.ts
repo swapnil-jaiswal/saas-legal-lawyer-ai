@@ -2,6 +2,7 @@
 // Every layout value is copied from CourtTemplateV1 by buildDocument; the docx writer reads only this model and the
 // template. Labels (paragraph numbers, annexure labels) are already resolved in code; the writer never numbers.
 import type { IsoDateTime, PaperSize } from './types';
+import type { MarginMm } from './margins';
 import type { EmphasisUse, BlockAlign } from './courtFormat';
 import type { DocumentId, SectionId } from './matter';
 
@@ -32,8 +33,14 @@ export type ExportWarningCode = 'template_unconfirmed' | 'template_fallback' | '
   | 'dates_not_confirmed';
 export interface ExportWarning { code: ExportWarningCode; detail: string | null }   // detail: a path or id, never matter text
 export interface CaseDocument { kind: 'case-document'; version: 1; document: DocumentId; title: string;
+  // The title the document type carries for this draft, when an answer selected a title variant. Absent when the
+  // definition's own title applies, so a draft that selects no variant writes the same bytes as before.
+  documentTitle?: string;
   templateId: string; templateRevision: number; paperSize: PaperSize; sections: readonly DocSection[];
   bookmarks: readonly string[]; warnings: readonly ExportWarning[]; builtAt: IsoDateTime;
+  // The per-document margin override in mm, present only when the advocate set one. Absent: the template's margins,
+  // so a file without an override is shaped and written exactly as before.
+  margins?: MarginMm;
   // Nonprinting metadata, one entry per citation this file prints that carries a standing confirmation, in the order
   // the file prints them: the citation exactly as printed, and the stored time the advocate confirmed it. Absent when
   // nothing is confirmed, so a plain file gains no part and no byte changes.

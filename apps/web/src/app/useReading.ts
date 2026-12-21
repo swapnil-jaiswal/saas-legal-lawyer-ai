@@ -23,6 +23,7 @@ import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
 import type { IsoDateTime } from '@arzi/core/types'
 import type { ReadingTransport, RunReadingOutcome } from '../contractReading'
 import { runReading } from '../reading/readingClient'
+import { maskFocus } from '../reading/focusMask'
 import { buildReadingDocx } from '../reading/readingDocx'
 import { readDocumentFile } from '../reading/pdfRead'
 import type { ReadDocumentFile } from '../contractReading'
@@ -47,6 +48,8 @@ const RUN_MONTH_USED_UP = 'reading.month_used_up_plain'
 const RUN_REGISTER_MOVED = 'workspace.msg.register_moved'
 // Decision 10: the second paper of a review is over the comparison limit, refused in this browser before approval.
 const RUN_REFERENCE_TOO_LONG = 'reading.error.reference_too_long'
+// P7: the focus of a summary became longer than the cap once names were hidden; nothing was sent.
+const RUN_FOCUS_TOO_LONG = 'reading.error.focus_too_long'
 
 /** True when the stored register held a name the text was not masked with, so the post was refused here. */
 const registerMovedNow = (outcome: Extract<RunReadingOutcome, { ok: false }>): boolean =>
@@ -83,6 +86,33 @@ const setSharedState = (next: ReadingSharedState): void => {
   for (const listener of [...sharedListeners]) listener()
 }
 
+/** The selection the panel holds now: the papers it has read, the task chosen and the words hidden for the document.
+ *  Try again reads this so a failed run is rebuilt from what is on screen, never from a stale copy of the request. */
+export interface ReadingSelection {
+  doc: ReadDocument | null
+  docHidden: readonly string[]
+  task: 'summary' | 'review'
+  refDoc: ReadDocument | null
+  /** The focus text in the panel now, trimmed; '' when there is none or the task is not a summary. Try again sends
+   *  this and never the focus of the failed request, so an edited or removed focus is not sent from a stale copy. */
+  focus: string
+}
+
+// Published by the panel without re-rendering anything: the hook reads it only when Try again is pressed.
+let panelSelection: ReadingSelection | null = null
+
+export const readingPanelSelection = {
+  current(): ReadingSelection | null {
+    return panelSelection
+  },
+  show(selection: ReadingSelection): void {
+    panelSelection = selection
+  },
+  clear(selection: ReadingSelection): void {
+    if (panelSelection === selection) panelSelection = null
+  },
+}
+
 export const readingShared = {
   subscribe(listener: () => void): () => void {
     sharedListeners.add(listener)
@@ -97,6 +127,7 @@ export const readingShared = {
     setSharedState({ ...sharedState, ...patch, revision: sharedState.revision + 1 })
   },
   reset(): void {
+    panelSelection = null
     setSharedState({ ...EMPTY_SHARED, revision: sharedState.revision + 1 })
   },
 }
@@ -149,11 +180,16 @@ export interface ReadingController {
   readFile(file: File): Promise<ReadOutcome>
   preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[]; unmaskedHits: string[];
     surnameWords: string[]; maskMap: MaskMap }
-  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument }): void
+  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument;
+    focus?: string }): void
   onAsk(question: string): void
   onCopy(text: string): void
   onDownload(record: ReadingRecord, result: ReadingResult): void
 }
+
+/** True when two hidden-word lists hold the same words in the same order. */
+const sameHidden = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((word, index) => word === right[index])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -179,7 +215,8 @@ interface LiveReading {
   id: string
   doc: ReadDocument
   docHidden: string[]
-  /** The snapshot of the masked pages and their warnings that were approved, or null when never approved. */
+  /** The document-only snapshot of the masked pages and their warnings that were approved, or null when never
+   *  approved. A summary's focus is kept in the ticked run snapshot, not here, so follow-ups compare like with like. */
   approved: string | null
   /** Decision 10: the second paper of a review, kept beside the first for this sitting only, never in the record. */
   refDoc?: ReadDocument
@@ -273,6 +310,7 @@ const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): string =
   if (code === 'unmasked') return RUN_UNMASKED
   if (code === DOCUMENT_USED_UP) return RUN_DOCUMENT_USED_UP
   if (code === 'reference_too_long') return RUN_REFERENCE_TOO_LONG
+  if (code === 'focus_too_long') return RUN_FOCUS_TOO_LONG
   return RUN_FAILED
 }
 
@@ -312,7 +350,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // The last run or question, so Try again repeats that one call and no other. It repeats only when pressed.
   const lastAction = useRef<null
     | { kind: 'run'; doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; ticked: string | null;
-      refDoc?: ReadDocument }
+      refDoc?: ReadDocument; focus?: string }
     | { kind: 'ask'; live: LiveReading; record: ReadingRecord; asked: string;
       docHidden: string[]; checked: string }
   >(null)
@@ -465,13 +503,27 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [maskMap])
 
   /** The snapshot of this document and its warnings, for send and for Try again. With a second paper of a review, one
-   *  snapshot covers both papers, because the one tick in the panel covered both. */
-  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument): string | null => {
+   *  snapshot covers both papers, because the one tick in the panel covered both. A summary's focus is part of the
+   *  same snapshot: its masked text, doubtful words, visible name parts and number warnings. */
+  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument,
+    focus?: string): string | null => {
     const main = documentSnapshotWith(maskMapRef.current, doc, docHidden)
     if (main === null) return null
-    if (refDoc === undefined) return main.signature
+    let signature = main.signature
+    const asked = typeof focus === 'string' ? focus.trim() : ''
+    if (asked !== '') {
+      let fm: ReturnType<typeof maskFocus>
+      try {
+        fm = maskFocus(asked, main.maskMap)
+      } catch {
+        return null
+      }
+      signature = JSON.stringify([signature, fm.masked, fm.doubtful, fm.visibleParts, fm.warnings,
+        fm.unmaskedHits, fm.tooLong])
+    }
+    if (refDoc === undefined) return signature
     const ref = documentSnapshotWith(main.maskMap, refDoc, docHidden)
-    return ref === null ? null : JSON.stringify([main.signature, ref.signature])
+    return ref === null ? null : JSON.stringify([signature, ref.signature])
   }, [])
 
   /**
@@ -496,10 +548,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [])
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument }): void => {
+    refDoc?: ReadDocument; focus?: string }): void => {
     if (busyRef.current) return
     // Decision 10: the second paper goes with a review and nothing else; summary and follow-up never see it.
     const reference = args.task === 'review' ? args.refDoc : undefined
+    // The optional focus goes with a summary and nothing else; blank means none, so the request is today's.
+    const focus = args.task === 'summary' && typeof args.focus === 'string' && args.focus.trim() !== ''
+      ? args.focus.trim() : undefined
     // A document that was already counted may be tried again after a fault, also on the last unit of the month.
     const again = lastRun.current !== null && lastRun.current.doc === args.doc && lastRun.current.failed
     if (!again && monthUsedUp(readingShared.get())) {
@@ -512,12 +567,16 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     setFault(null)
     readingShared.update({ failed: false })
-    // The first paper's own snapshot is what a later follow-up compares its page approval with; the ticked snapshot
-    // covers both papers of a review when there is a second one.
-    const approved = runSnapshot(args.doc, args.docHidden)
-    const ticked = reference === undefined ? approved : runSnapshot(args.doc, args.docHidden, reference)
+    // The first paper's own pages and warnings are what a later follow-up compares its page approval with; the focus
+    // is part of the ticked run snapshot only, so Try again compares like with like. The ticked snapshot covers both
+    // papers of a review when there is a second one.
+    const approved = documentSnapshotWith(maskMapRef.current, args.doc, args.docHidden)?.signature ?? null
+    const ticked = reference === undefined
+      ? runSnapshot(args.doc, args.docHidden, undefined, focus)
+      : runSnapshot(args.doc, args.docHidden, reference)
     lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked,
-      ...(reference === undefined ? {} : { refDoc: reference }) }
+      ...(reference === undefined ? {} : { refDoc: reference }),
+      ...(focus === undefined ? {} : { focus }) }
     askFlow.clear()
     // One document is one docId, and one unit of the month, whatever the number of parts. A run that failed is
     // started again on the same document, in the same sitting, with the same id: the retry of a document costs no
@@ -530,6 +589,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     void runReading({
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(reference === undefined ? {} : { refDoc: reference }),
+      ...(focus === undefined ? {} : { focus }),
       ...(language === undefined ? {} : { language }),
     }, {
       transport: transportFor(map),
@@ -717,10 +777,28 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     if (last === null) return
     if (last.kind === 'run') {
-      const now = runSnapshot(last.doc, last.docHidden, last.refDoc)
-      if (now !== null && now === last.ticked) {
-        onRun({ doc: last.doc, docHidden: last.docHidden, task: last.task,
-          ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }) })
+      // The panel's current papers, task and hidden words govern the retry. A hook used without a panel keeps the
+      // confirmed request itself. A selection that changed since Confirm (a paper removed, the task changed, a word
+      // hidden in the preview) never sends: the fresh preview is shown and the advocate ticks it once more. A
+      // summary's focus is part of the ticked snapshot, so it is compared and sent with the rest.
+      const selection = readingPanelSelection.current()
+      const doc = selection === null ? last.doc : selection.doc
+      const docHidden = selection === null ? [...last.docHidden] : [...selection.docHidden]
+      const task = selection === null ? last.task : selection.task
+      const refDoc = task !== 'review' ? undefined
+        : selection === null ? last.refDoc : selection.refDoc ?? undefined
+      // With a panel, the focus on screen now is the one that may go; it equals the ticked one only when unchanged.
+      const panelFocus = selection === null ? undefined : selection.focus.trim()
+      const focus = task !== 'summary' ? undefined
+        : panelFocus === undefined ? last.focus : panelFocus === '' ? undefined : panelFocus
+      const unchanged = selection === null || (selection.doc === last.doc && selection.task === last.task
+        && (task !== 'summary' || (panelFocus ?? '') === (last.focus ?? ''))
+        && (last.task !== 'review' || (selection.refDoc ?? null) === (last.refDoc ?? null))
+        && sameHidden(selection.docHidden, last.docHidden))
+      const now = unchanged && doc !== null ? runSnapshot(doc, docHidden, refDoc, focus) : null
+      if (unchanged && doc !== null && now !== null && now === last.ticked) {
+        onRun({ doc, docHidden, task, ...(refDoc === undefined ? {} : { refDoc }),
+          ...(focus === undefined ? {} : { focus }) })
         return
       }
       setOpen(true)

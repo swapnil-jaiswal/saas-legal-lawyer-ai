@@ -81,14 +81,18 @@ export interface SendPreviewProps extends HideNamePartProps {
   busyReason: string | null;
   /** Marked passages this body leaves out, as a reason and a count for each, else null. */
   omitted: Omission[] | null;
+  /** Names in the document-type answers that the register does not hold; the advocate may add each one. */
+  suggestedNotInRegister?: readonly string[];
+  onAddName?(name: string): void;
   onConfirm(): void;
   onCancel(): void;
   onRefresh(): void;
 }
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
-  onCancel, onRefresh, visibleParts, parties, onHidePart }: SendPreviewProps) => {
+  onCancel, onRefresh, visibleParts, parties, onHidePart, suggestedNotInRegister = [], onAddName }: SendPreviewProps) => {
   const headingId = useId();
+  const suggestionsId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const t = useT();
   const hindi = useMemo(() => asksForHindi(json), [json]);
@@ -97,8 +101,10 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
   // carries hidden words, so the end of a hidden landline is reported here too, and the tick covers that warning.
   const numbers = useMemo(() => previewMask(textOfBody(json), maskMap).warnings, [json, maskMap]);
-  const checked = useChecked((visibleParts?.length ?? 0) + numbers.length === 0 ? null
-    : JSON.stringify([json, visibleParts ?? [], numbers]));
+  // A name the register does not hold, read from the document-type answers, is offered for the register the same way
+  // the masking preview offers it, and the tick covers it too.
+  const checked = useChecked((visibleParts?.length ?? 0) + numbers.length + suggestedNotInRegister.length === 0 ? null
+    : JSON.stringify([json, visibleParts ?? [], numbers, suggestedNotInRegister]));
 
   // Focus goes into the panel when it opens and back to the button that opened it when it goes away.
   useEffect(() => {
@@ -146,6 +152,26 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
           {numbers.map((kind) => <li key={kind}>{t(warningKeys[kind])}</li>)}
         </ul>
       )}
+      {suggestedNotInRegister.length > 0 ? (
+        <section style={{ margin: '12px 0 0', maxWidth: '100%' }} aria-labelledby={suggestionsId}>
+          <h3 id={suggestionsId} className="section-title" style={{ fontSize: 15, margin: '0 0 6px' }}>
+            {t('stagesix_sheet.possible_names')}
+          </h3>
+          <p style={{ margin: '0 0 6px' }}>{t('masking.suggestions_help')}</p>
+          <ul style={{ margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' }}>
+            {suggestedNotInRegister.map((name) => (
+              <li key={name} style={{ marginBottom: 6 }}>
+                <button type="button" className="btn-quiet" style={{ minHeight: 40, padding: '6px 12px', fontSize: 15,
+                  display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  disabled={onAddName === undefined} onClick={() => onAddName?.(name)}>
+                  <Icon name="plus" size={16} />
+                  {t('masking.add_to_register', { name })}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {busy && busyReason !== null ? <p role="alert" style={warnStyle}>{busyReason}</p> : null}
       {outOfDate ? (
         <p role="alert" style={warnStyle}>

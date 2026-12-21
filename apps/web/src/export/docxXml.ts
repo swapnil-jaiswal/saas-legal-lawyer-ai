@@ -7,6 +7,7 @@ import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocRun, DocTable } 
 import type { DraftLanguageSettings } from '@arzi/core/signaturesNext';
 import { HINDI_SETTINGS_DATA, parseLanguageSettings } from '@arzi/core/draftLanguage';
 import { definitionFor } from '@arzi/core/buildDocument';
+import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM } from '@arzi/core/pageFormat';
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -561,13 +562,32 @@ function footerPartXml(t: CourtTemplateV1, withPageField = true): string {
 const printsLines = (block: CourtTemplateV1['header']): boolean =>
   block !== null && block.lines.some((line) => line !== '');
 
-// The paper the file is set on: what the document asks for, else the template's default, else its first option.
+// The paper the file is set on: what the document asks for. A document with no stored paper size stays on A4, never
+// the template's default (which is for new documents); else the template's default, else its first option.
 function paperSpec(doc: CaseDocument, t: CourtTemplateV1): PaperSpec | null {
   const options = t.paper.options;
   return options.find((option) => option.size === doc.paperSize)
+    ?? options.find((option) => option.size === 'A4')
     ?? options.find((option) => option.size === t.paper.defaultSize)
     ?? options[0]
     ?? null;
+}
+
+// The margins this file prints with: the document's own override (in mm) when it carries one and the text still has
+// room on the paper, else the template's. The page screen already drops an override that leaves too little room, so
+// this is the last gate: whatever reaches here that fails the same room rule is ignored rather than written, so the
+// file never disagrees with the page note. With no override the template's object is returned untouched.
+function pageMargins(doc: CaseDocument, t: CourtTemplateV1, spec: PaperSpec | null): CourtTemplateV1['margins'] {
+  if (doc.margins === undefined) return t.margins;
+  const merged = { ...t.margins, ...doc.margins };
+  const sides = [merged.topMm, merged.bottomMm, merged.leftMm, merged.rightMm];
+  if (!sides.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) return t.margins;
+  if (spec !== null) {
+    const round2 = (n: number): number => Math.round(n * 100) / 100;
+    if (round2(spec.widthMm - merged.leftMm - merged.rightMm) < MIN_TEXT_WIDTH_MM) return t.margins;
+    if (round2(spec.heightMm - merged.topMm - merged.bottomMm) < MIN_TEXT_HEIGHT_MM) return t.margins;
+  }
+  return merged;
 }
 
 // ECMA-376 asks every page margin element for a gutter, whether or not the template sets one. The template as shipped
@@ -587,7 +607,7 @@ function sectPrXml(doc: CaseDocument, t: CourtTemplateV1, references: readonly s
   const type = settings.continuous ? '<w:type w:val="continuous"/>' : '';
   const pgSz = spec === null ? '' : `<w:pgSz${attr('w:w', twips(spec.widthMm))}${attr('w:h', twips(spec.heightMm))}`
     + `${spec.widthMm > spec.heightMm ? ' w:orient="landscape"' : ''}/>`;
-  const m = t.margins;
+  const m = pageMargins(doc, t, spec);
   const pgMar = `<w:pgMar${attr('w:top', twips(m.topMm))}${attr('w:right', twips(m.rightMm))}`
     + `${attr('w:bottom', twips(m.bottomMm))}${attr('w:left', twips(m.leftMm))}`
     + `${attr('w:header', twips(m.headerMm))}${attr('w:footer', twips(m.footerMm))}`
@@ -701,7 +721,7 @@ function rootRelsXml(custom: boolean): string {
 // typed), the language is the file's own, and created and modified are the time the file was built. The author stays
 // empty: no person's name and no model's name is written here or anywhere else in the package.
 function corePropsXml(doc: CaseDocument, language: DraftLanguageSettings | null): string {
-  const title = definitionFor(doc.document)?.title ?? doc.document;
+  const title = doc.documentTitle ?? definitionFor(doc.document)?.title ?? doc.document;
   const lang = language !== null && language.language === 'hi' ? 'hi-IN' : 'en-IN';
   const time = escapeXml(doc.builtAt);
   return `${XML_DECL}<cp:coreProperties xmlns:cp="${CORE_NS}" xmlns:dc="${DC_NS}" xmlns:dcterms="${DCTERMS_NS}"`
@@ -759,7 +779,8 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
     }
   }
   const spec = paperSpec(doc, t);
-  const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
+  const pageMar = pageMargins(doc, t, spec);
+  const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(pageMar.leftMm) - twips(pageMar.rightMm);
   const memo = classifyMemoParties(doc);
   const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc),
     party: partyParagraphs(doc, memo), partyPrefix: memo.prefixes, particulars: partyParticulars(memo),

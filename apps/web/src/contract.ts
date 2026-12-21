@@ -4,6 +4,7 @@ import type { ErrorCode, HealthResponse, MeResponse } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { PaperChoice } from '@arzi/core/pageFormat';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { MergeDraftsFn, EnforceGroundingFn, GroundExtractionFn, AppendRevisionFn, BuildSectionRequestFn,
   IdentityFromMetaFn, CiteOccurrencesFn, PropositionForFn } from '@arzi/core/signatures';
 import type { OutgoingBodies, ModelResponse, ModelUsage, IkSearchResponse, IkMetaResponse, IkDocResponse,
@@ -14,6 +15,7 @@ import type { SectionSpec } from '@arzi/core/matter';
 import type { extractQuotations } from '@arzi/core/quotation';
 import type * as K from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
+import type { ManualConfirmationEntry } from '@arzi/core/manualCitation';
 import type { DocTypeChoice, T } from './contractNext';
 
 export type RelayResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ErrorCode | 'network'; message: string };
@@ -148,11 +150,11 @@ export interface DraftsListProps { drafts: DraftMeta[]; today: IsoDate; onOpen(i
 export interface NewDraftSetPaper { paper?: PaperChoice; setName: string }
 // docTypeChoices: the definitions the new-draft form offers, in the order given (petition first). Absent or empty: the
 // version 1 form, with no picker and no docType in what onCreate receives. defaultDocType: chosen to begin with; the
-// first choice when absent. setPaperFor: asked again whenever the type changes; a paper picked by the advocate wins
-// over it, and travels in ownPaper so the draft can keep it beside the copy of the set.
-export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId; ownPaper?: PaperSize; draftLanguage?: 'en' | 'hi' }): void;
+// first choice when absent. setPaperFor: asked again whenever the type or court template changes; a paper picked by
+// the advocate wins over it, and travels in ownPaper so the draft can keep it beside the copy of the set.
+export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId; ownPaper?: PaperSize; draftLanguage?: 'en' | 'hi'; templateId?: CourtTemplateId }): void;
   defaultPaperSize?: PaperSize; docTypeChoices?: DocTypeChoice[]; defaultDocType?: DocTypeId; t?: T;
-  setPaperFor?(docType: DocTypeId | undefined): NewDraftSetPaper | null }
+  setPaperFor?(docType: DocTypeId | undefined, templateId?: CourtTemplateId): NewDraftSetPaper | null }
 export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number }>;
   persistence: PersistState; onRequestPersistence(): void }
 // Drive sync for one signed-in account: apps/web/src/app/syncSession.ts exports createSyncSession: CreateSyncSession.
@@ -290,12 +292,15 @@ export interface SectionsScreenProps { catalogue: readonly SectionSpec[]; docume
   hasConfirmedFact?: boolean; onOpenEntry?(): void }
 export interface QuestionsPanelProps { questions: M.Question[]; contradictions: M.Contradiction[]; limit: { total: number; warnRemaining: number } | null;
   onAnswer(id: string, answer: string): void; onDismiss(id: string): void }
+export type ManualConfirmResult = { ok: true } | { ok: false; code: 'ik_listed' | 'failed' }
 export interface AuthoritiesPanelProps { entries: C.AuthorityEntry[]; attribution: IkAttribution | null;
   // The rule the body builder refuses a search with, so the screen can say it instead: false means the register holds
   // no party name, so no query could be masked and no search is offered. Absent: the search box is shown as before.
   registerHasParty?: boolean;
   onSearch(q: string, page: number): Promise<CallResult<IkSearchResponse>>; onAddHit(h: IkSearchHit): Promise<void>;
-  onAddLink(url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode }>; onRemove(authorityId: string): void; onOpen(authorityId: string): void }
+  onAddLink(url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode }>; onRemove(authorityId: string): void; onOpen(authorityId: string): void;
+  // Q5: confirm a judgment that is not on Indian Kanoon by hand. Absent: the manual section is not shown.
+  onManualConfirm?(citation: string, entry: ManualConfirmationEntry): Promise<ManualConfirmResult> | void }
 export interface JudgmentViewerProps { authority: C.Authority; text: string | null;
   status: 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
   passages: C.AuthorityPassage[]; attribution: IkAttribution | null; onMark(start: number, end: number): void;
