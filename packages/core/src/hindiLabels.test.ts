@@ -100,8 +100,7 @@ const matterFor = (id: string, lang: 'en' | 'hi'): MatterBodyV1 => {
     docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', fieldValues, docAnswers,
   } as unknown as MatterBodyV1
 }
-const buildType = (id: string, lang: 'en' | 'hi'): CaseDocument => {
-  const m = matterFor(id, lang)
+const buildMatter = (id: string, m: MatterBodyV1): CaseDocument => {
   const t = tpl()
   let n = 0
   return buildCaseDocument({
@@ -110,6 +109,7 @@ const buildType = (id: string, lang: 'en' | 'hi'): CaseDocument => {
     newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
+const buildType = (id: string, lang: 'en' | 'hi'): CaseDocument => buildMatter(id, matterFor(id, lang))
 const headingsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks.flatMap((b) =>
   (b.kind === 'heading' ? [b.runs.map((r) => r.text).join('')] : [])))
 const allTextsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => texts(s.blocks))
@@ -314,6 +314,41 @@ describe('Hindi buildDocument', () => {
       const expectedHindiSides = EXPECTED_PARTY_LABELS[def.id]!.some((label) => /[\u0900-\u097F]/.test(label))
       if (!expectedHindiSides) {
         for (const wrong of wrongSideWords) expect(body, `${def.id} has no ${wrong}`).not.toContain(wrong)
+      }
+    }
+  })
+
+  it('decides the language of every side label from the document type, not from which party has a name', () => {
+    const variants: Readonly<Record<string, Party[]>> = {
+      'both sides': [party('p1', 'petitioner', 1, 'ज़ोरवन क्विलफ़ेदर'),
+        party('r1', 'respondent', 2, 'तविश कॉर्डल')],
+      'only petitioner': [party('p1', 'petitioner', 1, 'ज़ोरवन क्विलफ़ेदर')],
+      'only respondent': [party('r1', 'respondent', 1, 'तविश कॉर्डल')],
+      'only proforma': [party('pr1', 'proforma_respondent', 1, 'सेलिन वोर्न')],
+      'no party': [],
+    }
+    const englishSideLabels = new Set([
+      'Petitioner', 'Respondent', 'Proforma respondent', '…Petitioner', '…Respondent', '…Proforma Respondent',
+      '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
+      'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
+    ])
+    const hindiSideLine = /…?(?:याचिकाकर्ता|प्रतिवादी|प्रपत्र प्रतिवादी)/
+    for (const def of ALL_DEFINITIONS) {
+      const expected = EXPECTED_PARTY_LABELS[def.id]!
+      const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
+      for (const [variant, parties] of Object.entries(variants)) {
+        const doc = buildMatter(def.id, { ...matterFor(def.id, 'hi'), parties })
+        const lines = allTextsOf(doc)
+        const where = `${def.id} / ${variant}`
+        if (expectedHindi) {
+          for (const line of lines) expect(englishSideLabels.has(line.trim()), `${where}: ${line}`).toBe(false)
+          if (parties.length > 0) expect(lines.some((line) => hindiSideLine.test(line)), where).toBe(true)
+        } else {
+          for (const line of lines) expect(hindiSideLine.test(line), `${where}: ${line}`).toBe(false)
+          if (parties.length > 0 && expected.length > 0) {
+            expect(lines.some((line) => englishSideLabels.has(line.trim())), where).toBe(true)
+          }
+        }
       }
     }
   })
