@@ -98,22 +98,24 @@ describe('orderCitationText', () => {
     expect(orderCitationText(text, order)).toBe(`${liveLaw(2033, 'SC', 123)}; ${scc(2031, 5, 123)}`)
   })
 
-  it('keeps the prose, gaps and suffix around reordered citations', () => {
-    const airCit = air(2032, 'SC', 597)
-    const sccCit = scc(2031, 5, 123)
-    expect(orderCitationText(`Relied on ${airCit} and ${sccCit}.`))
-      .toBe(`Relied on ${sccCit} and ${airCit}.`)
-    expect(orderCitationText(`${airCit} (Heard together) and ${sccCit}.`))
-      .toBe(`${sccCit} (Heard together) and ${airCit}.`)
-  })
-
-  it('reorders citations in place across different separators', () => {
+  // Decision (review Sol #11): prose between citations means they may be different cases, so nothing is reordered.
+  it('leaves a field with prose around or between its citations exactly as typed', () => {
     const airCit = air(2032, 'SC', 597)
     const sccCit = scc(2031, 5, 123)
     const live = liveLaw(2033, 'SC', 123)
-    expect(orderCitationText(`${airCit}, ${live} and ${sccCit}`))
-      .toBe(`${sccCit}, ${live} and ${airCit}`)
-    expect(orderCitationText(`See ${airCit} (Bombay) / ${live}.`))
-      .toBe(`See ${live} (Bombay) / ${airCit}.`)
+    for (const text of [
+      `Relied on ${airCit} and ${sccCit}.`,
+      `${airCit} (Heard together) and ${sccCit}.`,
+      `${airCit}, ${live} and ${sccCit}`,
+      `See ${airCit} (Bombay) / ${live}.`,
+    ]) expect(orderCitationText(text)).toBe(text)
+  })
+
+  it('reorders a plain run across the separators ";" "," and "="', () => {
+    const airCit = air(2032, 'SC', 597)
+    const sccCit = scc(2031, 5, 123)
+    const live = liveLaw(2033, 'SC', 123)
+    expect(orderCitationText(`${airCit}, ${live}; ${sccCit}`)).toBe(`${sccCit}, ${live}; ${airCit}`)
+    expect(orderCitationText(`${airCit} = ${sccCit}`)).toBe(`${sccCit} = ${airCit}`)
   })
 })

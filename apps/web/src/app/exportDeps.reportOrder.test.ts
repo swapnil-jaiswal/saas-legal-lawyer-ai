@@ -33,4 +33,15 @@ describe('orderMatterCitations', () => {
       .toBe(`${liveLaw}; ${scc}; ${air}`);
     expect(orderMatterCitations(matterWith(ndps)).authorities[0]?.authority.citation).toBe(ndps);
   });
+
+  // Decision (review Sol #11): prose between citations means different cases, so the printed field stays as typed.
+  it('leaves a citation field with prose, Hindi or emoji exactly as typed', () => {
+    for (const text of [
+      `Follow ${air}; distinguish ${scc}`,
+      `${air} (followed) and ${scc} 😀`,
+      `सुनवाई ${air}, ${scc} पर भरोसा`,
+    ]) {
+      expect(orderMatterCitations(matterWith(text)).authorities[0]?.authority.citation).toBe(text);
+    }
+  });
 });
