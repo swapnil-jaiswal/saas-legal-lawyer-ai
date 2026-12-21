@@ -300,11 +300,12 @@ const outcomeOf = (text: string, passages: Passages): Expect => {
 
 // A busy machine slows every run by a factor, so the growth from a small text to a large one is the signal, and the
 // fastest of several runs of each is the measurement. Sixteen times the sentences take about sixteen times as long in a
-// linear index and up to 256 times in one that rescans from every stop: 40 times lies well clear of both. Small and
+// linear index and up to 256 times in one that rescans from every stop. Shorter texts hide a rescan behind the
+// ordinary work, so the texts are long and the limit is 30 times. Small and
 // large runs take turns, so a busy spell falls on both. The ceiling catches an index that is slow at every size.
-const SMALL_SENTENCES = 1_000;
-const LARGE_SENTENCES = 16_000;
-const ROUNDS = 7;
+const SMALL_SENTENCES = 4_000;
+const LARGE_SENTENCES = 64_000;
+const ROUNDS = 5;
 const CEILING_MS = 10_000;
 const LINEAR_TEST_TIMEOUT_MS = 60_000;
 const expectLinearIndexing = (unit: string): void => {
@@ -324,7 +325,7 @@ const expectLinearIndexing = (unit: string): void => {
     large = Math.min(large, timed(largeText));
   }
   const measured = `${LARGE_SENTENCES} sentences took ${large.toFixed(1)} ms against ${small.toFixed(1)} ms for ${SMALL_SENTENCES}`;
-  expect(large, measured).toBeLessThanOrEqual(40 * Math.max(small, 0.5) + 50);
+  expect(large, measured).toBeLessThanOrEqual(30 * Math.max(small, 0.5) + 50);
   expect(large, measured).toBeLessThan(CEILING_MS);
 };
 
@@ -344,7 +345,7 @@ describe('quotation rules table', () => {
     expect(compareQuotation('[T]he order was void', 'The order was void').exact).toBe(true);
     expect(compareQuotation('the order was notic[e]', 'the order was notice').exact).toBe(true);
   });
-  it('indexes 1,000 and 16,000 repeated sentences in linear time (R7)', () => {
+  it('indexes 4,000 and 64,000 repeated sentences in linear time (R7)', () => {
     const unit = `The Court held “Notice is required.” {{cite:a1#p1}} The Court agreed. `;
     expectLinearIndexing(unit);
   }, LINEAR_TEST_TIMEOUT_MS);
@@ -360,7 +361,7 @@ describe('quotation rules table', () => {
     indexDraftQuotations(text);
     expect(performance.now() - started).toBeLessThan(1000);
   });
-  it('reads 1,000 and 16,000 sentences with years, apostrophes and brackets in linear time', () => {
+  it('reads 4,000 and 64,000 sentences with years, apostrophes and brackets in linear time', () => {
     const unit = `In '24 the landlords' “notice [to quit] served” was upheld. `;
     expectLinearIndexing(unit);
   }, LINEAR_TEST_TIMEOUT_MS);
