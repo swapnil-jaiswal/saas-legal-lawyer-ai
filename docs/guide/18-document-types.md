@@ -80,7 +80,9 @@ An application, an appeal and a notice ask one question more than a petition. Th
 
 The answer prints as a centred line under the case number in the cause title. In a notice it prints under the opening heading. The line carries the word UNDER and then your answer and the app never supplies a provision itself.
 
-If the answer is empty, the "Check and download" stage holds the file back. The check names the missing provision and asks you to enter it. That is a block, not a warning.
+The stay application asks for it too, but its box can stay empty. An empty box prints no line and does not hold the download back.
+
+If the answer is empty, the "Check and download" stage holds the file back. The check names the missing provision and asks you to enter it. That is a block, not a warning. The blocked row has a repair button that opens the "Brief" step "Questions about the case" and puts the cursor in the box.
 
 ## Appeals: the court fee and the other particulars
 

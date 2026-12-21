@@ -48,6 +48,10 @@ The app does not check the provision you name. It does not fill in a section, an
 
 For an application, an appeal and a notice other than the stay application, an empty box holds the file back. On the "Check and download" stage the row "Filed under" is marked "Blocked". The screen says "The provision this document is filed under is not filled in. Enter it in Filed under, then export again.".
 
+The blocked row has a repair button. On the checks list it reads "Fix this in Brief". In the red panel at the top it reads Repair in Brief. Press it and the app opens the "Brief" stage, opens the step "Questions about the case", scrolls to the box and puts the cursor in it.
+
+A blocked "Required answers" row has the same repair button. Press it and the app opens that step and puts the cursor in the first empty answer named in the row.
+
 Fill the box in the "Brief" stage and then export again.
 
 Next: [the counter affidavit](24-counter-affidavit.md).
