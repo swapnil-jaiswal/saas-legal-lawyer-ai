@@ -1266,11 +1266,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize ?? 'A4');
   // The margin overrides live in DraftMeta beside the paper, in inches, one per document (petition and stay each have
   // their own); a draft saved with the one shared value reads it for both. No entry means the court default.
-  const [marginStore, setMarginStore] = useState<MarginStore>(() => ({
+  const initialMargins = (): MarginStore => ({
     ...(initial.meta.margins === undefined ? {} : { margins: initial.meta.margins }),
     ...(initial.meta.marginsByDoc === undefined ? {} : { marginsByDoc: initial.meta.marginsByDoc }),
-  }));
+  });
+  // The field store keeps the typed margins, including a change whose save failed, while savedMarginStore holds only
+  // the margins that a stored record holds: the download and its PDF page read the saved store alone.
+  const [marginStore, setMarginStore] = useState<MarginStore>(initialMargins);
+  const [savedMarginStore, setSavedMarginStore] = useState<MarginStore>(initialMargins);
   const marginOverride = useMemo(() => marginsForDocument(marginStore, document), [marginStore, document]);
+  const savedMarginOverride = useMemo(() => marginsForDocument(savedMarginStore, document),
+    [savedMarginStore, document]);
   // The local margin edits, serialized: each write takes a number, and a pending count says a write is in flight.
   // A reload raced by a margin write (the write flushes the body first, and that save moves storedVersions) must not
   // put the older stored margins back over the optimizer value the advocate just typed.
@@ -1279,7 +1285,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Per-document write numbers: the newest write for a document alone decides its alert, and a success on one
   // document never hides a real failure on the other.
   const marginSeqByDoc = useRef<Record<string, number>>({});
+  // Per-document numbers for the last stored record taken up, so an older write that lands late never overwrites the
+  // saved margins of a newer one. The pending promise per document lets Download wait for a running save.
+  const marginSavedSeqByDoc = useRef<Record<string, number>>({});
+  const pendingMarginByDoc = useRef<Record<string, Promise<void> | undefined>>({});
   const mountedRef = useRef(true);
+  const marginErrorByDocRef = useRef<Partial<Record<string, boolean>>>({});
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -1296,9 +1307,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // A margin write started or is still running after this read began: that edit is newer than this record, so
       // the write itself republishes the stored margins when it lands.
       if (marginPending.current > 0 || marginWriteSeq.current !== seqAtStart) return;
-      setMarginStore({
+      const stored: MarginStore = {
         ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
         ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
+      };
+      setSavedMarginStore(stored);
+      setMarginStore((current) => {
+        // A document whose newest save failed keeps its typed number on the screen, never the older stored value.
+        let next = stored;
+        for (const [docId, failed] of Object.entries(marginErrorByDocRef.current)) {
+          if (failed === true) next = withDocumentMargins(next, docId, marginsForDocument(current, docId));
+        }
+        return next;
       });
     }).catch(() => undefined);
     return () => {
@@ -1306,11 +1326,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     };
   }, [store, initial.meta.id, p.storedVersions]);
   // Stored sides outside 0.25 to 3 inches: the settings name them, since the court default is used for them.
-  const marginNotes = useMemo(() => storedMarginsOutOfRange(marginStore, document).map((side) => side.inches),
-    [marginStore, document]);
+  const marginNotes = useMemo(() => storedMarginsOutOfRange(savedMarginStore, document).map((side) => side.inches),
+    [savedMarginStore, document]);
   // True for a document when its newest margin write could not be stored; the fields keep the typed value and the
   // panel says so.
   const [marginErrorByDoc, setMarginErrorByDoc] = useState<Partial<Record<string, boolean>>>({});
+  marginErrorByDocRef.current = marginErrorByDoc;
   const [backupNote, setBackupNote] = useState(false);
   const { unreadable } = autosave;
 
@@ -1576,6 +1597,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     () => createMarginWriter({ store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now }),
     [store, autosave.recordId, autosave.flush, deviceId, now],
   );
+  // Download waits for a margin save that is still running, then uses what really landed. rawOnExport ref always
+  // holds the newest export action, whose margins come from the render after the saved store was updated.
+  const rawOnExportRef = useRef<(() => void) | null>(null);
+  const exportWaitingRef = useRef(false);
+  const exportWakeRef = useRef(false);
+  const [marginExportTick, setMarginExportTick] = useState(0);
+  useEffect(() => {
+    if (!exportWakeRef.current) return;
+    exportWakeRef.current = false;
+    rawOnExportRef.current?.();
+  }, [marginExportTick]);
   const writeMargins = useCallback((next: MarginOverride | null): void => {
     // The document is read when the margins are typed, so a later switch of paper cannot move the write.
     const target = document;
@@ -1583,11 +1615,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const seq = (seqByDoc[target] ?? 0) + 1;
     seqByDoc[target] = seq;
     marginWriteSeq.current += 1;
-    const writeSeq = marginWriteSeq.current;
     marginPending.current += 1;
     setMarginStore((current) => withDocumentMargins(current, target, next));
     setMarginErrorByDoc((current) => (current[target] === true ? { ...current, [target]: false } : current));
-    void marginWriter.write(target, next).then(({ saved, record }) => {
+    const tracked = marginWriter.write(target, next).then(({ saved, record }) => {
       marginPending.current -= 1;
       if (!mountedRef.current) return;
       // An older write's late failure or success changes nothing; the newest write for this document decides its
@@ -1600,17 +1631,53 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       }
       if (!saved) return;
       if (record === null) return;
-      // The latest edit wins: only the write that is still the newest one republishes what the store holds, and the
-      // drafts list is told, so its versions follow the stored record.
-      if (writeSeq === marginWriteSeq.current) {
-        setMarginStore({
-          ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
-          ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
-        });
+      // The stored margins of this document are updated for every landed success, in write order (the newest success
+      // decides what is stored), while only the write still newest for this document changes the field value.
+      const targetSaved = marginsForDocument(record.meta, target);
+      const savedSeq = marginSavedSeqByDoc.current[target] ?? 0;
+      if (seq >= savedSeq) {
+        marginSavedSeqByDoc.current[target] = seq;
+        setSavedMarginStore((current) => withDocumentMargins(current, target, targetSaved));
+      }
+      if (seq === marginSeqByDoc.current[target]) {
+        setMarginStore((current) => withDocumentMargins(current, target, targetSaved));
       }
       onStoredRef.current?.();
     });
+    pendingMarginByDoc.current[target] = tracked;
+    void tracked.finally(() => {
+      if (pendingMarginByDoc.current[target] === tracked) delete pendingMarginByDoc.current[target];
+    });
   }, [marginWriter, document]);
+  // A download reads the last saved margins. If a save for this document is running, it waits for that write and any
+  // newer write to settle, then starts the export with the outcome.
+  const requestExport = useCallback((): void => {
+    const documentId = document;
+    const run = async (): Promise<void> => {
+      if (exportWaitingRef.current) return;
+      const first = pendingMarginByDoc.current[documentId];
+      if (first === undefined) {
+        rawOnExportRef.current?.();
+        return;
+      }
+      exportWaitingRef.current = true;
+      try {
+        let pending = first;
+        while (pending !== undefined) {
+          await pending.catch(() => undefined);
+          const next = pendingMarginByDoc.current[documentId];
+          if (next === pending) break;
+          pending = next;
+        }
+      } finally {
+        exportWaitingRef.current = false;
+      }
+      if (!mountedRef.current) return;
+      exportWakeRef.current = true;
+      setMarginExportTick((count) => count + 1);
+    };
+    void run();
+  }, [document]);
 
   // With page settings, the paper select and the draft's own paper are kept in step (decision 8): a choice here is
   // written into the body as this draft's own paper too. Without page settings nothing of the body changes.
@@ -1681,11 +1748,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       parts: (document: CaseDocument, template: CourtTemplateV1) => buildDocxParts(document, template, draftSettings) };
   }, [draftSettings]);
 
-  const exporter = useExport({
+  const rawExporter = useExport({
     matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
     // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
-    paperSize, onPaperSize, margins: marginOverride, onMargins: writeMargins,
+    paperSize, onPaperSize, margins: savedMarginOverride, onMargins: writeMargins,
     citationGate: authorities.gateFor(document), importPending: importer.open,
     importWaiting: importer.pending,
     // The citations the advocate checked himself, so the download checks say who checked them and the court paper
@@ -1693,6 +1760,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     selfCheckedCitations: authorities.selfCheckedCitations,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
   });
+  // The fields and the alert follow the typed store; the download and its PDF page read the saved store inside
+  // useExport, and Download waits for any margin save still running before it starts.
+  rawOnExportRef.current = rawExporter.onExport;
+  const exporter: ExportState = { ...rawExporter, margins: marginOverride, onExport: requestExport };
 
   // The annexure warnings of this draft, and the details the advocate records: the rules are the ones this device
   // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
