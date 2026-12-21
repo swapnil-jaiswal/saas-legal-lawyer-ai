@@ -25,9 +25,39 @@ const KIND_LABEL: Record<BonusKind, string> = {
 
 export const kindLabel = (kind: BonusKind): string => KIND_LABEL[kind];
 
-/** A count in its own unit: micro-USD as dollars, everything else as a plain number. */
+/** Micro-USD as dollars. An amount under one cent keeps its small digits, so it never reads as $0.00. */
+export const dollars = (micro: number): string =>
+  micro > 0 && micro < 10_000
+    ? `$${(micro / 1_000_000).toFixed(6).replace(/0+$/, '')}`
+    : `$${(micro / 1_000_000).toFixed(2)}`;
+
+/** A count in its own unit: micro-USD as dollars, everything else as a plain number (unitSuffix names seconds). */
 export const formatCount = (kind: BonusKind, value: number): string =>
-  kind === 'ikMicroUsd' ? `$${(value / 1_000_000).toFixed(2)}` : String(value);
+  kind === 'ikMicroUsd' ? dollars(value) : String(value);
+
+/** ` s` after a figure in seconds, nothing after the others. */
+export const unitSuffix = (kind: BonusKind): string => (kind === 'dictationSeconds' ? ' s' : '');
+
+/** An extra as the change log says it: `5 drafts`, `$1.00 of Indian Kanoon spend`. */
+export const extraText = (kind: BonusKind, amount: number): string => {
+  switch (kind) {
+    case 'drafts':
+      return amount === 1 ? '1 draft' : `${amount} drafts`;
+    case 'summaryReview':
+      return amount === 1 ? '1 summary review' : `${amount} summary reviews`;
+    case 'ikMicroUsd':
+      return `${formatCount(kind, amount)} of Indian Kanoon spend`;
+    case 'dictationSeconds':
+      return amount === 1 ? '1 second of dictation' : `${amount} seconds of dictation`;
+  }
+};
+
+/** The unit of the extra amount typed in the drawer, for the kinds where a bare number would mislead. */
+export const amountHint = (kind: BonusKind): string | null => {
+  if (kind === 'ikMicroUsd') return 'In micro-USD: 1000000 is $1.00.';
+  if (kind === 'dictationSeconds') return 'In seconds: 60 is one minute.';
+  return null;
+};
 
 const REFUSAL_LABEL: Record<NonNullable<RefusedBy>, string> = {
   paused: 'Paused',
