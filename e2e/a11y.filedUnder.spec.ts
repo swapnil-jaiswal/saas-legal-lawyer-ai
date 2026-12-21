@@ -296,7 +296,6 @@ test('Filed under in Hindi: empty, filled and the blocking message on export (12
 });
 
 test('the blocked Filed under row offers a keyboard route to its field (1280px)', async ({ page }) => {
-  test.fail(true, 'ExportChecks.tsx REPAIR_TARGET omits filed_under_missing, so its blocked row has no repair control');
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1280, height: 860 });
   const world = await fakeWorld(page);
@@ -307,5 +306,10 @@ test('the blocked Filed under row offers a keyboard route to its field (1280px)'
   const screen = await exportScreen(page);
   const blockedRow = screen.checks.locator(':scope > li').filter({ hasText: 'Filed under' });
   await expect(blockedRow).toBeVisible();
-  await expect(blockedRow.getByRole('button')).not.toHaveCount(0);
+  const repair = blockedRow.getByRole('button', { name: 'Fix this in Brief' });
+  await expect(repair).toBeVisible();
+  await repair.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Filed under (section, order or rule, and the Act)')).toBeFocused();
 });

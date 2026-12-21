@@ -201,6 +201,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   impugned_order_missing: 'entry',
   required_answer_missing: 'sections',
   party_role_missing: 'entry',
+  filed_under_missing: 'entry',
 };
 
 /**
@@ -230,6 +231,48 @@ export const repairOf = (id: ExportGateItemId): Repair | undefined => {
   const target = REPAIR_TARGET[id];
   if (target === undefined) return undefined;
   return { target, fold: target === 'entry' ? REPAIR_FOLD[id] : undefined };
+};
+
+/**
+ * The Filed under question lives on the Questions about the case step of Brief. Opening Brief shows that step (or
+ * its fold on a phone), scrolls to its box and puts the keyboard there, so the repair press always lands on it.
+ */
+const focusFiledUnder = (t: T): void => {
+  const tryFocus = (attempt: number): void => {
+    const pane = globalThis.document.getElementById('step-questions');
+    if (pane !== null) {
+      const label = pane.querySelector<HTMLLabelElement>('label[for$="-filed_under"]');
+      const byLabel = label === null || label.htmlFor === '' ? null : globalThis.document.getElementById(label.htmlFor);
+      const field = byLabel instanceof HTMLElement
+        ? byLabel
+        : pane.querySelector<HTMLElement>('textarea[id$="-filed_under"], input[id$="-filed_under"]');
+      if (field !== null && pane.closest('[hidden]') === null) {
+        if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
+        field.focus();
+        return;
+      }
+      const foldButton = globalThis.document.getElementById('step-questions-fold-button');
+      if (foldButton instanceof HTMLElement && foldButton.getAttribute('aria-expanded') === 'false') {
+        foldButton.click();
+      }
+      const rail = globalThis.document.querySelector('.entry-steps__rail');
+      if (rail !== null) {
+        const title = t('stagesix_brief.step.questions');
+        const row = Array.from(rail.querySelectorAll<HTMLElement>('button')).find((button) =>
+          (button.querySelector('.entry-steps__rail-name')?.textContent ?? '').trim() === title);
+        if (row !== undefined && row.getAttribute('aria-current') !== 'step') row.click();
+      }
+    }
+    if (attempt > 0) globalThis.setTimeout(() => { tryFocus(attempt - 1); }, 0);
+  };
+  globalThis.setTimeout(() => { tryFocus(10); }, 0);
+};
+
+const runRepair = (itemId: ExportGateItemId, repair: Repair,
+  onRepair: (target: string, fold?: string) => void, t: T): void => {
+  if (repair.fold === undefined) onRepair(repair.target);
+  else onRepair(repair.target, repair.fold);
+  if (itemId === 'filed_under_missing') focusFiledUnder(t);
 };
 
 const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
@@ -321,7 +364,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
         <button
           type="button"
           style={linkButtonStyle}
-          onClick={() => { if (repair.fold === undefined) onRepair(repair.target); else onRepair(repair.target, repair.fold); }}
+          onClick={() => { runRepair(item.id, repair, onRepair, t); }}
         >
           {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
         </button>
@@ -420,7 +463,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
                 <button
                   type="button"
                   style={repairButtonStyle}
-                  onClick={() => { if (repair.fold === undefined) onRepair(repair.target); else onRepair(repair.target, repair.fold); }}
+                  onClick={() => { runRepair(item.id, repair, onRepair, t); }}
                 >
                   {t('design_m.repair_in', { tab: t(`workspace.tab.${repair.target}`) })}
                 </button>
