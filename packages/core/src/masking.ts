@@ -1286,16 +1286,19 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
 // a section list, case number, amount in rupees, paise sum or date-plus-diary-number stay in clear.
 const PHONE_CUE = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|call|dial|number|no\.?|ph\.?)\s*[:#=.-]?\s*(?:at\s+|on\s+|is\s+)?$/iu;
 const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
-const AMOUNT_CUE = /(?:₹|\b(?:inr|rs\.?|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|paid|payable|drawn|cheque|check)\s*(?:of\s+|for\s+|is\s+)?)$/iu;
-const DATE_TEXT = /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/u;
+const AMOUNT_CUE = /(?:₹\s*|\b(?:inr|rs|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|payable|drawn|cheque|check)\b\.?\s*(?:of\s+|for\s+|is\s+)?)$/iu;
+// A date stands on its own: a dotted mobile's inner groups ("76.54.32") are no date, and a date written before a
+// dotted group ("98.76.54.32") is part of a longer dotted number.
+const DATE_TEXT = /(?<![\d./-])(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\b(?![./-]\d)/u;
 const legalNumberAt = (text: string, at: number, match: string): boolean => {
   const before = text.slice(Math.max(0, at - 40), at);
   if (LEGAL_NUMBER_CUE.test(before)) return true;
   if (PHONE_CUE.test(before)) return false;
   if (AMOUNT_CUE.test(before)) return true;
   if (DATE_TEXT.test(match)) return true;
-  // A sum written with paise: "60000000.00" is ten digits across a decimal point, never a telephone.
-  if (/\.\d{2}$/u.test(match)) return true;
+  // A sum written with paise: "60000000.00" is ten digits across one decimal point, never a telephone. A dotted
+  // mobile ("98.76.54.32.10") has more than one dot and is no such sum.
+  if (/^\d+\.\d{2}$/u.test(match)) return true;
   // A list of sections or dates joined by slashes: every group is one or two digits ("65/66/67/72/79").
   if (match.includes('/')) {
     const groups = match.split('/').map((part) => part.replace(/\D/gu, '')).filter((part) => part !== '');

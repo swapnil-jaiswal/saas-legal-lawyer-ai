@@ -17,6 +17,11 @@ const DASH = ['98765', '43210'].join('-');
 const LAND_011 = ['011', '2345', '6789'].join(' ');
 const LAND_022 = ['022', '23456789'].join('-');
 const LAND_BARE = ['011', '23456789'].join('');
+const DOTTED = ['98', '76', '54', '32', '10'].join('.');
+const DOT_PAIR = ['98765', '43210'].join('.');
+const GLUED = ['paid', MOBILE].join('');
+const PAID_RANGE_RS = `Paid ${DASH} Rs`;
+const DATE_DOTTED = ['21', '12', '2026'].join('.');
 
 describe('personal number runs leave legal text alone', () => {
   const legal = [
@@ -25,6 +30,11 @@ describe('personal number runs leave legal text alone', () => {
     `The claim is INR ${AMOUNT_PAISE} in all`,
     `Order dated ${DATE_DIARY} was passed`,
     `Order dated ${DATE_PLAIN} was passed`,
+    `Order dated ${DATE_DOTTED} was passed`,
+    `The fee is Rs. ${MOBILE} in all`,
+    `The fee is ₹${MOBILE} in all`,
+    `Case No. ${DOTTED} is listed`,
+    `Diary No. ${DOT_PAIR} is listed`,
     'Section 151 CPC applies',
     'Negotiable Instruments Act is invoked',
   ];
@@ -43,12 +53,25 @@ describe('personal number runs leave legal text alone', () => {
     [`Call ${LAND_011} now`, '01123456789'],
     [`Call ${LAND_022} now`, '02223456789'],
     [`Call ${LAND_BARE} now`, '01123456789'],
+    [`Call ${DOTTED} now`, MOBILE],
+    [`Call ${DOT_PAIR} now`, MOBILE],
+    [GLUED, MOBILE],
+    [PAID_RANGE_RS, MOBILE],
   ];
   for (const [text, digits] of phones) {
     it(`still finds the phone number in "${text}"`, () => {
       expect(personalNumberRuns(text)).toContain(digits);
     });
   }
+
+  it.each([[DOTTED, DOTTED], [DOT_PAIR, DOT_PAIR], [GLUED, MOBILE], [PAID_RANGE_RS, DASH]])(
+    'hides the spelling in "%s"', (text, spelling) => {
+      expect(personalContactRuns(text)).toContain(spelling);
+      const map: MaskMap = { entries: personalContactRuns(text).map((raw, at) => ({ original: raw, token: `[[PARTY_${String(at + 1)}]]`, hidden: true })) };
+      const masked = maskDeep({ text }, map) as { text: string };
+      expect(masked.text).not.toContain(spelling);
+      expect((unmaskDeep(masked, map) as { text: string }).text).toBe(text);
+    });
 
   it('finds an email address as typed', () => {
     expect(personalContactRuns(`Write to ${EMAIL} today`)).toEqual([EMAIL]);
