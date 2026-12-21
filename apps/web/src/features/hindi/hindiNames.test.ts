@@ -41,3 +41,12 @@ describe('the names suggested in Devanagari text', () => {
     expect(suggestHindiNames('😀 कमला देवि 😀')).toEqual(['कमला देवि'])
   })
 })
+
+describe('a Hindi date is never a name', () => {
+  it.each(['उसे ३ मार्च २०३१ को हटाया गया।', 'दिनांक ५ जून २०३०', 'जुलाई २०२९ में', '12 अगस्त 2028 को', '१२ फ़रवरी २०२७ से'])(
+    'offers nothing for %s', (text) => { expect(suggestHindiNames(text)).toEqual([]) })
+  it('still offers a name that stands beside a date', () => {
+    expect(suggestHindiNames('३ मार्च २०३१ को रमेश वर्मा ने')).toEqual(['रमेश वर्मा'])
+    expect(suggestHindiNames('रमेश वर्मा ३ मार्च २०३१')).toEqual(['रमेश वर्मा'])
+  })
+})

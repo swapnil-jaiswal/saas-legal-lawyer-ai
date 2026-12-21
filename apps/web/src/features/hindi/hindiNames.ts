@@ -34,14 +34,19 @@ const COMMON: ReadonlySet<string> = new Set([
   'आरोप', 'बयान', 'अनुरोध', 'निवेदन', 'प्रस्तुत', 'प्रभाव', 'तथ्य', 'पत्र', 'जवाब', 'सवाल', 'उत्तर', 'प्रश्न',
 ])
 
+/** The Hindi months, in both common spellings. Beside a number a month is part of a date, never of a name. */
+const MONTHS: ReadonlySet<string> = new Set(['जनवरी', 'फ़रवरी', 'फरवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त',
+  'सितंबर', 'सितम्बर', 'अक्टूबर', 'अक्तूबर', 'नवंबर', 'नवम्बर', 'दिसंबर', 'दिसम्बर'].map(compareForm))
+const HOLDS_DIGIT = /\p{Nd}/u
+
 const DEVANAGARI_WORD = /^[\p{Script=Devanagari}\p{M}]+$/u
 const ONE_WORD = /^[\p{Script=Devanagari}\p{M}]$/u
 const SPACE_BETWEEN = /^[ \t\u00A0]+$/u
 const LONGEST_RUN = 4
 
-/** True when the text of a word is Devanagari letters and their marks, and not a common word of a petition. */
+/** True when the text of a word is Devanagari letters and their marks, holds no digit (२०३१ is a year), and is not a common word of a petition. */
 const isNameWord = (word: string): boolean =>
-  DEVANAGARI_WORD.test(word) && ONE_WORD.test(word) === false && COMMON.has(compareForm(word)) === false
+  DEVANAGARI_WORD.test(word) && HOLDS_DIGIT.test(word) === false && ONE_WORD.test(word) === false && COMMON.has(compareForm(word)) === false
 
 /**
  * The runs of Devanagari words that may be names, in the order they stand in the text. A run of one word is not a
@@ -66,10 +71,13 @@ export const suggestHindiNames = (text: string): string[] => {
     suggested.push(name)
   }
 
-  for (const match of source.matchAll(/\S+/gu)) {
+  const words = [...source.matchAll(/\S+/gu)]
+  const isNumber = (at: number): boolean => HOLDS_DIGIT.test(words[at]?.[0] ?? '')
+  for (const [index, match] of words.entries()) {
     const word = match[0]
     const at = match.index ?? 0
-    if (isNameWord(word) === false) {
+    const dateMonth = MONTHS.has(compareForm(word)) && (isNumber(index - 1) || isNumber(index + 1))
+    if (isNameWord(word) === false || dateMonth) {
       flush()
       continue
     }
