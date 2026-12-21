@@ -466,9 +466,16 @@ function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] 
 // An appeal needs its impugned order or decree ticked in the annexure list: the index and the PDF put it first. An old
 // draft has no tick, and the description is never read to guess one. The detail is a fixed label, never matter text.
 const IMPUGNED_DETAIL = 'Impugned order or decree';
-function impugnedOrderGaps(m: MatterBodyV1, document: DocumentId): string[] {
-  return requiresImpugnedAnnexure(document) && impugnedAnnexuresOf(document, m.annexures).length === 0
-    ? [IMPUGNED_DETAIL] : [];
+function impugnedOrderGaps(m: MatterBodyV1, document: DocumentId, report: AnnexureReport): string[] {
+  if (!requiresImpugnedAnnexure(document)) return [];
+  const ticked = impugnedAnnexuresOf(document, m.annexures);
+  // A tick that points at an annexure with no copy attached is no impugned order in the file: the report and the
+  // draft's own flag are both read, so neither a stale tick nor a stale report can let the appeal through.
+  const reportedMissing = new Set(report.items
+    .filter((item) => item.status === 'not_attached' && item.annexureId !== null)
+    .map((item) => item.annexureId));
+  const attached = ticked.some((annexure) => annexure.attached === true && !reportedMissing.has(annexure.id));
+  return attached ? [] : [IMPUGNED_DETAIL];
 }
 
 // A required particular of an appeal that the advocate has not stated: the court fee on the memo of appeal. The
@@ -537,7 +544,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   // personally lifts the block in a paragraph only, and the item then says where it stands.
   const citations = citationReport(input.matter, document, input.template, input.selfCheckedCitations ?? []);
   const annexures = annexureGaps(input.annexures);
-  const impugned = impugnedOrderGaps(input.matter, document);
+  const impugned = impugnedOrderGaps(input.matter, document, input.annexures);
   const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
   const partyRoles = partyRoleRepairs(input.matter);

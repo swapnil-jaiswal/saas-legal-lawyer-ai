@@ -3,6 +3,7 @@
 import { HINDI_ERA } from './hindiEra';
 import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
+import { TEMPLATE_PLACEHOLDERS } from './courtFormat';
 import type { IsoDate } from './types';
 import { revisionInForce } from './sections';
 import type { ResolvedSlot } from './doctype';
@@ -11,6 +12,8 @@ import { definitionFor, printsIndex } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted } from './filingChoices';
 import { listsAnnexures, listedAnnexures } from './indexPlan';
 import { appealParticularsView } from './doctypes/appeals';
+import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
+import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
@@ -228,6 +231,30 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       out.push({ place: `Appeal particulars, ${row.key}`, section: 'Appeal particulars', text: row.value,
         sectionId: 'memo_of_parties', itemId: row.key, checked: false });
     }
+  }
+
+  // The provision the document is filed under prints as the centred UNDER line, so its answer is matter text the
+  // checks read like any other. An empty optional stay answer prints no line and is no text of the file.
+  if (definition !== null && asksFiledUnder(definition)) {
+    const filedUnder = filedUnderAnswer(m, definition);
+    if (filedUnder !== '') {
+      out.push({ place: 'Filed under, provision', section: 'Filed under', text: filedUnder,
+        sectionId: 'filed_under', itemId: 'filed_under', checked: false });
+    }
+  }
+
+  // The stay title's editable lines print in the stay file: the draft's own override when one is stored, else the
+  // template's lines. A known template placeholder is filled by the builder, so it is not a literal the checks read;
+  // anything else in the line is matter text and is read as it stands.
+  if (holdsPart('stay_title')) {
+    const knownPlaceholder = new RegExp(`\\{\\{\\s*(?:${TEMPLATE_PLACEHOLDERS.map((token) => token.slice(2, -2)).join('|')})\\s*\\}\\}`, 'g');
+    const lines = readStayTitleOverride(m)?.lines ?? template?.parts?.stayTitle.lines ?? [];
+    lines.forEach((line, at) => {
+      const text = line.replace(knownPlaceholder, ' ').trim();
+      if (text === '') return;
+      out.push({ place: `Stay title, line ${String(at + 1)}`, section: 'Stay title', text,
+        sectionId: 'stay_title', itemId: `stay_title_line_${String(at + 1)}`, checked: false });
+    });
   }
 
   // The index lists one row per annexure: its label, its description and, where the template has the column, its date.
