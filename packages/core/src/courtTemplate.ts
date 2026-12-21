@@ -77,6 +77,7 @@ function blockAlign(out: string[], path: string, v: unknown): void {
 function placeholderText(out: string[], path: string, v: unknown): void {
   if (!isStr(v)) { out.push(fault(path, 'not a string')); return; }
   const unknown = [...v.matchAll(/\{\{[^{}]*\}\}/g)].map((m) => m[0])
+    .map((token) => token.replace(/^\{\{\s*/, '{{').replace(/\s*\}\}$/, '}}'))
     .some((token) => !TEMPLATE_PLACEHOLDERS.includes(token as TemplatePlaceholder));
   if (unknown) out.push(fault(path, 'unknown placeholder'));
 }

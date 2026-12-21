@@ -86,10 +86,11 @@ export const leftoverPlaceholders = (text: string): PlaceholderKind[] => {
   if (CITATION_REMOVED.test(text)) add('citation_removed');
   const pairs = text.replace(CITATION_REMOVED_ALL, ' ');
   for (const match of pairs.matchAll(TOKEN_PAIR)) if (!SETTLED_PAIR.test(match[0])) add('marker');
-  if (new RegExp(HALF_TOKEN.source).test(pairs.replace(TOKEN_PAIR, ' '))) add('marker');
+  const outsidePairs = pairs.replace(TOKEN_PAIR, ' ');
+  if (new RegExp(HALF_TOKEN.source).test(outsidePairs)) add('marker');
   // A single-brace placeholder such as "{ court }" is printed as it stands by the builder, so it is reported too.
   // A lone brace, a bracketed word ("[sic]") and a numbered list mark ("(1)") never match this shape.
-  if (SINGLE_PLACEHOLDER.test(pairs)) add('marker');
+  if (SINGLE_PLACEHOLDER.test(outsidePairs)) add('marker');
   return kinds;
 };
 
