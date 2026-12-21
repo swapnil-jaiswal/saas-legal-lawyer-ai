@@ -65,7 +65,7 @@ describe('POST /v1/reading', () => {
     const r = await run(s)
     expect(r.status).toBe(200)
     expect(s.docLedger.claimDoc).toHaveBeenCalledTimes(1)
-    expect(s.docLedger.claimDoc.mock.calls[0]?.[2]).toEqual({ docId: DOC, purpose: 'read', maxCostMicroUsd: 5000, pages: [1] })
+    expect(s.docLedger.claimDoc.mock.calls[0]?.[2]).toEqual({ docId: DOC, purpose: 'read', maxCostMicroUsd: 5000, pages: [1], paper: 'summary' })
     expect(s.deps.prompts.get).toHaveBeenCalledWith('reading.summary')
     const call = vi.mocked(s.deps.callAnthropic).mock.calls[0]?.[0]
     expect(call?.system.indexOf('COMMON')).toBeLessThan(call?.system.indexOf('SUM') ?? -1)

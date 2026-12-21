@@ -29,7 +29,7 @@ import {
   type DictationLedgerResults,
   type DictationLedgerWithSettle,
 } from './ledgerDictation'
-import { applyLedgerOp, ledgerKeys } from './ledger'
+import { applyLedgerOp, ledgerExtraKeys, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
 import { adminKeys, applyAdminOp } from './ledgerAdmin'
 import { sweepAdmin } from './ledgerAdminGate'
@@ -91,16 +91,32 @@ const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 /**
- * The caller never chooses a reservation id, a claim id or the time a claim was made: the object sets them, so
- * the pure step stays deterministic.
+ * The caller never chooses a reservation id, a claim id or the time an op runs: the object sets them, so the pure
+ * step stays deterministic. Every claim, settle and release (a ledger or document reservation, and the dictation
+ * settle that marks the day used) carries the object's clock as nowMs (PLAN3 M13, pieces A5/A6); any nowMs the
+ * caller wrote itself is replaced, never trusted.
  */
 function withReservationId(op: AnyOp): AnyOp {
-  if (op.op === 'claimDictation') {
-    return { ...op, claimId: crypto.randomUUID(), nowMs: Date.now() }
+  const nowMs = Date.now()
+  switch (op.op) {
+    case 'claimDictation':
+      return { ...op, claimId: crypto.randomUUID(), nowMs }
+    case 'dictationLeft':
+      return { ...op, nowMs }
+    case 'claim':
+    case 'claimIk':
+    case 'claimDoc':
+      // nowMs is the object's field on every op (PLAN3 M13); the contract's LedgerOp / DocLedgerOp do not name it yet.
+      return { ...op, reservationId: crypto.randomUUID(), nowMs } as unknown as AnyOp
+    case 'settle':
+    case 'release':
+    case 'settleDoc':
+    case 'releaseDoc':
+    case 'settleDictation':
+      return { ...op, nowMs } as unknown as AnyOp
+    default:
+      return op
   }
-  if (op.op === 'dictationLeft') return { ...op, nowMs: Date.now() }
-  if (op.op !== 'claim' && op.op !== 'claimIk' && op.op !== 'claimDoc') return op
-  return { ...op, reservationId: crypto.randomUUID() }
 }
 
 /**
@@ -427,7 +443,16 @@ export class UsageLedgerDO {
     | DictationLedgerResults[DictationLedgerOp['op']]> {
     if (isDictationOp(op)) return this.applyDictation(op)
     const doc = isDocOp(op)
-    const values = await this.storage.get(doc ? docLedgerKeys(op) : ledgerKeys(op))
+    const values = new Map(await this.storage.get(doc ? docLedgerKeys(op) : ledgerKeys(op)))
+    if (!doc) {
+      // L3: a settle or release whose caller left out the period still finds the stored reservation's history
+      // record. Its n is read from the stored reservation, so at most one more key is read.
+      const extra = ledgerExtraKeys(values, op as LedgerOp).filter((key) => !values.has(key))
+      if (extra.length > 0) {
+        const got = await this.storage.get(extra)
+        for (const [key, value] of got) values.set(key, value)
+      }
+    }
     const { result, writes } = doc ? applyDocLedgerOp(values, op) : applyLedgerOp(values, op)
     // Writes are stored before the answer goes out, so a new instance over the same storage sees them. The ledger
     // never deletes a key, so every write of one op goes out in a single storage call.

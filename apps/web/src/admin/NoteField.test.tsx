@@ -89,7 +89,9 @@ describe('NoteField', () => {
   });
 
   it('a definite refusal keeps its message and shows no Retry', async () => {
-    const onSave = vi.fn().mockResolvedValue({ ok: false, message: 'The relay did not accept these values. Check them and try again.', retry: false });
+    const onSave = vi.fn().mockResolvedValue({
+      ok: false, message: 'The relay did not accept these values. Check them and try again.', retry: false,
+    });
     render(<NoteField note="" onSave={onSave} />);
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Delhi High Court, Court 32' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save note' }));

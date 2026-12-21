@@ -112,7 +112,7 @@ describe('reading route hard cases', () => {
     const partResults = [{ points: [{ heading: 'facts', text: 'a', page: 1, quote: 'q' }] }, { points: [] }]
     const r = await run(s, body({ task: 'reading_join', pages: [], purpose: 'summary', partResults }))
     expect(r.status).toBe(200)
-    expect(s.docLedger.claimDoc.mock.calls[0]?.[2]).toEqual({ docId: DOC, purpose: 'read', maxCostMicroUsd: 5000, pages: [] })
+    expect(s.docLedger.claimDoc.mock.calls[0]?.[2]).toEqual({ docId: DOC, purpose: 'read', maxCostMicroUsd: 5000, pages: [], paper: 'summary' })
     const user = vi.mocked(s.deps.callAnthropic).mock.calls[0]?.[0].user ?? ''
     expect(user).toContain('Purpose: summary')
     expect(user).toContain(JSON.stringify(partResults))
@@ -177,7 +177,7 @@ describe('reading route hard cases', () => {
     expect(s.deps.estimate).toHaveBeenCalledWith({ maxInputTokens: 100000, maxOutputTokens: 800,
       price: prices.models['model-d'] })
     // The pages of the request go with the claim, so the ledger counts the pages of the document it has seen.
-    expect(s.docLedger.claimDoc.mock.calls[0]?.[2]).toEqual({ docId: DOC, purpose: 'read', maxCostMicroUsd: 5000, pages: [1] })
+    expect(s.docLedger.claimDoc.mock.calls[0]?.[2]).toEqual({ docId: DOC, purpose: 'read', maxCostMicroUsd: 5000, pages: [1], paper: 'summary' })
   })
 
   it('works the model and its description out of the prompt record, never from the body', async () => {

@@ -584,19 +584,21 @@ function applyPause(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct,
 }
 
 /**
- * Fix round FIX3B (1): true when a NEW add is for an address the ledger knows is not on the allow list, so its
+ * FIX3B (1) and S-LOW (1): true when a NEW add is for an address the ledger knows is not on the allow list, so its
  * left-over note is deleted. The address is off the list when the latest completed change is a removal, or when
- * the email's (stale) in-flight lock still names a removal whose done record started and never finished: its
- * allowFinish never arrived, so the KV entry is gone, yet the removal was never recorded as the latest change.
- * An address still allowed (the latest completed change is an add) keeps its note; a repeat of the same add id
- * never reaches applyAllowStart, so a repeat never deletes a note.
+ * the email's (stale) in-flight lock still names a removal whose done record started and never finished AND whose
+ * seq is newer than the latest completed change's seq: an older unfinished removal is superseded by a newer
+ * completed add, so the address is still allowed and keeps its note. A repeat of the same add never reaches
+ * applyAllowStart, so a repeat never deletes a note.
  */
 function addDropsLeftOverNote(values: ReadonlyMap<string, unknown>, email: string): boolean {
-  if (findLatestAllowChange(values, email)?.change === 'remove') return true
+  const latest = findLatestAllowChange(values, email)
+  if (latest?.change === 'remove') return true
   const lock = findAllowBusy(values, email)
   if (lock === null) return false
   const done = findDone(values, lock.idempotencyId)
-  return done !== null && done.outcome === 'started' && done.kvStep === 'delete'
+  if (done === null || done.outcome !== 'started' || done.kvStep !== 'delete') return false
+  return doneSeq(done as { seq?: unknown }) > (latest === null ? 0 : latest.seq)
 }
 
 function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'allowStart' }>,
@@ -616,8 +618,9 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   const token = newLockToken()
   writes.set(adminAllowBusyKey(act.email), lockRecord(idempotencyId, seq, nowMs, token))
   // T2 / FIX3B (1): adding an advocate who was removed earlier must not bring a left-over note back. The note is
-  // deleted in this same step when the address is not on the allow list before this new add (the latest completed
-  // change is a removal, or a removal started and never finished); an address still allowed keeps its note.
+  // deleted in this same step only when the address was not on the allow list before this add (the latest
+  // completed change is a removal, or a newer removal started and never finished); an address still allowed keeps
+  // its note.
   if (act.change === 'add' && addDropsLeftOverNote(values, act.email)) {
     writes.set(noteKey(act.email), null)
   }
@@ -935,7 +938,7 @@ export const adminKeys: AdminKeys = (op, first) => {
   }
   // T2: a remove that ends ok deletes the advocate's note (advocateNote:<email>, keyed by the act's own email).
   if (act.act === 'allowFinish' && act.change === 'remove') keys.push(noteKey(act.email))
-  // T2: an add deletes a left-over note when the address is not on the allow list, so the add reads the note.
+  // T2: an add deletes a left-over note when the address was not on the allow list, so the add reads the note.
   if (act.act === 'allowStart' && act.change === 'add') keys.push(noteKey(act.email))
   // FIX3B (1): the add also judges a removal that started and never finished, named by the stale lock read in the
   // first pass, so a second pass reads that removal's done record.

@@ -427,4 +427,23 @@ describe('AdminApp', () => {
       email: P_EMAIL, kind: 'drafts', amount: 3, idempotencyId: 'id-3',
     });
   });
+
+  it('offers no Retry when the pause answer is lost after a Refresh cleared the kept id', async () => {
+    const c = client();
+    let resolvePause!: (value: unknown) => void;
+    const pause = vi.fn(() => new Promise((resolve) => { resolvePause = resolve; }));
+    c.pause = pause as unknown as AdminClient['pause'];
+    render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
+    await screen.findByText('$3.00 of $20.00 this month');
+    await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
+    await waitFor(() => expect(pause).toHaveBeenCalledTimes(1));
+    // Refresh while the pause is in flight clears the kept id.
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
+    resolvePause({ ok: false, kind: 'network' });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not reach the relay. Try again.');
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  });
 });

@@ -13,6 +13,7 @@ import { INDIA_OFFSET_MS, indiaDayOf } from './indiaTime'
 
 /** The new paths after ADMIN_PREFIX, POST JSON like v1. AL-4 adds them to the route's list. */
 export type AdminLaterPath = 'refusals' | 'errors' | 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
+  | 'spend' // PLAN3 3a: read, `{}` -> AdminSpendResponse (period.ts); wired by piece A7
 
 // ---- (3) persistent per-account limit overrides ----------------------------------------------------------------
 

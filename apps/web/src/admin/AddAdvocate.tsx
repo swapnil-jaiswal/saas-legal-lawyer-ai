@@ -1,11 +1,16 @@
 // Admin page v1, piece W3: Add advocate. The input goes to the relay lowercased and trimmed with one idempotency id;
 // after a network failure or a 503 (the KV step did not finish) Retry reuses that id so the relay repeats only the KV
 // step. A definite refusal (429, 400) sends nothing new until the admin tries again, with a fresh id.
-import { useRef, useState, type FC } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type FC } from 'react';
 import type { AdminAllowResponse } from '@arzi/core/apiAdmin';
 import type { AdminCall, AdminClient } from '../contractAdmin';
-import { addKey, PENDING_CHANGE_TEXT, usePendingStore, type PendingStore } from './adminPending';
+import {
+  addKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
+} from './adminPending';
 import { actFailure, newIdempotencyId, type ActFailure } from './adminAct';
+
+/** Bumped by AdminApp after each successful overview read, so a failure box (and its Retry) clears on Refresh. */
+export const AdminReloadContext = createContext(0);
 
 export interface AddAdvocateProps {
   client: AdminClient;
@@ -21,6 +26,7 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = newIdempotencyId, pending: givenPending }) => {
   const pending = usePendingStore(givenPending);
+  const reloadKey = useContext(AdminReloadContext);
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,7 +35,12 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
   const [failure, setFailure] = useState<ActFailure | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
-  const add = async (): Promise<void> => {
+  // A successful overview read clears an old failure box (and its Retry), except the failure of a send in flight.
+  useEffect(() => {
+    if (!busyRef.current) setFailure(null);
+  }, [reloadKey]);
+
+  const add = async (retry = false): Promise<void> => {
     if (busyRef.current) return;
     const clean = email.trim().toLowerCase();
     if (!EMAIL_SHAPE.test(clean)) {
@@ -44,7 +55,13 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
       pendingRef.current = null;
     }
     const local = pendingRef.current;
-    if ((local === null || local.email !== clean) && pending.get(storeKey) !== null) {
+    // Retry never mints a new id: with no kept id it sends nothing and asks for a Refresh.
+    if (retry && (local === null || local.email !== clean || pending.get(storeKey) !== local.id)) {
+      setFailure({ text: RETRY_GONE_TEXT, retryable: false });
+      setResult(null);
+      return;
+    }
+    if (!retry && (local === null || local.email !== clean) && pending.get(storeKey) !== null) {
       // Decision (SF3, SOLC PR 46): this email has an id whose answer was lost; ask for a Refresh before a new one.
       setFailure({ text: PENDING_CHANGE_TEXT, retryable: false });
       setResult(null);
@@ -67,11 +84,13 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
       onAdded();
     } else {
       const next = actFailure(res);
-      if (!next.retryable) {
+      // S-LOW (3): Retry is offered only while the store still holds the id at the moment the answer comes.
+      const retryable = next.retryable && pending.get(storeKey) === id;
+      if (!retryable) {
         pendingRef.current = null;
         pending.settle(storeKey);
       }
-      setFailure(next);
+      setFailure({ text: next.text, retryable });
       setResult(null);
     }
   };
@@ -117,7 +136,7 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
         <p className="admin-add__error" role="alert">
           {failure.text}
           {failure.retryable && (
-            <button type="button" onClick={() => void add()} disabled={busy}>Retry</button>
+            <button type="button" onClick={() => void add(true)} disabled={busy}>Retry</button>
           )}
         </p>
       )}
