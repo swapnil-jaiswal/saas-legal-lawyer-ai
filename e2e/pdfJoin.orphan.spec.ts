@@ -16,10 +16,12 @@ const buildPdf = async (words: readonly string[]): Promise<Buffer> => {
 
 const createDraft = async (page: Page, title: string, appeal: boolean): Promise<void> => {
   await showDrafts(page);
+  const newDraft = page.getByRole('button', { name: '+ New draft' });
+  if (await newDraft.isVisible()) await newDraft.click();
   await page.getByRole('textbox', { name: 'Case title' }).fill(title);
   if (appeal) {
     await page.getByRole('radio', { name: 'Other document types', exact: true }).check();
-    await page.getByLabel('Document type', { selector: 'select' }).selectOption('first_appeal');
+    await page.getByLabel('Document type', { exact: true }).selectOption('first_appeal');
   }
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -78,7 +80,7 @@ test('makes a paper-only application packet and blocks an appeal impugned order 
   await createDraft(page, 'Invented appeal block', true);
   await addAnnexures(page, ['Impugned decree', 'Reply of Mirel Tandakar']);
   await page.getByLabel('This is the impugned order or decree').first().check();
-  await page.getByLabel('Filed with', { exact: true }).last().selectOption({ label: 'Condonation of delay' });
+  await page.getByLabel('Filed with', { exact: true }).first().selectOption({ label: 'Condonation of delay' });
   await openTab(page, 'Check and download');
   const appealPanel = page.getByRole('region', { name: 'One PDF for e-filing' });
   await page.getByRole('button', { name: 'One PDF for e-filing' }).click();
