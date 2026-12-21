@@ -1,6 +1,6 @@
 # The parties and the hidden names
 
-This page is about the register of parties, and about what the app hides before any text leaves your browser.
+This page is about the register of parties and about what the app hides before any text leaves your browser.
 
 ## The register
 
@@ -12,9 +12,9 @@ Each party has seven fields.
 - "Other spellings of this name": every other way that party is written in the order or the facts, behind "Address and other details" in the party's sheet.
 - "Role": "Petitioner", "Respondent", "Proforma respondent", "Deponent" or "Other person".
 - "Description": a short note for you, such as the office the person holds.
-- "Age", "Parentage (for example son of ...)" and "Address": fill these in for the deponent. They print in the opening line of the affidavit and nowhere else, and they never leave your browser for a draft.
+- "Age", "Parentage (for example son of ...)" and "Address": fill these in for the deponent. They print in the opening line of the affidavit and nowhere else and they never leave your browser for a draft.
 
-Press "Add party" for the next one. "Move up" and "Move down" set the order of the parties, and "Remove" takes one away. With no party added you see "No parties yet".
+Press "Add party" for the next one. "Move up" and "Move down" set the order of the parties and "Remove" takes one away. With no party added you see "No parties yet".
 
 ## What is hidden
 
@@ -22,11 +22,11 @@ Every name and every alias in the register is replaced by a token before the tex
 
 A name is hidden in the form it has in the register, wherever it stands in the text. Another form, such as the surname alone, the surname first or a nickname, is hidden only when you add it under "Aliases". Read the masked text before you send it: that is the check that counts.
 
-You can see the exact result on the "Preview" sheet, opened by "Review masked text". The heading is "Masked text", and the line under it reads: "This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.".
+You can see the exact result on the "Preview" sheet, opened by "Review masked text". The heading is "Masked text" and the line under it reads: "This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.".
 
 ## What is not hidden
 
-Three things are not hidden, and the app says so at the time.
+Three things are not hidden and the app says so at the time.
 
 - A name that is not in the register. It is listed under "Names not masked", with one line of advice.
 - A phone number.
@@ -40,7 +40,7 @@ An address, an amount or a case number is also sent as you typed it, unless you 
 
 ## How to add another name
 
-There are three ways, and all of them end in the same place: the party's "Other spellings of this name".
+There are three ways and all of them end in the same place: the party's "Other spellings of this name".
 
 1. Type it under "Other spellings of this name" yourself, with "Add another spelling". A surname on its own, a spelling from the order, a name in capitals all belong here.
 2. Use the list under "Possible names, please check" on the "Preview" sheet. The app offers the names it noticed and did not find in the register. Each one has a button of its own, for example "Add Rovan Selk to register". One press adds it as a party.
@@ -48,14 +48,14 @@ There are three ways, and all of them end in the same place: the party's "Other 
 
 ## The "Hide" button
 
-Under "Masked text" the app lists the words of a registered name that are still readable. A word the register does not cover is offered with its own "Hide" button, and the notice says which party it belongs to.
+Under "Masked text" the app lists the words of a registered name that are still readable. A word the register does not cover is offered with its own "Hide" button and the notice says which party it belongs to.
 
 - One party has the word: press "Hide" and it is added to that party's aliases.
 - Two parties have it: the app asks which one, with a button for each, for example "Add to Mirel Tandakar".
 
-The preview is then made again, and a line says: "The register changed after this preview was made. Refresh the preview before sending.". Press "Refresh preview" to see the new text.
+The preview is then made again and a line says: "The register changed after this preview was made. Refresh the preview before sending.". Press "Refresh preview" to see the new text.
 
-Hiding a word adds it to that party's aliases, and an alias is hidden everywhere it appears in the text. So choose the party it belongs to: the app does not know which of two people the word belongs to, and it will not guess.
+Hiding a word adds it to that party's aliases and an alias is hidden everywhere it appears in the text. So choose the party it belongs to: the app does not know which of two people the word belongs to and it will not guess.
 
 ## Hiding any other word
 
@@ -63,15 +63,15 @@ A school, an office or a village can point to your client too, though it is not 
 
 Under "Places and offices found in the text" the app offers the places it noticed, each with a button that hides it. It offers none for Hindi text, so type those yourself.
 
-A word you hide becomes a token like a name does. It is not a party: it never prints in the cause title or in the list of parties. It stands under "Words you hid", and "Show again" beside it takes it off.
+A word you hide becomes a token like a name does. It is not a party: it never prints in the cause title or in the list of parties. It stands under "Words you hid" and "Show again" beside it takes it off.
 
-The app refuses a word of one letter, an everyday word, a month, a job title, a plain word of drafting such as petition, order or extract, and a word that is already hidden. It says why. When the app puts text back for you, a hidden word comes back as you typed it in the box, so type it the way you want it printed.
+The app refuses a word of one letter, an everyday word, a month, a job title, a plain word of drafting such as petition, order or extract and a word that is already hidden. It says why. When the app puts text back for you, a hidden word comes back as you typed it in the box, so type it the way you want it printed.
 
 A phrase you hide never uncovers a party's name. Where the two share a word, the party keeps its own token. If the rest of your phrase would then still be readable, the app holds the send back and lists the phrase. Type the part that is left into the same box and the text can go.
 
 ## Before you send
 
-Press "Confirm and send" only when the masked text reads as it should. The button is held back while a name is still listed as unmasked, and while the preview is out of date.
+Press "Confirm and send" only when the masked text reads as it should. The button is held back while a name is still listed as unmasked and while the preview is out of date.
 
 If you add a name after the preview was made, the app blocks the send until a new preview is in your hand. Nothing goes out on an old preview.
 

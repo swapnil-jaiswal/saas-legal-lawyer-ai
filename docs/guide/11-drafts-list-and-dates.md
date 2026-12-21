@@ -6,12 +6,12 @@ The app keeps every draft in two views: "Due" for what is coming, "Drafts" for a
 
 "Due" lists every draft in four groups, by the day it is read: "Overdue", "Today", "This week" and "Later", with the soonest due date first in each group. The next seven days from today are "This week". A draft with no due date goes last, under "Later".
 
-Each row is a title you press to open the draft, with its type and court, when it was last edited, and its dates written in words, never as numbers alone.
+Each row is a title you press to open the draft, with its type and court, when it was last edited and its dates written in words, never as numbers alone.
 
 - "Overdue" when the due date has passed, in red with the word and the date.
 - "Due today".
 - "Due tomorrow".
-- Due in 6 days, and so on.
+- Due in 6 days and so on.
 - "Urgent" for a draft you marked as urgent.
 
 An empty list says "Nothing due". The app opens on this view, so it is also the one you see after signing in.
@@ -26,7 +26,7 @@ The form asks for "Title" (the name you will recognise later), a "Document type"
 
 A row of the list reads as a plain row: the title, the status, the due date, a mark for "Urgent", the next date and the note, all in words. Press anywhere on the row to open the draft.
 
-To change them, press "Edit dates" inside the row. Five fields open, and a change is saved as you make it.
+To change them, press "Edit dates" inside the row. Five fields open and a change is saved as you make it.
 
 - "Status": "In progress", "Ready", "Filed" or "Archived". An archived draft is greyed and its word "Archived" shows beside the title.
 - "Due date": the date the work is due, if it has one. This is what the "Due" view reads.
@@ -40,13 +40,13 @@ None of these is read by the draft. They are for you and for the calendar in you
 
 ## Opening and closing
 
-Press anywhere on a row of the list to open the draft. The open draft then has the page to itself, starting on its "Overview" in the "Brief" stage. The title sits above the "Brief", "Draft", "Authorities" and "Check and download" stages, and "Back to drafts" stands at the top beside the save badge.
+Press anywhere on a row of the list to open the draft. The open draft then has the page to itself, starting on its "Overview" in the "Brief" stage. The title sits above the "Brief", "Draft", "Authorities" and "Check and download" stages and "Back to drafts" stands at the top beside the save badge.
 
-You can look at another view without closing the draft. A bar at the top then names the draft that is still open, and "Back to the draft" returns you to it. Nothing you typed is lost.
+You can look at another view without closing the draft. A bar at the top then names the draft that is still open and "Back to the draft" returns you to it. Nothing you typed is lost.
 
 A press on "Back to drafts" at the top saves first. If the last change could not be saved, the app keeps the draft open and says "Your last change was not saved. The draft is still open.". It then offers "Try again" and "Close without saving the last change".
 
-The "Draft actions" menu holds "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list, and the "Due" view with it.
+The "Draft actions" menu holds "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list and the "Due" view with it.
 
 Deleting is the one step that cannot be undone in the app. A backup taken before the deletion can bring the draft back.
 
@@ -58,6 +58,6 @@ Give a new draft a title with the party and the year in it, such as Bail plea, Z
 
 ## What the dates are not
 
-A date in a draft is not a diary and not an alarm. The app does not send a reminder, and it does not count down to a listing on its own. The "Due" view is a list you open, nothing more. When you save the dates as a calendar file, you can tick "Remind me at 9 AM the day before". Most calendars then show a reminder at 9 AM the day before; it is your calendar that reminds you, not Arzi. The reminder shows the event's title: the case reference, and the party names only if you chose to show them. Some calendars drop reminders from a file. There, set that calendar's own notification for all-day events.
+A date in a draft is not a diary and not an alarm. The app does not send a reminder and it does not count down to a listing on its own. The "Due" view is a list you open, nothing more. When you save the dates as a calendar file, you can tick "Remind me at 9 AM the day before". Most calendars then show a reminder at 9 AM the day before; it is your calendar that reminds you, not Arzi. The reminder shows the event's title: the case reference and the party names only if you chose to show them. Some calendars drop reminders from a file. There, set that calendar's own notification for all-day events.
 
 Next: [the phone and the laptop](12-phone-and-laptop.md).

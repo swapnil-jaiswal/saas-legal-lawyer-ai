@@ -12,7 +12,7 @@ A review answers under six headings, always in this order: "Admitted", "Denied",
 
 ## A second paper to compare
 
-A review may take one more file under "Second paper to compare (optional)": your own draft, or an earlier pleading of the other side. Without it, the review checks the paper against itself only. With it, a point may also name the place in the second paper that answers it, shown as "In the second paper:" with its own quote. That quote is checked in your browser against the second paper, as the first one is. The preview shows the second paper apart, under "Second paper", and one tick covers both. The two papers together use one unit of the month.
+A review may take one more file under "Second paper to compare (optional)": your own draft, or an earlier pleading of the other side. Without it, the review checks the paper against itself only. With it, a point may also name the place in the second paper that answers it, shown as "In the second paper:" with its own quote. That quote is checked in your browser against the second paper, as the first one is. The preview shows the second paper apart, under "Second paper" and one tick covers both. The two papers together use one unit of the month.
 
 Press "See what will be sent" to see the masked pages. The panel says: "This is exactly the text that leaves the browser. Nothing else from the file is sent." Press "Confirm and send" only when you are ready.
 
@@ -50,6 +50,6 @@ If a run fails, the error line says so. The earlier result stays below it under 
 
 The app makes a working note only. "An AI made working note. Check every point against the document before you rely on it." Read the judgment or the paper itself before you rely on any point in it.
 
-The note is not legal advice, and it does not decide your case. Write the draft in your own words after you read the judgment.
+The note is not legal advice and it does not decide your case. Write the draft in your own words after you read the judgment.
 
 Next: [the Dictate button](22-dictate.md).

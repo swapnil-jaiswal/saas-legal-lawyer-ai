@@ -6,7 +6,7 @@ Version 1 of the app made two kinds of document. It now offers eighteen and the 
 
 The new-draft form asks for "Title", then a "Document type" as three radio choices: "Writ petition", "Stay application only" and "Other document types"; then a "Draft language" and "Paper size".
 
-Choosing "Other document types" opens the full list under "Document type", where each choice prints the name of a type, and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the list for the type you have chosen.
+Choosing "Other document types" opens the full list under "Document type", where each choice prints the name of a type and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the list for the type you have chosen.
 
 For a writ petition the form also offers the court. It starts on "Lucknow Bench (provisional)" and offers "Delhi High Court" as the other choice. A stay application and every other type keep no court choice.
 
@@ -14,7 +14,7 @@ The type is fixed for the life of the draft. No screen changes it afterwards, so
 
 ## The eighteen types
 
-Two are the version 1 documents, and both are confirmed.
+Two are the version 1 documents and both are confirmed.
 
 - "Writ petition"
 - "Stay application"
@@ -57,9 +57,9 @@ A substitution application asks one more question: whether setting aside of abat
 
 ## What the badge means
 
-A confirmed type has a layout that an advocate has read and accepted. Every other type has a layout the app holds as a neutral placeholder: the order of the parts and their headings are a first arrangement, and no lawyer has checked them.
+A confirmed type has a layout that an advocate has read and accepted. Every other type has a layout the app holds as a neutral placeholder: the order of the parts and their headings are a first arrangement and no lawyer has checked them.
 
-So the layout of sixteen types is a placeholder, and the app says so rather than letting you assume the arrangement is right.
+So the layout of sixteen types is a placeholder and the app says so rather than letting you assume the arrangement is right.
 
 The badge stays on every screen of that draft. It is also on the "Check and download" stage, beside the document type name and above the "Download Word file" button. The screen you download from therefore carries the words "Not yet confirmed" as well.
 

@@ -1,6 +1,6 @@
 # The tracker and the week
 
-The "Drafts" view holds three ways to see the same drafts: "List", "Tracker" and "Week". A row of buttons over the list switches between them, and that row is named "View" for a screen reader. The rows come from the same store in all three.
+The "Drafts" view holds three ways to see the same drafts: "List", "Tracker" and "Week". A row of buttons over the list switches between them and that row is named "View" for a screen reader. The rows come from the same store in all three.
 
 ## The tracker
 
@@ -28,13 +28,13 @@ Drafts whose due date fell before Monday are listed ahead of the week, under "Ov
 
 ## What the views leave out
 
-Both views show open drafts only. A draft whose "Status" is "Filed" or "Archived" is finished business and leaves the tracker and the week. It is still in "List", and the status filter brings it back to the tracker.
+Both views show open drafts only. A draft whose "Status" is "Filed" or "Archived" is finished business and leaves the tracker and the week. It is still in "List" and the status filter brings it back to the tracker.
 
 A deleted draft is in none of the three.
 
 ## What these views are not
 
-The tracker is a list you open. The app sends no reminder, no message and no alarm, and it does not move a date for you.
+The tracker is a list you open. The app sends no reminder, no message and no alarm and it does not move a date for you.
 
 A date here is what you typed. The app does not work out a period from it and does not say a step is due today unless the date says so.
 

@@ -35,7 +35,7 @@ Press "Revise" and a new revision is made. The earlier revisions stay in the lis
 
 ## Approving a section
 
-Press "Approve" when the section reads as you want it. The button then reads "Approved", and the section is marked as read.
+Press "Approve" when the section reads as you want it. The button then reads "Approved" and the section is marked as read.
 
 A section that was approved and then has to change shows a "Stale" badge with the reason beside it, such as a fact that changed. Read it again and approve it once more.
 
@@ -45,9 +45,9 @@ A change to a fact marks the sections that lean on it as stale. The app does not
 
 ## Sending one section
 
-A section is drafted by a service outside your browser, and every request is shown before it goes.
+A section is drafted by a service outside your browser and every request is shown before it goes.
 
-Press a button that drafts or revises, and the app first shows "What will be sent" with one line under it: "Party names are masked. Nothing is sent until you press Confirm and send.".
+Press a button that drafts or revises and the app first shows "What will be sent" with one line under it: "Party names are masked. Nothing is sent until you press Confirm and send.".
 
 The body is shown as it is. Press "Confirm and send" to send it, or "Cancel" to drop it. If the matter changed while the preview sat there, the app says so and offers "Make the preview again".
 
