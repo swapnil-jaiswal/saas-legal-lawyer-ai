@@ -1,1 +1,1 @@
-review tests 5/5 (l2/review-3b-tests-2), unit suite 18,584 pass and 1 load-only failure, money core sound (l2/money-3b 3b970f1e); double-renewal search still running (01:03 IST, L2)
+done: l2/review-3b-tests-2, l2/renew-3b f7bd7a87, l2/money-3b 3b970f1e; unit suite 18,584 pass, 1 load-only failure (01:04 IST, L2)
