@@ -203,7 +203,8 @@ describe('AdvocateDrawer: allowance wiring', () => {
     const pendingRenew = new Promise<AdminCall<unknown>>((res) => { finishRenew = res; });
     const both: AdminSpendResponse = { ...SPEND, periods: [entryOf(EMAIL, PLAN), entryOf(OTHER, { ...PLAN, drafts: 40 })] };
     const { later, spend } = makeLater({ spend: () => ok(both), renewPeriod: () => pendingRenew });
-    const view = renderDrawer(later);
+    const onChanged = vi.fn();
+    const view = renderDrawer(later, ROW, { onChanged });
     const cardA = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
     await userEvent.click(within(cardA).getByRole('button', { name: 'Renew' }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
@@ -212,14 +213,17 @@ describe('AdvocateDrawer: allowance wiring', () => {
 
     view.rerender(
       <AdvocateDrawer row={{ ...ROW, email: OTHER }} client={{} as unknown as AdminClient} onClose={vi.fn()}
-        onChanged={vi.fn()} laterClient={later} />,
+        onChanged={onChanged} laterClient={later} />,
     );
     await waitFor(() => expect(spend).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('heading', { name: 'Drafting allowance' })).toBeInTheDocument();
 
     finishRenew({ ok: true, value: { result: 'applied', before: null, after: PERIOD } });
-    await waitFor(() => expect(spend).toHaveBeenCalledTimes(3));
+    // The first advocate's answer refreshes the list and changes nothing in the second one's drawer.
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(spend).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('heading', { name: 'Drafting allowance' })).toBeInTheDocument();
+    expect(screen.getByText(/2 of 40 drafts/)).toBeInTheDocument();
   });
 
   it('after a Refresh drops the kept id, Renew retries the same renewal under the same id', async () => {
@@ -249,8 +253,61 @@ describe('AdvocateDrawer: allowance wiring', () => {
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
-    expect(spend.mock.calls.length).toBe(spendsBefore);
     expect((renewPeriod.mock.calls[1]?.[0] as { idempotencyId: string }).idempotencyId).toBe(firstId);
+    // The period shown afterwards is read again from the relay.
+    await waitFor(() => expect(spend.mock.calls.length).toBeGreaterThan(spendsBefore));
+  });
+
+  it('a lost renewal keeps its id after a look at another advocate and a Refresh', async () => {
+    const pendingStore = createPendingStore();
+    let calls = 0;
+    const { later, renewPeriod } = makeLater({
+      spend: () => ok({ ...SPEND, periods: [ENTRY, entryOf(OTHER, PLAN)] }),
+      renewPeriod: () => {
+        calls += 1;
+        return calls === 1 ? Promise.resolve<AdminCall<unknown>>({ ok: false, kind: 'network' })
+          : ok({ result: 'applied', before: null, after: periodOf(PLAN, 2) });
+      },
+    });
+    const drawer = (row: AdvocateRow) => (
+      <AdvocateDrawer row={row} client={{} as unknown as AdminClient} onClose={vi.fn()} onChanged={vi.fn()}
+        laterClient={later} pending={pendingStore} />
+    );
+    const renewNow = async () => {
+      const card = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+      await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+      await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+        .getByRole('button', { name: 'Renew' }));
+    };
+    const view = render(drawer(ROW));
+    await renewNow();
+    expect(await screen.findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    view.rerender(drawer({ ...ROW, email: OTHER }));
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    pendingStore.settleAll();
+    view.rerender(drawer(ROW));
+    await renewNow();
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
+    const ids = renewPeriod.mock.calls.map((call) => call[0] as { email: string; idempotencyId: string });
+    expect(ids[1]).toEqual(ids[0]);
+  });
+
+  it('a saved plan never changes the figures of the period in force', async () => {
+    const { later, setAdvocatePlan } = makeLater({
+      setAdvocatePlan: () => ok({ result: 'applied', before: {}, after: { drafts: 5, draftsPerDay: 7 } }),
+    });
+    renderDrawer(later);
+    const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
+    const input = within(form).getByLabelText('Drafts in one day (India time)');
+    await userEvent.clear(input);
+    await userEvent.type(input, '7');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm safety limits' }))
+      .getByRole('button', { name: 'Yes, save these changes' }));
+    await waitFor(() => expect(setAdvocatePlan).toHaveBeenCalledTimes(1));
+    expect(await within(form).findByText('Set for this advocate. The default is 10.')).toBeInTheDocument();
+    expect(screen.getByText(/2 of 100 drafts/)).toBeInTheDocument();
+    expect(screen.queryByText(/of 5 drafts/)).toBeNull();
   });
 
   it('the cap just saved shows as this advocate\'s own, not "This is the default."', async () => {

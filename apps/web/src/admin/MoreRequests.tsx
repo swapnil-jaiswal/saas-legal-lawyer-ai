@@ -22,8 +22,8 @@ export interface MoreRequestsProps {
   busyEmail: string | null;
   /** The parent's failed answer for the last action, or null. */
   error: string | null;
-  onRenew(email: string, retry?: boolean): void | Promise<void>;
-  onDecline(email: string, retry?: boolean): void | Promise<void>;
+  onRenew(email: string): void | Promise<void>;
+  onDecline(email: string): void | Promise<void>;
   /** Reads the list again after a failed read, shown beside the rows. */
   onRetry?(): void;
 }
@@ -43,7 +43,6 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
   // The rows whose answer is on its way: each row is locked for itself, never the others.
   const [sending, setSending] = useState<readonly string[]>([]);
   const sendingRef = useRef(new Set<string>());
-  const attemptedRef = useRef(new Set<string>());
   const askingRef = useRef<Asking | null>(null);
   askingRef.current = asking;
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -80,14 +79,8 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
     if (busyEmail !== null && busyEmail === email) return;
     sendingRef.current.add(email);
     setSending([...sendingRef.current]);
-    const askKey = `${action}|${email}`;
-    const isRetry = attemptedRef.current.has(askKey);
-    attemptedRef.current.add(askKey);
     try {
-      if (action === 'renew') {
-        if (isRetry) await onRenew(email, true);
-        else await onRenew(email);
-      } else if (isRetry) await onDecline(email, true);
+      if (action === 'renew') await onRenew(email);
       else await onDecline(email);
     } catch {
       // The parent says why in `error`; the question stays open so the answer can be given again.
@@ -96,7 +89,6 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
       sendingRef.current.delete(email);
       setSending([...sendingRef.current]);
     }
-    attemptedRef.current.delete(askKey);
     // Only this row's own question closes: another may have been opened meanwhile.
     if (askingRef.current?.email === email) close();
   };

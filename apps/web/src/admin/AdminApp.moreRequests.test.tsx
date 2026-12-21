@@ -139,6 +139,31 @@ describe('AdminApp: requests for more', () => {
     expect(screen.getByText(ASKER)).toBeInTheDocument();
   });
 
+  it.each([
+    { name: 'a refusal is tried again as a new change', first: { ok: false, kind: 'refused', status: 500, code: 'internal' }, same: false },
+    { name: 'a lost answer is tried again under the same id', first: { ok: false, kind: 'network' }, same: true },
+  ])('$name, from the question that stayed open', async ({ first, same }) => {
+    let calls = 0;
+    const { later, renewPeriod } = makeLater([{ email: ASKER, askedMs: NOW - 60_000, limit: null, note: 'Note' }], {
+      renewPeriod: () => {
+        calls += 1;
+        return calls === 1 ? Promise.resolve(first as AdminCall<unknown>)
+          : ok({ result: 'applied', before: null, after: PERIOD });
+      },
+    });
+    renderApp(later);
+    await screen.findByRole('heading', { name: 'Requests for more (1)' });
+    await userEvent.click(screen.getByRole('button', { name: `Renew for ${ASKER}` }));
+    const dialog = screen.getByRole('dialog', { name: `Confirm renew for ${ASKER}` });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
+    await screen.findByRole('alert');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
+    const ids = renewPeriod.mock.calls.map((call) => ((call as unknown[])[0] as { idempotencyId: string }).idempotencyId);
+    expect(ids[1] === ids[0]).toBe(same);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: `Confirm renew for ${ASKER}` })).toBeNull());
+  });
+
   it('a refused re-read keeps the rows and shows the error', async () => {
     const row = { email: ASKER, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts' };
     let open = [row];

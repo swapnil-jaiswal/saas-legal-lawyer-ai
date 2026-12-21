@@ -270,21 +270,15 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
 
   // Renew or say not now for one request. The promise REJECTS on any failure, so MoreRequests keeps its question
   // open and the reason shows in its error prop. One id per request and act, kept only while the answer is unknown.
-  const moreAct = useCallback(async (action: 'renew' | 'decline', email: string, retry = false): Promise<void> => {
+  const moreAct = useCallback(async (action: 'renew' | 'decline', email: string): Promise<void> => {
     const isRenew = action === 'renew';
     const renew = laterClient?.renewPeriod;
     const close = laterClient?.closeRequest;
     if (isRenew ? renew === undefined : close === undefined) throw new Error(MORE_UNAVAILABLE);
     const key = `${isRenew ? 'renew' : 'close'}|${email}`;
-    if (!retry && pending.get(key) !== null) {
-      setMoreError(PENDING_CHANGE_TEXT);
-      throw new Error(PENDING_CHANGE_TEXT);
-    }
+    // An id is kept only while its answer is unknown: trying again then sends the same id, so the relay applies the
+    // change once. After a plain refusal there is no kept id, and a new try is a new change.
     let id = pending.get(key);
-    if (retry && id === null) {
-      setMoreError(RETRY_GONE_TEXT);
-      throw new Error(RETRY_GONE_TEXT);
-    }
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
@@ -326,8 +320,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     throw new Error(msg);
   }, [laterClient, load, loadMore, pending]);
 
-  const moreRenew = useCallback((email: string, retry?: boolean): Promise<void> => moreAct('renew', email, retry), [moreAct]);
-  const moreDecline = useCallback((email: string, retry?: boolean): Promise<void> => moreAct('decline', email, retry), [moreAct]);
+  const moreRenew = useCallback((email: string): Promise<void> => moreAct('renew', email), [moreAct]);
+  const moreDecline = useCallback((email: string): Promise<void> => moreAct('decline', email), [moreAct]);
 
   const openAudit = useCallback(async (cursor?: string): Promise<void> => {
     setAuditLoading(true);

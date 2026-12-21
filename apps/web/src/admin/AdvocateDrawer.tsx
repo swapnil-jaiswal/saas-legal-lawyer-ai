@@ -181,9 +181,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // M4: the advocate's own plan values from the last set-advocate-plan answer (its `after`), overlaid on the running
   // period's snapshot until another advocate is shown.
   const [ownCaps, setOwnCaps] = useState<{ email: string; values: Partial<PeriodPlan> } | null>(null);
-  // The id of a renewal whose answer was lost, kept here as well as in the pending store so a Refresh (which clears
-  // the store) still retries that same change under that same id instead of minting a new one.
-  const renewPendingRef = useRef<{ key: string; id: string } | null>(null);
+  // The ids of renewals whose answer was lost, by advocate and change, kept here as well as in the pending store: a
+  // Refresh (which clears the store) or a look at another advocate still retries that change under that same id.
+  const renewPendingRef = useRef(new Map<string, string>());
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -222,7 +222,6 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setOwnCaps(null);
     pendingGrantRef.current = null;
     pendingRemoveRef.current = null;
-    renewPendingRef.current = null;
   }, [email]);
 
   const shownEmail = useRef(email);
@@ -260,11 +259,8 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const loadSpend = useCallback(async (target: string): Promise<void> => {
     const read = spendReadOf(laterClient);
     if (read === undefined) return;
-    // A stale target's answer changes nothing here and never bumps the shown advocate's read sequence.
-    if (target !== shownEmail.current) {
-      await read();
-      return;
-    }
+    // Another advocate is shown by now: their own read is on its way, so nothing is read for this one.
+    if (target !== shownEmail.current) return;
     spendSeq.current += 1;
     const seq = spendSeq.current;
     setSpendLoading(true);
@@ -378,15 +374,13 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const planKey = plan === null ? 'stored' : `${plan.microUsd}|${plan.drafts}|${plan.days}`;
     const key = `renew|${target}|${planKey}|${keep ? 'keep' : 'once'}`;
     const stored = pending.get(key);
-    const remembered = renewPendingRef.current !== null && renewPendingRef.current.key === key
-      ? renewPendingRef.current.id : null;
+    const remembered = renewPendingRef.current.get(key) ?? null;
     if (stored !== null && remembered === null) {
       setRenewError(PENDING_CHANGE_TEXT);
       return;
     }
     let id: string;
-    const retried = remembered !== null;
-    if (retried) {
+    if (remembered !== null) {
       id = remembered;
     } else {
       try {
@@ -397,7 +391,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       }
     }
     pending.keep(key, id);
-    renewPendingRef.current = { key, id };
+    renewPendingRef.current.set(key, id);
     renewBusyRef.current = true;
     setRenewBusy(true);
     setRenewError(null);
@@ -414,30 +408,17 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       }
       if (answer.ok) {
         pending.settle(key);
-        if (renewPendingRef.current?.key === key) renewPendingRef.current = null;
+        renewPendingRef.current.delete(key);
         if (current) {
-          if (retried) {
-            // The retry's own answer carries the new period; show it without another spend read.
-            const after = answer.value.after;
-            if (after !== null) {
-              setSpend((prev) => (prev !== null && prev.email === target && prev.entry !== null
-                ? { email: target, entry: { ...prev.entry, period: after } }
-                : prev));
-            }
-            void loadHistory(target);
-          } else {
-            void loadSpend(target);
-            void loadHistory(target);
-          }
-        } else {
           void loadSpend(target);
+          void loadHistory(target);
         }
         onChanged();
         return;
       }
       if (answer.kind === 'gone') {
         pending.settle(key);
-        if (renewPendingRef.current?.key === key) renewPendingRef.current = null;
+        renewPendingRef.current.delete(key);
         if (current) setPeriodGone(true);
         return;
       }
@@ -445,7 +426,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
       if (!keepId) {
         pending.settle(key);
-        if (renewPendingRef.current?.key === key) renewPendingRef.current = null;
+        renewPendingRef.current.delete(key);
       }
       if (current) setRenewError(capsFailureText(answer));
     })();
@@ -745,11 +726,12 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const capsOwn = ownCaps !== null && ownCaps.email === email
     ? CAPS_KEYS.filter((key) => ownForEmail[key] !== undefined)
     : capsOwnOf(capsValues);
+  // The card states the period in force, so only that period's own plan is shown, never a plan saved for the next one.
   const cardBase = spendEntry?.period?.plan ?? null;
   const cardPlan: CardPlan = {
-    microUsd: ownForEmail.microUsd ?? cardBase?.microUsd ?? PERIOD_DEFAULTS.microUsd,
-    drafts: ownForEmail.drafts ?? cardBase?.drafts ?? PERIOD_DEFAULTS.drafts,
-    days: ownForEmail.days ?? cardBase?.days ?? PERIOD_DEFAULTS.days,
+    microUsd: cardBase?.microUsd ?? PERIOD_DEFAULTS.microUsd,
+    drafts: cardBase?.drafts ?? PERIOD_DEFAULTS.drafts,
+    days: cardBase?.days ?? PERIOD_DEFAULTS.days,
   };
   const spendReady = spend !== null && spend.email === email;
   const retryHistory = (): void => { if (email !== '') void loadHistory(email); };

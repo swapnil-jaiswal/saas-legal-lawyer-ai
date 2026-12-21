@@ -224,8 +224,12 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     : period.endedMs === null || !Number.isFinite(period.endedMs)
       ? `${endedReason(period.ended, plan.days)}.`
       : `Ended on ${indiaDateText(period.endedMs)}: ${endedReason(period.ended, plan.days)}.`;
-  const question = `Start a new allowance for ${email} with ${questionDrafts}, `
-    + `${questionMoney} and ${questionDays}?`;
+  // A plain renewal sends no figures: the relay applies the limits saved for this advocate, which may differ from the
+  // period in force. The question says that, and gives the current figures as the current ones.
+  const question = period === null
+    ? `Start a new allowance for ${email} with their saved limits, or the defaults if none are saved?`
+    : `Start a new allowance for ${email} with their saved limits? The current one has ${questionDrafts}, `
+      + `${questionMoney} and ${questionDays}.`;
 
   return (
     <section className="period-card" aria-labelledby={titleId} aria-busy={busy || sending}>

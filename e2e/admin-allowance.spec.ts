@@ -269,7 +269,7 @@ test.describe('admin page: drafting allowance wiring', () => {
     const card = page.locator('.period-card');
     await card.getByRole('button', { name: 'Renew', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Confirm renewal' });
-    await expect(dialog).toContainText(`Start a new allowance for ${ADVOCATE} with 100 drafts`);
+    await expect(dialog).toContainText(`Start a new allowance for ${ADVOCATE} with their saved limits? The current one has 100 drafts`);
     await dialog.getByRole('button', { name: 'Renew', exact: true }).click();
 
     await expect.poll(() => fake.callsOf('renew-period').length).toBe(1);
