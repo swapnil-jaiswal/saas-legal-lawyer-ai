@@ -20,7 +20,7 @@ import type { LedgerOp, Reservation, UsageNeed } from './signatures'
 import { applyLedgerOp, ledgerExtraKeys, ledgerKeys } from './ledger'
 import { applyRenew } from './ledgerAdminPeriod'
 import { resetCounterWrites } from './ledgerCaps'
-import { periodHistKey, readPeriod, readPeriodHist } from './ledgerPeriod'
+import { periodKey, periodOnClaim, periodOnSettle, readPeriod, readPeriodHist } from './ledgerPeriod'
 
 const ACCOUNT = 'sub-0001'
 const T0 = Date.UTC(2030, 0, 5, 2, 0, 0) // 2030-01-05 07:30 IST
@@ -477,7 +477,7 @@ function runScenario(seed: number, runIndex: number, stats: Stats): void {
   const adminRenew = (step: number): void => {
     const seenN = currentN ?? 0
     const out = applyRenew(data, ACCOUNT, { seenN }, limits.draftPeriod, clock)
-    if (!out.ok) failed(step, `admin renew refused: ${out.reason}`)
+    if (!out.ok) return failed(step, `admin renew refused: ${out.reason}`)
     for (const [key, value] of out.writes) data.set(key, value)
     for (const key of out.deletes) data.delete(key)
     // PeriodView carries n and plan.
@@ -495,9 +495,9 @@ function runScenario(seed: number, runIndex: number, stats: Stats): void {
     const chosen = pick(rand, fields)
     const field = wide ? ('perDayMicroUsd' as const) : chosen
     const dp = limits.draftPeriod as NonNullable<Limits['draftPeriod']>
-    let next = { ...dp }
+    const next = { ...dp }
     if (field === 'autoRenew') next.autoRenew = !next.autoRenew
-    else if (field === 'drafts') next.drafts = wide ? pick(rand, [200, 300] as const) : pick(rand, [5, 20, 60] as const)
+    else if (field === 'drafts') next.drafts = wide ? pick(rand, [200, 300] as const) : pick(rand, [1, 2, 5] as const)
     else if (field === 'days') next.days = pick(rand, [1, 2, 3] as const)
     else if (field === 'microUsd') next.microUsd = wide ? 2_000_000 : pick(rand, [40, 300, 2_200] as const)
     else if (field === 'perDocumentMicroUsd') next.perDocumentMicroUsd = wide ? 50_000 : pick(rand, [35, 80, 300] as const)
@@ -519,7 +519,7 @@ function runScenario(seed: number, runIndex: number, stats: Stats): void {
     else if (counter === 'day_dollars') resetSeq.daySeq = claimSeq
     else if (counter === 'day_drafts') resetSeq.dayDraftsSeq = claimSeq
     else resetSeq.paperSeq = claimSeq
-    stats.resets[counter] += 1
+    stats.resets[counter] = (stats.resets[counter] ?? 0) + 1
   }
 
   const jumpHour = (step: number): void => {
@@ -570,7 +570,7 @@ function runScenario(seed: number, runIndex: number, stats: Stats): void {
     if (histCount > PERIOD_HISTORY_MAX) failed(step, `history keys ${histCount} > ${PERIOD_HISTORY_MAX}`)
     for (const { n, row } of rows) {
       const ps = periods.get(n)
-      if (ps === undefined) failed(step, `stored period ${n} has no model period`)
+      if (ps === undefined) return failed(step, `stored period ${n} has no model period`)
       const ofPeriod = calls.filter((c) => c.period === n)
       const reserved = ofPeriod.filter((c) => c.state === 'open').reduce((s, c) => s + c.reserve, 0)
       const settled = ofPeriod.filter((c) => c.state === 'settled' || c.state === 'failed')
@@ -633,8 +633,8 @@ function runScenario(seed: number, runIndex: number, stats: Stats): void {
   const noteCrossings = (step: number): void => {
     const nowOpen = openByMatter().size
     for (const t of [49, 50, 51, 52]) {
-      if (lastOpenDistinct < t && nowOpen >= t) stats.crossingsUp[t] += 1
-      if (lastOpenDistinct > t && nowOpen <= t) stats.crossingsDown[t] += 1
+      if (lastOpenDistinct < t && nowOpen >= t) stats.crossingsUp[t] = (stats.crossingsUp[t] ?? 0) + 1
+      if (lastOpenDistinct > t && nowOpen <= t) stats.crossingsDown[t] = (stats.crossingsDown[t] ?? 0) + 1
     }
     lastOpenDistinct = nowOpen
     void step
@@ -759,10 +759,10 @@ function runScenario(seed: number, runIndex: number, stats: Stats): void {
 
 describe('ledgerPeriod random model test', () => {
   it(`${RUNS} runs of ${ACTS} acts hold the five checks under fixed seeds`, () => {
-    console.log(`ledgerPeriod random seeds (${RUNS}): ${SEEDS.join(',')}`)
+    process.stdout.write(`ledgerPeriod random seeds (${RUNS}): ${SEEDS.join(',')}\n`)
     const stats = newStats()
     for (let i = 0; i < RUNS; i += 1) runScenario(SEEDS[i] as number, i, stats)
-    console.log('ledgerPeriod random stats:', JSON.stringify(stats))
+    process.stdout.write(`ledgerPeriod random stats: ${JSON.stringify(stats)}\n`)
     expect(stats.runs).toBe(RUNS)
     expect(stats.acts).toBe(RUNS * ACTS)
     expect(stats.maxDistinctMatters).toBeGreaterThanOrEqual(120)
@@ -794,4 +794,27 @@ describe('ledgerPeriod random model test', () => {
     // At least the tight-limit profiles must refuse across several limit kinds.
     expect(Object.keys(stats.refusedBy).length).toBeGreaterThanOrEqual(RUNS >= 40 ? 4 : 1)
   }, 120_000)
+
+  it.fails('LOW: an H1 matter counted at claim never reaches papers[paper].drafts or day.drafts (ledgerPeriod.ts:597,619)', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i += 1) open[matterOf(i)] = 1
+    const rec: PeriodRecord = {
+      v: 1, n: 1, startMs: T0, enforced: true,
+      plan: planOf(undefined, undefined),
+      reservedMicroUsd: 0, settledMicroUsd: 0, calls: 0, drafts: 0, draftIds: [], open, docs: {},
+      hour: { startMs: T0, microUsd: 0 }, day: { day: indiaDay(T0), microUsd: 0, drafts: 0 },
+      papers: {}, usedDays: 0, lastUsedDay: null, endedMs: null, endedBy: null,
+    }
+    const values = new Map<string, unknown>([[periodKey(ACCOUNT), rec]])
+    const limits: Limits = { ...BASE, draftPeriod: { rule: 'on', drafts: 100 } }
+    const matterId = matterOf(999)
+    const claim = periodOnClaim(values, ACCOUNT, { matterId, paper: 'petition', max: 100 }, limits, T0)
+    for (const [key, value] of claim.writes) values.set(key, value)
+    const settled = periodOnSettle(values,
+      { account: ACCOUNT, period: 1, paper: 'petition', microUsd: 100, matterId, atMs: T0 }, 50, false, T0 + 1000)
+    const r = settled.get(periodKey(ACCOUNT)) as PeriodRecord
+    expect(r.drafts).toBe(1)
+    expect(r.papers.petition).toEqual({ calls: 1, microUsd: 50, drafts: 1 })
+    expect(r.day.drafts).toBe(1)
+  })
 })
