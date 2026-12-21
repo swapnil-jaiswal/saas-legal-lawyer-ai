@@ -15,7 +15,7 @@ import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
-  giveKey, PENDING_CHANGE_TEXT, removeKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
+  giveKey, openRenewals, PENDING_CHANGE_TEXT, removeKey, RENEWAL_CHECK_TEXT, renewKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
 } from './adminPending';
 import {
   actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix, type ActFailure,
@@ -181,9 +181,6 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // M4: the advocate's own plan values from the last set-advocate-plan answer (its `after`), overlaid on the running
   // period's snapshot until another advocate is shown.
   const [ownCaps, setOwnCaps] = useState<{ email: string; values: Partial<PeriodPlan> } | null>(null);
-  // The ids of renewals whose answer was lost, by advocate and change, kept here as well as in the pending store: a
-  // Refresh (which clears the store) or a look at another advocate still retries that change under that same id.
-  const renewPendingRef = useRef(new Map<string, string>());
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -256,26 +253,28 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     void loadLater(email);
   }, [email, laterClient, loadLater]);
 
-  const loadSpend = useCallback(async (target: string): Promise<void> => {
+  /** Reads the period again; true only when a new answer for `target` is on the screen. */
+  const loadSpend = useCallback(async (target: string): Promise<boolean> => {
     const read = spendReadOf(laterClient);
-    if (read === undefined) return;
+    if (read === undefined) return false;
     // Another advocate is shown by now: their own read is on its way, so nothing is read for this one.
-    if (target !== shownEmail.current) return;
+    if (target !== shownEmail.current) return false;
     spendSeq.current += 1;
     const seq = spendSeq.current;
     setSpendLoading(true);
     setSpendError(null);
     const answer = await read();
-    if (seq !== spendSeq.current || target !== shownEmail.current) return;
+    if (seq !== spendSeq.current || target !== shownEmail.current) return false;
     setSpendLoading(false);
     if (answer.ok) {
       setSpend({ email: target, entry: advocatePeriodOf(answer.value, target) });
-      return;
+      return true;
     }
     setSpend(null);
     setSpendError(answer.kind === 'refused' ? actFailure(answer).text
       : answer.kind === 'gone' ? 'The spending figures could not be read. Try again.'
         : 'Could not reach the relay. Try again.');
+    return false;
   }, [laterClient]);
 
   useEffect(() => {
@@ -371,17 +370,31 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const renewCard = useCallback((plan: CardPlan | null, keep: boolean): void => {
     if (email === '' || laterClient?.renewPeriod === undefined || renewBusyRef.current) return;
     const target = email;
-    const planKey = plan === null ? 'stored' : `${plan.microUsd}|${plan.drafts}|${plan.days}`;
-    const key = `renew|${target}|${planKey}|${keep ? 'keep' : 'once'}`;
-    const stored = pending.get(key);
-    const remembered = renewPendingRef.current.get(key) ?? null;
-    if (stored !== null && remembered === null) {
-      setRenewError(PENDING_CHANGE_TEXT);
+    const key = renewKey(target, plan, keep);
+    const open = openRenewals(pending);
+    const earlier = open.get(target) ?? null;
+    if (earlier !== null && earlier.key !== key) {
+      // Another renewal of this advocate has no answer yet: nothing is sent on top of it. Once it is no longer on its
+      // way the period is read again and shown, and the next press is a new renewal made with that in view.
+      renewBusyRef.current = true;
+      setRenewBusy(true);
+      setRenewError(null);
+      void (async () => {
+        const readAgain = !earlier.inFlight && await loadSpend(target);
+        if (readAgain && open.get(target) === earlier) {
+          open.delete(target);
+          pending.settle(earlier.key);
+        }
+        if (target !== shownEmail.current) return;
+        renewBusyRef.current = false;
+        setRenewBusy(false);
+        setRenewError(readAgain ? RENEWAL_CHECK_TEXT : PENDING_CHANGE_TEXT);
+      })();
       return;
     }
     let id: string;
-    if (remembered !== null) {
-      id = remembered;
+    if (earlier !== null) {
+      id = earlier.id;
     } else {
       try {
         id = newId();
@@ -391,7 +404,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       }
     }
     pending.keep(key, id);
-    renewPendingRef.current.set(key, id);
+    open.set(target, { key, id, inFlight: true });
+    const settled = (): void => {
+      pending.settle(key);
+      if (open.get(target)?.id === id) open.delete(target);
+    };
     renewBusyRef.current = true;
     setRenewBusy(true);
     setRenewError(null);
@@ -407,8 +424,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         setRenewBusy(false);
       }
       if (answer.ok) {
-        pending.settle(key);
-        renewPendingRef.current.delete(key);
+        settled();
         if (current) {
           void loadSpend(target);
           void loadHistory(target);
@@ -417,17 +433,14 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         return;
       }
       if (answer.kind === 'gone') {
-        pending.settle(key);
-        renewPendingRef.current.delete(key);
+        settled();
         if (current) setPeriodGone(true);
         return;
       }
       const keepId = answer.kind === 'network'
         || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
-      if (!keepId) {
-        pending.settle(key);
-        renewPendingRef.current.delete(key);
-      }
+      if (!keepId) settled();
+      else if (open.get(target)?.id === id) open.set(target, { key, id, inFlight: false });
       if (current) setRenewError(capsFailureText(answer));
     })();
   }, [email, laterClient, loadHistory, loadSpend, newId, onChanged, pending]);

@@ -28,7 +28,7 @@ import {
 } from './spendRows';
 import type { MoreRequestsResponse } from '@arzi/core/limits';
 import {
-  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, type PendingStore,
+  AdminPendingContext, createPendingStore, openRenewals, pauseKey, PENDING_CHANGE_TEXT, renewKey, RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
 
 /** Quiet meters for the banner before the overview arrives (always mounted, so the status region is in the page). */
@@ -275,10 +275,21 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     const renew = laterClient?.renewPeriod;
     const close = laterClient?.closeRequest;
     if (isRenew ? renew === undefined : close === undefined) throw new Error(MORE_UNAVAILABLE);
-    const key = `${isRenew ? 'renew' : 'close'}|${email}`;
+    // A renewal from here is the plain Renew of the drawer: the same key, so the two share one id for one change.
+    const key = isRenew ? renewKey(email, null, false) : `close|${email}`;
+    const open = openRenewals(pending);
+    const earlier = isRenew ? open.get(email) ?? null : null;
+    if (earlier !== null && earlier.key !== key) {
+      // Another renewal of this advocate has no answer yet. Refresh reads the list and the figures again first.
+      if (earlier.inFlight || pending.get(earlier.key) !== null) {
+        setMoreError(PENDING_CHANGE_TEXT);
+        throw new Error(PENDING_CHANGE_TEXT);
+      }
+      open.delete(email);
+    }
     // An id is kept only while its answer is unknown: trying again then sends the same id, so the relay applies the
     // change once. After a plain refusal there is no kept id, and a new try is a new change.
-    let id = pending.get(key);
+    let id = earlier !== null && earlier.key === key ? earlier.id : pending.get(key);
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
@@ -287,33 +298,40 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         throw new Error(msg);
       }
       id = fresh;
-      pending.keep(key, id);
     }
+    const sentId = id;
+    pending.keep(key, sentId);
+    if (isRenew) open.set(email, { key, id: sentId, inFlight: true });
+    const settled = (): void => {
+      pending.settle(key);
+      if (isRenew && open.get(email)?.id === sentId) open.delete(email);
+    };
     setMoreBusyEmail(email);
     setMoreError(null);
     const answer = isRenew
-      ? await (renew as NonNullable<typeof renew>)({ email, idempotencyId: id })
-      : await (close as NonNullable<typeof close>)({ email, idempotencyId: id });
+      ? await (renew as NonNullable<typeof renew>)({ email, idempotencyId: sentId })
+      : await (close as NonNullable<typeof close>)({ email, idempotencyId: sentId });
     setMoreBusyEmail(null);
     if (goneRef.current) {
-      pending.settle(key);
+      settled();
       throw new Error(MORE_UNAVAILABLE);
     }
     if (answer.ok) {
-      pending.settle(key);
+      settled();
       await loadMore();
       void load();
       return;
     }
     if (answer.kind === 'gone') {
-      pending.settle(key);
+      settled();
       setMoreGone(true);
       setMoreError(MORE_UNAVAILABLE);
       throw new Error(MORE_UNAVAILABLE);
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
-    if (!keep) pending.settle(key);
+    if (!keep) settled();
+    else if (isRenew && open.get(email)?.id === sentId) open.set(email, { key, id: sentId, inFlight: false });
     const msg = answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
       : 'Could not reach the relay. Try again.';
     setMoreError(msg);
