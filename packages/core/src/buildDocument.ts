@@ -20,6 +20,7 @@ import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
+import { hindiDocumentTitle, hindiHeading, hindiRoleLabel, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
@@ -335,17 +336,29 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   };
   const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
     definition.parties.find((side) => side.role === role)?.label;
-  const causeTitleContext = causeTitleQuestions === undefined ? {} : {
-    causeTitleLines: {
-      court: typedAnswer(causeTitleQuestions.court),
-      suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
-    },
-    partyLabels: {
-      petitioner: labelForRole('petitioner') ?? '',
-      respondent: labelForRole('respondent') ?? '',
-      ...(labelForRole('proforma_respondent') === undefined
-        ? {} : { proforma: labelForRole('proforma_respondent') as string }),
-    },
+  const hindiDraft = printLanguageOf(m) === 'hi';
+  const hindiPartyLabels = hindiDraft
+    ? {
+      petitioner: hindiRoleLabel('petitioner') ?? labelForRole('petitioner') ?? '',
+      respondent: hindiRoleLabel('respondent') ?? labelForRole('respondent') ?? '',
+      ...((hindiRoleLabel('proforma_respondent') ?? labelForRole('proforma_respondent')) === undefined
+        ? {} : { proforma: (hindiRoleLabel('proforma_respondent') ?? labelForRole('proforma_respondent')) as string }),
+    }
+    : undefined;
+  const partyLabels = hindiPartyLabels ?? (causeTitleQuestions === undefined ? undefined : {
+    petitioner: labelForRole('petitioner') ?? '',
+    respondent: labelForRole('respondent') ?? '',
+    ...(labelForRole('proforma_respondent') === undefined
+      ? {} : { proforma: labelForRole('proforma_respondent') as string }),
+  });
+  const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
+    ...(causeTitleQuestions === undefined ? {} : {
+      causeTitleLines: {
+        court: typedAnswer(causeTitleQuestions.court),
+        suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
+      },
+    }),
+    ...(partyLabels === undefined ? {} : { partyLabels }),
   };
 
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
@@ -526,9 +539,12 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
     const fromTemplate = t.sectionTitles[sectionId];
-    if (fromTemplate !== undefined) return fromTemplate.trim() === '' ? null : fromTemplate;
-    const fromDefinition = sectionDefs.get(sectionId)?.title;
-    return fromDefinition === undefined || fromDefinition.trim() === '' ? null : fromDefinition;
+    const definitionTitle = sectionDefs.get(sectionId)?.title;
+    const english = fromTemplate !== undefined
+      ? (fromTemplate.trim() === '' ? null : fromTemplate)
+      : (definitionTitle === undefined || definitionTitle.trim() === '' ? null : definitionTitle);
+    if (english === null || !hindiDraft) return english;
+    return hindiHeading(english, sectionId, definitionTitle) ?? english;
   };
 
   const modelSection = (sectionId: SectionId, required: boolean): DocSection | null => {
@@ -622,7 +638,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (left.length > 0) warnings.push({ code: 'dates_not_confirmed', detail: String(left.length) });
     const entries = printedChronology(m);
     if (entries.length === 0) return null;
-    const title = t.sectionTitles.list_of_dates ?? t.listOfDates.title;
+    const rawTitle = t.sectionTitles.list_of_dates ?? t.listOfDates.title;
+    const title = hindiDraft
+      ? (hindiHeading(rawTitle, 'list_of_dates', sectionDefs.get('list_of_dates')?.title) ?? rawTitle)
+      : rawTitle;
     const columns = t.listOfDates.columns;
     const rows = entries.map((entry, at) => ({
       header: false,
@@ -840,9 +859,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
   }
   // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
-  if (definition.titleHeading === true && definition.title.trim() !== '') {
+  const printedTitle = hindiDraft ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
+  if (definition.titleHeading === true && printedTitle.trim() !== '') {
     const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
-      blocks: [heading(definition.title, null, 'document_title_heading')] };
+      blocks: [heading(printedTitle, null, 'document_title_heading')] };
     const causeAt = body.findIndex((section) => section.part === 'cause_title');
     body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
   }
