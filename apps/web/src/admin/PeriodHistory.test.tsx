@@ -211,6 +211,15 @@ describe('PeriodHistory', () => {
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
+  it('shows a dash for a damaged start time and puts it last', () => {
+    renderHistory([
+      row({ n: 1, startMs: Number.NaN, endedMs: null, reason: null }),
+      row({ n: 2, startMs: JAN_15_2030_IST }),
+    ]);
+    expect(bodyRows().map((r) => within(r).getByRole('rowheader').textContent)).toEqual(['2', '1']);
+    expect(cellsOf(1)[1]).toBe('—');
+  });
+
   it('marks the section not busy when busy is false', () => {
     renderHistory([]);
     expect(document.querySelector('.ph-history')?.getAttribute('aria-busy')).toBe('false');
