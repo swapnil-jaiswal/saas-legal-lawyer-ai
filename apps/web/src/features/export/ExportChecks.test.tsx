@@ -11,7 +11,7 @@ import { englishLeft, renderHindi } from '../../i18n/testing'
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks'
 
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
+  'details_missing', 'party_role_missing', 'sections_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
   'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
   'placeholder_left']
 const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
@@ -88,7 +88,7 @@ describe('the checks of an export', () => {
     expect(within(blocked).getByText('List of dates, row 3')).toBeInTheDocument()
     expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
     // Every id the gate can report is named in plain words, never by the key it is filed under.
-    await userEvent.click(screen.getByRole('button', { name: 'Show 15 passed checks' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 16 passed checks' }))
     for (const id of ALL_IDS) {
       const row = rowOf(id)
       expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()

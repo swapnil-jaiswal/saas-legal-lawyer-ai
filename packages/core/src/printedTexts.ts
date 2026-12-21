@@ -13,6 +13,7 @@ import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlie
 import { listsAnnexures, listedAnnexures } from './indexPlan';
 import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
+import { docAnswerOf } from './docAnswers';
 import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 
@@ -244,8 +245,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // The stay title's editable lines print in the stay file: the draft's own override when one is stored, else the
-  // template's lines. A known template placeholder is filled by the builder, so it is not a literal the checks read;
-  // anything else in the line is matter text and is read as it stands.
+  // template's lines. A known template placeholder, written with or without spaces inside the braces, is filled by
+  // the builder, so it is not a literal the checks read; anything else in the line is matter text and is read as it
+  // stands, including an unknown placeholder, which the builder does not fill.
   if (holdsPart('stay_title')) {
     const knownPlaceholder = new RegExp(`\\{\\{\\s*(?:${TEMPLATE_PLACEHOLDERS.map((token) => token.slice(2, -2)).join('|')})\\s*\\}\\}`, 'g');
     const lines = readStayTitleOverride(m)?.lines ?? template?.parts?.stayTitle.lines ?? [];
@@ -255,6 +257,40 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       out.push({ place: `Stay title, line ${String(at + 1)}`, section: 'Stay title', text,
         sectionId: 'stay_title', itemId: `stay_title_line_${String(at + 1)}`, checked: false });
     });
+  }
+
+  // A heading is printed as it stands by the builder: template placeholders are not filled in a heading, so every
+  // heading the file prints is matter text the checks read, and a placeholder-like text in one is reported.
+  if (definition !== null) {
+    for (const sectionId of sectionsOf(document)) {
+      const fromTemplate = template?.sectionTitles?.[sectionId];
+      const fromDefinition = definition.sections.find((section) => section.key === sectionId)?.title;
+      const title = fromTemplate !== undefined ? fromTemplate : fromDefinition;
+      if (typeof title === 'string' && title.trim() !== '') {
+        out.push({ place: `Section heading, ${sectionId}`, section: 'Headings', text: title,
+          sectionId, itemId: `${sectionId}_heading`, checked: false });
+      }
+    }
+    if (holds('list_of_dates')) {
+      const title = template?.sectionTitles?.list_of_dates ?? template?.listOfDates?.title;
+      if (typeof title === 'string' && title.trim() !== '') {
+        out.push({ place: 'Section heading, list_of_dates', section: 'Headings', text: title,
+          sectionId: 'list_of_dates', itemId: 'list_of_dates_heading', checked: false });
+      }
+    }
+  }
+
+  // The typed court line and suit number of a type that asks for its own (the injunction application) print in the
+  // cause title. They are the advocate's own text, so the checks read them like any other printed text.
+  const causeTitleQuestions = definition?.causeTitleQuestions;
+  if (causeTitleQuestions !== undefined && holdsPart('cause_title')) {
+    for (const [key, label] of [[causeTitleQuestions.court, 'court line'], [causeTitleQuestions.suitNumber, 'suit number']] as const) {
+      const value = docAnswerOf(m.docAnswers, key);
+      if (typeof value === 'string' && value.trim() !== '') {
+        out.push({ place: `Cause title, ${label}`, section: 'Cause title', text: value,
+          sectionId: 'cause_title', itemId: key, checked: false });
+      }
+    }
   }
 
   // The index lists one row per annexure: its label, its description and, where the template has the column, its date.
@@ -309,6 +345,14 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     ...(printsAffidavitOpening ? [parts?.affidavitOpening] : []),
     ...(sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit') ? [parts?.deponentSignature] : []),
   ];
+  // A part heading is printed as it stands, so a placeholder-like text in one is read by the checks too.
+  printedBlocks.forEach((block, at) => {
+    const heading = block?.heading;
+    if (typeof heading === 'string' && heading.trim() !== '') {
+      out.push({ place: `Template heading, line ${String(at + 1)}`, section: 'Headings', text: heading,
+        sectionId: 'headings', itemId: `template_heading_${String(at + 1)}`, checked: false });
+    }
+  });
   const namedInPrintedBlock = (field: string): boolean => {
     const placeholder = field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
     return printedBlocks.some((block) => holdsPlaceholder(block, placeholder));

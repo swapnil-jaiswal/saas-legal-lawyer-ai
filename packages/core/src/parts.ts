@@ -20,7 +20,9 @@ import { hasVisibleText } from './visibleText';
 const LIST_LINE = /^\{\{(parties|petitioners|respondents)\}\}$/;
 // The number the data's pattern carries for the place of a party's number: the first, second, third party of a side.
 const PARTY_NUMBER = /\{n\}/g;
-const PLACEHOLDER = /\{\{([a-z_]+)\}\}/g;
+// A template placeholder, with or without spaces inside the braces: the builder and the printed-text checks read
+// one rule, so "{{ court }}" and "{{court}}" print and check alike.
+const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
 // The stay title's line already names the application, so the same label typed into the number box is dropped there.

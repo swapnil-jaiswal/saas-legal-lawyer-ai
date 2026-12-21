@@ -11,7 +11,7 @@ import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, Sec
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
   'filed_under_missing', 'required_answer_missing', 'party_role_missing',
-  'sections_missing', 'verification_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
+  'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
 // A made-up template: the gate only needs a valid one, never its values.

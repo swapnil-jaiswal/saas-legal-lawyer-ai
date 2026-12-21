@@ -11,6 +11,7 @@ import { ALL_DEFINITIONS } from '../doctypes';
 // fail this list.
 const IDS: readonly ExportGateItemId[] = [
   'citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'sections_missing',
+  'verification_missing', 'verification_numbers',
   'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'registry_defects',
   'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
 ];
