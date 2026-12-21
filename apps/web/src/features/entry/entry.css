@@ -42,6 +42,12 @@
   }
 }
 
+/* A header too tall to pin (set on the root by MatterWorkspace): the rail flows with the page too. */
+html[data-draft-header-tall] .entry-steps__rail {
+  position: static;
+  max-height: none;
+}
+
 .entry-steps__rail-row {
   box-sizing: border-box;
   display: flex;
@@ -122,8 +128,14 @@
   gap: 12px;
   margin-top: 16px;
   padding: 12px 0;
-  background: var(--paper);
+  background: var(--card);
   border-top: 1px solid var(--line);
+}
+
+/* On the laptop pane the foot bar lies on the beige page ground; inside a fold body on a phone it stays on the
+   card's own white ground. */
+.entry-steps[data-wide='true'] .entry-steps__foot {
+  background: var(--paper);
 }
 
 .entry-steps__foot--narrow {

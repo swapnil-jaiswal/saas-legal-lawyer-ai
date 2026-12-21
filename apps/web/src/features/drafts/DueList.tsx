@@ -35,7 +35,7 @@ const rowStyle: CSSProperties = {
 
 // Item 6: on a phone the date block still reads first, left-aligned. On a laptop the matter fills the row from the
 // left and the date block is pushed to the inline end and right-aligned (dueList.css at 640 px and up).
-const whenStyle: CSSProperties = { boxSizing: 'border-box', minWidth: 0, maxWidth: '100%' };
+const whenStyle: CSSProperties = { boxSizing: 'border-box', minWidth: 0 };
 const matterStyle: CSSProperties = { boxSizing: 'border-box', minWidth: 0, maxWidth: '100%' };
 
 // Phone round, item 9: one date line a row, "Work due 24 December 2026 · in 4 days", bold at 16 px; a hearing has a line

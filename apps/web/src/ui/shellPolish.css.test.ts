@@ -68,11 +68,12 @@ describe('final polish of the shell (CSS)', () => {
     expect(phone).toMatch(/h1\.draft-header__title \{[^}]*min-width: 0;[^}]*font-family: var\(--font-serif\);[^}]*font-size: 18px;[^}]*white-space: normal;[^}]*overflow: visible;[^}]*overflow-wrap: break-word !important;[^}]*word-break: normal !important;/);
     expect(phone).toMatch(/\.draft-header \{[^}]*display: grid;[^}]*grid-template-columns: 48px minmax\(0, 1fr\) auto;/);
     expect(phone).toMatch(/\.draft-header__back \{[^}]*grid-row: 1;[^}]*min-height: 48px;[^}]*min-width: 48px;/);
-    // The tools give their parts to the grid: More ends the first row with a 44 px target, the save status is the
+    // The tools give their parts to the grid: More ends the first row with the shared phone target (48 px under
+    // --tap-min, 44 px on a laptop), the save status is the
     // second row under the title (column 2 to the end), so the save words never narrow the title.
     expect(phone).toMatch(/\.draft-header \.draft-header__tools \{\s*display: contents !important;/);
     expect(phone).toMatch(/\.draft-header__more \{[^}]*grid-column: 3;[^}]*grid-row: 1;/);
-    expect(phone).toMatch(/\.draft-header__more > button \{[^}]*min-height: 44px;[^}]*min-width: 44px;/);
+    expect(phone).toMatch(/\.draft-header__more > button \{[^}]*min-height: var\(--tap-min, 44px\);[^}]*min-width: var\(--tap-min, 44px\);/);
     expect(phone).toMatch(/\.draft-header \.draft-header__saved \{[^}]*grid-column: 2 \/ -1;[^}]*grid-row: 2;[^}]*min-width: 0;/);
     // The title is never cut: no clip box, no line clamp.
     expect(phone).not.toMatch(/line-clamp/);

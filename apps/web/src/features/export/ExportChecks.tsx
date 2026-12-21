@@ -298,7 +298,7 @@ const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'inline-block',
   maxWidth: '100%',
-  minHeight: 44,
+  minHeight: 'var(--tap-min, 44px)',
   padding: '10px 16px',
   fontSize: 16,
 };
@@ -722,13 +722,11 @@ export const MarginFields: FC<{
 
 /**
  * The note stands on the warn ground with the alert triangle and --warn words, so a provisional layout reads as
- * something to check rather than as one more paragraph. The box runs edge to edge inside the card (negative inline
- * margin equal to the card's padding) and the disclosure link is pulled back by its own inline padding, so the link
- * and the icon share the card's text edge while the target keeps its 44 px height.
+ * something to check rather than as one more paragraph. It keeps the plain callout box, its own padding and its
+ * 4 px warn stripe, with no negative margins, so it sits inside a padded card and a bare column alike.
  */
 const layoutNoteStyle: CSSProperties = {
-  boxSizing: 'border-box', maxWidth: '100%', margin: '0 -16px', padding: '12px 16px', borderLeftWidth: 1,
-  overflowWrap: 'anywhere',
+  boxSizing: 'border-box', maxWidth: '100%', overflowWrap: 'anywhere',
 };
 
 const layoutNoteHeadingStyle: CSSProperties = {
@@ -736,7 +734,8 @@ const layoutNoteHeadingStyle: CSSProperties = {
   color: 'var(--warn)', fontWeight: 600, overflowWrap: 'anywhere',
 };
 
-const layoutNoteButtonStyle: CSSProperties = { ...buttonStyle, marginInlineStart: -16 };
+// The link stands on the callout's text edge (no negative margin) while its target keeps the phone's height.
+const layoutNoteButtonStyle: CSSProperties = { ...buttonStyle, paddingInline: 0, minHeight: 'var(--tap-min, 44px)' };
 
 /**
  * The layout the file prints with when nobody has confirmed it: one sentence naming the layout and its revision, and

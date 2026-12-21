@@ -435,7 +435,7 @@ export function PaperSheet({
               )}
               {next === undefined ? null : (
                 <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
-                  style={{ minHeight: 44 }}
+                  style={{ minHeight: 'var(--tap-min, 44px)' }}
                   onClick={() => onOpenSection(next.id)}>
                   {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
                 </button>
@@ -456,7 +456,7 @@ export function PaperSheet({
               <section key={spec.id} className="paper-sheet__section paper-sheet__empty-row" aria-label={title}
                 data-paper-section={spec.id} style={{ minHeight: 56 }}>
                 <p className="paper-sheet__empty">{t('polish_paper.section_not_drafted', { section: title })}</p>
-                <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 44 }}
+                <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 'var(--tap-min, 44px)' }}
                   data-return={`${spec.id}:`} onClick={() => onOpenSection(spec.id)}>
                   {t('polish_paper.draft_named', { section: title })}
                 </button>

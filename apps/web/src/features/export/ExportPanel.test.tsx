@@ -395,6 +395,20 @@ describe('the check and download layout (decision 6.9)', () => {
     expect((verdict.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true)
   })
 
+  it('marks the pane as the export stage and keeps its card gap there, not in every form-pane', async () => {
+    const view = render(<ExportPanel {...PANEL} />)
+    expect(view.container.querySelector('.form-pane')).toHaveClass('export-pane')
+    const cards = Array.from(view.container.querySelectorAll('.export-pane .card'))
+      .filter((card) => !card.classList.contains('fold'))
+    expect(cards.length).toBeGreaterThan(0)
+    for (const card of cards) expect((card as HTMLElement).style.marginBottom).toBe('16px')
+    const fs = await import(/* @vite-ignore */ ['node', 'fs'].join(':')) as { readFileSync(path: string): Uint8Array }
+    const css = new TextDecoder('utf-8').decode(fs.readFileSync(`${process.cwd()}/apps/web/src/features/export/checkDownload.css`))
+    expect(css).toMatch(/\.export-pane \.card\s*\{\s*margin-block:\s*16px;/)
+    expect(css).not.toMatch(/\.form-pane \.card/)
+    expect(css).not.toMatch(/margin-block:\s*16px\s*!important/)
+  })
+
   it('heads the notes as optional items while anything blocks, and with the review heading once download is open', () => {
     // Final design check, item 3: on a laptop the notes card under the red panel says "optional items" while the panel
     // blocks, the same words as the phone's fold, never "You can still download" beside a closed Download.

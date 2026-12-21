@@ -132,20 +132,19 @@ const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 }
 
 const ruleNameStyle: CSSProperties = { ...panelStyle, flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }
 
-/** A button is 44 px high whatever the words around it do, and it never sets a colour of its own. */
+/** A button is 44 px high on a laptop and 48 px on a phone (--tap-min) whatever the words around it do; it never sets a colour of its own. */
 const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'inline-block',
   maxWidth: '100%',
-  minHeight: 44,
+  minHeight: 'var(--tap-min, 44px)',
   padding: '10px 16px',
   fontSize: 16,
 }
 
-// The disclosure link sits on the card's text edge (Fable item F / Astra 6): its 16 px inline padding is pulled back by
-// the same amount with a negative inline margin, so the target keeps its 44 px height and the words line up with the
-// heading above.
-const disclosureStyle: CSSProperties = { ...buttonStyle, marginInlineStart: -16 }
+// The disclosure link sits on the card's text edge (Fable item F / Astra 6) with no padding of its own inline and no
+// negative margin, so its focus ring stays inside the card and the words line up with the heading above.
+const disclosureStyle: CSSProperties = { ...buttonStyle, paddingInline: 0 }
 
 /** A typed or chosen control is 44 px high and never wider than the box it stands in. */
 const controlStyle: CSSProperties = {

@@ -37,12 +37,18 @@
   --shadow-card: 0 1px 2px rgb(27 31 42 / 5%);
   --shadow-sheet: 0 1px 3px rgb(27 31 42 / 10%), 0 8px 24px rgb(27 31 42 / 5%);
   --space: 1rem;
-  /* Small print a senior advocate reads at arm's length: 14 px everywhere, never 13 (the phone rule below keeps it). */
-  --small-text: 14px;
   --font-serif: 'Arzi Serif', 'Arzi Sans', Georgia, 'Nirmala UI', serif;
   font-family: 'Arzi Sans', system-ui, -apple-system, 'Segoe UI', 'Nirmala UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 100%;
   line-height: 1.5;
+}
+
+/* Small print a senior advocate reads at arm's length: 14 px on screen, never 13 (the phone rule below keeps it).
+   Print stays at the 13 px fallback, exactly as it was. */
+@media screen {
+  :root {
+    --small-text: 14px;
+  }
 }
 
 *,
@@ -283,6 +289,12 @@ video {
 .settings-account + .usage-meter,
 .usage-meter + .sync-status {
   margin-top: 16px;
+}
+
+/* Settings only: the Drive card under the usage meter keeps 16 px inside its frame (the Due/Drafts error line
+   keeps the quiet line's own padding). */
+.usage-meter + .sync-status {
+  padding: 16px;
 }
 
 /* Page body */

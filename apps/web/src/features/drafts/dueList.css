@@ -44,13 +44,19 @@
   }
 }
 
+/* At 640 px and up the row is two shrinkable tracks: the matter takes what is left (basis 0, so a long title
+   shrinks and wraps instead of pushing the date onto a line of its own) and the date block is capped at 40% of the
+   row and wraps its longer Hindi dates. An undated row has no date block, so its matter fills the whole row. */
 @media screen and (min-width: 640px) {
   .due-row__matter {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   .due-row__when {
     flex: 0 1 auto;
+    max-width: 40%;
+    min-width: 0;
     margin-inline-start: auto;
     text-align: end;
   }

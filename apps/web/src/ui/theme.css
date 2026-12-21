@@ -565,6 +565,14 @@ a {
   }
 }
 
+/* A header too tall to pin (data-draft-header-tall is set on the root by MatterWorkspace's ResizeObserver) flows
+   with the page instead of sticking, so the Brief rail and fields stay reachable. Print is static already. */
+@media screen {
+  html[data-draft-header-tall] .draft-header {
+    position: static;
+  }
+}
+
 /* The line that says a draft is only a first draft: quieter than the screen above it, printed with the sheet. */
 .first-draft-note {
   margin: 16px 0 0;
@@ -619,27 +627,38 @@ a {
 }
 
 /* Hindi underlines clear the vowel marks and captions keep a line height of their own (design round 2, item 15);
-   no size changes. */
-html:lang(hi) a,
-html:lang(hi) .title-link,
-html:lang(hi) button.btn-quiet,
-[lang='hi'] a,
-[lang='hi'] .title-link,
-[lang='hi'] button.btn-quiet {
-  text-underline-offset: 0.25em;
-}
+   no size changes. Screen only, so print keeps its underlines and line heights. The Due date actions and the paper
+   citation controls are buttons too, so their underlines take the same room. */
+@media screen {
+  html:lang(hi) a,
+  html:lang(hi) .title-link,
+  html:lang(hi) button.btn-quiet,
+  html:lang(hi) .due-row__date-link,
+  html:lang(hi) .paper-sheet__cite,
+  html:lang(hi) .paper-sheet__link,
+  html:lang(hi) .paper-sheet__citations,
+  [lang='hi'] a,
+  [lang='hi'] .title-link,
+  [lang='hi'] button.btn-quiet,
+  [lang='hi'] .due-row__date-link,
+  [lang='hi'] .paper-sheet__cite,
+  [lang='hi'] .paper-sheet__link,
+  [lang='hi'] .paper-sheet__citations {
+    text-underline-offset: 0.25em;
+  }
 
-html:lang(hi) .muted,
-html:lang(hi) .status-row,
-html:lang(hi) .fold__summary,
-html:lang(hi) .fold__status,
-html:lang(hi) .empty-state,
-[lang='hi'] .muted,
-[lang='hi'] .status-row,
-[lang='hi'] .fold__summary,
-[lang='hi'] .fold__status,
-[lang='hi'] .empty-state {
-  line-height: 1.6;
+  html:lang(hi) .muted,
+  html:lang(hi) .status-row,
+  html:lang(hi) .fold__summary,
+  html:lang(hi) .fold__status,
+  html:lang(hi) .empty-state,
+  [lang='hi'] .muted,
+  [lang='hi'] .status-row,
+  [lang='hi'] .fold__summary,
+  [lang='hi'] .fold__status,
+  [lang='hi'] .empty-state {
+    line-height: 1.6;
+  }
 }
 
 /* Card paragraphs on laptops keep a comfortable measure; forms and tables keep their full width. */

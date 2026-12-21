@@ -19,14 +19,18 @@ export interface ContinueCardProps {
 }
 
 // Labels can be long (a stage name in either language), so a button never forces the row wider than the screen.
-const buttonStyle: CSSProperties = {
+// 44 px on a laptop and 48 px on a phone (--tap-min). The Drafts screen's "+ New draft" shares this style and the
+// continue-card__new class, so the two buttons never drift apart.
+export const continueCardButtonStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
   minWidth: 0,
+  minHeight: 'var(--tap-min, 44px)',
   whiteSpace: 'normal',
   overflowWrap: 'anywhere',
   textAlign: 'left',
 };
+const buttonStyle = continueCardButtonStyle;
 
 
 // The draft's own title, on a line of its own above the buttons; a long title wraps rather than widening the row.

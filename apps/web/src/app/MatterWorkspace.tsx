@@ -26,7 +26,7 @@ import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n
 import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode, Ref, RefObject } from 'react';
 import { SaveBadge } from '../ui/SaveBadge';
 import type { SaveState } from '../ui/SaveBadge';
@@ -400,22 +400,32 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
     else if (headerRef !== undefined && headerRef !== null) headerRef.current = node;
   }, [headerRef]);
   // The header's height, kept on the root as --draft-header-h: the Brief rail sticks below it and a focused field
-  // scrolled to clears it (the header stays at the top on a laptop).
-  useEffect(() => {
+  // scrolled to clears it (the header stays at the top on a laptop). When the header is taller than 40% of the
+  // window, or the window is under 600 px tall, the root takes data-draft-header-tall so CSS lets the header and
+  // the rail flow and drops scroll padding. Written in a layout effect so the first paint is already right.
+  useLayoutEffect(() => {
     const node = ownRef.current;
     const root = document.documentElement;
     if (node === null) return undefined;
     const write = (): void => {
-      root.style.setProperty('--draft-header-h', `${Math.round(node.getBoundingClientRect().height)}px`);
+      const height = node.getBoundingClientRect().height;
+      root.style.setProperty('--draft-header-h', `${Math.ceil(height)}px`);
+      if (height > window.innerHeight * 0.4 || window.innerHeight < 600) {
+        root.setAttribute('data-draft-header-tall', '');
+      } else {
+        root.removeAttribute('data-draft-header-tall');
+      }
     };
     write();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(write);
-    if (observer === null) window.addEventListener('resize', write);
-    else observer.observe(node);
+    if (observer !== null) observer.observe(node);
+    // A window resize can cross the tall-header thresholds even when the header's own box does not change.
+    window.addEventListener('resize', write);
     return () => {
       observer?.disconnect();
-      if (observer === null) window.removeEventListener('resize', write);
+      window.removeEventListener('resize', write);
       root.style.removeProperty('--draft-header-h');
+      root.removeAttribute('data-draft-header-tall');
     };
   }, []);
   // The save words change on every typing pause (Saving, then Saved and the time). On a phone they share the title's
