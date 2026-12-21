@@ -1,5 +1,5 @@
 import type { Party } from './matter';
-import { allPublicBodyWords, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
+import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap {
@@ -1016,6 +1016,7 @@ const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'dr
  */
 const isPublicBody = (name: string): boolean => {
   const words = name.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  if (isReadablePhrase(words)) return true;
   if (words.some((word, at) => PUBLIC_BODY_ALSO_NAMES.has(word) && PUBLIC_BODY_ALSO_NAMES.has(words[at + 1] ?? '')
     && !(word === 'kotak' && words[at + 1] === 'mahindra'))) return false;
   return allPublicBodyWords(words) && publicBodyAnchor(words);
@@ -1059,6 +1060,7 @@ const relativesIn = (typed: string): string[] =>
 const throughIn = (typed: string): string[] =>
   collapse(typed).split(THROUGH).slice(1).flatMap((part) => {
     const whole = part.split(RELATION_JOINT)[0] ?? '';
+    if (isPublicBody(whole)) return [];
     const isPrivate = PRIVATE_ROLE.test(whole);
     return whole.split(/\s*[,;()]\s*/u).flatMap((piece, index) => {
       const titled = TITLE_INSIDE.exec(piece);
@@ -1067,11 +1069,21 @@ const throughIn = (typed: string): string[] =>
         word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
       const all = [...words];
       const whole = plainName(all.join(' ')).replace(AND_OTHERS, '');
-      // "Power Company": every word of the phrase is a role or an office word, but the phrase as a whole is a
-      // private body, not a role, so it still hides.
-      const privateBody = /(?:^|\s)(?:company|trust|society|bank|limited|ltd|firm)$/iu.test(whole)
-        && whole.split(/\s+/u).length >= 2 && !isPublicBody(whole);
-      if (privateBody && longEnough(whole)) return [whole];
+      // Strip the leading role words before a private body's own name ("its proprietor Anita Bank" -> "Anita Bank"),
+      // so a later bare repeat hides too. "Power Company" needs the whole-candidate fallback: stripping every role
+      // word would leave only "Company", so keep at least two words there.
+      const stripRoles = (list: string[], keep: number): string[] => {
+        const out = [...list];
+        while (titled === null && out.length > keep && isRole(out[0] ?? '')) out.shift();
+        return out;
+      };
+      const privateEnd = /(?:^|\s)(?:company|trust|society|bank|limited|ltd|firm)$/iu;
+      const privateOf = (candidate: string): boolean => privateEnd.test(candidate)
+        && candidate.split(/\s+/u).length >= 2 && !isPublicBody(candidate);
+      const strippedName = plainName(stripRoles(all, 0).join(' ')).replace(AND_OTHERS, '');
+      const fallbackName = plainName(stripRoles(all, 2).join(' ')).replace(AND_OTHERS, '');
+      const privateName = privateOf(strippedName) ? strippedName : privateOf(fallbackName) ? fallbackName : '';
+      if (privateName !== '' && longEnough(privateName)) return [privateName];
       while (titled === null && words.length > 0 && isRole(words[0] ?? '')) words.shift();
       const before = all[all.length - words.length - 1];
       if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);

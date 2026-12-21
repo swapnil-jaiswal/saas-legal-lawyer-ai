@@ -53,7 +53,7 @@ export const PUBLIC_BODY_WORDS: ReadonlySet<string> = new Set([
   'control', 'grants', 'employees', 'appellate', 'saurashtra', 'travancore', 'patiala', 'bikaner', 'indore', 'electricity',
   'sbi', 'bsnl', 'uprvunl', 'lic', 'pnb', 'ongc', 'ntpc', 'bhel', 'iocl', 'gail', 'sail', 'bel', 'hal', 'epfo',
   'lok', 'adalat', 'prasaran', 'dakshin', 'bijli', 'purvanchal', 'paschimanchal', 'madhyanchal', 'dakshinanchal',
-  'kendriya', 'vidyalaya', 'sangathan', 'provident', 'fund', 'organisation', 'prathama', 'gramin', 'up',
+  'kendriya', 'vidyalaya', 'sangathan', 'provident', 'fund', 'organisation', 'permanent', 'prathama', 'gramin', 'up',
   'development', 'power', 'jal', 'vidyut', 'vitran', 'transmission', 'distribution', 'energy', 'oil', 'gas',
   'petroleum', 'petro', 'natural', 'thermal', 'hydro', 'nuclear', 'atomic', 'heavy', 'electricals', 'steel', 'coal',
   'mining', 'minerals', 'metals', 'aluminium', 'copper', 'cement', 'fertilizers', 'chemicals', 'textiles', 'food',
@@ -81,8 +81,9 @@ export const PUBLIC_BODY_WORDS: ReadonlySet<string> = new Set([
 const PUBLIC_BODY_ANCHORS: ReadonlySet<string> = new Set(`commission commissions commissioner council councils
   authority authorities corporation corporations ministry department deptt dept directorate bureau bureaus university
   college committee committees municipal municipality panchayat panchayati parishad sabha samiti court courts tribunal
-  tribunals railway railways force police nigam board boards pradhikaran sangathan organisation adalat
-  sbi bsnl uprvunl lic pnb ongc ntpc bhel iocl gail sail bel hal epfo`.split(/\s+/u));
+  tribunals railway railways force police board boards pradhikaran`.split(/\s+/u));
+// Acronyms of public-sector undertakings: an anchor only on their own, never beside a place ("Kota SBI" is a name).
+const PSU_ACRONYMS: ReadonlySet<string> = new Set(`sbi bsnl uprvunl lic pnb ongc ntpc bhel iocl gail sail bel hal epfo`.split(/\s+/u));
 // Words that mark a bank or insurer as a public-sector name. A bare place beside "bank" or "trust" is not enough.
 const PUBLIC_BODY_QUALIFIERS: ReadonlySet<string> = new Set(`union india indian bharat hindustan state states government
   govt national central municipal municipality panchayat public united reserve cooperative co-operative gramin sahkari`.split(/\s+/u));
@@ -92,7 +93,7 @@ const BANK_BRANDS: ReadonlySet<string> = new Set(`baroda canara nainital allahab
   indusind federal karur dhanlaxmi dhanalakshmi bandhan rbl sind`.split(/\s+/u));
 // Words that may stand before "nigam" ("Nagar Nigam", "Rajya Vidyut Utpadan Nigam", "Bharat Sanchar Nigam").
 const NIGAM_COMPANIONS: ReadonlySet<string> = new Set(`nagar vidyut sanchar telephone utpadan vitran jal parivahan
-  awas vikas roadways mahanagar prasaran`.split(/\s+/u));
+  awas roadways mahanagar prasaran`.split(/\s+/u));
 
 /**
  * True when the word at `index` may stand in a public body's name. "Nigam" is a common surname, so it is accepted
@@ -100,7 +101,7 @@ const NIGAM_COMPANIONS: ReadonlySet<string> = new Set(`nagar vidyut sanchar tele
  * hidden).
  */
 export const PUBLIC_BODY_ALSO_NAMES: ReadonlySet<string> = new Set(`vikas vijaya bharat puri kota mathura ayodhya salem
-  tirupati durg kotak mahindra bandhan vidyut sanhita suraksha sakshya`.trim().split(/\s+/u));
+  tirupati durg kotak mahindra bandhan vidyut nigam sanhita suraksha sakshya`.trim().split(/\s+/u));
 const VIKAS_NEIGHBOURS: ReadonlySet<string> = new Set(['awas', 'evam', 'pradhikaran', 'parishad', 'nigam', 'bhawan']);
 export const publicBodyWordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? '';
@@ -128,6 +129,15 @@ export const allPublicBodyWords = (words: readonly string[]): boolean =>
  */
 export const publicBodyAnchor = (words: readonly string[]): boolean => {
   if (words.some((word) => PUBLIC_BODY_ANCHORS.has(word))) return true;
+  // "Nigam" alone is a surname: it anchors only after a companion or place word ("Nagar Nigam").
+  if (words.some((word, index) => word === 'nigam' && index > 0
+    && (NIGAM_COMPANIONS.has(words[index - 1] ?? '') || PUBLIC_PLACES.has(words[index - 1] ?? '')))) return true;
+  // Generic organisation/sangathan/adalat words anchor only inside a known complete name, never a bare place plus one.
+  if (words.includes('organisation') && words.includes('provident') && (words.includes('fund') || words.includes('employees'))) return true;
+  if (words.includes('sangathan') && words.includes('kendriya') && words.includes('vidyalaya')) return true;
+  if (words.includes('adalat') && words.includes('lok')) return true;
+  // A PSU acronym is an anchor on its own, not beside a place or brand word.
+  if (words.some((word) => PSU_ACRONYMS.has(word)) && !words.some((word) => PUBLIC_PLACES.has(word))) return true;
   const brand = words.some((word) => BANK_BRANDS.has(word));
   const qualifier = brand || words.some((word) => PUBLIC_BODY_QUALIFIERS.has(word));
   const financial = words.some((word) => word === 'bank' || word === 'banks' || word === 'insurance'
@@ -152,4 +162,66 @@ export const publicBodyAnchor = (words: readonly string[]): boolean => {
   // "Union of India", "Government of India": an organ of the Union with no office word of its own.
   return words.some((word) => word === 'india' || word === 'bharat')
     && words.some((word) => word === 'union' || word === 'government' || word === 'govt');
+};
+
+// Complete statute and forum names that must stay readable, matched whole so no single loose word clears a name.
+export const READABLE_STATUTE_PHRASES: readonly string[] = [
+  'real estate regulation and development act',
+  'real estate regulatory authority',
+  'rera',
+  'up rera',
+  'uttar pradesh rera',
+  'information technology act',
+  'right of children to free and compulsory education act',
+  'right to education act',
+  'hindu adoptions and maintenance act',
+  'zila parishad',
+  'posh act',
+  'sexual harassment of women at workplace act',
+  'pocso act',
+  'protection of children from sexual offences act',
+  'mgnrega',
+  'mahatma gandhi national rural employment guarantee act',
+  'national rural employment guarantee act',
+  'land acquisition act',
+  'right to fair compensation and transparency in land acquisition rehabilitation and resettlement act',
+  'judicial magistrate first class',
+  'chief metropolitan magistrate',
+  'metropolitan magistrate',
+  'fast track court',
+  'special judge cbi',
+  'kanpur dehat district court',
+  'food safety and standards authority of india',
+  'nabard',
+  'export import bank of india',
+  'export import bank',
+  'civil procedure code',
+  'code of civil procedure',
+  'negotiable instruments act',
+  'bharatiya nyaya sanhita',
+  'bharatiya nagarik suraksha sanhita',
+  'bharatiya sakshya adhiniyam',
+];
+/** Letters and digits of a phrase in lower case, punctuation (hyphens, brackets) turned into single spaces. */
+export const readablePhraseKey = (text: string): string =>
+  text.toLowerCase().replace(/[^\p{L}\p{M}\s]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+const READABLE_KEYS: ReadonlySet<string> = new Set(READABLE_STATUTE_PHRASES);
+/** True when the words, taken whole, are one of the complete statute or forum names. */
+export const isReadablePhrase = (words: readonly string[]): boolean => READABLE_KEYS.has(words.join(' '));
+const READABLE_PATTERNS: readonly RegExp[] = READABLE_STATUTE_PHRASES
+  .slice().sort((a, b) => b.length - a.length)
+  .map((phrase) => {
+    const body = phrase.split(' ').map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('[\\s,()&/\\-]+');
+    return new RegExp(`(?<![\\p{L}\\p{M}])${body}(?![\\p{L}\\p{M}])`, 'giu');
+  });
+/** Character spans of the complete statute and forum names in a text, so a run inside one is never offered. */
+export const readablePhraseSpans = (text: string): [number, number][] => {
+  const spans: [number, number][] = [];
+  for (const pattern of READABLE_PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      spans.push([start, start + match[0].length]);
+    }
+  }
+  return spans;
 };

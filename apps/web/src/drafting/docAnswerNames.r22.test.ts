@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { maskDeep } from '@arzi/core/masking';
 import type { DocAnswers } from '@arzi/core/docAnswers';
+import { emptyMatter } from '@arzi/core/matterOps';
+import { buildMaskMapFromParties } from '@arzi/core/masking';
 import { outgoingNamesNotInRegister, withRequestHidden } from './docAnswerNames';
 
 const def = definitionFor('substitution_application' as const);
@@ -80,5 +82,16 @@ describe('R22: Hindi name before a forum and title before forum hide', () => {
     const names = outgoingNamesNotInRegister(def, matterOf(answersOf(text)) as never, ['Zorvan Quillfeather']);
     expect(names.some((found) => found.includes('Puri')), names.join('|')).toBe(true);
     expect(sentText(text)).not.toContain('Puri');
+  });
+});
+
+describe('R22: role-derived register name hides a bare differently cased repeat in the outgoing request', () => {
+  it.each(['Anita Bank', 'Bharat Puri Trust', 'Vijaya Puri Trust', 'Kanpur Bank'])('hides %s in the request', (name) => {
+    const map = buildMaskMapFromParties([{ id: 'p1', order: 1, name: `M/s Zorvan Traders through its proprietor ${name}`, aliases: [] }]);
+    const request = { task: 'revise_section', instruction: `The paper refers to ${name.toLowerCase()} in the annexure.` };
+    const hidden = withRequestHidden(map, null, emptyMatter(), request);
+    const masked = maskDeep(request, hidden) as { instruction: string };
+    expect(masked.instruction).toMatch(/\[\[PARTY_\d+\]\]/);
+    expect(masked.instruction.toLowerCase()).not.toContain(name.toLowerCase());
   });
 });

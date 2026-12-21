@@ -7,7 +7,7 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { compareForm, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
-import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, publicBodyWordAt, publicBodyAnchor } from '@arzi/core/publicBodies';
+import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
@@ -73,6 +73,7 @@ const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
   forward regulation cadet corps building inquiry sea customs spices fund community stations city local trusts
   compulsory education amendment repeal repealing emblems improper defacement damage gangsters goondas
   valuation armed forces agency organisation resource victim scheme right rights atrocities emergency
+  adoptions dehat
 `.trim().split(/\s+/u));
 // Words that name a public body or an office. A run holding one of these stays in clear only when every word of the
 // run is itself a public-body, office, place or court-paper word: "State Bank of India", "Board of Revenue" and
@@ -83,7 +84,7 @@ const ORGANISATION_WORDS: ReadonlySet<string> = new Set([
   'limited', 'ltd', 'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council',
   'ministry', 'department', 'directorate', 'bureau', 'insurance', 'assurance', 'insurer', 'university', 'institute',
   'institution', 'committee', 'society', 'trust', 'municipal', 'municipality', 'panchayat', 'police',
-  'pradhikaran', 'parishad', 'nigam', 'sangathan',
+  'pradhikaran', 'parishad', 'nigam', 'sangathan', 'organisation',
 ]);
 export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([...LEGAL_WORDS, ...ORGANISATION_WORDS]);
 // The states, cities, office words, bank and insurer names a public body's name may hold live in one shared list
@@ -140,6 +141,7 @@ export const isLegalOrInstitutionRun = (run: string): boolean => {
   const words = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
   if (words.length === 0) return false;
   if (KNOWN_PLACES.has(words.join(' '))) return true;
+  if (isReadablePhrase(words)) return true;
   // An office word in the run sends the whole run to the stricter check for public bodies.
   if (words.some((word) => ORGANISATION_WORDS.has(word))) {
     return publicOrganisationWords(words) || plainTitleWords(words);
@@ -168,7 +170,7 @@ const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant add
   revenue revision sabha salary sanction school second secondary secretary senior service settlement show special
   speed staff stamp standing statement station statutory stay store sub subordinate suit superintendent supply survey
   suspension tax teacher technical tender tenancy termination title traffic transfer transport treasury under urban
-  vehicle voter welfare witness work works writ written zonal`.trim().split(/\s+/u));
+  vehicle voter welfare witness work works writ written zonal class metropolitan fast track cbi`.trim().split(/\s+/u));
 
 // Words that end the name of an institution and are no surname. Nigam, Mill, Temple, Branch, Board and Trust are left
 // out on purpose: "Sunita Nigam" is a person.
@@ -196,10 +198,15 @@ const HINDI_BEFORE_OFFICE = new RegExp(
 const isHindiNameWord = (word: string): boolean =>
   HINDI_COMMON.has(compareForm(word)) === false
   && (isOrdinaryHindiWord(word) === false || isOrdinaryWordAndName(word));
+// A Hindi name before an English forum run ("सरिता Delhi Jal Board", "सरिता High Court"): the forum words stand
+// between the name and the office, so the office word alone is not next to the name.
+const HINDI_BEFORE_EN_FORUM = new RegExp(
+  `(\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*(?:\\s+\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*){0,3})`
+  + `\\s+((?:\\p{Lu}[\\p{L}\\p{M}.]*)(?:\\s+\\p{Lu}[\\p{L}\\p{M}.]*){0,5})`, 'gu');
 const hindiBeforeOffice = (text: string): string[] => {
   const names: string[] = [];
-  for (const match of text.matchAll(HINDI_BEFORE_OFFICE)) {
-    const words = (match[1] ?? '').split(/\s+/u).filter((word) => word !== '');
+  const collect = (group: string): void => {
+    const words = group.split(/\s+/u).filter((word) => word !== '');
     // A run ends at an ordinary word: only the pieces that are still plausible name words count.
     let run: string[] = [];
     const flushRun = (): void => {
@@ -211,6 +218,15 @@ const hindiBeforeOffice = (text: string): string[] => {
       else flushRun();
     }
     flushRun();
+  };
+  for (const match of text.matchAll(HINDI_BEFORE_OFFICE)) collect(match[1] ?? '');
+  for (const match of text.matchAll(HINDI_BEFORE_EN_FORUM)) {
+    const english = (match[2] ?? '').trim();
+    const englishWords = english.split(/\s+/u).map(normalWord);
+    const officeWord = englishWords.some((word) => LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word)
+      || ORGANISATION_WORDS.has(word) || PAPER_WORDS.has(word));
+    if (!officeWord || !(isLegalOrInstitutionRun(english) || isPlaceOrPaperRun(english))) continue;
+    collect(match[1] ?? '');
   }
   return names;
 };
@@ -228,8 +244,13 @@ const titleSingleNames = (text: string): string[] => {
   for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
     const word = match[1] ?? '';
     const after = text.slice((match.index ?? 0) + match[0].length);
-    // A longer run of capitalised words is offered by suggestNames and judged there.
-    if (/^\s+\p{Lu}/u.test(after)) continue;
+    // A longer run of capitalised words is offered by suggestNames and judged there; a title followed by a forum
+    // word ("Justice Puri High Court") is title evidence and wins, so the first word is still a name.
+    const nextWord = /^\s+(\p{Lu}[\p{L}\p{M}]*)/u.exec(after);
+    if (nextWord !== null) {
+      const nextKey = normalWord(nextWord[1] ?? '');
+      if (!(LEGAL_WORDS.has(nextKey) || STATUTE_FORUM_WORDS.has(nextKey) || PAPER_WORDS.has(nextKey))) continue;
+    }
     const key = normalWord(word);
     if (key === '' || CALENDAR_WORDS.has(key) || (knownRunWordAt([key], 0) && !ALSO_NAMES.has(key))) continue;
     found.push(word);
@@ -268,10 +289,21 @@ const personNameRuns = (text: string): string[] => {
     });
   };
   const outcomes: string[] = [];
+  const protectedSpans = readablePhraseSpans(text);
+  const insideReadable = (run: string): boolean => {
+    if (protectedSpans.length === 0) return false;
+    const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+    return found.length > 0 && found.every((match) => {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      return protectedSpans.some(([from, to]) => start >= from && end <= to);
+    });
+  };
   for (const suggested of runs) {
     // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
     const run = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
-    if (run === '') continue;
+    if (run === '' || insideReadable(run)) continue;
     if (isLegalOrInstitutionRun(run) || isPlaceOrPaperRun(run)) continue;
     const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
     const runWords = runTokens.map(normalWord);

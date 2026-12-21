@@ -13,7 +13,7 @@ describe('R22: register strips the role before the private name', () => {
     const text = `${name.toLowerCase()} replied.`;
     const masked = mask(text, map);
     expect(masked).toMatch(/\[\[PARTY_\d+\]\]/);
-    expect(unmask(masked, map)).toBe(text);
+    expect(unmask(masked, map)).toBe(`${name} replied.`);
   });
   it('keeps Power Company whole', () => {
     const map = buildMaskMapFromParties(register('M/s Zorvan Traders through its proprietor Power Company'));
