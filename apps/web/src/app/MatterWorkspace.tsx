@@ -32,7 +32,8 @@ import type { SaveState } from '../ui/SaveBadge';
 import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { MarginOverride } from '@arzi/core/margins';
-import { readMarginOverride } from '@arzi/core/margins';
+import type { MarginStore } from '@arzi/core/margins';
+import { marginsForDocument, withDocumentMargins } from '@arzi/core/margins';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -1253,8 +1254,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change. A document
   // stored before paper size was kept has no stored size: it stays on A4, never the new legal default.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize ?? 'A4');
-  // The per-document margin override lives in DraftMeta beside the paper, in inches; null means the court default.
-  const [marginOverride, setMarginOverride] = useState<MarginOverride | null>(() => readMarginOverride(initial.meta.margins));
+  // The margin overrides live in DraftMeta beside the paper, in inches, one per document (petition and stay each have
+  // their own); a draft saved with the one shared value reads it for both. No entry means the court default.
+  const [marginStore, setMarginStore] = useState<MarginStore>(() => ({
+    ...(initial.meta.margins === undefined ? {} : { margins: initial.meta.margins }),
+    ...(initial.meta.marginsByDoc === undefined ? {} : { marginsByDoc: initial.meta.marginsByDoc }),
+  }));
+  const marginOverride = useMemo(() => marginsForDocument(marginStore, document), [marginStore, document]);
   // True when the last margin write could not be stored; the fields keep the typed value and the panel says so.
   const [marginError, setMarginError] = useState(false);
   const [backupNote, setBackupNote] = useState(false);
@@ -1519,10 +1525,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     [store, autosave.recordId, autosave.flush, deviceId, now],
   );
   const writeMargins = useCallback((next: MarginOverride | null): void => {
-    setMarginOverride(next);
+    // The document is read when the margins are typed, so a later switch of paper cannot move the write.
+    const target = document;
+    setMarginStore((current) => withDocumentMargins(current, target, next));
     setMarginError(false);
-    void marginWriter.write(next).then((saved) => { if (!saved) setMarginError(true); });
-  }, [marginWriter]);
+    void marginWriter.write(target, next).then((saved) => { if (!saved) setMarginError(true); });
+  }, [marginWriter, document]);
 
   // With page settings, the paper select and the draft's own paper are kept in step (decision 8): a choice here is
   // written into the body as this draft's own paper too. Without page settings nothing of the body changes.

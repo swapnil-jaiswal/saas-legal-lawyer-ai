@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyMarginOverride, defaultMarginInches, inchesToMm, marginRangeProblem, marginRoomProblem, mmToInches,
-  overrideToMm, parseMarginText, readMarginOverride, validateMarginOverride,
+  overrideToMm, parseMarginText, readMarginOverride, validateMarginOverride, marginsForDocument,
+  withDocumentMargins,
 } from './margins'
 import type { MarginOverride } from './margins'
 import { validateMeta } from './drafts'
@@ -144,5 +145,70 @@ describe('DraftMeta carries the margins like paperSize', () => {
     const old = { topIn: 0, bottomIn: 3.15, leftIn: 0.1, rightIn: 3.1 }
     expect(validateMeta({ ...baseMeta(), margins: old })).toEqual([])
     expect(readMarginOverride(old)).toBeNull()
+  })
+})
+
+// Review n21, Sol 7: petition and stay application each keep their own margins in one draft.
+describe('margins kept per document', () => {
+  const OTHER: MarginOverride = { topIn: 2, bottomIn: 2, leftIn: 2, rightIn: 2 }
+
+  it('reads nothing for a draft that has no margins at all', () => {
+    expect(marginsForDocument({}, 'petition')).toBeNull()
+    expect(marginsForDocument({}, 'stay')).toBeNull()
+  })
+
+  it('applies the one shared value of an old draft to every document', () => {
+    expect(marginsForDocument({ margins: VALID }, 'petition')).toEqual(VALID)
+    expect(marginsForDocument({ margins: VALID }, 'stay')).toEqual(VALID)
+  })
+
+  it('keeps a change to one document off the other, whether or not the draft held a shared value', () => {
+    const fresh = withDocumentMargins({}, 'stay', OTHER)
+    expect(marginsForDocument(fresh, 'stay')).toEqual(OTHER)
+    expect(marginsForDocument(fresh, 'petition')).toBeNull()
+    const old = withDocumentMargins({ margins: VALID }, 'stay', OTHER)
+    expect(marginsForDocument(old, 'stay')).toEqual(OTHER)
+    expect(marginsForDocument(old, 'petition')).toEqual(VALID)
+  })
+
+  it('resets one document to the court default without touching the other', () => {
+    const both = withDocumentMargins(withDocumentMargins({}, 'petition', VALID), 'stay', OTHER)
+    const reset = withDocumentMargins(both, 'stay', null)
+    expect(marginsForDocument(reset, 'stay')).toBeNull()
+    expect(marginsForDocument(reset, 'petition')).toEqual(VALID)
+    // Reset on a draft that held the old shared value must not bring that value back for the reset document.
+    const old = withDocumentMargins({ margins: VALID }, 'petition', null)
+    expect(marginsForDocument(old, 'petition')).toBeNull()
+    expect(marginsForDocument(old, 'stay')).toEqual(VALID)
+    // With nothing left to hide, a reset leaves no entry behind.
+    expect(withDocumentMargins(withDocumentMargins({}, 'stay', OTHER), 'stay', null)).toEqual({})
+  })
+
+  it('does not change its input and copies the override it stores', () => {
+    const input = { margins: VALID }
+    const before = JSON.stringify(input)
+    const next = withDocumentMargins(input, 'stay', OTHER)
+    expect(JSON.stringify(input)).toBe(before)
+    expect(next.marginsByDoc?.stay).not.toBe(OTHER)
+  })
+
+  it('reads a damaged or hostile entry as no override, and never through the prototype', () => {
+    expect(marginsForDocument({ marginsByDoc: { stay: { topIn: 'x' } as never } }, 'stay')).toBeNull()
+    expect(marginsForDocument({ marginsByDoc: {} }, 'toString')).toBeNull()
+    expect(marginsForDocument({ marginsByDoc: {} }, '__proto__')).toBeNull()
+    expect(marginsForDocument({ marginsByDoc: null as never, margins: VALID }, 'stay')).toEqual(VALID)
+  })
+
+  it('validates marginsByDoc on the draft meta without echoing a key or a value', () => {
+    const meta: DraftMeta = {
+      id: 'd1', title: 'Invented draft', status: 'in_progress', dueDate: null, urgent: false, nextDate: null,
+      orderNote: '', paperSize: 'A4', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+      versions: { dev: 1 }, revision: 1, deleted: false,
+    }
+    expect(validateMeta({ ...meta, marginsByDoc: { petition: VALID, stay: null } })).toEqual([])
+    expect(validateMeta({ ...meta, marginsByDoc: { stay: { topIn: -1, bottomIn: 1, leftIn: 1, rightIn: 1 } } }))
+      .toEqual(['marginsByDoc entry: margins.topIn too_small'])
+    expect(validateMeta({ ...meta, marginsByDoc: [] as never })).toEqual(['marginsByDoc is not an object'])
+    expect(validateMeta({ ...meta, marginsByDoc: 'x' as never })).toEqual(['marginsByDoc is not an object'])
   })
 })

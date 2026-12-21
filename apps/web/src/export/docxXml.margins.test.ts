@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDocxParts } from './docxXml';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import type { CaseDocument } from '@arzi/core/document';
-import { overrideToMm } from '@arzi/core/margins';
+import { marginsForDocument, overrideToMm, withDocumentMargins } from '@arzi/core/margins';
 
 // Made-up template: invented values only, no court facts.
 const template = (): CourtTemplateV1 => ({
@@ -102,5 +102,24 @@ describe('docxXml margin override', () => {
     expect(pgMar(buildDocxParts(doc({ topMm: 100, bottomMm: 100, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
     expect(pgMar(buildDocxParts(doc({ topMm: Number.NaN, bottomMm: 22, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
     expect(pgMar(buildDocxParts(doc({ topMm: -5, bottomMm: 22, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
+  });
+
+  // Review n21, Sol 7: one petition draft, two papers. The Word XML of each carries only its own margins.
+  it('writes each paper of one draft with its own margins, and an old shared value on both', () => {
+    const t = template();
+    const petition = { topIn: 1.25, bottomIn: 1, leftIn: 1.5, rightIn: 0.75 };
+    const stay = { topIn: 2, bottomIn: 2, leftIn: 2, rightIn: 2 };
+    const stored = withDocumentMargins(withDocumentMargins({}, 'petition', petition), 'stay', stay);
+    const xmlFor = (store: Parameters<typeof marginsForDocument>[0], id: 'petition' | 'stay'): string => {
+      const own = marginsForDocument(store, id);
+      return pgMar(buildDocxParts(doc(own === null ? undefined : overrideToMm(own)), t));
+    };
+    expect(xmlFor(stored, 'petition')).toContain(`w:left="${tw(38.1)}"`);
+    expect(xmlFor(stored, 'stay')).toContain(`w:left="${tw(50.8)}"`);
+    expect(xmlFor(stored, 'stay')).toContain(`w:top="${tw(50.8)}"`);
+    expect(xmlFor(stored, 'petition')).not.toBe(xmlFor(stored, 'stay'));
+    const legacy = { margins: petition };
+    expect(xmlFor(legacy, 'petition')).toBe(xmlFor(legacy, 'stay'));
+    expect(xmlFor(legacy, 'stay')).toContain(`w:left="${tw(38.1)}"`);
   });
 });

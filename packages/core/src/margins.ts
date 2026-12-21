@@ -155,3 +155,39 @@ export function applyMarginOverride<T extends CourtTemplateV1>(template: T, over
   copy.provenance = provenance
   return copy
 }
+
+/**
+ * Where a draft keeps its margins. `margins` is the one value shared by both papers, written by builds before each
+ * document had its own; `marginsByDoc` holds one entry per document id (petition, stay, ...). An entry of null means
+ * "this document uses the court default", which hides the shared value for that document alone.
+ */
+export interface MarginStore {
+  margins?: MarginOverride
+  marginsByDoc?: Record<string, MarginOverride | null>
+}
+
+const has = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key)
+
+/** The accepted override of one document: its own entry if it has one, else the old shared value, else null. */
+export const marginsForDocument = (store: MarginStore, documentId: string): MarginOverride | null => {
+  const byDoc = store.marginsByDoc
+  if (isObj(byDoc) && has(byDoc, documentId)) return readMarginOverride(byDoc[documentId])
+  return readMarginOverride(store.margins)
+}
+
+/**
+ * The store after one document's margins change, as a new object. The other documents read exactly what they read
+ * before, including an old shared value, which is left where it is. null resets this document to the court default.
+ */
+export const withDocumentMargins = (store: MarginStore, documentId: string, next: MarginOverride | null): MarginStore => {
+  const entries: [string, MarginOverride | null][] = isObj(store.marginsByDoc)
+    ? Object.entries(store.marginsByDoc).filter(([key]) => key !== documentId) as [string, MarginOverride | null][]
+    : []
+  // A reset only needs an entry when the shared value would otherwise come back for this document.
+  if (next !== null) entries.push([documentId, { ...next }])
+  else if (store.margins !== undefined) entries.push([documentId, null])
+  const out: MarginStore = {}
+  if (store.margins !== undefined) out.margins = store.margins
+  if (entries.length > 0) out.marginsByDoc = Object.fromEntries(entries)
+  return out
+}
