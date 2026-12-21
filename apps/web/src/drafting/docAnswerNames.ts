@@ -2,6 +2,8 @@
 // offers the names of the facts: the same two suggestion functions, read over the answers that are sent.
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
+import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
+import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
@@ -38,33 +40,41 @@ const personNameRuns = (text: string): string[] => {
   return runs.filter((run) => !isLegalOrInstitutionRun(run) && !followedByLegal(run));
 };
 
-/** The names in the answers that the register does not hold, in the order found; none when the type has no definition. */
-export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined,
-  registerNames: readonly string[], interview: readonly { key: string; answer: string }[] = []): string[] => {
-  if (definition === null) return [];
-  // Each answer is read on its own: two answers side by side would read as one name ("Zorvan Quillfeather Ravi ...").
-  const texts = docAnswerFreeTexts(definition, answers, interview);
+const namesNotKnown = (texts: readonly string[], registerNames: readonly string[]): string[] => {
   if (texts.length === 0) return [];
   const known = new Set(registerNames.map((name) => name.toLowerCase()));
   const found = texts.flatMap(personNameRuns);
   return [...new Set(found)].filter((name) => !known.has(name.toLowerCase()));
 };
 
+/** Every free text the outgoing prompt body carries: the prompt matter's own fields plus the type's answers. */
+export const outgoingFreeTexts = (definition: DocTypeDefinition | null, matter: MatterBodyV1,
+  instruction: string | null = null): string[] => [
+  ...promptMatterFreeTexts(toPromptMatter(matter)),
+  ...(definition === null ? [] : docAnswerFreeTexts(definition, matter.docAnswers)),
+  ...(instruction === null ? [] : [instruction]),
+].filter((text) => text.trim() !== '');
+
+/** The names in the answers that the register does not hold, in the order found; none when the type has no definition. */
+export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined,
+  registerNames: readonly string[], interview: readonly { key: string; answer: string }[] = []): string[] => {
+  if (definition === null) return [];
+  // Each answer is read on its own: two answers side by side would read as one name ("Zorvan Quillfeather Ravi ...").
+  return namesNotKnown(docAnswerFreeTexts(definition, answers, interview), registerNames);
+};
+
+/** The names in every text the outgoing prompt body carries that the register does not hold. */
+export const outgoingNamesNotInRegister = (definition: DocTypeDefinition | null, matter: MatterBodyV1,
+  registerNames: readonly string[], instruction: string | null = null): string[] =>
+  namesNotKnown(outgoingFreeTexts(definition, matter, instruction), registerNames);
+
 /**
  * The register's map with the personal text of the document answers hidden the way the advocate's own hidden words
  * are hidden: an unregistered name and a phone-like or Aadhaar-like number stand in the outgoing body as a token,
  * never in clear text. The matter and its register are not changed; the entries live only on this request's map.
  */
-export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition | null,
-  answers: DocAnswers | undefined, facts: readonly { text: string; status?: string }[] = [],
-  interview: readonly { key: string; answer: string }[] = []): MaskMap => {
-  // The same hiding covers the confirmed facts sent beside the answers: they travel in the same masked body.
-  // Every free-text answer the type's own questions hold is read, including the interview answer that stands in for
-  // a question reusing a version 1 interview topic, so no question (old or new) travels unscanned.
-  const texts = [
-    ...(definition === null ? [] : docAnswerFreeTexts(definition, answers, interview)),
-    ...facts.filter((fact) => fact.status === undefined || fact.status === 'confirmed').map((fact) => fact.text),
-  ];
+const hiddenMapWith = (map: MaskMap, definition: DocTypeDefinition | null,
+  answers: DocAnswers | undefined, texts: readonly string[]): MaskMap => {
   if (texts.length === 0) return map;
   const held = new Set(map.entries.map((entry) => entry.original.trim().toLowerCase()));
   const add: string[] = [];
@@ -94,3 +104,27 @@ export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition 
   });
   return { entries: [...map.entries, ...extra] };
 };
+
+export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition | null,
+  answers: DocAnswers | undefined, facts: readonly { text: string; status?: string }[] = [],
+  interview: readonly { key: string; answer: string }[] = []): MaskMap => {
+  // The same hiding covers the confirmed facts sent beside the answers: they travel in the same masked body.
+  // Every free-text answer the type's own questions hold is read, including the interview answer that stands in for
+  // a question reusing a version 1 interview topic, so no question (old or new) travels unscanned.
+  const texts = [
+    ...(definition === null ? [] : docAnswerFreeTexts(definition, answers, interview)),
+    ...facts.filter((fact) => fact.status === undefined || fact.status === 'confirmed').map((fact) => fact.text),
+  ];
+  return hiddenMapWith(map, definition, answers, texts);
+};
+
+/**
+ * The register's map with every free text the outgoing prompt body carries hidden — built from the same
+ * toPromptMatter view the request body is built from (outgoingFreeTexts), so any field sent is scanned: facts,
+ * chronology and annexure descriptions, every interview answer, the impugned order text, relief and interim relief,
+ * the typed question answers, the document-type answers and the revise instruction. The same map is used to unmask
+ * the reply, so a saved draft restores exactly.
+ */
+export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
+  instruction: string | null = null): MaskMap =>
+  hiddenMapWith(map, definition, matter.docAnswers, outgoingFreeTexts(definition, matter, instruction));

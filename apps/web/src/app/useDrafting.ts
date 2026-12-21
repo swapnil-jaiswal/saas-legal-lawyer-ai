@@ -28,7 +28,7 @@ import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
-import { withDocAnswerHidden } from '../drafting/docAnswerNames';
+import { withOutgoingHidden } from '../drafting/docAnswerNames';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -532,7 +532,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(NO_REGISTER));
       return;
     }
-    const personalMap = withDocAnswerHidden(map, definition, basedOn.docAnswers, basedOn.facts, basedOn.interview);
+    const personalMap = withOutgoingHidden(map, definition, basedOn, instruction);
     let request: ReturnType<typeof requestOf>;
     try {
       request = requestOf(basedOn, sectionId, instruction);
@@ -608,8 +608,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     const sendType = chosenDocType ?? currentMatter.docTypeId;
-    const personalMap = withDocAnswerHidden(map, definitionFor(sendType ?? 'petition'),
-      currentMatter.docAnswers, currentMatter.facts, currentMatter.interview);
+    const personalMap = withOutgoingHidden(map, definitionFor(sendType ?? 'petition'),
+      currentMatter, sending.instruction);
     let request;
     try {
       request = requestOf(currentMatter, sending.sectionId, sending.instruction);
