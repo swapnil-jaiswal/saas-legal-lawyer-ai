@@ -5,21 +5,27 @@ import type { BuildIndexPlanFn, BookmarkNameFn } from './signatures45';
 import type { CourtTemplateV1 } from './courtFormat';
 import type { DocSection } from './document';
 import type { IndexPlan, IndexRow } from './export';
-import type { MatterBodyV1 } from './matter';
-import { isImpugnedAnnexure, suggestedAnnexuresFor } from './doctypes/appeals';
+import { suggestedAnnexuresFor } from './doctypes/appeals';
 
 /** True when the index of this paper lists the annexures. They belong to the writ: the stay's own index lists none. The
  *  download gate asks the same question, so it reads exactly the rows the file prints. */
 export const listsAnnexures = (document: string): boolean => document !== 'stay';
 
-/** The annexures this file lists. An appeal lists only its impugned order or decree: the annexure whose description
- *  names it (or matches the reference typed in the impugned order). An annexure that is not the impugned one is left
- *  out and the export gate warns about it. Any other document lists all its annexures. */
-export const listedAnnexures = <A extends { id: string; description: string }>(
-  document: string, annexures: readonly A[], matter?: Pick<MatterBodyV1, 'impugnedOrder'> | null,
-): readonly A[] => {
-  if (suggestedAnnexuresFor(document).length === 0) return annexures;
-  return annexures.filter((annexure) => isImpugnedAnnexure(document, annexure, matter?.impugnedOrder ?? null));
+/** True for the four appeals: the advocate must tick which annexure is the impugned order or decree. */
+export const requiresImpugnedAnnexure = (document: string): boolean => suggestedAnnexuresFor(document).length > 0;
+
+/** The annexures the advocate ticked as the impugned order or decree, in list order. Empty for any other document,
+ *  and for an appeal with no tick (an old draft): the description is never read to guess one. */
+export const impugnedAnnexuresOf = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[]): readonly A[] =>
+  requiresImpugnedAnnexure(document) ? annexures.filter((annexure) => annexure.impugned === true) : [];
+
+/** THE rule for the annexures of a file, read by the index, the printed texts, the export gate and the PDF panel.
+ *  Every annexure is listed and none is dropped. An appeal lists the ticked impugned order or decree first, then the
+ *  others in their own order; any other document lists them as entered. */
+export const listedAnnexures = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[]): readonly A[] => {
+  const ticked = impugnedAnnexuresOf(document, annexures);
+  if (ticked.length === 0) return annexures;
+  return [...ticked, ...annexures.filter((annexure) => annexure.impugned !== true)];
 };
 
 const MAX_NAME = 40;
@@ -97,7 +103,7 @@ export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t, document = 'pet
   // target and its page cell stays empty. Inventing a name here is what printed the error in the Page column.
   // Only the petition file carries the matter's annexures; the stay application is filed without an index of them.
   if (listsAnnexures(document)) {
-    for (const a of listedAnnexures(document, m.annexures, m)) {
+    for (const a of listedAnnexures(document, m.annexures)) {
       rows.push({ serial: rows.length + 1, description: a.description, dateText: a.date ?? '',
         annexureLabel: a.label, targetBookmark: null });
     }

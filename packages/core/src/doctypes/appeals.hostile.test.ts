@@ -351,19 +351,14 @@ describe('impugned annexure selection on hostile descriptions', () => {
     expect(isImpugnedAnnexure('first_appeal', { description: 42 as unknown as string }, null)).toBe(false)
   })
 
-  it('lists no annexure when none is impugned, all marked impugned ones in order, and every one for other papers', () => {
+  it('lists every annexure of an appeal, ticked ones first, and never reads a description to choose', () => {
+    // Decision (n21 review, Opus #4 / Sol #4): the tick is the only way to name the impugned annexure.
     const list = [annexure('a', 'Made-up receipt'), annexure('b', 'Impugned decree'),
-      annexure('c', 'Impugned DECREE dated 1 January 2099'), annexure('d', 'Impugned order')]
+      { ...annexure('c', 'Impugned DECREE dated 1 January 2099'), impugned: true }, annexure('d', 'Impugned order')]
     expect(listedAnnexures<Annexure>('first_appeal', []).map((a) => a.id)).toEqual([])
-    expect(listedAnnexures('first_appeal', list).map((a) => a.id)).toEqual(['b', 'c'])
-    expect(listedAnnexures('fafo', list).map((a) => a.id)).toEqual(['d'])
-    expect(listedAnnexures('second_appeal', list)).toEqual([list[1], list[2]])
+    expect(listedAnnexures('first_appeal', list).map((a) => a.id)).toEqual(['c', 'a', 'b', 'd'])
+    expect(listedAnnexures('first_appeal', list.slice(0, 2).concat(list.slice(3))).map((a) => a.id)).toEqual(['a', 'b', 'd'])
     expect(listedAnnexures('petition', list).map((a) => a.id)).toEqual(['a', 'b', 'c', 'd'])
-    expect(listedAnnexures('first_appeal', list, { impugnedOrder: { text: 'x', date: null, authority: '',
-      reference: 'a' } }).map((a) => a.id)).toEqual(['b', 'c'])
-    expect(listedAnnexures('first_appeal', [...list, annexure('e', 'Copy of exhibit a')],
-      { impugnedOrder: { text: 'x', date: null, authority: '', reference: 'a' } }).map((a) => a.id))
-      .toEqual(['b', 'c', 'e'])
   })
 })
 
@@ -456,16 +451,11 @@ describe('the court fee gate and the printed particulars', () => {
     }
   })
 
-  it('warns on an extra annexure of an appeal but passes when only the impugned one is listed', () => {
+  it('does not warn about an extra annexure of an appeal: every annexure is listed', () => {
+    // Decision (n21 review, Opus #4 / Sol #4): nothing is left out of the file, so nothing is reported as extra.
     const withAnnexures = matter({ annexures: [annexure('a', 'Made-up receipt'), annexure('b', 'Impugned decree')] })
-    const onlyImpugned = report([reportItem('b')])
     const withExtra = report([reportItem('a'), reportItem('b')])
-    const passed = gateOf(withAnnexures, 'first_appeal', onlyImpugned)
-    expect(gateItem(passed, 'annexures')?.status).toBe('pass')
-    const warned = gateOf(withAnnexures, 'first_appeal', withExtra)
-    expect(gateItem(warned, 'annexures')?.status).toBe('warn')
-    expect(gateItem(warned, 'annexures')?.detail).toEqual(['a'])
-    // A paper that lists every annexure never warns about the same report.
+    expect(gateItem(gateOf(withAnnexures, 'first_appeal', withExtra), 'annexures')?.status).toBe('pass')
     const petition = gateOf({ ...withAnnexures, docTypeId: 'petition' }, 'petition', withExtra)
     expect(gateItem(petition, 'annexures')?.status).toBe('pass')
   })

@@ -10,6 +10,7 @@ import type { AnnexureReference } from '@arzi/core/annexures';
 import type { AnnexureListProps } from '../../contract';
 import type { T } from '../../contractNext';
 import { MAIN_PART_KEY } from '@arzi/core/pdfJoinFormat';
+import { requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
 import {
   applicationIdsFor, defaultApplicationFor, withAnnexureApplication,
 } from '@arzi/core/filingApplications';
@@ -82,14 +83,16 @@ interface AnnexureRowProps {
   canMoveDown: boolean;
   applicationIds: readonly string[];
   defaultApplication: string;
+  askImpugned: boolean;
   onPatch(patch: Partial<Annexure>): void;
   onApplication(application: string): void;
+  onImpugned(ticked: boolean): void;
   onMove(by: -1 | 1): void;
   onRemove(): void;
 }
 
-const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, defaultApplication, onPatch,
-  onApplication, onMove, onRemove }: AnnexureRowProps) => {
+const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, defaultApplication, askImpugned,
+  onPatch, onApplication, onImpugned, onMove, onRemove }: AnnexureRowProps) => {
   const fieldId = useId();
   const dateId = `${fieldId}-date`;
   const descriptionRef = useRef<HTMLInputElement | null>(null);
@@ -156,6 +159,20 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
         />
         <DateWords id={dateId} value={annexure.date ?? ''} />
       </div>
+
+      {askImpugned ? (
+        <div style={checkRowStyle}>
+          <input
+            id={`${fieldId}-impugned`}
+            type="checkbox"
+            checked={annexure.impugned === true}
+            onChange={(event) => onImpugned(event.target.checked)}
+          />
+          <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 }} htmlFor={`${fieldId}-impugned`}>
+            {t('annexures.list.impugned')}
+          </label>
+        </div>
+      ) : null}
 
       <div style={checkRowStyle}>
         <input
@@ -234,6 +251,8 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
   const t = useT();
   const applicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
   const defaultApplication = defaultApplicationFor(docType);
+  // Only an appeal asks which annexure is the impugned order or decree.
+  const askImpugned = requiresImpugnedAnnexure(docType ?? 'petition');
   // The first press of "Number again in this order" only shows the sentences to correct; the second press renumbers.
   const [askedOnce, setAskedOnce] = useState(false);
   // The places whose number now belongs to another annexure than before, kept here rather than in the matter.
@@ -256,6 +275,16 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
   const setApplication = (id: string, application: string) =>
     onChange(annexures.map((annexure) =>
       (annexure.id === id ? withAnnexureApplication(annexure, application, defaultApplication) : annexure)));
+
+  // The tick is stored only when set: an old annexure and an unticked one hold exactly what they held before.
+  const setImpugned = (id: string, ticked: boolean) =>
+    onChange(annexures.map((annexure) => {
+      if (annexure.id !== id) return annexure;
+      const next: Annexure = { ...annexure };
+      if (ticked) next.impugned = true;
+      else delete next.impugned;
+      return next;
+    }));
 
   const move = (index: number, by: -1 | 1) => {
     const next = [...annexures];
@@ -300,6 +329,8 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
               canMoveDown={index < annexures.length - 1}
               applicationIds={applicationIds}
               defaultApplication={defaultApplication}
+              askImpugned={askImpugned}
+              onImpugned={(ticked) => setImpugned(annexure.id, ticked)}
               onPatch={(change) => patch(annexure.id, change)}
               onApplication={(application) => setApplication(annexure.id, application)}
               onMove={(by) => move(index, by)}

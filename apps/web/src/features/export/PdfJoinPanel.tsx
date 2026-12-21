@@ -15,6 +15,7 @@ import type {
 } from '@arzi/core/pdfJoinFormat';
 import { FILING_LIMITS, MAIN_PART_KEY, NUMBER_PLACES } from '@arzi/core/pdfJoinFormat';
 import { defaultFilingSettings, moveFilingPart, parseFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan';
+import { impugnedAnnexuresOf, listedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
 import { checkFiling, finishedOverLimit, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
 import type { PdfJoinPanelProps } from '../../contractS3B';
 import { readSource } from '../../export/pdfRead';
@@ -324,13 +325,18 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const deviceInUse: DeviceClass = device ?? deviceFromWindow();
 
   // The annexures in the filing order: the stored order first, then any annexure it does not name yet, in list order.
+  // An appeal's ticked impugned order or decree comes first, from the same function the index reads (listedAnnexures),
+  // so the PDF and the index never disagree and no annexure is dropped. The stay paper lists none of them.
+  const listDocument = document === 'stay' ? 'stay' : (docType ?? 'petition');
   const ordered: readonly Annexure[] = useMemo(() => {
     const byId = new Map(annexures.map((annexure) => [annexure.id, annexure]));
     const named = Array.from(new Set(current.order)).filter((key) => byId.has(key));
     const namedSet = new Set(named);
     const rest = annexures.filter((annexure) => !namedSet.has(annexure.id)).map((annexure) => annexure.id);
-    return [...named, ...rest].map((key) => byId.get(key)!);
-  }, [annexures, current.order]);
+    return [...listedAnnexures(listDocument, [...named, ...rest].map((key) => byId.get(key)!))];
+  }, [annexures, current.order, listDocument]);
+  const askImpugned = document !== 'stay' && requiresImpugnedAnnexure(listDocument);
+  const impugnedTicked = impugnedAnnexuresOf(listDocument, annexures).length > 0;
 
   // Only a part whose file has been read can be planned, so a part with no file is named by the plan as missing.
   const rowInputs: readonly FilingRowInput[] = useMemo(() => {
@@ -354,7 +360,9 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     return rows;
   }, [facts, ordered, draftTitle, mainApplication, docType]);
 
-  const plan = useMemo(() => planFiling(rowInputs, annexures, current), [rowInputs, annexures, current]);
+  // The plan reads the order the panel shows, so the ticked paper is first in the file as well as on the screen.
+  const planSettings = useMemo(() => ({ ...current, order: ordered.map((annexure) => annexure.id) }), [current, ordered]);
+  const plan = useMemo(() => planFiling(rowInputs, annexures, planSettings), [rowInputs, annexures, planSettings]);
 
   const report = useMemo(
     () => checkFiling(plan, plan.rows.map((row) => facts[row.key]).filter((one): one is SourceFacts => one !== undefined),
@@ -937,6 +945,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
             <div style={sectionStyle}>
               <h2 className="section-title" style={headingStyle}>{t('pdf_join.order')}</h2>
               <p style={lineStyle}>{t('pdf_join.order_note')}</p>
+              {askImpugned && !impugnedTicked ? <p style={lineStyle} role="status">{t('pdf_join.impugned_missing')}</p> : null}
               <ul style={listStyle}>
                 <li style={rowStyle} key="main">
                   <h3 id={`${id}-part-main`} className="section-title" style={rowHeadingStyle}>{draftTitle}</h3>
@@ -975,6 +984,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                       {annexure.label}
                     </h3>
                     {annexure.description === '' ? null : <p style={lineStyle}>{annexure.description}</p>}
+                    {askImpugned && annexure.impugned === true ? <p style={lineStyle}>{t('pdf_join.impugned_first')}</p> : null}
                     {applicationSelect(annexure.id, effectiveApplication(annexure.application, docType),
                       (next) => sendAnnexureApplication(annexure.id, next), annexureApplicationIds,
                       `${id}-part-${elementKey(annexure.id)}`)}

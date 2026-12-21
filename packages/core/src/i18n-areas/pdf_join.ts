@@ -56,6 +56,8 @@ export const pdfJoinWords: UiCatalogue = {
   },
   'pdf_join.move_up': { en: 'Move up', hi: 'ऊपर ले जाएँ' },
   'pdf_join.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
+  'pdf_join.impugned_first': { en: 'Impugned order or decree: filed first.', hi: 'आक्षेपित आदेश या डिक्री: सबसे पहले दायर।' },
+  'pdf_join.impugned_missing': { en: 'No annexure is ticked as the impugned order or decree. Tick it in the annexure list; the appeal cannot be exported until you do.', hi: 'किसी अनुलग्नक पर आक्षेपित आदेश या डिक्री का टिक नहीं है। उसे अनुलग्नक सूची में टिक करें; जब तक आप ऐसा नहीं करते, अपील निर्यात नहीं होगी।' },
   'pdf_join.missing': { en: 'No file is added for {label}.', hi: '{label} के लिए कोई फ़ाइल नहीं जोड़ी गई।' },
   'pdf_join.unmatched': {
     en: 'A file was added for an annexure this draft no longer has, so it is left out.',

@@ -9,7 +9,7 @@ import type { AnnexureReport, ExportGateInput, ExportGateItemId } from './export
 import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat'
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
-const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'appeal_particulars', 'details_missing',
+const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
   'filed_under_missing', 'party_role_missing',
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
