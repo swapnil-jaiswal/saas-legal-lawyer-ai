@@ -2960,6 +2960,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               marginDefaults={exporter.marginDefaults}
               onMargins={exporter.onMargins}
               marginError={marginError}
+              marginNotes={marginNotes}
               gate={exporter.gate}
               gateText={exporter.gateText}
               unconfirmed={exporter.unconfirmed}
