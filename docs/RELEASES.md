@@ -216,6 +216,7 @@ an issue for the cause.
   - The selected title is printed as the application heading and in its index entry.
   - The advocate's own registry-defect list can be edited in Settings. It is kept in backups.
   - The order of law reports can be chosen in Settings.
+  - The counter affidavit's paragraph numbers run on from the preliminary submissions into the para-wise reply. The app does not change a verification that is already typed. An advocate whose verification says "paragraph 1 of the para-wise reply" must correct the number by hand.
 
   Citations
   - Citations are recognised from SCC, SCC OnLine, LiveLaw, AIR, ADJ, ACJ, RD, ARC and neutral citations, including parallel citations.
