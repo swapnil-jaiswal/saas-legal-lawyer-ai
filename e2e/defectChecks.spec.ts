@@ -49,7 +49,7 @@ test('an own defect check appears at the end of the pre-download checklist and s
   await ownCheckbox(offPanel, OWN_TITLE).uncheck();
   await expect(ownCheckbox(offPanel, OWN_TITLE)).not.toBeChecked();
 
-  await reopenDraft(page, draftTitle);
+  await reopenDraft(page, draftTitle, 'Check and download');
   await openTab(page, 'Check and download');
   const checklistAgain = page.getByRole('region', { name: 'Before filing' });
   await expect(checklistAgain).toBeVisible();

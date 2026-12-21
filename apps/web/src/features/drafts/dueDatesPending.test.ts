@@ -90,3 +90,73 @@ describe('useDueDatesPending: Discard and a write on its way', () => {
     expect(hook.result.current.writingOf('d1')).toBe(false);
   });
 });
+
+const flush = async (): Promise<void> => {
+  await act(async () => {
+    for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
+  });
+};
+
+// A stored date is never sent again by a later change of another field: with the Dates sheet open, save 24 December,
+// then another tab saves 25 December, then Urgent is toggled in the first sheet. The toggle sends Urgent alone.
+describe('useDueDatesPending: a field whose save was acknowledged leaves the outgoing queue', () => {
+  it('sends only Urgent after the stored date, so a newer date saved elsewhere stays', async () => {
+    const sent: DraftDatesPatch[] = [];
+    const send = vi.fn(async (_id: string, patch: DraftDatesPatch) => { sent.push(patch); return true; });
+    const hook = renderHook(() => useDueDatesPending('account-a', send));
+    act(() => { hook.result.current.setOpen('d1'); });
+    act(() => { hook.result.current.write('d1', { dueDate: '2026-12-24' }); });
+    await flush();
+    expect(sent).toEqual([{ dueDate: '2026-12-24' }]);
+    // Another tab stores 25 December; this holder is told nothing of it.
+    act(() => { hook.result.current.write('d1', { urgent: true }); });
+    await flush();
+    expect(sent).toEqual([{ dueDate: '2026-12-24' }, { urgent: true }]);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.failedOf('d1')).toBe(false);
+    expect(hook.result.current.writingOf('d1')).toBe(false);
+    expect(hook.result.current.saved).toBe('d1');
+  });
+
+  it('keeps a field not yet acknowledged on the next write, sent once', async () => {
+    const { send, answer } = heldSend();
+    const hook = renderHook(() => useDueDatesPending('account-a', send));
+    act(() => { hook.result.current.setOpen('d2'); });
+    act(() => { hook.result.current.write('d2', { dueDate: '2026-12-24' }); });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenLastCalledWith('d2', { dueDate: '2026-12-24' });
+    // Urgent is typed while the date is still on its way: it waits its turn.
+    act(() => { hook.result.current.write('d2', { urgent: true }); });
+    expect(send).toHaveBeenCalledTimes(1);
+    // The date was not stored: the next write carries it once more, with Urgent.
+    await act(async () => { answer(0, false); });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith('d2', { dueDate: '2026-12-24', urgent: true });
+    await act(async () => { answer(1, true); });
+    expect(hook.result.current.failedOf('d2')).toBe(false);
+    expect(hook.result.current.typedOf('d2')).toEqual({ dueDate: '2026-12-24', urgent: true });
+    // Now both are acknowledged: a later note is sent alone.
+    act(() => { hook.result.current.write('d2', { orderNote: NOTE }); });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenLastCalledWith('d2', { orderNote: NOTE });
+  });
+
+  it('keeps a value typed again while its earlier write is on its way', async () => {
+    const { send, answer } = heldSend();
+    const hook = renderHook(() => useDueDatesPending('account-a', send));
+    act(() => { hook.result.current.setOpen('d1'); });
+    act(() => { hook.result.current.write('d1', { dueDate: '2026-12-24' }); });
+    act(() => { hook.result.current.write('d1', { dueDate: '2026-12-25' }); });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenLastCalledWith('d1', { dueDate: '2026-12-24' });
+    await act(async () => { answer(0, true); });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith('d1', { dueDate: '2026-12-25' });
+    await act(async () => { answer(1, true); });
+    act(() => { hook.result.current.write('d1', { urgent: true }); });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenLastCalledWith('d1', { urgent: true });
+  });
+});

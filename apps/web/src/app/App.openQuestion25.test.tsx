@@ -4,7 +4,10 @@
 //   in the trail as well as its address, since two entries of the same stage share an address (sol major 1);
 // - a draft whose stage cannot be kept on this device (an imported id the key encoder refuses) still opens and moves
 //   between stages (sol major 2);
-// - a draft opened from the Drafts list (on Brief, as before) never erases the stage kept for it (opus m1).
+// - a draft opened from the Drafts list resumes the stage kept for it, as Continue and Due do (review 27), and a
+//   draft opened on Brief from another list never erases the stage kept for it (opus m1);
+// - Forward onto the entry a closed phone sheet left, while the history question holds, is refused by the guard, and
+//   the answer still reaches the held entry by position and address (review 27, sol major 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
@@ -12,6 +15,7 @@ import { App } from './App';
 import { createApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes';
 import { lastStageKey } from '../storage/lastStages';
+import { isSheetEntry, pushSheetEntry, sheetBackPending } from './navHistory';
 
 vi.mock('./MatterWorkspace', async () => {
   const React = await import('react');
@@ -217,18 +221,19 @@ describe('a draft whose stage cannot be kept still opens (review 25, sol major 2
   });
 });
 
-describe('a draft opened from the Drafts list keeps its kept stage (review 25, opus m1)', () => {
-  // The Drafts list opens a draft on Brief, as before (every e2e reopen expects it); that Brief is a glance, so the
-  // stage kept on this device stays until the advocate moves to a stage, and Continue still resumes there.
-  it('opens on Brief and leaves the stage kept on this device; Continue still resumes there', async () => {
+describe('a draft opened from the Drafts list keeps its kept stage (review 25, opus m1; review 27)', () => {
+  // The Drafts list resumes a draft on the stage it was left on, as Continue and Due do (review 27). The stage kept on
+  // this device stays as it was, and Continue still resumes there.
+  it('opens on the stage kept on this device and leaves it kept; Continue still resumes there', async () => {
     const key = lastStageKey(sessionA.sub, 'd1');
     window.localStorage.setItem(key, 'authorities');
     renderApp();
     await screen.findByRole('navigation', { name: 'Main' });
     fireEvent.click(within(nav()).getByRole('button', { name: 'Drafts' }));
     fireEvent.click(await rowButton(FIRST_TITLE));
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/authorities'));
     await settle();
+    expect(workspaceOf('d1')).not.toBeNull();
     expect(window.localStorage.getItem(key)).toBe('authorities');
     fireEvent.click(screen.getByRole('button', { name: 'Close the draft' }));
     fireEvent.click(within(nav()).getByRole('button', { name: /^Due/ }));
@@ -238,7 +243,7 @@ describe('a draft opened from the Drafts list keeps its kept stage (review 25, o
     await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/authorities'));
   });
 
-  it('a glance from Drafts in the same session keeps the stage; a stage chosen after it is kept', async () => {
+  it('reopening from Drafts in the same session resumes the stage; a stage chosen after it is kept', async () => {
     const key = lastStageKey(sessionA.sub, 'd1');
     renderApp();
     await screen.findByRole('navigation', { name: 'Main' });
@@ -252,7 +257,7 @@ describe('a draft opened from the Drafts list keeps its kept stage (review 25, o
     await waitFor(() => expect(window.location.hash).toBe('#/draft/d2/brief'));
     fireEvent.click(screen.getByRole('button', { name: 'Close the draft' }));
     fireEvent.click(await rowButton(FIRST_TITLE));
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/draft'));
     await settle();
     expect(window.localStorage.getItem(key)).toBe('draft');
     // Continue, with the draft closed, names the kept stage in this session too.
@@ -262,8 +267,132 @@ describe('a draft opened from the Drafts list keeps its kept stage (review 25, o
     // A stage the advocate then picks is kept as before.
     fireEvent.click(within(nav()).getByRole('button', { name: 'Drafts' }));
     fireEvent.click(await rowButton(FIRST_TITLE));
-    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/draft'));
     fireEvent.click(screen.getByRole('button', { name: 'Go to Authorities' }));
     await waitFor(() => expect(window.localStorage.getItem(key)).toBe('authorities'));
+  });
+
+  it('pressing the row of the draft still open keeps the stage it is on', async () => {
+    const key = lastStageKey(sessionA.sub, 'd1');
+    renderApp();
+    await screen.findByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Drafts' }));
+    fireEvent.click(await rowButton(FIRST_TITLE));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Draft' }));
+    await waitFor(() => expect(window.localStorage.getItem(key)).toBe('draft'));
+    // The Drafts view in front, the draft still open behind it: its own row brings it back on Draft.
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Drafts' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
+    fireEvent.click(await rowButton(FIRST_TITLE));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/draft'));
+    await settle();
+    expect(workspaceOf('d1')).not.toBeNull();
+    expect(window.localStorage.getItem(key)).toBe('draft');
+  });
+
+  it('a press the question kept from opening leaves no glance: the draft later opened on Brief keeps Brief', async () => {
+    const key = lastStageKey(sessionA.sub, 'd2');
+    window.localStorage.setItem(key, 'authorities');
+    renderApp();
+    await screen.findByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Drafts' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tracker' }));
+    // The Tracker opens on Brief, a glance: the stage kept for the second draft stays.
+    fireEvent.click(await rowButton(SECOND_TITLE));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d2/brief'));
+    const secondBrief = position();
+    await settle();
+    expect(window.localStorage.getItem(key)).toBe('authorities');
+    fireEvent.click(screen.getByRole('button', { name: 'Close the draft' }));
+    fireEvent.click(await rowButton(FIRST_TITLE));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Draft' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/draft'));
+    const shownEntry = position();
+    fireEvent.click(screen.getByRole('button', { name: 'Type in paragraph 7' }));
+    // A Tracker press on the second draft asks first; Keep editing: the second draft never opened.
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Drafts' }));
+    fireEvent.click(await rowButton(SECOND_TITLE));
+    await screen.findByRole('group', { name: CHOICE });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await settle();
+    expect(workspaceOf('d2')).toBeNull();
+    expect(window.localStorage.getItem(key)).toBe('authorities');
+    // A deliberate move back to the second draft's Brief entry, answered with Discard: Brief is now its stage.
+    const here = position();
+    expect(Number(here)).toBeGreaterThanOrEqual(Number(shownEntry));
+    await pop(() => window.history.go(Number(secondBrief) - Number(here)));
+    await screen.findByRole('group', { name: CHOICE });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(workspaceOf('d2')).not.toBeNull());
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d2/brief'));
+    expect(position()).toBe(secondBrief);
+    // Brief is kept as no entry at all (storage/lastStages.ts): the older Authorities is gone.
+    await waitFor(() => expect(window.localStorage.getItem(key)).toBeNull());
+  });
+});
+
+describe('Forward onto a closed phone sheet entry while the history question holds (review 27, sol major 1)', () => {
+  afterEach(async () => {
+    await waitFor(() => expect(sheetBackPending()).toBe(false));
+  });
+
+  it('is refused by the guard, and Discard still lands on the original Brief entry by position and address', async () => {
+    renderApp();
+    await screen.findByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Drafts' }));
+    fireEvent.click(await rowButton(FIRST_TITLE));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
+    const briefEntry = position();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Draft' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/draft'));
+    const draftEntry = position();
+    expect(draftEntry).not.toBe(briefEntry);
+
+    // A phone sheet opens on Draft (its own entry, same address and position) and closes by its button: the browser
+    // steps back over that entry, which stays in the trail after Draft.
+    let release: () => void = () => undefined;
+    act(() => { release = pushSheetEntry(() => undefined); });
+    expect(isSheetEntry(window.history.state)).toBe(true);
+    const entries = window.history.length;
+    act(() => { release(); });
+    await waitFor(() => expect(isSheetEntry(window.history.state)).toBe(false));
+    await waitFor(() => expect(sheetBackPending()).toBe(false));
+    expect(window.location.hash).toBe('#/draft/d1/draft');
+    expect(position()).toBe(draftEntry);
+    fireEvent.click(screen.getByRole('button', { name: 'Type in paragraph 7' }));
+
+    // Back asks to go to Brief: the question holds that move and the browser returns to the Draft entry.
+    await pop(() => window.history.back());
+    await screen.findByRole('group', { name: CHOICE });
+    await waitFor(() => expect(position()).toBe(draftEntry));
+    await settle();
+    expect(isSheetEntry(window.history.state)).toBe(false);
+    expect(screen.queryByText(FIRST, { selector: LINE })).toBeNull();
+
+    // Forward onto the closed sheet's entry (Draft's address and position): the guard sees it and refuses it.
+    await pop(() => window.history.forward());
+    await settle();
+    expect(isSheetEntry(window.history.state)).toBe(true);
+    expect(window.location.hash).toBe('#/draft/d1/draft');
+    expect(screen.getAllByRole('group', { name: CHOICE })).toHaveLength(1);
+    expect(screen.getByText(FIRST, { selector: LINE })).toBeVisible();
+
+    // Discard answers the first question: the browser lands on the original Brief entry, by position and address.
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(position()).toBe(briefEntry));
+    await settle();
+    expect(window.location.hash).toBe('#/draft/d1/brief');
+    expect(position()).toBe(briefEntry);
+    expect(isSheetEntry(window.history.state)).toBe(false);
+    expect(screen.queryByRole('group', { name: CHOICE })).toBeNull();
+    expect(workspaceOf('d1')).not.toBeNull();
+    // No entry was written: Forward still reaches Draft and then the sheet's entry.
+    expect(window.history.length).toBe(entries);
+    await pop(() => window.history.forward());
+    await waitFor(() => expect(position()).toBe(draftEntry));
+    expect(window.location.hash).toBe('#/draft/d1/draft');
   });
 });

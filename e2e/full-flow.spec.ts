@@ -218,7 +218,8 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   await setStoredTemplateId(page, title, ['invented', 'missing', 'template'].join('-'));
   await page.reload();
   await signIn(page);
-  await reopenDraft(page, title);
+  // The Drafts row resumes the stage the draft was left on: Authorities, where its citations were checked.
+  await reopenDraft(page, title, 'Authorities');
   // The judgment text lives in memory only, so the Authorities tab fetches it again before the export.
   await openTab(page, 'Authorities');
   await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');

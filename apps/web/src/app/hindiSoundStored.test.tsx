@@ -84,6 +84,9 @@ const switchOn = async (): Promise<void> => {
 describe('Hindi typed by sound in a field the workspace saves by itself', () => {
   beforeEach(() => {
     localStorage.clear()
+    // Each test starts on a clean address: the one before it leaves the draft open on Draft in the address, and a
+    // Drafts row now resumes the open draft on the stage it is on (review 27) instead of starting it on Brief.
+    window.history.replaceState(null, '', '/')
     document.documentElement.lang = 'en'
   })
 
