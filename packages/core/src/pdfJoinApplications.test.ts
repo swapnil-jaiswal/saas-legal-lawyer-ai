@@ -357,13 +357,12 @@ describe('planFiling, the order depends on the mode', () => {
   })
 
   const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
-  const matter = (annexures: readonly Annexure[], savedOrder: string[]): MatterBodyV1 => ({
-    kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
-    stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [...annexures],
-    interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
-    ...withFilingSettings({ kind: 'matter', version: 1 } as MatterBodyV1,
-      { ...defaultFilingSettings(), order: savedOrder }),
-  } as unknown as MatterBodyV1)
+  const matter = (annexures: readonly Annexure[], savedOrder: string[]): MatterBodyV1 =>
+    withFilingSettings({
+      kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [...annexures],
+      interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+    } as unknown as MatterBodyV1, { ...defaultFilingSettings(), order: savedOrder })
   const indexLabels = (document: string, annexures: readonly Annexure[], savedOrder: string[]): string[] =>
     buildIndexPlan([], matter(annexures, savedOrder), tpl(), document).rows
       .map((row) => row.annexureLabel).filter((label): label is string => label !== null)
