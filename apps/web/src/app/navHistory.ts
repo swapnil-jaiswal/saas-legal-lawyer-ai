@@ -489,6 +489,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   }, [view, draft, tab, writeTick]);
 
   useEffect(() => {
+    const waiters = expectWaitersRef.current;
     const onPop = (event: PopStateEvent): void => {
       // A pop that closes a sheet, or steps over a closed sheet's entry, is not a move: the place shown stays.
       if (takeSheetPop(event)) {
@@ -538,7 +539,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       ignorePopRef.current = null;
       // Every waiter is settled when the hook goes: a waiting move answers false, a queued question is dropped.
       settle(false);
-      for (const waiter of expectWaitersRef.current.splice(0)) waiter.cancel?.();
+      for (const waiter of waiters.splice(0)) waiter.cancel?.();
     };
   }, []);
 
