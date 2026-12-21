@@ -51,6 +51,8 @@ export const parseDictationConfig: ParseDictationConfig = (raw) => {
   } satisfies DictationConfig
 }
 
+const DAY_SECONDS = 86_400
+
 export const parseDictationLimits: ParseDictationLimits = (limitsJson) => {
   const source = readJson(limitsJson)
   if (source === null) return null
@@ -61,12 +63,13 @@ export const parseDictationLimits: ParseDictationLimits = (limitsJson) => {
   // the same live setting as the other claims. Missing or damaged keeps the default (AG LOW 5): a bad factor is
   // refused here and leaves dictation on with the default factor, rather than turning dictation off.
   const factor = source.overrideMaxFactor
-  // The highest day total for the admin page follows the same rule: damaged keeps the default in apiAdminLimits.ts.
+  // The highest day total for the admin page follows the same rule: damaged keeps the default in apiAdminLimits.ts. A
+  // day has no more than 86,400 seconds.
   const highest = source.dictationSecondsPerDayTotalMax
   return {
     secondsPerDayPerAccount: account,
     secondsPerDayTotal: total,
     ...(isPositiveWholeNumber(factor) && factor <= 20 ? { overrideMaxFactor: factor } : {}),
-    ...(isPositiveWholeNumber(highest) ? { secondsPerDayTotalMax: highest } : {}),
+    ...(isPositiveWholeNumber(highest) ? { secondsPerDayTotalMax: Math.min(highest, DAY_SECONDS) } : {}),
   } satisfies DictationLimits
 }

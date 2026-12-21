@@ -17,7 +17,7 @@ export type StoredSharedLimits = Partial<Readonly<Record<SharedLimitName, number
 /** The owner's own Indian Kanoon amount. Going above it needs a second, deliberate confirmation. */
 export const IK_OWNER_RUPEES = 500 as const
 /** Highest values allowed on the page when LIMITS_JSON names none, so that a slip of the finger stays small. */
-export const DRAFTING_MAX_DEFAULT_MICRO_USD = 100_000_000 as const
+export const DRAFTING_MAX_DEFAULT_MICRO_USD = 50_000_000 as const
 export const IK_MAX_DEFAULT_FLOOR_MICRO_USD = 10_000_000 as const
 export const SHARED_MAX_DEFAULT_FACTOR = 4 as const
 export const DAY_SECONDS = 86_400 as const

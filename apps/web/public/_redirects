@@ -2,3 +2,5 @@
 # misspellings of the path there with a temporary redirect so a bookmark or typed address still lands on it.
 /Admin /admin 302
 /ADMIN /admin 302
+/Admin/ /admin 302
+/ADMIN/ /admin 302

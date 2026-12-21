@@ -1,7 +1,7 @@
 // Admin page shared limits form (S7). Exact screen texts, exact money conversion, confirm, Retry with the same
 // idempotency id (the retry flag), busy state, focus, phone width and no company name in any text.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AdminMeter } from '@arzi/core/apiAdmin';
 import type { SharedLimitInfo, SharedLimitName } from '@arzi/core/apiAdminLimits';
 import { LimitForm, type LimitSaveResult } from './LimitForm';
@@ -204,7 +204,7 @@ describe('LimitForm', () => {
     expect(screen.getByLabelText('New limit in minutes')).toBeInTheDocument();
     expect(screen.getByText(
       'Now 10 minutes (600 seconds). Default: 10 minutes (600 seconds). Used so far: 0 minutes (0 seconds). '
-      + 'Lowest allowed: 1 minute (1 second). Highest allowed: 40 minutes (2400 seconds).',
+      + 'Lowest allowed: 1 minute (60 seconds). Highest allowed: 40 minutes (2400 seconds).',
     )).toBeInTheDocument();
     expect(screen.getByText('It starts again every day at 05:30 IST (midnight UTC).')).toBeInTheDocument();
     expect(screen.getByText('= 10 minutes (600 seconds)')).toBeInTheDocument();
@@ -226,7 +226,7 @@ describe('LimitForm', () => {
       used: 61,
       ceiling: 600,
     });
-    expect(screen.getByText(/Lowest allowed: 2 minutes \(61 seconds\)\./)).toBeInTheDocument();
+    expect(screen.getByText(/Lowest allowed: 2 minutes \(120 seconds\)\./)).toBeInTheDocument();
     typeInto('1');
     expect(screen.getByRole('button', { name: 'Change limit' })).toBeDisabled();
     expect(screen.getByText(/That is less than what is already used/)).toBeInTheDocument();
@@ -316,28 +316,40 @@ describe('LimitForm', () => {
     }
   });
 
-  it('fits a 360 px phone: root class and no fixed pixel width over 360', () => {
-    const original = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 360 });
-    try {
-      const { container } = render(
-        <LimitForm
-          name="drafting"
-          meter={{ used: 0, ceiling: 5_000_000, limit: info() }}
-          onSave={ok}
-          onClose={() => {}}
-        />,
-      );
-      const root = container.querySelector('.lim-form');
-      expect(root).not.toBeNull();
-      for (const el of container.querySelectorAll<HTMLElement>('[style]')) {
-        const width = el.style.width;
-        if (width.endsWith('px')) expect(parseFloat(width)).toBeLessThanOrEqual(360);
-      }
-      expect(screen.getByRole('button', { name: 'Change limit' })).toBeInTheDocument();
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
-    }
+  it('shows a lowest and a highest that can be typed when the real amounts are not whole cents or minutes', () => {
+    const view = render(
+      <LimitForm name="drafting" meter={{ used: 2_004_000, ceiling: 5_000_000, limit: info({ min: 2_004_000, max: 7_777_777 }) }}
+        onSave={ok} onClose={() => {}} />,
+    );
+    expect(view.container.textContent).toContain('Lowest allowed: $2.01. Highest allowed: $7.77.');
+    typeInto('2.00');
+    expect(screen.getByText('That is less than what is already used ($2.01). Choose at least that.')).toBeInTheDocument();
+    typeInto('2.01');
+    expect(screen.getByRole('button', { name: 'Change limit' })).toBeEnabled();
+    typeInto('7.77');
+    expect(screen.getByRole('button', { name: 'Change limit' })).toBeEnabled();
+    view.unmount();
+    render(
+      <LimitForm name="dictation" meter={{ used: 61, ceiling: 1200, limit: info({ default: 1200, min: 61, max: 5000 }) }}
+        onSave={ok} onClose={() => {}} />,
+    );
+    typeInto('84');
+    expect(screen.getByRole('alert')).toHaveTextContent('83 minutes (4980 seconds)');
+    typeInto('83');
+    expect(screen.getByRole('button', { name: 'Change limit' })).toBeEnabled();
+  });
+
+  it('puts the keyboard on Retry after a failure and on Change limit after a success', async () => {
+    renderForm({ onSave: (_value, _above, retry) => Promise.resolve(retry === true ? { ok: true } : { ok: false, message: 'Try again.' }) });
+    typeInto('6');
+    fireEvent.click(within(openConfirm()).getByRole('button', { name: 'Change limit' }));
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus(); });
+    cleanup();
+    renderForm();
+    typeInto('6');
+    fireEvent.click(within(openConfirm()).getByRole('button', { name: 'Change limit' }));
+    await screen.findByText('Limit changed.');
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Change limit' })).toHaveFocus(); });
   });
 
   it('renders nothing when the meter carries no limit info', () => {

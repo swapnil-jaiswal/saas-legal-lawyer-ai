@@ -83,7 +83,7 @@ describe('ledgerAdmin overview: shared limits', () => {
     const o = overview(values)
     expect(o.meters.drafting).toEqual({
       used: 100_000, ceiling: 600_000,
-      limit: { default: 600_000, stored: null, min: 100_000, max: 100_000_000, ownerAmount: null, microUsdPerRupee: null,
+      limit: { default: 600_000, stored: null, min: 100_000, max: 50_000_000, ownerAmount: null, microUsdPerRupee: null,
         perAccount: null },
     })
     expect(o.meters.ik).toEqual({
@@ -121,8 +121,8 @@ describe('ledgerAdmin overview: shared limits', () => {
     const values = seeded()
     values.set(SHARED_LIMITS_KEY, { drafting: 900_000_000 })
     const o = overview(values)
-    expect(o.meters.drafting.ceiling).toBe(100_000_000)
-    expect(o.meters.drafting.limit).toMatchObject({ stored: 900_000_000, max: 100_000_000 })
+    expect(o.meters.drafting.ceiling).toBe(50_000_000)
+    expect(o.meters.drafting.limit).toMatchObject({ stored: 900_000_000, max: 50_000_000 })
   })
 
   it('refusedBy modelSpend, ikTotal and dictationTotal flip with a stored limit', () => {

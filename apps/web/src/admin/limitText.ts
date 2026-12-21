@@ -12,6 +12,18 @@ export const rupees = (micro: number, rate: number): string => {
   return Math.round(Math.max(0, micro) / rate).toLocaleString('en-IN');
 };
 
+/** The lowest value the field accepts, in whole cents or minutes: rounded up, so what the page shows can be typed. */
+export const shownLowest = (name: SharedLimitName, value: number): number => {
+  const step = name === 'dictation' ? 60 : 10_000;
+  return Math.ceil(Math.max(0, value) / step) * step;
+};
+
+/** The highest value the field accepts, in whole cents or minutes: rounded down. */
+export const shownHighest = (name: SharedLimitName, value: number): number => {
+  const step = name === 'dictation' ? 60 : 10_000;
+  return Math.floor(Math.max(0, value) / step) * step;
+};
+
 /**
  * One limit value in the unit the screen shows: money as dollars (the admin page's shared format), dictation as
  * whole minutes rounded up with the exact seconds beside them.

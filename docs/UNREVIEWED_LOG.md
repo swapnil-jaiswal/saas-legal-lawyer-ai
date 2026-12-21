@@ -66,3 +66,8 @@ Reviewed by DeepSeek and Opus only, waiting for Sol:
 - Reading batch fixes (PR 80), a residual accepted on 2026-12-21 (LOW): when the parts of a long review cannot be joined, the parts already read are kept and marked not complete, but the line on the screen says the answer was cut off, and there is no Try again for that case.
 - Reading batch fixes (PR 80), further residuals accepted on 2026-12-21 (LOW, odd model output or rare states only): a point whose text starts with over 2,000 spaces is dropped on reopen; in a cut-off review a heading whose only point failed its check says it may not have been assessed; with the month used up, a second paper that never finishes loading leaves only Cancel.
 - Reading batch fixes (PR 80), long quotes, residuals accepted on 2026-12-21 (LOW, a point goes to Not found, never a false pass): a quote that begins with hundreds of dots; a word of 200 or more letters broken at character 400; hundreds of dotted capital I. On screen a word broken at a line end shows a space after its hyphen; Copy and Word do not.
+
+## Accepted small points, 21 Dec 2026
+
+- 1.14.12 (sign-in keys, `apps/relay/src/auth.ts`): a waiting sign-in gives up after 2 seconds while a download may run 8 seconds, so in a slow minute the advocate has to press sign in again; one comment near the top describes the older rule; a few small test gaps. Both reviewers approved with these open.
+- Shared limits on the admin page: an unknown field in the stored limits stops claims on purpose (no limit is ever lifted by a damaged value), so a later release that adds a field cannot simply be rolled back. The server cannot be rolled back to 1.14.12 or older after a limit was changed: fix forward.

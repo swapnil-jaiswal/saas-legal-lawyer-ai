@@ -122,7 +122,7 @@ describe('setSharedLimit', () => {
     const before = s.snapshot()
     expect(s.run(setLimit(ID(6), 'drafting', 100_000_001))).toEqual({ ok: false, reason: 'limit_above_max' })
     expect(s.snapshot()).toBe(before)
-    expect(s.run(setLimit(ID(7), 'drafting', 100_000_000))).toMatchObject({ ok: true, value: { result: 'applied' } })
+    expect(s.run(setLimit(ID(7), 'drafting', 50_000_000))).toMatchObject({ ok: true, value: { result: 'applied' } })
   })
 
   it('back to the default removes the field and deletes the key when it is empty; only its own field goes', () => {

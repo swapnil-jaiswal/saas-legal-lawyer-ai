@@ -183,6 +183,9 @@ function readLimits(limits: unknown): DictationLimits {
   // AF-1: carry the parsed override cap factor (whole number 1-20 when present) so an override is capped by the
   // live setting, not always by the default 4. The admin switch (overridesOff) rides along untouched.
   if (raw.overrideMaxFactor !== undefined) out.overrideMaxFactor = requireFactor(raw.overrideMaxFactor)
+  // The highest day total the admin page may set: without it a claim would clamp a stored value at the built-in highest
+  // while the page shows the configured one.
+  if (raw.secondsPerDayTotalMax !== undefined) out.secondsPerDayTotalMax = requireLimit(raw.secondsPerDayTotalMax)
   if (raw.overridesOff === true) (out as DictationLimits & { overridesOff?: boolean }).overridesOff = true
   return out
 }

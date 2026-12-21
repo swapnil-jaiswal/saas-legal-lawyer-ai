@@ -11,6 +11,7 @@ import type { AdminAppProps } from '../contractAdmin';
 import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
 import { LimitForm } from './LimitForm';
+import { shownHighest, shownLowest } from './limitText';
 import { Meters, minutesText } from './Meters';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
@@ -101,25 +102,26 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     onSignOut();
   }, [onSignOut]);
 
-  const load = useCallback(async (clearPending = false): Promise<void> => {
+  const load = useCallback(async (clearPending = false): Promise<AdminOverviewResponse | null> => {
     setLoading(true);
     setLoadError(null);
     const answer = await client.overview();
-    if (goneRef.current) return;
+    if (goneRef.current) return null;
     if (answer.ok) {
       // Decision (SG3, SFR-opus N2): only an explicit Refresh drops kept ids, after the overview has been read.
       if (clearPending) pending.settleAll();
       setOverview(answer.value);
       setLoading(false);
-      return;
+      return answer.value;
     }
     if (answer.kind === 'gone') {
       failClosed();
-      return;
+      return null;
     }
     setLoading(false);
     setLoadError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
       : 'Could not reach the relay. Try again.');
+    return null;
   }, [client, failClosed, pending]);
 
   useEffect(() => {
@@ -252,15 +254,18 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keep) pending.settle(key);
     if (answer.kind === 'network') return { ok: false, message: 'Could not reach the relay. Try again.' };
-    const limit = overviewRef.current?.meters[name].limit;
-    if (answer.code === 'bonus_cap_reached' && limit !== undefined) {
+    if (answer.code === 'bonus_cap_reached') {
+      // The amounts may have moved since the page was read: read them again, so the text names the ones that ruled.
+      const limit = ((await load()) ?? overviewRef.current)?.meters[name].limit;
+      if (limit === undefined) return { ok: false, message: limitRefusedText(answer.code, answer.status) };
       const target = value === null ? limit.default : value;
       if (target < limit.min) {
-        return { ok: false, message: `That is less than what is already used (${limitValueText(name, limit.min)}). Choose at least that.` };
+        return { ok: false, message: `That is less than what is already used (${limitValueText(name, shownLowest(name, limit.min))}). Choose at least that.` };
       }
       if (target > limit.max) {
-        return { ok: false, message: `That is above the highest allowed (${limitValueText(name, limit.max)}). The highest is a server setting.` };
+        return { ok: false, message: `That is above the highest allowed (${limitValueText(name, shownHighest(name, limit.max))}). The highest is a server setting.` };
       }
+      return { ok: false, message: 'The amount used has just changed. Check the numbers and try again.' };
     }
     return { ok: false, message: limitRefusedText(answer.code, answer.status) };
   }, [laterClient, failClosed, load, pending]);

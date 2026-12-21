@@ -44,7 +44,7 @@ describe('the default and the highest value', () => {
   })
 
   it('the highest: the built-in one, the one that is set, and never below the default', () => {
-    expect(sharedLimitMax('drafting', limits(), null)).toBe(100_000_000)
+    expect(sharedLimitMax('drafting', limits(), null)).toBe(50_000_000)
     expect(sharedLimitMax('drafting', limits({ modelSpendCeilingMaxMicroUsd: 50_000_000 }), null)).toBe(50_000_000)
     expect(sharedLimitMax('drafting', limits({ modelSpendCeilingMaxMicroUsd: 1 }), null)).toBe(20_000_000)
     expect(sharedLimitMax('ik', limits(), null)).toBe(12_000_000)

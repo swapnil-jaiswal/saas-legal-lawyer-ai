@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import type { AdminMeter } from '@arzi/core/apiAdmin';
 import type { SharedLimitName } from '@arzi/core/apiAdminLimits';
 import { IK_OWNER_RUPEES } from '@arzi/core/apiAdminLimits';
-import { limitValueText, rupees } from './limitText';
+import { limitValueText, rupees, shownHighest, shownLowest } from './limitText';
 
 export type LimitSaveResult = { ok: true } | { ok: false; message: string };
 
@@ -82,23 +82,27 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
   const inputRef = useRef<HTMLInputElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const hadConfirm = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
+  // Focus follows the act: to the confirm button, and once the answer is in (the buttons are enabled again) to Retry
+  // after a failure, else to "Change limit", or to the field when that button is disabled.
   useEffect(() => {
     if (confirm !== null) {
       hadConfirm.current = true;
       confirmRef.current?.focus();
       return;
     }
-    if (hadConfirm.current) {
-      hadConfirm.current = false;
-      changeRef.current?.focus();
-    }
-  }, [confirm]);
+    if (busy || !hadConfirm.current) return;
+    hadConfirm.current = false;
+    if (retryRef.current !== null) retryRef.current.focus();
+    else if (changeRef.current !== null && !changeRef.current.disabled) changeRef.current.focus();
+    else inputRef.current?.focus();
+  }, [confirm, busy]);
 
   const typed = useMemo(() => (name === 'dictation' ? parseMinutes(text) : parseDollars(text)), [name, text]);
 
@@ -118,9 +122,11 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
   const inputId = `lim-input-${name}`;
   const factsId = `lim-facts-${name}`;
   const source = info.stored !== null ? 'Set here on the admin page.' : 'This is the default.';
+  const lowest = shownLowest(name, info.min);
+  const highest = shownHighest(name, info.max);
   const facts = `Now ${limitValueText(name, now)}. Default: ${limitValueText(name, info.default)}. Used so far: `
-    + `${limitValueText(name, meter.used)}. Lowest allowed: ${limitValueText(name, info.min)}. Highest allowed: `
-    + `${limitValueText(name, info.max)}.`;
+    + `${limitValueText(name, meter.used)}. Lowest allowed: ${limitValueText(name, lowest)}. Highest allowed: `
+    + `${limitValueText(name, highest)}.`;
   const rupeeLine = name === 'ik' && rate !== null
     ? `About ₹${rupees(typed ?? now, rate)} at the rate in your settings.`
     : null;
@@ -208,12 +214,12 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
       ) : null}
       {belowMin ? (
         <p className="lim-warn" role="alert">
-          {`That is less than what is already used (${limitValueText(name, meter.used)}). Choose at least that.`}
+          {`That is less than what is already used (${limitValueText(name, lowest)}). Choose at least that.`}
         </p>
       ) : null}
       {aboveMax ? (
         <p className="lim-warn" role="alert">
-          {`That is above the highest allowed (${limitValueText(name, info.max)}). The highest is a server setting.`}
+          {`That is above the highest allowed (${limitValueText(name, highest)}). The highest is a server setting.`}
         </p>
       ) : null}
       {aboveOwner ? (
@@ -276,6 +282,7 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
         <div className="lim-warn" role="alert">
           <p>{failure.message}</p>
           <button
+            ref={retryRef}
             type="button"
             className="admin-btn"
             disabled={busy}

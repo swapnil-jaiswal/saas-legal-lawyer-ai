@@ -47,6 +47,15 @@ function pureStore() {
 }
 
 describe('shared limits on dictation', () => {
+  it('a configured highest above four times the default rules for claims as it does on the page', () => {
+    const s = pureStore()
+    s.data.set(SHARED_LIMITS_KEY, { dictation: 20_000 })
+    const l: DictationLimits = { ...limits(50_000, 3_600), overrideMaxFactor: 4, secondsPerDayTotalMax: 36_000 }
+    expect(s.left(A, l)).toBe(20_000)
+    expect(s.claim(A, 15_000, l)).toMatchObject({ ok: true })
+    expect(s.left(A, l)).toBe(5_000)
+  })
+
   it('claimDictation and dictationLeft load admin:sharedLimits; release, settle and dispatch do not', () => {
     const claim = dictationLedgerKeys({ op: 'claimDictation', account: A, day: DAY, seconds: 1,
       limits: limits(10, 10), claimId: 'c1', nowMs: NOW })

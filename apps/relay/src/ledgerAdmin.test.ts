@@ -238,7 +238,7 @@ describe('ledgerAdmin: overview and counts', () => {
     expect(value.meters).toEqual({
       drafting: {
         used: 100_000, ceiling: 600_000,
-        limit: { default: 600_000, stored: null, min: 100_000, max: 100_000_000, ownerAmount: null, microUsdPerRupee: null,
+        limit: { default: 600_000, stored: null, min: 100_000, max: 50_000_000, ownerAmount: null, microUsdPerRupee: null,
           perAccount: null },
       },
       ik: {

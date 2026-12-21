@@ -10,5 +10,8 @@ describe('public/_redirects', () => {
       .filter((line) => line !== '' && !line.startsWith('#'));
     expect(lines).toContain('/Admin /admin 302');
     expect(lines).toContain('/ADMIN /admin 302');
+    expect(lines).toContain('/Admin/ /admin 302');
+    // The rules match capitals exactly (checked with the Pages emulator): a rule from /admin itself would be a loop.
+    expect(lines.some((line) => line.startsWith('/admin'))).toBe(false);
   });
 });

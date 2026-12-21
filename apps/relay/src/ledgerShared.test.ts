@@ -43,7 +43,7 @@ describe('withSharedLimits', () => {
 
   it('a value above the highest allowed now is read as that highest', () => {
     const values = kept({ drafting: 900_000_000, ik: 900_000_000, dictation: 90_000 })
-    expect(withSharedLimits(LIMITS, values).modelSpendCeilingMicroUsd).toBe(100_000_000)
+    expect(withSharedLimits(LIMITS, values).modelSpendCeilingMicroUsd).toBe(50_000_000)
     expect(withSharedLimits(LIMITS, values).ikSpendCapMicroUsdTotal).toBe(12_000_000)
     expect(withSharedLimits(DICTATION, values).secondsPerDayTotal).toBe(4800)
   })
@@ -61,7 +61,7 @@ describe('withSharedLimits', () => {
 describe('sharedLimitInfo', () => {
   it('carries the default, the stored value, the lowest and the highest', () => {
     expect(sharedLimitInfo('drafting', {}, LIMITS, DICTATION, 7)).toEqual({
-      default: 20_000_000, stored: null, min: 7, max: 100_000_000, ownerAmount: null, microUsdPerRupee: null, perAccount: null,
+      default: 20_000_000, stored: null, min: 7, max: 50_000_000, ownerAmount: null, microUsdPerRupee: null, perAccount: null,
     })
     expect(sharedLimitInfo('ik', { ik: 4 }, { ...LIMITS, microUsdPerRupee: 10_000 }, DICTATION, 0)).toEqual({
       default: 3_000_000, stored: 4, min: 0, max: 12_000_000, ownerAmount: 5_000_000, microUsdPerRupee: 10_000,
