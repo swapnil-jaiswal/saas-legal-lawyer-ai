@@ -33,34 +33,47 @@ describe('margin writer', () => {
     const { rows, writer } = setup();
     const first = writer.write('petition', A);
     const second = writer.write('petition', B);
-    expect(await first).toBe(true);
-    expect(await second).toBe(true);
+    expect((await first).saved).toBe(true);
+    expect((await second).saved).toBe(true);
     expect(rows.get('d1')?.meta.marginsByDoc?.petition).toEqual(B);
   });
 
   it('retries a refused replaceIf on the newest record instead of dropping the margins', async () => {
     const { rows, writer } = setup(2);
-    expect(await writer.write('petition', A)).toBe(true);
+    expect((await writer.write('petition', A)).saved).toBe(true);
     expect(rows.get('d1')?.meta.marginsByDoc?.petition).toEqual(A);
   });
 
   it('answers false when the margins cannot be stored at all', async () => {
     const { rows, writer } = setup(99);
-    expect(await writer.write('petition', A)).toBe(false);
+    expect((await writer.write('petition', A)).saved).toBe(false);
     expect(rows.get('d1')?.meta.marginsByDoc).toBeUndefined();
   });
 
   it('answers false when the pending body edit cannot be flushed', async () => {
     const { rows, writer, flush } = setup();
     flush.mockResolvedValueOnce(false);
-    expect(await writer.write('petition', A)).toBe(false);
+    expect((await writer.write('petition', A)).saved).toBe(false);
     expect(rows.get('d1')?.meta.margins).toBeUndefined();
+  });
+
+  // Review n21 (M2): the write hands back the record it stored, so the screen can republish the stored margins
+  // instead of leaving its optimizer value to be wiped by a reload read raced by the flush's version bump.
+  it('hands back the record it stored, carrying the margins it wrote', async () => {
+    const { rows, writer } = setup();
+    const result = await writer.write('petition', A);
+    expect(result.saved).toBe(true);
+    expect(result.record?.meta.marginsByDoc?.petition).toEqual(A);
+    expect(result.record?.meta.id).toBe('d1');
+    expect(rows.get('d1')?.meta.marginsByDoc?.petition).toEqual(A);
+    const failed = await setup(99).writer.write('petition', A);
+    expect(failed).toEqual({ saved: false, record: null });
   });
 
   it('reset removes the stored override', async () => {
     const { rows, writer } = setup();
-    expect(await writer.write('petition', A)).toBe(true);
-    expect(await writer.write('petition', null)).toBe(true);
+    expect((await writer.write('petition', A)).saved).toBe(true);
+    expect((await writer.write('petition', null)).saved).toBe(true);
     expect(rows.get('d1')?.meta.margins).toBeUndefined();
     expect(rows.get('d1')?.meta.marginsByDoc).toBeUndefined();
   });
@@ -68,13 +81,13 @@ describe('margin writer', () => {
   // Review n21, Sol 7: each document of a draft keeps its own margins, and an old shared value stays for the other.
   it('stores the petition and the stay application margins apart and reads them back apart', async () => {
     const { rows, writer } = setup();
-    expect(await writer.write('petition', A)).toBe(true);
-    expect(await writer.write('stay', B)).toBe(true);
+    expect((await writer.write('petition', A)).saved).toBe(true);
+    expect((await writer.write('stay', B)).saved).toBe(true);
     const meta = rows.get('d1')?.meta;
     if (meta === undefined) throw new Error('no draft');
     expect(marginsForDocument(meta, 'petition')).toEqual(A);
     expect(marginsForDocument(meta, 'stay')).toEqual(B);
-    expect(await writer.write('stay', null)).toBe(true);
+    expect((await writer.write('stay', null)).saved).toBe(true);
     const after = rows.get('d1')?.meta;
     if (after === undefined) throw new Error('no draft');
     expect(marginsForDocument(after, 'stay')).toBeNull();
@@ -86,7 +99,7 @@ describe('margin writer', () => {
     const row = rows.get('d1');
     if (row === undefined) throw new Error('no draft');
     rows.set('d1', { ...row, meta: { ...row.meta, margins: A } });
-    expect(await writer.write('stay', B)).toBe(true);
+    expect((await writer.write('stay', B)).saved).toBe(true);
     const meta = rows.get('d1')?.meta;
     if (meta === undefined) throw new Error('no draft');
     expect(marginsForDocument(meta, 'petition')).toEqual(A);

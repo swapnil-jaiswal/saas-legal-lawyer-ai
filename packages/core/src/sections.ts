@@ -141,41 +141,50 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   return revise
 }
 
-// The closing verification of an affidavit, built from the paragraphs it is sworn on. Only a paragraph whose basis
-// the advocate chose is described: a missing basis is never guessed into "personal knowledge". Consecutive
-// paragraphs with the same basis share one range, shown with the numbers the file prints for them. Returns null when
-// no paragraph has a basis, so nothing is sworn by this clause and the caller prints no verification at all.
+// The closing verification of an affidavit is built from the paragraphs a clause part reads. Each part is one sworn
+// section with its own label lookup, so a position never shifts across sections. Only a paragraph whose basis the
+// advocate chose is described: a missing basis is never guessed into "personal knowledge". Consecutive paragraphs
+// with the same basis share one range, shown with the numbers the file prints for them, also across a section
+// boundary: the evidence affidavit numbers its sworn sections as one continuous run. Returns null when no paragraph
+// has a basis (nothing is sworn by this clause) or a printed paragraph with a basis has no label.
 const BASIS_PREDICATE: Record<Basis, string> = {
   personal_knowledge: 'are true to my personal knowledge',
   records: 'are true as per records',
   legal_advice: 'are based on legal advice, which I believe to be true',
 }
-export const affidavitVerificationClause = (
-  paragraphs: readonly Paragraph[],
-  labelOf: (paragraph: Paragraph, position: number) => string | null,
-): string | null => {
+export interface VerificationClausePart {
+  paragraphs: readonly Paragraph[]
+  labelOf: (paragraph: Paragraph, position: number) => string | null
+}
+export const affidavitVerificationClauseOf = (sections: readonly VerificationClausePart[]): string | null => {
   // Each printed paragraph keeps its own position in the stored section, so a blank paragraph skipped here never
   // shifts the number a label is asked for. A missing label stops the clause instead of guessing one.
-  const printed = paragraphs.map((p, position) => ({ p, position })).filter(({ p }) => p.text.trim() !== '')
-  interface Entry { p: Paragraph; position: number; printedAt: number }
+  interface Entry { labelOf: (paragraph: Paragraph, position: number) => string | null; p: Paragraph; position: number
+    basis: Basis | null; printedAt: number }
+  const entries: Entry[] = []
+  for (const section of sections) {
+    section.paragraphs.forEach((p, position) => {
+      if (p.text.trim() === '') return
+      entries.push({ labelOf: section.labelOf, p, position, basis: p.basis, printedAt: entries.length })
+    })
+  }
   interface Run { basis: Basis; first: Entry; last: Entry }
   const runs: Run[] = []
-  printed.forEach(({ p, position }, printedAt) => {
-    if (p.basis === null) return
-    const entry: Entry = { p, position, printedAt }
+  for (const entry of entries) {
+    if (entry.basis === null) continue
+    const basis = entry.basis
     const last = runs[runs.length - 1]
-    if (last !== undefined && last.basis === p.basis && last.last.printedAt === printedAt - 1) last.last = entry
-    else runs.push({ basis: p.basis, first: entry, last: entry })
-  })
+    if (last !== undefined && last.basis === basis && last.last.printedAt === entry.printedAt - 1) last.last = entry
+    else runs.push({ basis, first: entry, last: entry })
+  }
   if (runs.length === 0) return null
   const order: Basis[] = []
   for (const run of runs) if (!order.includes(run.basis)) order.push(run.basis)
-  const labelAt = (entry: Entry): string | null => labelOf(entry.p, entry.position)
   const rangeText = (run: Run): string | null => {
-    const from = labelAt(run.first)
+    const from = run.first.labelOf(run.first.p, run.first.position)
     if (from === null) return null
     if (run.first === run.last) return `paragraph ${from}`
-    const to = labelAt(run.last)
+    const to = run.last.labelOf(run.last.p, run.last.position)
     return to === null ? null : `paragraphs ${from} to ${to}`
   }
   const join = (parts: readonly string[]): string => {
@@ -194,6 +203,10 @@ export const affidavitVerificationClause = (
   }
   return `I, the deponent above named, do hereby verify ${join(clauses)}.`
 }
+export const affidavitVerificationClause = (
+  paragraphs: readonly Paragraph[],
+  labelOf: (paragraph: Paragraph, position: number) => string | null,
+): string | null => affidavitVerificationClauseOf([{ paragraphs, labelOf }])
 
 // Appends one revision, drops the oldest beyond the cap, and invalidates approval and staleness: a new text has
 // not been reviewed yet.

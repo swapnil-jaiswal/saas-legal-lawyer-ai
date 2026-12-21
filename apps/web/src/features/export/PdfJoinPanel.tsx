@@ -340,16 +340,22 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
 
   const principalKey = (application: string): string => `${PRINCIPAL_PAPER_PREFIX}${application}`;
 
-  // Each application with annexures filed with it has its own principal-paper slot. An annexure with no application of
-  // its own is filed with the main petition, as planFiling files it; the slots are the applications that get a packet.
+  // Each application with annexures filed with it has its own principal-paper slot, and a principal paper already
+  // chosen keeps its slot even when no annexure names that application any more: an application with its own paper
+  // but no annexures still gets its own packet. An annexure with no application of its own is filed with the main
+  // petition (the select shows Main petition for it), so it never opens a slot.
   const paperApplications: readonly string[] = useMemo(() => {
     const named: string[] = [];
-    for (const annexure of ordered) {
-      const application = storedApplicationFor(annexure.application, docType) ?? mainApplication;
-      if (application !== mainApplication && !named.includes(application)) named.push(application);
+    const add = (application: string): void => {
+      if (application === '' || application === MAIN_PART_KEY || application === mainApplication) return;
+      if (!named.includes(application)) named.push(application);
+    };
+    for (const annexure of ordered) add(effectiveApplication(annexure.application, docType));
+    for (const key of Object.keys(chosen)) {
+      if (key.startsWith(PRINCIPAL_PAPER_PREFIX)) add(key.slice(PRINCIPAL_PAPER_PREFIX.length));
     }
     return named;
-  }, [ordered, docType, mainApplication]);
+  }, [ordered, docType, mainApplication, chosen]);
 
   // Only a part whose file has been read can be planned, so a part with no file is named by the plan as missing.
   const rowInputs: readonly FilingRowInput[] = useMemo(() => {
@@ -374,7 +380,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       if (fileFacts === undefined) continue;
       rows.push({
         key: annexure.id, kind: 'annexure', label: annexure.label, title: annexure.description,
-        annexureId: annexure.id, application: storedApplicationFor(annexure.application, docType),
+        // The select shows Main petition for an annexure with no application of its own; keeping it unnamed there lets
+        // the plan file it in the main petition and list it as unassigned, exactly as the warning says.
+        annexureId: annexure.id,
+        application: storedApplicationFor(annexure.application, docType)
+          ?? (effectiveApplication(annexure.application, docType) === MAIN_PART_KEY
+            ? undefined : effectiveApplication(annexure.application, docType)),
         pages: fileFacts.pages, bytes: fileFacts.bytes,
       });
     }
@@ -399,14 +410,17 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   // a press that could only end in the generic error is never offered.
   const overParts = annexures.length + 1 > FILING_LIMITS.parts.max;
   const overPages = plan.totalPages > FILING_LIMITS.pages.max;
+  // An appeal cannot be made without the impugned order or decree ticked, the same rule the Word index follows.
+  const impugnedNeeded = askImpugned && !impugnedTicked;
   const canMake = !report.blocked && !overParts && !overPages && !busy && reading === 0 && everyPartChosen
-    && Object.keys(refused).length === 0;
+    && !impugnedNeeded && Object.keys(refused).length === 0;
   // Why the button is off, in the words the screen already uses for the other reasons. Shown beside the button, and
   // named by it, so a disabled button is never silent.
   const makeReason: string | null = canMake || busy || overParts || overPages ? null
     : reading > 0 ? t('pdf_join.make_reading')
       : Object.keys(refused).length > 0 ? t('pdf_join.make_refused')
-        : !everyPartChosen ? t('pdf_join.make_missing') : null;
+        : impugnedNeeded ? t('pdf_join.impugned_missing')
+          : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
   // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) has no page in the
   // plan, so the checks name the block but not the part. Its own words are printed here with the reason, so the
@@ -550,6 +564,9 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const annexureKeys = annexures.map((annexure) => annexure.id).join('\u0000');
   useEffect(() => {
     const live = new Set(annexures.map((annexure) => annexure.id));
+    // A principal paper kept for an application (including one whose annexures have all left or moved) is a live
+    // place: adding, removing or reordering annexures must never wipe an uploaded application paper.
+    for (const application of paperApplications) live.add(principalKey(application));
     const dead = (key: string) => key !== MAIN_PART_KEY && !live.has(key);
     const gone = Object.keys(choiceOf.current).filter(dead);
     const heldFiles = Object.keys(bytesOf.current).filter(dead);
@@ -815,6 +832,8 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
 
   const make = async () => {
     if (making.current) return;
+    // The button is off without the tick; the writer refuses too, so no path can build an appeal PDF unticked.
+    if (askImpugned && !impugnedTicked) return;
     making.current = true;
     const usedStamp = latestSignature.current;
     const usedSettings = current;

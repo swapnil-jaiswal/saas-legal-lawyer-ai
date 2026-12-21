@@ -1280,6 +1280,36 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
   return { masked, spans, unmaskedHits: findUnmasked(masked, map), warnings: numberWarnings(masked, map) };
 }
 
+/**
+ * The phone-like, Aadhaar-like and slash-grouped mobile runs in a free text, as bare digits: what a hidden-number
+ * entry needs to mask them through the ordinary mask map. The same shapes previewMask reports, nothing else.
+ */
+export function personalNumberRuns(text: string): string[] {
+  const plain = plainSeparators(text).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
+  const spans: { start: number; end: number }[] = [];
+  const found: string[] = [];
+  const add = (match: RegExpMatchArray): void => {
+    const digits = (match[0] ?? '').replace(/\D/gu, '');
+    if (digits.length >= 10) found.push(digits);
+  };
+  for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
+    const at = match.index ?? 0;
+    spans.push({ start: at, end: at + match[0].length });
+    add(match);
+  }
+  for (const match of plain.matchAll(new RegExp(PHONE_LIKE.source, 'g'))) {
+    const at = match.index ?? 0;
+    if (insideSpan(spans, at, at + match[0].length)) continue;
+    add(match);
+  }
+  for (const match of plain.matchAll(new RegExp(SLASH_MOBILE.source, 'g'))) {
+    const at = match.index ?? 0;
+    if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, at + match[0].length)) continue;
+    add(match);
+  }
+  return [...new Set(found)];
+}
+
 const HONORIFICS = new Set(['shri', 'sri', 'smt', 'mr', 'mrs', 'ms', 'dr', 'prof', 'late', 'master']);
 // Words that are capitalized by grammar, not because they name a person.
 export const NOT_A_NAME = new Set([

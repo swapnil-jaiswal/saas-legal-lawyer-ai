@@ -67,7 +67,7 @@ test('item 12: More choices starts closed with a summary, the name takes the foc
   // With no drafts the New draft form is the screen. "More choices" starts closed and says what the draft will be.
   const more = page.getByRole('button', { name: 'More choices' });
   await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByText('Legal · English')).toBeVisible();
+  await expect(page.getByText('Legal (F.S.) · English')).toBeVisible();
   // Create stands on the first screen while the fold is closed.
   const create = page.getByRole('button', { name: 'Create and open draft' });
   const createBox = await create.boundingBox();
@@ -154,7 +154,7 @@ test('item 13: the touch and type floor on the sign-in screen, the settings radi
   await page.getByRole('button', { name: 'More choices' }).click();
   const form = 'form.new-draft-sheet__form';
   for (const radio of await radioTargetHeights(page)) {
-    if (['A4', 'Legal', 'English', 'हिन्दी'].includes(radio.name)) {
+    if (['A4', 'Legal (F.S.)', 'English', 'हिन्दी'].includes(radio.name)) {
       expect(radio.height, `${radio.name} row height`).toBeGreaterThanOrEqual(48);
     }
   }

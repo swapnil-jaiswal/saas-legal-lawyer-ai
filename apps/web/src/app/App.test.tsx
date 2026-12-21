@@ -222,7 +222,7 @@ describe('App', () => {
     await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented appeal');
     // Item 12 of the phone review: "More choices" starts closed, so the paper radio is opened first.
     await userEvent.click(screen.getByRole('button', { name: 'More choices' }));
-    await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Legal (F.S.)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     await vi.waitFor(() =>
       expect(store.put).toHaveBeenCalledWith(

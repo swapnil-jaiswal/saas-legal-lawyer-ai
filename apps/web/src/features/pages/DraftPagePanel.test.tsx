@@ -174,7 +174,7 @@ describe('DraftPagePanel', () => {
   it('reads in Hindi with no English left but the data', () => {
     const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params)
     const { container } = renderHindi(<DraftPagePanel {...base} t={hi} settings={fromA} />)
-    expect(englishLeft(container, ['Invented Bench', 'Invented Authority', 'A4', 'Legal', 'mm', 'pt',
+    expect(englishLeft(container, ['Invented Bench', 'Invented Authority', 'A4', 'Legal (F.S.)', 'mm', 'pt',
       'Times New Roman', 'Arial', 'Cambria', 'Georgia', 'Book Antiqua', 'Bookman Old Style'])).toEqual([])
   })
 })

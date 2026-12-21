@@ -10,7 +10,7 @@ import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionId, S
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
-import { affidavitVerificationClause, revisionInForce } from './sections';
+import { affidavitVerificationClauseOf, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
@@ -123,6 +123,50 @@ export const printedVerification = (m: MatterBodyV1, document: DocumentId): Sect
 // section is a model section holding text (petition-style), or, for a closing slot, when the sworn affidavit it closes
 // holds text and its clause can be written: the revision in force has a paragraph with a basis, and every paragraph
 // printed has its label (labelOf). Nothing sworn is printed that the advocate did not draft.
+// The sworn model sections a closing verification swears to: every sworn section the definition lays out as a model
+// section, in the definition's own order (the order the paragraph labels are numbered in). The evidence affidavit
+// has four, all numbered in one continuous run, so its clause covers the whole sworn statement and "paragraphs 1 to
+// N" names every paragraph once. For the stay, an application and the rejoinder this is the one sworn affidavit
+// section the slot closes. The closing key is always in scope, even for a definition that lays it out elsewhere.
+export const swornVerificationScope = (definition: DocTypeDefinition, closesKey: SectionKey): SectionKey[] => {
+  const laidOut = new Set(resolveSlots(definition).flatMap((slot) => (slot.kind === 'model' ? [slot.section] : [])));
+  const scope = definition.sections
+    .filter((section) => laidOut.has(section.key) && section.source === 'model' && section.sworn)
+    .map((section) => section.key);
+  return scope.includes(closesKey) ? scope : [closesKey];
+};
+
+// Whether every printed paragraph in the scope has a label and no two share one. A clause naming "paragraph 1" for
+// two different paragraphs, or a paragraph it cannot name, is a wrong verification reference: it must not print or
+// pass the gate.
+export const verificationScopeLabelsOk = (m: MatterBodyV1, definition: DocTypeDefinition, closesKey: SectionKey,
+  labelOf: (paragraph: Paragraph, position: number) => string | null): boolean => {
+  const seen = new Set<string>();
+  for (const key of swornVerificationScope(definition, closesKey)) {
+    const revision = revisionInForce(m.sections[key]);
+    if (revision === null) continue;
+    for (let at = 0; at < revision.paragraphs.length; at += 1) {
+      const paragraph = revision.paragraphs[at]!;
+      if (paragraph.text.trim() === '') continue;
+      const label = labelOf(paragraph, at);
+      if (label === null || seen.has(label)) return false;
+      seen.add(label);
+    }
+  }
+  return true;
+};
+
+// The clause of a closing verification, over the whole scope. Null when nothing in the scope can be sworn or a label
+// is missing, as the single-section clause was.
+export const closingVerificationClause = (m: MatterBodyV1, definition: DocTypeDefinition, closesKey: SectionKey,
+  labelOf: (paragraph: Paragraph, position: number) => string | null): string | null => {
+  const parts = swornVerificationScope(definition, closesKey).flatMap((key) => {
+    const revision = revisionInForce(m.sections[key]);
+    return revision === null ? [] : [{ paragraphs: revision.paragraphs, labelOf }];
+  });
+  return parts.length === 0 ? null : affidavitVerificationClauseOf(parts);
+};
+
 export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinition,
   slot: { sectionId: SectionId | null; closes: SectionKey | undefined },
   labelOf: (paragraph: Paragraph, position: number) => string | null): boolean => {
@@ -136,8 +180,8 @@ export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinitio
   if (section === undefined || section.source !== 'model' || !section.sworn) return false;
   if (!resolveSlots(definition).some((slot) => slot.kind === 'model' && slot.section === key)) return false;
   if (!sectionHasText(m, key)) return false;
-  const revision = revisionInForce(m.sections[key]);
-  return revision !== null && affidavitVerificationClause(revision.paragraphs, labelOf) !== null;
+  if (!verificationScopeLabelsOk(m, definition, key, labelOf)) return false;
+  return closingVerificationClause(m, definition, key, labelOf) !== null;
 };
 
 // A section has text when the revision in force prints at least one paragraph. The rule for which revision that is
@@ -544,9 +588,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     // The verification's own lines end the block: the signature follows the paragraphs, as it does in the affidavit.
     // A block that prints no paragraph keeps nothing but what the template holds.
-    // A pleading is verified by the party and holds no affidavit, so nobody signs it as a deponent.
-    const close = sectionId === null || (sectionId === 'verification' && !sectionDefs.has('affidavit')) ? undefined
-      : SECTION_LINES[sectionId]?.close;
+    // Any document type whose verification is sworn closes it with the deponent's signature line; an unsworn
+    // verification is the party's own and nobody signs it as a deponent.
+    const close = sectionId === null || (sectionId === 'verification' && sectionDefs.get(sectionId)?.sworn !== true)
+      ? undefined : SECTION_LINES[sectionId]?.close;
     if (draftedCount > 0 && close !== undefined) {
       blocks.push(...partBlocks(close));
       keepSignatureTogether(blocks, lastDrafted);
@@ -674,10 +719,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The slot names the section it verifies (`closes`), never a key suffix: the evidence affidavit's closing key
   // does not end in `_affidavit`. The named section must be a sworn model section of this definition that prints.
   const affidavitVerificationSection = (affidavitKey: SectionKey): DocSection | null => {
-    const revision = revisionInForce(m.sections[affidavitKey]);
-    if (revision === null) return null;
-    const clause = affidavitVerificationClause(revision.paragraphs,
-      (paragraph) => labels.get(paragraph.id) ?? null);
+    const clause = closingVerificationClause(m, definition, affidavitKey, (paragraph) => labels.get(paragraph.id) ?? null);
     if (clause === null) return null;
     const blocks: DocBlock[] = partBlocks('verification_block');
     const drafted: DocParagraph = {
