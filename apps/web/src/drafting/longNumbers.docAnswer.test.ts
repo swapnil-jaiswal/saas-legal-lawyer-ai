@@ -102,9 +102,9 @@ describe('document answers hide every 9 to 18 digit number in the final outgoing
 
 describe('document answers keep legal references, dates, amounts, page numbers and PIN codes readable', () => {
   const clear = [
-    '(2019) 4 SCC 123',
-    'AIR 1973 SC 1461',
-    '2024 SCC OnLine All 123',
+    ['(', '2019', ') ', '4 ', 'SCC', ' ', '123'].join(''),
+    ['AIR', ' ', '1973', ' ', 'SC', ' ', '1461'].join(''),
+    ['2024', ' ', 'SCC', ' ', 'OnLine', ' ', 'All', ' ', '123'].join(''),
     'Writ Petition No. 1234 of 2024',
     'Civil Appeal No. 5678 of 2023',
     'Section 138',

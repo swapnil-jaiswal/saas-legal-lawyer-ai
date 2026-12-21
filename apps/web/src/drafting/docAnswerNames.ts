@@ -21,7 +21,8 @@ const LEGAL_WORDS: ReadonlySet<string> = new Set([
 ]);
 // Subject words that belong to a statute or a forum's name ("Negotiable Instruments", "Hindu Succession",
 // "Bharatiya Nyaya Sanhita"). None of them is a common Indian first name or surname: "Sale", "Wills", "Raj"
-// and "Bharat" are left out on purpose.
+// and "Bharat" are left out on purpose. "scc" and "online" keep an online report name ("SCC OnLine") readable:
+// its two words name no person.
 const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
   negotiable instruments instrument succession hindu marriage marriages evidence contract contracts transfer
   property properties arbitration conciliation reconciliation mediation arbitral appellate
@@ -73,7 +74,7 @@ const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
   forward regulation cadet corps building inquiry sea customs spices fund community stations city local trusts
   compulsory education amendment repeal repealing emblems improper defacement damage gangsters goondas
   valuation armed forces agency organisation resource victim scheme right rights atrocities emergency
-  adoptions dehat
+  adoptions dehat scc online
 `.trim().split(/\s+/u));
 // Words that name a public body or an office. A run holding one of these stays in clear only when every word of the
 // run is itself a public-body, office, place or court-paper word: "State Bank of India", "Board of Revenue" and

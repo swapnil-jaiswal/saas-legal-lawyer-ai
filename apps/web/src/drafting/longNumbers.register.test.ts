@@ -46,7 +46,9 @@ const cases: [string, string][] = (() => {
     [`M/s Zorvan Traders through its proprietor Mr Rera (${lone})`, lone],
     [`M/s Zorvan Traders through District Court, ${spaces}`, spaces],
     [`M/s Zorvan Traders through its proprietor Mr Rera (${dashes})`, dashes],
+    [`M/s Zorvan Traders through District Court, ${dashes}`, dashes],
     [`M/s Zorvan Traders through District Court, ${dev}`, dev],
+    [`M/s Zorvan Traders through District Court, ${short}`, short],
     [`M/s Zorvan Traders through its proprietor Mr Rera (${short})`, short],
   ];
 })();
