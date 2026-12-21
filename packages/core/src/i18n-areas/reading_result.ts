@@ -67,6 +67,10 @@ export const readingResultWords: UiCatalogue = {
   },
   // A review stopped by a limit: one line naming the parts read and saying the headings without a point were not
   // assessed. The screen, the copied text and the Word note all carry this very line.
+  'reading_result.stopped_parts': {
+    en: 'Stopped by a limit: {done} of {of} parts were read.',
+    hi: 'एक सीमा के कारण रुका: {of} में से {done} भाग पढ़े गए।',
+  },
   'reading_result.stopped_review': {
     en: '{done} of {of} parts were read. The headings without a point were not assessed.',
     hi: '{of} में से {done} भाग पढ़े गए। जिन शीर्षकों के अंतर्गत कोई बिंदु नहीं है, उनकी जाँच नहीं हुई।',

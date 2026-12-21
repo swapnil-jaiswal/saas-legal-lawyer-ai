@@ -852,6 +852,7 @@ export const PAGES: readonly PageSpec[] = [
       'Back to the default',
       'Dollars for one document is above dollars in one hour. You can still save.',
       'Dollars in one hour is above dollars in one day (India time). You can still save.',
+      'At this limit even one long call can be refused. You can still save.',
       'Dollars in one hour will have no limit.',
       'Reset a counter',
       'Choose the counter to reset',

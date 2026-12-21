@@ -571,12 +571,15 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   if (result.task === 'review' && stopped !== undefined) {
     lines.push(translate(language, 'reading_result.stopped_review',
       { done: stopped.partsDone, of: stopped.of }))
-  } else if (stopped === undefined && isIncomplete(result)) {
+  } else if (stopped !== undefined) {
+    // A summary or a follow-up stopped by a limit names the parts read, so the note never reads as complete.
+    lines.push(translate(language, 'reading_result.stopped_parts', { done: stopped.partsDone, of: stopped.of }))
+  } else if (isIncomplete(result)) {
     lines.push(translate(language, 'reading_result.incomplete'))
   }
   const sections = noteSections(language, result)
   if (sections.length === 0) {
-    if (!isIncomplete(result)) lines.push('', 'Nothing was found in the document.')
+    if (!isIncomplete(result) && stopped === undefined) lines.push('', 'Nothing was found in the document.')
   } else {
     lines.push(...sections)
   }

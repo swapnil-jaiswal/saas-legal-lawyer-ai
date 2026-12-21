@@ -30,7 +30,7 @@ A value of 0 means no limit of that kind. The form shows 0 with "No limit" besid
 
 The form shows where each value comes from. For a default value it says "This is the default.". For a value set for this advocate it says "Set for this advocate." and gives the default. A value changed and not yet saved says "Not saved yet.". Press "Back to the default" to remove the advocate's own value and show the default.
 
-A document limit above the hour limit, or an hour limit above the day limit, shows a warning. The lines are "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". A change to 0 is named in the box before saving, for example "Dollars in one hour will have no limit.".
+A document limit above the hour limit, or an hour limit above the day limit, shows a warning. The lines are "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". A dollar limit so low that even one long call could be refused shows "At this limit even one long call can be refused. You can still save.". A change to 0 is named in the box before saving, for example "Dollars in one hour will have no limit.".
 
 ## Reset a counter
 
