@@ -158,11 +158,11 @@ describe('PdfJoinPanel, the order', () => {
 })
 
 describe('PdfJoinPanel, the settings', () => {
-  it('sends one file as the whole filing when the choice is turned off, and keeps everything else', async () => {
+  it('switches to one PDF per application when the whole-filing choice is turned off, and keeps everything else', async () => {
     const { onChange } = setup()
     await openPanel()
     await userEvent.click(screen.getByLabelText('One file for the whole filing'))
-    expect(onChange).toHaveBeenCalledWith({ ...DEFAULTS, oneFile: false })
+    expect(onChange).toHaveBeenCalledWith({ ...DEFAULTS, oneFile: false, onePerApplication: true })
     cleanup()
   })
 

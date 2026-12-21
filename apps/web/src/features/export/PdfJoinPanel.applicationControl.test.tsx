@@ -205,9 +205,9 @@ describe('PdfJoinPanel, filed with', () => {
   })
 
   // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
-  it('shows a stored miscellaneous application on an annexure in the stay export document, and files it with the main part', async () => {
+  it('shows a stored miscellaneous application on an annexure and blocks its paperless packet instead of moving it', async () => {
     // Decision: the annexure select offers the draft's applications in either export mode, so both screens agree.
-    // An application with no document in this filing (misc here) is no packet of its own, so the annexure goes with the main document.
+    // In one PDF per application an explicit assignment keeps its packet; with no principal paper the check blocks.
     const { join } = setup({
       annexures: [{ ...a1, application: 'misc_application' }],
       docType: 'petition',
@@ -219,12 +219,10 @@ describe('PdfJoinPanel, filed with', () => {
     expect(annexure.value).toBe('misc_application')
     await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('stay.pdf'))
     await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), file('a1.pdf'))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
-    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
-    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
-    const input = join.mock.calls[0]![0] as JoinInput
-    expect(input.parts.map((part) => [part.key, part.application]))
-      .toEqual([['main', 'stay'], ['a1', 'stay']])
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).toBeDisabled())
+    expect(screen.getByText(new RegExp(pdfJoinWords['pdf_join.check.no_principal_paper']!.en
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeTruthy()
+    expect(join).not.toHaveBeenCalled()
     cleanup()
   })
 

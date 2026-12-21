@@ -195,12 +195,17 @@ export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
   // A key this build does not know is dropped and counted, never kept: an unknown setting is not one the screen asks.
   for (const key of Object.keys(raw)) if (!SETTING_KEYS.has(key)) tally.dropped += 1
   const defaults = defaultFilingSettings()
+  const readOneFile = readBoolean(raw, 'oneFile', defaults.oneFile, tally)
+  const onePerApplication = readBoolean(raw, 'onePerApplication', defaults.onePerApplication, tally)
+  // Exactly two filing modes: one joined PDF, or one PDF per application. A stored both-off record (the old
+  // checkbox state) reads as the single joined PDF, never as an unlabelled file-per-input third mode.
+  const oneFile = onePerApplication ? readOneFile : true
   const settings: FilingSettings = {
     kind: FILING_KIND,
     version: FILING_VERSION,
     order: readOrder(raw, tally),
-    oneFile: readBoolean(raw, 'oneFile', defaults.oneFile, tally),
-    onePerApplication: readBoolean(raw, 'onePerApplication', defaults.onePerApplication, tally),
+    oneFile,
+    onePerApplication,
     bookmarks: readBoolean(raw, 'bookmarks', defaults.bookmarks, tally),
     pageNumbers: readBoolean(raw, 'pageNumbers', defaults.pageNumbers, tally),
     numberPlace: readNumberPlace(raw, defaults.numberPlace, tally),
@@ -361,6 +366,7 @@ export const planFiling = (
     else held.push({ id, row })
     packetOfRow.set(id, application)
   }
+  const onePerApplication = isRecord(settings) && settings.onePerApplication === true
   for (const id of order) {
     const row = fileOf.get(id)
     if (row === undefined || !byId.has(id)) continue
@@ -370,11 +376,19 @@ export const planFiling = (
       addToPacket(wanted, id, row)
       continue
     }
+    // In one PDF per application an explicit assignment is never moved to someone else's packet. With no
+    // principal paper for that application the annexure keeps its own packet, which the check blocks until a
+    // principal paper is attached or the advocate reassigns the annexure.
+    if (onePerApplication && wanted !== MAIN_PART_KEY && wanted !== mainApplication) {
+      addToPacket(wanted, id, row)
+      if (!withoutPaper.includes(wanted)) withoutPaper.push(wanted)
+      continue
+    }
     if (given !== mainApplication) unassigned.push(id)
     if (given !== '' && wanted !== MAIN_PART_KEY && wanted !== mainApplication
       && !withoutPaper.includes(wanted)) withoutPaper.push(wanted)
-    // The main petition is always its own packet (its annexures are unassigned); another application with no
-    // principal paper goes with the main document, never as a packet of annexures alone.
+    // The main petition is always its own packet (its annexures are unassigned); in a single joined PDF another
+    // application with no principal paper goes with the main document, never as a packet of annexures alone.
     addToPacket(wanted === MAIN_PART_KEY ? MAIN_PART_KEY : mainApplication, id, row)
   }
 
@@ -390,7 +404,6 @@ export const planFiling = (
     const annexure = byId.get(id)
     return annexure !== undefined && typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
   }
-  const onePerApplication = isRecord(settings) && settings.onePerApplication === true
   if (mainRow !== undefined) place(mainRow, null, null, mainApplication)
   if (onePerApplication) {
     // One PDF per application: the flat order keeps each packet as a whole, the main document's packet first, then

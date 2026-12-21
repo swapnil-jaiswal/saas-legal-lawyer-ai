@@ -455,8 +455,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const impugnedElsewhereList = impugnedElsewhereOf(impugnedPlacements, mainApplication, current.onePerApplication);
   const impugnedElsewhere = impugnedElsewhereList.length > 0;
   const impugnedElsewhereNames = impugnedElsewhereList.map((one) => one.name).filter((name) => name !== '').join(', ');
+  // An appeal also needs the ticked impugned order's own PDF attached, in either filing mode.
+  const impugnedUnattached = askImpugned && impugnedTicked
+    && impugnedAnnexuresOf(listDocument, annexures).some((annexure) => facts[annexure.id] === undefined);
   const canMake = !report.blocked && !overParts && !overPages && !busy && reading === 0 && everyPartChosen
-    && !impugnedNeeded && !impugnedElsewhere && orphanAnnexures.length === 0 && Object.keys(refused).length === 0;
+    && !impugnedNeeded && !impugnedUnattached && !impugnedElsewhere && orphanAnnexures.length === 0
+    && Object.keys(refused).length === 0;
   // Why the button is off, in the words the screen already uses for the other reasons. Shown beside the button, and
   // named by it, so a disabled button is never silent.
   const makeReason: string | null = canMake || busy || overParts || overPages ? null
@@ -464,8 +468,9 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       : Object.keys(refused).length > 0 ? t('pdf_join.make_refused')
         : impugnedNeeded ? t('pdf_join.impugned_missing')
           : impugnedElsewhere ? t('pdf_join.impugned_elsewhere', { list: impugnedElsewhereNames })
-          : orphanAnnexures.length > 0 ? t('pdf_join.no_principal_paper', { list: orphanList })
-          : !everyPartChosen ? t('pdf_join.make_missing') : null;
+            : impugnedUnattached ? t('pdf_join.make_missing')
+              : orphanAnnexures.length > 0 ? t('pdf_join.no_principal_paper', { list: orphanList })
+                : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
   // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) has no page in the
   // plan, so the checks name the block but not the part. Its own words are printed here with the reason, so the
@@ -901,6 +906,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     if (making.current) return;
     // The button is off without the tick; the writer refuses too, so no path can build an appeal PDF unticked.
     if (askImpugned && !impugnedTicked) return;
+    if (impugnedUnattached) return;
     if (impugnedElsewhere) return;
     if (orphanAnnexures.length > 0) return;
     making.current = true;
@@ -1169,10 +1175,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
 
             <div style={sectionStyle}>
               <h2 className="section-title" style={headingStyle}>{t('pdf_join.settings')}</h2>
-              {checkBox('one-file', t('pdf_join.one_file'), current.oneFile && !current.onePerApplication,
-                (next) => send(next ? { oneFile: true, onePerApplication: false } : { oneFile: false }))}
+              {checkBox('one-file', t('pdf_join.one_file'), !current.onePerApplication,
+                (next) => send(next ? { oneFile: true, onePerApplication: false }
+                  : { oneFile: false, onePerApplication: true }))}
               {checkBox('one-per-application', t('pdf_join.one_per_application'), current.onePerApplication,
-                (next) => send(next ? { onePerApplication: true, oneFile: false } : { onePerApplication: false }))}
+                (next) => send(next ? { onePerApplication: true, oneFile: false }
+                  : { onePerApplication: false, oneFile: true }))}
               {current.onePerApplication && plan.unassigned.length > 0 && orphanAnnexures.length === 0 ? (
                 <p style={lineStyle} role="alert">
                   {t('pdf_join.unassigned_warning', {
