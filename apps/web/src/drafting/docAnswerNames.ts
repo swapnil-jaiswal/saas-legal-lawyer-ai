@@ -76,7 +76,7 @@ export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition 
   }
   // The suit number is a case identifier: it is hidden whole, the same way the mask map hides a case number, while the
   // court name beside it may stay in clear.
-  const suitKey = definition.causeTitleQuestions?.suitNumber;
+  const suitKey = definition?.causeTitleQuestions?.suitNumber;
   const suitNumber = suitKey === undefined ? undefined : docAnswerOf(answers, suitKey);
   if (typeof suitNumber === 'string' && suitNumber.trim() !== '') remember(suitNumber);
   if (add.length === 0) return map;
