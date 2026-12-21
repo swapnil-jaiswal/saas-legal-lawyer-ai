@@ -11,6 +11,7 @@ import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromp
 import { V1_DEFINITIONS } from './doctypes/v1'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
+import { hasVisibleText } from './visibleText'
 
 // matter.ts keeps at most 20 revisions per section.
 const MAX_REVISIONS = 20
@@ -164,7 +165,7 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   const entries: Entry[] = []
   for (const section of sections) {
     section.paragraphs.forEach((p, position) => {
-      if (p.text.trim() === '') return
+      if (!hasVisibleText(p.text)) return
       entries.push({ labelOf: section.labelOf, p, position, basis: p.basis, printedAt: entries.length })
     })
   }
@@ -227,7 +228,7 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
 // with blank text is not the prayer, so it stays where it is and the search goes on above it.
 const lastPrinted = (paragraphs: readonly { id: string; text: string }[]): number => {
   for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
-    if ((paragraphs[index]?.text ?? '').trim() !== '') return index
+    if (hasVisibleText(paragraphs[index]?.text)) return index
   }
   return -1
 }
