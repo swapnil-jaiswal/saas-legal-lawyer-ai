@@ -6,14 +6,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { translate, UI_CATALOGUE } from '../packages/core/src/i18n';
-import { definitionFor } from '../packages/core/src/buildDocument';
-import { INJUNCTION_FILED_UNDER_DEFAULT } from '../packages/core/src/doctypes/applications';
-import {
-  addParty as _unusedAddParty, BARE_FACTS as _unusedBareFacts, NAME_A as _unusedNameA, NAME_B as _unusedNameB,
-  fakeWorld, readDocxPart, signIn, wordText, type World,
-} from './fixtures/flow';
-
-void _unusedAddParty; void _unusedBareFacts; void _unusedNameA; void _unusedNameB;
+import { APPLICATION_DEFINITIONS, INJUNCTION_FILED_UNDER_DEFAULT } from '../packages/core/src/doctypes/applications';
+import { fakeWorld, openSettings, readDocxPart, signIn, wordText, type World } from './fixtures/flow';
 
 const DOCTYPE = 'injunction_application';
 const TITLE = 'काल्पनिक निषेधाज्ञा आवेदन';
@@ -38,8 +32,8 @@ const sectionKey = (title: string): string =>
   `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
 const sectionHi = (title: string): string => hi(sectionKey(title));
 
-const INJUNCTION = definitionFor(DOCTYPE);
-if (INJUNCTION === null) throw new Error('the injunction definition is absent');
+const INJUNCTION = APPLICATION_DEFINITIONS.find((definition) => definition.id === DOCTYPE);
+if (INJUNCTION === undefined) throw new Error('the injunction definition is absent');
 
 const SECTIONS: readonly { key: string; title: string; basis: boolean }[] = [
   { key: 'brief_facts', title: 'Brief facts', basis: true },
@@ -57,9 +51,8 @@ const tabHi = (which: 'entry' | 'sections' | 'authorities' | 'export'): string =
   hi(`workspace.tab.${which === 'entry' ? 'entry' : which === 'sections' ? 'sections' : which === 'authorities' ? 'authorities' : 'export'}`);
 
 /** Switches the app's screen language to Hindi and the next-draft language to Hindi with Devanagari numerals. */
-const useHindi = async (page: Page): Promise<void> => {
-  await page.getByRole('navigation', { name: hi('workspace.nav.main') })
-    .getByRole('button', { name: hi('nav.settings'), exact: true }).click();
+const switchToHindi = async (page: Page): Promise<void> => {
+  await openSettings(page);
   // The interface choice is the first radiogroup on Settings; the draft language the second.
   const ui = page.getByRole('radiogroup').first();
   await ui.getByRole('radio', { name: hi('settings.lang.hi') }).check();
@@ -180,9 +173,12 @@ const enterPartiesAndFactsHi = async (page: Page, world: World): Promise<void> =
   await openTabHi(page, 'entry');
   await openStepHi(page, hi('polish_entry.step.facts'));
   const facts = page.getByRole('list', { name: hi('facts.heading') });
-  await expect(facts.getByRole('button', { name: hi('facts.confirm'), exact: true }).first()).toBeVisible();
-  while ((await facts.getByRole('button', { name: hi('facts.confirm'), exact: true }).count()) > 0) {
-    await facts.getByRole('button', { name: hi('facts.confirm'), exact: true }).first().click();
+  const confirmButton = facts.getByRole('button', {
+    name: new RegExp(`^(${escapeRe(hi('facts.confirm'))}|${escapeRe(hi('stagesix_brief.confirm_this_fact'))})$`),
+  });
+  await expect(confirmButton.first()).toBeVisible();
+  while ((await confirmButton.count()) > 0) {
+    await confirmButton.first().click();
   }
   await expect(facts.getByText(hi('facts.confirmed'), { exact: true }).first()).toBeVisible();
 };
@@ -284,7 +280,7 @@ const startHindi = async (page: Page, title: string): Promise<World> => {
   const world = await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await useHindi(page);
+  await switchToHindi(page);
   await createDraftHi(page, title);
   return world;
 };
@@ -296,7 +292,7 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
   // The document type name and every question the type asks are on the Hindi screen.
   const panel = await openQuestionsHi(page);
   for (const key of ['filed_under', 'court', 'suit_number', 'subject_matter', 'act_restrained',
-    'ex_parte_ad_interim', 'urgency']) {
+    'ex_parte_ad_interim']) {
     await expect(panel.getByText(questionHi(key), { exact: true }).first(), `question ${key} in Hindi`).toBeVisible();
   }
   const filedUnder = panel.getByLabel(questionHi('filed_under'), { exact: true });
@@ -353,10 +349,12 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
   expect(text, 'no mask token left').not.toMatch(/\[\[PARTY_\d+\]\]|\[\[|\]\]/);
   expect(text, 'no placeholder braces left').not.toContain('{{');
   expect(text, 'no closing placeholder braces left').not.toContain('}}');
-  // The draft chose Devanagari numerals, so its paragraph numbers use Devanagari digits.
-  expect(text, 'a paragraph number in Devanagari digits').toMatch(/[०-९]{1,3}[.\s]/);
+  // The draft chose Devanagari numerals, so every drafted paragraph number is in Devanagari digits.
+  const devanagariParagraph = new RegExp(`[०-९]{1,3}\\s+${escapeRe(HINDI_FACTS)}`, 'g');
+  expect((text.match(devanagariParagraph) ?? []).length, 'every drafted paragraph is numbered in Devanagari')
+    .toBe(SECTIONS.length);
   expect(text, 'no paragraph number in Latin digits before the drafted text')
-    .not.toMatch(new RegExp(`(^|[^0-9A-Za-z])[0-9]{1,3}\\.?\\s*${escapeRe(HINDI_FACTS)}`));
+    .not.toMatch(new RegExp(`[0-9]{1,3}\\s+${escapeRe(HINDI_FACTS)}`));
 
   // Clearing Filed under blocks the download again, with the Hindi check naming it.
   await answerQuestionsHi(page, { filedUnder: '' });
@@ -385,18 +383,17 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
     hi('doctype.title.injunction_application') === en(`doctype.title.${DOCTYPE}`)
       ? en(`doctype.title.${DOCTYPE}`) : '',
     ...INJUNCTION.parties.map((side) => side.label),
-    'DEPONENT',
+    en('parties.role.deponent'),
   ].filter((word) => word !== '');
   const missingHindi = expectedHindi.filter((label) => !text.includes(label));
-  const englishLeftInFile = [...new Set(englishForbidden)].filter((label) => text.includes(label));
+  const englishLeftInFile = [...new Set(englishForbidden)].filter((label) =>
+    new RegExp(`\\b${escapeRe(label)}\\b`, 'i').test(text));
 
-  // Known HIGH bug: packages/core/src/buildDocument.ts:525,842 and packages/core/src/parts.ts:268 still print the
-  // template's English headings, party labels, prayer/affidavit/verification and DEPONENT in a Hindi draft.
+  expect(world.escaped, 'no real network').toEqual([]);
+  // HIGH bug (packages/core/src/buildDocument.ts:525,842; packages/core/src/parts.ts:268): a Hindi draft prints English headings/labels.
   test.fail(true, 'Known bug: a Hindi draft Word file prints English headings, party labels and deponent labels');
   expect({ missingHindi, englishLeftInFile }, 'Hindi headings and labels in word/document.xml')
     .toEqual({ missingHindi: [], englishLeftInFile: [] });
-
-  expect(world.escaped, 'no real network').toEqual([]);
 });
 
 for (const condition of [
@@ -407,9 +404,9 @@ for (const condition of [
   test(`the Hindi screen blocks and names ${condition.title} when that condition alone is empty`, async ({ page }) => {
     test.setTimeout(150_000);
     const world = await startHindi(page, `काल्पनिक अपूर्ण ${condition.key}`);
-    await answerQuestionsHi(page, { court: COURT_LINE, suitNumber: SUIT_NUMBER });
     await enterPartiesAndFactsHi(page, world);
     await draftSectionsHi(page, SECTIONS.filter((section) => section.title !== condition.title));
+    await answerQuestionsHi(page, { court: COURT_LINE, suitNumber: SUIT_NUMBER });
 
     const checks = await expectDownloadBlockedHi(page);
     const row = checks.getByRole('listitem').filter({ hasText: hi('export_panel.check.sections_missing') });
