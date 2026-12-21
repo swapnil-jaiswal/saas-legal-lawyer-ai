@@ -15,6 +15,8 @@ import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
   sectionHasText } from './buildDocument';
+import { resolveSlots } from './doctypeRegistry';
+import type { DocTypeDefinition } from './doctype';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
@@ -60,6 +62,21 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
     ...(parent === null ? [] : missing(parent.id, parent.sections.filter((section) => context.has(section.key) && !held.has(section.key)))),
     ...missing(document, definition.sections),
   ];
+}
+
+// Sol #2: the sworn affidavits this layout lays out that hold text in force while the layout has no closing verification
+// at all, so the file would swear to them unsigned. A verification that closes a section (`closes`) or a petition-style
+// verification (`sectionId`) counts as a closing. The scope of a closing (which sworn sections its clause swears to) is
+// not read here: an evidence affidavit's facts and documents scope is a separate open item. The title is the one the file prints.
+export function unclosedAffidavitTitles(m: MatterBodyV1, definition: DocTypeDefinition): string[] {
+  const slots = resolveSlots(definition);
+  if (slots.some((slot) => slot.kind === 'part' && slot.part === 'verification_block')) return [];
+  return slots.flatMap((slot) => {
+    if (slot.kind !== 'model') return [];
+    const section = definition.sections.find((one) => one.key === slot.section);
+    if (section === undefined || section.source !== 'model' || !section.sworn) return [];
+    return sectionHasText(m, section.key) ? [section.title] : [];
+  });
 }
 
 // Every draft whose pointer names no stored revision, whichever document it belongs to: the screen, the checks and
@@ -477,7 +494,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   // as a centred UNDER line, and an empty one leaves a blank line in the filed document. Petitions do not ask it.
   const filedUnderMissing = definition !== null && asksFiledUnder(definition)
     && filedUnderAnswer(input.matter, definition) === '';
-  const sworn = swornWithoutBasis(input.matter, document);
+  // A nonempty affidavit that prints no closing verification is held with the sworn texts: the file would swear to it unsigned.
+  const sworn = [...new Set([...swornWithoutBasis(input.matter, document),
+    ...(definition === null ? [] : unclosedAffidavitTitles(input.matter, definition))])];
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
