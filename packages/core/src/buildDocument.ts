@@ -6,7 +6,7 @@
 import type { BuildCaseDocumentFn } from './signatures45';
 import type { DocBlock, DocCell, DocParagraph, DocRun, DocSection, DocTable, ExportWarning } from './document';
 import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } from './courtFormat';
-import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevision } from './matter';
+import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionId, SectionRevision } from './matter';
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
@@ -117,6 +117,27 @@ export const printedVerification = (m: MatterBodyV1, document: DocumentId): Sect
     if (sectionHasText(m, slot.sectionId)) return slot.sectionId;
   }
   return null;
+};
+
+// The one verification rule the builder and the download gate both read. A verification slot prints when its own
+// section is a model section holding text (petition-style), or, for a closing slot, when the sworn affidavit it closes
+// holds text and its clause can be written: the revision in force has a paragraph with a basis, and every paragraph
+// printed has its label (labelOf). Nothing sworn is printed that the advocate did not draft.
+export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinition,
+  slot: { sectionId: SectionId | null; closes: SectionKey | undefined },
+  labelOf: (paragraph: Paragraph, position: number) => string | null): boolean => {
+  if (slot.sectionId !== null) {
+    const section = definition.sections.find((one) => one.key === slot.sectionId);
+    return section?.source === 'model' && sectionHasText(m, slot.sectionId);
+  }
+  const key = slot.closes;
+  if (key === undefined) return false;
+  const section = definition.sections.find((one) => one.key === key);
+  if (section === undefined || section.source !== 'model' || !section.sworn) return false;
+  if (!resolveSlots(definition).some((slot) => slot.kind === 'model' && slot.section === key)) return false;
+  if (!sectionHasText(m, key)) return false;
+  const revision = revisionInForce(m.sections[key]);
+  return revision !== null && affidavitVerificationClause(revision.paragraphs, labelOf) !== null;
 };
 
 // A section has text when the revision in force prints at least one paragraph. The rule for which revision that is
@@ -619,13 +640,6 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // verification block as the petition's: heading, clause, Place, Date, DEPONENT.
   // The slot names the section it verifies (`closes`), never a key suffix: the evidence affidavit's closing key
   // does not end in `_affidavit`. The named section must be a sworn model section of this definition that prints.
-  const closingAffidavit = (key: SectionKey | undefined): SectionKey | null => {
-    if (key === undefined) return null;
-    const section = definition.sections.find((one) => one.key === key);
-    if (section === undefined || section.source !== 'model' || !section.sworn) return null;
-    if (!slots.some((slot) => slot.kind === 'model' && slot.section === key)) return null;
-    return sectionHasText(m, key) ? key : null;
-  };
   const affidavitVerificationSection = (affidavitKey: SectionKey): DocSection | null => {
     const revision = revisionInForce(m.sections[affidavitKey]);
     if (revision === null) return null;
@@ -654,18 +668,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // Nothing is sworn that the advocate did not draft: the verification prints only where the matter holds written text
   // for the verification of this document. A closing block with no section of its own swears to the section its slot
   // names in `closes` and prints only when that section states a basis for at least one of its paragraphs.
+  // The same rule the download gate reads (verificationPrints), so a verification is printed exactly where the gate
+  // does not stop the file for it.
   const verificationSection = (sectionId: SectionId | null, closes: SectionKey | undefined): DocSection | null => {
-    if (sectionId === null) {
-      const affidavitKey = closingAffidavit(closes);
-      const built = affidavitKey === null ? null : affidavitVerificationSection(affidavitKey);
-      if (built !== null) return built;
+    if (!verificationPrints(m, definition, { sectionId, closes }, (paragraph) => labels.get(paragraph.id) ?? null)) {
       warnings.push({ code: 'verification_empty', detail: null });
       return null;
     }
-    if (!carriesModelText(sectionId) || !sectionHasText(m, sectionId)) {
-      warnings.push({ code: 'verification_empty', detail: null });
-      return null;
-    }
+    if (sectionId === null) return closes === undefined ? null : affidavitVerificationSection(closes);
     return partSection('verification_block', sectionId);
   };
 

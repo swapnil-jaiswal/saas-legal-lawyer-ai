@@ -50,6 +50,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'दाख़िल अंतर्गत' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
+  'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
   'export_panel.check.dates_unconfirmed': { en: 'Dates on the list', hi: 'सूची की तारीखें' },
   'export_panel.check.dates_not_printed': { en: 'Dates in the text', hi: 'पाठ में तारीखें' },
   'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },

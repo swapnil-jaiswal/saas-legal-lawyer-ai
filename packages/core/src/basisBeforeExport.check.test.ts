@@ -25,7 +25,8 @@ import type { DraftMeta, DraftRecord } from './types'
 import { requiresImpugnedAnnexure } from './indexPlan'
 
 const AT = '2099-01-01T00:00:00Z'
-const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
+const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3,
+  numbering: { stay_affidavit: { group: 'stay_affidavit', style: 'arabic' } } } as unknown as CourtTemplateV1
 const DETAILS = { court: 'Zq Invented Court', bench: 'Zq Invented Bench', caseNumber: 'Zq No. 42',
   advocateName: 'Zq Invented Advocate', advocateEnrolment: 'ENR-9-9', counselFor: 'Zq Invented Side',
   deponent: 'Zorvan Quillfeather', place: 'Zq Invented Town', date: 'Zq 1 of Month, 2030' }
@@ -137,6 +138,7 @@ describe('baseline', () => {
     let m = base()
     m = draft(m, 'facts', [para('f-1', 'records'), { id: 'f-blank', text: '   ', factIds: [], basis: null }])
     m = draft(m, 'affidavit', [para('a-1', 'records')])
+    m = draft(m, 'verification', [para('v-1', 'personal_knowledge', 'I verify.')])
     expect(itemOf(gateOf(m))?.status).toBe('pass')
     expectAllowed(m)
     const bad = draft(m, 'facts', [para('f-1', null), { id: 'f-blank', text: '  ', factIds: [], basis: null }])
@@ -158,6 +160,7 @@ describe('baseline', () => {
     let m = base()
     m = draft(m, 'facts', [para('f-1', 'records')])
     m = draft(m, 'affidavit', [para('a-1', 'records'), { id: 'a-blank', text: '   ', factIds: [], basis: null }])
+    m = draft(m, 'verification', [para('v-1', 'personal_knowledge', 'I verify.')])
     expectAllowed(m)
   })
   it('the screen asks for a basis on Facts of a petition (so a block there can be fixed on the card)', () => {

@@ -41,7 +41,7 @@ export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Arra
 
 export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'impugned_order_missing' | 'appeal_particulars' | 'details_missing'
   | 'filed_under_missing' | 'party_role_missing'
-  | 'sections_missing' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
+  | 'sections_missing' | 'verification_missing' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'
   | 'refs_missing' | 'token_unknown' | 'placeholder_left';
 export interface ExportGateItem { id: ExportGateItemId; status: 'pass' | 'warn' | 'block'; detail: readonly string[] }   // detail: ids, paths or short plain labels only, never matter text

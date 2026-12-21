@@ -66,6 +66,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
   party_role_missing: 'A party has no role chosen yet. Open Brief, choose a role for each party named here, then export again.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
+  verification_missing: 'An affidavit has text but its verification is empty, so the file would be sworn without one. Write the verification in its section, then export again.',
   dates_unconfirmed: 'Some dates on the list are not confirmed, so the file leaves them out. Confirm them, then export again.',
   dates_not_printed: 'A date you entered for this document is not in the text, so the file does not show it. Write the date in the text, then export again.',
   doctype_unknown: 'This app version does not know this document type. Update the app, then open the draft again.',

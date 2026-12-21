@@ -24,6 +24,7 @@ const sections = (grounds: Paragraph[]): MatterBodyV1['sections'] => ({
   grounds: section('grounds', grounds),
   prayer: section('prayer', [p('pr-1', 'Zq prayer.')]),
   affidavit: section('affidavit', [p('a-1', 'Zq sworn.', 'personal_knowledge')]),
+  verification: section('verification', [p('v-1', 'Zq sworn.', 'personal_knowledge')]),
 })
 const manualEntry = (over: Partial<AuthorityEntry['manualConfirmation']> = {}): AuthorityEntry => ({
   source: 'manual', addedAt: AT, identity: 'not_checked', passages: [],
