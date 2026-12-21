@@ -7,10 +7,28 @@ import type {
   Reservation,
 } from './signatures'
 import type { MonthKey, UsageRecord } from '@arzi/core/types'
+import type { PaperKey } from '@arzi/core/period'
 import { emptyUsage, evaluateQuota, ikSpendCheck, ikTotalSpendFits } from '@arzi/core/quota'
 import { PAUSE_KEY, bonusKey, effectiveLimits, pausedFor, readMonthBonus } from './ledgerBonus'
 import { applyOverride, overrideKey, overridesIgnored, readOverride } from './ledgerOverride'
 import { SHARED_LIMITS_KEY, withSharedLimits } from './ledgerShared'
+import {
+  periodHistKey,
+  periodKey,
+  periodOnClaim,
+  periodOnRelease,
+  periodOnSettle,
+  periodPlanKey,
+} from './ledgerPeriod'
+import {
+  daysUsedKey,
+  markDayUsed,
+  spendByKey,
+  spendOnClaim,
+  spendOnRelease,
+  spendOnSettle,
+  spendSplitKey,
+} from './ledgerSpendBy'
 
 /**
  * The pure half of the usage ledger: which keys an op reads, and the result and writes that follow from those
@@ -57,6 +75,31 @@ interface LiveReservation {
   microUsd: number
   matterId: string | null
   countedUnit: boolean
+  /** PLAN3 K8: n of the period charged (absent = none) and the paper the call was for (absent = 'other'). */
+  period?: number
+  paper?: PaperKey
+}
+
+/** PLAN3 M13: the Durable Object stamps the time of every op as nowMs. A caller from before this piece carries none;
+ *  the clock is then read here so a counting key still gets a day. */
+function nowMsOf(op: unknown): number {
+  const value = (op as { nowMs?: unknown }).nowMs
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : Date.now()
+}
+
+/**
+ * PLAN3 3a (COMMON3): the new period and spend keys only count. A damaged stored value in one of them (or a counting
+ * step that cannot read its key) leaves that key alone and never stops a claim, a settle or a release. The old keys
+ * keep their behaviour: a damaged value there still throws unreadable.
+ */
+function mergeCounting(writes: Map<string, unknown>, counting: () => Map<string, unknown>): void {
+  let added: Map<string, unknown>
+  try {
+    added = counting()
+  } catch {
+    return
+  }
+  for (const [key, value] of added) writes.set(key, value)
 }
 
 /** What is known about a reservation id: nothing, a live one, or one that was used up already. */
@@ -191,19 +234,31 @@ function readReservation(values: ReadonlyMap<string, unknown>, id: string): Stor
   if (!isRecord(raw)) throw unreadable(key)
   if (raw.state === 'settled' || raw.state === 'released') return { state: raw.state }
   if (raw.state !== 'reserved') throw unreadable(key)
-  const { kind, account, month, microUsd, matterId, countedUnit } = raw
+  const { kind, account, month, microUsd, matterId, countedUnit, period, paper } = raw
   if (kind !== 'model' && kind !== 'ik') throw unreadable(key)
   if (typeof account !== 'string' || typeof month !== 'string') throw unreadable(key)
   if (!isAmount(microUsd)) throw unreadable(key)
   if (matterId !== null && typeof matterId !== 'string') throw unreadable(key)
   if (typeof countedUnit !== 'boolean') throw unreadable(key)
-  return { state: 'reserved', kind, account, month, microUsd, matterId, countedUnit }
+  // PLAN3 K8: both fields are optional on a reservation written before this piece; present they must be whole and
+  // well formed, never read as a default.
+  if (period !== undefined && (!isAmount(period) || period < 1)) throw unreadable(key)
+  if (paper !== undefined && typeof paper !== 'string') throw unreadable(key)
+  return {
+    state: 'reserved', kind, account, month, microUsd, matterId, countedUnit,
+    ...(period !== undefined ? { period } : {}),
+    ...(paper !== undefined ? { paper } : {}),
+  }
 }
 
-/** The caller handed back the reservation we stored, field by field, and it is still untouched. */
+/** The caller handed back the reservation we stored, field by field, and it is still untouched. A caller from before
+ *  3a hands back no period or paper: that reservation still settles as it did. A field handed back must match. */
 function isTheSameReservation(stored: StoredReservation | null, passed: Reservation): stored is LiveReservation {
-  return stored !== null && stored.state === 'reserved' && stored.kind === passed.kind &&
-    stored.account === passed.account && stored.month === passed.month && stored.microUsd === passed.microUsd
+  if (stored === null || stored.state !== 'reserved' || stored.kind !== passed.kind ||
+    stored.account !== passed.account || stored.month !== passed.month || stored.microUsd !== passed.microUsd) return false
+  if (passed.period !== undefined && stored.period !== passed.period) return false
+  if (passed.paper !== undefined && stored.paper !== passed.paper) return false
+  return true
 }
 
 /** A total that fits a safe integer and is not negative; anything else would corrupt the counters. */
@@ -297,6 +352,18 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
   const writes = new Map<string, unknown>()
   writes.set(usageKey(account, month), after)
   writes.set(spendKey(month), total)
+  // PLAN3 3a (M1): the same step counts the period and the advocate's spend and paper. These keys only count: a
+  // damaged stored value in one of them leaves that key alone and the claim goes on (COMMON3).
+  const paper: PaperKey = typeof need.paper === 'string' ? need.paper : 'other'
+  let periodN: number | null = null
+  try {
+    const period = periodOnClaim(values, account, { matterId, paper, max }, limits, nowMsOf(op))
+    periodN = period.n
+    for (const [key, value] of period.writes) writes.set(key, value)
+  } catch {
+    // An unreadable counting key: left alone, the claim goes on and no period is charged.
+  }
+  mergeCounting(writes, () => spendOnClaim(values, account, month, paper, max))
   writes.set(reservationKey(reservationId), {
     state: 'reserved',
     kind: 'model',
@@ -307,11 +374,14 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
     // For a summary or review this is the unit the claim counted. For a draft it says whether the claim took a new
     // place, which a release never gives back: only a failed settle does.
     countedUnit: decision.countsNew,
+    ...(periodN === null ? {} : { period: periodN }),
+    paper,
   })
   return {
     result: {
       ok: true,
-      reservation: { id: reservationId, kind: 'model', account, month, microUsd: max },
+      reservation: { id: reservationId, kind: 'model', account, month, microUsd: max,
+        ...(periodN === null ? {} : { period: periodN }), paper },
       countsNew: decision.countsNew,
       record: publicRecord(after),
     },
@@ -356,6 +426,8 @@ function claimIk(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
     matterId: null,
     countedUnit: false,
   })
+  // PLAN3 3a (K7): an Indian Kanoon lookup marks its day used. No period or model spend key is touched.
+  mergeCounting(writes, () => markDayUsed(values, account, month, 'ik', nowMsOf(op)))
   return {
     result: {
       ok: true,
@@ -407,6 +479,21 @@ function settle(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op
     if (usage !== null) writes.set(usageKey(stored.account, stored.month), usage)
   }
   writes.set(reservationKey(reservation.id), { state: 'settled', countedUnit: stored.countedUnit })
+  // PLAN3 3a (M8, C2): a reservation written by this piece carries its paper (and period). It counts in its period,
+  // its paper and its day; a reservation from an older build carries neither and touches none of these keys.
+  const nowMs = nowMsOf(op)
+  const paper = stored.kind === 'model' ? stored.paper : undefined
+  if (stored.kind === 'model' && paper !== undefined) {
+    const periodRes = { account: stored.account, microUsd: stored.microUsd, matterId: stored.matterId, paper,
+      ...(stored.period === undefined ? {} : { period: stored.period }) }
+    mergeCounting(writes, () => periodOnSettle(values, periodRes, actual, failed, nowMs))
+    mergeCounting(writes, () => spendOnSettle(values, stored.account, stored.month, paper, stored.microUsd, actual, nowMs))
+    mergeCounting(writes, () => markDayUsed(values, stored.account, stored.month,
+      stored.matterId !== null ? 'drafting' : 'summaryReview', nowMs))
+  }
+  if (stored.kind === 'ik') {
+    mergeCounting(writes, () => markDayUsed(values, stored.account, stored.month, 'ik', nowMs))
+  }
   return { result: null, writes }
 }
 
@@ -448,6 +535,15 @@ function release(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
   writes.set(usageKey(stored.account, stored.month), after)
   // A released reservation is remembered only as released, so it can never be paid back twice.
   writes.set(reservationKey(reservation.id), { state: 'released' })
+  // PLAN3 3a (C2): giving the reserve back gives it back in the period and the paper totals too. A model reservation
+  // written before this piece carries no paper and touches none of these keys; an ik one marks only its day.
+  if (stored.kind === 'model' && stored.paper !== undefined) {
+    const periodRes = { account: stored.account, microUsd: stored.microUsd, matterId: stored.matterId,
+      paper: stored.paper, ...(stored.period === undefined ? {} : { period: stored.period }) }
+    mergeCounting(writes, () => periodOnRelease(values, periodRes))
+    mergeCounting(writes, () => spendOnRelease(values, stored.account, stored.month, stored.paper ?? 'other',
+      stored.microUsd))
+  }
   return { result: null, writes }
 }
 
@@ -468,6 +564,19 @@ function apply(values: ReadonlyMap<string, unknown>, op: LedgerOp): Applied {
   }
 }
 
+/**
+ * PLAN3 3a (COMMON3): the new period and spend keys only count. Their names come from pieces A1 and A2; a counting
+ * key that cannot even be named is left out of the read set, never allowed to stop a claim. The old keys are named
+ * directly and keep their behaviour.
+ */
+function countingKeys(build: () => string[]): string[] {
+  try {
+    return build()
+  } catch {
+    return []
+  }
+}
+
 export const ledgerKeys: LedgerKeys = (op) => {
   switch (op.op) {
     case 'getUsage':
@@ -477,27 +586,47 @@ export const ledgerKeys: LedgerKeys = (op) => {
     case 'claim':
       // Admin page v1 (P1): the month's bonus and the owner's pause are read beside the account record and the
       // month spend, so a paused claim refuses and a bonus raises the account's limits in the very same step.
+      // PLAN3 3a (M15): the period, the advocate's own plan, the month's spend for the advocate and its split, and
+      // the days used are read in the same step: 6 + 5 = 11 keys.
       return [usageKey(op.account, op.month), spendKey(op.month), bonusKey(op.month, op.account), PAUSE_KEY,
-        overrideKey(op.account), SHARED_LIMITS_KEY]
+        overrideKey(op.account), SHARED_LIMITS_KEY,
+        ...countingKeys(() => [periodKey(op.account), periodPlanKey(op.account),
+          spendByKey(op.month, op.account), spendSplitKey(op.month), daysUsedKey(op.month, op.account)])]
     case 'claimIk':
       // Indian Kanoon spend is capped per account and over all accounts together, and is never part of the month's
       // model spend. The account's own record, the month's total and the month's account records are read in the same
       // step, so the amount the owner named is judged on all of them at once. The bonus raises the account's cap
-      // only; the pause and the bonus are read in the same step (P1).
+      // only; the pause and the bonus are read in the same step (P1). PLAN3 3a: the day used is read too.
       return [usageKey(op.account, op.month), ikSpendKey(op.month), ikAccountsKey(op.month),
-        bonusKey(op.month, op.account), PAUSE_KEY, overrideKey(op.account), SHARED_LIMITS_KEY]
+        bonusKey(op.month, op.account), PAUSE_KEY, overrideKey(op.account), SHARED_LIMITS_KEY,
+        ...countingKeys(() => [daysUsedKey(op.month, op.account)])]
     case 'settle':
-    case 'release':
+    case 'release': {
+      const reservation = op.reservation
+      if (reservation.kind === 'ik') {
+        return [
+          reservationKey(reservation.id),
+          usageKey(reservation.account, reservation.month),
+          ikSpendKey(reservation.month),
+          ikAccountsKey(reservation.month),
+          ...countingKeys(() => [daysUsedKey(reservation.month, reservation.account)]),
+        ]
+      }
+      // A model settle reads 3 + 5 = 8 keys: the reservation, the account's record, the month spend, the period
+      // (and its history when the reservation names one), the advocate's spend and the month's split, and the day
+      // used. A release reads the same minus the day used.
       return [
-        reservationKey(op.reservation.id),
-        usageKey(op.reservation.account, op.reservation.month),
+        reservationKey(reservation.id),
+        usageKey(reservation.account, reservation.month),
         // One spend record per kind: a model claim against the month's ceiling, an Indian Kanoon one against the
-        // owner's amount. The other is neither read nor written. An Indian Kanoon op reads the month's account
-        // records too, which is where a month without a total starts from.
-        ...(op.reservation.kind === 'ik'
-          ? [ikSpendKey(op.reservation.month), ikAccountsKey(op.reservation.month)]
-          : [spendKey(op.reservation.month)]),
+        // owner's amount. The other is neither read nor written.
+        spendKey(reservation.month),
+        ...countingKeys(() => [periodKey(reservation.account),
+          ...(reservation.period === undefined ? [] : [periodHistKey(reservation.account, reservation.period)]),
+          spendByKey(reservation.month, reservation.account), spendSplitKey(reservation.month),
+          ...(op.op === 'settle' ? [daysUsedKey(reservation.month, reservation.account)] : [])]),
       ]
+    }
   }
 }
 

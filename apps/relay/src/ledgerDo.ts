@@ -91,16 +91,32 @@ const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 /**
- * The caller never chooses a reservation id, a claim id or the time a claim was made: the object sets them, so
- * the pure step stays deterministic.
+ * The caller never chooses a reservation id, a claim id or the time an op runs: the object sets them, so the pure
+ * step stays deterministic. Every claim, settle and release (a ledger or document reservation, and the dictation
+ * settle that marks the day used) carries the object's clock as nowMs (PLAN3 M13, pieces A5/A6); any nowMs the
+ * caller wrote itself is replaced, never trusted.
  */
 function withReservationId(op: AnyOp): AnyOp {
-  if (op.op === 'claimDictation') {
-    return { ...op, claimId: crypto.randomUUID(), nowMs: Date.now() }
+  const nowMs = Date.now()
+  switch (op.op) {
+    case 'claimDictation':
+      return { ...op, claimId: crypto.randomUUID(), nowMs }
+    case 'dictationLeft':
+      return { ...op, nowMs }
+    case 'claim':
+    case 'claimIk':
+    case 'claimDoc':
+      // nowMs is the object's field on every op (PLAN3 M13); the contract's LedgerOp / DocLedgerOp do not name it yet.
+      return { ...op, reservationId: crypto.randomUUID(), nowMs } as unknown as AnyOp
+    case 'settle':
+    case 'release':
+    case 'settleDoc':
+    case 'releaseDoc':
+    case 'settleDictation':
+      return { ...op, nowMs } as unknown as AnyOp
+    default:
+      return op
   }
-  if (op.op === 'dictationLeft') return { ...op, nowMs: Date.now() }
-  if (op.op !== 'claim' && op.op !== 'claimIk' && op.op !== 'claimDoc') return op
-  return { ...op, reservationId: crypto.randomUUID() }
 }
 
 /**

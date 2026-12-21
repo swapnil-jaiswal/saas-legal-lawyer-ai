@@ -30,7 +30,7 @@ export interface DocReservation { id: string; account: AccountId; month: MonthKe
   // PLAN3 3b (K12): paperId (= docId) for paperCost, atMs for the hour slot and the India day; absent touches no cap.
   paperId?: string; atMs?: number }
 export type DocPurpose = 'read' | 'followup'
-export interface DocNeed { docId: string; purpose: DocPurpose; maxCostMicroUsd: number }
+export interface DocNeed { docId: string; purpose: DocPurpose; maxCostMicroUsd: number; paper?: PaperKey }
 export type DocClaimResult =
   | { ok: true; reservation: DocReservation; countsNew: boolean; followUpsUsed: number; record: UsageRecord }
   // document_used_up: the document's own calls are used up (its parts, the join and its attempts), which the words of
@@ -39,9 +39,9 @@ export type DocClaimResult =
   | { ok: false; reason: 'quota_exceeded' | 'spend_ceiling_reached' | 'follow_up_limit' | 'document_used_up' | 'service_paused';
       followUpsUsed: number; record: UsageRecord }
 export type DocLedgerOp =
-  | { op: 'claimDoc'; account: AccountId; month: MonthKey; need: DocNeed; limits: Limits; reservationId: string }
-  | { op: 'settleDoc'; reservation: DocReservation; actualMicroUsd: number; failed?: 'failed' }
-  | { op: 'releaseDoc'; reservation: DocReservation }
+  | { op: 'claimDoc'; account: AccountId; month: MonthKey; need: DocNeed; limits: Limits; reservationId: string; nowMs?: number }
+  | { op: 'settleDoc'; reservation: DocReservation; actualMicroUsd: number; failed?: 'failed'; nowMs?: number }
+  | { op: 'releaseDoc'; reservation: DocReservation; nowMs?: number }
 // PLAN3 3b: the cap refusal of claimDoc. NOT yet a member of DocClaimResult, because ledgerDoc.ts:85 derives its
 // refuse() reason from that union; piece B4 adds `| DocLimitRefusal` here and narrows ledgerDoc.ts:85 to
 // `Exclude<..., 'limit_reached'>` in the same commit.

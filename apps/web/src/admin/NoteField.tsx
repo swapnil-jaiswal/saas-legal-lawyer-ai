@@ -25,10 +25,28 @@ export const NoteField: FC<NoteFieldProps> = ({ note, onSave }) => {
   const [refused, setRefused] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  /** The note as last stored (from the props or a successful save); text differs from it while typing is unsaved. */
+  const storedRef = useRef(note);
+  /** The note prop as last seen, so a save updating storedRef is never mistaken for a change in the props. */
+  const prevNoteRef = useRef(note);
+  /** The changed note that arrived while typing was unsaved, shown beside the kept text; null when none. */
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
 
+  // A changed note never overwrites unsaved typing: keep the text and say where the note went; with no unsaved
+  // typing take the new note over. A successful overview read also clears an old failure box and its Retry.
   useEffect(() => {
-    setText(note);
-  }, [note]);
+    if (note === prevNoteRef.current) return;
+    prevNoteRef.current = note;
+    const wasUnsaved = text !== storedRef.current;
+    storedRef.current = note;
+    setFailure(null);
+    if (wasUnsaved && text !== note) {
+      setElsewhere(note);
+    } else {
+      setText(note);
+      setElsewhere(null);
+    }
+  }, [note, text]);
 
   const send = async (raw: string, retry: boolean): Promise<void> => {
     if (busyRef.current) return;
@@ -47,7 +65,9 @@ export const NoteField: FC<NoteFieldProps> = ({ note, onSave }) => {
     try {
       const result = retry ? await onSave(checked, true) : await onSave(checked);
       if (result.ok) {
+        storedRef.current = checked;
         setText(checked);
+        setElsewhere(null);
         setDone(checked === '' ? 'Note removed.' : 'Note saved.');
       } else {
         // The typed text stays in the field; Retry sends the same checked text again.
@@ -116,6 +136,9 @@ export const NoteField: FC<NoteFieldProps> = ({ note, onSave }) => {
             Retry
           </button>
         </div>
+      ) : null}
+      {elsewhere !== null ? (
+        <p className="admin-note__elsewhere">{`This note was changed elsewhere: ${elsewhere}`}</p>
       ) : null}
       {done !== null ? <p className="admin-drawer__result" role="status">{done}</p> : null}
     </div>

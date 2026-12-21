@@ -6,7 +6,8 @@ import type { FC } from 'react';
 import type { AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
 import type { AdminAnnouncementStored, ErrorDay } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminLimits';
-import type { AdminAppLaterProps } from '../contractAdminLater';
+import type { AdminSpendResponse } from '@arzi/core/period';
+import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
 import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
@@ -18,9 +19,21 @@ import { PauseAll } from './PauseAll';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
 import { dollars } from './adminAct';
+import { SpendChart } from './SpendChart';
+import { SpendTable } from './SpendTable';
 import {
-  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, type PendingStore,
+  spendChartData, spendIsEmpty, spendTableData, unreadableText
+} from './spendRows';
+import {
+  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
+
+/** Quiet meters for the banner before the overview arrives (always mounted, so the status region is in the page). */
+const QUIET_METERS = {
+  drafting: { used: 0, ceiling: 0 },
+  ik: { used: 0, ceiling: 0 },
+  dictation: { used: 0, ceiling: 0 },
+};
 
 /** A made-up v4 UUID for the idempotency key of one admin change, or null when the browser has no secure random
  *  source (decision AF3, Fable L4: no fixed-UUID fallback; the page refuses and shows an error instead). */
@@ -64,6 +77,12 @@ const limitRefusedText = (code: string, status: number): string => {
 
 type View = 'overview' | 'audit';
 
+type SpendRead = NonNullable<AdminLaterClient['spend']>;
+const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | undefined => {
+  const spend = laterClient?.spend;
+  return spend === undefined ? undefined : () => spend.call(laterClient);
+};
+
 /** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
 export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
 
@@ -86,6 +105,16 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // S8: which shared-limit card's "Change limit" form is open, and whether a set-limit call is in flight.
   const [limitOpen, setLimitOpen] = useState<SharedLimitName | null>(null);
   const [limitBusy, setLimitBusy] = useState(false);
+  // Bumped on every successful overview read, so a stale failure box (and its Retry) clears after a Refresh.
+  const [reloadSeq, setReloadSeq] = useState(0);
+  // PLAN3 A9: the Spending section is closed at first; its answer is read only when it is opened (and again on
+  // Refresh while it is open) and kept while the section is closed. A failed read stays inside the section.
+  const [spendOpen, setSpendOpen] = useState(false);
+  const [spend, setSpend] = useState<AdminSpendResponse | null>(null);
+  const [spendLoading, setSpendLoading] = useState(false);
+  const [spendError, setSpendError] = useState<string | null>(null);
+  const spendSeq = useRef(0);
+  const spendRead = spendReadOf(laterClient);
   const goneRef = useRef(false);
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
   // keyed by the change, and are dropped only when the admin presses Refresh and that overview read succeeds. A
@@ -101,7 +130,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     onSignOut();
   }, [onSignOut]);
 
-  const load = useCallback(async (clearPending = false): Promise<AdminOverviewResponse | null> => {
+  const load = useCallback(async (clearPending = false, bump = true): Promise<AdminOverviewResponse | null> => {
     setLoading(true);
     setLoadError(null);
     const answer = await client.overview();
@@ -110,6 +139,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       // Decision (SG3, SFR-opus N2): only an explicit Refresh drops kept ids, after the overview has been read.
       if (clearPending) pending.settleAll();
       setOverview(answer.value);
+      // Only a reload that is not part of a refusal's own re-read clears old failure boxes.
+      if (bump) setReloadSeq((n) => n + 1);
       setLoading(false);
       return answer.value;
     }
@@ -150,6 +181,36 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     void loadErrors();
   }, [loadErrors]);
 
+  const loadSpend = useCallback(async (): Promise<void> => {
+    const read = spendReadOf(laterClient);
+    if (read === undefined) return;
+    spendSeq.current += 1;
+    const seq = spendSeq.current;
+    setSpendLoading(true);
+    setSpendError(null);
+    const answer = await read();
+    if (seq !== spendSeq.current || goneRef.current) return;
+    setSpendLoading(false);
+    if (answer.ok) {
+      setSpend(answer.value);
+      return;
+    }
+    // A failed Spending read never closes the page and never hides the rest: the failure shows in this section
+    // only, with Try again; the earlier figures (if any) stay on screen.
+    setSpendError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
+      : answer.kind === 'gone' ? 'The spending figures could not be read. Try again.'
+        : 'Could not reach the relay. Try again.');
+  }, [laterClient, goneRef]);
+
+  const toggleSpend = useCallback((): void => {
+    if (spendOpen) {
+      setSpendOpen(false);
+      return;
+    }
+    setSpendOpen(true);
+    void loadSpend();
+  }, [spendOpen, loadSpend]);
+
   const openAudit = useCallback(async (cursor?: string): Promise<void> => {
     setAuditLoading(true);
     setAuditError(null);
@@ -181,7 +242,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (!retry && pending.get(key) !== null) {
       return { ok: false, message: PENDING_CHANGE_TEXT };
     }
-    let id = retry ? pending.get(key) : null;
+    // Retry never mints a new id: with no kept id it sends nothing and asks for a Refresh.
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
@@ -223,7 +286,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     }
     const key = `limit|${name}|${value === null ? 'default' : String(value)}|${aboveOwnerAmount ? 'above' : 'no'}`;
     if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
-    let id = retry ? pending.get(key) : null;
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
@@ -281,7 +345,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     }
     const key = `pause-all|${String(value)}`;
     if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
-    let id = retry ? pending.get(key) : null;
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
@@ -305,6 +370,14 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keep) pending.settle(key);
+    if (answer.kind === 'refused') {
+      // After any refusal read the overview again, so the button shows the true state. This re-read does not bump
+      // reloadSeq: it must not wipe the refusal's own message.
+      await load(false, false);
+      if (!value && answer.code === 'bad_request') {
+        return { ok: false, message: 'Nothing to put back. Use the three switches one by one.' };
+      }
+    }
     return {
       ok: false,
       message: answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
@@ -339,7 +412,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
         </span>
         <div className="admin-bar__actions">
-          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); }} disabled={loading}>Refresh</button>
+          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
           <button type="button" className="admin-btn" onClick={() => { setView('overview'); void openAudit(); }}>Audit</button>
           <button type="button" className="admin-btn" onClick={onSignOut}>Sign out</button>
         </div>
@@ -357,9 +430,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         ) : null}
 
         {overview !== null && view === 'overview' ? (
+          <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
+        ) : null}
+        <AlertBanner meters={overview === null ? QUIET_METERS : overview.meters} />
+        {overview !== null && view === 'overview' ? (
           <>
-            <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
-            <AlertBanner meters={overview.meters} />
             <section className="admin-section" aria-label="Meters and pauses">
               <Meters
                 meters={overview.meters}
@@ -375,6 +450,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   meter={overview.meters[limitOpen]}
                   onSave={limitFormSave}
                   onClose={closeLimit}
+                  reloadKey={reloadSeq}
                 />
               ) : null}
               {laterClient?.pauseAll !== undefined ? (
@@ -382,13 +458,52 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   paused={overview.paused}
                   pausedAll={overview.pausedAll === true}
                   onPauseAll={pauseAll}
+                  reloadKey={reloadSeq}
                 />
               ) : null}
-              <PauseSwitches paused={overview.paused} onPause={pause} />
+              <PauseSwitches paused={overview.paused} onPause={pause} reloadKey={reloadSeq} />
             </section>
             {renderAdvocates !== undefined ? (
               <section className="admin-section" aria-label="Advocates">
                 {renderAdvocates({ rows: overview.advocates, reload: () => { void load(); } })}
+              </section>
+            ) : null}
+            {spendRead !== undefined ? (
+              <section className="admin-section admin-spend" aria-label="Spending">
+                <div className="admin-section__head">
+                  <h2 className="admin-section__title">Spending</h2>
+                  <button type="button" className="admin-btn" aria-expanded={spendOpen} onClick={toggleSpend}>
+                    {spendOpen ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                {spendOpen ? (
+                  <div className="admin-spend__body">
+                    {spendError !== null ? (
+                      <div className="admin-failure" role="alert">
+                        <p className="admin-failure__text">{spendError}</p>
+                        <button type="button" className="admin-btn" onClick={() => { void loadSpend(); }}>Try again</button>
+                      </div>
+                    ) : null}
+                    {spendLoading && spend === null ? <p className="admin-quiet" role="status">Loading…</p> : null}
+                    {spend !== null && unreadableText(spend) !== null ? (
+                      <p className="admin-failure__text" role="status">{unreadableText(spend)}</p>
+                    ) : null}
+                    {spend !== null ? (
+                      spendIsEmpty(spend) ? (
+                        <p className="admin-quiet">No spending recorded this month.</p>
+                      ) : (
+                        <>
+                          <div className="admin-spend__table">
+                            <SpendTable {...spendTableData(spend)} />
+                          </div>
+                          <div className="admin-spend__chart">
+                            <SpendChart {...spendChartData(spend)} />
+                          </div>
+                        </>
+                      )
+                    ) : null}
+                  </div>
+                ) : null}
               </section>
             ) : null}
             {laterClient !== undefined ? (

@@ -1,0 +1,267 @@
+/*
+ * The spending tables. Laptop first: two plain tables, the first sortable from its column heads. At 640 px and
+ * below each body row becomes a card and the column heads stay as a wrapping row of sort buttons, so sorting still
+ * works on a phone and nothing is wider than 360 px.
+ */
+
+.admin-spend {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-spend__title {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.3;
+}
+
+.admin-spend__empty {
+  margin: 8px 0;
+  color: var(--ink-soft, #4a5160);
+  font-size: 0.9375rem;
+}
+
+.admin-spend__table {
+  width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius-card, 10px);
+}
+
+.admin-spend__table caption {
+  padding: 8px 12px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  border-bottom: 1px solid var(--line, #e2dcd0);
+}
+
+.admin-spend__table th,
+.admin-spend__table td {
+  padding: 8px 12px;
+  text-align: left;
+  vertical-align: top;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-spend__table thead th {
+  padding: 0;
+  font-weight: 600;
+  color: var(--ink-soft, #4a5160);
+  border-bottom: 1px solid var(--line, #e2dcd0);
+}
+
+.admin-spend__table tbody th[scope='row'],
+.admin-spend__table tfoot th[scope='row'] {
+  font-weight: 400;
+  color: inherit;
+}
+
+.admin-spend__table--advocates thead th:nth-child(1) {
+  width: 21%;
+}
+
+.admin-spend__table--advocates thead th:nth-child(2) {
+  width: 12%;
+}
+
+.admin-spend__table--advocates thead th:nth-child(3) {
+  width: 8%;
+}
+
+.admin-spend__table--advocates thead th:nth-child(4) {
+  width: 8%;
+}
+
+.admin-spend__table--advocates thead th:nth-child(5) {
+  width: 12%;
+}
+
+.admin-spend__table--advocates thead th:nth-child(6) {
+  width: 16%;
+}
+
+.admin-spend__table--advocates thead th:nth-child(7) {
+  width: 11%;
+}
+
+.admin-spend__table--advocates thead th:nth-child(8) {
+  width: 12%;
+}
+
+.admin-spend__table--papers thead th:nth-child(1) {
+  width: 40%;
+}
+
+.admin-spend__table--papers thead th:nth-child(2) {
+  width: 15%;
+}
+
+.admin-spend__table--papers thead th:nth-child(3) {
+  width: 25%;
+}
+
+.admin-spend__table--papers thead th:nth-child(4) {
+  width: 20%;
+}
+
+.admin-spend__row {
+  border-bottom: 1px solid var(--line, #e2dcd0);
+}
+
+.admin-spend__row:last-child {
+  border-bottom: 0;
+}
+
+.admin-spend__row--total {
+  font-weight: 600;
+  background: var(--card-hover, #fbf9f5);
+}
+
+.admin-spend__table tfoot .admin-spend__row th[scope='row'],
+.admin-spend__table tfoot .admin-spend__row td {
+  font-weight: 600;
+}
+
+.admin-spend__sort {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.admin-spend__sort:hover {
+  text-decoration: underline;
+}
+
+.admin-spend__sort:focus-visible {
+  outline: 2px solid var(--accent, #1f3a5f);
+  outline-offset: -2px;
+}
+
+.admin-spend__table thead th[aria-sort='ascending'] .admin-spend__sort::after {
+  content: ' \25B2';
+  font-size: 0.75em;
+}
+
+.admin-spend__table thead th[aria-sort='descending'] .admin-spend__sort::after {
+  content: ' \25BC';
+  font-size: 0.75em;
+}
+
+/* ---- phone ---------------------------------------------------------------------------------------------------- */
+
+@media (max-width: 639.98px) {
+  .admin-spend__table {
+    display: block;
+    table-layout: auto;
+    background: transparent;
+    border: 0;
+  }
+
+  .admin-spend__table caption {
+    display: block;
+    padding: 4px 0;
+    border: 0;
+  }
+
+  .admin-spend__table thead {
+    display: block;
+  }
+
+  .admin-spend__table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .admin-spend__table thead th,
+  .admin-spend__table--advocates thead th:nth-child(n),
+  .admin-spend__table--papers thead th:nth-child(n) {
+    display: block;
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line, #e2dcd0);
+    border-radius: var(--radius, 6px);
+    background: var(--card, #fff);
+  }
+
+  .admin-spend__table thead th .admin-spend__sort {
+    padding: 6px 10px;
+  }
+
+  .admin-spend__table tbody,
+  .admin-spend__table tfoot,
+  .admin-spend__table tr,
+  .admin-spend__table th,
+  .admin-spend__table td {
+    display: block;
+    width: 100%;
+  }
+
+  .admin-spend__row,
+  .admin-spend__row:last-child {
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    background: var(--card, #fff);
+    border: 1px solid var(--line, #e2dcd0);
+    border-radius: var(--radius-card, 10px);
+  }
+
+  .admin-spend__row--total {
+    background: var(--card-hover, #fbf9f5);
+  }
+
+  .admin-spend__table tbody th[scope='row'],
+  .admin-spend__table tfoot th[scope='row'] {
+    padding: 4px 0;
+    font-weight: 600;
+  }
+
+  .admin-spend__table td {
+    padding: 4px 0;
+  }
+
+  .admin-spend__table td::before {
+    content: attr(data-label) ': ';
+    color: var(--ink-soft, #4a5160);
+    font-weight: 400;
+  }
+
+  .admin-spend__table tfoot .admin-spend__row td {
+    font-weight: 600;
+  }
+
+  .admin-spend__table tfoot .admin-spend__row td::before {
+    font-weight: 400;
+  }
+}
+
+.admin-spend__note {
+  margin: 8px 0 16px;
+  font-size: 14px;
+}

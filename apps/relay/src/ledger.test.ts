@@ -295,6 +295,8 @@ describe('ledger state logic', () => {
         for (const bad of BAD_STORED) {
           const x = build()
           if (!x.l.data.has(key)) continue
+          // The counting keys only count (ledger.period.test.ts): a damaged one never stops a claim.
+          if (/^(period|periodHist|periodPlan|spendBy|spendSplit|daysUsed):/.test(key)) continue
           x.l.data.set(key, JSON.stringify(bad))
           const before = x.l.snapshot()
           const op = ops(x)[opIndex] as LedgerOp

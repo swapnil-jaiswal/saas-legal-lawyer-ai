@@ -62,6 +62,7 @@ vi.mock('./ledgerAdminGate', () => {
   const AUDIT_SEQ = 'auditSeq'
   const noSession = { result: { ok: false, reason: 'no_session' as const }, writes: new Map<string, unknown>() }
   return {
+    ALLOW_BUSY_MS: 60_000,
     adminNonceKey,
     adminOwnerKey: (email: string) => `adminOwner:${email}`,
     auditKey: (month: string, seq: number) => `audit:${month}:${seq}`,
