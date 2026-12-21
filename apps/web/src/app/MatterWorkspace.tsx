@@ -33,7 +33,7 @@ import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
-import { marginsForDocument, withDocumentMargins } from '@arzi/core/margins';
+import { marginsForDocument, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -531,10 +531,10 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError }: { t: T;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string): void; marginError?: boolean }) {
+  onRepair?(target: string, fold?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -558,6 +558,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         <MarginFields
           value={exporter.margins}
           defaults={exporter.marginDefaults}
+          outOfRange={marginNotes}
           disabled={exporter.busy}
           onMargins={exporter.onMargins}
         />
@@ -1262,6 +1263,24 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     ...(initial.meta.marginsByDoc === undefined ? {} : { marginsByDoc: initial.meta.marginsByDoc }),
   }));
   const marginOverride = useMemo(() => marginsForDocument(marginStore, document), [marginStore, document]);
+  // A margin stored by another device (a sync) is taken up here, the same way the calendar reads the stored meta again.
+  useEffect(() => {
+    if (p.storedVersions === undefined) return undefined;
+    let cancelled = false;
+    void store.get(initial.meta.id).then((record) => {
+      if (cancelled || record === null || record.meta.deleted) return;
+      setMarginStore({
+        ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
+        ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
+      });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [store, initial.meta.id, p.storedVersions]);
+  // Stored sides outside 0.25 to 3 inches: the settings name them, since the court default is used for them.
+  const marginNotes = useMemo(() => storedMarginsOutOfRange(marginStore, document).map((side) => side.inches),
+    [marginStore, document]);
   // True when the last margin write could not be stored; the fields keep the typed value and the panel says so.
   const [marginError, setMarginError] = useState(false);
   const [backupNote, setBackupNote] = useState(false);
@@ -2930,6 +2949,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <>
               <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
                 marginError={marginError}
+                marginNotes={marginNotes}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
