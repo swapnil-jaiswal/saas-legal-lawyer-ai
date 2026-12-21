@@ -76,9 +76,9 @@ describe('CostNotice', () => {
 
   it('without the amount left shows a dash and never NaN or a minus sign', () => {
     renderNotice({ leftMicroUsd: null, allowanceMicroUsd: 5_000_000 });
-    expect(screen.getByText('Reading it will use about $1.30 of your $5.00 left.')).toBeInTheDocument();
-    renderNotice({ leftMicroUsd: null, allowanceMicroUsd: null });
     expect(screen.getByText('Reading it will use about $1.30 of your — left.')).toBeInTheDocument();
+    // The whole allowance must not pass for what is left.
+    expect(document.body.textContent).not.toContain('$5.00');
     expect(document.body.textContent).not.toContain('NaN');
   });
 

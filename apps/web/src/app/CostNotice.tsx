@@ -184,6 +184,6 @@ const CostNoticeDialog: FC<DialogProps> = ({
 
 export const CostNotice: FC<CostNoticeProps> = (props) => {
   if (!needsCostNotice(props.pages)) return null;
-  const left = props.leftMicroUsd ?? props.allowanceMicroUsd ?? null;
-  return <CostNoticeDialog {...props} left={left} />;
+  // The whole allowance is never shown as what is left: some of it may be spent already.
+  return <CostNoticeDialog {...props} left={props.leftMicroUsd} />;
 };
