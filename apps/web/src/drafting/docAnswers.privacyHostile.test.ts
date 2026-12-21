@@ -44,6 +44,8 @@ const EMAIL_DOTS = emailOf(['r', 'k', 'v', '9'], ['example', 'org']);
 const EMAIL_UPPER_LOCAL = emailOf(['Ramesh', 'Kumar'], ['example', 'org']);
 const EMAIL_UPPER_ALL = emailOf(['RAMESH', 'KUMAR'], ['EXAMPLE', 'ORG']);
 const EMAIL_UPPER_DOMAIN = emailOf(['ramesh', 'kumar'], ['EXAMPLE', 'ORG']);
+const EMAIL_SUBDOMAIN = emailOf(['ramesh', 'kumar'], ['mail', 'example', 'org']);
+const EMAIL_SUBDOMAIN_PLUS = emailOf(['ramesh', 'kumar', '+v1'], ['mail', 'example', 'org']);
 const PAN = ['ABCDE', '1234', 'F'].join('');
 const PAN_SPACED = ['ABCDE', '1234', 'F'].join(' ');
 const PAN_LOWER = ['abcde', '1234', 'f'].join('');
@@ -64,11 +66,11 @@ const realCore: DraftingCore = {
   catalogue: S.SECTION_CATALOGUE,
 };
 
-const matterOf = (answer: string, registered = REGISTERED): MatterBodyV1 => ({
+const matterOf = (answer: string, registered = REGISTERED, factText = 'The party died during the pendency of the appeal.'): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
   stay: { sought: false, interimRelief: '' },
   parties: [{ id: 'pa', role: 'petitioner', order: 1, name: registered, aliases: [], description: '' }],
-  facts: [{ id: 'f1', text: 'The party died during the pendency of the appeal.', source: 'advocate',
+  facts: [{ id: 'f1', text: factText, source: 'advocate',
     status: 'confirmed', quote: null, createdAt: AT }],
   chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [],
   authorities: [], confirmations: [], docTypeId: DOC,
@@ -81,7 +83,7 @@ const answerIn = (json: string | null): string => {
   return (parsed.matter?.answers ?? []).map((entry) => entry.answer).join('\n');
 };
 
-const send = async (answer: string, options: { registered?: string; output?: SectionOutput } = {}) => {
+const send = async (answer: string, options: { registered?: string; output?: SectionOutput; factText?: string } = {}) => {
   const sent: string[] = [];
   const call = vi.fn(async (body: OutgoingBody<'model'>) => {
     sent.push(body.json);
@@ -95,7 +97,7 @@ const send = async (answer: string, options: { registered?: string; output?: Sec
   let n = 0;
   const deps: DraftingDeps = { client: { call }, build: buildOutgoing, core: realCore, now: () => AT,
     newId: () => `id-${++n}` };
-  const m = matterOf(answer, options.registered ?? REGISTERED);
+  const m = matterOf(answer, options.registered ?? REGISTERED, options.factText);
   let saved: MatterBodyV1 | null = null;
   const view = renderHook(() => useDrafting({
     matterId: 'd1', matter: m, docType: DOC, template: DEFAULT_TEMPLATE, runSectionFn: runSection,
@@ -250,31 +252,48 @@ describe('free-text document answers: phone-like numbers', () => {
     }
   });
 
-  // Known leak: a bracket around a shorter group leaves the phone number unrecognised and in clear.
-  it.fails('leaves a bracket-grouped 3-3-4 Latin phone number in clear', async () => {
+  it('masks a bracket-grouped 3-3-4 Latin phone number', async () => {
     const p = LAT_PHONE;
-    const form = `(${p.slice(0, 3)}) ${p.slice(3, 5)} ${p.slice(5)}`;
-    const r = await send(`Call on ${form} today.`);
-    expect(r.sent).not.toBeNull();
-    expect(r.sent ?? '').not.toContain(form);
+    const forms: [string, string][] = [
+      ['brackets around first three', `(${p.slice(0, 3)}) ${p.slice(3, 5)} ${p.slice(5)}`],
+      ['brackets around first three, dots', `(${p.slice(0, 3)}).${p.slice(3, 5)}.${p.slice(5)}`],
+      ['brackets around first three, dashes', `(${p.slice(0, 3)})-${p.slice(3, 5)}-${p.slice(5)}`],
+      ['+91 with brackets', `+91 (${p.slice(0, 3)}) ${p.slice(3, 5)} ${p.slice(5)}`],
+      ['0 with brackets', `0 (${p.slice(0, 3)}) ${p.slice(3, 5)} ${p.slice(5)}`],
+    ];
+    for (const [label, form] of forms) {
+      const r = await send(`Call on ${form} today.`);
+      expectNoClear(r, [form, p.slice(0, 5), p.slice(5)], label);
+    }
   });
 
-  // Known leak: brackets around only the last five digits leave the whole phone number in clear.
-  it.fails('leaves a phone number with its last five digits bracketed in clear', async () => {
+  it('masks a phone number with its last five digits bracketed', async () => {
     const p = LAT_PHONE;
-    const form = `${p.slice(0, 5)} (${p.slice(5)})`;
-    const r = await send(`Call on ${form} today.`);
-    expect(r.sent).not.toBeNull();
-    expect(r.sent ?? '').not.toContain(form);
+    const forms: [string, string][] = [
+      ['round brackets', `${p.slice(0, 5)} (${p.slice(5)})`],
+      ['square brackets', `${p.slice(0, 5)} [${p.slice(5)}]`],
+      ['+91 with bracketed tail', `+91 ${p.slice(0, 5)} (${p.slice(5)})`],
+      ['dashes with bracketed tail', `${p.slice(0, 5)}-(${p.slice(5)})`],
+      ['0 with bracketed tail', `0 ${p.slice(0, 5)} (${p.slice(5)})`],
+    ];
+    for (const [label, form] of forms) {
+      const r = await send(`Call on ${form} today.`);
+      expectNoClear(r, [form, p.slice(0, 5), p.slice(5)], label);
+    }
   });
 
-  // Known leak: a bracket around the first four digits leaves the whole phone number in clear.
-  it.fails('leaves a bracket-grouped 4-3-3 Latin phone number in clear', async () => {
+  it('masks a bracket-grouped 4-3-3 Latin phone number', async () => {
     const p = LAT_PHONE;
-    const form = `(${p.slice(0, 4)}) ${p.slice(4, 7)} ${p.slice(7)}`;
-    const r = await send(`Call on ${form} today.`);
-    expect(r.sent).not.toBeNull();
-    expect(r.sent ?? '').not.toContain(form);
+    const forms: [string, string][] = [
+      ['brackets around first four', `(${p.slice(0, 4)}) ${p.slice(4, 7)} ${p.slice(7)}`],
+      ['brackets around first four, dots', `(${p.slice(0, 4)}).${p.slice(4, 7)}.${p.slice(7)}`],
+      ['+91 with bracketed first four', `+91 (${p.slice(0, 4)}) ${p.slice(4, 7)} ${p.slice(7)}`],
+      ['0 with bracketed first four', `0 (${p.slice(0, 4)}) ${p.slice(4, 7)} ${p.slice(7)}`],
+    ];
+    for (const [label, form] of forms) {
+      const r = await send(`Call on ${form} today.`);
+      expectNoClear(r, [form, p.slice(0, 5), p.slice(5)], label);
+    }
   });
 });
 
@@ -302,49 +321,69 @@ describe('free-text document answers: Aadhaar-like runs, emails, PAN-like codes 
     }
   });
 
-  // Known leak: lower-case emails are no suggested name and reach the relay in clear.
-  it.fails('leaves a plain lower-case email in clear', async () => {
+  it('masks a plain lower-case email', async () => {
     const r = await send(`write ${EMAIL_PLAIN} today.`);
     expect(r.sent).not.toBeNull();
     expect(r.sent ?? '').not.toContain(EMAIL_PLAIN);
   });
 
-  // Known leak: a lower-case email with a plus tag reaches the relay in clear.
-  it.fails('leaves a lower-case email with a plus tag in clear', async () => {
+  it('masks a lower-case email with a plus tag', async () => {
     const r = await send(`write ${EMAIL_PLUS} today.`);
     expect(r.sent).not.toBeNull();
     expect(r.sent ?? '').not.toContain(EMAIL_PLUS);
   });
 
-  // Known leak: a lower-case email with dots in a short local part reaches the relay in clear.
-  it.fails('leaves a dotted lower-case email in clear', async () => {
+  it('masks a dotted lower-case email', async () => {
     const r = await send(`write ${EMAIL_DOTS} today.`);
     expect(r.sent).not.toBeNull();
     expect(r.sent ?? '').not.toContain(EMAIL_DOTS);
   });
 
-  // Known leak: an upper-case email after a lower-case word reaches the relay in clear.
-  it.fails('leaves an upper-case email in clear', async () => {
-    for (const email of [EMAIL_UPPER_ALL, EMAIL_UPPER_LOCAL]) {
+  it('masks an upper-case email', async () => {
+    for (const [label, email] of [['all upper', EMAIL_UPPER_ALL], ['upper local', EMAIL_UPPER_LOCAL]] as [string, string][]) {
       const r = await send(`write ${email} today.`);
-      expect(r.sent).not.toBeNull();
-      expect(r.sent ?? '').not.toContain(email);
+      expect(r.sent, label).not.toBeNull();
+      expect(r.sent ?? '', label).not.toContain(email);
     }
   });
 
-  // Known leak: an email with an upper-case domain and lower-case local part reaches the relay in clear.
-  it.fails('leaves an email with an upper-case domain in clear', async () => {
+  it('masks an email with an upper-case domain', async () => {
     const r = await send(`write ${EMAIL_UPPER_DOMAIN} today.`);
     expect(r.sent).not.toBeNull();
     expect(r.sent ?? '').not.toContain(EMAIL_UPPER_DOMAIN);
   });
 
-  // Known leak: a PAN-like code is not a personal-number run and reaches the relay in clear.
-  it.fails('leaves a PAN-like code in clear', async () => {
+  it('masks emails with a subdomain, with or without a plus tag', async () => {
+    for (const [label, email] of [['subdomain', EMAIL_SUBDOMAIN], ['subdomain with plus tag', EMAIL_SUBDOMAIN_PLUS]] as [string, string][]) {
+      const r = await send(`write ${email} today.`);
+      expect(r.sent, label).not.toBeNull();
+      expect(r.sent ?? '', label).not.toContain(email);
+    }
+  });
+
+  it('masks a PAN-like code', async () => {
     for (const pan of [PAN, PAN_SPACED, PAN_LOWER]) {
       const r = await send(`Code ${pan} is recorded.`);
-      expect(r.sent).not.toBeNull();
-      expect(r.sent ?? '').not.toContain(pan);
+      expect(r.sent, pan).not.toBeNull();
+      expect(r.sent ?? '', pan).not.toContain(pan);
+    }
+  });
+
+  it('leaves section numbers, dates, amounts and case numbers in clear', async () => {
+    for (const clear of ['Section 138', '12/03/2026', 'Rs. 1,50,000', 'Writ Petition No. 1234 of 2026']) {
+      const r = await send(`The order records ${clear} in the application.`);
+      expect(r.sent, clear).not.toBeNull();
+      expect(answerIn(r.sent), clear).toContain(clear);
+    }
+  });
+
+  it('hides the same email, PAN and phone forms in a fact on the facts path', async () => {
+    const facts = `Write to ${EMAIL_SUBDOMAIN} or call (${LAT_PHONE.slice(0, 3)}) ${LAT_PHONE.slice(3, 5)} ${LAT_PHONE.slice(5)} about ${PAN}.`;
+    const r = await send('No further answer.', { factText: facts });
+    expect(r.sent).not.toBeNull();
+    const raw = r.sent ?? '';
+    for (const secret of [EMAIL_SUBDOMAIN, `(${LAT_PHONE.slice(0, 3)}) ${LAT_PHONE.slice(3, 5)} ${LAT_PHONE.slice(5)}`, PAN]) {
+      expect(raw, secret).not.toContain(secret);
     }
   });
 });

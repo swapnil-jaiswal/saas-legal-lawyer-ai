@@ -1302,35 +1302,55 @@ const legalNumberAt = (text: string, at: number, match: string): boolean => {
   return false;
 };
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gu;
+// A ten-digit mobile number whose digits may be split by brackets, spaces, dots or dashes anywhere, with or without
+// a +91/0091/0 prefix: "(987) 654 3210", "98765 (43210)", "(9876) 543 210", "98765.43210".
+const MIXED_PHONE = new RegExp(
+  '(?<![\\d\\p{L}+])(?:(?:\\+|00)?91[ .()\\[\\]-]{0,3}(?:\\(?0\\)?[ .()\\[\\]-]{0,3})?|\\(?0\\)?[ .()\\[\\]-]{0,3})?'
+  + '\\d(?:[ .()\\[\\]-]{0,3}\\d){9}(?![\\d\\p{L}])', 'gu');
+// An Indian PAN: five letters, four digits and one letter, any case, with optional spaces or dashes between groups.
+const PAN_LIKE = /(?<![\p{L}\d])[A-Za-z]{5}[ .-]?\d{4}[ .-]?[A-Za-z](?![\p{L}\d])/gu;
 const plainNumbers = (text: string): string => plainSeparators(text).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
 
 interface PersonalRun { raw: string; digits: string | null; start: number }
-// The phone-like, Aadhaar-like and slash-grouped mobile runs that are not a legal number, as typed and as digits. A
+// The phone-like, Aadhaar-like, bracketed phone and PAN runs that are not a legal number, as typed and as digits. A
 // slash-grouped run needs a group of three digits or more: a section list of two-digit numbers is not a telephone.
 const personalRunsOf = (text: string): PersonalRun[] => {
   const plain = plainNumbers(text);
   const spans: { start: number; end: number }[] = [];
   const found: PersonalRun[] = [];
-  const add = (match: RegExpMatchArray): void => {
-    const raw = (match[0] ?? '').trim();
-    const digits = raw.replace(/\D/gu, '');
-    const at = match.index ?? 0;
-    if (digits.length >= 10 && !legalNumberAt(plain, at, raw)) found.push({ raw, digits, start: at });
+  const add = (raw: string, at: number, legal: boolean = true): void => {
+    const text = raw.trim();
+    const digits = text.replace(/\D/gu, '');
+    if (text === '' || digits.length < 10 || found.some((run) => run.raw === text && run.start === at)) return;
+    if (legal && legalNumberAt(plain, at, text)) return;
+    found.push({ raw: text, digits, start: at });
   };
   for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
     const at = match.index ?? 0;
     spans.push({ start: at, end: at + match[0].length });
-    add(match);
+    add(match[0] ?? '', at);
   }
   for (const match of plain.matchAll(new RegExp(PHONE_LIKE.source, 'g'))) {
     const at = match.index ?? 0;
     if (insideSpan(spans, at, at + match[0].length)) continue;
-    add(match);
+    add(match[0] ?? '', at);
+  }
+  for (const match of plain.matchAll(new RegExp(MIXED_PHONE.source, 'gu'))) {
+    const at = match.index ?? 0;
+    const raw = (match[0] ?? '').replace(/[ .()\[\]-]+$/u, '');
+    if (insideSpan(spans, at, at + raw.length)) continue;
+    add(raw, at);
   }
   for (const match of plain.matchAll(new RegExp(SLASH_MOBILE.source, 'g'))) {
     const at = match.index ?? 0;
     if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, at + match[0].length)) continue;
-    add(match);
+    add(match[0] ?? '', at);
+  }
+  for (const match of plain.matchAll(new RegExp(PAN_LIKE.source, 'gu'))) {
+    const at = match.index ?? 0;
+    const raw = (match[0] ?? '').trim();
+    if (raw === '' || found.some((run) => run.raw === raw)) continue;
+    found.push({ raw, digits: raw.replace(/\D/gu, ''), start: at });
   }
   return found;
 };

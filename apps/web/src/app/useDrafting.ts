@@ -534,7 +534,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     const mapForType = chosenDocType ?? basedOn.docTypeId;
     const personalMap = mapForType !== undefined && !V1_DOC_TYPES.includes(mapForType)
-      ? withDocAnswerHidden(map, definition, basedOn.docAnswers) : map;
+      ? withDocAnswerHidden(map, definition, basedOn.docAnswers, basedOn.facts) : map;
     let request: ReturnType<typeof requestOf>;
     try {
       request = requestOf(basedOn, sectionId, instruction);
@@ -611,7 +611,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     const sendType = chosenDocType ?? currentMatter.docTypeId;
     const personalMap = sendType !== undefined && !V1_DOC_TYPES.includes(sendType)
-      ? withDocAnswerHidden(map, definitionFor(sendType), currentMatter.docAnswers) : map;
+      ? withDocAnswerHidden(map, definitionFor(sendType), currentMatter.docAnswers, currentMatter.facts) : map;
     let request;
     try {
       request = requestOf(currentMatter, sending.sectionId, sending.instruction);
