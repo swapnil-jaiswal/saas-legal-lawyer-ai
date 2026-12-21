@@ -143,12 +143,16 @@ function checkPayload(payload: unknown): BackupPayload {
   const titles = duplicateDraftTitles(payload.drafts as unknown as DraftRecord[])
   if (titles !== null) throw duplicateDraftRefusal(titles)
   // Settings travel with the file, optional so older backups open as before. The report order is cleaned when it is
-  // restored; a settings block that is not an object, or a report order that is not a list of text, is damaged.
+  // restored. Like the defect checks, a damaged optional settings block (not an object) or report order (not a list
+  // of text) is dropped on its own: the drafts and every other field are still worth restoring.
   if (payload.settings !== undefined) {
-    if (!isPlainObject(payload.settings)) fail('bad_format', unreadable)
-    const reportOrder = payload.settings.reportOrder
-    if (reportOrder !== undefined && (!Array.isArray(reportOrder) || reportOrder.some((entry) => typeof entry !== 'string'))) {
-      fail('bad_format', unreadable)
+    if (!isPlainObject(payload.settings)) {
+      delete payload.settings
+    } else {
+      const reportOrder = payload.settings.reportOrder
+      if (reportOrder !== undefined && (!Array.isArray(reportOrder) || reportOrder.some((entry) => typeof entry !== 'string'))) {
+        delete payload.settings.reportOrder
+      }
     }
   }
   return payload as unknown as BackupPayload
