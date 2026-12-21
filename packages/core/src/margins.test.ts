@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyMarginOverride, defaultMarginInches, inchesToMm, marginRangeProblem, marginRoomProblem, mmToInches,
-  overrideToMm, readMarginOverride, validateMarginOverride,
+  overrideToMm, parseMarginText, readMarginOverride, validateMarginOverride, marginsForDocument,
+  withDocumentMargins,
 } from './margins'
 import type { MarginOverride } from './margins'
 import { validateMeta } from './drafts'
@@ -32,14 +33,15 @@ describe('margin override units and defaults', () => {
   })
 })
 
-// Decision: the override range is aligned with the page-settings margin range 0 to 80 mm, so a template with 0 or
-// 80 mm margins reads as valid and the 80 mm edge is 3.15 inches as the field displays it.
-describe('margin validation: 0 to 3.15 inches (0 to 80 mm) each', () => {
+// Decision (review n21, Opus 2 and Sol 5 follow-up): the accepted range is 0.25 to 3 inches a side, as the DraftMeta
+// type always documented. The older 0 to 3.15 inch range let two 3 inch sides print on a page the screen had dropped.
+describe('margin validation: 0.25 to 3 inches each', () => {
   it('accepts the inclusive bounds and rejects just outside them', () => {
-    expect(readMarginOverride({ topIn: 0, bottomIn: 3.15, leftIn: 1, rightIn: 2 })).toEqual(
-      { topIn: 0, bottomIn: 3.15, leftIn: 1, rightIn: 2 })
-    expect(readMarginOverride({ topIn: -0.01, bottomIn: 1, leftIn: 1, rightIn: 1 })).toBeNull()
-    expect(readMarginOverride({ topIn: 1, bottomIn: 3.16, leftIn: 1, rightIn: 1 })).toBeNull()
+    expect(readMarginOverride({ topIn: 0.25, bottomIn: 3, leftIn: 1, rightIn: 2 })).toEqual(
+      { topIn: 0.25, bottomIn: 3, leftIn: 1, rightIn: 2 })
+    expect(readMarginOverride({ topIn: 0.24, bottomIn: 1, leftIn: 1, rightIn: 1 })).toBeNull()
+    expect(readMarginOverride({ topIn: 0, bottomIn: 1, leftIn: 1, rightIn: 1 })).toBeNull()
+    expect(readMarginOverride({ topIn: 1, bottomIn: 3.01, leftIn: 1, rightIn: 1 })).toBeNull()
     expect(readMarginOverride({ topIn: 1, bottomIn: 1, leftIn: 1, rightIn: 1.5 })).toEqual(
       { topIn: 1, bottomIn: 1, leftIn: 1, rightIn: 1.5 })
   })
@@ -50,9 +52,10 @@ describe('margin validation: 0 to 3.15 inches (0 to 80 mm) each', () => {
       { topIn: '1', bottomIn: 1, leftIn: 1, rightIn: 1 }]) {
       expect(readMarginOverride(raw)).toBeNull()
     }
-    expect(marginRangeProblem(0)).toBeNull()
+    expect(marginRangeProblem(0)).toBe('too_small')
     expect(marginRangeProblem(0.25)).toBeNull()
-    expect(marginRangeProblem(3.15)).toBeNull()
+    expect(marginRangeProblem(3)).toBeNull()
+    expect(marginRangeProblem(3.15)).toBe('too_large')
     expect(marginRangeProblem(-0.1)).toBe('too_small')
     expect(marginRangeProblem(3.16)).toBe('too_large')
     expect(marginRangeProblem('x')).toBe('not_a_number')
@@ -64,6 +67,23 @@ describe('margin validation: 0 to 3.15 inches (0 to 80 mm) each', () => {
     expect(validateMarginOverride({ topIn: -0.5, bottomIn: 4, leftIn: 1, rightIn: 'x' })).toEqual([
       'margins.topIn too_small', 'margins.bottomIn too_large', 'margins.rightIn not_a_number',
     ])
+  })
+})
+
+describe('margin text: a comma is a decimal separator', () => {
+  it('reads dot and comma decimals alike and refuses everything else', () => {
+    expect(parseMarginText('1.5')).toBe(1.5)
+    expect(parseMarginText('1,5')).toBe(1.5)
+    expect(parseMarginText(' 0,25 ')).toBe(0.25)
+    expect(parseMarginText(',5')).toBe(0.5)
+    expect(parseMarginText('2,')).toBe(2)
+    expect(parseMarginText('3')).toBe(3)
+    for (const bad of ['', ' ', '1,5,0', '1.5,2', '1,5.2', '1..5', '1,,5', '-1', '1e2', '+1', '2 mm', 'x', '1.000,5']) {
+      expect(parseMarginText(bad)).toBeNull()
+    }
+    // A value that parses is still range-checked by the caller: the comma changes the spelling, not the range.
+    expect(marginRangeProblem(parseMarginText('3,5'))).toBe('too_large')
+    expect(marginRangeProblem(parseMarginText('0,2'))).toBe('too_small')
   })
 })
 
@@ -117,5 +137,78 @@ describe('DraftMeta carries the margins like paperSize', () => {
     expect(validateMeta({ ...baseMeta(), margins: VALID })).toEqual([])
     expect(validateMeta({ ...baseMeta(), margins: { topIn: -0.1, bottomIn: 1, leftIn: 1, rightIn: 1 } }))
       .toEqual(['margins.topIn too_small'])
+  })
+
+  // A draft saved by an earlier build with 0 to 3.15 inches must still open, never be refused as damaged. It is read
+  // as no override (readMarginOverride), so the file prints with the template margins and the screen shows them.
+  it('still loads a draft stored with the earlier 0 to 3.15 inch range, and reads it as no override', () => {
+    const old = { topIn: 0, bottomIn: 3.15, leftIn: 0.1, rightIn: 3.1 }
+    expect(validateMeta({ ...baseMeta(), margins: old })).toEqual([])
+    expect(readMarginOverride(old)).toBeNull()
+  })
+})
+
+// Review n21, Sol 7: petition and stay application each keep their own margins in one draft.
+describe('margins kept per document', () => {
+  const OTHER: MarginOverride = { topIn: 2, bottomIn: 2, leftIn: 2, rightIn: 2 }
+
+  it('reads nothing for a draft that has no margins at all', () => {
+    expect(marginsForDocument({}, 'petition')).toBeNull()
+    expect(marginsForDocument({}, 'stay')).toBeNull()
+  })
+
+  it('applies the one shared value of an old draft to every document', () => {
+    expect(marginsForDocument({ margins: VALID }, 'petition')).toEqual(VALID)
+    expect(marginsForDocument({ margins: VALID }, 'stay')).toEqual(VALID)
+  })
+
+  it('keeps a change to one document off the other, whether or not the draft held a shared value', () => {
+    const fresh = withDocumentMargins({}, 'stay', OTHER)
+    expect(marginsForDocument(fresh, 'stay')).toEqual(OTHER)
+    expect(marginsForDocument(fresh, 'petition')).toBeNull()
+    const old = withDocumentMargins({ margins: VALID }, 'stay', OTHER)
+    expect(marginsForDocument(old, 'stay')).toEqual(OTHER)
+    expect(marginsForDocument(old, 'petition')).toEqual(VALID)
+  })
+
+  it('resets one document to the court default without touching the other', () => {
+    const both = withDocumentMargins(withDocumentMargins({}, 'petition', VALID), 'stay', OTHER)
+    const reset = withDocumentMargins(both, 'stay', null)
+    expect(marginsForDocument(reset, 'stay')).toBeNull()
+    expect(marginsForDocument(reset, 'petition')).toEqual(VALID)
+    // Reset on a draft that held the old shared value must not bring that value back for the reset document.
+    const old = withDocumentMargins({ margins: VALID }, 'petition', null)
+    expect(marginsForDocument(old, 'petition')).toBeNull()
+    expect(marginsForDocument(old, 'stay')).toEqual(VALID)
+    // With nothing left to hide, a reset leaves no entry behind.
+    expect(withDocumentMargins(withDocumentMargins({}, 'stay', OTHER), 'stay', null)).toEqual({})
+  })
+
+  it('does not change its input and copies the override it stores', () => {
+    const input = { margins: VALID }
+    const before = JSON.stringify(input)
+    const next = withDocumentMargins(input, 'stay', OTHER)
+    expect(JSON.stringify(input)).toBe(before)
+    expect(next.marginsByDoc?.stay).not.toBe(OTHER)
+  })
+
+  it('reads a damaged or hostile entry as no override, and never through the prototype', () => {
+    expect(marginsForDocument({ marginsByDoc: { stay: { topIn: 'x' } as never } }, 'stay')).toBeNull()
+    expect(marginsForDocument({ marginsByDoc: {} }, 'toString')).toBeNull()
+    expect(marginsForDocument({ marginsByDoc: {} }, '__proto__')).toBeNull()
+    expect(marginsForDocument({ marginsByDoc: null as never, margins: VALID }, 'stay')).toEqual(VALID)
+  })
+
+  it('validates marginsByDoc on the draft meta without echoing a key or a value', () => {
+    const meta: DraftMeta = {
+      id: 'd1', title: 'Invented draft', status: 'in_progress', dueDate: null, urgent: false, nextDate: null,
+      orderNote: '', paperSize: 'A4', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+      versions: { dev: 1 }, revision: 1, deleted: false,
+    }
+    expect(validateMeta({ ...meta, marginsByDoc: { petition: VALID, stay: null } })).toEqual([])
+    expect(validateMeta({ ...meta, marginsByDoc: { stay: { topIn: -1, bottomIn: 1, leftIn: 1, rightIn: 1 } } }))
+      .toEqual(['marginsByDoc entry: margins.topIn too_small'])
+    expect(validateMeta({ ...meta, marginsByDoc: [] as never })).toEqual(['marginsByDoc is not an object'])
+    expect(validateMeta({ ...meta, marginsByDoc: 'x' as never })).toEqual(['marginsByDoc is not an object'])
   })
 })

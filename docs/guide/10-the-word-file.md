@@ -29,7 +29,7 @@ Changing either one changes only the file in your hand. The matter is untouched.
 
 ## Margins
 
-Below the paper size you can set the four margins for this file only. The panel is headed Margins (inches), with fields for Top, Bottom, Left and Right. Each field starts on the value the court format uses. Type a value between 0 and 3.15 inches. A value outside that range is named beside its field and nothing is saved with it.
+Below the paper size you can set the four margins for this file only. The panel is headed Margins (inches), with fields for Top, Bottom, Left and Right. Each field starts on the value the court format uses. Type a value between 0.25 and 3 inches; a comma works as the decimal separator, so 1,5 means 1.5. A value outside that range is named beside its field and nothing is saved with it.
 
 A margin you change is kept with the draft. To go back to the court format, press Reset to court default. If your margins leave too little room for the text, the file prints with the margins from the page settings and the stage says so. If a change cannot be saved, a line says the draft still prints with the last margins saved.
 

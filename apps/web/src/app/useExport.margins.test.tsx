@@ -104,4 +104,33 @@ describe('useExport margin defaults and override', () => {
     expect(result.current.template?.margins.leftMm).toBe(shipped().margins.leftMm);
     expect(result.current.pageNotes.length).toBeGreaterThan(0);
   });
+  // Review n21 finding 2 (Opus) and 5 (Sol): the file must print exactly what the screen reports. An override the
+  // screen reports as dropped must not reach the build, so the Word file cannot disagree with its own page note.
+  it('builds with no margins at all when the screen reports the override as dropped', async () => {
+    const { seen, steps } = capture();
+    const { result } = mount(withOwn({}), steps);
+    act(() => { result.current.onMargins({ ...result.current.marginDefaults!, leftIn: 3, rightIn: 3 }); });
+    expect(result.current.pageNotes.length).toBeGreaterThan(0);
+    await act(async () => { result.current.onExport(); });
+    await waitFor(() => { expect(result.current.lastExportAt).toBe(NOW); });
+    expect(seen.build).toBeDefined();
+    expect(seen.build?.margins).toBeUndefined();
+    expect(seen.build?.template.margins.leftMm).toBe(shipped().margins.leftMm);
+    expect(seen.build?.template.margins.rightMm).toBe(shipped().margins.rightMm);
+  });
+
+  it('builds with exactly the effective margins of the template when the override is accepted', async () => {
+    const { seen, steps } = capture();
+    const { result } = mount(withOwn({}), steps);
+    act(() => { result.current.onMargins({ ...result.current.marginDefaults!, leftIn: 2 }); });
+    await act(async () => { result.current.onExport(); });
+    await waitFor(() => { expect(result.current.lastExportAt).toBe(NOW); });
+    const effective = seen.build?.template.margins;
+    expect(effective).toMatchObject({ leftMm: 50.8, topMm: 20 });
+    // The unchanged sides keep the template's exact millimetres; they are not re-converted through inches.
+    expect(seen.build?.margins).toEqual({
+      topMm: effective?.topMm, bottomMm: effective?.bottomMm, leftMm: effective?.leftMm, rightMm: effective?.rightMm,
+    });
+    expect(seen.build?.margins?.rightMm).toBe(shipped().margins.rightMm);
+  });
 });

@@ -34,7 +34,10 @@ const HOSTILE_TEXT: readonly { name: string; text: string }[] = [
   { name: 'mixed-case In', text: '2 In' },
   { name: 'mixed-case mm', text: '2 mm' },
   { name: 'cm', text: '2cm' },
-  { name: 'comma decimal', text: '1,5' },
+  // '1,5' is a valid decimal since review n21 (comma accepted); malformed comma texts stay hostile.
+  { name: 'comma and dot', text: '1,5.2' },
+  { name: 'doubled comma', text: '1,,5' },
+  { name: 'thousands separator', text: '1.000,5' },
   { name: 'two dots', text: '1..5' },
   { name: 'three comma fields', text: '1,5,0' },
   { name: 'negative', text: '-1' },
@@ -75,7 +78,7 @@ describe('hostile margin field text', () => {
     const onMargins = vi.fn();
     render(<MarginFields value={null} defaults={DEFAULTS} onMargins={onMargins} />);
     const ok: readonly [string, number][] = [
-      ['0.25', 0.25], ['0.2499', 0.2499], ['3', 3], ['3.0001', 3.0001], ['3.15', 3.15], ['0', 0],
+      ['0.25', 0.25], ['3', 3], ['1,25', 1.25], ['0,25', 0.25], [',5', 0.5], ['2,', 2],
       ['.5', 0.5], ['1.', 1], [' 1.25 ', 1.25], ['\u00A01.25\u00A0', 1.25],
     ];
     for (const [text, value] of ok) {
@@ -84,7 +87,7 @@ describe('hostile margin field text', () => {
       expect(field('Top')).toHaveAttribute('aria-invalid', 'false');
       expect(onMargins).toHaveBeenLastCalledWith({ ...DEFAULTS, topIn: value });
     }
-    const bad = ['-0.0001', '-1', '3.1501', '3.16', '4', '1..5', '1,5', '2 CM', '2 In', '2 mm',
+    const bad = ['0', '0.2499', '3.0001', '3.15', '-0.0001', '-1', '3.1501', '3.16', '4', '1..5', '1,5,0', '1,,5', '1.000,5', '2 CM', '2 In', '2 mm',
       '6.35 mm', '0.635 cm', '0.25 in', '3 in', '76.2 mm', '7.62 cm', '0.25in', '3mm'];
     for (const text of bad) {
       onMargins.mockClear();

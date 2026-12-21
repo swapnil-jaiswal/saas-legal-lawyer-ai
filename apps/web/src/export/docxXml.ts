@@ -7,6 +7,7 @@ import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocRun, DocTable } 
 import type { DraftLanguageSettings } from '@arzi/core/signaturesNext';
 import { HINDI_SETTINGS_DATA, parseLanguageSettings } from '@arzi/core/draftLanguage';
 import { definitionFor } from '@arzi/core/buildDocument';
+import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM } from '@arzi/core/pageFormat';
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -572,11 +573,21 @@ function paperSpec(doc: CaseDocument, t: CourtTemplateV1): PaperSpec | null {
     ?? null;
 }
 
-// The margins this file prints with: the document's own override (in mm) when it carries one, else the template's.
-// With no override the template's object is returned untouched, so nothing of the file changes.
-function pageMargins(doc: CaseDocument, t: CourtTemplateV1): CourtTemplateV1['margins'] {
+// The margins this file prints with: the document's own override (in mm) when it carries one and the text still has
+// room on the paper, else the template's. The page screen already drops an override that leaves too little room, so
+// this is the last gate: whatever reaches here that fails the same room rule is ignored rather than written, so the
+// file never disagrees with the page note. With no override the template's object is returned untouched.
+function pageMargins(doc: CaseDocument, t: CourtTemplateV1, spec: PaperSpec | null): CourtTemplateV1['margins'] {
   if (doc.margins === undefined) return t.margins;
-  return { ...t.margins, ...doc.margins };
+  const merged = { ...t.margins, ...doc.margins };
+  const sides = [merged.topMm, merged.bottomMm, merged.leftMm, merged.rightMm];
+  if (!sides.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) return t.margins;
+  if (spec !== null) {
+    const round2 = (n: number): number => Math.round(n * 100) / 100;
+    if (round2(spec.widthMm - merged.leftMm - merged.rightMm) < MIN_TEXT_WIDTH_MM) return t.margins;
+    if (round2(spec.heightMm - merged.topMm - merged.bottomMm) < MIN_TEXT_HEIGHT_MM) return t.margins;
+  }
+  return merged;
 }
 
 // ECMA-376 asks every page margin element for a gutter, whether or not the template sets one. The template as shipped
@@ -596,7 +607,7 @@ function sectPrXml(doc: CaseDocument, t: CourtTemplateV1, references: readonly s
   const type = settings.continuous ? '<w:type w:val="continuous"/>' : '';
   const pgSz = spec === null ? '' : `<w:pgSz${attr('w:w', twips(spec.widthMm))}${attr('w:h', twips(spec.heightMm))}`
     + `${spec.widthMm > spec.heightMm ? ' w:orient="landscape"' : ''}/>`;
-  const m = pageMargins(doc, t);
+  const m = pageMargins(doc, t, spec);
   const pgMar = `<w:pgMar${attr('w:top', twips(m.topMm))}${attr('w:right', twips(m.rightMm))}`
     + `${attr('w:bottom', twips(m.bottomMm))}${attr('w:left', twips(m.leftMm))}`
     + `${attr('w:header', twips(m.headerMm))}${attr('w:footer', twips(m.footerMm))}`
@@ -768,7 +779,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
     }
   }
   const spec = paperSpec(doc, t);
-  const pageMar = pageMargins(doc, t);
+  const pageMar = pageMargins(doc, t, spec);
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(pageMar.leftMm) - twips(pageMar.rightMm);
   const memo = classifyMemoParties(doc);
   const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc),

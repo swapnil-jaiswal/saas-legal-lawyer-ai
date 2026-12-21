@@ -21,7 +21,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.margin_left': { en: 'Left', hi: 'बाएँ' },
   'export_panel.margin_right': { en: 'Right', hi: 'दाएँ' },
   'export_panel.margin_reset': { en: 'Reset to court default', hi: 'न्यायालय के डिफ़ॉल्ट पर लौटें' },
-  'export_panel.margin_range': { en: 'Enter 0 to 3.15 inches.', hi: '0 से 3.15 इंच तक दर्ज करें।' },
+  'export_panel.margin_range': { en: 'Enter 0.25 to 3 inches.', hi: '0.25 से 3 इंच तक दर्ज करें।' },
   'export_panel.margin_dropped': {
     en: 'The margins you entered leave too little room for the text, so the file prints with the margins from the page settings.',
     hi: 'आपके दर्ज किए हाशिए पाठ के लिए बहुत कम जगह छोड़ते हैं, इसलिए फ़ाइल पृष्ठ सेटिंग के हाशियों से छपेगी।',

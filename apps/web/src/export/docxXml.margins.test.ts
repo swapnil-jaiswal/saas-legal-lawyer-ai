@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDocxParts } from './docxXml';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import type { CaseDocument } from '@arzi/core/document';
-import { overrideToMm } from '@arzi/core/margins';
+import { marginsForDocument, overrideToMm, withDocumentMargins } from '@arzi/core/margins';
 
 // Made-up template: invented values only, no court facts.
 const template = (): CourtTemplateV1 => ({
@@ -84,5 +84,42 @@ describe('docxXml margin override', () => {
     const explicit = buildDocxParts({ ...doc(), margins: undefined }, t);
     expect([...plain.keys()]).toEqual([...explicit.keys()]);
     for (const [name, xml] of plain) expect(explicit.get(name)).toBe(xml);
+  });
+  // Review n21 finding 5 (Sol): the writer is the last gate. Margins that leave less than the minimum text room on
+  // the paper never reach pgMar; the template's own margins are written instead and the grid follows them.
+  it('ignores a document margin that leaves too little text width and writes the template margins', () => {
+    const t = template();
+    // 76.2 mm on both sides of a 203 mm page leaves 50.6 mm, below the 60 mm minimum.
+    const parts = buildDocxParts(doc({ topMm: 31, bottomMm: 22, leftMm: 76.2, rightMm: 76.2 }), t);
+    expect(pgMar(parts)).toBe(`<w:pgMar w:top="${tw(31)}" w:right="${tw(19)}" w:bottom="${tw(22)}" w:left="${tw(37.5)}"`
+      + ` w:header="${tw(11)}" w:footer="${tw(9)}" w:gutter="0"/>`);
+    expect(gridTotal(parts)).toBe(tw(203) - tw(37.5) - tw(19));
+  });
+
+  it('ignores a document margin that leaves too little text height or is not a usable number', () => {
+    const t = template();
+    const plain = pgMar(buildDocxParts(doc(), t));
+    expect(pgMar(buildDocxParts(doc({ topMm: 100, bottomMm: 100, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
+    expect(pgMar(buildDocxParts(doc({ topMm: Number.NaN, bottomMm: 22, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
+    expect(pgMar(buildDocxParts(doc({ topMm: -5, bottomMm: 22, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
+  });
+
+  // Review n21, Sol 7: one petition draft, two papers. The Word XML of each carries only its own margins.
+  it('writes each paper of one draft with its own margins, and an old shared value on both', () => {
+    const t = template();
+    const petition = { topIn: 1.25, bottomIn: 1, leftIn: 1.5, rightIn: 0.75 };
+    const stay = { topIn: 2, bottomIn: 2, leftIn: 2, rightIn: 2 };
+    const stored = withDocumentMargins(withDocumentMargins({}, 'petition', petition), 'stay', stay);
+    const xmlFor = (store: Parameters<typeof marginsForDocument>[0], id: 'petition' | 'stay'): string => {
+      const own = marginsForDocument(store, id);
+      return pgMar(buildDocxParts(doc(own === null ? undefined : overrideToMm(own)), t));
+    };
+    expect(xmlFor(stored, 'petition')).toContain(`w:left="${tw(38.1)}"`);
+    expect(xmlFor(stored, 'stay')).toContain(`w:left="${tw(50.8)}"`);
+    expect(xmlFor(stored, 'stay')).toContain(`w:top="${tw(50.8)}"`);
+    expect(xmlFor(stored, 'petition')).not.toBe(xmlFor(stored, 'stay'));
+    const legacy = { margins: petition };
+    expect(xmlFor(legacy, 'petition')).toBe(xmlFor(legacy, 'stay'));
+    expect(xmlFor(legacy, 'stay')).toContain(`w:left="${tw(38.1)}"`);
   });
 });

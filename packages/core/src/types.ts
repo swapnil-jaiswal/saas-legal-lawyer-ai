@@ -17,7 +17,11 @@ export interface DraftMeta {
   paperSize: PaperSize;
   // Per-document margin override, entered in inches (0.25 to 3 each), stored beside paperSize with the draft.
   // Absent means the court template's own margins and exports byte for byte as before.
+  // Written by builds from before each document had its own margins: one value for every document of the draft.
+  // It is still read, as the value of any document that has no entry in marginsByDoc, and is never rewritten.
   margins?: import('./margins').MarginOverride;
+  // Margins by document id (petition, stay, ...), each 0.25 to 3 inches. null means that document uses the court default.
+  marginsByDoc?: Record<string, import('./margins').MarginOverride | null>;
   // The kind of filing this draft is, and the court it names. Both are optional: a record stored before document
   // types existed holds neither and is a version 1 petition, so it validates, merges, syncs and backs up as before.
   docType?: string;             // a DocTypeId; absent means the version 1 petition

@@ -6,10 +6,13 @@ import type { PaperSize } from './types'
 import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM } from './pageFormat'
 
 export const MM_PER_INCH = 25.4
-// Decision: the range matches the page-settings margin range of 0 to 80 mm, so a template with 0 or 80 mm margins
-// reads as valid here. 80 mm is 3.15 inches at the thousandth the inch field shows.
-export const MARGIN_MIN_IN = 0
-export const MARGIN_MAX_IN = 3.15
+// Decision (review n21): a margin the advocate enters is 0.25 to 3 inches a side. The earlier range of 0 to 3.15
+// inches (the page-settings range of 0 to 80 mm) let two 3.15 inch sides leave no text room; it stays only as the
+// range a stored draft may hold (STORED_MAX_IN below) so a draft saved by an earlier build still opens.
+export const MARGIN_MIN_IN = 0.25
+export const MARGIN_MAX_IN = 3
+const STORED_MIN_IN = 0
+const STORED_MAX_IN = 3.15
 export const MARGIN_SOURCE = 'Margins chosen by the advocate' as const
 
 export interface MarginOverride {
@@ -49,7 +52,7 @@ export const defaultMarginInches = (template: Pick<CourtTemplateV1, 'margins'>):
   rightIn: mmToInches(template.margins.rightMm),
 })
 
-/** null when the value is usable, else the problem code. Range is 0 to 3.15 inches inclusive (0 to 80 mm). */
+/** null when the value is usable, else the problem code. Range is 0.25 to 3 inches inclusive. */
 export const marginRangeProblem = (value: unknown): 'not_a_number' | 'too_small' | 'too_large' | null => {
   if (!isNum(value)) return 'not_a_number'
   if (value < MARGIN_MIN_IN) return 'too_small'
@@ -57,12 +60,27 @@ export const marginRangeProblem = (value: unknown): 'not_a_number' | 'too_small'
   return null
 }
 
-/** Every fault of a stored override, naming paths only, never values. Empty when usable. */
+/**
+ * Text typed in a margin field to inches, or null when it is not a plain decimal. A comma is a decimal separator,
+ * so "1,5" is 1.5; one separator at most, digits only, no sign, exponent or unit. The range is not checked here.
+ */
+export const parseMarginText = (text: string): number | null => {
+  const trimmed = text.trim()
+  if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(trimmed)) return null
+  const n = Number(trimmed.replace(',', '.'))
+  return Number.isFinite(n) ? n : null
+}
+
+/**
+ * Every fault of a stored override, naming paths only, never values. Empty when usable. A stored draft may hold the
+ * earlier range of 0 to 3.15 inches so it still opens; readMarginOverride reads such a value as no override.
+ */
 export const validateMarginOverride = (raw: unknown): string[] => {
   if (!isObj(raw)) return ['margins is not an object']
   const errors: string[] = []
   for (const key of MARGIN_OVERRIDE_KEYS) {
-    const problem = marginRangeProblem(raw[key])
+    const value = raw[key]
+    const problem = !isNum(value) ? 'not_a_number' : value < STORED_MIN_IN ? 'too_small' : value > STORED_MAX_IN ? 'too_large' : null
     if (problem !== null) errors.push(`margins.${key} ${problem}`)
   }
   return errors
@@ -136,4 +154,40 @@ export function applyMarginOverride<T extends CourtTemplateV1>(template: T, over
   }
   copy.provenance = provenance
   return copy
+}
+
+/**
+ * Where a draft keeps its margins. `margins` is the one value shared by both papers, written by builds before each
+ * document had its own; `marginsByDoc` holds one entry per document id (petition, stay, ...). An entry of null means
+ * "this document uses the court default", which hides the shared value for that document alone.
+ */
+export interface MarginStore {
+  margins?: MarginOverride
+  marginsByDoc?: Record<string, MarginOverride | null>
+}
+
+const has = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key)
+
+/** The accepted override of one document: its own entry if it has one, else the old shared value, else null. */
+export const marginsForDocument = (store: MarginStore, documentId: string): MarginOverride | null => {
+  const byDoc = store.marginsByDoc
+  if (isObj(byDoc) && has(byDoc, documentId)) return readMarginOverride(byDoc[documentId])
+  return readMarginOverride(store.margins)
+}
+
+/**
+ * The store after one document's margins change, as a new object. The other documents read exactly what they read
+ * before, including an old shared value, which is left where it is. null resets this document to the court default.
+ */
+export const withDocumentMargins = (store: MarginStore, documentId: string, next: MarginOverride | null): MarginStore => {
+  const entries: [string, MarginOverride | null][] = isObj(store.marginsByDoc)
+    ? Object.entries(store.marginsByDoc).filter(([key]) => key !== documentId) as [string, MarginOverride | null][]
+    : []
+  // A reset only needs an entry when the shared value would otherwise come back for this document.
+  if (next !== null) entries.push([documentId, { ...next }])
+  else if (store.margins !== undefined) entries.push([documentId, null])
+  const out: MarginStore = {}
+  if (store.margins !== undefined) out.margins = store.margins
+  if (entries.length > 0) out.marginsByDoc = Object.fromEntries(entries)
+  return out
 }
