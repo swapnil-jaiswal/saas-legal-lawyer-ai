@@ -301,4 +301,13 @@ describe('CapsForm', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(field).toHaveFocus();
   });
+
+  it('never sends a limit nobody touched, even when its stored amount holds a part of a cent', () => {
+    const { onSave } = renderForm({ values: { ...base, perHourMicroUsd: 10_004_000 } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    type('draftsPerDay', '21');
+    openQuestion();
+    confirmQuestion();
+    expect(onSave).toHaveBeenCalledWith({ draftsPerDay: 21 });
+  });
 });

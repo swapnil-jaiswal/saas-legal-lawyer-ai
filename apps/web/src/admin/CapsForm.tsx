@@ -4,7 +4,7 @@
 // most two decimals and turned into micro-USD by digits, never by a floating product. Only changed values are sent,
 // after one question that lists each change. A document limit above the hour limit, or an hour limit above the day
 // limit, warns but may still be saved.
-import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import './CapsForm.css';
 
 export interface CapsValues {
@@ -117,6 +117,7 @@ interface Change {
 export const CapsForm: FC<CapsFormProps> = ({
   who, values, defaults, own, busy, error, onSave, onBackToDefault,
 }) => {
+  const formId = useId();
   const [texts, setTexts] = useState<Record<FieldText, string>>(() => textsFrom(values));
   const [renew, setRenew] = useState<boolean>(values.autoRenew);
   const [asking, setAsking] = useState<Change[] | null>(null);
@@ -159,6 +160,8 @@ export const CapsForm: FC<CapsFormProps> = ({
     draftsPerDay: parseDrafts(texts.draftsPerDay),
   };
 
+  // A field nobody touched is never a change, even when its stored amount holds a part of a cent.
+  const shownTexts = textsFrom(values);
   const changes: Change[] = [];
   const changed: Partial<CapsValues> = {};
   let allValid = true;
@@ -177,7 +180,7 @@ export const CapsForm: FC<CapsFormProps> = ({
       allValid = false;
       continue;
     }
-    if (value !== values[field.name]) {
+    if (value !== values[field.name] && texts[field.name as FieldText] !== shownTexts[field.name as FieldText]) {
       changes.push({
         line: `${field.label}: from ${valueText(field.name, values[field.name])} to ${valueText(field.name, value)}`,
       });
@@ -254,7 +257,7 @@ export const CapsForm: FC<CapsFormProps> = ({
       ) : null}
       <div className="caps-fields">
         {FIELDS.map((field) => {
-          const inputId = `caps-${field.name}`;
+          const inputId = `${formId}-${field.name}`;
           if (field.kind === 'tick') {
             return (
               <div key={field.name} className="caps-field caps-field--tick">
@@ -290,6 +293,7 @@ export const CapsForm: FC<CapsFormProps> = ({
                 value={texts[textKey]}
                 disabled={busy}
                 aria-invalid={fieldError !== null}
+                aria-describedby={fieldError !== null ? `${inputId}-error` : undefined}
                 onChange={(event) => {
                   sendingRef.current = false;
                   hadDialog.current = false;
@@ -299,7 +303,7 @@ export const CapsForm: FC<CapsFormProps> = ({
                 }}
               />
               {fieldError !== null ? (
-                <p className="caps-error" role="alert">{fieldError}</p>
+                <p id={`${inputId}-error`} className="caps-error" role="alert">{fieldError}</p>
               ) : null}
               {sourceBlock(field.name)}
             </div>
