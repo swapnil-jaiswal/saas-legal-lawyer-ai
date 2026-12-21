@@ -108,7 +108,7 @@ A note is one short line about the advocate's court or chamber. Never put a clie
 
 If the text is not allowed, the page says "Plain text on one line, no links, at most 120 characters." and sends nothing.
 
-The note shows under the advocate's email in the list. The box labelled "Find by email" also finds an advocate by words in the note.
+The note shows under the advocate's email in the list. The box labelled "Find by email or note" also finds an advocate by words in the note.
 
 The note is for the admin page only. An advocate never sees it. The action log never shows the note's text. Its row says "changed the note of" and then gives the email.
 

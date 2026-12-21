@@ -111,8 +111,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     pendingRemoveRef.current = null;
   }, [email]);
 
+  const shownEmail = useRef(email);
+  shownEmail.current = email;
   const loadLater = useCallback(async (target: string): Promise<void> => {
-    if (laterClient === undefined) return;
+    // An answer that comes after another advocate was opened must not reload the first one's part here.
+    if (laterClient === undefined || target !== shownEmail.current) return;
     laterSeq.current += 1;
     const seq = laterSeq.current;
     setLaterError(null);
