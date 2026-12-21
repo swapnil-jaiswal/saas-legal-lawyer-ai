@@ -220,7 +220,10 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
   // answer is simply not pushed.
   // Nothing to join at all: asked only when the plan holds no part, because a plan with parts already answers it.
   if (plan.rows.length === 0) push('no_files', 'block')
-  push('missing_file', plan.missing.length > 0 ? 'block' : 'pass')
+  const tickedOrders = Array.isArray(plan.impugnedOrders) ? plan.impugnedOrders : []
+  const filedAnnexures = new Set(plan.rows.map((row) => row.annexureId).filter((id): id is string => typeof id === 'string'))
+  const impugnedUnfiled = tickedOrders.some((one) => !filedAnnexures.has(one.annexureId))
+  push('missing_file', plan.missing.length > 0 || impugnedUnfiled ? 'block' : 'pass')
   push('unmatched_file', plan.unmatched.length > 0 ? 'warn' : 'pass')
   // One PDF per application: a packet with annexures and no principal paper would be a PDF of annexures alone, so it
   // blocks. In single-PDF mode there is no packet of its own and the question is not asked.

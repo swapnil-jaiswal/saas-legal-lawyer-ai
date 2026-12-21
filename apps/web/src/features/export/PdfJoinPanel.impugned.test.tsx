@@ -208,6 +208,38 @@ describe('PdfJoinPanel, the impugned order or decree', () => {
     expect(join).not.toHaveBeenCalled()
   })
 
+  it('blocks in single-PDF mode when the ticked impugned order has no PDF file, with the split mode reason', async () => {
+    const list = [annexure('a1'), annexure('a2', { impugned: true })]
+    const { join } = setup(list, 'first_appeal')
+    await open()
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('main.pdf'))
+    await userEvent.upload(screen.getByLabelText('The file of Annexure a1'), file('a1.pdf'))
+    const button = screen.getByRole('button', { name: 'Make the PDF' }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(true))
+    const reasons = (button.getAttribute('aria-describedby') ?? '').split(' ')
+      .map((key) => document.getElementById(key)?.textContent ?? '')
+    expect(reasons).toContain(pdfJoinWords['pdf_join.make_missing']!.en)
+    fireEvent.click(button)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(join).not.toHaveBeenCalled()
+  })
+
+  it('treats old both-off settings as one joined PDF for an appeal with its ticked order attached', async () => {
+    const list = [annexure('a1'), annexure('a2', { impugned: true })]
+    const { join } = setup(list, 'first_appeal', 'petition', { ...DEFAULTS, oneFile: false, onePerApplication: false })
+    await open()
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('main.pdf'))
+    for (const id of ['a1', 'a2']) await userEvent.upload(screen.getByLabelText(`The file of Annexure ${id}`), file(`${id}.pdf`))
+    const button = screen.getByRole('button', { name: 'Make the PDF' }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    const input = join.mock.calls[0]![0]
+    expect(input.settings.oneFile).toBe(true)
+    expect(input.settings.onePerApplication).toBe(false)
+    expect(input.parts.map((part) => part.key)).toEqual(['main', 'a2', 'a1'])
+  })
+
   it('speaks the impugned block in Hindi', async () => {
     const split: FilingSettings = { ...DEFAULTS, oneFile: false, onePerApplication: true }
     const assigned = [annexure('a1'), annexure('a2', { impugned: true, application: 'condonation_application' })]

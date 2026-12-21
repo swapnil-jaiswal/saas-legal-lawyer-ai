@@ -455,13 +455,15 @@ describe('planApplicationOutputs on one PDF per application', () => {
     const annexures = [annexure('a1', 'Annexure A-1', 'First'), annexure('a2', 'Annexure A-2', 'Second')]
     const rows = [withApp(file('a1', 2, 20), 'stay'), withApp(file('a2', 1, 10), 'main')]
     const plan = planFiling(rows, annexures, split())
-    // Opus #9: with no application document at all, both annexures go to the main PDF and are listed as unassigned.
+    // In one PDF per application an explicit stay assignment keeps its own packet even with no paper, so the
+    // check blocks it instead of moving it silently to the main PDF; the main-packet annexure stays as it was.
     expect(planApplicationOutputs(plan).map((output) => output.rows.map((row) => [row.key, row.firstPage, row.application])))
-      .toEqual([[['a1', 1, 'main'], ['a2', 3, 'main']]])
-    expect(plan.unassigned).toEqual(['a1'])
+      .toEqual([[['a2', 1, 'main']], [['a1', 1, 'stay']]])
+    expect(plan.unassigned).toEqual([])
+    expect(plan.withoutPaper).toEqual(['stay'])
     const outputs = planApplicationOutputs(asGroups(plan, rows))
     expect(outputs.map((output) => output.rows.map((row) => [row.key, row.firstPage, row.application])))
-      .toEqual([[['a1', 1, 'stay']], [['a2', 1, 'main']]])
+      .toEqual([[['a2', 1, 'main']], [['a1', 1, 'stay']]])
     expectExactlyOnce(outputs, rows)
     expectFresh(outputs)
   })

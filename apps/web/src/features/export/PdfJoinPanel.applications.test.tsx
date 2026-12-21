@@ -116,6 +116,8 @@ describe('PdfJoinPanel, one PDF per application', () => {
       new File([new Uint8Array([37, 80, 68, 70])], 'matter.pdf', { type: 'application/pdf' }))
     await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'),
       new File([new Uint8Array([37, 80, 68, 70])], 'annex.pdf', { type: 'application/pdf' }))
+    await userEvent.upload(screen.getByLabelText(/^The principal paper of the Stay application/),
+      new File([new Uint8Array([37, 80, 68, 70])], 'stay.pdf', { type: 'application/pdf' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
@@ -139,6 +141,8 @@ describe('PdfJoinPanel, one PDF per application', () => {
       new File([new Uint8Array([37, 80, 68, 70])], 'matter.pdf', { type: 'application/pdf' }))
     await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'),
       new File([new Uint8Array([37, 80, 68, 70])], 'annex.pdf', { type: 'application/pdf' }))
+    await userEvent.upload(screen.getByLabelText(/^The principal paper of the Stay application/),
+      new File([new Uint8Array([37, 80, 68, 70])], 'stay.pdf', { type: 'application/pdf' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
@@ -175,18 +179,17 @@ describe('PdfJoinPanel, one PDF per application', () => {
 })
 
 describe('PdfJoinPanel, annexures with no application of their own', () => {
-  it('warns, naming the annexure, when it goes with the main PDF without an application of its own', async () => {
+  it('blocks an explicitly stay-assigned annexure with no stay paper instead of moving it to the main PDF', async () => {
     setup({ ...DEFAULTS, oneFile: false, onePerApplication: true })
     await open()
     await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'),
       new File([new Uint8Array([37, 80, 68, 70])], 'matter.pdf', { type: 'application/pdf' }))
     await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'),
       new File([new Uint8Array([37, 80, 68, 70])], 'annex.pdf', { type: 'application/pdf' }))
-    const head = pdfJoinWords['pdf_join.unassigned_warning']!.en.split('{list}')[0]!.trim()
-    await waitFor(() => {
-      const warning = screen.getAllByRole('alert').find((node) => (node.textContent ?? '').includes(head))
-      expect(warning?.textContent).toContain('Annexure A-1')
-    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).toBeDisabled())
+    const reason = pdfJoinWords['pdf_join.no_principal_paper']!.en
+      .replace('{list}', 'Annexure A-1 Notice to Zorvan Quillfeather')
+    expect(screen.getByText(reason)).toBeTruthy()
     cleanup()
   })
 })
