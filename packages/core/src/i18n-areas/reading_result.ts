@@ -62,8 +62,8 @@ export const readingResultWords: UiCatalogue = {
   // Under a review heading a cut-off answer never reached: the heading was not checked, which is not the same as
   // checked and found empty.
   'reading_result.heading_not_assessed': {
-    en: 'This heading was not assessed because the answer was cut off before it.',
-    hi: 'जवाब इस शीर्षक से पहले काट दिया गया था, इसलिए इस शीर्षक की जाँच नहीं हुई।',
+    en: 'This heading may not have been assessed, because the answer was cut off.',
+    hi: 'जवाब बीच में कट गया, इसलिए हो सकता है कि इस शीर्षक की जाँच न हुई हो।',
   },
 
   // What a result is: the first one and the follow-up answers after it.

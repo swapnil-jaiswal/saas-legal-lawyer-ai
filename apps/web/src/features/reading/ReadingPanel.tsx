@@ -299,17 +299,19 @@ export function ReadingPanel({
     setShownRev((was) => was + 1)
   }
 
+  const refBlocked = task === 'review' && refFailure !== null && refDoc === null
   // The hook's Try again rebuilds a failed run from the papers, task and hidden words held here now, never from the
   // stale request it kept (the focus text included). Published on every change of the selection and cleared when
   // this panel goes away.
   useEffect(() => {
-    const selection = { doc, docHidden, task, refDoc, refPending: refReading, refFailed: refFailure !== null,
+    // A paper still being read holds the retry too: its pick has already replaced what was confirmed.
+    const selection = { doc, docHidden, task, refDoc, refPending: reading || refReading, refFailed: refFailure !== null,
       focus: task === 'summary' ? focus.trim() : '' }
     readingPanelSelection.show(selection)
     return () => {
       readingPanelSelection.clear(selection)
     }
-  }, [doc, docHidden, task, refDoc, focus, refReading, refFailure])
+  }, [doc, docHidden, task, refDoc, focus, reading, refReading, refFailure])
 
   // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
   useEffect(() => {
@@ -341,7 +343,6 @@ export function ReadingPanel({
   const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
   // A second paper that was chosen and could not be read is not the same as no second paper: Preview and Confirm
   // wait until the advocate replaces it or removes it, so a Review never quietly drops the paper they meant to compare.
-  const refBlocked = task === 'review' && refFailure !== null && refDoc === null
   // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client uses.
   const refTooLong = refShown !== null
     && refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS

@@ -9,7 +9,7 @@ import type { MaskMap } from '../masking'
 import { translate } from '../i18n'
 import type { UiLang } from '../signaturesNext'
 import { describeRefs, unreadRefs } from './pageText'
-import { quoteIsOnPage, quoteLengthFits } from './quoteCheck'
+import { passageIsOnPage, quoteIsOnPage, quoteLengthFits } from './quoteCheck'
 import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
 import type {
   CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
@@ -100,25 +100,60 @@ const MAX_WIRE_QUOTE_CHARS = MAX_QUOTE_CHARS * 5
 /** The raw cap on an unmasked stored quote that meets the rule; one checked live is never altered by the save. */
 const MAX_STORED_QUOTE_CHARS = MAX_WIRE_QUOTE_CHARS
 
-/** A quote in the second paper on the wire (masked): not blank and inside the raw cap. The length rule comes later. */
-const readWireRefQuote = (value: unknown): string | null => {
-  if (typeof value !== 'string') return null
-  const trimmed = value.trim()
-  if (trimmed === '' || trimmed.length > MAX_WIRE_QUOTE_CHARS) return null
-  return cut(value, MAX_WIRE_QUOTE_CHARS)
+/** Soft hyphens out and each run of white space as one space, or as one line break when the run is a single one: the
+ *  page check joins a word broken there, so the shorter text still reads to it as the whole one does. */
+const collapse = (value: string): string => value.normalize('NFC').replace(/\u00ad/g, '').trim()
+  .replace(/\s+/g, (run) => (/^[ \t]*\r?\n[ \t]*$/.test(run) ? '\n' : ' '))
+
+/** The first words of a long quote, ending at a whole word: never inside a letter and its mark, nor after the hyphen of
+ *  a word broken at a line end. Text with no space to end at is cut at the limit itself. */
+const firstWords = (value: string): string => {
+  const text = collapse(value)
+  if (text === '') return cut(value.trim(), MAX_QUOTE_CHARS)
+  if (text.length <= MAX_QUOTE_CHARS) return text
+  const head = text.slice(0, MAX_QUOTE_CHARS + 1).replace(/\s\S*$/, '').replace(/\s\S*[-\u2010]$/, '')
+  return head.length >= MAX_QUOTE_CHARS / 2 && head.length <= MAX_QUOTE_CHARS ? head : cut(text, MAX_QUOTE_CHARS)
 }
+
+/** A quote on one line of the note. The hyphen of a word broken at a line end stays, as it does on the page
+ *  ('cross-examination'); a spaced dash, or one after a digit, is no broken word and keeps its space, as in the check. */
+const quoteLine = (quote: string): string =>
+  oneLine(quote.replace(/([\p{Ll}\p{Lo}\p{M}][-\u2010])[ \t]*\r?\n[ \t]*(?=[\p{Ll}\p{Lo}\p{M}])/gu, '$1'))
+
+/** A quote over the raw cap, with its runs of spaces collapsed, so nothing is cut off before the check or after it
+ *  (EB M2, M3). A quote inside the cap is left exactly as it is. */
+const tidyLong = (value: string): string =>
+  value.length <= MAX_WIRE_QUOTE_CHARS ? value : collapse(value)
+
+/** A quote in the second paper on the wire (masked): not blank and inside the raw cap once tidied. The length rule comes
+ *  later, on the unmasked original. */
+const readWireRefQuote = (value: unknown): string | null => {
+  if (typeof value !== 'string' || value.trim() === '') return null
+  const tidy = tidyLong(value)
+  return tidy.length <= MAX_WIRE_QUOTE_CHARS ? tidy : null
+}
+
+/** The main quote on the wire (masked), inside the raw cap. All of it is checked after the unmask (wholeQuotes). */
+const readWireQuote = (value: string): string => cut(tidyLong(value), MAX_WIRE_QUOTE_CHARS)
 
 /** A quote as it is stored (unmasked original): the one agreed rule, the normalised length the live check measured,
  *  so a quote that passed live still passes on reopen. */
 const readStoredRefQuote = (value: unknown): string | null => {
   if (typeof value !== 'string' || value.trim() === '') return null
-  if (!quoteLengthFits(value)) return null
-  return cut(value, MAX_STORED_QUOTE_CHARS)
+  const tidy = tidyLong(value)
+  return quoteLengthFits(tidy) && tidy.length <= MAX_STORED_QUOTE_CHARS ? tidy : null
 }
 
-/** A stored main quote: kept whole when it meets the same rule as the live check, cut as before otherwise. */
-const storedQuote = (value: string): string =>
-  quoteLengthFits(value) ? cut(value, MAX_STORED_QUOTE_CHARS) : cut(value, MAX_QUOTE_CHARS)
+/** A stored main quote: kept whole when it meets the same rule as the live check, otherwise its first words. The live
+ *  check reads the whole quote before this shortens it (EC M1). */
+const storedQuote = (value: string): string => {
+  const tidy = tidyLong(value)
+  if (quoteLengthFits(tidy) && tidy.length <= MAX_STORED_QUOTE_CHARS) return tidy
+  return value.length <= MAX_QUOTE_CHARS ? value : firstWords(value)
+}
+
+/** The whole main quote as the model wrote it, for a point whose own copy was shortened by the parse. */
+const wholeQuotes = new WeakMap<ReadingPoint, string>()
 
 /** Points whose reference field was present but not a valid reference; they fail the check and go to notFound.
  *  Kept in a WeakSet so the point keeps its four keys: a damaged point is never mistaken for a plain one. */
@@ -152,10 +187,15 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   const ref = readPlace(raw)
   if (ref === null) return null
   const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
-    quote: cut(quote, MAX_WIRE_QUOTE_CHARS) }
+    quote: readWireQuote(quote) }
+  if (base.quote !== quote) wholeQuotes.set(base, quote)
   if (task !== 'review') return base
   const reference = readReference(raw)
-  if (reference.state === 'good') return { ...base, refAt: reference.refAt, refQuote: reference.refQuote }
+  if (reference.state === 'good') {
+    const withRef: ReadingPoint = { ...base, refAt: reference.refAt, refQuote: reference.refQuote }
+    if (base.quote !== quote) wholeQuotes.set(withRef, quote)
+    return withRef
+  }
   if (reference.state === 'damaged') damagedRefs.add(base)
   return base
 }
@@ -247,12 +287,12 @@ export const checkPoints: CheckPointsFn = ({ task, question, points, doc, map, l
     if (parsed === null) continue
     const clean = parsed.point
     const refText = clean.refQuote
-    if (parsed.refFailed || hasUnknownToken(clean.text, map) || hasUnknownToken(clean.quote, map)
+    if (parsed.refFailed || hasUnknownToken(clean.text, map) || hasUnknownToken(parsed.whole, map)
       || (refText !== undefined && hasUnknownToken(refText, map))) {
       failed.push(clean)
       continue
     }
-    if (isOnPage(doc, clean) && isOnSecondPaper(refDoc, clean)) good.push(clean)
+    if (isOnPage(doc, clean, parsed.whole) && isOnSecondPaper(refDoc, clean)) good.push(clean)
     else failed.push(clean)
   }
   return { task, question: asked, points: good, notFound: failed, unread, lookedAt: readRefs(lookedAt) }
@@ -269,34 +309,40 @@ const safeUnread = (doc: ReadDocument): PlaceRef[] => {
 
 /** One point with its words put back, or null when a field of it is damaged or its heading is not this task's. */
 const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
-  { point: ReadingPoint; refFailed: boolean } | null => {
+  { point: ReadingPoint; whole: string; refFailed: boolean } | null => {
   try {
     const text = unmaskOrNull(point.text, map)
-    const quote = unmaskOrNull(point.quote, map)
+    // All of the quote is checked on the page; only a checked quote is shortened for the result.
+    const quote = unmaskOrNull(wholeQuotes.get(point) ?? point.quote, map)
     const heading = point.heading
     // Headings come from the strict parse; a caller that hands over a heading of another task gets it dropped.
     if (text === null || quote === null || !HEADINGS[task].includes(heading)) return null
     const ref = readRef(point.ref)
     if (ref === null) return null
-    const base: ReadingPoint = { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote }
-    if (task !== 'review') return { point: base, refFailed: false }
-    if (damagedRefs.has(point)) return { point: base, refFailed: true }
+    const base: ReadingPoint = { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote: storedQuote(quote) }
+    const whole = quote
+    if (task !== 'review') return { point: base, whole, refFailed: false }
+    if (damagedRefs.has(point)) return { point: base, whole, refFailed: true }
     const rawAt = point.refAt
     const rawQuote = point.refQuote
-    if (rawAt === undefined && rawQuote === undefined) return { point: base, refFailed: false }
+    if (rawAt === undefined && rawQuote === undefined) return { point: base, whole, refFailed: false }
     const refAt = readRef(rawAt)
-    const refQuote = typeof rawQuote === 'string' ? unmaskOrNull(rawQuote, map) : null
-    if (refAt === null || refQuote === null) return { point: base, refFailed: true }
-    return { point: { ...base, refAt, refQuote }, refFailed: false }
+    const refWords = typeof rawQuote === 'string' ? unmaskOrNull(rawQuote, map) : null
+    // The very text that is stored is the one checked. One the store would not keep fails here, without its reference,
+    // so a failed point reads the same live and after a reopen.
+    const refQuote = refWords === null ? null : readStoredRefQuote(refWords)
+    if (refAt === null || refQuote === null) return { point: base, whole, refFailed: true }
+    return { point: { ...base, refAt, refQuote }, whole, refFailed: false }
   } catch {
     return null
   }
 }
 
 /** The quote check on the original document; a check that cannot run never passes a point. */
-const isOnPage = (doc: ReadDocument, point: ReadingPoint): boolean => {
+const isOnPage = (doc: ReadDocument, point: ReadingPoint, whole: string): boolean => {
   try {
-    return quoteIsOnPage(doc, point.ref, point.quote)
+    // Both the whole quote and the words kept from it have to be there.
+    return passageIsOnPage(doc, point.ref, whole) && quoteIsOnPage(doc, point.ref, point.quote)
   } catch {
     return false
   }
@@ -457,10 +503,10 @@ const notePlace = (ref: PlaceRef): string => describeRefs([ref])
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 const noteLine = (language: UiLang, point: ReadingPoint): string[] => {
-  const lines = [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${oneLine(point.quote)}`]
+  const lines = [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${quoteLine(point.quote)}`]
   if (point.refAt !== undefined && point.refQuote !== undefined) {
     const place = translate(language, 'reading_result.reference_place', { places: notePlace(point.refAt) })
-    lines.push(`  ${place}, quote: ${oneLine(point.refQuote)}`)
+    lines.push(`  ${place}, quote: ${quoteLine(point.refQuote)}`)
   }
   return lines
 }
@@ -470,19 +516,14 @@ const isIncomplete = (result: ReadingResult): boolean =>
   (result as ReadingResult & { incomplete?: boolean }).incomplete === true
 
 /**
- * Review headings a cut-off answer never reached: those after the last heading any point it holds names, in the fixed
- * order of the task. A heading checked and found empty is not one of these, and a complete review has none; a cut-off
- * review with no point reached none of its headings.
+ * Review headings a cut-off answer may never have reached: every one without a checked point, in the fixed order of the
+ * task. The model need not write its points in that order, so a point under a late heading proves nothing about the
+ * ones before it. A complete review has none.
  */
 export const notAssessedHeadings = (result: ReadingResult): PointHeading[] => {
   if (result.task !== 'review' || !isIncomplete(result)) return []
-  const headings = HEADINGS[result.task]
-  let last = -1
-  for (const point of [...result.points, ...result.notFound]) {
-    const at = headings.indexOf(point.heading)
-    if (at > last) last = at
-  }
-  return headings.slice(last + 1)
+  const named = new Set(result.points.map((point) => point.heading))
+  return HEADINGS[result.task].filter((heading) => !named.has(heading))
 }
 
 /** The points of a result, heading by heading, in the fixed order of the task. */

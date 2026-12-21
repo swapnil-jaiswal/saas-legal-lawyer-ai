@@ -134,10 +134,12 @@ export const CalendarFilePanel = ({
     });
     const chosenReminder: CalendarReminder = remind ? 'day_before_9am' : 'none';
     // The alarm names the kind of date in the screen language; the event's own text stays as it was.
+    // It starts with a capital, as the alarm always has in English; Hindi letters have no capitals.
+    const alarmWord = (key: string): string => say(key).replace(/^./u, (first) => first.toUpperCase());
     const alarmWords = {
-      hearing: say('calendar.kind.hearing'),
-      next_date: say('calendar.kind.next_date'),
-      due_date: say('calendar.kind.due_date'),
+      hearing: alarmWord('calendar.kind.hearing'),
+      next_date: alarmWord('calendar.kind.next_date'),
+      due_date: alarmWord('calendar.kind.due_date'),
     };
     const text = buildCalendar(fileCases, chosen, chosenMode, stamp, chosenReminder, alarmWords);
     if (text === '') {

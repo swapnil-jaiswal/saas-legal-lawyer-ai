@@ -9,7 +9,7 @@ import type { PointHeading, ReadingResult } from './contract'
 const QUOTE = 'denies that any notice was received'
 const REVIEW: readonly PointHeading[] = ['admitted', 'denied', 'unanswered', 'contradiction', 'missing_document',
   'citation_to_check']
-const AFTER_DENIED: readonly PointHeading[] = ['unanswered', 'contradiction', 'missing_document', 'citation_to_check']
+const NOT_NAMED: readonly PointHeading[] = ['admitted', 'unanswered', 'contradiction', 'missing_document', 'citation_to_check']
 const word = (key: string, lang: 'en' | 'hi'): string => readingResultWords[key]?.[lang] ?? ''
 const headingWord = (heading: PointHeading, lang: 'en' | 'hi'): string =>
   word(`reading_result.heading.${heading}`, lang)
@@ -36,22 +36,21 @@ describe('readingNoteText: a cut-off review carries the incomplete warning', () 
     expect(readingNoteText('reply.pdf', base())).not.toContain(word('reading_result.incomplete', 'en'))
   })
 
-  it('says a heading reached and found empty is empty, and one never reached was not assessed', () => {
+  it('never says a heading without a point was checked and empty', () => {
     const lines = readingNoteText('reply.pdf', cutOff()).split('\n')
     const empty = word('reading_result.heading_empty', 'en')
     const notAssessed = word('reading_result.heading_not_assessed', 'en')
     expect(notAssessed).not.toBe('')
-    expect(lineAfter(lines, 'admitted', 'en')).toBe(`  ${empty}`)
-    for (const heading of AFTER_DENIED) expect(lineAfter(lines, heading, 'en'), heading).toBe(`  ${notAssessed}`)
+    for (const heading of NOT_NAMED) expect(lineAfter(lines, heading, 'en'), heading).toBe(`  ${notAssessed}`)
     const note = lines.join('\n')
-    expect(note.split(empty)).toHaveLength(2)
-    expect(note.split(notAssessed)).toHaveLength(AFTER_DENIED.length + 1)
+    expect(note).not.toContain(empty)
+    expect(note.split(notAssessed)).toHaveLength(NOT_NAMED.length + 1)
   })
 
   it('writes the not-assessed line in Hindi too and never prints the English one', () => {
     const lines = readingNoteText('reply.pdf', cutOff(), 'hi').split('\n')
     const hiLine = word('reading_result.heading_not_assessed', 'hi')
-    for (const heading of AFTER_DENIED) expect(lineAfter(lines, heading, 'hi'), heading).toBe(`  ${hiLine}`)
+    for (const heading of NOT_NAMED) expect(lineAfter(lines, heading, 'hi'), heading).toBe(`  ${hiLine}`)
     expect(lines.join('\n')).not.toContain(word('reading_result.heading_not_assessed', 'en'))
   })
 
@@ -63,10 +62,10 @@ describe('readingNoteText: a cut-off review carries the incomplete warning', () 
     expect(note.split(notAssessed)).toHaveLength(REVIEW.length + 1)
   })
 
-  it('a point that failed its quote check still counts as a heading the answer reached', () => {
+  it('a heading whose only point failed its quote check never reads as checked and empty', () => {
     const result = cutOff({ notFound: [{ ...deniedPoint, heading: 'contradiction', text: 'A failed point.' }] })
     const lines = readingNoteText('reply.pdf', result).split('\n')
-    for (const heading of ['missing_document', 'citation_to_check'] as const)
+    for (const heading of ['contradiction', 'missing_document', 'citation_to_check'] as const)
       expect(lineAfter(lines, heading, 'en')).toBe(`  ${word('reading_result.heading_not_assessed', 'en')}`)
   })
 
@@ -78,9 +77,11 @@ describe('readingNoteText: a cut-off review carries the incomplete warning', () 
 })
 
 describe('notAssessedHeadings', () => {
-  it('names only the headings after the last one a cut-off review reached', () => {
-    expect(notAssessedHeadings(cutOff())).toEqual([...AFTER_DENIED])
+  it('names every heading no point of a cut-off review names, whatever order the points came in', () => {
+    expect(notAssessedHeadings(cutOff())).toEqual([...NOT_NAMED])
     expect(notAssessedHeadings(cutOff({ points: [] }))).toEqual([...REVIEW])
+    expect(notAssessedHeadings(cutOff({ points: [{ ...deniedPoint, heading: 'citation_to_check' }] })))
+      .toEqual(REVIEW.slice(0, 5))
     expect(notAssessedHeadings(base())).toEqual([])
   })
 })

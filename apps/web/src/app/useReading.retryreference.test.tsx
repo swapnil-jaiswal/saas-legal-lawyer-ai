@@ -61,10 +61,8 @@ const Host = ({ maskMap, relay }: { maskMap: MaskMap; relay: ReturnType<typeof f
   const reading = useReading({
     relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl: relay.fetchImpl,
     maskMap, readings, onReadings: setReadings, now: () => NOW, newUuid: () => uuids[next++] ?? UUID_C,
-    readFile: async (file) => {
-      if (file.name === 'locked.pdf') return { ok: false as const, reason: 'password' as const }
-      return { ok: true as const, doc: file.name === 'plaint.pdf' ? refDoc : doc }
-    },
+    readFile: async (file) => file.name === 'slow.pdf' ? new Promise(() => undefined) : (file.name === 'locked.pdf' ? { ok: false as const, reason: 'password' as const }
+      : { ok: true as const, doc: file.name === 'plaint.pdf' ? refDoc : doc }),
   })
   return (
     <>
@@ -189,5 +187,26 @@ describe('Try again after a failed two-paper review', () => {
     const parsed = JSON.parse(relay.readingPosts()[1]?.body ?? '{}') as Record<string, unknown>
     expect(parsed.task).toBe('reading_summary')
     expect(Object.hasOwn(parsed, 'reference')).toBe(false)
+  })
+
+  it.each([['could not be read', 'locked.pdf'], ['is still being read', 'slow.pdf']])(
+    'sends nothing when a second paper picked after a failed one-paper review %s', async (_state, name) => {
+    const bad = { ...answer('reading_review', []), output: { points: 'not a list' } }
+    const relay = fakeRelay([{ json: bad }, { json: answer('reading_review', [PLAIN_POINT]) }])
+    render(<Host maskMap={MAP} relay={relay} />)
+    await userEvent.click(screen.getByRole('button', { name: 'reading.open' }))
+    await userEvent.upload(screen.getByLabelText('reading.file'), new File(['x'], 'statement.pdf', { type: 'application/pdf' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'reading.task.review' }))
+    await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }))
+    await userEvent.click(screen.getByRole('button', { name: 'reading.confirm' }))
+    await waitFor(() => expect(relay.readingPosts()).toHaveLength(1))
+    await screen.findByRole('button', { name: 'try-again' })
+
+    await userEvent.upload(screen.getByLabelText('reading.reference_label'),
+      new File(['y'], name, { type: 'application/pdf' }))
+    if (name === 'locked.pdf') await screen.findByText('reading.reference_failed_block')
+    await userEvent.click(screen.getByRole('button', { name: 'try-again' }))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(relay.readingPosts()).toHaveLength(1)
   })
 })
