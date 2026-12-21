@@ -175,12 +175,12 @@ export const doctypeWords: UiCatalogue = {
     hi: 'भेजने वाले का लेबल (The sender\'s label)',
   },
   'doctype.guidance.notice_tpa_106.sender_label': {
-    en: 'For example Landlord, Lessor, Payee or Holder in due course.',
-    hi: 'उदाहरण के लिए Landlord, Lessor, Payee या Holder in due course। (For example Landlord, Lessor, Payee or Holder in due course.)',
+    en: 'What the notice calls the sender, for example Landlord or Lessor.',
+    hi: 'नोटिस में भेजने वाले को क्या कहा जाए, जैसे Landlord या Lessor। (What the notice calls the sender, for example Landlord or Lessor.)',
   },
   'doctype.guidance.notice_ni_138.sender_label': {
-    en: 'For example Landlord, Lessor, Payee or Holder in due course.',
-    hi: 'उदाहरण के लिए Landlord, Lessor, Payee या Holder in due course। (For example Landlord, Lessor, Payee or Holder in due course.)',
+    en: 'What the notice calls the sender, for example Payee or Holder in due course.',
+    hi: 'नोटिस में भेजने वाले को क्या कहा जाए, जैसे Payee या Holder in due course। (What the notice calls the sender, for example Payee or Holder in due course.)',
   },
   'doctype.question.notice_mode': {
     en: 'How the notice is sent',

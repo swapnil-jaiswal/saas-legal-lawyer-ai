@@ -14,13 +14,13 @@ const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (sect
 // document-type answers and travels with the matter in docAnswers.
 export const SENDER_LABEL_KEY = 'sender_label'
 export const SENDER_LABEL_DEFAULT = 'Sender'
-const SENDER_LABEL: DocQuestion = {
+const senderLabelQuestion = (examples: string): DocQuestion => ({
   key: SENDER_LABEL_KEY,
   label: "The sender's label",
   interviewKey: null,
   defaultAnswer: SENDER_LABEL_DEFAULT,
-  guidance: 'For example Landlord, Lessor, Payee or Holder in due course.',
-}
+  guidance: `What the notice calls the sender, for example ${examples}.`,
+})
 
 /** The label a notice uses for the side that sends it: the typed answer, else the default Sender. */
 export const noticeSenderLabel = (answers: DocAnswers | undefined): string => {
@@ -50,7 +50,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     questions: [
       FILED_UNDER,
-      SENDER_LABEL,
+      senderLabelQuestion('Landlord or Lessor'),
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'notice_address', label: 'The address the notice goes to', interviewKey: null },
     ],
@@ -83,7 +83,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     questions: [
       FILED_UNDER,
-      SENDER_LABEL,
+      senderLabelQuestion('Payee or Holder in due course'),
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
     ],

@@ -202,6 +202,7 @@ an issue for the cause.
 
   Drafting and printing
   - A counter affidavit whose typed verification names paragraph numbers that no longer match shows a warning before download. The app does not change the typed text.
+  - The two legal notices have a new box, "The sender's label". It starts with Sender. The advocate can type another word, such as Landlord or Payee, and the word is sent with the draft. The layout of the notice does not change.
   - The counter affidavit prints its DEPONENT signature line after its sworn verification.
   - A placeholder with spaces inside its brackets is filled or reported like any other.
   - The stay application asks for Filed under but its box can stay empty. An empty box prints no line and does not hold the download back.
