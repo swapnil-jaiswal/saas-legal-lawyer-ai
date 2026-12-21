@@ -76,6 +76,25 @@ describe('parseFilingSettings', () => {
     expect(parseFilingSettings({ ...DEFAULTS, sizeLimitMb: 10 }).settings.sizeLimitMb).toBe(10)
     expect(parseFilingSettings({ ...DEFAULTS, sizeLimitMb: 501 }).settings.sizeLimitMb).toBeNull()
   })
+
+  it('keeps added application papers, dropping unknown or damaged entries one by one', () => {
+    const kept = parseFilingSettings({ ...DEFAULTS, paperApplications: ['stay', 'misc_application'] })
+    expect(kept.settings.paperApplications).toEqual(['stay', 'misc_application'])
+    expect(kept.dropped).toBe(0)
+    const damaged = parseFilingSettings({ ...DEFAULTS, paperApplications: ['stay', 'future_type', 7, 'stay', '', '__proto__'] })
+    expect(damaged.settings.paperApplications).toEqual(['stay'])
+    expect(damaged.dropped).toBe(5)
+    expect(parseFilingSettings({ ...DEFAULTS, paperApplications: 'stay' }).settings.paperApplications).toBeUndefined()
+    expect(parseFilingSettings({ ...DEFAULTS, paperApplications: 'stay' }).dropped).toBe(1)
+  })
+
+  it('loads an old saved record with no added papers and stores added papers only when present', () => {
+    expect(parseFilingSettings(DEFAULTS).settings.paperApplications).toBeUndefined()
+    const stored = withFilingSettings(body(), { ...DEFAULTS, paperApplications: ['stay'] })
+    const record = (stored as unknown as Record<string, unknown>)[DRAFT_FILING_KEY] as Record<string, unknown>
+    expect(record.paperApplications).toEqual(['stay'])
+    expect(readFilingSettings(stored)).toEqual({ ...DEFAULTS, paperApplications: ['stay'] })
+  })
 })
 
 describe('readFilingSettings and withFilingSettings', () => {

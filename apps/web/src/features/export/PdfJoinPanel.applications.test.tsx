@@ -282,7 +282,7 @@ describe('PdfJoinPanel, principal paper of each application', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }));
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
     expect(join.mock.calls[0]![0].parts.map((part) => [part.key, part.application])).toEqual([
-      ['main', 'main'], ['principal:stay', 'stay'], ['a1', 'stay'], ['a2', 'main'],
+      ['main', 'main'], ['a2', 'main'], ['principal:stay', 'stay'], ['a1', 'stay'],
     ]);
     join.mockClear();
     // Removing every annexure: the stay paper still makes its own packet with no annexures at all.

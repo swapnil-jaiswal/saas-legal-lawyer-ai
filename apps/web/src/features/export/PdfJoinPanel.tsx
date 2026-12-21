@@ -16,7 +16,7 @@ import type {
 import { FILING_LIMITS, MAIN_PART_KEY, NUMBER_PLACES, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat';
 import { applicationOfPlanRow, defaultFilingSettings, moveFilingPart, parseFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan';
 import { impugnedAnnexuresOf, listedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
-import { checkFiling, finishedOverLimit, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
+import { checkFiling, finishedOverLimit, impugnedElsewhereOf, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
 import type { PdfJoinPanelProps } from '../../contractS3B';
 import { readSource } from '../../export/pdfRead';
 import { joinPdfs } from '../../export/pdfJoin';
@@ -220,6 +220,13 @@ const NumberBox = ({ id, words, value, limits, emptyMeans, disabled, onValue }: 
  * The whole panel is a region named by pdf_join.open, whose button carries aria-expanded. Nothing is read and no
  * pdf-lib or pdfjs code is loaded while the panel is closed or before a file is chosen.
  */
+/** An annexure's own name on the screen: its label and description, as the warnings name it. */
+const annexureNameOf = (annexure: Annexure): string => {
+  const label = (annexure.label ?? '').trim();
+  const own = (annexure.description ?? '').trim();
+  return label !== '' && own !== '' ? `${label} ${own}` : label || own;
+};
+
 /** An application's name on the screen: its own words, else the document type's title. The main part is the petition. */
 const applicationTitleOf = (t: PdfJoinPanelProps['t'], id: string): string => {
   if (id === MAIN_PART_KEY) return t('pdf_join.main_petition');
@@ -354,11 +361,21 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       if (!named.includes(application)) named.push(application);
     };
     for (const annexure of ordered) add(effectiveApplication(annexure.application, docType));
+    for (const application of current.paperApplications ?? []) {
+      if (mainApplicationIds.includes(application)) add(application);
+    }
     for (const key of Object.keys(chosen)) {
       if (key.startsWith(PRINCIPAL_PAPER_PREFIX)) add(key.slice(PRINCIPAL_PAPER_PREFIX.length));
     }
     return named;
-  }, [ordered, docType, mainApplication, chosen]);
+  }, [ordered, docType, mainApplication, chosen, current.paperApplications, mainApplicationIds]);
+  const addedPaperApplications: readonly string[] = useMemo(() => {
+    const held = current.paperApplications ?? [];
+    return held.filter((application) => application !== MAIN_PART_KEY && application !== mainApplication
+      && mainApplicationIds.includes(application));
+  }, [current.paperApplications, mainApplication, mainApplicationIds]);
+  const availablePaperApplications: readonly string[] = mainApplicationIds.filter((application) =>
+    application !== MAIN_PART_KEY && application !== mainApplication && !paperApplications.includes(application));
 
   // Only a part whose file has been read can be planned, so a part with no file is named by the plan as missing.
   const rowInputs: readonly FilingRowInput[] = useMemo(() => {
@@ -421,6 +438,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
 
   const everyPartChosen = facts[MAIN_PART_KEY] !== undefined
     && ordered.every((annexure) => facts[annexure.id] !== undefined)
+    && addedPaperApplications.every((application) => facts[principalKey(application)] !== undefined)
     && plan.missing.length === 0
     && plan.unmatched.length === 0;
   // Over a limit of this version the join refuses, so the button is off and the reason is on the screen beside it:
@@ -429,9 +447,17 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const overPages = plan.totalPages > FILING_LIMITS.pages.max;
   // An appeal cannot be made without the impugned order or decree ticked, the same rule the Word index follows.
   const impugnedNeeded = askImpugned && !impugnedTicked;
-  const impugnedElsewhere = askImpugned && impugnedAnnexuresOf(listDocument, annexures)
-    .some((annexure) => effectiveApplication(annexure.application, docType) !== mainApplication);
-  const impugnedElsewhereReason = 'The impugned order must be filed with the appeal';
+  const impugnedPlacements = askImpugned ? impugnedAnnexuresOf(listDocument, annexures).map((annexure) => ({
+    annexureId: annexure.id,
+    name: annexureNameOf(annexure),
+    application: effectiveApplication(annexure.application, docType),
+  })) : [];
+  // The same rule the pure check reads: only in one PDF per application mode, and only when the ticked order is
+  // outside the appeal's own packet. A ticked order with no PDF chosen yet still counts, because the assignment is
+  // already wrong for the appeal packet.
+  const impugnedElsewhereList = impugnedElsewhereOf(impugnedPlacements, mainApplication, current.onePerApplication);
+  const impugnedElsewhere = impugnedElsewhereList.length > 0;
+  const impugnedElsewhereNames = impugnedElsewhereList.map((one) => one.name).filter((name) => name !== '').join(', ');
   const canMake = !report.blocked && !overParts && !overPages && !busy && reading === 0 && everyPartChosen
     && !impugnedNeeded && !impugnedElsewhere && orphanAnnexures.length === 0 && Object.keys(refused).length === 0;
   // Why the button is off, in the words the screen already uses for the other reasons. Shown beside the button, and
@@ -440,7 +466,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     : reading > 0 ? t('pdf_join.make_reading')
       : Object.keys(refused).length > 0 ? t('pdf_join.make_refused')
         : impugnedNeeded ? t('pdf_join.impugned_missing')
-          : impugnedElsewhere ? impugnedElsewhereReason
+          : impugnedElsewhere ? t('pdf_join.impugned_elsewhere', { list: impugnedElsewhereNames })
           : orphanAnnexures.length > 0 ? t('pdf_join.no_principal_paper', { list: orphanList })
           : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
@@ -833,6 +859,28 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     onChange(moveFilingPart(current, currentOrder, from, to));
   };
 
+  /** Adds a paper-only application slot this filing may hold; the choice is stored with the filing settings. */
+  const addApplicationPaper = (application: string) => {
+    if (making.current || application === '' || application === MAIN_PART_KEY || application === mainApplication
+      || !mainApplicationIds.includes(application)) return;
+    const held = Array.isArray(current.paperApplications) ? current.paperApplications : [];
+    if (held.includes(application)) return;
+    setMadeOver([]);
+    setChangedWhileMaking(false);
+    onChange({ ...current, paperApplications: [...held, application] });
+  };
+
+  /** Removes an added paper-only slot and its chosen file, so it no longer holds the filing. */
+  const removeApplicationPaper = (application: string) => {
+    if (making.current) return;
+    const held = Array.isArray(current.paperApplications) ? current.paperApplications : [];
+    const remaining = held.filter((id) => id !== application);
+    setMadeOver([]);
+    setChangedWhileMaking(false);
+    onChange({ ...current, paperApplications: remaining });
+    void choose(principalKey(application), null);
+  };
+
   const draggingKey = (event: DragEvent<HTMLElement>): string | null => {
     try {
       const held = event.dataTransfer.getData('text/plain');
@@ -1027,6 +1075,19 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                   <li style={rowStyle} key={principalKey(application)}>
                     <h3 className="section-title" style={rowHeadingStyle}>{applicationLabel(application)}</h3>
                     {fileBox(principalKey(application), t('pdf_join.principal_file', { application: applicationLabel(application) }))}
+                    {addedPaperApplications.includes(application)
+                      && !ordered.some((annexure) => effectiveApplication(annexure.application, docType) === application) ? (
+                      <div style={buttonRowStyle}>
+                        <button
+                          type="button"
+                          style={buttonStyle}
+                          disabled={busy}
+                          onClick={() => removeApplicationPaper(application)}
+                        >
+                          {t('pdf_join.remove_paper', { application: applicationLabel(application) })}
+                        </button>
+                      </div>
+                    ) : null}
                   </li>
                 ))}
                 {ordered.map((annexure, at) => (
@@ -1090,6 +1151,23 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                   </li>
                 ))}
               </ul>
+              {availablePaperApplications.length > 0 ? (
+                <div style={fieldStyle}>
+                  <label style={labelStyle} htmlFor={`${id}-add-paper`}>{t('pdf_join.add_application_paper')}</label>
+                  <select
+                    id={`${id}-add-paper`}
+                    style={controlStyle}
+                    value=""
+                    disabled={busy}
+                    onChange={(event: ChangeEvent<HTMLSelectElement>) => addApplicationPaper(event.target.value)}
+                  >
+                    <option value="">{t('pdf_join.add_application_placeholder')}</option>
+                    {availablePaperApplications.map((applicationId) => (
+                      <option key={applicationId} value={applicationId}>{applicationLabel(applicationId)}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
             </div>
 
             <div style={sectionStyle}>
@@ -1098,7 +1176,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                 (next) => send(next ? { oneFile: true, onePerApplication: false } : { oneFile: false }))}
               {checkBox('one-per-application', t('pdf_join.one_per_application'), current.onePerApplication,
                 (next) => send(next ? { onePerApplication: true, oneFile: false } : { onePerApplication: false }))}
-              {current.onePerApplication && plan.unassigned.length > 0 ? (
+              {current.onePerApplication && plan.unassigned.length > 0 && orphanAnnexures.length === 0 ? (
                 <p style={lineStyle} role="alert">
                   {t('pdf_join.unassigned_warning', {
                     list: plan.unassigned.map((id) => annexures.find((a) => a.id === id)?.label ?? id).join(', '),

@@ -95,8 +95,10 @@ describe('planFiling, annexures with no application of their own', () => {
 
   it('lists an annexure with no stored application as unassigned, and files it with the main petition', () => {
     const plan = planFiling([main(2, 10, 'stay'), file('a1', 1, 10), file('a2', 1, 10, 'stay')], annexures, DEFAULTS)
+    // Decision (f7-orphan-c): the main paper is followed at once by all annexures of its own application (stay),
+    // then the other packets. The unassigned annexure is in the main petition packet, after the stay packet.
     expect(plan.rows.map((row) => [row.key, row.application]))
-      .toEqual([['main', 'stay'], ['a1', 'main'], ['a2', 'stay']])
+      .toEqual([['main', 'stay'], ['a2', 'stay'], ['a1', 'main']])
     expect(plan.unassigned).toEqual(['a1'])
   })
 
@@ -124,8 +126,10 @@ describe('planFiling, principal papers and the packet of each application', () =
   it('keeps each annexure in its own application packet, after that application paper', () => {
     const plan = planFiling([main(2, 10), paper('stay', 1, 10), file('a1', 1, 10, 'stay'), file('a2', 1, 10)],
       annexures, DEFAULTS)
+    // Decision (f7-orphan-c): the main paper is followed at once by all its own annexures (a2 belongs to the main
+    // petition packet), then the stay packet, so the main paper is never separated from its annexures.
     expect(plan.rows.map((row) => [row.key, row.application, row.firstPage]))
-      .toEqual([['main', 'main', 1], ['principal:stay', 'stay', 3], ['a1', 'stay', 4], ['a2', 'main', 5]])
+      .toEqual([['main', 'main', 1], ['a2', 'main', 3], ['principal:stay', 'stay', 4], ['a1', 'stay', 5]])
     expect(plan.unassigned).toEqual(['a2'])
     expect(plan.withoutPaper).toEqual([])
     const outputs = planApplicationOutputs(plan)
@@ -191,6 +195,46 @@ describe('planFiling, principal papers and the packet of each application', () =
     ])
   })
 
+  it('keeps the main paper next to all its annexures even when a stay annexure comes first in the saved order', () => {
+    const list = [
+      annexure('a1', 'A-1', 'Stay one'), annexure('a2', 'A-2', 'Petition one'),
+      annexure('a3', 'A-3', 'Stay two'), annexure('a4', 'A-4', 'Petition two'),
+    ]
+    const plan = planFiling([
+      main(2, 10), paper('stay', 3, 10),
+      file('a1', 1, 10, 'stay'), file('a2', 2, 10, 'main'), file('a3', 1, 10, 'stay'), file('a4', 1, 10, 'main'),
+    ], list, { ...DEFAULTS, order: ['a1', 'a2', 'a3', 'a4'] })
+    expect(plan.rows.map((row) => [row.key, row.firstPage])).toEqual([
+      ['main', 1], ['a2', 3], ['a4', 5], ['principal:stay', 6], ['a1', 9], ['a3', 10],
+    ])
+    expect(bookmarksOf(plan).map((mark) => [mark.title, mark.page])).toEqual([
+      ['Petition file', 1], ['A-2 Paper a2', 3], ['A-4 Paper a4', 5], ['stay paper', 6],
+      ['A-1 Paper a1', 9], ['A-3 Paper a3', 10],
+    ])
+    expect(planApplicationOutputs(plan).map((output) => output.rows.map((row) => row.key))).toEqual([
+      ['main', 'a2', 'a4'], ['principal:stay', 'a1', 'a3'],
+    ])
+  })
+
+  it('keeps a ticked impugned order in the appeal packet next to the appeal paper when the saved order starts elsewhere', () => {
+    const list = [
+      annexure('a1', 'A-1', 'Stay one'), annexure('a2', 'A-2', 'Impugned order'),
+      annexure('a3', 'A-3', 'Stay two'), annexure('a4', 'A-4', 'Appeal reply'),
+    ].map((one) => (one.id === 'a2' ? { ...one, impugned: true } : one))
+    const plan = planFiling([
+      main(2, 10), paper('stay', 1, 10),
+      file('a1', 1, 10, 'stay'), file('a2', 2, 10, 'main'), file('a3', 1, 10, 'stay'), file('a4', 1, 10, 'main'),
+    ], list, { ...DEFAULTS, order: ['a1', 'a2', 'a3', 'a4'] }, 'first_appeal')
+    expect(plan.rows.map((row) => [row.key, row.firstPage])).toEqual([
+      ['main', 1], ['a2', 3], ['a4', 5], ['principal:stay', 6], ['a1', 7], ['a3', 8],
+    ])
+    expect(plan.rows.filter((row) => row.kind === 'annexure').map((row) => row.annexureId))
+      .toEqual(['a2', 'a4', 'a1', 'a3'])
+    expect(planApplicationOutputs(plan).map((output) => output.rows.map((row) => row.key))).toEqual([
+      ['main', 'a2', 'a4'], ['principal:stay', 'a1', 'a3'],
+    ])
+  })
+
   it('keeps the ticked impugned order first among annexures and its appeal packet contiguous', () => {
     const appealList = [
       annexure('a1', 'A-1', 'First'), annexure('a2', 'A-2', 'Impugned order', 'stay'),
@@ -201,13 +245,14 @@ describe('planFiling, principal papers and the packet of each application', () =
       main(2, 10), paper('stay', 1, 10),
       file('a1', 1, 10, 'main'), file('a2', 1, 10, 'stay'), file('a3', 1, 10, 'main'),
     ], list, { ...DEFAULTS, order: ['a1', 'a2', 'a3'] }, 'first_appeal')
+    // Decision (f7-orphan-c): main paper, then all its own annexures (a1, a3), then the stay packet (paper, a2).
     expect(plan.rows.map((row) => [row.key, row.firstPage])).toEqual([
-      ['main', 1], ['principal:stay', 3], ['a2', 4], ['a1', 5], ['a3', 6],
+      ['main', 1], ['a1', 3], ['a3', 4], ['principal:stay', 5], ['a2', 6],
     ])
     expect(plan.rows.filter((row) => row.kind === 'annexure').map((row) => row.annexureId))
-      .toEqual(['a2', 'a1', 'a3'])
+      .toEqual(['a1', 'a3', 'a2'])
     expect(bookmarksOf(plan).map((mark) => [mark.title, mark.page])).toEqual([
-      ['Petition file', 1], ['stay paper', 3], ['A-2 Paper a2', 4], ['A-1 Paper a1', 5], ['A-3 Paper a3', 6],
+      ['Petition file', 1], ['A-1 Paper a1', 3], ['A-3 Paper a3', 4], ['stay paper', 5], ['A-2 Paper a2', 6],
     ])
   })
 

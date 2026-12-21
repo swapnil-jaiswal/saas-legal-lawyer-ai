@@ -139,6 +139,19 @@ describe('PdfJoinPanel, annexures with no principal paper in one PDF per applica
     cleanup()
   })
 
+  it('says the annexures are blocked instead of claiming they go with a main paper that is not there', async () => {
+    // Decision (f7-orphan-c): the unassigned warning says they go with the main petition PDF; it must not stand
+    // beside the block that says this split filing has no main paper for them.
+    setup()
+    await open()
+    await uploadFiles()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).toBeDisabled())
+    expect(screen.getByText(expected('en', 'Annexure A-1 Notice'))).toBeTruthy()
+    const head = pdfJoinWords['pdf_join.unassigned_warning']!.en.split('{list}')[0]!.trim()
+    expect(screen.queryAllByRole('alert').some((node) => (node.textContent ?? '').includes(head))).toBe(false)
+    cleanup()
+  })
+
   it('offers no petition PDF slot when the stay is open, so the message names only steps that exist', async () => {
     setup()
     await open()
