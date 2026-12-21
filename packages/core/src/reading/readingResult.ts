@@ -10,7 +10,7 @@ import { translate } from '../i18n'
 import type { UiLang } from '../signaturesNext'
 import { describeRefs, unreadRefs } from './pageText'
 import { quoteIsOnPage, quoteLengthFits } from './quoteCheck'
-import { MAX_QUOTE_CHARS, MIN_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
+import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
 import type {
   CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
   ReadingResult, ReadingTask, SanitizeReadingsFn, ReadingRecord,
@@ -92,26 +92,20 @@ const readPlace = (raw: unknown): PlaceRef | null => {
   return null
 }
 
-/** A token the model wrote where a name stood: its original is not known until the unmask. */
-const HAS_TOKEN = /\[\[PARTY_\d+\]\]/
-/** A masked quote on the wire is bounded by a generous cap of its own, not by the MIN..MAX rule: a token (11
- *  characters) may stand for a name of any length, shorter or longer, so the length rule is measured once, on the
- *  unmasked original, at the live check and again on save. */
+/** A quote on the wire (masked) is bounded only by a generous raw cap of its own, not by the MIN..MAX rule: a token
+ *  (11 characters) may stand for a name of any length and white space may pad a quote, so the length rule is measured
+ *  once, on the normalised unmasked original, at the live check and again on save. Cutting a raw quote at MAX would
+ *  drop valid evidence or split a token. */
 const MAX_WIRE_QUOTE_CHARS = MAX_QUOTE_CHARS * 5
 /** The raw cap on an unmasked stored quote that meets the rule; one checked live is never altered by the save. */
 const MAX_STORED_QUOTE_CHARS = MAX_WIRE_QUOTE_CHARS
 
-/** A quote in the second paper on the wire (masked): not blank. A quote holding a token is bounded only by the
- *  wire cap; one without a token keeps the MIN..MAX rule at once. */
+/** A quote in the second paper on the wire (masked): not blank and inside the raw cap. The length rule comes later. */
 const readWireRefQuote = (value: unknown): string | null => {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
-  if (trimmed === '') return null
-  if (HAS_TOKEN.test(trimmed)) {
-    return trimmed.length <= MAX_WIRE_QUOTE_CHARS ? cut(value, MAX_WIRE_QUOTE_CHARS) : null
-  }
-  if (trimmed.length < MIN_QUOTE_CHARS || trimmed.length > MAX_QUOTE_CHARS) return null
-  return cut(value, MAX_QUOTE_CHARS)
+  if (trimmed === '' || trimmed.length > MAX_WIRE_QUOTE_CHARS) return null
+  return cut(value, MAX_WIRE_QUOTE_CHARS)
 }
 
 /** A quote as it is stored (unmasked original): the one agreed rule, the normalised length the live check measured,
@@ -158,7 +152,7 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   const ref = readPlace(raw)
   if (ref === null) return null
   const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
-    quote: cut(quote, MAX_QUOTE_CHARS) }
+    quote: cut(quote, MAX_WIRE_QUOTE_CHARS) }
   if (task !== 'review') return base
   const reference = readReference(raw)
   if (reference.state === 'good') return { ...base, refAt: reference.refAt, refQuote: reference.refQuote }

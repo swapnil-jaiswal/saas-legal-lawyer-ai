@@ -43,8 +43,9 @@ describe('parseReadingOutput: the place in the second paper', () => {
     ['both places', { refPara: 2, refPage: 2, refQuote: REF_QUOTE }],
     ['a place below 1', { refPara: 0, refQuote: REF_QUOTE }],
     ['a place that is not whole', { refPara: 1.5, refQuote: REF_QUOTE }],
-    ['a quote under MIN_QUOTE_CHARS', { refPara: 2, refQuote: 'served' }],
-    ['a quote over MAX_QUOTE_CHARS', { refPara: 2, refQuote: 'x'.repeat(401) }],
+    // Decision (Sol #14): only the raw wire cap is enforced here; MIN..MAX is measured on the normalised unmasked
+    // original in checkPoints (see readingResult.wireQuote.test.ts).
+    ['a quote over the raw wire cap', { refPara: 2, refQuote: 'x'.repeat(2001) }],
   ])('drops the reference but keeps the point for %s', (_name, extra) => {
     expect(parseReadingOutput('review', wire(extra))).toEqual([point()])
   })
