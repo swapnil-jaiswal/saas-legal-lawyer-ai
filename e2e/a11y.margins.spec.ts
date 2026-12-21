@@ -207,14 +207,21 @@ test('a saved margin outside 0.25 to 3 inches is announced or tied to the margin
 
   const note = page.getByText('A saved margin of 3.15 in was outside 0.25 to 3 in, so the court default is used.');
   await expect(note).toBeVisible();
-  const announced: boolean = await note.evaluate(`((el) => {
-    const role = el.getAttribute('role') ?? '';
-    const live = el.getAttribute('aria-live');
-    const id = el.id;
+  const announced: boolean = await note.evaluate((el) => {
+    const node = el as unknown as {
+      getAttribute(name: string): string | null;
+      id: string;
+      ownerDocument: {
+        querySelectorAll(selector: string): ArrayLike<{ getAttribute(name: string): string | null }>;
+      };
+    };
+    const role = node.getAttribute('role') ?? '';
+    const live = node.getAttribute('aria-live');
+    const id = node.id;
     const referenced = id !== ''
-      && Array.from(document.querySelectorAll('[aria-describedby]'))
-        .some((one) => (one.getAttribute('aria-describedby') ?? '').split(/\\s+/).includes(id));
+      && Array.from(node.ownerDocument.querySelectorAll('[aria-describedby]'))
+        .some((one) => (one.getAttribute('aria-describedby') ?? '').split(/\s+/).includes(id));
     return ['alert', 'status', 'note', 'log'].includes(role) || (live !== null && live !== 'off') || referenced;
-  })`);
+  });
   expect(announced, 'the saved-margin note is announced or tied to the margin fields').toBe(true);
 });
