@@ -17,7 +17,7 @@ import {
   wordText, type World,
 } from './fixtures/flow';
 
-const REPLY_BEING_ANSWERED = 'Writ Petition No. 7 of 2031, Invented Quillfeather v. Invented Tandakar';
+const REPLY_BEING_ANSWERED = 'Writ Petition No. 7 of 2031 between the petitioner and the respondent';
 const DEPONENT_AUTHORITY_ANSWER = 'The deponent is the respondent and knows the facts from the record.';
 // A verification drafted by the advocate's own hand: it names the deponent and the paragraph of each narrative
 // section the verification reads, the numbers the file prints beside those paragraphs.
@@ -172,7 +172,7 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   // names the missing verification.
   let screen = await exportScreen(page);
   await expect(screen.checks).toContainText('Blocked');
-  await expect(screen.checks).toContainText('Verification is empty');
+  await expect(screen.checks).toContainText('its verification is empty');
   await expect(screen.download).toBeDisabled();
 
   // Draft the verification, type the advocate's own verification paragraph naming the deponent and the paragraph of

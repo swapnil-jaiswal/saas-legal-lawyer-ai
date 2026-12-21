@@ -17,7 +17,7 @@ import {
 } from './fixtures/flow';
 
 const FILED_UNDER = 'Section 9 of the Invented Relief Act, 2031';
-const MAIN_CASE = 'Writ Petition No. 11 of 2031, Invented Quillfeather v. Invented Tandakar';
+const MAIN_CASE = 'Writ Petition No. 11 of 2031 between the petitioner and the respondent';
 const INTERIM_RELIEF = 'Stay the felling of the invented avenue trees until the writ petition is decided.';
 const URGENCY_ANSWER = 'The invented avenue trees are to be cut in the coming week without any notice.';
 // The closing verification built by the app from the one paragraph of the affidavit, whose basis is personal
@@ -179,7 +179,7 @@ test('an interim relief application draft blocks until its affidavit basis and F
 
   let screen = await exportScreen(page);
   await expect(screen.checks).toContainText('Blocked');
-  await expect(screen.checks).toContainText('Verification is empty');
+  await expect(screen.checks).toContainText('its verification is empty');
   await expect(screen.checks).toContainText('Filed under');
   await expect(screen.download).toBeDisabled();
 
@@ -192,7 +192,7 @@ test('an interim relief application draft blocks until its affidavit basis and F
   screen = await exportScreen(page);
   await expect(screen.checks).toContainText('Blocked');
   await expect(screen.checks).toContainText('Filed under');
-  await expect(screen.checks).not.toContainText('Verification is empty');
+  await expect(screen.checks).not.toContainText('its verification is empty');
   await expect(screen.download).toBeDisabled();
 
   // Answer Filed under on the Brief; the last block clears and the download is allowed.
