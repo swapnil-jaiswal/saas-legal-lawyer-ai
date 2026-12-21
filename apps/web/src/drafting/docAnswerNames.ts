@@ -151,11 +151,47 @@ export const requestFreeTexts = (request: unknown): string[] => {
 
 // The app's own random codes, which a drafted text carries inside its citation markers. The digits of one can look
 // like a phone or an identity number; hiding them would change the code everywhere in the request, and the citation
-// the model writes back would then point at nothing and be removed.
-const APP_CODE = /(?<![0-9a-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-z])/giu;
+// the model writes back would then point at nothing and be removed. Only ids the app itself put in this request are
+// skipped: a code-shaped string the advocate typed is scanned like any other text.
+const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const APP_CODE = new RegExp(`(?<![0-9a-z])${UUID_SOURCE}(?![0-9a-z])`, 'giu');
+const CITE_MARKER = /\{\{\s*cite\s*:([^}]*)\}\}/giu;
 
-const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: string): MaskMap => {
-  const texts = sentTexts.map((text) => text.replace(APP_CODE, ' '));
+const ownCodeIds = (texts: readonly string[], request: unknown): Set<string> => {
+  const ids = new Set<string>();
+  const addCodes = (value: string): void => {
+    for (const match of value.matchAll(new RegExp(UUID_SOURCE, 'giu'))) ids.add(match[0].toLowerCase());
+  };
+  for (const text of texts) {
+    for (const marker of text.matchAll(CITE_MARKER)) addCodes(marker[1] ?? '');
+  }
+  const walkAuthorities = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) walkAuthorities(item);
+      return;
+    }
+    if (value === null || typeof value !== 'object') return;
+    for (const [key, item] of Object.entries(value)) {
+      if (key === 'authorities') {
+        const collect = (entry: unknown): void => {
+          if (typeof entry === 'string') addCodes(entry);
+          else if (Array.isArray(entry)) entry.forEach(collect);
+          else if (entry !== null && typeof entry === 'object') Object.values(entry).forEach(collect);
+        };
+        collect(item);
+      } else {
+        walkAuthorities(item);
+      }
+    }
+  };
+  walkAuthorities(request);
+  return ids;
+};
+
+const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: string,
+  ownIds: ReadonlySet<string> = new Set<string>()): MaskMap => {
+  const texts = sentTexts.map((text) => text.replace(APP_CODE,
+    (code) => (ownIds.has(code.toLowerCase()) ? ' ' : code)));
   const held = new Set(map.entries.map((entry) => entry.original.trim()));
   const add: string[] = [];
   const remember = (text: string): void => {
@@ -200,8 +236,10 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
  * restores exactly.
  */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
-  request: unknown): MaskMap =>
-  hiddenMapWith(map, requestFreeTexts(request), suitNumberOf(definition, matter.docAnswers));
+  request: unknown): MaskMap => {
+  const texts = requestFreeTexts(request);
+  return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request));
+};
 
 /**
  * The register's map with every free text the outgoing prompt body carries hidden. When the built request is known
@@ -211,4 +249,7 @@ export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition |
   instruction: string | null = null, request?: unknown): MaskMap =>
   request !== undefined
     ? withRequestHidden(map, definition, matter, request)
-    : hiddenMapWith(map, outgoingFreeTexts(definition, matter, instruction), suitNumberOf(definition, matter.docAnswers));
+    : (() => {
+      const texts = outgoingFreeTexts(definition, matter, instruction);
+      return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined));
+    })();
