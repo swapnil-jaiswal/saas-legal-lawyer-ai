@@ -418,12 +418,29 @@ export const resolveAuthorities = (matches: CitationMatch[], list: Authority[]):
     const key = citationKey(authority.citation)
     if (key !== '' && !byCitation.has(key)) byCitation.set(key, authority.id)
   }
+  // A field may carry parallel citations of one judgment ("X; Y"): each one the field names stands for that
+  // authority too, so a citation of any one of them resolves to it. A whole-field key always comes first.
+  let byParallel: Map<string, string> | null = null   // built only when a citation is not a whole field
+  const parallelIndex = (): Map<string, string> => {
+    if (byParallel !== null) return byParallel
+    const index = new Map<string, string>()
+    for (const authority of authorityList(list)) {
+      for (const span of findCitations(authority.citation)) {
+        const spanKey = citationKey(span.text)
+        if (spanKey !== '' && !byCitation.has(spanKey) && !index.has(spanKey)) index.set(spanKey, authority.id)
+      }
+    }
+    byParallel = index
+    return index
+  }
   return matches.map((match) => {
     if (!isSpan(match)) return { match, authorityId: null }
     const key = citationKey(match.text)
     if (key === '') return { match, authorityId: null }
     const exact = byCitation.get(key)
     if (exact !== undefined) return { match, authorityId: exact }
+    const parallel = parallelIndex().get(key)
+    if (parallel !== undefined) return { match, authorityId: parallel }
     // A draft may cite the short form of an entry that carries a longer reported citation.
     for (const [listed, id] of byCitation) {
       if (listed.length > key.length && wholeWordAt(listed, key)) return { match, authorityId: id }

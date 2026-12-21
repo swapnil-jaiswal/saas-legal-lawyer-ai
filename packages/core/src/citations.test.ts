@@ -82,6 +82,24 @@ describe('resolveAuthorities', () => {
   })
 })
 
+// Decision (review Sol #15): each citation a field names stands for that authority, so parallel citations resolve.
+describe('resolveAuthorities with parallel citations in one field', () => {
+  const parallel = [auth('p1', `${A1}; ${A2}`), auth('p2', U1)]
+  it('resolves each parallel citation to the one authority, and a lone listed citation first', () => {
+    const r = resolveAuthorities(findCitations(`${A2} then ${A1} then ${U1}`), parallel)
+    expect(r.map((x) => x.authorityId)).toEqual(['p1', 'p1', 'p2'])
+  })
+  it('resolves when the field carries other words, Hindi and emoji', () => {
+    const typed = [auth('p1', `नमूना v. राज्य 😀 ${A1} = ${A2} (Test Court)`)]
+    expect(resolveAuthorities(findCitations(`${A2} और ${A1}`), typed).map((x) => x.authorityId)).toEqual(['p1', 'p1'])
+    expect(resolveAuthorities(findCitations(U1), typed).map((x) => x.authorityId)).toEqual([null])
+  })
+  it('gives an authority that lists the citation alone the precedence over a longer field', () => {
+    const both = [auth('long', `${A1}; ${A2}`), auth('short', A2)]
+    expect(resolveAuthorities(findCitations(A2), both).map((x) => x.authorityId)).toEqual(['short'])
+  })
+})
+
 describe('blockUnlisted', () => {
   it('blocks only citations not on the list', () => {
     const { blocked } = blockUnlisted(`${A1}; ${U1}; ${A2}; ${U2}`, list)

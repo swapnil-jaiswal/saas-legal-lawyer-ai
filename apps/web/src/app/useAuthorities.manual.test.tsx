@@ -128,4 +128,39 @@ describe('useAuthorities: manual confirmation', () => {
     expect(auth.checks.length).toBeGreaterThan(0);
     expect(auth.gate.allowed).toBe(false);
   });
+
+  // Decision (review Sol #15): confirming a judgment covers each of its parallel citations, in the tab's gate and in
+  // the gate of one document, with the same resolver the core export gate uses.
+  it('covers each parallel citation of a confirmed judgment, and still stops an unlisted one', async () => {
+    const both = `${CITE}; ${OTHER}`;
+    const prose = `Zq v. State, ${both} (नमूना 😀)`;
+    for (const typed of [both, prose]) {
+      for (const ground of [`Relied on ${OTHER} here.`, `Relied on ${CITE} here.`, `Relied on ${CITE} and ${OTHER} here.`]) {
+        const s = setup(matterFor(ground));
+        await act(async () => { await s.hook.result.current.authorities.confirmManually(typed, manual(typed)); });
+        await waitFor(() => expect(s.saved().authorities).toHaveLength(1));
+        await waitFor(() => expect(s.hook.result.current.authorities.gate.allowed).toBe(true));
+        expect(s.hook.result.current.authorities.gateFor('petition').allowed).toBe(true);
+      }
+    }
+    const unlisted = ['(2033)', '1', 'ZQX', '7'].join(' ');
+    const mixed = setup(matterFor(`Relied on ${OTHER} and ${unlisted} here.`));
+    await act(async () => { await mixed.hook.result.current.authorities.confirmManually(both, manual(both)); });
+    await waitFor(() => expect(mixed.saved().authorities).toHaveLength(1));
+    expect(mixed.hook.result.current.authorities.gate.allowed).toBe(false);
+    expect(mixed.hook.result.current.authorities.gateFor('petition').allowed).toBe(false);
+  });
+
+  it('does not let a manual confirmation cover a parallel citation held by an Indian Kanoon authority', async () => {
+    const ik: M.MatterBodyV1['authorities'][number] = {
+      source: 'search', addedAt: AT, identity: 'found', passages: [],
+      authority: { id: 'a-1', ikDocId: '4242', title: 'Zq v. State', citation: `${CITE}; ${OTHER}`, court: 'Zq Court',
+        date: null, fetchedAt: AT },
+    };
+    const s = setup(matterFor(`Relied on ${OTHER} here.`, [ik]));
+    await act(async () => { await s.hook.result.current.authorities.confirmManually(OTHER, manual(OTHER)); });
+    expect(s.saved().authorities[0]?.manualConfirmation).toBeUndefined();
+    expect(s.hook.result.current.authorities.gate.allowed).toBe(false);
+    expect(s.hook.result.current.authorities.gateFor('petition').allowed).toBe(false);
+  });
 });

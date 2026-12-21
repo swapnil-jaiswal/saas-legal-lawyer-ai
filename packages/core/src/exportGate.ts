@@ -208,6 +208,29 @@ export function acceptedManualConfirmation(
   return record !== undefined && record.authorityId === authority.id ? record : null;
 }
 
+// The ids of the authorities whose manual confirmation the export gate accepts.
+export function manualAuthorityIds(entries: readonly AuthorityEntry[]): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const record = acceptedManualConfirmation(entry);
+    if (record !== null) ids.add(record.authorityId);
+  }
+  return ids;
+}
+
+// Whether one citation text stands for a judgment the advocate confirmed by hand. The same resolver the export gate
+// reads (resolveAuthorities), so a confirmation of a judgment covers each of its parallel citations, in every gate.
+export function manualCitationCover(entries: readonly AuthorityEntry[]): (citation: string) => boolean {
+  const ids = manualAuthorityIds(entries);
+  if (ids.size === 0) return () => false;
+  const list = entries.map((entry) => entry.authority);
+  return (citation) => {
+    if (typeof citation !== 'string' || citation === '') return false;
+    const [resolved] = resolveAuthorities([{ text: citation, start: 0, end: citation.length }], list);
+    return resolved?.authorityId != null && ids.has(resolved.authorityId);
+  };
+}
+
 // The authorities the advocate confirmed by hand: a citation of one of these judgments is accepted like a checked
 // one, while every other citation keeps its block.
 function manuallyConfirmed(m: MatterBodyV1): Set<string> {

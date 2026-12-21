@@ -1,7 +1,7 @@
 // Q5 manual citation: a citation to an authority the advocate confirmed by hand is accepted by the export gate
 // like a checked one, while unlisted citations still stop the file.
 import { describe, expect, it } from 'vitest'
-import { exportGate } from './exportGate'
+import { exportGate, manualCitationCover } from './exportGate'
 import type { AnnexureReport, ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { AuthorityEntry } from './citations'
@@ -101,3 +101,34 @@ describe('exportGate with a manually confirmed authority', () => {
     expect(citations(g)?.status).toBe('block')
   })
 })
+
+// Decision (review Sol #15): a confirmation of a judgment covers each of its parallel citations, in text with other
+// words and emoji too, and never one that an Indian Kanoon authority holds.
+describe('a manual confirmation of parallel citations', () => {
+  const both = `${CITE}; ${OTHER}`
+  const parallelEntry = (): AuthorityEntry => {
+    const base = manualEntry()
+    return { ...base, authority: { ...base.authority, citation: both } }
+  }
+  it('covers a paragraph that cites only one of them, and one that cites both', () => {
+    for (const text of [`Relied on ${OTHER} here.`, `Relied on ${CITE} here.`, `देखें ${CITE} और ${OTHER} 😀`]) {
+      const g = exportGate(input(matter([p('g-1', text)], [parallelEntry()])))
+      expect(g.canExport).toBe(true)
+    }
+  })
+  it('still blocks an unlisted citation beside them', () => {
+    const third = ['(2033)', '1', 'ZQX', '7'].join(' ')
+    const g = exportGate(input(matter([p('g-1', `Relied on ${OTHER} and ${third}.`)], [parallelEntry()])))
+    expect(citations(g)?.status).toBe('block')
+  })
+  it('offers one predicate for the Workspace gates', () => {
+    const covers = manualCitationCover([parallelEntry()])
+    expect(covers(CITE)).toBe(true)
+    expect(covers(OTHER)).toBe(true)
+    expect(covers(['(2033)', '1', 'ZQX', '7'].join(' '))).toBe(false)
+    expect(covers('')).toBe(false)
+    expect(manualCitationCover([{ ...parallelEntry(), source: 'search' }])(OTHER)).toBe(false)
+    expect(manualCitationCover(undefined as unknown as AuthorityEntry[])(OTHER)).toBe(false)
+  })
+})
+

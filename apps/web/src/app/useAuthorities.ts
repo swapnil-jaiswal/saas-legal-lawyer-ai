@@ -43,7 +43,8 @@ import type {
   DownloadGate,
   QuotationCheck,
 } from '@arzi/core/citations';
-import { citationKey, parseIndianKanoonUrl, stripUnlisted } from '@arzi/core/citations';
+import { citationKey, findCitations, parseIndianKanoonUrl, resolveAuthorities, stripUnlisted } from '@arzi/core/citations';
+import { manualAuthorityIds, manualCitationCover } from '@arzi/core/exportGate';
 import {
   canonicalQuotationText, contextText, definiteFinding, differingDetailValues, downloadGate,
   evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates, quotationDoubtKey,
@@ -980,18 +981,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           }
         }
       }
-      const manualIds = new Set<string>();
-      const manualCitationKeys = new Set<string>();
-      for (const entry of entries) {
-        if (entry.authority.ikDocId.trim() !== '' || entry.source !== 'manual') continue;
-        const [manual] = sanitizeManualConfirmations([entry.manualConfirmation]);
-        if (manual !== undefined && manual.authorityId === entry.authority.id) {
-          manualIds.add(entry.authority.id);
-          manualCitationKeys.add(citationKey(entry.authority.citation));
-        }
-      }
-      const manualPlain = plain.filter((occurrence) => manualCitationKeys.has(citationKey(occurrence.text)));
-      const plainForGate = plain.filter((occurrence) => !manualCitationKeys.has(citationKey(occurrence.text)));
+      // One rule with the export gate: a confirmed judgment covers each of its parallel citations.
+      const manualIds = manualAuthorityIds(entries);
+      const coveredByManual = manualCitationCover(entries);
+      const manualPlain = plain.filter((occurrence) => coveredByManual(occurrence.text));
+      const plainForGate = plain.filter((occurrence) => !coveredByManual(occurrence.text));
       const gateOccurrences = occurrences.filter((occurrence) => !manualIds.has(occurrence.authorityId));
       const base = downloadGate(rows.filter((row) => !manualIds.has(row.occurrence.authorityId)), states,
         Math.max(0, unlistedRemaining - manualPlain.length), gateOccurrences);
@@ -1103,16 +1097,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       for (const sectionId of inSections) if (printedHere.has(sectionId)) return true;
       return false;
     };
-    const manualIds = new Set<string>();
-    const manualCitationKeys = new Set<string>();
-    for (const entry of entries) {
-      if (entry.authority.ikDocId.trim() !== '' || entry.source !== 'manual') continue;
-      const [manual] = sanitizeManualConfirmations([entry.manualConfirmation]);
-      if (manual !== undefined && manual.authorityId === entry.authority.id) {
-        manualIds.add(entry.authority.id);
-        manualCitationKeys.add(citationKey(entry.authority.citation));
-      }
-    }
+    const manualIds = manualAuthorityIds(entries);
+    const coveredByManual = manualCitationCover(entries);
     const mine = occurrences.filter((occurrence) => holds(occurrence.paragraphId)
       && !manualIds.has(occurrence.authorityId));
     // A marker the list does not back counts for this file, exactly as it does for the whole matter.
@@ -1128,9 +1114,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     // download, exactly as it is for a marker. A citation of a judgment the advocate confirmed by hand is accepted
     // like a checked one and is not counted here.
     const plainHere = plainOccurrences.filter((occurrence) => holds(occurrence.paragraphId)
-      && !manualCitationKeys.has(citationKey(occurrence.text)));
+      && !coveredByManual(occurrence.text));
     const manualPlainHere = plainOccurrences.filter((occurrence) => holds(occurrence.paragraphId)
-      && manualCitationKeys.has(citationKey(occurrence.text)));
+      && coveredByManual(occurrence.text));
     const base = downloadGate(rows, states, Math.max(0, markers + plain - manualPlainHere.length), mine);
     return gateWithSelfChecks({
       base,
@@ -1747,6 +1733,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     if (existing !== undefined && (existing.authority.ikDocId.trim() !== '' || existing.source !== 'manual')) {
       return { ok: false, code: 'ik_listed' };
     }
+    // The same holds when an Indian Kanoon judgment lists the citation as one of its parallel citations: a manual
+    // record may not cover what a checked authority already holds.
+    const listedAuthorities = matter.authorities.map((candidate) => candidate.authority);
+    const heldElsewhere = resolveAuthorities(findCitations(written), listedAuthorities).some((hit) => {
+      const holder = matter.authorities.find((candidate) => candidate.authority.id === hit.authorityId);
+      return holder !== undefined && (holder.authority.ikDocId.trim() !== '' || holder.source !== 'manual');
+    });
+    if (heldElsewhere) return { ok: false, code: 'ik_listed' };
     const authorityId = existing?.authority.id ?? newId();
     let record;
     try {
