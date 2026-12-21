@@ -3,7 +3,7 @@
 // the word the caret still touches stays as typed until a space, Enter or leaving the field ends it.
 // Pasted text, compositions, disabled fields and fields marked data-hindi-sound="off" are never touched.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { shushaCommit, shushaEdit } from '@arzi/core/hindiShusha'
+import { shushaCommit, shushaEdit, shushaTypedRun } from '@arzi/core/hindiShusha'
 import { HINDI_SOUND_OFF_ATTRIBUTE } from '../contractHindiSound'
 import { HINDI_SHUSHA_SHORTCUT_KEY } from '../contractHindiShusha'
 import type { HindiShushaStore } from '../contractHindiShusha'
@@ -22,6 +22,7 @@ interface Undoable {
   before: string
   caretBefore: number
   after: string
+  afterCaret: number
   baseBefore: string
   restored?: boolean
 }
@@ -144,11 +145,46 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           return
         }
         const caret = caretOf(field)
+        const run = shushaTypedRun(text, base, caret)
+        if (run.ok === false) {
+          // The base no longer matches both sides of one run ending at the caret: keep the text as is
+          // and take it as the new base.
+          baseOf.current.set(field, text)
+          return
+        }
         const step = shushaCommit(text, base, caret, { final })
-        if (step.changed === false || step.text === text) return
+        if (step.changed === false || step.text === text) {
+          if (final === true) {
+            baseOf.current.set(field, text)
+            return
+          }
+          const typedRun = text.slice(run.start, run.end)
+          if (typedRun !== '' && /[ \t\n\r]$/.test(typedRun)) {
+            baseOf.current.set(field, text)
+          } else {
+            // Keep the unfinished typed run out of the base so the next key extends the same run.
+            baseOf.current.set(field, text.slice(0, run.start) + text.slice(run.end))
+          }
+          return
+        }
         const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
-        baseOf.current.set(field, beforeCaretWord(step.text, place))
-        undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, baseBefore: base })
+        let newBase = step.text
+        if (final === false) {
+          const convertedRun = step.text.slice(run.start, place)
+          if (convertedRun !== '' && /[ \t\n\r]$/.test(convertedRun) === false) {
+            let lastBreak = -1
+            for (let at = convertedRun.length - 1; at >= 0; at -= 1) {
+              if (/[ \t\n\r]/.test(convertedRun.charAt(at))) {
+                lastBreak = at
+                break
+              }
+            }
+            const pendingStart = lastBreak + 1
+            newBase = step.text.slice(0, run.start + pendingStart) + step.text.slice(place)
+          }
+        }
+        baseOf.current.set(field, newBase)
+        undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, afterCaret: place, baseBefore: base })
         writeField(field, step.text, place, final === false)
       } catch {
         // A hostile field keeps its text.
@@ -163,11 +199,14 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       try {
         if (isField(field) === false) return
         const before = field.value
-        const edit = shushaEdit(before, caretOf(field))
+        const caretBefore = caretOf(field)
+        const edit = shushaEdit(before, caretBefore)
         if (edit.changed === false || edit.text === before) return
+        const afterCaret = Math.min(Math.max(Number.isFinite(edit.caret) ? Math.trunc(edit.caret) : before.length, 0), edit.text.length)
+        const baseBefore = baseOf.current.get(field) ?? beforeCaretWord(before, caretBefore)
         baseOf.current.set(field, edit.text)
-        undoOf.current.delete(field)
-        writeField(field, edit.text, edit.caret, true)
+        undoOf.current.set(field, { before, caretBefore, after: edit.text, afterCaret, baseBefore })
+        writeField(field, edit.text, afterCaret, true)
       } catch {
         // A hostile field keeps its text.
       }
@@ -212,11 +251,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       if (isField(field) === false) return
       lastField.current = field
       undoOf.current.delete(field)
-      if (/paste|drop|yank|dictation|replacement/.test(inputType)) {
-        baseOf.current.set(field, field.value)
-        return
-      }
-      if (/^delete/i.test(inputType)) {
+      if (/paste|drop|yank|dictation|replacement|history|undo|redo/.test(inputType)) {
         baseOf.current.set(field, field.value)
         return
       }
@@ -235,24 +270,46 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       if (isField(field) === false) return
       const record = undoOf.current.get(field)
       if (record === undefined) return
-      if (field.value !== record.after && field.value !== record.before) {
-        undoOf.current.delete(field)
-        return
-      }
       const undo = (event.key === 'z' || event.key === 'Z') && event.ctrlKey === true &&
         event.shiftKey !== true && event.altKey !== true && event.metaKey !== true
       const backspace = event.key === 'Backspace' && event.ctrlKey !== true && event.altKey !== true &&
         event.metaKey !== true
-      if (undo === false && backspace === false) return
+      if (undo === false && backspace === false) {
+        // Another key in between ends the one-step undo; a bare modifier does not.
+        const modifier = event.key === 'Control' || event.key === 'Shift' || event.key === 'Alt' || event.key === 'Meta'
+        if (modifier === false) undoOf.current.delete(field)
+        return
+      }
+      if (field.value !== record.after && field.value !== record.before) {
+        undoOf.current.delete(field)
+        return
+      }
+      if (backspace === true) {
+        const start = field.selectionStart
+        const end = field.selectionEnd
+        const atCaret = typeof start === 'number' && typeof end === 'number' &&
+          start === record.afterCaret && end === record.afterCaret
+        if (field.value !== record.after || atCaret === false) {
+          // The caret moved or the text changed: Backspace deletes at the caret as usual.
+          undoOf.current.delete(field)
+          return
+        }
+      }
       try {
         event.preventDefault()
         if (record.restored === true) return
         undoOf.current.set(field, { ...record, restored: true })
-        baseOf.current.set(field, record.baseBefore)
+        baseOf.current.set(field, record.before)
         writeField(field, record.before, Math.min(record.caretBefore, record.before.length), true)
       } catch {
         // A field that refuses the text keeps what it has.
       }
+    }
+
+    const onMouseDown = (event: Event): void => {
+      const field = event.target
+      if (isField(field) === false) return
+      undoOf.current.delete(field)
     }
 
     const onFocusIn = (event: Event): void => {
@@ -276,6 +333,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
 
     document.addEventListener('input', onInput)
     document.addEventListener('keydown', onKeyDownRestore, true)
+    document.addEventListener('mousedown', onMouseDown, true)
     document.addEventListener('focusin', onFocusIn)
     document.addEventListener('focusout', onFocusOut)
     document.addEventListener('compositionstart', onCompositionStart, true)
@@ -283,6 +341,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
     return () => {
       document.removeEventListener('input', onInput)
       document.removeEventListener('keydown', onKeyDownRestore, true)
+      document.removeEventListener('mousedown', onMouseDown, true)
       document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('focusout', onFocusOut)
       document.removeEventListener('compositionstart', onCompositionStart, true)
