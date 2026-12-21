@@ -397,7 +397,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
 
   // The plan reads the order the panel shows, so the ticked paper is first in the file as well as on the screen.
   const planSettings = useMemo(() => ({ ...current, order: ordered.map((annexure) => annexure.id) }), [current, ordered]);
-  const plan = useMemo(() => planFiling(rowInputs, annexures, planSettings), [rowInputs, annexures, planSettings]);
+  const plan = useMemo(() => planFiling(rowInputs, annexures, planSettings, listDocument), [rowInputs, annexures, planSettings, listDocument]);
 
   const report = useMemo(
     () => checkFiling(plan, plan.rows.map((row) => facts[row.key]).filter((one): one is SourceFacts => one !== undefined),
@@ -415,14 +415,18 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const overPages = plan.totalPages > FILING_LIMITS.pages.max;
   // An appeal cannot be made without the impugned order or decree ticked, the same rule the Word index follows.
   const impugnedNeeded = askImpugned && !impugnedTicked;
+  const impugnedElsewhere = askImpugned && impugnedAnnexuresOf(listDocument, annexures)
+    .some((annexure) => effectiveApplication(annexure.application, docType) !== mainApplication);
+  const impugnedElsewhereReason = 'The impugned order must be filed with the appeal';
   const canMake = !report.blocked && !overParts && !overPages && !busy && reading === 0 && everyPartChosen
-    && !impugnedNeeded && Object.keys(refused).length === 0;
+    && !impugnedNeeded && !impugnedElsewhere && Object.keys(refused).length === 0;
   // Why the button is off, in the words the screen already uses for the other reasons. Shown beside the button, and
   // named by it, so a disabled button is never silent.
   const makeReason: string | null = canMake || busy || overParts || overPages ? null
     : reading > 0 ? t('pdf_join.make_reading')
       : Object.keys(refused).length > 0 ? t('pdf_join.make_refused')
         : impugnedNeeded ? t('pdf_join.impugned_missing')
+          : impugnedElsewhere ? impugnedElsewhereReason
           : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
   // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) has no page in the
@@ -837,6 +841,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     if (making.current) return;
     // The button is off without the tick; the writer refuses too, so no path can build an appeal PDF unticked.
     if (askImpugned && !impugnedTicked) return;
+    if (impugnedElsewhere) return;
     making.current = true;
     const usedStamp = latestSignature.current;
     const usedSettings = current;

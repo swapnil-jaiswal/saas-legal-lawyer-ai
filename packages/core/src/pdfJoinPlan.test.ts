@@ -13,8 +13,8 @@ import {
 const body = (extra: Record<string, unknown> = {}): MatterBodyV1 =>
   ({ kind: 'arzi-matter', version: 1, templateId: 'test-only', annexures: [], sections: {}, ...extra } as unknown as MatterBodyV1)
 
-const annexure = (id: string, label: string, description: string): Annexure =>
-  ({ id, label, description, date: null, attached: true, scanned: false })
+const annexure = (id: string, label: string, description: string, extra: Partial<Annexure> = {}): Annexure =>
+  ({ id, label, description, date: null, attached: true, scanned: false, ...extra })
 
 const main = (pages: number, bytes: number): FilingRowInput =>
   ({ key: 'main', kind: 'main', label: null, title: 'Petition file', annexureId: null, pages, bytes })
@@ -202,5 +202,20 @@ describe('bookmarksOf', () => {
   it('is empty for a plan with no part, and holds no page that is not there', () => {
     const plan: FilingPlan = planFiling([], [], DEFAULTS)
     expect(bookmarksOf(plan)).toEqual([])
+  })
+})
+
+describe('planFiling, appeals and the shared annexure order', () => {
+  const rows = [main(2, 100), file('a1', 1, 10), file('a2', 1, 10), file('a3', 1, 10)]
+
+  it('files the saved order a2, a3, a1 without a tick and puts the ticked impugned order first', () => {
+    const plain = [annexure('a1', 'Annexure A-1', 'First'), annexure('a2', 'Annexure A-2', 'Second'),
+      annexure('a3', 'Annexure A-3', 'Third')]
+    const settings = { ...DEFAULTS, order: ['a2', 'a3', 'a1'] }
+    expect(planFiling(rows, plain, settings, 'first_appeal').rows
+      .filter((row) => row.kind === 'annexure').map((row) => row.annexureId)).toEqual(['a2', 'a3', 'a1'])
+    const ticked = plain.map((one) => (one.id === 'a3' ? { ...one, impugned: true } : one))
+    expect(planFiling(rows, ticked, settings, 'first_appeal').rows
+      .filter((row) => row.kind === 'annexure').map((row) => row.annexureId)).toEqual(['a3', 'a2', 'a1'])
   })
 })
