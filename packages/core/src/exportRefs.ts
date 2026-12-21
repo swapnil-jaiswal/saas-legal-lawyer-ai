@@ -25,6 +25,8 @@ const BRACKET_PAIR = /\[\[[^[\]]{0,200}\]\]/g;
 const BRACKETS = /\[\[|\]\]/g;
 // A closing pair with no opening pair. It stands for nothing, so it is dropped.
 const STRAY_CLOSE = /\}\}/g;
+// A single-brace placeholder-like word, which the builder does not fill and so prints as it stands.
+const SINGLE_PLACEHOLDER = /\{\s*[A-Za-z_][A-Za-z0-9_:-]*\s*\}/;
 
 // What a removed piece is reported as. The pieces themselves are matter text, so a warning names the shape only.
 const TOKEN_SHAPE = '{{\u2026}}';
@@ -85,6 +87,9 @@ export const leftoverPlaceholders = (text: string): PlaceholderKind[] => {
   const pairs = text.replace(CITATION_REMOVED_ALL, ' ');
   for (const match of pairs.matchAll(TOKEN_PAIR)) if (!SETTLED_PAIR.test(match[0])) add('marker');
   if (new RegExp(HALF_TOKEN.source).test(pairs.replace(TOKEN_PAIR, ' '))) add('marker');
+  // A single-brace placeholder such as "{ court }" is printed as it stands by the builder, so it is reported too.
+  // A lone brace, a bracketed word ("[sic]") and a numbered list mark ("(1)") never match this shape.
+  if (SINGLE_PLACEHOLDER.test(pairs)) add('marker');
   return kinds;
 };
 

@@ -34,6 +34,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   sworn_basis: 'export_panel.places.sworn_basis',
   sections_missing: 'export_panel.places.sections_missing',
   required_answer_missing: 'export_panel.places.required_answer_missing',
+  verification_numbers: 'export_panel.places.verification_numbers',
 };
 
 /** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
@@ -95,6 +96,9 @@ const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whos
 /** A named party still without a role: the gate names the party, the screen speaks its own words around it. */
 const PARTY_ROLE_REPAIR = /^Choose a role for (.+)$/;
 
+/** One line of the counter affidavit's paragraph-number warning: a part name and its present numbers. */
+const VERIFICATION_NUMBERS = /^(Preliminary submissions|Para-wise reply to the writ petition): (.+)$/;
+
 /**
  * One label of the gate, in the words of the screen. The English screen shows the label exactly as the check reports it
  * (the check's own value, never rewritten), and a Hindi screen names the case details in the words of the Entry form,
@@ -109,6 +113,13 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   }
   const repair = PARTY_ROLE_REPAIR.exec(label);
   if (repair !== null) return t('design_k3.choose_role_for', { party: repair[1] ?? '' });
+  const numbers = VERIFICATION_NUMBERS.exec(label);
+  if (numbers !== null) {
+    const raw = numbers[2] === 'none' ? t('export_panel.detail.no_numbers') : (numbers[2] ?? '');
+    return t(numbers[1] === 'Preliminary submissions'
+      ? 'export_panel.detail.preliminary_numbers' : 'export_panel.detail.parawise_numbers',
+    { numbers: raw });
+  }
   const key = DETAIL_WORD.get(label);
   if (key !== undefined) return t(key);
   const dateKey = DATE_WORD_KEY.get(label);

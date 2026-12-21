@@ -27,10 +27,11 @@ import { docAnswerOf } from './docAnswers';
 import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
+import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
@@ -593,6 +594,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     if (!sectionsDetail.includes(title)) sectionsDetail.push(title);
   }
   const verifications = verificationGaps(input.matter, document, definition, input.template);
+  const verificationNumbers = counterAffidavitVerificationWarnings(input.matter, document, input.template);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
   // screen. The detail says where each citation stands, in the words the panel shows. A citation the advocate checked
   // personally lifts the block in a paragraph only, and the item then says where it stands.
@@ -645,6 +647,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // An affidavit or a verified text with text in it and no verification printed: the file would be signed by no one.
     // Blocks, and the detail names the document only.
     verification_missing: { status: verifications.length > 0 ? 'block' : 'pass', detail: verifications },
+    // A typed verification whose paragraph numbers no longer match the counter affidavit: a warning only, and the
+    // detail names the numbers the parts now print. The typed text is never changed.
+    verification_numbers: { status: verificationNumbers.length > 0 ? 'warn' : 'pass', detail: verificationNumbers },
     // Rows of the list of dates the advocate has not confirmed are left out of the file, so they are named here, with
     // the count, before the download. The file is written either way.
     dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },

@@ -408,7 +408,7 @@ export const paperSpec: PaperSpecFn = (t: CourtTemplateV1, size: PaperSize) => {
   return { widthMm: option.widthMm, heightMm: option.heightMm };
 };
 
-const PLACEHOLDER = /\{\{([a-z_]+)\}\}/g;
+const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
 
 export const fillPlaceholders: FillPlaceholdersFn = (line, values) => {
   const missing: string[] = [];
