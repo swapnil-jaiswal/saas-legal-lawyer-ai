@@ -1,5 +1,5 @@
 import type { Party } from './matter';
-import { PUBLIC_PLACES, allPublicBodyWords } from './publicBodies';
+import { allPublicBodyWords, publicBodyAnchor } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap {
@@ -706,7 +706,15 @@ export function unmask(text: string, map: MaskMap): string {
 
 export function findUnmasked(text: string, map: MaskMap): string[];
 export function findUnmasked(text: string, map: MaskMap): string[] {
-  return findIn(withPartyTokens(text, map), map);
+  // The app's own verified ids (citation, passage and paragraph codes) are kept as maskDeep keeps them: a private
+  // digit group that also stands inside such an id was masked in prose and must not refuse the send here.
+  const keep = (Array.isArray(map.keepIds) ? map.keepIds : []).filter((id) => typeof id === 'string' && id !== '');
+  let readable = text;
+  for (const id of [...keep].sort((a, b) => b.length - a.length)) {
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    readable = readable.replace(new RegExp(escaped, 'giu'), ' ');
+  }
+  return findIn(withPartyTokens(readable, map), map);
 }
 
 /** The text with an alias's own token put back to the token of its party. The guard reads the number of a token as it
@@ -975,18 +983,15 @@ const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natur
   limited ltd pvt private bank society trust`.split(/\s+/u));
 /** A role that is also a given name: "through its Pradhan, X" but "through his father Pradhan Kumar". */
 const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'driver']);
-/** Words that only a public body or an office has in its name. "Nigam" is not one of them: it is a common surname. */
-const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|bureau|bureaus|office|board|boards|corporation|corporations|university|college|committee|committees|commission|commissions|commissioner|parishad|municipal|municipality|railways?|force|sabha|samiti|bank|banks|insurance|assurance|insurer|insurers|trust|trusts|company|companies|limited|ltd|society|societies|institute|institution|council|authority|panchayat)(?!\p{L})/iu;
 /**
- * True when the name is a public body: an office word, and every word (Unicode letters, so a Hindi word is never
- * dropped) one the shared public-body list allows. "Nagar Nigam" is a body; "Power Nigam" and "सरिता Trust" are not.
+ * True when the name is a public body: every word (Unicode letters, so a Hindi word is never dropped) is one the
+ * shared public-body list allows, and the name holds a real office or public-sector bank/insurer anchor. "Nagar
+ * Nigam", "State Bank of India" and "Bharat Sanchar Nigam Limited" are bodies; "Power Nigam", "Kota Trust" and
+ * "सरिता Trust" are not.
  */
 const isPublicBody = (name: string): boolean => {
   const words = name.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
-  if (words.length === 0 || !allPublicBodyWords(words)) return false;
-  return words.some((word, index) => INSTITUTION.test(word)
-    || (word === 'nigam' && index > 0
-      && ((words[index - 1] ?? '') === 'nagar' || PUBLIC_PLACES.has(words[index - 1] ?? ''))));
+  return allPublicBodyWords(words) && publicBodyAnchor(words);
 };
 /** Roles of a private person: a single word behind one of them is a name, not a place. */
 const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;

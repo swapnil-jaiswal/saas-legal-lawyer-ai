@@ -48,6 +48,9 @@ export const PUBLIC_BODY_WORDS: ReadonlySet<string> = new Set([
   'baroda', 'canara', 'nainital', 'hdfc', 'icici', 'axis', 'kotak', 'idbi', 'uco', 'indusind', 'federal', 'karur',
   'dhanlaxmi', 'dhanalakshmi', 'bandhan', 'rbl', 'assurance', 'insurance', 'insurer', 'insurers', 'life',
   // Words of public undertakings, commissions and boards.
+  'sanchar', 'rajya', 'utpadan', 'mahanagar', 'telephone', 'parivahan', 'awas', 'vikas', 'pradhikaran', 'mahindra',
+  'securities', 'exchange', 'regulatory', 'telecom', 'vigilance', 'competition', 'disputes', 'redressal', 'pollution',
+  'control', 'grants', 'employees', 'appellate', 'saurashtra', 'travancore', 'patiala', 'bikaner', 'indore', 'electricity',
   'development', 'power', 'jal', 'vidyut', 'vitran', 'transmission', 'distribution', 'energy', 'oil', 'gas',
   'petroleum', 'petro', 'natural', 'thermal', 'hydro', 'nuclear', 'atomic', 'heavy', 'electricals', 'steel', 'coal',
   'mining', 'minerals', 'metals', 'aluminium', 'copper', 'cement', 'fertilizers', 'chemicals', 'textiles', 'food',
@@ -70,15 +73,33 @@ export const PUBLIC_BODY_WORDS: ReadonlySet<string> = new Set([
   'supreme', 'sessions',
 ]);
 
+// Office words that alone make a phrase an institution. Private-vehicle words (trust, company, society, limited,
+// institute) are none of them: "Kota Trust" and "Kanpur Bank" are private names, not public bodies.
+const PUBLIC_BODY_ANCHORS: ReadonlySet<string> = new Set(`commission commissions commissioner council councils
+  authority authorities corporation corporations ministry department deptt dept directorate bureau bureaus university
+  college committee committees municipal municipality panchayat panchayati parishad sabha samiti court courts tribunal
+  tribunals railway railways force police nigam board boards`.split(/\s+/u));
+// Words that mark a bank or insurer as a public-sector name. A bare place beside "bank" or "trust" is not enough.
+const PUBLIC_BODY_QUALIFIERS: ReadonlySet<string> = new Set(`union india indian bharat hindustan state states government
+  govt national central municipal municipality panchayat public united reserve`.split(/\s+/u));
+// Public-sector banks, SBI associates and their brand words. "Kota Bank" is a private name, "Bank of Baroda" is not.
+const BANK_BRANDS: ReadonlySet<string> = new Set(`baroda canara nainital allahabad andhra vijaya dena syndicate
+  corporation oriental saurashtra travancore patiala bikaner jaipur indore mysore bhopal hdfc icici axis kotak idbi uco
+  indusind federal karur dhanlaxmi dhanalakshmi bandhan rbl sind mahindra`.split(/\s+/u));
+// Words that may stand before "nigam" ("Nagar Nigam", "Rajya Vidyut Utpadan Nigam", "Bharat Sanchar Nigam").
+const NIGAM_COMPANIONS: ReadonlySet<string> = new Set(`nagar vidyut sanchar telephone utpadan vitran jal parivahan
+  awas vikas roadways mahanagar`.split(/\s+/u));
+
 /**
  * True when the word at `index` may stand in a public body's name. "Nigam" is a common surname, so it is accepted
- * only after "nagar" or a place ("Nagar Nigam", "Uttar Pradesh Rajya Vidyut Nigam" is not matched: it is hidden).
+ * only after "nagar", a place or a companion office word ("Nagar Nigam", "Bharat Sanchar Nigam"; "Power Nigam" stays
+ * hidden).
  */
 export const publicBodyWordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? '';
   if (word === 'nigam') {
     const before = words[index - 1];
-    return before !== undefined && (before === 'nagar' || PUBLIC_PLACES.has(before));
+    return before !== undefined && (NIGAM_COMPANIONS.has(before) || PUBLIC_PLACES.has(before));
   }
   return PUBLIC_BODY_WORDS.has(word);
 };
@@ -86,3 +107,25 @@ export const publicBodyWordAt = (words: readonly string[], index: number): boole
 /** True when every word of the run may stand in a public body's name (and there is at least one). */
 export const allPublicBodyWords = (words: readonly string[]): boolean =>
   words.length > 0 && words.every((_word, index) => publicBodyWordAt(words, index));
+
+/**
+ * True when the words hold a real office or a public-sector bank/insurer name, so a place or brand word beside a
+ * private-vehicle word ("Kota Trust", "Agra Society", "Kanpur Bank") does not pass as a public body.
+ */
+export const publicBodyAnchor = (words: readonly string[]): boolean => {
+  if (words.some((word) => PUBLIC_BODY_ANCHORS.has(word))) return true;
+  const brand = words.some((word) => BANK_BRANDS.has(word));
+  const qualifier = brand || words.some((word) => PUBLIC_BODY_QUALIFIERS.has(word));
+  const financial = words.some((word) => word === 'bank' || word === 'banks' || word === 'insurance'
+    || word === 'assurance' || word === 'insurer' || word === 'insurers');
+  if (financial && qualifier) return true;
+  const corporate = words.some((word) => word === 'limited' || word === 'ltd' || word === 'company'
+    || word === 'corporation');
+  // "Assurance Company Limited", "Insurance Company Limited": the insurer's own suffix, even when the name check
+  // has already stripped the leading "New India" or "Oriental" as an ordinary word.
+  if (financial && corporate) return true;
+  if (corporate && brand) return true;
+  // "Union of India", "Government of India": an organ of the Union with no office word of its own.
+  return words.some((word) => word === 'india' || word === 'bharat')
+    && words.some((word) => word === 'union' || word === 'government' || word === 'govt');
+};

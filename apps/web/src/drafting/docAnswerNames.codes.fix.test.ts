@@ -15,10 +15,9 @@ const ID_TAIL = '307239908558';
 const requestWith = (text: string, authorities: Record<string, unknown>[] = [
   { id: AUTHORITY, title: 'Invented Board', citation: '(2001) 1 INV 1',
     passages: [{ id: PASSAGE, text: 'A dismissal without notice is void.' }] },
-]): Record<string, unknown> => ({
-  task: 'revise_section', matterId: 'm-1', requestId: 'r-1', sectionId: 'facts', matter: {}, context: [],
-  authorities,
-  current: { sectionId: 'facts', paragraphs: [{ id: 'p-1', text, factIds: [], basis: null }] },
+], paragraphId = 'p-1'): Record<string, unknown> => ({
+  task: 'revise_section', matterId: 'm-1', requestId: 'r-1', sectionId: 'facts', matter: {}, context: [], authorities,
+  current: { sectionId: 'facts', paragraphs: [{ id: paragraphId, text, factIds: [], basis: null }] },
   instruction: 'Repeat the point plainly.',
 });
 const hiddenOf = (request: unknown): string[] =>
@@ -26,14 +25,14 @@ const hiddenOf = (request: unknown): string[] =>
 
 describe('finding fixes for own cite ids', () => {
   it('keeps a {{para:<id>}} paragraph reference whole when its digits look like a number', () => {
-    const request = requestWith(`See {{para:${PARA_ID}}} above. ${MARKER}`, []);
+    const request = requestWith(`See {{para:${PARA_ID}}} above.`, [], PARA_ID);
     const map = withRequestHidden({ entries: [] }, null, emptyMatter(), request);
     expect(map.entries).toEqual([]);
     expect(maskDeep(request, map)).toEqual(request);
   });
 
   it('keeps a misspelled marker the guard repairs ({{cte:...}}) whole', () => {
-    const request = requestWith(`Relief {{cte:${AUTHORITY}#${PASSAGE}}} lies.`, []);
+    const request = requestWith(`Relief {{cte:${AUTHORITY}#${PASSAGE}}} lies.`);
     const map = withRequestHidden({ entries: [] }, null, emptyMatter(), request);
     expect(map.entries).toEqual([]);
     expect(maskDeep(request, map)).toEqual(request);

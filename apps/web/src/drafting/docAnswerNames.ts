@@ -5,9 +5,10 @@ import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import { compareForm, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
-import { KNOWN_PUBLIC_PLACE_PHRASES, publicBodyWordAt } from '@arzi/core/publicBodies';
+import { KNOWN_PUBLIC_PLACE_PHRASES, publicBodyWordAt, publicBodyAnchor } from '@arzi/core/publicBodies';
+import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
@@ -32,10 +33,12 @@ export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([...LEGAL
 // The states, cities, office words, bank and insurer names a public body's name may hold live in one shared list
 // (@arzi/core/publicBodies), the same one the register mask reads, so the two paths cannot drift apart.
 const normalWord = (word: string): string => word.toLowerCase().match(/[\p{L}\p{M}]+/gu)?.join('') ?? '';
-/** True when every word of the run belongs to a public body's name and at least one is an office word. */
+/** True when every word of the run belongs to a public body's name and at least one is an office word. A run
+ *  of a place or brand beside a private-vehicle word ("Kota Trust", "Kanpur Bank") has no anchor and is a name. */
 const publicOrganisationWords = (words: readonly string[]): boolean =>
   words.some((word) => ORGANISATION_WORDS.has(word))
-  && words.every((word, index) => LEGAL_WORDS.has(word) || PAPER_WORDS.has(word) || publicBodyWordAt(words, index));
+  && words.every((word, index) => LEGAL_WORDS.has(word) || PAPER_WORDS.has(word) || publicBodyWordAt(words, index))
+  && publicBodyAnchor(words);
 /** True when a run names or contains a statute, forum or public body rather than a person. */
 export const isLegalOrInstitutionRun = (run: string): boolean => {
   const words = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
@@ -83,12 +86,48 @@ export const isPlaceOrPaperRun = (run: string): boolean => {
   return own.length === 0 || (own.length === 1 && INSTITUTION_ENDS.has(words[words.length - 1] ?? ''));
 };
 // A Devanagari name before an English office word ("सरिता Trust") is not a two-word Hindi run, which is all
-// suggestHindiNames offers; the name is still a person's name and is hidden.
+// suggestHindiNames offers; the name is still a person's name and is hidden. Ordinary Hindi words (प्रतिवादी, बनाम,
+// प्रथम, चरण) name nobody, and nothing before a public body's own name is part of a name ("प्रतिवादी Union of India").
+const HINDI_COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm));
 const HINDI_BEFORE_OFFICE = new RegExp(
   `(\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*(?:\\s+\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*){0,3})`
   + `\\s+(?:${[...ORGANISATION_WORDS].sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}])`, 'giu');
-const hindiBeforeOffice = (text: string): string[] =>
-  [...text.matchAll(HINDI_BEFORE_OFFICE)].map((match) => match[1] ?? '').filter((name) => name !== '');
+const isHindiNameWord = (word: string): boolean =>
+  HINDI_COMMON.has(compareForm(word)) === false
+  && (isOrdinaryHindiWord(word) === false || isOrdinaryWordAndName(word));
+// The Latin words that follow the office word, as far as a public body's name runs ("Union of India", "Delhi Jal
+// Board", "State Bank of India").
+const latinPhraseAfter = (text: string, at: number): string => {
+  const words = /^\s*[A-Za-z][A-Za-z&.-]*(?:\s+[A-Za-z][A-Za-z&.-]*){0,7}/u.exec(text.slice(at))?.[0] ?? '';
+  return words;
+};
+const publicBodyAfter = (text: string, at: number): boolean => {
+  const words = latinPhraseAfter(text, at).split(/\s+/u).map(normalWord).filter((word) => word !== '');
+  for (let end = words.length; end >= 1; end -= 1) {
+    if (publicOrganisationWords(words.slice(0, end))) return true;
+  }
+  return false;
+};
+const hindiBeforeOffice = (text: string): string[] => {
+  const names: string[] = [];
+  for (const match of text.matchAll(HINDI_BEFORE_OFFICE)) {
+    const officeAt = (match.index ?? 0) + (match[1]?.length ?? 0);
+    if (publicBodyAfter(text, officeAt)) continue;
+    const words = (match[1] ?? '').split(/\s+/u).filter((word) => word !== '');
+    // A run ends at an ordinary word: only the pieces that are still plausible name words count.
+    let run: string[] = [];
+    const flushRun = (): void => {
+      if (run.length > 0 && !(run.every(isOrdinaryWordAndName) && !run.some(isMostlyName))) names.push(run.join(' '));
+      run = [];
+    };
+    for (const word of words) {
+      if (isHindiNameWord(word)) run.push(word);
+      else flushRun();
+    }
+    flushRun();
+  }
+  return names;
+};
 /** The runs of person names, the legal and institutional phrases left in clear. A run followed by a legal word
  *  ("Negotiable Instruments" before "Act") is part of the phrase, not a name. */
 const personNameRuns = (text: string): string[] => {
@@ -188,9 +227,9 @@ export const requestFreeTexts = (request: unknown): string[] => {
 const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const APP_CODE = new RegExp(`(?<![0-9a-z])${UUID_SOURCE}(?![0-9a-z])`, 'giu');
 const PARA_REF = /\{\{\s*para\s*:([^}]*)\}\}/giu;
-// A misspelled citation keyword the guard's debris pattern knows ("{{cte:au#p1}}"): any word in place of "cite",
+// A misspelled citation keyword the guard's debris pattern knows ("{{cte:au#p1}}"): a keyword a little off "cite",
 // with the pair still written as authority#passage.
-const LOOSE_MARKER = /\{\{\s*[A-Za-z]+\s*:([^}]*#[^}]*)\}\}/giu;
+const LOOSE_MARKER = /\{\{\s*(?:cite|cte|cit|ctie|ciet|cites)\s*:([^}]*#[^}]*)\}\}/giu;
 
 const ownCodeIds = (texts: readonly string[], request: unknown, matter: unknown): Set<string> => {
   const ids = new Set<string>();
@@ -244,19 +283,19 @@ const ownCodeIds = (texts: readonly string[], request: unknown, matter: unknown)
   const addMarker = (marker: string): void => {
     const codes: string[] = [];
     for (const match of marker.matchAll(new RegExp(UUID_SOURCE, 'giu'))) codes.push(match[0].toLowerCase());
-    if (codes.length === 0) return;
-    const hasPair = marker.includes('#');
+    // Only ids the app itself put in this request or matter are trusted: a code the advocate typed inside a
+    // marker-shaped string is text and is scanned like any other text.
     for (const code of codes) {
-      if (authorityIds.size > 0 || passageIds.size > 0) {
-        // An authority list is known: only its own ids are trusted inside a marker.
-        if (authorityIds.has(code) || passageIds.has(code)) ids.add(code);
-      } else if (hasPair || structured.has(code)) {
-        ids.add(code);
-      }
+      if (authorityIds.has(code) || passageIds.has(code) || structured.has(code)) ids.add(code);
     }
   };
   for (const text of texts) {
-    for (const para of text.matchAll(PARA_REF)) addCodes(para[1] ?? '', ids);
+    for (const para of text.matchAll(PARA_REF)) {
+      const codes: string[] = [];
+      for (const match of (para[1] ?? '').matchAll(new RegExp(UUID_SOURCE, 'giu'))) codes.push(match[0].toLowerCase());
+      // A paragraph reference is trusted only for an actual paragraph id of this request or matter.
+      for (const code of codes) if (structured.has(code)) ids.add(code);
+    }
     // The same marker recognition the section editor's guard uses, so a misspelling it knows ({{cte:...}}) and a
     // damaged marker keep their ids too.
     for (const { mark } of citeMarks(text)) addMarker(mark);

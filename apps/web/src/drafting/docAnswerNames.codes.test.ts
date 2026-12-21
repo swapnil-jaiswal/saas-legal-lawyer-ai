@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { maskDeep } from '@arzi/core/masking';
-import { withRequestHidden } from './docAnswerNames';
+import { withOutgoingHidden, withRequestHidden } from './docAnswerNames';
 
 const AUTHORITY = 'bd69b140-1a23-4905-a601-573551ef369d';
 const PASSAGE = '4db0648b-aaff-4812-945a-307239908558';
@@ -37,14 +37,19 @@ describe('the codes of the app in a request', () => {
     expect(hidden.replace(/\D/g, '')).toContain(AADHAAR.replace(/\D/g, ''));
   });
 
-  it('keeps a marker with digit-ending uuid whole even when no authority lists it', () => {
+  it('hides a marker with a digit-ending uuid no authority lists, and keeps one the matter lists', () => {
     const ownAuthority = '00000000-0000-4000-8000-123456789012';
     const ownPassage = '11111111-2222-4333-8444-555555555566';
     const text = `She was dismissed. {{cite:${ownAuthority}#${ownPassage}}}`;
     const request = requestWith(text, []);
     const map = withRequestHidden({ entries: [] }, null, emptyMatter(), request);
-    expect(map.entries).toEqual([]);
-    expect(maskDeep(request, map)).toEqual(request);
+    expect(map.entries.length).toBeGreaterThan(0);
+    expect(maskDeep(request, map)).not.toEqual(request);
+    const matter = { ...emptyMatter(),
+      authorities: [{ authority: { id: ownAuthority, title: 'Invented', citation: '(2001) 1 INV 1' },
+        passages: [{ id: ownPassage }] }] };
+    const known = withOutgoingHidden({ entries: [] }, null, matter as never, null);
+    expect(known.entries).toEqual([]);
   });
 
   it('keeps an authority id from the request list whole', () => {
