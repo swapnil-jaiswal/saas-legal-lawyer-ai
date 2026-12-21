@@ -441,6 +441,12 @@ test('the Hindi send preview shows the question box labels while the request kee
   const preview = page.getByRole('region', { name: hi('sections.preview.heading') });
   await expect(preview).toBeVisible();
   const shown = await preview.innerText();
+  expect({
+    typeLineShown: shown.includes(`${hi('doctype.label')}: ${hi(`doctype.title.${DOCTYPE}`)}`),
+    rawIdShown: shown.includes(DOCTYPE),
+  }, 'the send preview names the document type in Hindi, not its raw id').toEqual({
+    typeLineShown: true, rawIdShown: false,
+  });
   const lines = shown.split('\n').map((line) => line.replace(/·$/, '').trim());
   const answerFor = (label: string): string => {
     const line = lines.find((one) => one.startsWith(`${label} — `));

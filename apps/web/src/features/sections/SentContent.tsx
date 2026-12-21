@@ -12,6 +12,7 @@ import type { DocumentId } from '@arzi/core/matter';
 import { Fold } from '../../ui/Fold';
 import { readableNodes, tokenLabels } from '../matter/MaskPreview';
 import { sectionName } from '../questions/questionGroups';
+import { docTypeName } from '../doctype/docTypeName';
 import type { NamedParty } from '../matter/MaskPreview';
 
 export interface SentContentProps {
@@ -87,7 +88,7 @@ const stringsIn = (value: unknown, path: string, key: string, out: { path: strin
 };
 
 const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string,
-  language: ScreenLanguage,
+  language: ScreenLanguage, docTypeLine: (id: string) => string,
 ): OutgoingParts | null => {
   let parsed: unknown;
   try {
@@ -112,6 +113,10 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   const joined = (...parts: string[]): string => parts.filter((part) => part !== '').join(' — ');
 
   const docType = textIn(parsed.docType);
+  // The document type is a value the body sends: it stays on the screen as a readable line under its label, and a
+  // type this build does not know keeps its raw id rather than being hidden.
+  const docTypeShown = typeof parsed.docType === 'string' && docType !== '';
+  if (typeof parsed.docType === 'string') shown.add('/docType');
   const definition = docType === '' ? null : definitionFor(docType as DocumentId);
   const sectionId = textIn(parsed.sectionId);
   const facts: string[] = [];
@@ -183,9 +188,12 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   // Whatever the headings above leave out, apart from record ids and the like, is still shown.
   const all: { path: string; key: string; text: string }[] = [];
   stringsIn(parsed, '', '', all);
-  const also = all
-    .filter((item) => !shown.has(item.path) && !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
-    .map((item) => item.text.trim());
+  const also = [
+    ...(docTypeShown ? [docTypeLine(docType)] : []),
+    ...all
+      .filter((item) => !shown.has(item.path) && !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
+      .map((item) => item.text.trim()),
+  ];
 
   return {
     sectionId: sectionId === '' ? null : sectionId, facts, instruction: instruction === '' ? null : instruction, passages,
@@ -200,7 +208,8 @@ export function SentContent({ json, parties = NO_PARTIES }: SentContentProps) {
   // section key added by a later definition still reads its English or Hindi title rather than its raw id.
   // The words change with the language, so the parts are read again when it changes.
   const parts = useMemo(() => parseOutgoing(json, (id) => sectionName(t, id),
-    (key) => t(`stagesix_sheet.${key}`), language), [json, t, language]);
+    (key) => t(`stagesix_sheet.${key}`), language, (id) => `${t('doctype.label')}: ${docTypeName(id, t)}`),
+    [json, t, language]);
   // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
   // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
   const labels = useMemo(() => tokenLabels(parties, t), [parties, t]);

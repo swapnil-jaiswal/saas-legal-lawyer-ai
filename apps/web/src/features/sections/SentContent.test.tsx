@@ -10,8 +10,9 @@ import { buildMaskMapFromParties, maskDeep } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
 import { buildDocRequest } from '../../app/useDrafting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import { translate } from '@arzi/core/i18n';
-import { docQuestionName } from '../doctype/docTypeName';
+import { docQuestionName, docTypeName } from '../doctype/docTypeName';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { SentContent, TECHNICAL_KEYS } from './SentContent';
 
@@ -459,5 +460,67 @@ describe('SentContent', () => {
     expect(hindiScreen).toContain(`${hi('doctype.question.deceased_party')} — Ramesh Kumar`);
     expect(hindiScreen).toContain(`${hi('doctype.question.setting_aside_abatement')} — ${hi('doctype.answer.yes')}`);
     expect(hindiScreen).not.toContain('Is setting aside of abatement also sought? — Yes');
+  });
+
+  it('shows the document type by its name in English and Hindi, never its raw id', () => {
+    const json = JSON.stringify({ task: 'draft_section', docType: 'substitution_application',
+      sectionId: 'application', matter: { answers: [{ question: 'Which party has died?', answer: 'Invented person' }] } });
+    const english = render(<SentContent json={json} />);
+    const alsoPart = english.container.querySelectorAll('.sent-content__part');
+    const readableEnglish = [...alsoPart].map((part) => part.textContent ?? '').join('\n');
+    expect(readableEnglish).toContain(`Document type: ${docTypeName('substitution_application', translate.bind(null, 'en'))}`);
+    expect(readableEnglish).not.toContain('Document type: substitution_application');
+    english.unmount();
+    const hiT = (key: string): string => translate('hi', key);
+    const hindi = renderHindi(<SentContent json={json} />);
+    const readableHindi = [...hindi.container.querySelectorAll('.sent-content__part')]
+      .map((part) => part.textContent ?? '').join('\n');
+    expect(readableHindi).toContain(`${hiT('doctype.label')}: ${docTypeName('substitution_application', hiT)}`);
+    expect(readableHindi).not.toContain('substitution_application');
+    // The exact body behind the fold keeps the stored id.
+    expect(json).toContain('"docType":"substitution_application"');
+  });
+
+  it('keeps the label on an unknown document type id and shows the id as it is', () => {
+    const json = JSON.stringify({ task: 'draft_section', docType: 'future_invented_type', sectionId: 'application' });
+    const english = render(<SentContent json={json} />);
+    expect(english.getByText('Document type: future_invented_type')).toBeInTheDocument();
+    english.unmount();
+    const hiT = (key: string): string => translate('hi', key);
+    renderHindi(<SentContent json={json} />);
+    expect(screen.getByText(`${hiT('doctype.label')}: future_invented_type`)).toBeInTheDocument();
+  });
+
+  it('builds the byte-identical body for every document type and reads it the same in both languages', () => {
+    const hiT = (key: string): string => translate('hi', key);
+    for (const definition of ALL_DEFINITIONS) {
+      const answers: Record<string, string | boolean> = {};
+      for (const question of definition.questions ?? []) {
+        answers[question.key] = question.kind === 'yes_no' ? true : 'Invented typed answer';
+      }
+      const m = matter({ docTypeId: definition.id, docAnswers: answers });
+      const section = definition.sections[0];
+      if (section === undefined) continue;
+      const buildBody = (): string => JSON.stringify(maskDeep(
+        V1_DOC_TYPES.includes(definition.id)
+          ? buildSectionRequest({ m, matterId: 'mat-1', sectionId: section.key as never, instruction: null,
+            requestId: 'req-1', passageText })
+          : buildDocRequest({ matter: m, matterId: 'mat-1', docType: definition.id, sectionId: section.key,
+            instruction: null, requestId: 'req-1', passageText }), mapOf(m)));
+      const before = buildBody();
+      const english = render(<SentContent json={before} parties={partiesOf(m)} />);
+      const shownEnglish = english.getByLabelText('Body to be sent').textContent;
+      expect(shownEnglish, `${definition.id} English bytes`).toBe(before);
+      english.unmount();
+      const hindi = renderHindi(<SentContent json={before} parties={partiesOf(m)} />);
+      const shownHindi = hindi.getByLabelText(hiT('sections.preview.body')).textContent;
+      expect(shownHindi, `${definition.id} Hindi bytes`).toBe(before);
+      expect(buildBody(), `${definition.id} rebuilt bytes`).toBe(before);
+      if (!V1_DOC_TYPES.includes(definition.id)) {
+        expect(hindi.container.textContent ?? '', `${definition.id} type name in Hindi`)
+          .toContain(`${hiT('doctype.label')}: ${docTypeName(definition.id, hiT)}`);
+      }
+      hindi.unmount();
+    }
   });
 });
