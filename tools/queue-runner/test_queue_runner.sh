@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Self-test: --dry-run --once on 3 dummy briefs in a temp folder.
-# Checks status.json (queued=3, running/done/failed=0) and claims (empty,
-# nothing claimed/started/moved). No Hermes task is ever started.
+# Self-test: old local-folder dry-run behaviour, then the Python unittest
+# suite (fake clock/load, fake hermes, local bare git repo, temp folders).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -73,3 +72,6 @@ print("claims.json OK: empty")
 PY
 
 echo "PASS: dry-run --once on 3 dummy briefs"
+
+echo "=== python unittest suite ==="
+python3 "$HERE/test_queue_runner.py"

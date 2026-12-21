@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Queue runner for Hermes piece briefs.
 
-Reads brief files from `<base>/queue/*.md`, each with YAML front matter:
+Reads brief files from `<base>/queue/*.md` (local mode) or from a team branch
+in a small git repository (`--shared-repo` / `--shared-branch`), each with
+YAML front matter:
 
     ---
     piece: queue-runner
@@ -9,25 +11,31 @@ Reads brief files from `<base>/queue/*.md`, each with YAML front matter:
     provider: deepseek
     model: deepseek-flash
     cwd: ~/projects/n21-queue-runner   # optional
+    laptop: L1                          # optional: pin to one laptop
     ---
     <prompt body>
 
 While fewer than N tasks run, CPU < 60% and WSL memory < 75% continuously for
-2 minutes, and the local Asia/Kolkata time is before STOP_AT, it starts the
-next unclaimed brief by calling the Hermes CLI exactly like the Hermes MCP
+2 minutes (clock restarts after each start), the local Asia/Kolkata time is
+inside START_AFTER/STOP_AT, and a piece is free for this laptop, it claims the
+next brief and starts it by calling the Hermes CLI exactly like the Hermes MCP
 bridge (hermes_mcp_bridge.py):
 
     hermes --in <cwd> -m <model> --provider <provider> --yolo -z <prompt>
 
 Bookkeeping lives next to the queue directory:
-    queue/*.md      waiting briefs
+    queue/*.md      waiting briefs (local mode)
     running/*.md    in-flight briefs (+ .log, .meta.json)
     done/*.md       finished ok (+ .log, .meta.json)
     failed/*.md     finished non-zero (+ .log, .meta.json)
-    claims.json     shared claims {piece: {piece, host, started_at, ...}}
+    claims.json     local claims {piece: {piece, laptop, host, ...}}
     claims.lock     flock file guarding read-modify-write of claims.json
     status.json     running / queued / done / failed / cpu / mem snapshot
     health.json     sustained-health bookkeeping (ok_since timestamp)
+    backlog.json    last emitted backlog_short/backlog_needed state
+
+Shared mode keeps queue/*.md and claims.json on `--shared-branch` of
+`--shared-repo`; claims are commits pushed without force.
 
 Standard library only.
 """
@@ -38,12 +46,14 @@ import argparse
 import fcntl
 import json
 import os
+import random
 import re
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, time as dtime, timezone
 from pathlib import Path
@@ -58,17 +68,26 @@ MEM_MAX_PCT = 75.0
 DEFAULT_HEALTH_WAIT_S = 120.0
 DEFAULT_N_MAX = 12
 DEFAULT_PARALLEL = 2
+DEFAULT_SHARED_BRANCH = "l2/queue-state"
+BACKLOG_FACTOR = 3
 POLL_S = 5.0
 STOP_TZ = "Asia/Kolkata"
 META_SUFFIX = ".meta.json"
+SHARED_CLONE_DIRNAME = ".queue-state"
 
 
 # --------------------------------------------------------------------------- #
-# Utilities
+# Utilities / time
 # --------------------------------------------------------------------------- #
+
+def now_epoch() -> float:
+    return time.time()
+
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.fromtimestamp(now_epoch(), timezone.utc).replace(
+        microsecond=0
+    ).isoformat()
 
 
 def atomic_write_json(path: Path, data) -> None:
@@ -188,7 +207,7 @@ def mem_percent() -> float:
 
 
 # --------------------------------------------------------------------------- #
-# Claims (cross-host safe via flock + atomic replace)
+# Local claims (flock + atomic replace)
 # --------------------------------------------------------------------------- #
 
 def claims_path_for(base: Path) -> Path:
@@ -234,22 +253,41 @@ def ensure_claims_file(base: Path) -> None:
                 fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
 
-def try_claim(base: Path, piece: str, brief_name: str, host: str) -> bool:
+def _claim_entry(piece: str, brief_name: str, laptop: str, host: str, status: str):
+    stamp = now_iso()
+    return {
+        "piece": piece,
+        "laptop": laptop,
+        "host": host,
+        "claimed_at": stamp,
+        "started_at": stamp,
+        "brief": brief_name,
+        "status": status,
+    }
+
+
+def try_claim(base: Path, piece: str, brief_name: str, laptop: str,
+              host: str = "") -> bool:
     """Atomically claim a piece if nobody (including us) has claimed it."""
     def mutate(doc):
         claims = doc["claims"]
         if piece in claims:
             return False
-        claims[piece] = {
-            "piece": piece,
-            "host": host,
-            "started_at": now_iso(),
-            "brief": brief_name,
-            "status": "running",
-        }
+        claims[piece] = _claim_entry(piece, brief_name, laptop, host, "running")
         return True
 
     return bool(with_claims_lock(base, mutate))
+
+
+def record_local_claim(base: Path, piece: str, brief_name: str, laptop: str,
+                       host: str = "") -> None:
+    """Mirror a shared claim into the local base without gating on it."""
+    def mutate(doc):
+        if piece not in doc["claims"]:
+            doc["claims"][piece] = _claim_entry(
+                piece, brief_name, laptop, host, "running"
+            )
+    with_claims_lock(base, mutate)
 
 
 def release_claim(base: Path, piece: str) -> None:
@@ -258,7 +296,8 @@ def release_claim(base: Path, piece: str) -> None:
     with_claims_lock(base, mutate)
 
 
-def finish_claim(base: Path, piece: str, status: str, returncode) -> None:
+def finish_claim(base: Path, piece: str, status: str, returncode,
+                 laptop: str | None = None) -> None:
     def mutate(doc):
         entry = doc["claims"].get(piece)
         if entry is None:
@@ -266,17 +305,19 @@ def finish_claim(base: Path, piece: str, status: str, returncode) -> None:
         entry["status"] = status
         entry["finished_at"] = now_iso()
         entry["returncode"] = returncode
+        if laptop:
+            entry["laptop"] = laptop
     with_claims_lock(base, mutate)
 
 
 # --------------------------------------------------------------------------- #
-# Stop time
+# Daily window (Asia/Kolkata)
 # --------------------------------------------------------------------------- #
 
 def parse_stop_at(value: str | None):
     if not value:
         return None
-    m = re.match(r"^(\d{1,2}):(\d{2})$", value.strip())
+    m = re.match(r"^(\d{1,2}):(\d{2})$", str(value).strip())
     if not m:
         return None
     hh, mm = int(m.group(1)), int(m.group(2))
@@ -288,17 +329,252 @@ def parse_stop_at(value: str | None):
 def now_in_stop_tz():
     if ZoneInfo is not None:
         try:
-            return datetime.now(ZoneInfo(STOP_TZ))
+            return datetime.fromtimestamp(now_epoch(), ZoneInfo(STOP_TZ))
         except Exception:
             pass
-    return datetime.now(timezone.utc)
+    return datetime.fromtimestamp(now_epoch(), timezone.utc)
+
+
+def in_allowed_window(start_after, stop_at, now: datetime) -> bool:
+    """True when `now` is inside the daily HH:MM window in Asia/Kolkata."""
+    if start_after is None and stop_at is None:
+        return True
+    cur = (now.hour, now.minute)
+    sa = (start_after.hour, start_after.minute) if start_after else None
+    st = (stop_at.hour, stop_at.minute) if stop_at else None
+    if sa is None:
+        return cur < st
+    if st is None:
+        return cur >= sa
+    if sa < st:
+        return sa <= cur < st
+    if sa > st:  # crosses midnight, e.g. 22:00 .. 06:00
+        return cur >= sa or cur < st
+    return False
+
+
+def window_allows_now(start_after, stop_at) -> bool:
+    return in_allowed_window(start_after, stop_at, now_in_stop_tz())
 
 
 def after_stop_at(stop_at) -> bool:
     if stop_at is None:
         return False
-    now = now_in_stop_tz()
-    return (now.hour, now.minute) >= (stop_at.hour, stop_at.minute)
+    return not window_allows_now(None, stop_at)
+
+
+# --------------------------------------------------------------------------- #
+# Shared git state (queue/*.md + claims.json on a branch)
+# --------------------------------------------------------------------------- #
+
+class SharedError(Exception):
+    pass
+
+
+def normalize_repo_path(repo: str) -> str:
+    text = str(repo)
+    if "://" in text or text.startswith("git@") or text.startswith("file:"):
+        return text
+    return str(Path(text).expanduser().resolve())
+
+
+class SharedRepo:
+    """Git-backed shared queue list + claims. Never force-pushes."""
+
+    def __init__(self, repo: str, branch: str, clone_dir: Path | None = None):
+        self.repo = normalize_repo_path(repo)
+        self.branch = branch
+        self._temporary = clone_dir is None
+        if clone_dir is None:
+            self._temp_root = Path(tempfile.mkdtemp(prefix="qr-shared-"))
+            self.clone_dir = self._temp_root / "repo"
+        else:
+            self._temp_root = None
+            self.clone_dir = Path(clone_dir)
+        self.last_error = ""
+
+    def cleanup(self) -> None:
+        if self._temporary:
+            shutil.rmtree(self._temp_root or self.clone_dir, ignore_errors=True)
+
+    def _git(self, args, cwd: Path | None = None, check: bool = False,
+             timeout: float = 30.0):
+        env = os.environ.copy()
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GIT_AUTHOR_NAME"] = "queue-runner"
+        env["GIT_AUTHOR_EMAIL"] = "queue-runner@localhost"
+        env["GIT_COMMITTER_NAME"] = "queue-runner"
+        env["GIT_COMMITTER_EMAIL"] = "queue-runner@localhost"
+        run_cwd = str(cwd) if cwd is not None and Path(cwd).exists() else None
+        try:
+            proc = subprocess.run(
+                ["git", *args], cwd=run_cwd, capture_output=True, text=True,
+                env=env, timeout=timeout,
+            )
+        except Exception as exc:
+            self.last_error = str(exc)
+            if check:
+                raise SharedError(self.last_error)
+            return subprocess.CompletedProcess(["git", *args], 1, "", str(exc))
+        if check and proc.returncode != 0:
+            msg = (proc.stderr or proc.stdout or "").strip()
+            self.last_error = msg or f"git {' '.join(args)} failed"
+            raise SharedError(self.last_error)
+        return proc
+
+    def reachable(self) -> bool:
+        parent = self.clone_dir.parent
+        p = self._git(
+            ["ls-remote", "--heads", self.repo, f"refs/heads/{self.branch}"],
+            cwd=parent if parent.exists() else None,
+        )
+        if p.returncode != 0:
+            self.last_error = (p.stderr or p.stdout or "remote error").strip()
+            return False
+        if not p.stdout.strip():
+            self.last_error = f"branch {self.branch} not found on remote"
+            return False
+        return True
+
+    def sync(self) -> bool:
+        """Fetch the shared branch into the local clone. False if unreachable."""
+        try:
+            if not (self.clone_dir / ".git").exists():
+                if not self.reachable():
+                    return False
+                self.clone_dir.mkdir(parents=True, exist_ok=True)
+                self._git(["init", "-q"], cwd=self.clone_dir, check=True)
+                self._git(
+                    ["remote", "add", "origin", self.repo],
+                    cwd=self.clone_dir, check=True,
+                )
+            p = self._git(
+                ["fetch", "-q", "origin", f"refs/heads/{self.branch}"],
+                cwd=self.clone_dir,
+            )
+            if p.returncode != 0:
+                self.last_error = (p.stderr or p.stdout or "fetch failed").strip()
+                return False
+            self._git(
+                ["checkout", "-q", "-B", self.branch, "FETCH_HEAD"],
+                cwd=self.clone_dir, check=True,
+            )
+            self._git(
+                ["reset", "-q", "--hard", "FETCH_HEAD"],
+                cwd=self.clone_dir, check=True,
+            )
+            self._git(["clean", "-fdq"], cwd=self.clone_dir)
+            self._git(["config", "user.name", "queue-runner"], cwd=self.clone_dir)
+            self._git(["config", "user.email", "queue-runner@localhost"],
+                      cwd=self.clone_dir)
+            return True
+        except Exception as exc:
+            self.last_error = str(exc)
+            return False
+
+    def _load_claims(self) -> dict:
+        doc = read_json(self.clone_dir / "claims.json", {"claims": {}})
+        if not isinstance(doc, dict) or not isinstance(doc.get("claims"), dict):
+            return {}
+        return doc["claims"]
+
+    def _write_claims(self, claims: dict) -> None:
+        atomic_write_json(self.clone_dir / "claims.json", {"claims": claims})
+
+    def snapshot(self):
+        """Return ({claims, briefs}, None) or (None, error)."""
+        if not self.sync():
+            return None, self.last_error or "remote unreachable"
+        claims = self._load_claims()
+        briefs = []
+        qdir = self.clone_dir / "queue"
+        for path in sorted(qdir.glob("*.md")):
+            try:
+                meta, body, raw = load_brief(path)
+            except Exception as exc:
+                briefs.append({
+                    "path": path, "name": path.name, "meta": {}, "body": "",
+                    "raw": "", "invalid": f"unreadable: {exc}", "shared": True,
+                })
+                continue
+            err = valid_brief(meta)
+            briefs.append({
+                "path": path, "name": path.name, "meta": meta, "body": body,
+                "raw": raw, "invalid": err, "shared": True,
+            })
+        return {"claims": claims, "briefs": briefs}, None
+
+    def _push(self) -> subprocess.CompletedProcess:
+        # No '+' and no --force: a rejected push is handled by refetch/retry.
+        return self._git(
+            ["push", "-q", "origin", f"HEAD:refs/heads/{self.branch}"],
+            cwd=self.clone_dir,
+        )
+
+    def claim_piece(self, piece: str, brief_name: str, laptop: str,
+                    host: str = "", attempts: int = 5):
+        """Claim via a non-force push. Returns (ok, reason)."""
+        last_reason = "push rejected"
+        for attempt in range(attempts):
+            if not self.sync():
+                return False, "unreachable"
+            claims = self._load_claims()
+            if piece in claims:
+                return False, "claimed"
+            claims[piece] = {
+                "piece": piece,
+                "laptop": laptop,
+                "host": host,
+                "status": "claimed",
+                "claimed_at": now_iso(),
+                "brief": brief_name,
+            }
+            self._write_claims(claims)
+            self._git(["add", "claims.json"], cwd=self.clone_dir, check=True)
+            c = self._git(
+                ["commit", "-q", "-m", f"claim {piece} by {laptop}"],
+                cwd=self.clone_dir,
+            )
+            if c.returncode != 0:
+                last_reason = (c.stderr or c.stdout or "commit failed").strip()
+            else:
+                p = self._push()
+                if p.returncode == 0:
+                    return True, None
+                last_reason = (p.stderr or p.stdout or "push rejected").strip()
+            if attempt < attempts - 1:
+                time.sleep(random.uniform(0.15, 0.45))
+        return False, f"push rejected: {last_reason}"
+
+    def finish_piece(self, piece: str, laptop: str, status: str, returncode,
+                     attempts: int = 5) -> bool:
+        """Record done/failed with laptop + time; push without force."""
+        for attempt in range(attempts):
+            if not self.sync():
+                return False
+            claims = self._load_claims()
+            entry = claims.get(piece)
+            if not isinstance(entry, dict):
+                entry = {"piece": piece, "claimed_at": now_iso()}
+                claims[piece] = entry
+            entry["piece"] = piece
+            entry["laptop"] = laptop
+            entry["status"] = status
+            entry["finished_at"] = now_iso()
+            entry["returncode"] = returncode
+            self._write_claims(claims)
+            self._git(["add", "claims.json"], cwd=self.clone_dir, check=True)
+            c = self._git(
+                ["commit", "-q", "-m", f"{status} {piece} by {laptop}"],
+                cwd=self.clone_dir,
+            )
+            if c.returncode == 0:
+                p = self._push()
+                if p.returncode == 0:
+                    return True
+            if attempt < attempts - 1:
+                time.sleep(random.uniform(0.15, 0.45))
+        return False
 
 
 # --------------------------------------------------------------------------- #
@@ -310,18 +586,40 @@ class Runner:
         self.args = args
         self.queue_dir = Path(args.queue).expanduser().resolve()
         self.base = self.queue_dir.parent
-        self.queue_dir.mkdir(parents=True, exist_ok=True)
         self.running_dir = self.base / "running"
         self.done_dir = self.base / "done"
         self.failed_dir = self.base / "failed"
         self.dry_run = bool(args.dry_run)
+        self.laptop = (
+            getattr(args, "laptop", None)
+            or os.environ.get("LAPTOP")
+            or socket.gethostname()
+        )
+        self.shared_repo_arg = (
+            getattr(args, "shared_repo", None)
+            or os.environ.get("SHARED_REPO")
+            or None
+        )
+        self.shared_branch = (
+            getattr(args, "shared_branch", None)
+            or os.environ.get("SHARED_BRANCH")
+            or DEFAULT_SHARED_BRANCH
+        )
+        self.shared = None
+        if self.shared_repo_arg:
+            clone_dir = None if self.dry_run else self.base / SHARED_CLONE_DIRNAME
+            self.shared = SharedRepo(
+                self.shared_repo_arg, self.shared_branch, clone_dir=clone_dir
+            )
         if not self.dry_run:
+            self.queue_dir.mkdir(parents=True, exist_ok=True)
             for d in (self.running_dir, self.done_dir, self.failed_dir):
                 d.mkdir(parents=True, exist_ok=True)
         self.n_max = max(1, int(args.n_max))
         self.parallel = max(1, min(int(args.parallel), self.n_max))
         self.health_wait = max(0.0, float(args.health_wait))
         self.stop_at = parse_stop_at(args.stop_at)
+        self.start_after = parse_stop_at(getattr(args, "start_after", None))
         self.hermes_bin = args.hermes_bin or shutil.which("hermes") or str(
             Path.home() / ".local" / "bin" / "hermes"
         )
@@ -329,26 +627,61 @@ class Runner:
         self.children = {}  # piece -> task dict
         self._last_cpu = 0.0
         self._last_mem = 0.0
+        self._last_ok_since = None
+        self._shared_briefs = []
+        self._shared_claims = {}
+        self.shared_error = None
+        self._last_backlog_state = None
+        self._backlog_status = {
+            "backlog_short": False,
+            "backlog_needed": 0,
+            "backlog_target": BACKLOG_FACTOR * self.parallel,
+            "backlog_eligible": 0,
+        }
+        self.backlog_state_file = self.base / "backlog.json"
 
     # ---- queue scanning ------------------------------------------------- #
 
     def scan_queue(self):
+        if self.shared is not None:
+            return list(self._shared_briefs)
         briefs = []
         for path in sorted(self.queue_dir.glob("*.md")):
             try:
                 meta, body, raw = load_brief(path)
             except Exception as exc:
                 briefs.append({
-                    "path": path, "meta": {}, "body": "", "raw": "",
-                    "invalid": f"unreadable: {exc}",
+                    "path": path, "name": path.name, "meta": {}, "body": "",
+                    "raw": "", "invalid": f"unreadable: {exc}",
                 })
                 continue
             err = valid_brief(meta)
             briefs.append({
-                "path": path, "meta": meta, "body": body, "raw": raw,
-                "invalid": err,
+                "path": path, "name": path.name, "meta": meta, "body": body,
+                "raw": raw, "invalid": err,
             })
         return briefs
+
+    def refresh_shared(self):
+        if self.shared is None:
+            return True, None
+        snap, err = self.shared.snapshot()
+        if snap is None:
+            self._shared_briefs = []
+            self._shared_claims = {}
+            self.shared_error = err
+            return False, err
+        self.shared_error = None
+        self._shared_briefs = snap["briefs"]
+        self._shared_claims = snap["claims"]
+        return True, None
+
+    def current_claims(self) -> dict:
+        if self.shared is not None:
+            return dict(self._shared_claims)
+        if claims_path_for(self.base).exists():
+            return read_claims(self.base)
+        return {}
 
     def sample_resources(self, interval: float = 0.2):
         self._last_cpu = cpu_percent(interval)
@@ -358,21 +691,93 @@ class Runner:
     def update_health_gate(self, healthy: bool) -> bool:
         """Track continuous healthy window in health.json. True when gate open."""
         hpath = self.base / "health.json"
-        now = time.time()
+        now = now_epoch()
         doc = read_json(hpath, {})
         ok_since = doc.get("ok_since") if isinstance(doc, dict) else None
         if not healthy:
             ok_since = None
         elif ok_since is None:
             ok_since = now
-        if self.dry_run:
-            # never persist dry-run state
-            pass
-        else:
+        self._last_ok_since = ok_since
+        if not self.dry_run:
             atomic_write_json(hpath, {"ok_since": ok_since, "updated_at": now_iso()})
         if ok_since is None:
             return False
-        return (now - float(ok_since)) >= self.health_wait
+        try:
+            return (now - float(ok_since)) >= self.health_wait
+        except (TypeError, ValueError):
+            return False
+
+    def reset_health_clock(self) -> float:
+        """Restart the 2-minute healthy clock after a task start."""
+        now = now_epoch()
+        self._last_ok_since = now
+        if not self.dry_run:
+            atomic_write_json(
+                self.base / "health.json",
+                {"ok_since": now, "updated_at": now_iso()},
+            )
+        return now
+
+    # ---- backlog -------------------------------------------------------- #
+
+    def eligible_candidates(self, briefs, claims):
+        out = []
+        seen = set()
+        for b in briefs:
+            meta = b["meta"]
+            piece = str(meta.get("piece", "")).strip() or b["path"].stem
+            if b.get("invalid"):
+                continue
+            if piece in seen:
+                continue
+            if piece in claims:
+                continue
+            required = str(meta.get("laptop", "")).strip()
+            if required and required != self.laptop:
+                continue
+            seen.add(piece)
+            out.append((piece, b))
+        return out
+
+    def update_backlog(self, briefs, claims) -> dict:
+        eligible = self.eligible_candidates(briefs, claims)
+        target = BACKLOG_FACTOR * self.parallel
+        count = len(eligible)
+        short = count < target
+        needed = max(0, target - count)
+        self._backlog_status = {
+            "backlog_short": short,
+            "backlog_needed": needed,
+            "backlog_target": target,
+            "backlog_eligible": count,
+        }
+        state = [short, needed]
+        line = (
+            f"[queue-runner] backlog_short: {'true' if short else 'false'} "
+            f"backlog_needed: {needed} (eligible={count} target={target})"
+        )
+        if self.dry_run:
+            print(line)
+            self._last_backlog_state = state
+            return self._backlog_status
+        prev = self._last_backlog_state
+        if prev is None:
+            doc = read_json(self.backlog_state_file, {})
+            if isinstance(doc, dict) and isinstance(doc.get("state"), list):
+                prev = doc.get("state")
+        if state != prev:
+            print(line)
+            self._last_backlog_state = state
+            atomic_write_json(self.backlog_state_file, {
+                "backlog_short": short,
+                "backlog_needed": needed,
+                "backlog_target": target,
+                "backlog_eligible": count,
+                "state": state,
+                "updated_at": now_iso(),
+            })
+        return self._backlog_status
 
     # ---- spawn / reap --------------------------------------------------- #
 
@@ -392,8 +797,28 @@ class Runner:
         piece = str(meta["piece"]).strip()
         path: Path = brief["path"]
         slug = piece_slug(piece)
-        if not try_claim(self.base, piece, path.name, self.host):
-            return None
+        if self.shared is not None:
+            ok, reason = self.shared.claim_piece(
+                piece, path.name, self.laptop, self.host
+            )
+            if not ok:
+                if reason != "claimed":
+                    print(
+                        f"[queue-runner] could not claim {piece}: {reason}",
+                        file=sys.stderr,
+                    )
+                return None
+            record_local_claim(self.base, piece, path.name, self.laptop, self.host)
+            if piece not in self._shared_claims:
+                self._shared_claims[piece] = {
+                    "piece": piece, "laptop": self.laptop, "status": "claimed",
+                    "claimed_at": now_iso(),
+                }
+        else:
+            if not try_claim(
+                self.base, piece, path.name, self.laptop, self.host
+            ):
+                return None
 
         # Never overwrite an existing running brief name.
         running_brief = self.running_dir / path.name
@@ -402,9 +827,16 @@ class Runner:
         log_path = self.running_dir / (running_brief.stem + ".log")
         meta_path = self.running_dir / (running_brief.stem + META_SUFFIX)
         try:
-            os.replace(path, running_brief)
+            if brief.get("shared"):
+                running_brief.parent.mkdir(parents=True, exist_ok=True)
+                running_brief.write_text(brief["raw"], encoding="utf-8")
+            else:
+                os.replace(path, running_brief)
         except Exception as exc:
-            release_claim(self.base, piece)
+            if self.shared is not None:
+                self.shared.finish_piece(piece, self.laptop, "failed", None)
+            else:
+                release_claim(self.base, piece)
             print(f"[queue-runner] could not move {path}: {exc}", file=sys.stderr)
             return None
 
@@ -413,7 +845,9 @@ class Runner:
         env["PWD"] = cwd
         env["TERMINAL_CWD"] = cwd
         env.setdefault("OLDPWD", cwd)
-        env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin:" + str(Path.home() / ".local/bin"))
+        env.setdefault(
+            "PATH", "/usr/local/bin:/usr/bin:/bin:" + str(Path.home() / ".local/bin")
+        )
         env.setdefault("HOME", str(Path.home()))
 
         log_fh = open(log_path, "wb")
@@ -436,7 +870,9 @@ class Runner:
                 os.replace(log_path, self.failed_dir / log_path.name)
             except Exception:
                 pass
-            finish_claim(self.base, piece, "failed", None)
+            finish_claim(self.base, piece, "failed", None, self.laptop)
+            if self.shared is not None:
+                self.shared.finish_piece(piece, self.laptop, "failed", None)
             print(f"[queue-runner] failed to spawn {piece}: {exc}", file=sys.stderr)
             return None
         finally:
@@ -455,6 +891,7 @@ class Runner:
             "pid": proc.pid,
             "started_at": started_at,
             "host": self.host,
+            "laptop": self.laptop,
             "cwd": cwd,
         }
         atomic_write_json(meta_path, rec)
@@ -491,6 +928,7 @@ class Runner:
                 "returncode": returncode,
                 "finished_at": now_iso(),
                 "result": "done" if ok else "failed",
+                "laptop": self.laptop,
                 "log": log_dst.name,
             })
             if rec:
@@ -499,7 +937,17 @@ class Runner:
                 task["meta_path"].unlink()
         except Exception as exc:
             print(f"[queue-runner] finalize {piece} error: {exc}", file=sys.stderr)
-        finish_claim(self.base, piece, "done" if ok else "failed", returncode)
+        finish_claim(self.base, piece, "done" if ok else "failed", returncode, self.laptop)
+        if self.shared is not None:
+            pushed = self.shared.finish_piece(
+                piece, self.laptop, "done" if ok else "failed", returncode
+            )
+            if not pushed:
+                print(
+                    f"[queue-runner] warning: could not record {piece} result on "
+                    f"shared branch {self.shared_branch}",
+                    file=sys.stderr,
+                )
         print(f"[queue-runner] {'done' if ok else 'failed'} {piece} rc={returncode} -> {dest_dir}")
 
     def reap(self):
@@ -510,7 +958,7 @@ class Runner:
 
     # ---- status --------------------------------------------------------- #
 
-    def build_status(self, gate_open: bool, after_stop: bool, health_ok_since):
+    def build_status(self, gate_open: bool, window_ok: bool, health_ok_since):
         running = []
         for piece, task in self.children.items():
             running.append({
@@ -520,6 +968,7 @@ class Runner:
                 "pid": task["proc"].pid,
                 "started_at": task["started_at"],
                 "host": self.host,
+                "laptop": self.laptop,
             })
         # Include untracked briefs left in running/ from a previous invocation.
         seen_files = {r["file"] for r in running}
@@ -535,9 +984,10 @@ class Runner:
                     "pid": None,
                     "started_at": None,
                     "host": None,
+                    "laptop": None,
                 })
 
-        claims = read_claims(self.base) if claims_path_for(self.base).exists() else {}
+        claims = self.current_claims()
         queued = []
         for b in self.scan_queue():
             piece = str(b["meta"].get("piece", "")).strip() or b["path"].stem
@@ -545,6 +995,7 @@ class Runner:
                 "piece": piece,
                 "file": b["path"].name,
                 "branch": b["meta"].get("branch"),
+                "laptop": b["meta"].get("laptop"),
                 "claimed": piece in claims,
                 "invalid": b.get("invalid"),
             })
@@ -566,11 +1017,19 @@ class Runner:
         status = {
             "updated_at": now_iso(),
             "host": self.host,
+            "laptop": self.laptop,
             "dry_run": self.dry_run,
+            "shared_repo": self.shared_repo_arg,
+            "shared_branch": self.shared_branch if self.shared is not None else None,
+            "shared_error": self.shared_error,
             "running": running,
             "queued": queued,
             "done": done,
             "failed": failed,
+            "backlog_short": self._backlog_status["backlog_short"],
+            "backlog_needed": self._backlog_status["backlog_needed"],
+            "backlog_target": self._backlog_status["backlog_target"],
+            "backlog_eligible": self._backlog_status["backlog_eligible"],
             "counts": {
                 "running": len(running),
                 "queued": len(queued),
@@ -587,16 +1046,18 @@ class Runner:
                 "health_wait_s": self.health_wait,
                 "health_ok_since": health_ok_since,
                 "gate_open": gate_open,
-                "after_stop_at": after_stop,
+                "window_open": window_ok,
+                "after_stop_at": not window_ok,
+                "start_after": (
+                    self.start_after.strftime("%H:%M") if self.start_after else None
+                ),
                 "stop_at": self.stop_at.strftime("%H:%M") if self.stop_at else None,
                 "stop_tz": STOP_TZ,
                 "hermes_bin": self.hermes_bin,
             },
         }
-        if not self.dry_run:
-            atomic_write_json(self.base / "status.json", status)
-        else:
-            # Dry-run still writes status.json (it is bookkeeping, not scheduling).
+        # In shared dry-run, do not touch the local folder at all.
+        if not (self.dry_run and self.shared is not None):
             atomic_write_json(self.base / "status.json", status)
         return status
 
@@ -604,71 +1065,107 @@ class Runner:
 
     def schedule_pass(self, dry_run: bool, once: bool):
         cpu, mem = self.sample_resources()
-        stop_blocked = after_stop_at(self.stop_at)
+        window_ok = window_allows_now(self.start_after, self.stop_at)
         healthy = cpu < CPU_MAX_PCT and mem < MEM_MAX_PCT
         gate_open = self.update_health_gate(healthy)
-        health_doc = read_json(self.base / "health.json", {})
-        ok_since = health_doc.get("ok_since") if isinstance(health_doc, dict) else None
+        ok_since = self._last_ok_since
 
-        claims = read_claims(self.base) if claims_path_for(self.base).exists() else {}
+        shared_ok = True
+        if self.shared is not None:
+            shared_ok, err = self.refresh_shared()
+            if not shared_ok:
+                print(
+                    f"[queue-runner] shared remote unreachable: {err}; "
+                    "starting nothing"
+                )
+        if shared_ok:
+            briefs = self.scan_queue()
+            claims = self.current_claims()
+        else:
+            briefs, claims = [], {}
+
+        self.update_backlog(briefs, claims)
+        candidates = self.eligible_candidates(briefs, claims) if shared_ok else []
+
         free = self.parallel - len(self.children)
-        candidates = []
-        skipped_claimed = []
-        skipped_invalid = []
-        for b in self.scan_queue():
-            meta = b["meta"]
-            piece = str(meta.get("piece", "")).strip() or b["path"].stem
-            if b.get("invalid"):
-                skipped_invalid.append((piece, b["invalid"]))
-                continue
-            if piece in claims:
-                skipped_claimed.append(piece)
-                continue
-            candidates.append((piece, b))
-
         print(
             f"[queue-runner] cpu={cpu}% mem={mem}% running={len(self.children)}/"
-            f"{self.parallel} gate_open={gate_open} "
-            f"after_stop_at={stop_blocked} free_slots={max(0, free)}"
+            f"{self.parallel} gate_open={gate_open} window_open={window_ok} "
+            f"free_slots={max(0, free)}"
         )
 
         started = []
         if dry_run:
-            ensure_claims_file(self.base)
+            if self.shared is None:
+                ensure_claims_file(self.base)  # old local dry-run behaviour
             limit = max(0, free)
-            picks = candidates[:limit]
+            picks = candidates[:limit] if shared_ok else []
             for piece, b in picks:
                 meta = b["meta"]
                 cmd, cwd, _ = self.make_cmd(b)
                 print(
+                    f"[dry-run] would claim piece={piece} laptop={self.laptop} "
+                    f"branch={meta.get('branch')} brief={b.get('name', b['path'].name)}"
+                )
+                print(
                     f"[dry-run] would start piece={piece} branch={meta.get('branch')} "
-                    f"brief={b['path'].name} provider={meta.get('provider')} "
+                    f"brief={b.get('name', b['path'].name)} provider={meta.get('provider')} "
                     f"model={meta.get('model')} cwd={cwd}"
                 )
                 print(f"[dry-run]   cmd: {' '.join(cmd[:8])} -z <prompt>")
-                started.append({"piece": piece, "file": b["path"].name, "cmd": cmd[:8] + ["-z", "<prompt>"]})
+                started.append({
+                    "piece": piece,
+                    "file": b.get("name", b["path"].name),
+                    "cmd": cmd[:8] + ["-z", "<prompt>"],
+                })
             if not picks:
                 print("[dry-run] would start nothing")
-            self.build_status(gate_open, stop_blocked, ok_since)
-            print(f"[queue-runner] dry-run complete; status={self.base / 'status.json'}")
+            self.build_status(gate_open, window_ok, ok_since)
+            if self.shared is not None:
+                self.shared.cleanup()
+            print("[queue-runner] dry-run complete")
             return started
 
-        if stop_blocked:
-            print(f"[queue-runner] STOP_AT {self.stop_at.strftime('%H:%M')} {STOP_TZ} passed; not starting new tasks")
+        if not shared_ok:
+            pass
+        elif not window_ok:
+            if self.start_after is not None:
+                sa = self.start_after.strftime("%H:%M")
+                st = self.stop_at.strftime("%H:%M") if self.stop_at else "24:00"
+                print(
+                    f"[queue-runner] outside window START_AFTER={sa} "
+                    f"STOP_AT={st} {STOP_TZ}; not starting new tasks"
+                )
+            else:
+                print(
+                    f"[queue-runner] STOP_AT "
+                    f"{self.stop_at.strftime('%H:%M')} {STOP_TZ} passed; "
+                    "not starting new tasks"
+                )
         elif not gate_open:
-            reason = "health thresholds" if not healthy else f"sustained healthy window (<{int(self.health_wait)}s)"
+            reason = (
+                "health thresholds" if not healthy
+                else f"sustained healthy window (<{int(self.health_wait)}s)"
+            )
             print(f"[queue-runner] gate closed ({reason}); not starting new tasks")
         else:
-            while self.children and len(self.children) >= self.parallel:
-                break
-            for piece, b in candidates:
-                if len(self.children) >= self.parallel:
-                    break
-                task = self.start_brief(b)
-                if task:
-                    started.append({"piece": piece, "file": b["path"].name})
+            # One more task per healthy window; reset the 2-minute clock after.
+            if len(self.children) < self.parallel:
+                for piece, b in candidates:
+                    if len(self.children) >= self.parallel:
+                        break
+                    task = self.start_brief(b)
+                    if task:
+                        started.append({
+                            "piece": piece,
+                            "file": b.get("name", b["path"].name),
+                        })
+                        ok_since = self.reset_health_clock()
+                        break
 
-        self.build_status(gate_open, stop_blocked, ok_since)
+        if self.shared is not None:
+            self.refresh_shared()
+        self.build_status(gate_open, window_ok, ok_since)
         if once and self.children:
             # One pass: wait for what we just started so briefs reach done/failed.
             print(f"[queue-runner] --once waiting for {len(self.children)} task(s)")
@@ -676,35 +1173,44 @@ class Runner:
                 self.reap()
                 if self.children:
                     time.sleep(1.0)
-            self.build_status(gate_open, stop_blocked, ok_since)
+            if self.shared is not None:
+                self.refresh_shared()
+            self.build_status(gate_open, window_ok, ok_since)
         return started
 
     def run(self):
         once = bool(self.args.once)
-        if once:
-            self.schedule_pass(self.dry_run, True)
-            return
-        print(f"[queue-runner] watching {self.queue_dir} (parallel={self.parallel}, n_max={self.n_max})")
-        stopping = {"flag": False}
+        try:
+            if once:
+                self.schedule_pass(self.dry_run, True)
+                return
+            print(
+                f"[queue-runner] watching {self.queue_dir} "
+                f"(parallel={self.parallel}, n_max={self.n_max}, laptop={self.laptop})"
+            )
+            stopping = {"flag": False}
 
-        def handle_signal(signum, frame):
-            stopping["flag"] = True
-            print(f"[queue-runner] signal {signum}; finishing tracked tasks then exiting")
+            def handle_signal(signum, frame):
+                stopping["flag"] = True
+                print(f"[queue-runner] signal {signum}; finishing tracked tasks then exiting")
 
-        signal.signal(signal.SIGINT, handle_signal)
-        signal.signal(signal.SIGTERM, handle_signal)
-        while not stopping["flag"]:
-            self.reap()
-            self.schedule_pass(False, False)
-            deadline = time.time() + float(self.args.poll)
-            while time.time() < deadline and not stopping["flag"]:
+            signal.signal(signal.SIGINT, handle_signal)
+            signal.signal(signal.SIGTERM, handle_signal)
+            while not stopping["flag"]:
                 self.reap()
-                time.sleep(min(0.5, max(0.05, deadline - time.time())))
-        while self.children:
-            self.reap()
-            if self.children:
-                time.sleep(1.0)
-        self.build_status(False, after_stop_at(self.stop_at), None)
+                self.schedule_pass(False, False)
+                deadline = time.time() + float(self.args.poll)
+                while time.time() < deadline and not stopping["flag"]:
+                    self.reap()
+                    time.sleep(min(0.5, max(0.05, deadline - time.time())))
+            while self.children:
+                self.reap()
+                if self.children:
+                    time.sleep(1.0)
+            self.build_status(False, window_allows_now(self.start_after, self.stop_at), None)
+        finally:
+            if self.shared is not None:
+                self.shared.cleanup()
 
 
 # --------------------------------------------------------------------------- #
@@ -752,6 +1258,26 @@ def parse_args(argv=None):
         help="HH:MM in Asia/Kolkata; never start new tasks at/after this time",
     )
     p.add_argument(
+        "--start-after",
+        default=os.environ.get("START_AFTER"),
+        help="HH:MM in Asia/Kolkata; daily window start (may cross midnight)",
+    )
+    p.add_argument(
+        "--laptop",
+        default=os.environ.get("LAPTOP"),
+        help="laptop name (required with --shared-repo; env LAPTOP)",
+    )
+    p.add_argument(
+        "--shared-repo",
+        default=os.environ.get("SHARED_REPO"),
+        help="git repo (URL or path) holding the shared queue branch",
+    )
+    p.add_argument(
+        "--shared-branch",
+        default=os.environ.get("SHARED_BRANCH", DEFAULT_SHARED_BRANCH),
+        help=f"branch for shared queue/claims (default: {DEFAULT_SHARED_BRANCH})",
+    )
+    p.add_argument(
         "--hermes-bin",
         default=os.environ.get("HERMES_BIN"),
         help="path to hermes CLI (default: which hermes)",
@@ -763,6 +1289,14 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     if args.stop_at and parse_stop_at(args.stop_at) is None:
         print(f"[queue-runner] warning: invalid STOP_AT {args.stop_at!r} (expected HH:MM)", file=sys.stderr)
+    if args.start_after and parse_stop_at(args.start_after) is None:
+        print(f"[queue-runner] warning: invalid START_AFTER {args.start_after!r} (expected HH:MM)", file=sys.stderr)
+    if args.shared_repo and not args.laptop:
+        print(
+            "[queue-runner] error: --laptop (or LAPTOP) is required with --shared-repo",
+            file=sys.stderr,
+        )
+        return 2
     Runner(args).run()
     return 0
 
