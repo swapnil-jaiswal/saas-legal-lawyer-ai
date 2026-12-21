@@ -354,10 +354,12 @@ export const planFiling = (
   const unassigned: string[] = []
   const withoutPaper: string[] = []
   const packetRows = new Map<string, { id: string; row: FilingRowInput }[]>()
+  const packetOfRow = new Map<string, string>()
   const addToPacket = (application: string, id: string, row: FilingRowInput): void => {
     const held = packetRows.get(application)
     if (held === undefined) packetRows.set(application, [{ id, row }])
     else held.push({ id, row })
+    packetOfRow.set(id, application)
   }
   for (const id of order) {
     const row = fileOf.get(id)
@@ -376,10 +378,6 @@ export const planFiling = (
     addToPacket(wanted === MAIN_PART_KEY ? MAIN_PART_KEY : mainApplication, id, row)
   }
 
-  // The flat order: the main document first, followed at once by all annexures of its own application, then each
-  // other packet as a whole (its principal paper, then its annexures in the shared order), packets in the order their
-  // first annexure is filed. Packets are therefore contiguous and an output per application is contiguous. A principal
-  // paper with no annexures keeps its own packet after the packets that have annexures.
   const place = (row: FilingRowInput, label: string | null, annexureId: string | null, application: string): void => {
     const pages = wholeOrNothing(row.pages)
     planned.push({
@@ -392,20 +390,53 @@ export const planFiling = (
     const annexure = byId.get(id)
     return annexure !== undefined && typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
   }
+  const onePerApplication = isRecord(settings) && settings.onePerApplication === true
   if (mainRow !== undefined) place(mainRow, null, null, mainApplication)
-  const mainPacket = packetRows.get(mainApplication)
-  if (mainPacket !== undefined) {
-    for (const { id, row } of mainPacket) place(row, labelOf(id, row), id, mainApplication)
-  }
-  for (const [application, rows] of packetRows) {
-    if (application === mainApplication) continue
-    const paper = paperOf.get(application)
-    if (paper !== undefined) place(paper, null, null, application)
-    for (const { id, row } of rows) place(row, labelOf(id, row), id, application)
-  }
-  for (const [application, paper] of paperOf) {
-    if (application === mainApplication || packetRows.has(application)) continue
-    place(paper, null, null, application)
+  if (onePerApplication) {
+    // One PDF per application: the flat order keeps each packet as a whole, the main document's packet first, then
+    // each other packet (its principal paper, then its annexures in the shared order) in the order its first annexure
+    // is filed, then a principal paper with no annexures. Packets are therefore contiguous and an output per
+    // application is contiguous.
+    const mainPacket = packetRows.get(mainApplication)
+    if (mainPacket !== undefined) {
+      for (const { id, row } of mainPacket) place(row, labelOf(id, row), id, mainApplication)
+    }
+    for (const [application, rows] of packetRows) {
+      if (application === mainApplication) continue
+      const paper = paperOf.get(application)
+      if (paper !== undefined) place(paper, null, null, application)
+      for (const { id, row } of rows) place(row, labelOf(id, row), id, application)
+    }
+    for (const [application, paper] of paperOf) {
+      if (application === mainApplication || packetRows.has(application)) continue
+      place(paper, null, null, application)
+    }
+  } else {
+    // One joined PDF: the main document first, then every annexure in the shared order (orderedAnnexures, the same
+    // annexure order the Word index prints, an appeal's ticked impugned order first) whatever application each names,
+    // then the other applications' principal papers in the order of their first annexure in the shared order, then
+    // the principal papers without annexures. Rows keep the application, unassigned and withoutPaper of the packet
+    // rule, even though the flat order is not contiguous per packet.
+    for (const id of order) {
+      const row = fileOf.get(id)
+      const application = packetOfRow.get(id)
+      if (row === undefined || !byId.has(id) || application === undefined) continue
+      place(row, labelOf(id, row), id, application)
+    }
+    const placedPapers = new Set<string>()
+    for (const id of order) {
+      const application = packetOfRow.get(id)
+      if (application === undefined || application === mainApplication || placedPapers.has(application)) continue
+      const paper = paperOf.get(application)
+      if (paper === undefined) continue
+      placedPapers.add(application)
+      place(paper, null, null, application)
+    }
+    for (const [application, paper] of paperOf) {
+      if (application === mainApplication || placedPapers.has(application)) continue
+      placedPapers.add(application)
+      place(paper, null, null, application)
+    }
   }
 
   // The ticked impugned orders of an appeal, with the application packet each is planned in, even when no file is
@@ -499,8 +530,12 @@ export const planApplicationOutputs = (plan: FilingPlan): readonly FilingPlan[] 
   }
   const outputs: FilingPlan[] = []
   for (const [application, group] of groups) {
+    // A single joined PDF in one-file mode interleaves packets, so a group gathered from its rows may hold an
+    // annexure before its principal paper. Each output is still one application's packet: its principal paper first,
+    // then its annexures in the order they appeared.
+    const orderedGroup = [...group.filter((row) => row.kind === 'main'), ...group.filter((row) => row.kind === 'annexure')]
     let page = 1
-    const rows = group.map((row) => {
+    const rows = orderedGroup.map((row) => {
       const placed: PlanRow = { ...row, application, firstPage: page }
       page += row.pages
       return placed

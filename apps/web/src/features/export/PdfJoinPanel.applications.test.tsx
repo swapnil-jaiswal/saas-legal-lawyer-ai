@@ -302,3 +302,68 @@ function a1Plain(): Annexure {
   const { application: _drop, ...rest } = a1
   return rest as Annexure
 }
+
+describe('PdfJoinPanel, the order depends on the mode', () => {
+  const annexures: Annexure[] = [
+    { id: 'a1', label: 'Annexure A-1', description: 'Notice', date: null, attached: true, scanned: false },
+    { id: 'a2', label: 'Annexure A-2', description: 'Reply', date: null, attached: true, scanned: false,
+      application: 'stay' },
+    { id: 'a3', label: 'Annexure A-3', description: 'Order', date: null, attached: true, scanned: false },
+  ]
+  const pdf = () => new File([new Uint8Array([37, 80, 68, 70])], 'p.pdf', { type: 'application/pdf' })
+
+  it('sends the example in both modes and switches back and forth with no annexure lost or doubled', async () => {
+    const join = vi.fn(async (_input: JoinInput) => [{ fileName: 'joined.pdf', bytes: new Uint8Array([1]) }])
+    const read = vi.fn(async (key: string) => facts(key))
+    const single: FilingSettings = { ...DEFAULTS, order: ['a1', 'a2', 'a3'] }
+    const split: FilingSettings = { ...single, oneFile: false, onePerApplication: true }
+    let settings = single
+    const panel = () => (
+      <PdfJoinPanel t={makeT('en')} annexures={annexures} settings={settings} onChange={vi.fn()}
+        draftTitle="Petition, Zorvan" save={vi.fn()} read={read} join={join} device="laptop" />
+    )
+    const view = render(panel())
+    const update = (next: FilingSettings) => {
+      settings = next
+      view.rerender(panel())
+    }
+    await open()
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), pdf())
+    for (const label of ['Annexure A-1', 'Annexure A-2', 'Annexure A-3']) {
+      await userEvent.upload(screen.getByLabelText(`The file of ${label}`), pdf())
+    }
+    await userEvent.upload(screen.getByLabelText(pdfJoinWords['pdf_join.principal_file']!.en
+      .replace('{application}', pdfJoinWords['pdf_join.application.stay']!.en)), pdf())
+    const make = () => screen.getByRole('button', { name: 'Make the PDF' })
+    await waitFor(() => expect(make()).not.toBeDisabled())
+    await userEvent.click(make())
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    expect(join.mock.calls[0]![0].parts.map((part) => [part.key, part.application])).toEqual([
+      ['main', 'main'], ['a1', 'main'], ['a2', 'stay'], ['a3', 'main'], ['principal:stay', 'stay'],
+    ])
+
+    update(split)
+    join.mockClear()
+    await waitFor(() => expect(make()).not.toBeDisabled())
+    await userEvent.click(make())
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    expect(join.mock.calls[0]![0].parts.map((part) => [part.key, part.application])).toEqual([
+      ['main', 'main'], ['a1', 'main'], ['a3', 'main'], ['principal:stay', 'stay'], ['a2', 'stay'],
+    ])
+
+    update(single)
+    join.mockClear()
+    await waitFor(() => expect(make()).not.toBeDisabled())
+    await userEvent.click(make())
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
+    expect(join.mock.calls[0]![0].parts.map((part) => [part.key, part.application])).toEqual([
+      ['main', 'main'], ['a1', 'main'], ['a2', 'stay'], ['a3', 'main'], ['principal:stay', 'stay'],
+    ])
+    for (const call of [join.mock.calls[0]![0]]) {
+      const ids = call.parts.filter((part) => part.kind === 'annexure').map((part) => part.key)
+      expect([...ids].sort()).toEqual(['a1', 'a2', 'a3'])
+      expect(new Set(ids).size).toBe(ids.length)
+    }
+    cleanup()
+  })
+})
