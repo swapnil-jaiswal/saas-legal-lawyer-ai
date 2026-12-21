@@ -42,6 +42,12 @@ Where an example fills a name or a count into a message the app builds, the page
 20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals and the old font that stays off.
 21. [Reading a document](21-reading-a-document.md): reading a file in the browser, your point, what is hidden and the monthly count.
 22. [The Dictate button](22-dictate.md): speech into a preview and what to check before you insert it.
+23. [Filed under and the document types that ask](23-filed-under.md): the provision box, the types that ask and the types that do not.
+24. [The counter affidavit](24-counter-affidavit.md): the reply to a writ petition, its questions and its verification.
+25. [The interim relief application](25-interim-relief-application.md): the three sections, the pending case and the relief sought.
+26. [Page margins](26-page-margins.md): the four fields, the range, the comma and the reset.
+27. [Legal (F.S.) paper](27-legal-paper.md): the default paper, A4 and the choice for a new draft.
+28. [One PDF per application](28-one-pdf-per-application.md): the switch, Filed with and choosing the files.
 
 ## The open points
 
