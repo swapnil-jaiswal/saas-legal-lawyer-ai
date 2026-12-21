@@ -1,5 +1,5 @@
 // Admin page: one advocate's drafting allowance card. Exact screen texts, India dates, the Renew confirm, Renew with
-// changes (bad input named beside its field, nothing sent), the keep tick, busy guard, error answer and focus.
+// changes (bad input named beside its field, nothing sent, 0 as no limit), the keep tick, busy guard, error answer and focus.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -198,13 +198,13 @@ describe('PeriodCard', () => {
     render(<PeriodCard {...baseProps({ onRenew })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
     const dollars = screen.getByLabelText('Dollars');
-    for (const bad of ['1.005', 'abc', '-3', '0', '0.00', '']) {
+    for (const bad of ['1.005', 'abc', '-3', '']) {
       fireEvent.change(dollars, { target: { value: bad } });
       await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
       const field = dollars.closest('.period-card__field');
       expect(field).not.toBeNull();
       expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent(
-        'Enter dollars above 0 with at most two decimals, for example 12.50.',
+        'Enter dollars with at most two decimals, for example 12.50.',
       );
       expect(dollars).toHaveAttribute('aria-invalid', 'true');
       expect(onRenew).not.toHaveBeenCalled();
@@ -216,11 +216,11 @@ describe('PeriodCard', () => {
     render(<PeriodCard {...baseProps({ onRenew })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
     const drafts = screen.getByLabelText('Drafts');
-    for (const bad of ['2.5', 'abc', '-1', '0', '']) {
+    for (const bad of ['2.5', 'abc', '-1', '']) {
       fireEvent.change(drafts, { target: { value: bad } });
       await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
       const field = drafts.closest('.period-card__field');
-      expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent('Enter a whole number of drafts, 1 or more.');
+      expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent('Enter a whole number of drafts.');
       expect(drafts).toHaveAttribute('aria-invalid', 'true');
       expect(onRenew).not.toHaveBeenCalled();
     }
@@ -231,11 +231,11 @@ describe('PeriodCard', () => {
     render(<PeriodCard {...baseProps({ onRenew })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
     const days = screen.getByLabelText('Days');
-    for (const bad of ['1.5', 'abc', '-2', '0', '']) {
+    for (const bad of ['1.5', 'abc', '-2', '']) {
       fireEvent.change(days, { target: { value: bad } });
       await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
       const field = days.closest('.period-card__field');
-      expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent('Enter a whole number of days, 1 or more.');
+      expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent('Enter a whole number of days.');
       expect(days).toHaveAttribute('aria-invalid', 'true');
       expect(onRenew).not.toHaveBeenCalled();
     }
@@ -322,6 +322,87 @@ describe('PeriodCard', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Renew' })).toHaveFocus());
     await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
     await waitFor(() => expect(screen.getByLabelText('Dollars')).toHaveFocus());
+  });
+
+  it('shows the hint that 0 means no limit of that kind under the fields', async () => {
+    render(<PeriodCard {...baseProps()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
+    expect(screen.getByText('0 means no limit of this kind.')).toBeInTheDocument();
+  });
+
+  it('allows 0 dollars as no limit and sends 0 micro-USD', async () => {
+    const onRenew = vi.fn();
+    render(<PeriodCard {...baseProps({ onRenew })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
+    fireEvent.change(screen.getByLabelText('Dollars'), { target: { value: '0' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
+    expect(onRenew).toHaveBeenCalledTimes(1);
+    expect(onRenew).toHaveBeenCalledWith({ microUsd: 0, drafts: 40, days: 30 }, false);
+  });
+
+  it('allows 0 drafts as no limit and sends 0', async () => {
+    const onRenew = vi.fn();
+    render(<PeriodCard {...baseProps({ onRenew })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
+    fireEvent.change(screen.getByLabelText('Drafts'), { target: { value: '0' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
+    expect(onRenew).toHaveBeenCalledTimes(1);
+    expect(onRenew).toHaveBeenCalledWith({ microUsd: 50_000_000, drafts: 0, days: 30 }, false);
+  });
+
+  it('allows 0 days as no limit and sends 0', async () => {
+    const onRenew = vi.fn();
+    render(<PeriodCard {...baseProps({ onRenew })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
+    fireEvent.change(screen.getByLabelText('Days'), { target: { value: '0' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
+    expect(onRenew).toHaveBeenCalledTimes(1);
+    expect(onRenew).toHaveBeenCalledWith({ microUsd: 50_000_000, drafts: 40, days: 0 }, false);
+  });
+
+  it('refuses all three at 0 with one message and sends nothing', async () => {
+    const onRenew = vi.fn();
+    render(<PeriodCard {...baseProps({ onRenew })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
+    fireEvent.change(screen.getByLabelText('Dollars'), { target: { value: '0.00' } });
+    fireEvent.change(screen.getByLabelText('Drafts'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Days'), { target: { value: '0' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Set at least one of dollars, drafts or days.');
+    expect(onRenew).not.toHaveBeenCalled();
+  });
+
+  it('shows No limit in place of of 0 on a card whose plan holds a 0', () => {
+    const view = render(<PeriodCard {...baseProps({
+      plan: { microUsd: 0, drafts: 0, days: 0 },
+    })} />);
+    expect(screen.getByText(
+      'Began 21 Dec 2026. 7 of No limit drafts, $12.35 of No limit, day 3 of No limit. Used on 2 days.',
+    )).toBeInTheDocument();
+    view.unmount();
+    render(<PeriodCard {...baseProps({ plan: { microUsd: 50_000_000, drafts: 0, days: 30 } })} />);
+    expect(screen.getByText(
+      'Began 21 Dec 2026. 7 of No limit drafts, $12.35 of $50.00, day 3 of 30. Used on 2 days.',
+    )).toBeInTheDocument();
+  });
+
+  it('says no limit in the question before Renew in place of a 0 amount, drafts or days', async () => {
+    const onRenew = vi.fn();
+    const view = render(<PeriodCard {...baseProps({
+      onRenew,
+      plan: { microUsd: 0, drafts: 0, days: 0 },
+    })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
+    expect(within(screen.getByRole('dialog')).getByText(
+      'Start a new allowance for advocate@example.com with no limit on drafts, no limit on dollars '
+      + 'and no limit on days?',
+    )).toBeInTheDocument();
+    view.unmount();
+    render(<PeriodCard {...baseProps({ plan: { microUsd: 50_000_000, drafts: 0, days: 30 } })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
+    expect(within(screen.getByRole('dialog')).getByText(
+      'Start a new allowance for advocate@example.com with no limit on drafts, $50.00 and 30 days?',
+    )).toBeInTheDocument();
   });
 
   it('names no AI company or model in any text', () => {

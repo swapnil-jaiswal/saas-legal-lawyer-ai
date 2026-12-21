@@ -38,9 +38,13 @@ const TITLE = 'Drafting allowance';
 const NO_PERIOD = 'The allowance starts with the first draft.';
 const CONFIRM_LABEL = 'Confirm renewal';
 const KEEP_LABEL = 'Keep these values for this advocate';
-const BAD_DOLLARS = 'Enter dollars above 0 with at most two decimals, for example 12.50.';
-const BAD_DRAFTS = 'Enter a whole number of drafts, 1 or more.';
-const BAD_DAYS = 'Enter a whole number of days, 1 or more.';
+const BAD_DOLLARS = 'Enter dollars with at most two decimals, for example 12.50.';
+const BAD_DRAFTS = 'Enter a whole number of drafts.';
+const BAD_DAYS = 'Enter a whole number of days.';
+const ALL_ZERO = 'Set at least one of dollars, drafts or days.';
+const HINT = '0 means no limit of this kind.';
+const NO_LIMIT = 'No limit';
+const NO_LIMIT_LOWER = 'no limit';
 const DASH = '—';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
@@ -75,15 +79,15 @@ const parseDollars = (text: string): number | null => {
   const whole = found[1] ?? '0';
   const cents = (found[2] ?? '').padEnd(2, '0');
   const micro = Number(BigInt(whole) * MICRO_PER_DOLLAR + BigInt(cents) * MICRO_PER_CENT);
-  return Number.isSafeInteger(micro) && micro > 0 ? micro : null;
+  return Number.isSafeInteger(micro) && micro >= 0 ? micro : null;
 };
 
-/** Whole number text (drafts or days) to a safe integer from 1. */
+/** Whole number text (drafts or days) to a safe integer from 0. */
 const parseCount = (text: string): number | null => {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  return Number.isSafeInteger(value) && value >= 1 ? value : null;
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 };
 
 /** Micro-USD as the dollars field's starting text, e.g. `50.00`, or '' for a damaged amount. */
@@ -109,6 +113,8 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const dollarsErrId = `${baseId}-dollars-err`;
   const draftsErrId = `${baseId}-drafts-err`;
   const daysErrId = `${baseId}-days-err`;
+  const hintId = `${baseId}-hint`;
+  const allZeroId = `${baseId}-all-zero`;
 
   const [asking, setAsking] = useState(false);
   const [changesOpen, setChangesOpen] = useState(false);
@@ -184,25 +190,33 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const draftsBad = draftsValue === null && (draftsText.trim() !== '' || attempted);
   const daysBad = daysValue === null && (daysText.trim() !== '' || attempted);
 
+  const allZero = dollarsValue === 0 && draftsValue === 0 && daysValue === 0;
+
   const submitChanges = (): void => {
     if (locked) return;
     setAttempted(true);
     if (dollarsValue === null || draftsValue === null || daysValue === null) return;
+    if (allZero) return;
     send({ microUsd: dollarsValue, drafts: draftsValue, days: daysValue }, keep);
   };
 
+  const limitText = (value: number): string => (value === 0 ? NO_LIMIT : countText(value));
+  const limitMoney = (micro: number): string => (micro === 0 ? NO_LIMIT : moneyText(micro));
+  const questionDrafts = plan.drafts === 0 ? `${NO_LIMIT_LOWER} on drafts` : `${countText(plan.drafts)} drafts`;
+  const questionMoney = plan.microUsd === 0 ? `${NO_LIMIT_LOWER} on dollars` : moneyText(plan.microUsd);
+  const questionDays = plan.days === 0 ? `${NO_LIMIT_LOWER} on days` : `${countText(plan.days)} days`;
   const facts = period === null
     ? null
-    : `Began ${indiaDateText(period.startMs)}. ${countText(period.drafts)} of ${countText(plan.drafts)} drafts, `
-      + `${moneyText(period.spentMicroUsd)} of ${moneyText(plan.microUsd)}, day ${countText(period.day)} of `
-      + `${countText(plan.days)}. Used on ${countText(period.activeDays)} days.`;
+    : `Began ${indiaDateText(period.startMs)}. ${countText(period.drafts)} of ${limitText(plan.drafts)} drafts, `
+      + `${moneyText(period.spentMicroUsd)} of ${limitMoney(plan.microUsd)}, day ${countText(period.day)} of `
+      + `${limitText(plan.days)}. Used on ${countText(period.activeDays)} days.`;
   const endedLine = period === null || period.ended === null
     ? null
     : period.endedMs === null || !Number.isFinite(period.endedMs)
       ? `${endedReason(period.ended, plan.days)}.`
       : `Ended on ${indiaDateText(period.endedMs)}: ${endedReason(period.ended, plan.days)}.`;
-  const question = `Start a new allowance for ${email} with ${countText(plan.drafts)} drafts, `
-    + `${moneyText(plan.microUsd)} and ${countText(plan.days)} days?`;
+  const question = `Start a new allowance for ${email} with ${questionDrafts}, `
+    + `${questionMoney} and ${questionDays}?`;
 
   return (
     <section className="period-card" aria-labelledby={titleId} aria-busy={busy || sending}>
@@ -279,7 +293,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               autoComplete="off"
               value={dollarsText}
               aria-invalid={dollarsBad}
-              aria-describedby={dollarsBad ? dollarsErrId : undefined}
+              aria-describedby={dollarsBad ? dollarsErrId : hintId}
               onChange={(event) => { setDollarsText(event.target.value); }}
             />
             {dollarsBad ? (
@@ -295,7 +309,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               autoComplete="off"
               value={draftsText}
               aria-invalid={draftsBad}
-              aria-describedby={draftsBad ? draftsErrId : undefined}
+              aria-describedby={draftsBad ? draftsErrId : hintId}
               onChange={(event) => { setDraftsText(event.target.value); }}
             />
             {draftsBad ? (
@@ -311,13 +325,17 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               autoComplete="off"
               value={daysText}
               aria-invalid={daysBad}
-              aria-describedby={daysBad ? daysErrId : undefined}
+              aria-describedby={daysBad ? daysErrId : hintId}
               onChange={(event) => { setDaysText(event.target.value); }}
             />
             {daysBad ? (
               <p id={daysErrId} className="period-card__field-error" role="alert">{BAD_DAYS}</p>
             ) : null}
           </div>
+          <p id={hintId} className="period-card__hint">{HINT}</p>
+          {attempted && allZero ? (
+            <p id={allZeroId} className="period-card__field-error" role="alert">{ALL_ZERO}</p>
+          ) : null}
           <label className="period-card__tick">
             <input
               type="checkbox"
