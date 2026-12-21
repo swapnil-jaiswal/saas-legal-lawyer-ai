@@ -1147,6 +1147,15 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(onStored).toHaveBeenCalled();
   });
 
+  // Review n21 (M3): a stored margin outside 0.25 to 3 in is named on the petition/stay export screen too, as it is
+  // on the document type screens, never silently dropped.
+  it('names a stored margin outside 0.25 to 3 in on the petition export screen', async () => {
+    await open(exportable(), { margins: { topIn: 3.15, bottomIn: 1, leftIn: 1, rightIn: 1 } });
+    await goTab('Check and download');
+    expect(screen.getAllByText('A saved margin of 3.15 in was outside 0.25 to 3 in, so the court default is used.').length)
+      .toBeGreaterThan(0);
+  });
+
   it('a stored legacy document with paperSize A4 stays on A4 through the shipped template and export', async () => {
     // A real stored record always carries a valid paperSize ('A4' or 'legal'); a draft made before the legal
     // default keeps the A4 it stored, through the shipped template and the real export path.
