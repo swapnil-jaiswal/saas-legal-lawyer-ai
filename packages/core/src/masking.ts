@@ -728,7 +728,7 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     }
     return out;
   };
-  let readable = text;
+  let readable: string;
   const trimmed = text.trim().toLowerCase();
   if (keep.some((id) => id.toLowerCase() === trimmed)) readable = ' ';
   else {
