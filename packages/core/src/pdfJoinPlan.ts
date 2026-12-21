@@ -10,7 +10,7 @@ import {
 } from './pdfJoinFormat'
 import type {
   Bookmark, BookmarksOfFn, DefaultFilingSettingsFn, FilingPlan, FilingRowInput, FilingSettings,
-  MissingPart, MoveFilingPartFn, NumberPlace, ParseFilingSettingsFn, PlanFilingFn, PlanRow, PrintedNumberFn,
+  MissingPart, MoveFilingPartFn, NumberPlace, ParseFilingSettingsFn, PlanRow, PrintedNumberFn,
   ReadFilingSettingsFn, WithFilingSettingsFn,
 } from './pdfJoinFormat'
 import type { Annexure, MatterBodyV1 } from './matter'

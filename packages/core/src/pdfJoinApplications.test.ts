@@ -149,6 +149,18 @@ describe('planFiling, principal papers and the packet of each application', () =
     expect(plan.withoutPaper).toEqual([])
   })
 
+  it('keeps interleaved annexures in the index order even when packets share the flat file', () => {
+    const three = [annexure('a1', 'A-1', 'One'), annexure('a2', 'A-2', 'Two'), annexure('a3', 'A-3', 'Three')]
+    const plan = planFiling([
+      main(2, 10), paper('condonation_application', 1, 10),
+      file('a1', 1, 10, 'main'), file('a2', 1, 10, 'condonation_application'), file('a3', 1, 10, 'main'),
+    ], three, { ...DEFAULTS, order: ['a1', 'a2', 'a3'] }, 'first_appeal')
+    expect(plan.rows.filter((row) => row.kind === 'annexure').map((row) => row.annexureId))
+      .toEqual(['a1', 'a2', 'a3'])
+    expect(plan.rows.map((row) => row.key))
+      .toEqual(['main', 'a1', 'principal:condonation_application', 'a2', 'a3'])
+  })
+
   it('reads an old draft with no assignments as one petition PDF, every annexure listed as unassigned', () => {
     const plan = planFiling([main(2, 10), file('a1', 1, 10), file('a2', 1, 10)], annexures, DEFAULTS)
     expect(plan.rows.map((row) => row.key)).toEqual(['main', 'a1', 'a2'])
