@@ -639,7 +639,9 @@ describe('planFiling, principal papers under damage', () => {
   })
 
   it('keeps the first paper given for an application and never reads a paper with no pages as a packet of annexures', () => {
-    const plan = planFiling([main, paper('stay', 0), paper('stay', 3), file('a1', 1, 'stay')], annexures, DEFAULTS)
+    // One PDF per application: this test is about packets, so the split mode is set explicitly.
+    const plan = planFiling([main, paper('stay', 0), paper('stay', 3), file('a1', 1, 'stay')], annexures,
+      { ...DEFAULTS, onePerApplication: true, oneFile: false })
     expect(plan.rows.map((row) => [row.key, row.pages, row.firstPage])).toEqual([
       ['main', 2, 1], ['principal:stay', 0, 3], ['a1', 1, 3],
     ])
