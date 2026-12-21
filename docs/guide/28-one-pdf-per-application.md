@@ -38,7 +38,7 @@ If no annexure is filed with that application, a button under its file box remov
 
 Under "Order in the joined file" the panel says "The paper is always first, then the annexures in this order. Drag an annexure, or use the buttons to move it.".
 
-With "One file for the whole filing", the main document comes first, then its annexures in the order of the Word index. The other applications' papers come next, each followed by its own annexures. An application with only its main paper comes after them.
+With "One file for the whole filing", the main document comes first. Every annexure of the filing comes next, in the order of the Word index, whichever application it is filed with. The main papers of the other applications come last.
 
 With "One PDF per application", each file has its own main paper and then its own annexures. The files come in the order their first paper appears.
 
