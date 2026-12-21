@@ -78,6 +78,9 @@ interface AdvocatePeriod {
   draftsPer25: { tooEarly: true; drafts: number } | { tooEarly: false; drafts: number; value: number }
   daysSince: number; papers: { paper: string; calls: number; microUsd: number; drafts: number }[]
 }
+interface AdvocateLimitHit {
+  email: string; limit: string; count: number; lastMs: number; dry: boolean
+}
 interface AdminSpendResponse {
   month: string; fromMs: number | null
   byAdvocate: { email: string; calls: number; microUsd: number; ikMicroUsd: number }[]
@@ -85,6 +88,8 @@ interface AdminSpendResponse {
   notSplitMicroUsd: number
   days: { day: string; microUsd: number }[]
   periods: AdvocatePeriod[]
+  limitHits?: AdvocateLimitHit[]
+  ruleOn?: boolean
   unreadable: { emails: string[]; split: boolean }
 }
 
@@ -593,6 +598,74 @@ test.describe('admin page: Spending', () => {
     await expect(section.locator('table.admin-spend__table--advocates tbody tr')).toHaveCount(2);
   });
 
+  test('shows Limits reached: under the rule on a stop, under the off a would-have-stopped, and one plain line when empty', async ({ page }) => {
+    const fake = await openAdmin(page);
+    const ON: AdminSpendResponse = {
+      ...SPEND,
+      ruleOn: true,
+      limitHits: [
+        { email: ADVOCATE, limit: 'period_dollars', count: 2, lastMs: Date.UTC(2026, 11, 14, 10, 0), dry: false },
+      ],
+    };
+    fake.setSpend(ON);
+    await openSpend(page);
+    const hits = spending(page).locator('.admin-limit-hits');
+    await expect(hits.getByRole('heading', { name: 'Limits reached' })).toBeVisible();
+    const table = hits.locator('table.admin-limit-hits__table');
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    expect(await cellsOf(table.locator('tbody tr').first())).toEqual([
+      'Dollars of the allowance', '2', '14 Dec 2026, 3:30 pm', 'Stopped',
+    ]);
+    await expect(hits.locator('.admin-limit-hits__note')).toHaveCount(0);
+    await expect(hits.locator('.admin-limit-hits__empty')).toHaveCount(0);
+
+    // Hide, then Show again: the relay now answers with the rule off and a dry hit.
+    await spending(page).getByRole('button', { name: 'Hide', exact: true }).click();
+    fake.setSpend({
+      ...SPEND,
+      ruleOn: false,
+      limitHits: [
+        { email: SECOND, limit: 'day_drafts', count: 4, lastMs: Date.UTC(2026, 11, 19, 10, 15), dry: true },
+      ],
+    });
+    await openSpend(page);
+    await expect(hits.locator('.admin-limit-hits__note')).toHaveText('Only a trial count: nobody was stopped.');
+    await expect(hits.locator('table.admin-limit-hits__table tbody tr')).toHaveCount(1);
+    expect(await cellsOf(hits.locator('table.admin-limit-hits__table tbody tr').first())).toEqual([
+      'Drafts in one day', '4', '19 Dec 2026, 3:45 pm', 'Would have stopped',
+    ]);
+
+    // No hits at all: one plain line and no table.
+    await spending(page).getByRole('button', { name: 'Hide', exact: true }).click();
+    fake.setSpend({ ...SPEND, ruleOn: true, limitHits: [] });
+    await openSpend(page);
+    await expect(hits.locator('.admin-limit-hits__empty')).toHaveText('No limit has been reached.');
+    await expect(hits.locator('table.admin-limit-hits__table')).toHaveCount(0);
+  });
+
+  test('shows the period number and carries renewed by only when the answer has it', async ({ page }) => {
+    const fake = await openAdmin(page);
+    await openSpend(page);
+    const section = spending(page);
+    // The plain answer has only the period number.
+    await expect(section.locator('p.admin-quiet').filter({ hasText: 'Period 1.' })).toHaveCount(2);
+    await expect(section.getByText(/Renewed by:/)).toHaveCount(0);
+    await expect(section.getByText(/Past periods:/)).toHaveCount(0);
+
+    // An answer with the optional renewedBy shows it (the spend parser refuses unknown period keys, so no
+    // historyCount is sent: parsePeriodView rebuilds only its known fields).
+    await section.getByRole('button', { name: 'Hide', exact: true }).click();
+    fake.setSpend({
+      ...SPEND,
+      periods: [{
+        ...SPEND.periods[0]!,
+        period: { ...PERIOD_A, renewedBy: 'admin' } as PeriodView & { renewedBy: string },
+      }],
+    });
+    await openSpend(page);
+    await expect(section.getByText(/Renewed by: admin\./)).toBeVisible();
+  });
+
   test('the existing accessibility checks pass on the open section', async ({ page }) => {
     await openAdmin(page);
     await openSpend(page);
@@ -602,6 +675,21 @@ test.describe('admin page: Spending', () => {
 
 test.describe('admin page: Spending at 1440x900', () => {
   test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+
+  test('shows Limits reached under the rule off with no sideways scroll and takes a screenshot', async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    const fake = await openAdmin(page);
+    fake.setSpend({
+      ...SPEND,
+      ruleOn: false,
+      limitHits: [{ email: ADVOCATE, limit: 'hour_dollars', count: 3, lastMs: Date.UTC(2026, 11, 14, 10, 0), dry: true }],
+    });
+    await openSpend(page);
+    await expect(spending(page).locator('.admin-limit-hits__table')).toBeVisible();
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+    expect(await wordBreakProblems(page)).toEqual([]);
+    await page.screenshot({ path: join(SHOTS, 'admin-spend-laptop-1440-limit-hits.png'), fullPage: true });
+  });
 
   test('takes screenshots of the open section and the open drawer, with no sideways scroll and no word broken', async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
@@ -631,6 +719,23 @@ test.describe('admin page: Spending at 1280x800', () => {
 
 test.describe('admin page: Spending at 390x844', () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+
+  test('shows Limits reached as cards in both states with no sideways scroll and takes a screenshot', async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    const fake = await openAdmin(page);
+    fake.setSpend({
+      ...SPEND,
+      ruleOn: true,
+      limitHits: [{ email: ADVOCATE, limit: 'period_dollar' + 's', count: 2, lastMs: Date.UTC(2026, 11, 14, 10, 0), dry: false }],
+    });
+    await openSpend(page);
+    const hits = spending(page).locator('.admin-limit-hits');
+    await expect(hits.locator('table.admin-limit-hits__table')).toBeVisible();
+    await expect(hits.getByText('Dollars of the allowance')).toBeVisible();
+    await expect(hits.getByText('Stopped')).toBeVisible();
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: join(SHOTS, 'admin-spend-phone-390-limit-hits.png'), fullPage: true });
+  });
 
   test('nothing scrolls sideways with the section open or the drawer open, and takes phone screenshots', async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });

@@ -114,11 +114,87 @@ The note is for the admin page only. An advocate never sees it. The action log n
 
 A failed save keeps your text in the field and shows the reason.
 
+## Drafting allowances
+
+Each advocate can have a drafting allowance of their own. An allowance opens at the first draft. It ends when its dollars, its drafts or its days are used up, whichever comes first. If it is set to renew by itself, the next allowance starts in the same step. When the limits are on, an allowance that is not set to renew by itself waits for a renewal.
+
+The office sets the defaults. The switch that enforces the limits is a server setting, and it is off by default.
+
+### The allowance card
+
+Open the side panel by pressing the advocate's email. The panel opens with "Monthly counters": the shared limits for the month, where the first line reads "Shared monthly drafts:" and gives the drafts used of the shared monthly drafts. It stands apart from the allowance card below, so the shared monthly drafts are not taken for the drafts of the advocate's own allowance. The card is headed "Drafting allowance".
+
+Before the first draft the card says "The allowance starts with the first draft.". After that it gives the date it began ("Began"), the drafts used of the drafts allowed, the money spent of the money allowed, the day and the days allowed, and the days used.
+
+When the allowance has ended, the card adds "Ended on" the date and why it ended: the dollar allowance is used up, the draft allowance is used up, or the days have passed.
+
+Press "Renew" to start a new allowance with the values the advocate has now. A box asks to confirm the new allowance with the drafts, the dollars and the days, and says the current one ends now. While the box is open, the card's own "Renew" and "Renew with changes" buttons are off, so only one Renew can be pressed. Press "Renew" in the box to go ahead, or "Cancel" to stop.
+
+Press "Renew with changes" to give the new allowance other values. The fields are "Dollars", "Drafts" and "Days". Tick "Keep these values for this advocate" to save them for later allowances too. Press "Renew with these values" to go ahead, or "Cancel" to stop. Without the tick, the new values apply to the new allowance only.
+
+A bad value is named beside its field and nothing is sent. For dollars the line is "Enter dollars with at most two decimals, for example 12.50.". For drafts it is "Enter a whole number of drafts.". For days it is "Enter a whole number of days.". Under the fields the card says "0 means no limit of this kind.". A value of 0 means no limit of that kind: the field shows 0 with "No limit" beside it. Only all three at 0 is refused: "Set at least one of dollars, drafts or days.".
+
+### The safety limits
+
+A form headed "Safety limits" sets the safety limits for the advocate. The fields are:
+
+- "Dollars for one document".
+- "Dollars in one hour".
+- "Dollars in one day (India time)".
+- "Drafts in one day (India time)".
+- "Renew the allowance by itself when it ends".
+
+Under each field the form says "This is the default." or "Set for this advocate." followed by the default. A field that has just been changed and not saved says "Not saved yet." instead. "Back to the default" removes the advocate's own value for that field and shows the real default at once. The values shown are the limits in force for a new call. They are the advocate's own values where there are any, and the relay's defaults for the rest. The defaults come from the server setting `draftPeriod`. A saved limit still shows as the advocate's own after the side panel is closed and opened again. When the relay does not send those fields, the form makes no statement about defaults.
+
+A value of 0 means no limit of that kind in the stored plan. The relay skips that check. The form takes 0 or an amount with at most two decimals for money and a whole number of drafts, including 0. A stored 0 is shown as 0 with "No limit" beside it. A bad value shows "Enter dollars with at most two decimals, for example 12.50." or "Enter a whole number of drafts." beside the field. When a change sets a limit to 0, the box before saving says so in plain words that name the limit, for example "Dollars in one hour will have no limit.".
+
+A document limit above the hour limit, or an hour limit above the day limit, shows a warning but may still be saved: "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". The warning appears only once you change one of the two fields it compares, never from the values already shown. A limit of 0 is no limit and is never compared with another limit.
+
+Press "Save" to send the changed values. A box lists each change and asks "Save these changes for all advocates?" when the values are for everyone, or names the advocate. Press "Yes, save these changes" to go ahead, or "Cancel" to stop.
+
+### While the rule is off
+
+The switch is a server setting called draftPeriod.rule. It is off by default. While it is off, nothing is stopped by an allowance or a safety limit. Every step is answered as it was before the allowance existed.
+
+The allowance still counts. An allowance opens at the first draft. A new allowance starts at the next draft once the old one has run out. The limits are still worked out on every step, as a trial. Those are the rows that say "Would have stopped".
+
+When the office turns the rule on, the advocate's first step closes any counting-only allowance they had and starts a new one. In "Past allowances" it is shown as "Rule changed". The new allowance starts with dollars and days fresh. Its drafts are raised to at least what the monthly limit still allows.
+
+### Requests for more
+
+When an advocate asks for more, the page shows a part headed "Requests for more", with the number of open requests after it. It sits directly under the alert lines. When no request is open, the part is not shown. Each row shows the advocate's email, "Asked on" and the time, the note if there is one, what they have used, the limit named when asking ("Limit named:" followed by its name) and the limit reached. A row whose advocate has no allowance figures yet says "No figures yet" in place of them.
+
+Each row has two buttons: "Renew" and "Not now". "Renew" opens a box that asks whether to start a new allowance for the advocate with their saved limits; the box says the current one ends now. Press "Yes, renew" to go ahead, or "Cancel" to stop. "Not now" opens a box that asks whether to say not now to the advocate. Press "Yes, not now" to go ahead, or "Cancel" to stop.
+
+A renewal closes the open request in the same step. "Not now" closes it without a renewal. When no request is open, the part is not shown.
+
+An advocate can have one open request. A new request while one is open replaces the note and keeps the first time asked. At most five requests may be sent in one day, India time. The note is one line of at most 200 characters, and line breaks become spaces.
+
+### Past allowances
+
+The side panel has a table headed "Past allowances". It lists closed allowances, newest first. The columns are "Period", "From", "To", "Ended because", "Drafts", "Spent", "Average per draft" and "Days used".
+
+"Ended because" reads "Dollars used up", "Drafts used up", "Time was over", "Renewed early", "Access removed" or "Rule changed". Dates are India dates. The table shows the newest 12 rows. Press "Show all" for the rest.
+
+When there are none, it says "No past allowance yet.". If the list cannot be read, the page shows the reason with a "Retry" button. The table shows at most 120 past allowances.
+
+### Reset a counter
+
+The side panel has a form headed "Reset a counter". Under "Choose the counter to reset" it lists the four safety-limit counters: "Dollars in one hour", "Dollars in one day", "Drafts in one day" and "Dollars on one document". When there are none, it says "No counters to reset.".
+
+Pick one, then press "Reset counter". A box asks to set that counter of that advocate back to zero. It says "Money already spent stays counted.". Press "Yes, reset" to go ahead, or "Cancel" to stop.
+
+The reset sets that one counter back to zero. "Dollars on one document" sets every document of that advocate back to zero. Money already spent stays counted in the allowance and in the month. The other counters are not changed.
+
+### Extra for this month
+
+The side panel also has a part headed "Extra for this month" (it was headed "Limits" before). It holds the advocate's own extra drafting allowance for the month: the drafts a month, the reviews a month and the Indian Kanoon spend a month. It is not the "Safety limits" form. A line under the heading gives how many times the base limit an extra may be and how many advocates may hold one.
+
 ## Spending
 
 The page has a section headed "Spending". It is closed at first. Press "Show" to read the figures, and "Hide" to close it.
 
-The section only counts. It stops nothing. No claim is refused, priced or answered differently because of a figure shown here.
+The section only counts. Its tables and chart stop nothing. No claim is refused, priced or answered differently because of a figure shown here. The list headed "Limits reached" inside the section reports limits that were reached; it is described under "Limits reached" below.
 
 Press "Refresh" to read the figures again while the section is open.
 
@@ -145,6 +221,16 @@ The second table is named "By paper". It lists each kind of paper with its calls
 Money is counted by month on the UTC clock, so the month starts at half past five in the morning India time, while a day is an India day. The first hours of the 1st, India time, can therefore show in the month before.
 
 The chart is headed "Spent per day (India time)". Each bar is one India day, which starts at midnight India time. A day with no spend between the first and last day is drawn as zero. The line at the top marks the highest day. Press "Show as a table" for the same figures as a table, and "Show as a chart" to go back. Money that belongs to no day is shown on its own line, "Not counted by day:".
+
+### Limits reached
+
+The Spending section has a list headed "Limits reached", under the figures. While the rule is off and no row was really stopped, it says "Only a trial count: nobody was stopped." under the heading. If a row was really stopped earlier and the rule is off now, it says "The rule is off now: counts from now on are only a trial." instead.
+
+The columns are "Advocate", "Limit", "Count", "Last time" and "Result". A row names the advocate and one limit: "Dollars of the allowance", "Drafts of the allowance", "Days of the allowance", "Dollars on one document", "Dollars in one hour", "Dollars in one day" or "Drafts in one day".
+
+"Count" is how many times that limit was reached, and "Last time" is on India's clock. "Result" says "Stopped" when a step was refused, or "Would have stopped" when the rule was off and the count was a trial only.
+
+When there is nothing to show, the list says "No limit has been reached.".
 
 ### When the figures cannot be read
 

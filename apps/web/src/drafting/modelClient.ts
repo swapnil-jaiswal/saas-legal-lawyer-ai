@@ -1,5 +1,6 @@
 import type { ErrorBody, ErrorCode, ModelResponse, ModelTask } from '@arzi/core/api';
 import { API_PREFIX, ERROR_STATUS } from '@arzi/core/api';
+import { parseLimitReached } from '@arzi/core/limits';
 import type { CallResult, ClientErrorCode, CreateModelClient, OutgoingBody } from '../contract';
 
 const MODEL_PATH = `${API_PREFIX}/model`;
@@ -102,12 +103,14 @@ export const createModelClient: CreateModelClient = ({ baseUrl, getIdToken, fetc
       if (failure === null) {
         return refused(response.status, 'internal', response.statusText || 'The relay refused the request');
       }
+      const stop = failure.error.code === 'limit_reached' ? parseLimitReached(parsed) : null;
       return {
         ok: false,
         status: response.status,
         code: failure.error.code,
         message: failure.error.message || response.statusText || 'The relay refused the request',
         retryable: failure.error.retryable === true,
+        ...(stop === null ? {} : { stop }),
       };
     },
   };

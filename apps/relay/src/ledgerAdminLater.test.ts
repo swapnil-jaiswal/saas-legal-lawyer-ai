@@ -258,3 +258,58 @@ describe('done records of the two families never answer each other (AF-3, Opus L
     expect(s.run(act(ID(8), { act: 'announce', text: 'Notice.' }))).toMatchObject({ ok: true, value: { result: 'repeat' } })
   })
 })
+
+describe('moreRequests read: a damaged record is named unreadable so the admin can close it', () => {
+  const E2 = emailOf(2)
+  const E3 = emailOf(3)
+  const E4 = emailOf(4)
+  const refs = [
+    advocate,
+    { email: E2, account: 'sub-2002', allowed: true, bound: true },
+    { email: E3, account: 'sub-3003', allowed: true, bound: true },
+    { email: E4, account: 'sub-4004', allowed: true, bound: true },
+  ]
+  const readMore = (s: ReturnType<typeof store>) =>
+    s.run({ op: 'adminLaterRead', session, nowMs: NOW, read: { view: 'moreRequests', advocates: refs } })
+  const healthy = { v: 1, askedMs: NOW - 60_000, limit: 'day_dollars', note: 'Need more, please.', state: 'open' }
+  const damaged = { v: 1, askedMs: NOW, limit: null, note: 'x', state: 'open', extra: 1 }
+
+  it('names the damaged record email beside the readable open rows; done and missing are neither', () => {
+    const s = store()
+    s.data.set(`moreReq:${ACC}`, healthy)
+    s.data.set('moreReq:sub-2002', damaged)
+    s.data.set('moreReq:sub-3003', { ...healthy, state: 'done' })
+    expect(readMore(s)).toEqual({
+      ok: true,
+      value: {
+        rows: [{ email: EMAIL, askedMs: NOW - 60_000, limit: 'day_dollars', note: 'Need more, please.' }],
+        unreadable: [E2],
+      },
+    })
+  })
+
+  it('every damaged shape is named (not a record, bad time, bad state), sorted; none -> no unreadable key', () => {
+    const s = store()
+    s.data.set(`moreReq:${ACC}`, 'garbage')
+    s.data.set('moreReq:sub-2002', { v: 1, askedMs: -1, limit: null, note: '', state: 'open' })
+    s.data.set('moreReq:sub-3003', { v: 1, askedMs: NOW, limit: null, note: '', state: 'weird' })
+    expect(readMore(s)).toEqual({ ok: true, value: { rows: [], unreadable: [E2, E3, EMAIL] } })
+    const clean = store()
+    clean.data.set(`moreReq:${ACC}`, healthy)
+    const answer = readMore(clean) as unknown as { ok: true; value: Record<string, unknown> }
+    expect(answer.ok).toBe(true)
+    expect('unreadable' in answer.value).toBe(false)
+    expect(answer.value.rows).toHaveLength(1)
+  })
+
+  it('close-request deletes the damaged key that unreadable named, and the list is clean after', () => {
+    const s = store()
+    s.data.set('moreReq:sub-2002', damaged)
+    const answer = readMore(s) as unknown as { ok: true; value: { unreadable?: string[] } }
+    expect(answer.value.unreadable).toEqual([E2])
+    const closed = s.run(act(ID(901), { act: 'closeRequest', email: E2, account: 'sub-2002' }))
+    expect(closed).toMatchObject({ ok: true, value: { result: 'applied', before: null, after: null } })
+    expect(s.data.has('moreReq:sub-2002')).toBe(false)
+    expect(readMore(s)).toEqual({ ok: true, value: { rows: [] } })
+  })
+})

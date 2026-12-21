@@ -95,6 +95,12 @@ export const actFailure = (call: Exclude<AdminCall<unknown>, { ok: true }>): Act
   }
   // A 503 after the gate: the write may or may not have been recorded, so the same id is retried.
   if (call.status === 503) {
+    // The admin client marks a 200 answer it could not read as 503 with upstream_error (the change may have gone
+    // through, so the same id is safe to repeat); the words say the answer could not be read, not that the relay
+    // was out of reach.
+    if (call.code === 'upstream_error') {
+      return { text: "The relay's answer could not be read. Try again.", retryable: true };
+    }
     return { text: 'The change did not finish. Retry is safe; it is not applied twice.', retryable: true };
   }
   return { text: refusedText(call.code), retryable: false };

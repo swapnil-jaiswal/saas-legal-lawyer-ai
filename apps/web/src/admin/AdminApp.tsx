@@ -6,7 +6,7 @@ import type { FC } from 'react';
 import type { AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
 import type { AdminAnnouncementStored, ErrorDay } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminLimits';
-import type { AdminSpendResponse } from '@arzi/core/period';
+import type { AdminSpendResponse, PeriodView } from '@arzi/core/period';
 import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
 import { AdminReloadContext } from './AddAdvocate';
@@ -14,6 +14,9 @@ import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
 import { LimitForm } from './LimitForm';
+import { LimitHits, limitKindName } from './LimitHits';
+import { MoreRequests, type MoreRequestRow as MoreRow } from './MoreRequests';
+import { moneyText } from './PeriodCard';
 import { shownHighest, shownLowest } from './limitText';
 import { Meters, minutesText } from './Meters';
 import { PauseAll } from './PauseAll';
@@ -23,10 +26,12 @@ import { dollars } from './adminAct';
 import { SpendChart } from './SpendChart';
 import { SpendTable } from './SpendTable';
 import {
-  spendChartData, spendIsEmpty, spendTableData, unreadableText
+  advocatePeriodOf, periodReached, spendChartData, spendIsEmpty, spendTableData, unreadableText
 } from './spendRows';
+import type { MoreRequestsResponse } from '@arzi/core/limits';
 import {
-  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, type PendingStore,
+  AdminPendingContext, createPendingStore, openRenewals, pauseKey, PENDING_CHANGE_TEXT, RENEWAL_CHECK_TEXT, renewKey,
+  RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
 
 /** Quiet meters for the banner before the overview arrives (always mounted, so the status region is in the page). */
@@ -62,6 +67,27 @@ const codeMessage = (code: string, status: number): string => {
 
 const timeIst = (atMs: number): string => formatIst(atMs).split(', ')[1] ?? '';
 
+/** The period line of each advocate that already has one: its place in the history (its number) and, only when
+ *  the relay's answer carries them, how many periods came before and who renewed it. Older answers carry neither
+ *  and show only the period number. Pure. */
+export const periodNoteLines = (answer: AdminSpendResponse): string[] => {
+  const lines: string[] = [];
+  for (const entry of answer.periods) {
+    const period = entry.period;
+    if (period === null) continue;
+    const extra = period as PeriodView & { renewedBy?: unknown; historyCount?: unknown };
+    const parts: string[] = [];
+    if (Number.isSafeInteger(period.n) && period.n >= 1) parts.push(`Period ${String(period.n)}.`);
+    if (extra.renewedBy === 'admin' || extra.renewedBy === 'auto') parts.push(`Renewed by: ${extra.renewedBy}.`);
+    if (typeof extra.historyCount === 'number' && Number.isSafeInteger(extra.historyCount) && extra.historyCount >= 0) {
+      parts.push(`Past periods: ${String(extra.historyCount)}.`);
+    }
+    if (parts.length === 0) continue;
+    lines.push(`${entry.email}: ${parts.join(' ')}`);
+  }
+  return lines;
+};
+
 /** A shared limit as the page says it: dollars for the two money limits, minutes for dictation. */
 const limitValueText = (name: SharedLimitName, value: number): string =>
   (name === 'dictation' ? `${minutesText(value)} minutes` : dollars(value));
@@ -86,6 +112,37 @@ const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | und
 
 /** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
 export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
+
+/** The requests list rows: the requests themselves plus each advocate's spend figures when the spend read answered.
+ *  `nowMs` is the clock: the days end of an allowance is judged at the clock, never by a day count. */
+const moreRowsOf = (rows: MoreRequestsResponse['rows'], spend: AdminSpendResponse | null, nowMs: number): MoreRow[] =>
+  rows.map((row) => {
+    const entry = spend === null ? null : advocatePeriodOf(spend, row.email);
+    const period = entry?.period ?? null;
+    return {
+      email: row.email,
+      askedMs: row.askedMs,
+      note: row.note,
+      drafts: period === null ? '' : `${period.drafts} drafts`,
+      spent: period === null ? '' : moneyText(period.spentMicroUsd),
+      noFigures: period === null,
+      named: row.limit === null ? null : limitKindName(row.limit),
+      reached: entry === null ? null : periodReached(period, nowMs),
+    };
+  });
+
+/** The emails the more-requests answer says could not be read (an optional field; older relays carry none). Read
+ *  defensively: anything that is not an array of non-empty strings counts as none. */
+const unreadableEmailsOf = (answer: unknown): string[] => {
+  const raw = (answer as { unreadable?: unknown }).unreadable;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === 'string' && item !== '');
+};
+
+const MORE_UNAVAILABLE = 'This page is not available.';
+const GONE_ACT_TEXT = 'This page is not available. Nothing was changed.';
+/** A renewal with no number read: the figures must be read before a renewal can be sent. */
+const FIGURES_FIRST_TEXT = 'The spending figures must be read first. Refresh and try again.';
 
 export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.now, renderAdvocates, laterClient }) => {
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
@@ -215,6 +272,166 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     setSpendOpen(true);
     void loadSpend();
   }, [spendOpen, loadSpend]);
+
+  // PLAN3 3a: requests for more. Read with the spend figures when the later client has the path; a 404 hides the
+  // part and never ends the admin's session. Every act re-reads the list.
+  const [moreRows, setMoreRows] = useState<MoreRow[] | null>(null);
+  // The emails whose stored request the relay could not read: one line each with Not now.
+  const [moreUnreadable, setMoreUnreadable] = useState<string[]>([]);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  // The clock is read through a ref, so a parent that passes a new inline clock on every render does not make the
+  // requests list read again (loadMore is the same function for the life of the page).
+  const nowRef = useRef(now);
+  nowRef.current = now;
+  // The number n of the allowance the list showed for each advocate (0 when none): sent as seenN so one renewal
+  // never happens twice even when the page sends two different ids.
+  const moreSeenNRef = useRef(new Map<string, number>());
+  // True only when the last spend read answered: a renewal with no number known waits for the figures to be read.
+  const moreSpendKnownRef = useRef(false);
+  const [moreBusyEmail, setMoreBusyEmail] = useState<string | null>(null);
+  const [moreGone, setMoreGone] = useState(false);
+  const moreSeq = useRef(0);
+
+  // The spend figures are read only when at least one request is open, and only after the requests came: with none
+  // open this list sends no spend request (the Spending section's Show sends its own). True only when the spend read
+  // answered; a shown message is kept (the caller says what comes next).
+  const loadMore = useCallback(async (): Promise<boolean> => {
+    if (laterClient?.moreRequests === undefined) return false;
+    moreSeq.current += 1;
+    const seq = moreSeq.current;
+    const reqAnswer = await laterClient.moreRequests();
+    if (seq !== moreSeq.current || goneRef.current) return false;
+    if (!reqAnswer.ok) {
+      if (reqAnswer.kind === 'gone') {
+        setMoreGone(true);
+        return false;
+      }
+      setMoreError(reqAnswer.kind === 'refused' ? codeMessage(reqAnswer.code, reqAnswer.status)
+        : 'Could not reach the relay. Try again.');
+      return false;
+    }
+    setMoreGone(false);
+    setMoreUnreadable(unreadableEmailsOf(reqAnswer.value));
+    if (reqAnswer.value.rows.length === 0) {
+      setMoreRows([]);
+      moreSpendKnownRef.current = false;
+      return false;
+    }
+    const readSpend = spendReadOf(laterClient);
+    const spendAnswer = readSpend === undefined ? null : await readSpend();
+    if (seq !== moreSeq.current || goneRef.current) return false;
+    const spendValue = spendAnswer !== null && spendAnswer.ok ? spendAnswer.value : null;
+    moreSpendKnownRef.current = spendValue !== null;
+    const seenN = new Map<string, number>();
+    for (const entry of spendValue?.periods ?? []) seenN.set(entry.email, entry.period?.n ?? 0);
+    moreSeenNRef.current = seenN;
+    setMoreRows(moreRowsOf(reqAnswer.value.rows, spendValue, nowRef.current()));
+    return spendValue !== null;
+  }, [laterClient]);
+
+  useEffect(() => {
+    void loadMore();
+  }, [loadMore]);
+
+  // Renew or say not now for one request. The promise REJECTS on any failure, so MoreRequests keeps its question
+  // open and the reason shows in its error prop. One id per request and act, kept only while the answer is unknown.
+  const moreAct = useCallback(async (action: 'renew' | 'decline', email: string): Promise<void> => {
+    const isRenew = action === 'renew';
+    const renew = laterClient?.renewPeriod;
+    const close = laterClient?.closeRequest;
+    if (isRenew ? renew === undefined : close === undefined) throw new Error(MORE_UNAVAILABLE);
+    // A renewal from here is the plain Renew of the drawer: the same key, so the two share one id for one change.
+    const key = isRenew ? renewKey(email, null, false) : `close|${email}`;
+    const open = openRenewals(pending);
+    const earlier = isRenew ? open.get(email) ?? null : null;
+    if (earlier !== null && earlier.key !== key) {
+      // Another renewal of this advocate has another key: nothing is sent on top of it (the same as the drawer's
+      // card). Still on its way: ask for a Refresh. Once it is no longer on its way, the list and the figures are
+      // read again and shown; only when the spend read answered is the old one let go and the check text shown.
+      // The next press is then a new renewal made with that in view.
+      if (earlier.inFlight) {
+        setMoreError(PENDING_CHANGE_TEXT);
+        throw new Error(PENDING_CHANGE_TEXT);
+      }
+      const readAgain = await loadMore();
+      if (readAgain && open.get(email) === earlier) {
+        open.delete(email);
+        pending.settle(earlier.key);
+      }
+      const msg = readAgain ? RENEWAL_CHECK_TEXT : PENDING_CHANGE_TEXT;
+      setMoreError(msg);
+      throw new Error(msg);
+    }
+    // The number of the allowance shown: a repeat keeps the number of its first try. With no number known (the
+    // figures could not be read) nothing is sent and the page says the figures must be read first.
+    let seenN = 0;
+    if (isRenew) {
+      if (earlier !== null && earlier.key === key) {
+        seenN = earlier.seenN;
+      } else if (moreSpendKnownRef.current) {
+        seenN = moreSeenNRef.current.get(email) ?? 0;
+      } else {
+        setMoreError(FIGURES_FIRST_TEXT);
+        throw new Error(FIGURES_FIRST_TEXT);
+      }
+    }
+    // An id is kept only while its answer is unknown: trying again then sends the same id, so the relay applies the
+    // change once. After a plain refusal there is no kept id, and a new try is a new change.
+    let id = earlier !== null && earlier.key === key ? earlier.id : pending.get(key);
+    if (id === null) {
+      const fresh = newId();
+      if (fresh === null) {
+        const msg = 'This browser cannot generate a safe request id. Use a current browser and try again.';
+        setMoreError(msg);
+        throw new Error(msg);
+      }
+      id = fresh;
+    }
+    const sentId = id;
+    pending.keep(key, sentId);
+    if (isRenew) open.set(email, { key, id: sentId, seenN, inFlight: true });
+    const settled = (): void => {
+      pending.settle(key);
+      if (isRenew && open.get(email)?.id === sentId) open.delete(email);
+    };
+    setMoreBusyEmail(email);
+    setMoreError(null);
+    const answer = isRenew
+      ? await (renew as NonNullable<typeof renew>)({ email, idempotencyId: sentId, seenN })
+      : await (close as NonNullable<typeof close>)({ email, idempotencyId: sentId });
+    setMoreBusyEmail(null);
+    if (goneRef.current) {
+      settled();
+      throw new Error(MORE_UNAVAILABLE);
+    }
+    if (answer.ok) {
+      settled();
+      await loadMore();
+      void load();
+      return;
+    }
+    if (answer.kind === 'gone') {
+      settled();
+      // The part stays for this opening with the true words; a later read of the list hides it.
+      setMoreError(GONE_ACT_TEXT);
+      throw new Error(GONE_ACT_TEXT);
+    }
+    const keep = answer.kind === 'network'
+      || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+    if (!keep) settled();
+    else if (isRenew && open.get(email)?.id === sentId) open.set(email, { key, id: sentId, seenN, inFlight: false });
+    // 409 on a renewal is the allowance having changed since the page was read (the relay's one conflict code).
+    const changed = isRenew && answer.kind === 'refused' && answer.status === 409;
+    const msg = changed
+      ? 'This allowance has changed since the page was read. Refresh and look again.'
+      : answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
+        : 'Could not reach the relay. Try again.';
+    setMoreError(msg);
+    throw new Error(msg);
+  }, [laterClient, load, loadMore, pending]);
+
+  const moreRenew = useCallback((email: string): Promise<void> => moreAct('renew', email), [moreAct]);
+  const moreDecline = useCallback((email: string): Promise<void> => moreAct('decline', email), [moreAct]);
 
   const openAudit = useCallback(async (cursor?: string): Promise<void> => {
     setAuditLoading(true);
@@ -420,6 +637,10 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
 
   const openLimit = useCallback((name: SharedLimitName): void => { setLimitOpen(name); }, []);
   const closeLimit = useCallback((): void => { setLimitOpen(null); }, []);
+  // Requests for more sit directly under the alerts, and only while at least one request is open (or its read
+  // failed and needs an answer on screen).
+  const hasMoreRequests = moreGone === false
+    && ((moreRows !== null && moreRows.length > 0) || moreUnreadable.length > 0 || moreError !== null);
   // A stable handler for the open form (a new function each render could restart a form effect that lists it).
   const limitFormSave = useMemo(() => {
     if (limitOpen === null) return undefined;
@@ -445,7 +666,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
         </span>
         <div className="admin-bar__actions">
-          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
+          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); void loadMore(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
           <button type="button" className="admin-btn" onClick={() => { setView('overview'); void openAudit(); }}>Audit</button>
           <button type="button" className="admin-btn" onClick={onSignOut}>Sign out</button>
         </div>
@@ -468,6 +689,19 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         <AlertBanner meters={overview === null || view !== 'overview' ? QUIET_METERS : overview.meters} />
         {overview !== null && view === 'overview' ? (
           <>
+            {laterClient?.moreRequests !== undefined && hasMoreRequests ? (
+              <section className="admin-section" aria-label="Requests for more">
+                <MoreRequests
+                  rows={moreRows ?? []}
+                  unreadable={moreUnreadable}
+                  busyEmail={moreBusyEmail}
+                  error={moreError}
+                  onRenew={moreRenew}
+                  onDecline={moreDecline}
+                  onRetry={() => { setMoreError(null); void loadMore(); }}
+                />
+              </section>
+            ) : null}
             <section className="admin-section" aria-label="Meters and pauses">
               <Meters
                 meters={overview.meters}
@@ -499,7 +733,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
             {renderAdvocates !== undefined ? (
               <section className="admin-section" aria-label="Advocates">
                 <AdminReloadContext.Provider value={reloadSeq}>
-                  {renderAdvocates({ rows: overview.advocates, reload: () => { void load(); } })}
+                  {renderAdvocates({ rows: overview.advocates, reload: () => { void load(); void loadMore(); } })}
                 </AdminReloadContext.Provider>
               </section>
             ) : null}
@@ -524,23 +758,29 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                       <p className="admin-failure__text" role="status">{unreadableText(spend)}</p>
                     ) : null}
                     {spend !== null ? (
-                      spendIsEmpty(spend) ? (
-                        <p className="admin-quiet">No spending recorded this month.</p>
-                      ) : (
-                        <>
-                          {(() => {
-                            const data = spendTableData(spend, now());
-                            return data.rows.length > 0 || data.papers.length > 0 ? (
-                              <div className="admin-spend__table">
-                                <SpendTable {...data} heading={false} />
-                              </div>
-                            ) : null;
-                          })()}
-                          <div className="admin-spend__chart">
-                            <SpendChart {...spendChartData(spend)} />
-                          </div>
-                        </>
-                      )
+                      <>
+                        {spendIsEmpty(spend) ? (
+                          <p className="admin-quiet">No spending recorded this month.</p>
+                        ) : (
+                          <>
+                            {(() => {
+                              const data = spendTableData(spend, now());
+                              return data.rows.length > 0 || data.papers.length > 0 ? (
+                                <div className="admin-spend__table">
+                                  <SpendTable {...data} heading={false} />
+                                </div>
+                              ) : null;
+                            })()}
+                            <div className="admin-spend__chart">
+                              <SpendChart {...spendChartData(spend)} />
+                            </div>
+                          </>
+                        )}
+                        {periodNoteLines(spend).map((line, index) => (
+                          <p key={`${line}-${String(index)}`} className="admin-quiet">{line}</p>
+                        ))}
+                        <LimitHits rows={spend.limitHits ?? []} ruleOn={spend.ruleOn === true} />
+                      </>
                     ) : null}
                   </div>
                 ) : null}

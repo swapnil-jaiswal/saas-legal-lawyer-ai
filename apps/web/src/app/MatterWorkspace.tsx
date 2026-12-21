@@ -23,6 +23,7 @@
 // choices "Try again" and "Close without saving the last change".
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
+import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -137,6 +138,8 @@ import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
 import { ReadingPanel, ReadingToggleButton } from '../features/reading/ReadingPanel';
 import { ReadingResultView } from '../features/reading/ReadingResultView';
 import { useReading } from './useReading';
+import { CostNotice } from './CostNotice';
+import { REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
 import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
@@ -1454,6 +1457,44 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     now,
     newUuid: newId,
   });
+  // PLAN3 3c: Request more from a stopped reading. The relay keeps one open request per advocate and replaces its
+  // note, so the reading asks for a note as the banner does; a failed answer says so, and a late answer is dropped.
+  const [readingMore, setReadingMore] = useState<{ id: string; state: 'sending' | 'sent' | 'failed'; date: string } | null>(null);
+  const readingMoreSeq = useRef(0);
+  const requestMoreForReading = useCallback((recordId: string, limit: string, note: string): void => {
+    const seq = readingMoreSeq.current + 1;
+    readingMoreSeq.current = seq;
+    setReadingMore({ id: recordId, state: 'sending', date: '' });
+    const token = binding.token();
+    if (token === null || token === '') {
+      setReadingMore({ id: recordId, state: 'failed', date: '' });
+      return;
+    }
+    const root = relayBaseUrl.replace(/\/+$/, '');
+    void guardedFetch(`${root}${REQUEST_MORE_PATH}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ limit, note }),
+    }).then(async (response) => {
+      if (readingMoreSeq.current !== seq) return;
+      if (!response.ok) {
+        setReadingMore({ id: recordId, state: 'failed', date: '' });
+        return;
+      }
+      const parsed = parseMoreRequestResponse(await response.json().catch(() => null));
+      if (readingMoreSeq.current !== seq) return;
+      if (parsed === null) {
+        setReadingMore({ id: recordId, state: 'failed', date: '' });
+        return;
+      }
+      // The day on the clock in India in the interface language: the shared helper the allowance banner uses, so
+      // Hindi writes the date with hi-IN.
+      const date = indiaDateText(parsed.askedMs, langRef.current) ?? '';
+      setReadingMore({ id: recordId, state: 'sent', date });
+    }).catch(() => {
+      if (readingMoreSeq.current === seq) setReadingMore({ id: recordId, state: 'failed', date: '' });
+    });
+  }, [binding, guardedFetch, relayBaseUrl]);
   // A damaged readings field is dropped once, when the draft opens, so it never comes back in a later save. A draft
   // whose readings are already clean, and one that has none, writes exactly the bytes it wrote before.
   const readingsChecked = useRef(false);
@@ -2506,9 +2547,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             busy={reading.busy}
             hideToggle
           />
+          {reading.costNotice === null ? null : <CostNotice {...reading.costNotice} />}
           {reading.noticeKey === null ? null : (
             <div role="alert" style={noticeStyle}>
-              <p style={{ margin: 0 }}>{t(reading.noticeKey)}</p>
+              <p style={{ margin: 0 }}>{t(reading.noticeKey, reading.noticeParams ?? undefined)}</p>
               {reading.noticeKey === 'reading.run_failed' ? (
                 <button type="button" disabled={reading.busy} onClick={reading.retryNotice}>
                   {t('relay_fault.try_again')}
@@ -2528,6 +2570,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 onAsk={reading.onAsk}
                 onCopy={reading.onCopy}
                 onDownload={(result) => reading.onDownload(record, result)}
+                onGoOn={reading.canGoOn(record.id) ? () => reading.goOn(record.id) : undefined}
+                onRequestMore={(stop, note) => requestMoreForReading(record.id, stop.limit, note)}
+                moreRequest={readingMore !== null && readingMore.id === record.id ? readingMore.state : 'none'}
+                moreSentOn={readingMore !== null && readingMore.id === record.id && readingMore.state === 'sent'
+                  ? readingMore.date : null}
               />
             </section>
           ))}

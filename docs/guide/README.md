@@ -51,6 +51,7 @@ Where an example fills a name or a count into a message the app builds, the page
 29. [The injunction application for a suit](29-injunction-application.md): the questions, the four tests, the affidavit and the blocks on download.
 30. [Typing Hindi with Shusha keys](30-shusha-keys.md): the switch, the shortcut, the comma and full stop keys, pasting and the key chart.
 31. [The admin page](31-admin-page.md): the shared limits, the alert lines, Pause all AI and the note about an advocate.
+32. [The drafting allowance](32-your-allowance.md): the allowance, its safety limits, asking for more and the cost notice for a long document.
 
 ## The open points
 

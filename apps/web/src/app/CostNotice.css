@@ -1,0 +1,115 @@
+/* The cost notice shown before a long document is read: a card in the middle of a dimmed page, or a sheet from
+   the bottom on a phone. It never grows wider than the viewport and a long file name wraps inside the card. */
+.cost-notice {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+}
+
+.cost-notice__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 24, 31, 0.55);
+}
+
+.cost-notice__card {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 100vw;
+  max-height: 90vh;
+  max-height: 90dvh;
+  overflow-y: auto;
+  min-width: 0;
+  padding: 20px;
+  border-radius: 16px 16px 0 0;
+  background: #fff;
+  color: #1f1d1a;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.18);
+}
+
+.cost-notice__title {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.cost-notice__title:focus {
+  outline: none;
+}
+
+.cost-notice__title:focus-visible {
+  outline: 2px solid #1d3a5f;
+  outline-offset: 2px;
+}
+
+.cost-notice__file {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.cost-notice__line,
+.cost-notice__warn {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cost-notice__warn {
+  color: #9d2f2f;
+}
+
+.cost-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid #e6e2db;
+}
+
+.cost-notice__button {
+  flex: 1 1 140px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: #1b1f2a;
+  background: #fff;
+  border: 1px solid #8a8274;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cost-notice__button--primary {
+  color: #fff;
+  background: #1f3a5f;
+  border-color: #1f3a5f;
+}
+
+@media (min-width: 640px) {
+  .cost-notice {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .cost-notice__card {
+    max-width: 480px;
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
+  }
+}

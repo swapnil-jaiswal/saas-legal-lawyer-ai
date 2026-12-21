@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
 import {
   advocatePeriodOf, unreadableText, paperName, periodReached, spendChartData, spendIsEmpty, spendTableData,
+  capsDefaultsOf, capsOwnPlanOf,
 } from './spendRows';
 
 const EMAIL = 'advocate@example.com';
@@ -220,5 +221,19 @@ describe('unreadableText', () => {
     expect(unreadableText(answerOf())).toBeNull();
     expect(unreadableText(answerOf({ unreadable: { emails: [EMAIL], split: true } })))
       .toBe(`Could not be read and shown as zero: ${EMAIL}, the split by paper and day.`);
+  });
+});
+
+describe('capsDefaultsOf and capsOwnPlanOf', () => {
+  it('reads the relay defaults and the advocate own plan, and null without those fields', () => {
+    expect(capsDefaultsOf(answerOf())).toBeNull();
+    expect(capsDefaultsOf(answerOf({ defaults: PLAN }))).toEqual({
+      perDocumentMicroUsd: PLAN.perDocumentMicroUsd, perHourMicroUsd: PLAN.perHourMicroUsd,
+      perDayMicroUsd: PLAN.perDayMicroUsd, draftsPerDay: PLAN.draftsPerDay, autoRenew: PLAN.autoRenew,
+    });
+    expect(capsOwnPlanOf(null)).toBeNull();
+    expect(capsOwnPlanOf(periodEntry())).toBeNull();
+    expect(capsOwnPlanOf(periodEntry({ ownPlan: { draftsPerDay: 7, microUsd: 1 } }))).toEqual({ draftsPerDay: 7 });
+    expect(capsOwnPlanOf(periodEntry({ ownPlan: {} }))).toEqual({});
   });
 });

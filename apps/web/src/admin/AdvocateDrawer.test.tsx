@@ -120,6 +120,8 @@ const previewDrafts = async (amount: string) => {
 describe('AdvocateDrawer: counters and closing', () => {
   it('shows the four counters with bonus and closes on the close button and on Escape', () => {
     const { onClose } = setup();
+    expect(screen.getByRole('heading', { name: 'Monthly counters' })).toBeInTheDocument();
+    expect(screen.getByText('Shared monthly drafts:')).toBeInTheDocument();
     expect(screen.getByText('3 of 5 (2 extra)')).toBeInTheDocument();
     expect(screen.getByText('1 of 4')).toBeInTheDocument();
     expect(screen.getByText('$1.20 of $5.00')).toBeInTheDocument();

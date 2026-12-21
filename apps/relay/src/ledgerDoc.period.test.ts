@@ -288,6 +288,7 @@ describe('settleDoc and releaseDoc count the same call in its period, its month 
     const stored = s.data.get('docReservation:r1') as Record<string, unknown>
     delete stored.period
     delete stored.paper
+    delete stored.paperId
     delete stored.atMs
     s.data.set('docReservation:r1', stored)
     stand.periodOnSettle.mockClear()
@@ -307,6 +308,7 @@ describe('settleDoc and releaseDoc count the same call in its period, its month 
     const stored2 = s2.data.get('docReservation:r2') as Record<string, unknown>
     delete stored2.period
     delete stored2.paper
+    delete stored2.paperId
     delete stored2.atMs
     s2.data.set('docReservation:r2', stored2)
     stand.periodOnRelease.mockClear()
@@ -339,7 +341,9 @@ describe('the keys a document step reads', () => {
   it('claimDoc reads the period, the plan and the month spends beside the old keys', () => {
     const keys = docLedgerKeys(claimOp())
     expect(keys).toEqual(expect.arrayContaining([usageKey, spendKey, docKey,
-      `period:${A}`, `periodPlan:${A}`, `spendBy:${M}:${A}`, `spendSplit:${M}`]))
+      // PLAN3 3b: the advocate's own values are `advPlan:<account>`; the caps add paperCost, throttle, limitHits.
+      `period:${A}`, `advPlan:${A}`, `spendBy:${M}:${A}`, `spendSplit:${M}`,
+      `paperCost:${A}:${DOC}`, `throttle:${A}`, `limitHits:${A}`]))
   })
 
   it('settle and release read the period of the reservation and its history record only when it names one', () => {

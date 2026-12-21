@@ -40,8 +40,9 @@ export const advocateTextsOf = (m: M.MatterBodyV1, instruction: string | null = 
 };
 
 /** A refusal before or during the call. The matter is never touched on this path. */
-const failed = (code: ClientErrorCode, message: string, retryable: boolean): DraftingResult =>
-  ({ ok: false, code, message, retryable });
+const failed = (code: ClientErrorCode, message: string, retryable: boolean,
+  stop?: Extract<DraftingResult, { ok: false }>['stop']): DraftingResult =>
+  ({ ok: false, code, message, retryable, ...(stop === undefined ? {} : { stop }) });
 
 const openQuestion = (origin: M.QuestionOrigin, text: string, sectionId: M.SectionId, at: IsoDateTime,
   newId: () => string, leftOutReason?: M.LeftOutReason): M.Question =>
@@ -100,7 +101,7 @@ export const runSection: RunSection = async (input, deps) => {
 
   const answer = await client.call(outgoing);
   if (deps.signal?.aborted) return failed('network', '', false);
-  if (!answer.ok) return failed(answer.code, answer.message, answer.retryable);
+  if (!answer.ok) return failed(answer.code, answer.message, answer.retryable, answer.stop);
 
   if (!answersThis(outgoing.json, answer.data)) return failed('invalid_output', INVALID_OUTPUT, false);
   // Half a section never replaces a whole one.

@@ -92,6 +92,14 @@ describe('sanitizeReadings', () => {
     expect(sanitizeReadings(undefined)).toEqual([])
     expect(sanitizeReadings({})).toEqual([])
   })
+  it('M1: a stop at the join (partsDone equal to of) survives the save round trip', () => {
+    const join = { limit: 'hour_dollars', untilMs: null, partsDone: 5, of: 5 }
+    const withStop = { ...good, results: [{ ...good.results[0], stopped: join }] }
+    expect(sanitizeReadings([withStop])[0]?.results[0]?.stopped).toEqual(join)
+    // More than of is still dropped.
+    const over = { ...good, results: [{ ...good.results[0], stopped: { ...join, partsDone: 6 } }] }
+    expect(sanitizeReadings([over])[0]?.results[0]?.stopped).toBeUndefined()
+  })
   it('drops a damaged point inside a record but keeps the record', () => {
     const bad = { ...good, results: [{ ...good.results[0], points: [{ heading: 'facts' }] }] }
     expect(sanitizeReadings([bad])[0]?.results[0]?.points).toEqual([])
@@ -107,6 +115,29 @@ describe('readingNoteText', () => {
     expect(text).toContain('page 2')
     expect(text).toContain('page 3')
     expect(text).toContain('The suit is decreed with costs')
+  })
+})
+
+describe('PLAN3 review: a join stop survives storage', () => {
+  it('sanitizeReadings keeps a stopped result whose partsDone equals of', () => {
+    const record = {
+      id: '0b6f8c2e-5d1a-4c3b-9e7f-1a2b3c4d5e6f', name: 'j.pdf', createdAt: '2026-01-02T03:04:05.000Z',
+      docHidden: [], followUps: { used: 0, limit: 15 },
+      results: [{ task: 'summary', question: null, lookedAt: null, unread: [], points: [], notFound: [],
+        incomplete: true, stopped: { limit: 'day_dollars', untilMs: null, partsDone: 3, of: 3 } }],
+    }
+    const kept = sanitizeReadings([record])
+    expect(kept[0]?.results[0]?.stopped).toEqual({ limit: 'day_dollars', untilMs: null, partsDone: 3, of: 3 })
+    expect(kept[0]?.results[0]).toMatchObject({ incomplete: true })
+  })
+  it('drops a damaged stop (one part past the whole)', () => {
+    const record = {
+      id: '0b6f8c2e-5d1a-4c3b-9e7f-1a2b3c4d5e6f', name: 'j.pdf', createdAt: '2026-01-02T03:04:05.000Z',
+      docHidden: [], followUps: { used: 0, limit: 15 },
+      results: [{ task: 'summary', question: null, lookedAt: null, unread: [], points: [], notFound: [],
+        stopped: { limit: 'day_dollars', untilMs: null, partsDone: 4, of: 3 } }],
+    }
+    expect(sanitizeReadings([record])[0]?.results[0]?.stopped).toBeUndefined()
   })
 })
 

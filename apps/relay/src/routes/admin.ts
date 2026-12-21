@@ -31,6 +31,8 @@ import type {
   AdminPreviewBonusResponse, AdminService, BonusKind,
 } from '@arzi/core/apiAdmin'
 import type { AdminLaterPath } from '@arzi/core/apiAdminLater'
+import { ADMIN_CAPS_PATHS } from '@arzi/core/limits'
+import type { AdminCapsPath } from '@arzi/core/limits'
 import { parseDictationLimits } from '@arzi/core/dictationConfig'
 import { monthKey, parseLimits } from '@arzi/core/quota'
 import type { Env } from '../env'
@@ -70,15 +72,20 @@ export const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCod
   limit_below_used: ['bonus_cap_reached', 'That limit is below what has already been used. Choose a higher limit.'],
   limit_above_max: ['bonus_cap_reached', 'That limit is above the highest allowed. The highest is a server setting.'],
   confirm_needed: ['bad_request', 'Going above the owner amount needs the second confirmation.'],
+  // renew-period: the page's seenN is no longer the stored n (409, the one conflict code).
+  allowance_changed: ['bonus_cap_reached', 'This allowance has changed since the page was read. Refresh and look again.'],
 }
 
 const ADMIN_PATHS: readonly AdminPath[] = [
   'nonce', 'overview', 'preview-bonus', 'give-bonus', 'pause', 'allow-add', 'allow-remove', 'audit', 'sign-out',
 ]
-/** The LATER paths (apiAdminLater.ts): v1's gate first, then routes/adminLater.ts. */
-export const LATER_PATHS: readonly AdminLaterPath[] = [
+/** Every LATER path: the apiAdminLater.ts paths and the ADMIN_CAPS_PATHS (core limits.ts, PLAN3 3b/3c).
+ *  v1's gate first, then routes/adminLater.ts. */
+export type AdminLaterRoutePath = AdminLaterPath | AdminCapsPath
+export const LATER_PATHS: readonly AdminLaterRoutePath[] = [
   'refusals', 'errors', 'set-override', 'announce', 'set-limit', 'pause-all', 'set-note',
   'spend',
+  ...ADMIN_CAPS_PATHS,
 ]
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
@@ -89,9 +96,9 @@ const ALLOW_VALUE = 'approved'
 const MAX_CURSOR_CHARS = 512
 
 /** The last path of the contract adds sign-out (fix AF1); the core AdminPath union names the other eight. */
-export type AdminRouteOp = AdminPath | AdminLaterPath
+export type AdminRouteOp = AdminPath | AdminLaterRoutePath
 
-const isLaterPath = (op: AdminRouteOp): op is AdminLaterPath =>
+const isLaterPath = (op: AdminRouteOp): op is AdminLaterRoutePath =>
   (LATER_PATHS as readonly string[]).includes(op)
 
 type Json = Record<string, unknown>
@@ -120,7 +127,7 @@ export const adminOperation = (pathname: string): AdminRouteOp | null => {
   const prefix = ADMIN_PREFIX + '/'
   if (!pathname.startsWith(prefix)) return null
   const tail = pathname.slice(prefix.length)
-  if ((LATER_PATHS as readonly string[]).includes(tail)) return tail as AdminLaterPath
+  if ((LATER_PATHS as readonly string[]).includes(tail)) return tail as AdminLaterRoutePath
   return (ADMIN_PATHS as readonly string[]).includes(tail) ? (tail as AdminPath) : null
 }
 

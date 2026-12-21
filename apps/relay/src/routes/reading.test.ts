@@ -104,6 +104,29 @@ describe('POST /v1/reading', () => {
       expect(s.deps.callAnthropic).not.toHaveBeenCalled()
     }
   })
+  it('M3: a settle above the reservation writes one over_reserve line with fixed fields only', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const s = setup({ deps: { cost: vi.fn(() => 9000) } })
+      const r = await run(s)
+      expect(r.status).toBe(200)
+      expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.anything(), 9000)
+      const lines = spy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('over_reserve'))
+      expect(lines).toHaveLength(1)
+      expect(JSON.parse(lines[0] ?? '{}')).toEqual({ event: 'over_reserve', task: 'reading_summary',
+        reservedMicroUsd: 5000, actualMicroUsd: 9000 })
+      expect(lines[0]).not.toContain('advocate@example.com')
+      expect(lines[0]).not.toContain(ACCOUNT)
+      expect(lines[0]).not.toContain(DOC)
+      expect(lines[0]).not.toContain(INPUT)
+      spy.mockClear()
+      const normal = setup()
+      await run(normal)
+      expect(spy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('over_reserve'))).toHaveLength(0)
+    } finally {
+      spy.mockRestore()
+    }
+  })
   it('a proven unbilled failure releases; an unknown one settles the reserved amount', async () => {
     const none = setup({ outcome: { ok: false, kind: 'http_error', status: 500, retryable: true, billing: 'none' } })
     expect((await run(none)).status).toBe(502)

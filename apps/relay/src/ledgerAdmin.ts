@@ -46,6 +46,7 @@ import { OVERRIDE_ACCOUNTS, applyOverride, overrideKey, readOverride, readOverri
 import { SHARED_LIMITS_KEY, readSharedLimits, sharedLimitInfo, withSharedLimits } from './ledgerShared'
 import { PAUSE_BEFORE_KEY, pausedAllOf } from './ledgerAdminPauseAll'
 import { noteKey, readNote } from './ledgerAdminNote'
+import { periodKey, readPeriod } from './ledgerPeriod'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
 import type {
   AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
@@ -55,7 +56,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce',
-  'set-limit', 'pause-all', 'set-note']
+  'set-limit', 'pause-all', 'set-note',
+  'renew-period', 'set-advocate-plan', 'close-request', 'reset-counter'] // PLAN3 3b/3c (limits.ts)
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -67,7 +69,8 @@ const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is
   typeof value === 'string' && (list as readonly string[]).includes(value)
 
 /** The acts whose done records ledgerAdminLater.ts writes; a record naming one of them is never a v1 record. */
-const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote']
+const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote',
+  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter']
 
 /** True when a stored `adminDone:<idempotencyId>` belongs to the later family (an act name of that family, or its
  *  string/object before/after shape). Fix round AF-3 (Opus L3 / DeepSeek LOW 2). */
@@ -550,6 +553,20 @@ function applyGiveBonus(values: ReadonlyMap<string, unknown>, act: Extract<Admin
   } else {
     writes.set(dictationBonusKey(day, account), current + amount)
   }
+  // PLAN3 3b (C9): extra drafting drafts join the current period.
+  if (act.kind === 'drafts') {
+    try {
+      const current = readPeriod(values, account)
+      // Only a period with a draft limit gains drafts: 0 stays "no limit" of that kind.
+      if (current !== null && current.endedMs === null && current.plan.drafts > 0) {
+        writes.set(periodKey(account), {
+          ...current, plan: { ...current.plan, drafts: current.plan.drafts + amount },
+        })
+      }
+    } catch {
+      // A damaged period is left alone: giving a bonus never fails on the counting key.
+    }
+  }
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: 'give-bonus', outcome: 'applied',
     email: act.advocate.email, service: null, kind: act.kind, amount, paused: null,
@@ -691,6 +708,17 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
     const accounts = readOverrideAccounts(values)
     if (accounts.includes(account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== account))
     if (values.has(overrideKey(account))) writes.set(overrideKey(account), null)
+    // PLAN3 3b (C9): access removed -> the current record STAYS under period:<account> ended 'removed' (no
+    // history row yet, so a late settle still finds it and the page shows it as ended); the next claim after a
+    // re-add moves it to history n and starts n + 1. advPlan and paperCost stay.
+    try {
+      const current = readPeriod(values, account)
+      if (current !== null && current.endedMs === null) {
+        writes.set(periodKey(account), { ...current, endedMs: nowMs, endedBy: 'removed' })
+      }
+    } catch {
+      // A damaged period is left alone: removing access is never blocked by the counting key.
+    }
   }
   // T2: removing an advocate deletes their note only when the remove ends ok, in the same transaction as its ok
   // audit row; a remove that ends kv_failed leaves the note in place (the admin may retry it).
@@ -926,6 +954,7 @@ export const adminKeys: AdminKeys = (op, first) => {
   if (act.act === 'giveBonus') {
     keys.push(bonusKey(month, act.advocate.account), dictationBonusKey(day, act.advocate.account), bonusAccountsKey(month),
       overrideKey(act.advocate.account))
+    if (act.kind === 'drafts') keys.push(periodKey(act.advocate.account))
   }
   if (act.act === 'pause') keys.push(PAUSE_KEY)
   const repairDone = asRepairDone(act)
@@ -955,7 +984,7 @@ export const adminKeys: AdminKeys = (op, first) => {
   if (act.act === 'allowFinish' && act.change === 'remove' && first !== undefined) {
     const raw = first.get(adminDoneKey(op.idempotencyId))
     if (isRecord(raw) && typeof raw.account === 'string' && raw.account.length > 0) {
-      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS)
+      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS, periodKey(raw.account))
     }
   }
   return dedupe(keys)

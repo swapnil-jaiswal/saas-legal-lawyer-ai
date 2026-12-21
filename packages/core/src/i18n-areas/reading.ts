@@ -181,7 +181,7 @@ export const readingWords: UiCatalogue = {
   // A reading that was asked for and did not come back. Added by the wiring piece (S1-11), in this area.
   'reading.run_failed': {
     en: 'The reading could not be made this time. Nothing was kept. Try again, or have a look at your usage.',
-    hi: 'इस बार पढ़ाई नहीं हो सकी। कुछ भी संग्रह नहीं हुआ। फिर से कोशिश करें, या अपना उपयोग देख लें।',
+    hi: 'इस बार दस्तावेज़ पढ़ा नहीं जा सका। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें, या अपना उपयोग देख लें।',
   },
   'reading.run_unmasked': {
     en: 'A word that must stay hidden is still in the text, so nothing was sent. Hide it for this document, then try again.',
@@ -192,7 +192,7 @@ export const readingWords: UiCatalogue = {
   'reading.run_document_used_up': { en: DOCUMENT_USED_UP_WORDS.en, hi: DOCUMENT_USED_UP_WORDS.hi },
   'reading.run_no_document': {
     en: 'The text of a document is not kept after it is read, so a question can only be asked while the document is still open here. Read the file again to ask one.',
-    hi: 'पढ़े जाने के बाद दस्तावेज़ का पाठ संग्रह नहीं रहता, इसलिए प्रश्न तभी पूछा जा सकता है जब दस्तावेज़ अभी यहाँ खुला हो। पूछने के लिए फ़ाइल फिर पढ़ें।',
+    hi: 'पढ़े जाने के बाद दस्तावेज़ का पाठ सहेजा नहीं रहता, इसलिए प्रश्न तभी पूछा जा सकता है जब दस्तावेज़ अभी यहाँ खुला हो। पूछने के लिए फ़ाइल फिर पढ़ें।',
   },
 
   // All summaries and reviews of the month are used: Confirm stays off and the line says when the count begins again.
@@ -217,5 +217,88 @@ export const readingWords: UiCatalogue = {
   'reading.question_sent_folded': {
     en: 'Text as it was sent',
     hi: 'जैसा भेजा गया वही पाठ',
+  },
+
+  // PLAN3 3b: a reading stopped by a limit keeps what was read. One plain sentence for each limit kind, in both
+  // languages, with no money in it.
+  'reading.limit.period_dollars': {
+    en: 'Your allowance is used up.',
+    hi: 'आपकी सीमा पूरी हो गई है।',
+  },
+  'reading.limit.period_drafts': {
+    en: 'Your allowance is used up.',
+    hi: 'आपकी सीमा पूरी हो गई है।',
+  },
+  'reading.limit.period_days': {
+    en: 'Your allowance is used up.',
+    hi: 'आपकी सीमा पूरी हो गई है।',
+  },
+  'reading.limit.paper_dollars': {
+    en: 'This document has reached its limit.',
+    hi: 'यह दस्तावेज़ अपनी सीमा तक पहुँच गया है।',
+  },
+  'reading.limit.hour_dollars': {
+    en: 'You have reached the limit for one hour.',
+    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं।',
+  },
+  'reading.limit.day_dollars': {
+    en: 'You have reached the limit for one day.',
+    hi: 'आप एक दिन की सीमा तक पहुँच गए हैं।',
+  },
+  'reading.limit.day_drafts': {
+    en: 'You have reached the limit for one day.',
+    hi: 'आप एक दिन की सीमा तक पहुँच गए हैं।',
+  },
+  'reading.stopped': {
+    en: 'Stopped: {limit} What was read is kept ({done} of {of} parts).',
+    hi: 'रुक गया: {limit} जो पढ़ा गया वह सहेजा गया है ({of} में से {done} भाग)।',
+  },
+  'reading.stopped_until': {
+    en: 'You can go on at {time} India time.',
+    hi: 'आप {time} (भारतीय समय) आगे बढ़ सकते हैं।',
+  },
+  'reading.stopped_ask_admin': {
+    en: 'This stays so until your administrator renews it.',
+    hi: 'यह तब तक रहेगा जब तक आपका व्यवस्थापक इसे नवीनीकृत न कर दे।',
+  },
+  'reading.stopped_go_on': { en: 'Go on', hi: 'आगे बढ़ें' },
+  // A stop with no time: Go on works once the administrator has renewed it (offered while the hook holds the run).
+  'reading.stopped_go_on_admin': {
+    en: 'Go on (once your administrator has renewed it)',
+    hi: 'आगे बढ़ें (जब आपका व्यवस्थापक इसे नवीनीकृत कर दे)',
+  },
+  'reading.stopped_again': {
+    en: 'Choose the document again to read it; it will be read from the start.',
+    hi: 'पढ़ने के लिए दस्तावेज़ फिर से चुनें; उसे शुरू से पढ़ा जाएगा।',
+  },
+  'reading.stopped_request_more': { en: 'Request more', hi: 'और माँगें' },
+  'reading.stopped_more_sent': {
+    en: 'Your request was sent on {date}.',
+    hi: 'आपका अनुरोध {date} को भेजा गया।',
+  },
+  // A refusal of the first part or of a follow-up: the limit's name and the time it gives, in one sentence.
+  'reading.limit_stopped_plain': {
+    en: 'You have reached one of your limits.',
+    hi: 'आप अपनी एक सीमा तक पहुँच गए हैं।',
+  },
+  'reading.limit_stopped_until': {
+    en: 'Stopped: {limit} You can go on at {time} India time.',
+    hi: 'रुक गया: {limit} आप {time} (भारतीय समय) आगे बढ़ सकते हैं।',
+  },
+  'reading.limit_stopped_admin': {
+    en: 'Stopped: {limit} This stays so until your administrator renews it.',
+    hi: 'रुक गया: {limit} यह तब तक रहेगा जब तक आपका व्यवस्थापक इसे नवीनीकृत न कर दे।',
+  },
+  // Request more from a stopped reading: the note is asked for as the banner asks for it (the relay keeps one note).
+  'reading.stopped_note_label': { en: 'Note (optional)', hi: 'टिप्पणी (वैकल्पिक)' },
+  'reading.stopped_note_hint': {
+    en: 'Do not enter client names or case details.',
+    hi: 'मुवक्किल के नाम या मामले का विवरण न लिखें।',
+  },
+  'reading.stopped_note_count': { en: '{count} of {max}', hi: '{max} में से {count}' },
+  'reading.stopped_more_send': { en: 'Send request', hi: 'अनुरोध भेजें' },
+  'reading.stopped_more_failed': {
+    en: 'The request could not be sent. Please try again.',
+    hi: 'अनुरोध नहीं भेजा जा सका। कृपया फिर कोशिश करें।',
   },
 }
