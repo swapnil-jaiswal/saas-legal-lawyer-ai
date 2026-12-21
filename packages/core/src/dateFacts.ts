@@ -52,27 +52,43 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
   const numerals = draftNumerals(matter)
   // Only a confirmed row stands in for the typed date: a proposed one with the same words is not yet a fact, and the
   // date the advocate typed counts beside it. A confirmed row stands in only when it says the same date: the matter
-  // keeps no time for a typed edit, so an older confirmed row with the same id that names another date is stale.
+  // keeps no time for a typed edit, so any same-id row that names another date (or is not confirmed) is stale.
   const confirmed = matter.facts.filter((fact) => fact.status === 'confirmed')
-  const stale = new Set<string>()
+  // Rows are removed by identity, not by id: two rows can share an id, and one matching row must not keep a stale
+  // sibling alive (the grounding map takes the last row for an id).
+  const removed = new Set<Fact>()
   const added: Fact[] = []
   for (const field of definition.dateFields) {
-    const written = (values[field.key] ?? '').trim()
-    if (!isIsoDate(written)) continue
     const id = dateFactId(field.key)
+    const sameId = matter.facts.filter((fact) => fact.id === id)
+    const written = (values[field.key] ?? '').trim()
+    if (!isIsoDate(written)) {
+      // A date field present but cleared in the typed values retracts an older stored row for the same field: a
+      // cleared date never falls back to a stored one. A field absent from the values (a legacy matter) leaves any
+      // stored row standing.
+      if (Object.prototype.hasOwnProperty.call(values, field.key) && written === '') {
+        for (const fact of sameId) removed.add(fact)
+      }
+      continue
+    }
     const englishText = `${field.label}: ${spokenDate(written)}.`
-    const text = hindi
-      ? `${dateFieldLabel(field, true)}: ${hindiSpokenDate(written, numerals)}।`
-      : englishText
-    // A draft that already holds this date fact, by its id or by the English sentence an older draft stored,
-    // keeps it as stored: a second one is never added.
-    const sameId = confirmed.filter((fact) => fact.id === id)
-    const sameIdMatches = sameId.some((fact) => fact.text === text || fact.text === englishText)
-    const standsIn = sameIdMatches || confirmed.some((fact) => fact.text === text || fact.text === englishText)
-    // A later typed date wins over an older confirmed row with the same id, so the typed date is confirmed afresh and
-    // the stale row does not stand behind a paragraph.
-    if (!sameIdMatches) for (const fact of sameId) stale.add(fact.id)
-    if (standsIn) continue
+    const hindiText = (script: 'latin' | 'devanagari'): string =>
+      `${dateFieldLabel(field, true)}: ${hindiSpokenDate(written, script)}।`
+    const text = hindi ? hindiText(numerals) : englishText
+    // A stored sentence counts as the same date in English, in the draft language, and in either numeral script, so
+    // a script change alone does not replace a saved confirmation.
+    const variants = hindi ? [text, englishText, hindiText(numerals), hindiText(numerals === 'latin' ? 'devanagari' : 'latin')] : [text, englishText]
+    const matches = (fact: Fact): boolean => variants.includes(fact.text)
+    // A draft that already holds this date fact under its id, by the English sentence or Hindi wording an older
+    // draft stored, keeps the first such confirmed row as stored: a second one is never added.
+    const sameIdConfirmed = sameId.filter((fact) => fact.status === 'confirmed')
+    const matchingSameId = sameIdConfirmed.filter(matches)
+    for (const fact of sameId) if (!matchingSameId.includes(fact)) removed.add(fact)
+    for (const fact of matchingSameId.slice(1)) removed.add(fact)
+    if (matchingSameId.length > 0) continue
+    // A matching row under another id stands in only when no same-id row was just replaced; when a stale same-id
+    // row was dropped, the typed date is added afresh under its canonical id so references to `date:<key>` resolve.
+    if (sameId.length === 0 && confirmed.some(matches)) continue
     added.push({
       id,
       text,
@@ -83,6 +99,6 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       createdAt: '',
     })
   }
-  if (added.length === 0 && stale.size === 0) return matter
-  return { ...matter, facts: [...matter.facts.filter((fact) => !stale.has(fact.id)), ...added] }
+  if (added.length === 0 && removed.size === 0) return matter
+  return { ...matter, facts: [...matter.facts.filter((fact) => !removed.has(fact)), ...added] }
 }
