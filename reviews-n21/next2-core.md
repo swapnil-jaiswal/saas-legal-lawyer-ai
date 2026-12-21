@@ -60,7 +60,14 @@ What should happen: the Hindi part qualifier with के/का/की is recogn
 One-line fix: allow optional `(?:के|का|की|में|से)?` before the keyword in PARAWISE_BEFORE/PRELIMINARY_BEFORE, add `अनुच्छेदों`/`पैराग्राफ़` to KEYWORD, and add `notices?|नोटिस` to OTHER_THING/OTHER_DOCUMENT_BEFORE.
 Long-text timing checked: probe3 ran 200k-char hostile strings in 1-34 ms (no slow pattern found).
 
-### 8. LOW: formatPaperDate Hindi words fallback loses Hindi month and Devanagari digits for a year below 1000
+### 8. MEDIUM: a Hindi draft changes its side label language when one side has no named party
+File: packages/core/src/parts.ts:164-182 (`presentRoles` is built from named parties only, then `sidesHindi` only tests those roles).
+Input: first_appeal Hindi draft with only a respondent party named (no petitioner party), and misc_application Hindi draft with only a proforma respondent party named.
+What happens: probe7 shows `first_appeal` with only a respondent prints `…प्रतिवादी(गण)` (Hindi), while the same type with both sides prints `Appellant`/`Respondent` in English; `misc_application` with only a proforma party prints `…प्रपत्र प्रतिवादी(गण)` (Hindi), while with both sides it prints `Applicant`/`Opposite party` in English. The absent side's English label (Appellant / Applicant / Opposite party) has no Hindi word, so it is not in `presentRoles` and the check passes; the present role's template fallback (`…Respondent(s)` / `…Proforma Respondent(s)`) does have a Hindi word.
+What should happen: the language of all side labels of one type is decided by the type's own side labels, not by which sides happen to have a named party now. A type whose defined side label has no Hindi word stays wholly in English even when the other side is absent.
+One-line fix: build `presentRoles` from the roles in `ctx.partyLabels` when it is defined (all sides of the type), not only from named parties (or from all three roles the template can print).
+
+### 9. LOW: formatPaperDate Hindi words fallback loses Hindi month and Devanagari digits for a year below 1000
 File: packages/core/src/paperChoices.ts:177-186.
 Input: `formatPaperDate('0050-01-01', 'dmy_words', 'hi', 'devanagari')`.
 What happens: returns `'1 January 50'` (English month, Latin digits, year leading zeros lost) because `dateInWords` returns null for `iso.startsWith('0')`, and the fallback uses the English month and does not apply `script`. dmy_dot returns `'०१.०१.५०'` (Devanagari, but year without leading zeros). `holdsWrittenDate('1 January 50', '0050-01-01')` is false.
@@ -71,11 +78,18 @@ One-line fix: in the dmy_words fallback, return `applyNumeralScript(`${day} ${MO
 
 1. printedTexts vs buildDocument for all 19 definitions (probe2): every checked paragraph, heading of printed sections (except finding 1), case detail, filed-under line, cause-title answer, index annexure row, list-of-dates row and written answer matched the builder on a full valid draft; empty and invisible paragraphs were skipped by both (`hasVisibleText`); template section headings holding `{{ court }}` were caught and blocked.
 2. refs_missing (probe3): stay -> petition facts paragraph (present and printing in the matter) is only a `warn`, not a block; a reference to a paragraph in a section the current document does not print (e.g. petition facts from a counter affidavit) is only a `warn`; a reference to a paragraph that only existed in an older non-in-force revision blocks, and that is consistent with the export (labels are read from `revisionInForce`, so the reference would print the blank); a target paragraph with only invisible text blocks.
-3. Hindi drafts (probe2/probe4, plus existing hindiLabels/hindiDates expectations): all 19 types built with Hindi headings; mixed side pairs stay wholly English when any present side has no Hindi catalogue word; one-side and proforma cases print only the present side's label with the right number continuation; party label-by-count gives singular/plural in Hindi and English (`…याचिकाकर्ता` / `…याचिकाकर्तागण`); for all 19 Hindi documents every index row description matches the printed heading, every row's target bookmark exists in `doc.bookmarks`, bookmarks are unique and valid.
+3. Hindi drafts (probe2/probe4/probe7, plus existing hindiLabels/hindiDates expectations): all 19 types built with Hindi headings; mixed two-side pairs stay wholly English when any present side has no Hindi catalogue word; one-side and proforma cases print only the present side's label with the right number continuation (label language issue is finding 8); party label-by-count gives singular/plural in Hindi and English (`…याचिकाकर्ता` / `…याचिकाकर्तागण`); for all 19 Hindi documents every index row description matches the printed heading, every row's target bookmark exists in `doc.bookmarks`, bookmarks are unique and valid.
 4. Dates (probe3): all 12 months x 3 styles x 2 languages x 2 numeral scripts round-trip through `holdsWrittenDate`; Hindi dmy_words prints Hindi month and Devanagari digits; both callers (`parts.ts` Date line, `buildDocument.ts` index cell) pass the draft language and draft numerals; `dates_not_printed` passes for a Hindi condonation draft with a Devanagari written date.
 5. counterAffidavitCheck (probe3/probe6): correct English/Hindi verifications pass; stale single, range, list, Oxford comma, Devanagari digit, `to`/dash/`and`/`और`, para-wise and preliminary cases warn; wrong document types are left alone; a blank paragraph takes no number; hostile long texts are fast. Findings are the missed Hindi forms and notice false warning in finding 7.
 6. docAnswers (probe5 + docAnswers.test.ts): `docAnswerLines` sends the default answer when unanswered, omits a cleared `''` answer, and omits empty answers; free text of stored text answers is returned. The gap is the default/interview free texts in finding 6.
 7. English files of the 18 older types (probe4): built `CaseDocument` JSON with the same correct draft (parties, details, required answers, sections, annexures, interview) was byte-identical to origin/main for all 18 types.
+
+## Checks run
+
+- Nearest core test files (gateRefs, printedTexts.placeholders, counterAffidavitVerification, hindiLabels, docAnswers, paperChoices): 6 files, 72 tests passed.
+- `npx tsc --noEmit -p packages/core/tsconfig.json`: 0 errors.
+- `node scripts/privacy-check.mjs`: 0 findings.
+- `git diff --stat` against the base shows only `reviews-n21/next2-core.md`.
 
 ## Not checked
 
