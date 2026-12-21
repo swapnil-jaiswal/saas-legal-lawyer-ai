@@ -956,8 +956,28 @@ const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natur
   limited ltd pvt private bank society trust`.split(/\s+/u));
 /** A role that is also a given name: "through its Pradhan, X" but "through his father Pradhan Kumar". */
 const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'driver']);
-/** Words that only an institution has in its name. "Nigam" is not one of them: it is a common surname. */
-const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal|railways?|force|sabha|samiti)(?!\p{L})/iu;
+/** Words that only a public body or an office has in its name. "Nigam" is not one of them: it is a common surname. */
+const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|boards|corporation|corporations|university|college|committee|committees|commission|commissions|commissioner|parishad|municipal|municipality|railways?|force|sabha|samiti|bank|banks|trust|trusts|company|companies|limited|ltd|society|societies|institute|institution|council|authority|panchayat)(?!\p{L})/iu;
+// Words a public body's name may hold. A name in front of an office word that holds any other word is a person's
+// name ("Ramesh Kelvar Board") and stays hidden; only a public body ("Northern Railway Board") is left in clear.
+const PUBLIC_BODY_WORDS: ReadonlySet<string> = new Set(`
+  union india indian state states government govt ministry department deptt dept directorate office officer board boards
+  corporation corporations university college committee committees commission commissions commissioner council councils
+  authority authorities municipal municipality panchayat panchayati parishad sabha samiti railways railway force forces
+  bank banks trust trusts company companies limited ltd society societies institute institution police public central
+  national regional zonal district division circle branch north south east west northern southern eastern western new
+  old greater reserve life education basic secondary higher technical medical health family welfare affairs finance
+  revenue home works irrigation power energy defence labour labor transport forest excise food civil supplies
+  agriculture cooperative rural urban development shiksha personnel law justice information technology human rights
+  women child children social tribal scheduled castes tribes environment water housing industrial commerce trade tax
+  taxes income customs goods services corporate nagar nigam tehsil of the and for at in on to by
+`.trim().split(/\s+/u));
+/** True when the name is a public body: an office word with every other word a public-body word. */
+const isPublicBody = (name: string): boolean => {
+  if (!INSTITUTION.test(name)) return false;
+  const words = name.toLowerCase().match(/[a-z]+/gu) ?? [];
+  return words.length > 0 && words.every((word) => PUBLIC_BODY_WORDS.has(word));
+};
 /** Roles of a private person: a single word behind one of them is a name, not a place. */
 const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;
 const TITLE_INSIDE = new RegExp(`(?<![\\p{L}\\p{M}.])(?!the\\s)${TITLE}(?:\\.\\s*|\\s+)(?=\\p{L})`, 'iu');
@@ -1010,7 +1030,7 @@ const throughIn = (typed: string): string[] =>
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
       // One bare word after a comma is a place or a department ("through Collector, Unnao").
       const place = index > 0 && titled === null && !isPrivate && !/\s/u.test(name);
-      return longEnough(name) && !place && (titled !== null || !INSTITUTION.test(name)) ? [name] : [];
+      return longEnough(name) && !place && (titled !== null || !isPublicBody(name)) ? [name] : [];
     });
   });
 

@@ -29,6 +29,8 @@ describe('legal and institutional phrases in document-type answers', () => {
     'Delhi High Court',
     'Punjab National Bank',
     'Life Insurance Corporation',
+    'Board of Revenue',
+    'Central Board of Secondary Education',
   ];
 
   for (const phrase of legal) {
@@ -110,6 +112,24 @@ describe('legal and institutional phrases in document-type answers', () => {
     expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
   });
 
+  it.each([
+    ['Ramesh Kelvar Trust', 'Ramesh Kelvar'],
+    ['Sunita Dorawat Company', 'Sunita Dorawat'],
+    ['Ramesh Kelvar Bank', 'Ramesh Kelvar'],
+    ['Sunita Dorawat Board', 'Sunita Dorawat'],
+    ['Kelvar Trust', 'Kelvar'],
+  ])('hides the person in an organisation phrase "%s" and offers it as a possible name', (phrase, name) => {
+    const text = `${phrase} is invoked.`;
+    const answers = answersOf(text);
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
+    expect(names.some((found) => found.includes(name)), names.join('|')).toBe(true);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
+    const hidden = maskDeep({ text }, map) as { text: string };
+    expect(hidden.text).not.toContain(name.split(' ')[0] ?? '');
+    expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
+    expect((unmaskDeep({ text: hidden.text }, map) as { text: string }).text).toBe(text);
+  });
+
   it('still hides a real-looking invented person name and offers it in the preview', () => {
     const answers = answersOf('Ramesh Kumar Verma signed the application.');
     expect(outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather'])).toContain('Ramesh Kumar Verma');
@@ -135,6 +155,8 @@ describe('institutions, places and terms of court papers stay in clear', () => {
     ['He met Zentapur Vidyalaya Clerk Mohan Das.', 'Mohan Das'], ['He met Sunita Nigam.', 'Sunita Nigam'],
     ['He met Sunita Mill.', 'Sunita Mill'], ['He met Sunita Temple.', 'Sunita Temple'], ['He met Sunita Branch.', 'Sunita Branch'],
     ['He went to Sunita Verma Hospital.', 'Sunita Verma'], ['It was paid to Ramesh Verma Hotel.', 'Ramesh Verma'],
+    ['He worked at Ramesh Kelvar Trust.', 'Ramesh Kelvar'], ['He worked at Sunita Dorawat Company.', 'Sunita Dorawat'],
+    ['He worked at Ramesh Kelvar Bank.', 'Ramesh Kelvar'], ['He worked at Sunita Dorawat Board.', 'Sunita Dorawat'],
     ['He met Vijay Sale.', 'Vijay Sale']])(
     'still hides the person in: %s', (text, name) => {
       expect(hiddenIn(text).some((entry) => entry.includes(name)), hiddenIn(text).join('|')).toBe(true);

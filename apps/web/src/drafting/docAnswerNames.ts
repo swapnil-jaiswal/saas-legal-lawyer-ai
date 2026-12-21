@@ -9,21 +9,54 @@ import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 
-// Words that name a statute, a forum or an institution, never a person. A capitalised run holding one of these stays
-// in clear: "Hindu Succession Act", "Negotiable Instruments Act", "Motor Accident Claims Tribunal", "State Bank of
-// India", "Punjab National Bank", "Life Insurance Corporation", court names. A person's name holds none of them.
-export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([
+// Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear: "Hindu
+// Succession Act", "Negotiable Instruments Act", "Motor Accident Claims Tribunal", "Delhi High Court".
+const LEGAL_WORDS: ReadonlySet<string> = new Set([
   'act', 'acts', 'code', 'codes', 'rule', 'rules', 'order', 'orders', 'section', 'sections', 'regulation',
-  'regulations', 'schedule', 'article', 'tribunal', 'tribunals', 'court', 'courts', 'bench', 'bank', 'banks',
-  'corporation', 'authority', 'government', 'govt', 'state', 'states', 'union', 'india', 'indian', 'limited', 'ltd',
-  'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council', 'ministry',
-  'department', 'insurance', 'university', 'institute', 'institution', 'committee', 'society', 'trust', 'municipal',
-  'municipality', 'panchayat', 'police', 'judge', 'justice', 'high', 'supreme', 'district', 'sessions',
+  'regulations', 'schedule', 'article', 'tribunal', 'tribunals', 'court', 'courts', 'bench', 'judge', 'justice',
+  'high', 'supreme', 'district', 'sessions',
+]);
+// Words that name a public body or an office. A run holding one of these stays in clear only when every word of the
+// run is itself a public-body, office, place or court-paper word: "State Bank of India", "Board of Revenue" and
+// "Central Board of Secondary Education" do, while "Ramesh Kelvar Trust" and "Sunita Dorawat Company" hold a
+// person's name and are hidden and offered.
+const ORGANISATION_WORDS: ReadonlySet<string> = new Set([
+  'bank', 'banks', 'corporation', 'authority', 'government', 'govt', 'state', 'states', 'union', 'india', 'indian',
+  'limited', 'ltd', 'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council',
+  'ministry', 'department', 'insurance', 'university', 'institute', 'institution', 'committee', 'society', 'trust',
+  'municipal', 'municipality', 'panchayat', 'police',
+]);
+export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([...LEGAL_WORDS, ...ORGANISATION_WORDS]);
+// Single-word states, union territories and major cities that may stand in a public body's name ("Punjab National
+// Bank"). A word outside these, the paper words and the office words is read as a person's name.
+const PUBLIC_PLACES: ReadonlySet<string> = new Set(`
+  andhra pradesh arunachal assam bihar chhattisgarh goa gujarat haryana himachal jharkhand karnataka kerala madhya
+  maharashtra manipur meghalaya mizoram nagaland odisha orissa punjab rajasthan sikkim tamil nadu telangana tripura
+  uttar uttarakhand bengal delhi chandigarh jammu kashmir ladakh lakshadweep puducherry pondicherry andaman nicobar
+  dadra haveli daman diu mumbai bombay kolkata calcutta chennai madras bengaluru bangalore hyderabad ahmedabad pune
+  surat jaipur lucknow kanpur nagpur indore thane bhopal visakhapatnam patna vadodara ghaziabad ludhiana agra nashik
+  faridabad meerut rajkot varanasi srinagar amritsar prayagraj allahabad ranchi coimbatore jabalpur gwalior
+  vijayawada jodhpur madurai raipur kota guwahati solapur bareilly noida gurugram gurgaon aurangabad mysuru mysore
+  thiruvananthapuram kochi cochin ernakulam dehradun shimla panaji imphal shillong aizawl kohima gangtok agartala
+  itanagar dispur bhubaneswar cuttack blair kavaratti new old greater
+`.trim().split(/\s+/u));
+// Connectors and qualifiers of a body's name that name no person: "Life Insurance Corporation", "Northern Railway
+// Board", "Reserve Bank of India".
+const ORGANISATION_QUALIFIERS: ReadonlySet<string> = new Set([
+  'of', 'the', 'and', 'for', 'at', 'in', 'on', 'to', 'by', 'life', 'north', 'south', 'east', 'west', 'northern',
+  'southern', 'eastern', 'western', 'reserve',
 ]);
 const normalWord = (word: string): string => word.toLowerCase().replace(/[^a-z]/gu, '');
-/** True when a run names or contains a statute, forum or institution rather than a person. */
-export const isLegalOrInstitutionRun = (run: string): boolean =>
-  run.split(/\s+/u).map(normalWord).some((word) => word !== '' && LEGAL_OR_INSTITUTION_WORDS.has(word));
+/** True when every word of the run belongs to a public body's name and at least one is an office word. */
+const publicOrganisationWords = (words: readonly string[]): boolean =>
+  words.some((word) => ORGANISATION_WORDS.has(word))
+  && words.every((word) => LEGAL_WORDS.has(word) || ORGANISATION_WORDS.has(word) || PAPER_WORDS.has(word)
+    || PUBLIC_PLACES.has(word) || ORGANISATION_QUALIFIERS.has(word));
+/** True when a run names or contains a statute, forum or public body rather than a person. */
+export const isLegalOrInstitutionRun = (run: string): boolean => {
+  const words = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
+  return words.some((word) => LEGAL_WORDS.has(word)) || publicOrganisationWords(words);
+};
 // States and cities written in two words, which the name check reads as a first name and a surname.
 const KNOWN_PLACES: ReadonlySet<string> = new Set(['andhra pradesh', 'arunachal pradesh', 'himachal pradesh',
   'madhya pradesh', 'uttar pradesh', 'tamil nadu', 'west bengal', 'new delhi', 'old delhi', 'greater noida',
@@ -71,9 +104,11 @@ const personNameRuns = (text: string): string[] => {
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const pattern = new RegExp(`${escaped}\\s+(\\p{L}+)`, 'gu');
+    const runWords = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
     for (const match of text.matchAll(pattern)) {
       const next = normalWord(match[1] ?? '');
-      if (next !== '' && LEGAL_OR_INSTITUTION_WORDS.has(next)) return true;
+      if (next !== '' && (LEGAL_WORDS.has(next)
+        || (ORGANISATION_WORDS.has(next) && publicOrganisationWords(runWords)))) return true;
     }
     return false;
   };
