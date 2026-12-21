@@ -22,6 +22,22 @@ describe('parsePrices: cachedInputUsdPerMTok', () => {
     expect(() => parsePrices(raw({ inputUsdPerMTok: 2, outputUsdPerMTok: 8, cachedInputUsdPerMTok: value })))
       .toThrow(/cachedInputUsdPerMTok/)
   })
+
+  it('refuses a cached price above the input price as a configuration fault', () => {
+    // A cached token dearer than an uncached one could cost more than the reserve, which bounds input at the input rate.
+    const rawAbove = raw({ inputUsdPerMTok: 2, outputUsdPerMTok: 8, cachedInputUsdPerMTok: 2.5 })
+    expect(() => parsePrices(rawAbove)).toThrow(/^invalid prices: models\.model-x\.cachedInputUsdPerMTok$/)
+    // The name of the field only, never a value.
+    let message = ''
+    try { parsePrices(rawAbove) } catch (e) { message = (e as Error).message }
+    expect(message).not.toContain('2.5')
+    expect(message).not.toContain('8')
+  })
+
+  it('accepts a cached price equal to the input price', () => {
+    expect(parsePrices(raw({ inputUsdPerMTok: 2, outputUsdPerMTok: 8, cachedInputUsdPerMTok: 2 })).models['model-x'])
+      .toEqual({ inputUsdPerMTok: 2, outputUsdPerMTok: 8, cachedInputUsdPerMTok: 2 })
+  })
 })
 
 describe('costMicroUsd: cached input', () => {

@@ -362,6 +362,15 @@ describe('the layout note', () => {
     const show = screen.getByRole('button', { name: 'Show the 2 layout settings' })
     expect(show).toHaveClass('btn-quiet')
     expect(show).toHaveAttribute('aria-expanded', 'false')
+    // The note is a plain warn callout: no negative margins, no flattened stripe, and the link keeps the phone floor.
+    const note = show.closest('.callout') as HTMLElement
+    expect(note).toHaveClass('callout', 'callout--warn')
+    expect(note.style.margin).toBe('')
+    expect(note.style.marginInline).toBe('')
+    expect(note.style.borderLeftWidth).toBe('')
+    expect(note.style.padding).toBe('')
+    expect(show.style.marginInlineStart).toBe('')
+    expect(show.style.minHeight).toBe('var(--tap-min, 44px)')
     await userEvent.click(show)
     expect(screen.getByText('margins.topMm')).toBeInTheDocument()
     expect(screen.getByText('body.fontFamily')).toBeInTheDocument()

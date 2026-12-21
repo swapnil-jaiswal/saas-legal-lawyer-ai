@@ -5,6 +5,10 @@ export type ErrorCode = 'bad_request' | 'unauthenticated' | 'not_allowed' | 'ori
   | 'method_not_allowed' | 'quota_exceeded' | 'spend_ceiling_reached' | 'ik_cap_reached' | 'upstream_unavailable' | 'internal'
   | 'payload_too_large' | 'not_configured' | 'upstream_error' | 'upstream_timeout' | 'document_used_up'
   | 'dictation_paused' | 'dictation_service_busy' | 'service_paused' | 'rate_limited' | 'bonus_cap_reached'
+  | 'limit_reached'
+// limit_reached (PLAN3 3b): one of the advocate's caps stopped this call; the body is LimitReachedBody (limits.ts):
+// ErrorBody plus `limit` and `untilMs` (null: only the administrator can lift it). Nothing answers it while
+// draftPeriod.rule is off.
 // service_paused: the owner paused this service on the admin page (apiAdmin.ts); it says nothing about the account.
 // rate_limited and bonus_cap_reached: admin page only (apiAdmin.ts).
 // upstream_unavailable: a service the relay depends on (for example Google's sign-in keys) could not be reached.
@@ -14,7 +18,8 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = { bad_request: 
   not_allowed: 403, origin_not_allowed: 403, not_found: 404, method_not_allowed: 405, quota_exceeded: 429,
   spend_ceiling_reached: 429, ik_cap_reached: 429, upstream_unavailable: 503, internal: 500,
   payload_too_large: 413, not_configured: 503, upstream_error: 502, upstream_timeout: 504, document_used_up: 429,
-  dictation_paused: 429, dictation_service_busy: 503, service_paused: 503, rate_limited: 429, bonus_cap_reached: 409 };
+  dictation_paused: 429, dictation_service_busy: 503, service_paused: 503, rate_limited: 429, bonus_cap_reached: 409,
+  limit_reached: 429 };
 export interface ErrorBody { error: { code: ErrorCode; message: string; retryable?: boolean } }
 export interface HealthResponse { ok: true; version: string }
 export interface MeResponse { email: string; month: MonthKey; usage: UsageSnapshot;
@@ -26,7 +31,9 @@ export interface MeResponse { email: string; month: MonthKey; usage: UsageSnapsh
   /** The dictation block /v1/me carries. enabled false: the site shows no button. Optional so an older relay's answer still reads. */
   dictation?: import('./apiDictation').DictationStatus
   /** The admin's announcement line (apiAdminLater.ts). Present only when the admin is on and a text is set. */
-  announcement?: { id: string; text: string } }
+  announcement?: { id: string; text: string }
+  /** PLAN3 3b: the advocate's drafting allowance and limits (limits.ts). Absent while periods are not counted. */
+  allowance?: import('./limits').AllowanceView }
 
 // POST /v1/model and /v1/ik/{search,meta,doc,fragment}. GET → 405. Generic errors; never echo input.
 export const MAX_MODEL_BODY_BYTES = 400000 as const;

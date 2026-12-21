@@ -31,7 +31,8 @@ const severityKey = (severity: 'stop' | 'fix'): string =>
   (severity === 'stop' ? 'annexures.check.severity_stop' : 'annexures.check.severity_fix');
 const severityText = (t: T, severity: 'stop' | 'fix'): string => t(severityKey(severity));
 
-const headingStyle: CSSProperties = { fontSize: 15, margin: '0 0 8px' };
+// One card-heading size across the check stage (Fable item F / Astra 4): 18 px like ExportPanel and the warnings panel.
+const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 8px' };
 
 const scrollStyle: CSSProperties = { overflowX: 'auto', maxWidth: '100%' };
 
@@ -129,7 +130,7 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
       </section>
 
       {defects.length > 0 ? (
-        <section aria-labelledby={defectsHeadingId} style={{ marginTop: 20 }}>
+        <section aria-labelledby={defectsHeadingId} style={{ marginTop: 16 }}>
           <h3 id={defectsHeadingId} className="section-title" style={headingStyle}>
             {t('annexures.check.defects')}
           </h3>

@@ -4,8 +4,47 @@
 import type { AdminSpendResponse, AdvocatePeriod, PaperKey, PeriodView } from '@arzi/core/period';
 import { DOC_PAPER_KEYS } from '@arzi/core/period';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import type { CapsKey, CapsValues } from './CapsForm';
 import type { SpendChartProps } from './SpendChart';
 import type { PaperSpend, SpendRow, SpendTableProps } from './SpendTable';
+
+const CAPS_KEYS: readonly CapsKey[] = [
+  'perDocumentMicroUsd', 'perHourMicroUsd', 'perDayMicroUsd', 'draftsPerDay', 'autoRenew',
+];
+
+/** The default caps of the answer, or null when the relay did not send `defaults` (older relay): then the screen
+ *  claims nothing about defaults. Pure. */
+export const capsDefaultsOf = (answer: AdminSpendResponse): CapsValues | null => {
+  const d = answer.defaults;
+  if (d === undefined) return null;
+  return {
+    perDocumentMicroUsd: d.perDocumentMicroUsd,
+    perHourMicroUsd: d.perHourMicroUsd,
+    perDayMicroUsd: d.perDayMicroUsd,
+    draftsPerDay: d.draftsPerDay,
+    autoRenew: d.autoRenew,
+  };
+};
+
+/** The largest reserve of one model call from the answer, or null when the relay did not send `largestCallMicroUsd`
+ *  (older relay) or the value is damaged. Pure. */
+export const largestCallOf = (answer: AdminSpendResponse): number | null => {
+  const value = answer.largestCallMicroUsd;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+};
+
+/** The advocate's own caps from the answer's `ownPlan` (the stored `advPlan` record), or null when the answer did
+ *  not carry `ownPlan` (older relay, or a damaged `advPlan`). Pure. */
+export const capsOwnPlanOf = (entry: AdvocatePeriod | null): Partial<CapsValues> | null => {
+  const own = entry?.ownPlan;
+  if (own === undefined) return null;
+  const out: Partial<CapsValues> = {};
+  for (const key of CAPS_KEYS) {
+    const value = own[key];
+    if (value !== undefined) (out as Record<string, unknown>)[key] = value;
+  }
+  return out;
+};
 
 /** The names of the registry's document types, as the app's own list gives them (definition.title). */
 const REGISTRY_NAMES: ReadonlyMap<string, string> = new Map(

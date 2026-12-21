@@ -26,6 +26,8 @@ import { handleAuth } from './routes/auth'
 import { handleModel } from './routes/model'
 import { handleReading } from './routes/reading'
 import type { ReadingRouteDeps } from './routes/reading'
+import { handleReadingEstimate } from './routes/readingEstimate'
+import { READING_ESTIMATE_PATH } from '@arzi/core/readingEstimateApi'
 import * as ledgerDo from './ledgerDo'
 import { createGoogleOAuth } from './upstream/googleOAuth'
 import { createGrantCipher } from './grantCipher'
@@ -38,6 +40,8 @@ import { parseDictationConfig, parseDictationLimits } from '@arzi/core/dictation
 import { promptFor } from '@arzi/core/dictationWords'
 import { callSpeech } from './upstream/speech'
 import { handleDictate, utcDayKey } from './routes/dictate'
+import { allowanceOf, handleRequestMore } from './routes/requestMore'
+import { REQUEST_MORE_PATH } from '@arzi/core/limits'
 import { effectiveLimits } from './ledgerBonus'
 import { applyOverride, withAdminSwitch } from './ledgerOverride'
 import { applyStoredShared } from './ledgerShared'
@@ -682,6 +686,8 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
       // the plan base, the same limits the claims enforce.
       const base = applyOverride(applyStoredShared(result.limits, shared), override)
       const effective = bonus === null ? base : effectiveLimits(base, bonus)
+      // PLAN3 3c: the allowance block, only while LIMITS_JSON sets draftPeriod; a read-only ledger op (W6).
+      const allowance = await allowanceOf(env, result.account, result.limits, now.getTime())
       const body: MeResponse = {
         email: result.email,
         month: result.month,
@@ -700,13 +706,18 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
         dictation,
         // The admin's announcement line: present only while the admin is on, a text is set and it passes the check.
         ...(announcement === undefined ? {} : { announcement }),
+        ...(allowance === undefined ? {} : { allowance }),
       }
       return json(body, cors)
     }
+    // PLAN3 3c: Request more (W6); the handler lives in routes/requestMore.ts, this is only its registration.
+    if (pathname === REQUEST_MORE_PATH) return await handleRequestMore(req, env, routeBase(deps, cors, state))
     // Stage 2 and 3: matched before methods, so a wrong method is the route's 405, not a 404.
     if (pathname === API_PREFIX + '/model') return await handleModel(req, env, modelDeps(deps, env, cors, state))
     // Stream S1: reading documents, one unit of the month per document whatever the number of parts.
     if (pathname === READING_PATH) return await handleReading(req, env, readingDeps(deps, env, cors, state))
+    // PLAN3 3c: the cost estimate before a long reading; same sign-in, no claim and no model call.
+    if (pathname === READING_ESTIMATE_PATH) return await handleReadingEstimate(req, env, readingDeps(deps, env, cors, state))
     if (pathname === DICTATE_PATH) return await handleDictate(req, env, dictationDeps(deps, env, cors, state))
     const op = ikOperation(pathname)
     if (op !== null) return await handleIk(req, env, ikDeps(deps, env, cors, state), op)

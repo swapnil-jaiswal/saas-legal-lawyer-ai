@@ -7,7 +7,7 @@ const KEYS: Record<MessageKey, true> = {
   bad_request: true, unauthenticated: true, not_allowed: true, origin_not_allowed: true, not_found: true,
   method_not_allowed: true, quota_exceeded: true, spend_ceiling_reached: true, ik_cap_reached: true,
   document_used_up: true, dictation_paused: true, dictation_service_busy: true,
-  service_paused: true, rate_limited: true, bonus_cap_reached: true,
+  service_paused: true, rate_limited: true, bonus_cap_reached: true, limit_reached: true,
   upstream_unavailable: true, internal: true, payload_too_large: true, not_configured: true, upstream_error: true,
   upstream_timeout: true, network: true, unmasked_name: true, invalid_output: true,
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
@@ -30,7 +30,7 @@ const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', '
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(73) // 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing + required_answer_missing + verification_numbers
+    expect(ALL.length).toBe(74) // + limit_reached (PLAN3 3b, limits.ts); 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing + required_answer_missing + verification_numbers
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')

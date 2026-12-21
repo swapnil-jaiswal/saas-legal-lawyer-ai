@@ -8,12 +8,14 @@ import { FOLLOW_UPS_USED_MESSAGE } from '@arzi/core/apiReading'
 import { READING_MAX_PARTS } from '@arzi/core/reading/contract'
 import type { ReadingRequest } from '@arzi/core/apiReading'
 import { costMicroUsd, estimateMaxCost } from '@arzi/core/prices'
+import { utf8Bytes } from '@arzi/core/reserve'
 import type { Limits, Prices } from '@arzi/core/types'
 import type { Env } from '../env'
 import type { AnthropicCall, AnthropicOutcome, ModelConfig, PromptName, PromptRecord } from '../signatures'
 import { LEDGER_OBJECT_NAME, UsageLedgerDO, createDocLedger, createDoLedger } from '../ledgerDo'
 import { authorize } from '../router'
 import { handleReading, type ReadingRouteDeps } from './reading'
+import { readingTool } from '../upstream/readingSchema'
 
 const ACCOUNT = 'sub-assault-1'
 const OTHER = 'sub-assault-2'
@@ -33,8 +35,10 @@ const prices: Prices = {
   models: { 'model-d': DRAFT, 'model-l': { inputUsdPerMTok: 1, outputUsdPerMTok: 2 } },
   ik: { searchMicroUsd: 1, docMicroUsd: 1, fragmentMicroUsd: 1, metaMicroUsd: 1 },
 }
-/** What the route reserves for one drafting call: the whole input ceiling and the prompt's output limit. */
-const MAX = estimateMaxCost({ maxInputTokens: 100_000, maxOutputTokens: 800, price: DRAFT })
+/** What the route reserves for one drafting call of the plain summary body (T1: measured bytes, not the ceiling). */
+const RESERVE_INPUT = Math.min(100_000, utf8Bytes('COMMON\n\nSUM') + utf8Bytes('Page 1:\n' + PAGE)
+  + utf8Bytes(JSON.stringify(readingTool('reading_summary', 'TD-SUM', { reference: false, ratio: false }))) + 1_000)
+const MAX = estimateMaxCost({ maxInputTokens: RESERVE_INPUT, maxOutputTokens: 800, price: DRAFT })
 /** What the fake model really used: a settled call replaces its reservation with this. */
 const ACTUAL = costMicroUsd({ inputTokens: 100, outputTokens: 20 }, DRAFT)
 const prompt = (text: string): PromptRecord => ({ version: 'pv-' + text, text, tier: 'drafting', maxOutputTokens: 800,

@@ -4,15 +4,16 @@ import type { Limits } from '@arzi/core/types'
 import { PERIOD_DEFAULTS, PERIOD_DRAFT_IDS_MAX, PERIOD_OPEN_MAX, PAPER_KEYS_MAX } from '@arzi/core/period'
 import type { PeriodRecord } from '@arzi/core/period'
 import { planOf } from '@arzi/core/period'
+import { capCheck } from '@arzi/core/capCheck'
 import { averageCostPerDraft } from '@arzi/core/periodFigures'
 import {
+  capsOf,
   periodHistKey,
   periodKey,
   periodOnClaim,
   periodOnRelease,
   periodOnSettle,
   periodPlanKey,
-  periodRefusal,
   readPeriod,
   readPeriodHist,
   readPeriodPlan,
@@ -60,7 +61,7 @@ describe('keys and readers', () => {
   it('names the three keys', () => {
     expect(periodKey(A)).toBe(`period:${A}`)
     expect(periodHistKey(A, 3)).toBe(`periodHist:${A}:3`)
-    expect(periodPlanKey(A)).toBe(`periodPlan:${A}`)
+    expect(periodPlanKey(A)).toBe(`advPlan:${A}`)
   })
 
   it('a missing record reads as null and a stored one reads back field for field', () => {
@@ -69,6 +70,15 @@ describe('keys and readers', () => {
     const r = record({ drafts: 2, draftIds: [M(1), M(2)], reservedMicroUsd: 40, papers: { petition: { calls: 2, microUsd: 40, drafts: 2 } } })
     expect(readPeriod(store({ [periodKey(A)]: r }), A)).toEqual(r)
     expect(readPeriodHist(store({ [periodHistKey(A, 2)]: { ...r, n: 2 } }), A, 2)).toEqual({ ...r, n: 2 })
+  })
+
+  it('renewedBy reads when present and is absent on older records', () => {
+    const plain = readPeriod(store({ [periodKey(A)]: record() }), A)
+    expect(plain?.renewedBy).toBeUndefined()
+    const admin = readPeriod(store({ [periodKey(A)]: record({ endedBy: 'renewed', renewedBy: 'admin' }) }), A)
+    expect(admin?.renewedBy).toBe('admin')
+    const auto = readPeriodHist(store({ [periodHistKey(A, 1)]: record({ renewedBy: 'auto' }) }), A, 1)
+    expect(auto?.renewedBy).toBe('auto')
   })
 
   it('a damaged record throws unreadable naming its key', () => {
@@ -91,7 +101,7 @@ describe('period plan', () => {
   it('reads the defaults, the setting over them, and the advocate own values over the setting', () => {
     expect(readPeriodPlan(store(), A, baseLimits)).toEqual(planOf(undefined, undefined))
     expect(readPeriodPlan(store(), A, withPeriod({ drafts: 7 })).drafts).toBe(7)
-    const own = store({ [periodPlanKey(A)]: { drafts: 9, perHourMicroUsd: 500 } })
+    const own = store({ [periodPlanKey(A)]: { v: 1, drafts: 9, perHourMicroUsd: 500 } })
     const plan = readPeriodPlan(own, A, withPeriod({ drafts: 7, days: 12 }))
     expect(plan.drafts).toBe(9)
     expect(plan.perHourMicroUsd).toBe(500)
@@ -125,7 +135,7 @@ describe('periodOnClaim: when a period starts', () => {
   it('a document call before any draft starts no period and writes nothing', () => {
     const values = store()
     const step = periodOnClaim(values, A, draft(null, 300, 'summary'), baseLimits, T0)
-    expect(step).toEqual({ n: null, refusal: null, writes: new Map() })
+    expect(step).toEqual({ n: null, refusal: null, caps: null, plan: planOf(undefined, undefined), writes: new Map() })
     expect(values.size).toBe(0)
   })
 
@@ -159,7 +169,7 @@ describe('periodOnClaim: when a period starts', () => {
   it('a damaged period key never stops the claim: n null, no writes, no throw', () => {
     const values = store({ [periodKey(A)]: { v: 1, n: 1 } })
     const out = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0)
-    expect(out).toEqual({ n: null, refusal: null, writes: new Map() })
+    expect(out).toEqual({ n: null, refusal: null, caps: null, plan: planOf(undefined, undefined), writes: new Map() })
     expect(values.get(periodKey(A))).toEqual({ v: 1, n: 1 })
   })
 
@@ -176,11 +186,47 @@ describe('periodOnClaim: when a period starts', () => {
   it('a closed record still in the current slot starts n + 1 on the next draft claim; a document call stays out', () => {
     const closed = record({ endedMs: T0, endedBy: 'renewed', enforced: true })
     const values = store({ [periodKey(A)]: closed })
-    expect(periodOnClaim(values, A, draft(null, 50, 'summary'), baseLimits, T0 + DAY)).toEqual({ n: null, refusal: null, writes: new Map() })
+    expect(periodOnClaim(values, A, draft(null, 50, 'summary'), baseLimits, T0 + DAY)).toEqual({ n: null, refusal: null, caps: null, plan: planOf(undefined, undefined),
+      writes: new Map() })
     const step2 = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0 + DAY)
     expect(step2.n).toBe(2)
-    expect([...step2.writes.keys()]).toEqual([periodKey(A)])
+    expect([...step2.writes.keys()].sort()).toEqual([periodHistKey(A, 1), periodKey(A)].sort())
+    expect((step2.writes.get(periodHistKey(A, 1)) as PeriodRecord)).toMatchObject({ n: 1, endedMs: T0, endedBy: 'renewed' })
     expect((step2.writes.get(periodKey(A)) as PeriodRecord).startMs).toBe(T0 + DAY)
+  })
+
+  it('a removed record stays current (late settle finds it) until the next draft claim moves it to history n and starts n + 1', () => {
+    const removed = record({ endedMs: T0 + 500, endedBy: 'removed', settledMicroUsd: 300 })
+    const values = store({ [periodKey(A)]: removed })
+    // A document call stays out and leaves the removed record alone.
+    const doc = periodOnClaim(values, A, draft(null, 50, 'summary'), baseLimits, T0 + 1000)
+    expect(doc.n).toBeNull()
+    expect(doc.writes.size).toBe(0)
+    // A late settle of the old period still finds it under period:<account>.
+    const settleWrites = periodOnSettle(values, res({ microUsd: 100 }), 100, false, T0 + 1000)
+    const settled = settleWrites.get(periodKey(A)) as PeriodRecord
+    expect(settled.n).toBe(1)
+    expect(settled.endedBy).toBe('removed')
+    expect(settled.settledMicroUsd).toBe(400)
+    // After a re-add the next draft claim moves it to history 1 as it stands and starts 2 in the same step.
+    const out = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0 + 2000)
+    expect(out.n).toBe(2)
+    expect([...out.writes.keys()].sort()).toEqual([periodHistKey(A, 1), periodKey(A)].sort())
+    expect(out.writes.get(periodHistKey(A, 1))).toMatchObject({ n: 1, endedMs: T0 + 500, endedBy: 'removed' })
+    expect(out.writes.get(periodKey(A))).toMatchObject({ n: 2, endedMs: null, endedBy: null })
+  })
+
+  it('a removed record with 120 history rows behind it: the claim moves n 121 to history and starts 122, deleting nothing', () => {
+    const values = store()
+    for (let n = 1; n <= 120; n += 1) {
+      values.set(periodHistKey(A, n), record({ n, endedMs: T0 - 1, endedBy: 'renewed' }))
+    }
+    values.set(periodKey(A), record({ n: 121, endedMs: T0, endedBy: 'removed' }))
+    const out = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0 + 10)
+    expect(out.n).toBe(122)
+    expect(out.writes.size).toBe(2)
+    expect(out.writes.get(periodHistKey(A, 121))).toMatchObject({ n: 121, endedBy: 'removed', endedMs: T0 })
+    expect((out.writes.get(periodKey(A)) as PeriodRecord).n).toBe(122)
   })
 })
 
@@ -257,23 +303,6 @@ describe('rule-off windows roll (M3)', () => {
     expect((after.writes.get(periodHistKey(A, 1)) as PeriodRecord).endedBy).toBe('days')
   })
 
-  it('periodRefusal names each end of the plan and null while the call fits', () => {
-    const r = record({ plan: planOf({ microUsd: 1_000, drafts: 2, days: 3, perDocumentMicroUsd: 400, perHourMicroUsd: 500,
-      perDayMicroUsd: 900, draftsPerDay: 2 }, undefined), reservedMicroUsd: 0, settledMicroUsd: 0,
-      hour: { startMs: T0, microUsd: 0 }, day: { day: '2030-01-15', microUsd: 0, drafts: 0 } })
-    expect(periodRefusal(r, draft(M(1), 100), T0)).toBeNull()
-    expect(periodRefusal(record({ plan: r.plan, settledMicroUsd: 950 }), draft(null, 100, 'summary'), T0)).toBe('dollars')
-    expect(periodRefusal(record({ plan: r.plan, drafts: 2 }), draft(M(3), 100), T0)).toBe('drafts')
-    expect(periodRefusal(record({ plan: r.plan }), draft(M(1), 100), T0 + 3 * DAY)).toBe('days')
-    expect(periodRefusal(record({ plan: r.plan, docs: { [M(1)]: 350 } }), draft(M(1), 100), T0)).toBe('document')
-    expect(periodRefusal(record({ plan: r.plan, hour: { startMs: T0, microUsd: 450 } }), draft(null, 100, 'summary'), T0)).toBe('hour')
-    expect(periodRefusal(record({ plan: r.plan, day: { day: '2030-01-15', microUsd: 850, drafts: 0 } }), draft(null, 100, 'summary'), T0)).toBe('day')
-    expect(periodRefusal(record({ plan: r.plan, day: { day: '2030-01-15', microUsd: 0, drafts: 2 } }), draft(M(1), 100), T0)).toBe('dayDrafts')
-    // A bucket of another hour or another day no longer counts.
-    expect(periodRefusal(record({ plan: r.plan, hour: { startMs: T0 - HOUR, microUsd: 450 }, day: { day: '2030-01-14', microUsd: 850, drafts: 2 } }),
-      draft(null, 100, 'summary'), T0)).toBeNull()
-  })
-
   it('a period number continues after the history records the values hold', () => {
     const values = store({ [periodHistKey(A, 1)]: record(), [periodHistKey(A, 4)]: record({ n: 4 }) })
     expect(periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0).n).toBe(5)
@@ -300,7 +329,9 @@ describe('bounds of the record', () => {
     expect(r.papers.other?.microUsd).toBe(3)
   })
 
-  it('a 51st open matter is not added; its money is still counted', () => {
+  it('a 51st open matter is not added; its money and its draft are counted', () => {
+    // Decision (unreviewed log: drafts per paper and per day read too low above 50 open matters): a matter
+    // counted at claim counts in drafts, the paper's drafts and the day's drafts, once, and money stays as it was.
     const open: Record<string, number> = {}
     for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
     const values = store({ [periodKey(A)]: record({ open, docs: {}, reservedMicroUsd: 0 }) })
@@ -310,20 +341,172 @@ describe('bounds of the record', () => {
     expect(Object.keys(r.open).length).toBe(PERIOD_OPEN_MAX)
     expect(r.open[M(999)]).toBeUndefined()
     expect(r.reservedMicroUsd).toBe(300)
+    expect(r.settledMicroUsd).toBe(0)
     expect(r.docs[M(999)]).toBe(300)
-    expect(r.papers).toEqual({})
+    expect(r.drafts).toBe(1)
+    expect(r.draftIds).toEqual([M(999)])
+    expect(r.papers).toEqual({ petition: { calls: 0, microUsd: 0, drafts: 1 } })
+    expect(r.day).toEqual({ day: '2030-01-15', microUsd: 300, drafts: 1 })
   })
 
-  it('a 1001st draft id is not stored; the draft and its money are still counted', () => {
+  it('above 50 open matters a retry, a settle, a failed call and a release count the draft exactly once', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const key = periodKey(A)
+    const read = (writes: Map<string, unknown>): PeriodRecord => writes.get(key) as PeriodRecord
+    let values = store({ [key]: record({ open, papers: {}, docs: {}, reservedMicroUsd: 0 }) })
+    values = step(values, key, periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, T0).writes)
+    // A retry (a second call on the same matter) adds no draft in any of the three.
+    const retry = periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, T0 + 1)
+    expect(read(retry.writes)).toMatchObject({ drafts: 1, draftIds: [M(999)], reservedMicroUsd: 600,
+      papers: { petition: { calls: 0, microUsd: 0, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 600, drafts: 1 } })
+    values = step(values, key, retry.writes)
+    // One call settles: calls and settled money grow, the draft is not counted a second time.
+    values = step(values, key, periodOnSettle(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), 120, false, T0 + 2))
+    // The other call is cancelled (released): its reserve goes back, the draft stays counted once.
+    const released = periodOnRelease(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), T0 + 3)
+    expect(read(released)).toMatchObject({ drafts: 1, draftIds: [M(999)], reservedMicroUsd: 0, settledMicroUsd: 120,
+      open, papers: { petition: { calls: 1, microUsd: 120, drafts: 1 } },
+      day: { day: '2030-01-15', microUsd: 120, drafts: 1 } })
+  })
+
+  it('above 50 open matters a failed call keeps the draft counted once in all three and keeps the money', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const key = periodKey(A)
+    let values = store({ [key]: record({ open, papers: {}, docs: {}, reservedMicroUsd: 0 }) })
+    values = step(values, key, periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, T0).writes)
+    const failed = periodOnSettle(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), 300, true, T0 + 1)
+    expect(failed.get(key)).toMatchObject({ drafts: 1, draftIds: [M(999)], reservedMicroUsd: 0, settledMicroUsd: 300,
+      papers: { petition: { calls: 1, microUsd: 300, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 300, drafts: 1 } })
+  })
+
+  it('above 50 open matters a period roll keeps the counted draft in the old period only and counts the new one once', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const limits = withPeriod({ microUsd: 1_000_000, days: 30 })
+    const key = periodKey(A)
+    let values = store({ [key]: record({ open, papers: {}, docs: {}, reservedMicroUsd: 0,
+      plan: planOf(limits.draftPeriod, undefined) }) })
+    values = step(values, key, periodOnClaim(values, A, draft(M(999), 300, 'petition'), limits, T0).writes)
+    expect(values.get(key)).toMatchObject({ drafts: 1, draftIds: [M(999)],
+      papers: { petition: { calls: 0, microUsd: 0, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 300, drafts: 1 } })
+    // The next new matter meets the day end: period 1 goes to history as it stands and period 2 starts.
+    const rolled = periodOnClaim(values, A, draft(M(1000), 300, 'review'), limits, T0 + 30 * DAY)
+    expect(rolled.n).toBe(2)
+    const hist = rolled.writes.get(periodHistKey(A, 1)) as PeriodRecord
+    expect(hist).toMatchObject({ drafts: 1, draftIds: [M(999)],
+      papers: { petition: { calls: 0, microUsd: 0, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 300, drafts: 1 } })
+    const fresh = rolled.writes.get(key) as PeriodRecord
+    // The fresh period has room in its open map, so its matter counts at settle as usual.
+    expect(fresh).toMatchObject({ n: 2, drafts: 0, draftIds: [], open: { [M(1000)]: 1 }, papers: {},
+      day: { day: '2030-02-14', microUsd: 300, drafts: 0 } })
+    values = step(values, key, rolled.writes)
+    // A late settle of period 1 counts its call and money, not its draft again.
+    const late = periodOnSettle(values, res({ period: 1, microUsd: 300, matterId: M(999), paper: 'petition' }), 120, false, T0 + 2000)
+    expect(late.get(periodHistKey(A, 1))).toMatchObject({ drafts: 1,
+      papers: { petition: { calls: 1, microUsd: 120, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 120, drafts: 1 } })
+    values = step(values, periodHistKey(A, 1), late)
+    // And the new period's matter counts once in all three when it settles.
+    const next = periodOnSettle(values, res({ period: 2, microUsd: 300, matterId: M(1000), paper: 'review',
+      atMs: T0 + 30 * DAY }), 100, false, T0 + 30 * DAY + 1000)
+    expect(next.get(key)).toMatchObject({ drafts: 1, draftIds: [M(1000)],
+      papers: { review: { calls: 1, microUsd: 100, drafts: 1 } }, day: { day: '2030-02-14', microUsd: 100, drafts: 1 } })
+  })
+
+  it('above 50 open matters an India day change counts each day draft once, on the day of the claim', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const key = periodKey(A)
+    const late = Date.UTC(2030, 0, 15, 18, 29, 0) // 2030-01-15 23:59 IST
+    const early = late + 2 * 60_000 // 2030-01-16 00:01 IST
+    let values = store({ [key]: record({ open, papers: {}, docs: {}, reservedMicroUsd: 0 }) })
+    values = step(values, key, periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, late).writes)
+    expect((values.get(key) as PeriodRecord).day).toEqual({ day: '2030-01-15', microUsd: 300, drafts: 1 })
+    values = step(values, key, periodOnClaim(values, A, draft(M(1000), 300, 'petition'), baseLimits, early).writes)
+    expect((values.get(key) as PeriodRecord).day).toEqual({ day: '2030-01-16', microUsd: 300, drafts: 1 })
+    // The first call settles after midnight: its draft stays on the 15th's count and is not counted again.
+    const settled = periodOnSettle(values, res({ microUsd: 300, matterId: M(999), atMs: late }), 120, false, early + 60_000)
+      .get(key) as PeriodRecord
+    expect(settled.drafts).toBe(2)
+    expect(settled.draftIds).toEqual([M(999), M(1000)])
+    expect(settled.papers.petition).toEqual({ calls: 1, microUsd: 120, drafts: 2 })
+    expect(settled.day).toEqual({ day: '2030-01-16', microUsd: 300, drafts: 1 })
+  })
+
+  it('above 50 open matters a record stored before the fix still reads and its settle counts no second draft', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const old = record({ open, drafts: 1, draftIds: [M(999)], papers: {}, docs: { [M(999)]: 300 }, reservedMicroUsd: 300,
+      day: { day: '2030-01-15', microUsd: 300, drafts: 0 } })
+    const values = store({ [periodKey(A)]: old })
+    expect(readPeriod(values, A)).toEqual(old)
+    const r = periodOnSettle(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), 120, false, T0 + 1000)
+      .get(periodKey(A)) as PeriodRecord
+    expect(r).toMatchObject({ drafts: 1, draftIds: [M(999)], settledMicroUsd: 120,
+      papers: { petition: { calls: 1, microUsd: 120, drafts: 0 } }, day: { day: '2030-01-15', microUsd: 120, drafts: 0 } })
+  })
+
+  it('H1: a new matter above the 50 open map is counted by its id at the claim, once, and leaves no place behind', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const key = periodKey(A)
+    const read = (writes: Map<string, unknown>): PeriodRecord => writes.get(key) as PeriodRecord
+    let values = store({ [key]: record({ open, docs: {}, drafts: 0, draftIds: [], reservedMicroUsd: 0 }) })
+    const first = periodOnClaim(values, A, draft(M(999), 300), baseLimits, T0)
+    expect(read(first.writes)).toMatchObject({ drafts: 1, draftIds: [M(999)] })
+    values = step(values, key, first.writes)
+    // A second call on the same matter while the first runs is no new draft.
+    const second = periodOnClaim(values, A, draft(M(999), 300), baseLimits, T0)
+    expect(read(second.writes)).toMatchObject({ drafts: 1, draftIds: [M(999)] })
+    values = step(values, key, second.writes)
+    // One answers and one is released: still one draft, every listed place untouched.
+    values = step(values, key, periodOnSettle(values, res({ microUsd: 300, matterId: M(999) }), 100, false, T0 + 1))
+    const last = periodOnRelease(values, res({ microUsd: 300, matterId: M(999) }), T0 + 2)
+    expect(read(last)).toMatchObject({ drafts: 1, draftIds: [M(999)], reservedMicroUsd: 0 })
+    expect(Object.keys(read(last).open)).toHaveLength(PERIOD_OPEN_MAX)
+    // Only fields the version before this one reads as well.
+    expect(Object.keys(read(last)).sort()).toEqual(Object.keys(record({})).sort())
+  })
+
+  it('above 1000 stored ids no draft is counted: neither a new matter nor a later call on it', () => {
+    // Finding 6: what is counted above PERIOD_DRAFT_IDS_MAX is nothing: drafts and the paper's drafts stop at
+    // the 1000 stored ids, so a matter whose id was not stored is never counted again on every later settle.
     const ids = Array.from({ length: PERIOD_DRAFT_IDS_MAX }, (_, i) => M(i))
     const values = store({ [periodKey(A)]: record({ drafts: PERIOD_DRAFT_IDS_MAX, draftIds: ids, open: { [M(5000)]: 1 } }) })
-    const writes = periodOnSettle(values, res({ microUsd: 100, matterId: M(5000) }), 100, false, T0 + 1000)
-    const r = writes.get(periodKey(A)) as PeriodRecord
-    expect(r.drafts).toBe(PERIOD_DRAFT_IDS_MAX + 1)
+    const first = periodOnSettle(values, res({ microUsd: 100, matterId: M(5000) }), 100, false, T0 + 1000)
+    const r = first.get(periodKey(A)) as PeriodRecord
+    expect(r.drafts).toBe(PERIOD_DRAFT_IDS_MAX)
     expect(r.draftIds.length).toBe(PERIOD_DRAFT_IDS_MAX)
     expect(r.draftIds.includes(M(5000))).toBe(false)
     expect(r.settledMicroUsd).toBe(100)
-    expect(r.papers.petition).toEqual({ calls: 1, microUsd: 100, drafts: 1 })
+    expect(r.papers.petition).toEqual({ calls: 1, microUsd: 100, drafts: 0 })
+    // Every later settle of the same matter, and of another matter over the list, leaves the count as it is.
+    let after = step(values, periodKey(A), first)
+    for (let i = 0; i < 3; i++) {
+      const again = periodOnSettle(after, res({ microUsd: 50, matterId: M(5000), atMs: T0 + 2000 }), 40, false, T0 + 2000)
+      after = step(after, periodKey(A), again)
+    }
+    const other = periodOnSettle(after, res({ microUsd: 50, matterId: M(6000), atMs: T0 + 2000 }), 40, false, T0 + 2000)
+    after = step(after, periodKey(A), other)
+    const held = after.get(periodKey(A)) as PeriodRecord
+    expect(held.drafts).toBe(PERIOD_DRAFT_IDS_MAX)
+    expect(held.settledMicroUsd).toBe(100 + 4 * 40)
+    expect(held.papers.petition?.drafts).toBe(0)
+  })
+
+  it('an open map entry with 0 is no open place (finding 7)', () => {
+    // A damaged record holding open { m1: 0 } refuses no new draft and is not read as an open matter.
+    const r = record({ drafts: 0, draftIds: [], open: { [M(1)]: 0, [M(2)]: 1 } })
+    expect(capsOf(r).openMatters).toEqual([M(2)])
+    const read = readPeriod(store({ [periodKey(A)]: r }), A)
+    expect(read?.open).toEqual({ [M(2)]: 1 })
+    const out = periodOnClaim(store({ [periodKey(A)]: r }), A, draft(M(3), 100), withPeriod({ drafts: 1 }), T0)
+    expect(out.caps).toEqual({ startMs: T0, reservedMicroUsd: 0, settledMicroUsd: 0, drafts: 0, openMatters: [M(2)], draftIds: [] })
+    expect(capCheck({ period: out.caps, paper: { reservedMicroUsd: 0, settledMicroUsd: 0 }, slots: [], day: null },
+      { maxMicroUsd: 100, matterId: M(3) }, out.plan, T0).stops.some((s) => s.limit === 'period_drafts')).toBe(false)
+    // The next write drops the zero entry for good.
+    expect((out.writes.get(periodKey(A)) as PeriodRecord).open).toEqual({ [M(2)]: 1, [M(3)]: 1 })
   })
 })
 
@@ -599,10 +782,11 @@ function step(values: Map<string, unknown>, key: string, writes: Map<string, unk
 }
 
 describe('a record a later build wrote', () => {
-  it('reads a closed record with renewedBy, and leaves the field out', () => {
+  it('reads a closed record with renewedBy, and keeps it', () => {
     const closed = record({ endedMs: T0 + DAY, endedBy: 'renewed' })
     const key = periodHistKey(A, 1)
-    expect(readPeriodHist(store({ [key]: { ...closed, renewedBy: 'auto' } }), A, 1)).toEqual(closed)
+    expect(readPeriodHist(store({ [key]: { ...closed, renewedBy: 'auto' } }), A, 1))
+      .toEqual({ ...closed, renewedBy: 'auto' })
     expect(() => readPeriodHist(store({ [key]: { ...closed, somethingElse: 1 } }), A, 1)).toThrow()
   })
 })

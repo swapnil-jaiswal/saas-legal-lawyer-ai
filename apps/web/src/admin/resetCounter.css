@@ -1,0 +1,108 @@
+/*
+ * Reset counter: a radio group of the counters with what is used, "Reset counter" and the confirm question.
+ * Laptop first; at 360 px each counter row and each button stays at least 44 px high and nothing scrolls sideways.
+ */
+
+.reset-counter {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius-card, 10px);
+  box-shadow: var(--shadow-card, 0 1px 2px rgb(27 31 42 / 5%));
+}
+
+.reset-counter h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.reset-counter__group {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.reset-counter__group legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 0.9375rem;
+  color: var(--ink-soft, #4a5160);
+}
+
+.reset-counter__options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reset-counter__option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 10px;
+  font-size: 0.9375rem;
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.reset-counter__option:has(input:checked) {
+  border-color: var(--accent, #1f3a5f);
+  box-shadow: inset 0 0 0 1px var(--accent, #1f3a5f);
+}
+
+.reset-counter__option input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent, #1f3a5f);
+}
+
+.reset-counter__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.reset-counter__used {
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
+.reset-counter__empty {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--ink-soft, #4a5160);
+}
+
+.reset-counter__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.reset-counter__confirm {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639.98px) {
+  .reset-counter__actions .admin-btn,
+  .reset-counter__confirm .admin-btn {
+    flex: 1 1 auto;
+  }
+}

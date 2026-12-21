@@ -6,12 +6,15 @@
 // and Copy and Download.
 // Nothing here decides anything: every action is a prop, every word comes through `t`, and the two lists never mix.
 // Colour alone never carries a meaning: the bad list has its own named region and its own heading.
-import { useId, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useState, useSyncExternalStore } from 'react'
 import type { FC, FormEvent } from 'react'
 import type { PlaceRef, PointHeading, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
+import type { ReadingStopped } from '@arzi/core/limits'
 import { notAssessedHeadings, readingNoteText } from '@arzi/core/reading/readingResult'
 import type { DescribePlaces, ReadingResultViewProps } from '../../contractReading';
 import { useUiLang } from '../../i18n/language';
+import { indiaDateText } from '../../i18n/indiaDate';
+import { indiaTimeText } from '../../i18n/indiaTimeText';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import { askFlow } from './askFlow';
@@ -103,7 +106,21 @@ const unreadOf = (result: ReadingResult): PlaceRef[] => {
   return refs
 }
 
+// PLAN3 3b: the time a stopped reading may go on, in India time, without को so the sentence places it. Null when the
+// value is not a usable instant.
+const istTimeText = (untilMs: number, lang: 'en' | 'hi'): string | null =>
+  indiaTimeText(untilMs, lang);
+// The date from which a day-limited reading may go on, on the clock in India.
+const istDateText = (untilMs: number, lang: 'en' | 'hi'): string | null => indiaDateText(untilMs, lang);
+
 // ---- The screen ----
+// Request more from a stopped reading asks for a note as the allowance banner does: the relay keeps one open request
+// and a new request replaces its note. At most 200 whole code points, so an emoji is one character.
+const NOTE_MAX = 200
+const clampNote = (text: string): string => {
+  const points = [...text]
+  return points.length > NOTE_MAX ? points.slice(0, NOTE_MAX).join('') : text
+}
 // A count from the record, made safe: a number that is not a whole count of questions is none. A damaged count then
 // means no questions left, never an open box.
 const followUpCount = (value: unknown): number =>
@@ -184,10 +201,32 @@ const ResultPoints: FC<{ t: ReadingResultViewProps['t']; points: readonly Readin
   </>
 )
 
-export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnAt, busy, onAsk, onCopy, onDownload }) => {
+export const ReadingResultView: FC<ReadingResultViewProps & {
+  /** PLAN3 3b: Go on sends only the missing parts of a reading a limit stopped. */
+  onGoOn?(result: ReadingResult): void
+  /** PLAN3 3c: ask the administrator for more of the limit that stopped this reading. */
+  onRequestMore?(stop: ReadingStopped, note: string): void
+  /** The state of the last Request more from this reading: none, sending, sent or failed. */
+  moreRequest?: 'none' | 'sending' | 'sent' | 'failed'
+  /** The clock the Go on time is read against; the caller passes it, a test its own. */
+  nowMs?: number
+  /** The day a Request more was sent, shown once sent; null when none was sent here. */
+  moreSentOn?: string | null
+}> = ({ t, record, warnAt, busy, onAsk, onCopy, onDownload, onGoOn, onRequestMore, moreRequest = 'none', nowMs,
+  moreSentOn = null }) => {
   const questionId = useId()
+  const noteId = useId()
   const lang = useUiLang()
   const [question, setQuestion] = useState('')
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [note, setNote] = useState('')
+  // Once the request is sent the note box closes and the typed note is let go: there is nothing left to send.
+  useEffect(() => {
+    if (moreRequest === 'sent') {
+      setNoteOpen(false)
+      setNote('')
+    }
+  }, [moreRequest])
   // The one question that waits for the advocate's choice, and the text of the last one as it went out. Both belong
   // to this reading by its id, so a second reading of the same draft never shows them.
   const flow = useSyncExternalStore(askFlow.subscribe, askFlow.get)
@@ -236,6 +275,94 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
         <p style={lineStyle}>
           {t('reading_result.document')}: {record.name}
         </p>
+        {first?.stopped === undefined ? null : (
+          <section className="callout callout--warn" style={regionStyle} aria-label={t('reading.stopped', {
+            limit: t(`reading.limit.${first.stopped.limit}`), done: first.stopped.partsDone, of: first.stopped.of,
+          })}>
+            <p style={lineStyle}>
+              {t('reading.stopped', {
+                limit: t(`reading.limit.${first.stopped.limit}`),
+                done: first.stopped.partsDone,
+                of: first.stopped.of,
+              })}
+            </p>
+            {first.stopped.untilMs === null
+              ? (
+                <>
+                  <p style={lineStyle}>{t('reading.stopped_ask_admin')}</p>
+                  {/* PLAN3 3c: while the hook still holds the run, Go on is offered under the administrator line,
+                      worded so it is clear it works once the administrator has renewed it. */}
+                  {onGoOn === undefined ? null : (
+                    <button type="button" style={buttonStyle} disabled={busy}
+                      onClick={() => onGoOn(first)}>
+                      {t('reading.stopped_go_on_admin')}
+                    </button>
+                  )}
+                </>
+              )
+              : (nowMs ?? Date.now()) >= first.stopped.untilMs
+                // PLAN3 3c: Go on only while the hook still holds the stopped run; after a reload or another
+                // document read since, one plain line says to choose the document again and it starts afresh.
+                ? (onGoOn === undefined
+                  ? <p style={lineStyle}>{t('reading.stopped_again')}</p>
+                  : (
+                    <button type="button" style={buttonStyle} disabled={busy}
+                      onClick={() => onGoOn(first)}>
+                      {t('reading.stopped_go_on')}
+                    </button>
+                  ))
+                : (
+                  <p style={lineStyle}>
+                    {first.stopped.limit === 'day_dollars' || first.stopped.limit === 'day_drafts'
+                      ? t('reading.stopped_from', {
+                        date: istDateText(first.stopped.untilMs, lang) ?? '',
+                      })
+                      : t('reading.stopped_until', {
+                        time: istTimeText(first.stopped.untilMs, lang) ?? '',
+                      })}
+                  </p>
+                )}
+            {onRequestMore === undefined || first.stopped.limit === 'hour_dollars' ? null : (
+              <>
+                {noteOpen || moreRequest === 'sending' || moreRequest === 'failed' ? (
+                  <div>
+                    <label style={lineStyle} htmlFor={noteId}>{t('reading.stopped_note_label')}</label>
+                    <textarea
+                      id={noteId}
+                      style={controlStyle}
+                      rows={2}
+                      value={note}
+                      disabled={moreRequest === 'sending'}
+                      aria-describedby={`${noteId}-count ${noteId}-hint`}
+                      onChange={(event) => { setNote(clampNote(event.target.value)) }}
+                    />
+                    <p id={`${noteId}-count`} className="muted" style={lineStyle}>
+                      {t('reading.stopped_note_count', { count: [...note].length, max: NOTE_MAX })}
+                    </p>
+                    <p id={`${noteId}-hint`} className="muted" style={lineStyle}>{t('reading.stopped_note_hint')}</p>
+                    {moreRequest === 'failed' ? (
+                      <p role="alert" className="callout callout--warn" style={lineStyle}>
+                        {t('reading.stopped_more_failed')}
+                      </p>
+                    ) : null}
+                    <button type="button" style={buttonStyle} disabled={busy || moreRequest === 'sending'}
+                      onClick={() => onRequestMore(first.stopped!, note)}>
+                      {t('reading.stopped_more_send')}
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" style={buttonStyle} disabled={busy}
+                    onClick={() => { setNoteOpen(true) }}>
+                    {t('reading.stopped_request_more')}
+                  </button>
+                )}
+              </>
+            )}
+            {moreSentOn === null ? null : (
+              <p role="status" style={lineStyle}>{t('reading.stopped_more_sent', { date: moreSentOn })}</p>
+            )}
+          </section>
+        )}
         {unread.length > 0 ? <p style={lineStyle}>{describeUnread(t, unread)}</p> : null}
         {/* The top pair carries the summary or review. With an answer on the screen it says so, in its own line, and
             both buttons point at that line, so nobody copies the summary believing it is the answer. */}
@@ -294,8 +421,14 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
           {result.lookedAt !== null && result.lookedAt.length > 0 ? (
             <p className="muted" style={lineStyle}>{t('reading_result.looked_at', { places: describePlaces(t, result.lookedAt) })}</p>
           ) : null}
-          {(result as ReadingResult & { incomplete?: boolean }).incomplete === true ? (
+          {(result as ReadingResult & { incomplete?: boolean }).incomplete === true
+            && (result as ReadingResult).stopped === undefined ? (
             <p className="callout callout--warn" style={lineStyle}>{t('reading_result.incomplete')}</p>
+          ) : null}
+          {result.task === 'review' && result.stopped !== undefined ? (
+            <p className="callout callout--warn" style={lineStyle}>
+              {t('reading_result.stopped_review', { done: result.stopped.partsDone, of: result.stopped.of })}
+            </p>
           ) : null}
 
           <section style={sectionStyle} aria-label={t('reading_result.points')}>

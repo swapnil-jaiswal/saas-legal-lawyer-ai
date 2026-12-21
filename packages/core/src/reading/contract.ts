@@ -104,6 +104,9 @@ export interface ReadingResult {
   notFound: ReadingPoint[]           // failed the check: shown apart, never among the good ones
   unread: PlaceRef[]                 // scanned or unreadable pages, named at the top
   lookedAt: PlaceRef[] | null        // follow-up on a long document: the pages sent; null when the whole document was
+  /** PLAN3 3b: a limit stopped the reading after partsDone of `of` parts; the result is the parts read, not complete.
+   *  Absent: not stopped (every result kept before 3b reads as before). */
+  stopped?: import('../limits').ReadingStopped
 }
 /** What is kept with the draft. Never the document text. */
 export interface ReadingRecord {

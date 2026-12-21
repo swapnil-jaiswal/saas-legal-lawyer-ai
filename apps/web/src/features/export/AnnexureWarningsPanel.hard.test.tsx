@@ -160,7 +160,7 @@ describe('AnnexureWarningsPanel, the hard cases', () => {
     expect(panel).toHaveStyle({ maxWidth: '100%', boxSizing: 'border-box' })
     const scroller = screen.getByRole('table').parentElement as HTMLElement
     expect(scroller).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
-    for (const control of screen.getAllByRole('button')) expect(control.style.minHeight).toBe('44px')
+    for (const control of screen.getAllByRole('button')) expect(control.style.minHeight).toBe('var(--tap-min, 44px)')
     for (const control of screen.getAllByRole('textbox')) expect(control.style.minHeight).toBe('44px')
     for (const control of screen.getAllByRole('combobox')) expect(control.style.minHeight).toBe('44px')
   })

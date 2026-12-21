@@ -6,13 +6,16 @@ import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
 import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
-import type { AdvocatePeriod } from '@arzi/core/period';
+import type { AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
+import { PERIOD_DEFAULTS } from '@arzi/core/period';
+import { RESET_COUNTERS } from '@arzi/core/limits';
+import type { PeriodHistoryResponse, PlanChange, ResetCounter as ResetCounterKind } from '@arzi/core/limits';
 import { noteText } from '@arzi/core/adminNote';
 import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
-  giveKey, PENDING_CHANGE_TEXT, removeKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
+  giveKey, openRenewals, PENDING_CHANGE_TEXT, removeKey, RENEWAL_CHECK_TEXT, renewKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
 } from './adminPending';
 import {
   actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix,
@@ -20,7 +23,11 @@ import {
 import { OverrideForm } from './OverrideForm';
 import { NoteField } from './NoteField';
 import { RefusalHistory } from './RefusalHistory';
-import { advocatePeriodOf } from './spendRows';
+import { PeriodCard, type PeriodEnded, type PeriodInfo, type PeriodPlan as CardPlan } from './PeriodCard';
+import { PeriodHistory, type PeriodEndReason, type PeriodHistoryRow } from './PeriodHistory';
+import { CapsForm, type CapsKey, type CapsValues } from './CapsForm';
+import { ResetCounter, type ResetCounterItem } from './ResetCounter';
+import { advocatePeriodOf, capsDefaultsOf, capsOwnPlanOf, largestCallOf } from './spendRows';
 import { outsideText, periodDaysText, windowText } from './spendText';
 
 type SpendRead = NonNullable<AdminLaterClient['spend']>;
@@ -48,6 +55,90 @@ interface DrawerFailure {
 /** True while a failed change's id is kept, so a repeat stays the same change (a lost answer, a 503 or a 429). */
 const keepsId = (res: Exclude<AdminCall<unknown>, { ok: true }>): boolean =>
   actFailure(res).retryable || (res.kind === 'refused' && res.status === 429);
+
+/** One change's failure text as the drawer words it. */
+const capsFailureText = (answer: AdminCall<unknown>): string =>
+  (!answer.ok && answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.');
+
+/** The relay answered 404 to a change: the page has no such path, and the change was not sent. */
+const GONE_ACT_TEXT = 'This page is not available. Nothing was changed.';
+
+/** A renewal with no number read: the figures must be read before a renewal can be sent. */
+const FIGURES_FIRST_TEXT = 'The spending figures must be read first. Refresh and try again.';
+
+const PERIOD_CAPS_DEFAULTS: CapsValues = {
+  perDocumentMicroUsd: PERIOD_DEFAULTS.perDocumentMicroUsd,
+  perHourMicroUsd: PERIOD_DEFAULTS.perHourMicroUsd,
+  perDayMicroUsd: PERIOD_DEFAULTS.perDayMicroUsd,
+  draftsPerDay: PERIOD_DEFAULTS.draftsPerDay,
+  autoRenew: PERIOD_DEFAULTS.autoRenew,
+};
+
+const capsValuesOf = (plan: PeriodPlan | null): CapsValues => ({
+  perDocumentMicroUsd: plan?.perDocumentMicroUsd ?? PERIOD_CAPS_DEFAULTS.perDocumentMicroUsd,
+  perHourMicroUsd: plan?.perHourMicroUsd ?? PERIOD_CAPS_DEFAULTS.perHourMicroUsd,
+  perDayMicroUsd: plan?.perDayMicroUsd ?? PERIOD_CAPS_DEFAULTS.perDayMicroUsd,
+  draftsPerDay: plan?.draftsPerDay ?? PERIOD_CAPS_DEFAULTS.draftsPerDay,
+  autoRenew: plan?.autoRenew ?? PERIOD_CAPS_DEFAULTS.autoRenew,
+});
+
+/** The card's period from the spend answer's PeriodView; only a cap ending (dollars, drafts, days) is shown. */
+const periodInfoOf = (entry: AdvocatePeriod | null): PeriodInfo | null => {
+  const period = entry?.period;
+  if (period === null || period === undefined) return null;
+  const ended: PeriodEnded | null =
+    period.endedBy === 'dollars' || period.endedBy === 'drafts' || period.endedBy === 'days' ? period.endedBy : null;
+  return {
+    startMs: period.startMs,
+    spentMicroUsd: period.spentMicroUsd,
+    drafts: period.drafts,
+    day: entry?.daysSince ?? 0,
+    activeDays: period.usedDays,
+    ended,
+    endedMs: period.endedMs,
+  };
+};
+
+/** Why a past period ended: only the ends that end a period; window reasons (document, hour, day, dayDrafts) are none. */
+const historyReasonOf = (by: PeriodView['endedBy']): PeriodEndReason | null =>
+  by === 'dollars' || by === 'drafts' || by === 'days' || by === 'renewed' || by === 'removed' || by === 'switch'
+    ? by
+    : null;
+
+const historyRowsOf = (answer: PeriodHistoryResponse): PeriodHistoryRow[] =>
+  answer.periods.map((period) => ({
+    n: period.n,
+    startMs: period.startMs,
+    endedMs: period.endedMs,
+    reason: historyReasonOf(period.endedBy),
+    drafts: period.drafts,
+    spentMicroUsd: period.spentMicroUsd,
+    activeDays: period.usedDays,
+  }));
+
+const RESET_NAMES: Readonly<Record<ResetCounterKind, string>> = {
+  hour_dollars: 'Dollars in one hour',
+  day_dollars: 'Dollars in one day',
+  day_drafts: 'Drafts in one day',
+  paper_dollars: 'Dollars on one document',
+};
+
+const ID_ERROR = 'This browser cannot generate a safe request id. Use a current browser and try again.';
+
+const CAPS_KEYS: readonly CapsKey[] = [
+  'perDocumentMicroUsd', 'perHourMicroUsd', 'perDayMicroUsd', 'draftsPerDay', 'autoRenew',
+];
+
+const capsPartOf = (part: Partial<PeriodPlan>): Partial<CapsValues> => {
+  const out: Partial<CapsValues> = {};
+  for (const key of CAPS_KEYS) {
+    const value = part[key];
+    if (value !== undefined) (out as Record<string, unknown>)[key] = value;
+  }
+  return out;
+};
+
+/** The four counters the relay lets an admin set back to zero, with the PLAN3 limit names. */
 
 export interface AdvocateDrawerProps {
   /** The advocate shown; null keeps the drawer shut. */
@@ -94,12 +185,17 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // PLAN3 A9: this advocate's own spending line (period days, the counting window, money outside a period), read
   // when the drawer opens. A failed read stays in this block and never closes the drawer or the page. A relay
   // without the spend path answers 404: the block is simply not shown, with no alert.
-  const [spend, setSpend] = useState<{ email: string; entry: AdvocatePeriod | null } | null>(null);
+  const [spend, setSpend] = useState<{
+    email: string; entry: AdvocatePeriod | null; defaults: CapsValues | null; largestCall: number | null;
+  } | null>(null);
   const [spendError, setSpendError] = useState<{ email: string; text: string } | null>(null);
   const [spendUnavailable, setSpendUnavailable] = useState(false);
   const [spendLoading, setSpendLoading] = useState(false);
   const spendSeq = useRef(0);
   const hasSpend = spendReadOf(laterClient) !== undefined;
+  // M4: the advocate's own plan values from the last set-advocate-plan answer (its `after`), overlaid on the running
+  // period's snapshot until another advocate is shown.
+  const [ownCaps, setOwnCaps] = useState<{ email: string; values: Partial<PeriodPlan> } | null>(null);
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -144,6 +240,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setTyped('');
     setRemoveFailure(null);
     setRemoveResult(null);
+    setOwnCaps(null);
     pendingGrantRef.current = null;
     pendingRemoveRef.current = null;
   }, [email]);
@@ -184,32 +281,38 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     void loadLater(email);
   }, [email, laterClient, loadLater]);
 
-  const loadSpend = useCallback(async (target: string): Promise<void> => {
+  /** Reads the period again; true only when a new answer for `target` is on the screen. */
+  const loadSpend = useCallback(async (target: string): Promise<boolean> => {
     const read = spendReadOf(laterClient);
-    // An answer that comes after another advocate was opened must not touch this advocate's part here.
-    if (read === undefined || target !== shownEmail.current) return;
+    if (read === undefined) return false;
+    // Another advocate is shown by now: their own read is on its way, so nothing is read for this one.
+    if (target !== shownEmail.current) return false;
     spendSeq.current += 1;
     const seq = spendSeq.current;
     setSpendLoading(true);
     setSpendError(null);
     setSpendUnavailable(false);
     const answer = await read();
-    if (seq !== spendSeq.current || target !== shownEmail.current) return;
+    if (seq !== spendSeq.current || target !== shownEmail.current) return false;
     setSpendLoading(false);
     if (answer.ok) {
-      setSpend({ email: target, entry: advocatePeriodOf(answer.value, target) });
-      return;
+      setSpend({
+        email: target, entry: advocatePeriodOf(answer.value, target), defaults: capsDefaultsOf(answer.value),
+        largestCall: largestCallOf(answer.value),
+      });
+      return true;
     }
     setSpend(null);
     if (answer.kind === 'gone') {
       // A relay without the spend path: the drawer shows no Spending part and no alert.
       setSpendUnavailable(true);
-      return;
+      return false;
     }
     setSpendError({
       email: target,
       text: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
     });
+    return false;
   }, [laterClient]);
 
   useEffect(() => {
@@ -228,6 +331,348 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (email !== '') void loadLater(email);
     onChanged();
   }, [email, loadLater, onChanged]);
+
+  // PLAN3 3a: the period card, past allowances, safety limits and counter reset. Each part shows only while the
+  // later client has its method; a 404 hides that part and never closes the drawer or ends the session.
+  // A 404 on a change keeps the part on screen for this opening, with the message and what was typed; the part is
+  // hidden at the next opening (the refs outlive the reset of the flags).
+  const renewGoneAfterRef = useRef(false);
+  const capsGoneAfterRef = useRef(false);
+  const resetGoneAfterRef = useRef(false);
+  const [periodGone, setPeriodGone] = useState(false);
+  const [renewBusy, setRenewBusy] = useState(false);
+  const [renewError, setRenewError] = useState<string | null>(null);
+  const renewBusyRef = useRef(false);
+  const [historyRows, setHistoryRows] = useState<PeriodHistoryRow[] | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyGone, setHistoryGone] = useState(false);
+  const historySeq = useRef(0);
+  const [capsGone, setCapsGone] = useState(false);
+  const [capsBusy, setCapsBusy] = useState(false);
+  const [capsFailure, setCapsFailure] = useState<{ text: string; retry: boolean } | null>(null);
+  const capsChangeRef = useRef<PlanChange | null>(null);
+  const capsBusyRef = useRef(false);
+  const [resetGone, setResetGone] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetFailure, setResetFailure] = useState<{ text: string; retry: boolean } | null>(null);
+  const resetCounterRef = useRef<ResetCounterKind>('hour_dollars');
+  const [resetDone, setResetDone] = useState<string | null>(null);
+  const resetBusyRef = useRef(false);
+
+  useEffect(() => {
+    setPeriodGone(renewGoneAfterRef.current);
+    setRenewBusy(false);
+    setRenewError(null);
+    setHistoryRows(null);
+    setHistoryBusy(false);
+    setHistoryError(null);
+    setHistoryGone(false);
+    setCapsGone(capsGoneAfterRef.current);
+    setCapsBusy(false);
+    setCapsFailure(null);
+    capsChangeRef.current = null;
+    setResetGone(resetGoneAfterRef.current);
+    setResetBusy(false);
+    setResetFailure(null);
+    setResetDone(null);
+    renewBusyRef.current = false;
+    capsBusyRef.current = false;
+    resetBusyRef.current = false;
+  }, [email]);
+
+  const loadHistory = useCallback(async (target: string): Promise<void> => {
+    if (laterClient?.periodHistory === undefined || target !== shownEmail.current) return;
+    historySeq.current += 1;
+    const seq = historySeq.current;
+    setHistoryBusy(true);
+    setHistoryError(null);
+    const answer = await laterClient.periodHistory({ email: target });
+    if (seq !== historySeq.current || target !== shownEmail.current) return;
+    setHistoryBusy(false);
+    if (answer.ok) {
+      setHistoryGone(false);
+      setHistoryRows(historyRowsOf(answer.value));
+      return;
+    }
+    setHistoryRows(null);
+    if (answer.kind === 'gone') {
+      setHistoryGone(true);
+      return;
+    }
+    setHistoryError(answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.');
+  }, [laterClient]);
+
+  useEffect(() => {
+    if (email === '' || laterClient?.periodHistory === undefined) {
+      historySeq.current += 1;
+      setHistoryRows(null);
+      setHistoryError(null);
+      setHistoryBusy(false);
+      return;
+    }
+    void loadHistory(email);
+  }, [email, laterClient, loadHistory]);
+
+  // Returns true when the renewal (or the re-read before it) was taken and the parent is busy with it; false when
+  // nothing was sent and the card must free itself at once.
+  const renewCard = useCallback((plan: CardPlan | null, keep: boolean): boolean => {
+    if (email === '' || laterClient?.renewPeriod === undefined || renewBusyRef.current) return false;
+    const target = email;
+    const key = renewKey(target, plan, keep);
+    const open = openRenewals(pending);
+    const earlier = open.get(target) ?? null;
+    // A renewal needs the number of the allowance the page shows. The figures are read again with a Refresh; a
+    // repeat keeps the number of its first try. With no number known nothing is sent and nothing is said to have changed.
+    if (earlier === null && !(spend !== null && spend.email === target)) {
+      setRenewError(FIGURES_FIRST_TEXT);
+      return false;
+    }
+    if (earlier !== null && earlier.key !== key) {
+      // Another renewal of this advocate has no answer yet: nothing is sent on top of it. Once it is no longer on its
+      // way the period is read again and shown, and the next press is a new renewal made with that in view.
+      if (earlier.inFlight) {
+        // Nothing is sent and the card never goes busy, so it must be told: false frees its buttons.
+        setRenewError(PENDING_CHANGE_TEXT);
+        return false;
+      }
+      renewBusyRef.current = true;
+      setRenewBusy(true);
+      setRenewError(null);
+      void (async () => {
+        const readAgain = await loadSpend(target);
+        if (readAgain && open.get(target) === earlier) {
+          open.delete(target);
+          pending.settle(earlier.key);
+        }
+        if (target !== shownEmail.current) return;
+        renewBusyRef.current = false;
+        setRenewBusy(false);
+        setRenewError(readAgain ? RENEWAL_CHECK_TEXT : PENDING_CHANGE_TEXT);
+      })();
+      return true;
+    }
+    let id: string;
+    if (earlier !== null) {
+      id = earlier.id;
+    } else {
+      try {
+        id = newId();
+      } catch {
+        setRenewError(ID_ERROR);
+        return false;
+      }
+    }
+    pending.keep(key, id);
+    // The allowance the drawer showed for this advocate (0 when none): the relay refuses a renewal whose seenN is no
+    // longer the stored n, so one renewal never happens twice. A repeat carries the number of its first try.
+    const shownN = spend !== null && spend.email === target ? spend.entry?.period?.n ?? 0 : 0;
+    const seenN = earlier !== null ? earlier.seenN : shownN;
+    open.set(target, { key, id, seenN, inFlight: true });
+    const settled = (): void => {
+      pending.settle(key);
+      if (open.get(target)?.id === id) open.delete(target);
+    };
+    renewBusyRef.current = true;
+    setRenewBusy(true);
+    setRenewError(null);
+    void (async () => {
+      const answer = await laterClient.renewPeriod!({
+        email: target, idempotencyId: id, seenN,
+        ...(plan === null ? {} : { plan: { microUsd: plan.microUsd, drafts: plan.drafts, days: plan.days } }),
+        ...(keep ? { save: true as const } : {}),
+      });
+      const current = target === shownEmail.current;
+      if (current) {
+        renewBusyRef.current = false;
+        setRenewBusy(false);
+      }
+      if (answer.ok) {
+        settled();
+        if (current) {
+          void loadSpend(target);
+          void loadHistory(target);
+        }
+        onChanged();
+        return;
+      }
+      if (answer.kind === 'gone') {
+        settled();
+        // The part stays for this opening with the true words; the next opening hides it.
+        if (current) {
+          renewGoneAfterRef.current = true;
+          setRenewError(GONE_ACT_TEXT);
+        }
+        return;
+      }
+      const keepId = answer.kind === 'network'
+        || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+      if (!keepId) settled();
+      else if (open.get(target)?.id === id) open.set(target, { key, id, seenN, inFlight: false });
+      // 409 on a renewal is the allowance having changed since the page was read (the relay's one conflict code).
+      // The figures are read again, so the next press carries the new number; the message stays until then.
+      const conflict = answer.kind === 'refused' && answer.status === 409;
+      if (current) {
+        setRenewError(conflict
+          ? 'This allowance has changed since the page was read. Refresh and look again.'
+          : capsFailureText(answer));
+        if (conflict) void loadSpend(target);
+      }
+    })();
+    return true;
+  }, [email, laterClient, loadHistory, loadSpend, newId, onChanged, pending, spend]);
+
+  // Returns true when the limits change was taken and the parent is busy with it; false when nothing was sent (a
+  // kept id blocks it, or no safe id could be made) and the form must free itself at once. One way for all children.
+  const sendCaps = useCallback((change: PlanChange, retry = false): boolean => {
+    if (email === '' || laterClient?.setAdvocatePlan === undefined || capsBusyRef.current) return false;
+    const target = email;
+    const key = `caps|${target}|${JSON.stringify(change)}`;
+    // A try that is not a retry never goes on top of an unanswered change; a retry reuses the kept id, never a new one.
+    if (!retry && pending.get(key) !== null) {
+      setCapsFailure({ text: PENDING_CHANGE_TEXT, retry: false });
+      return false;
+    }
+    let id: string | null = pending.get(key);
+    if (retry && id === null) {
+      setCapsFailure({ text: RETRY_GONE_TEXT, retry: false });
+      return false;
+    }
+    if (id === null) {
+      try {
+        id = newId();
+      } catch {
+        setCapsFailure({ text: ID_ERROR, retry: false });
+        return false;
+      }
+      pending.keep(key, id);
+    }
+    const sentId: string = id;
+    capsChangeRef.current = change;
+    capsBusyRef.current = true;
+    setCapsBusy(true);
+    setCapsFailure(null);
+    void (async () => {
+      const answer = await laterClient.setAdvocatePlan!({ email: target, change, idempotencyId: sentId });
+      const current = target === shownEmail.current;
+      if (current) {
+        capsBusyRef.current = false;
+        setCapsBusy(false);
+      }
+      if (answer.ok) {
+        pending.settle(key);
+        if (current) {
+          setOwnCaps({ email: target, values: answer.value.after });
+          void loadSpend(target);
+        }
+        onChanged();
+        return;
+      }
+      if (answer.kind === 'gone') {
+        pending.settle(key);
+        if (current) {
+          // Keep the form and the typed values for this opening; hide the part at the next one.
+          capsGoneAfterRef.current = true;
+          setCapsFailure({ text: GONE_ACT_TEXT, retry: false });
+        }
+        return;
+      }
+      const keepId = answer.kind === 'network'
+        || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+      if (!keepId) pending.settle(key);
+      if (current) {
+        setCapsFailure({
+          text: capsFailureText(answer),
+          retry: keepId && pending.get(key) !== null,
+        });
+      }
+    })();
+    return true;
+  }, [email, laterClient, loadSpend, newId, onChanged, pending]);
+
+  const saveCaps = useCallback((changed: Partial<CapsValues>): boolean => sendCaps(changed as PlanChange), [sendCaps]);
+
+  const retryCaps = useCallback((): void => {
+    const change = capsChangeRef.current;
+    if (change !== null) sendCaps(change, true);
+  }, [sendCaps]);
+
+  const backCaps = useCallback((keys: CapsKey[]): boolean => {
+    const change: PlanChange = {};
+    for (const key of keys) change[key] = null;
+    return sendCaps(change);
+  }, [sendCaps]);
+
+  // Returns true when the reset was taken and the parent is busy with it; false when nothing was sent (a kept id
+  // blocks it, or no safe id could be made) and the child must free itself at once.
+  const sendReset = useCallback((id: string, retry = false): boolean => {
+    if (email === '' || laterClient?.resetCounter === undefined || resetBusyRef.current) return false;
+    const target = email;
+    const counter = id as ResetCounterKind;
+    resetCounterRef.current = counter;
+    const key = `reset|${target}|${id}`;
+    if (!retry && pending.get(key) !== null) {
+      setResetFailure({ text: PENDING_CHANGE_TEXT, retry: false });
+      return false;
+    }
+    let fresh: string | null = pending.get(key);
+    if (retry && fresh === null) {
+      setResetFailure({ text: RETRY_GONE_TEXT, retry: false });
+      return false;
+    }
+    if (fresh === null) {
+      try {
+        fresh = newId();
+      } catch {
+        setResetFailure({ text: ID_ERROR, retry: false });
+        return false;
+      }
+      pending.keep(key, fresh);
+    }
+    const sentId: string = fresh;
+    resetBusyRef.current = true;
+    setResetBusy(true);
+    setResetFailure(null);
+    setResetDone(null);
+    void (async () => {
+      const answer = await laterClient.resetCounter!({ email: target, counter, idempotencyId: sentId });
+      const current = target === shownEmail.current;
+      if (current) {
+        resetBusyRef.current = false;
+        setResetBusy(false);
+      }
+      if (answer.ok) {
+        pending.settle(key);
+        if (current) {
+          setResetDone(`${RESET_NAMES[counter]} is back to zero.`);
+          void loadSpend(target);
+        }
+        onChanged();
+        return;
+      }
+      if (answer.kind === 'gone') {
+        pending.settle(key);
+        if (current) {
+          // Keep the form and the choice for this opening; hide the part at the next one.
+          resetGoneAfterRef.current = true;
+          setResetFailure({ text: GONE_ACT_TEXT, retry: false });
+        }
+        return;
+      }
+      const keepId = answer.kind === 'network'
+        || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+      if (!keepId) pending.settle(key);
+      if (current) {
+        setResetFailure({
+          text: capsFailureText(answer),
+          retry: keepId && pending.get(key) !== null,
+        });
+      }
+    })();
+    return true;
+  }, [email, laterClient, loadSpend, newId, onChanged, pending]);
+
+  const retryReset = useCallback((): boolean => sendReset(resetCounterRef.current, true), [sendReset]);
 
   // PR 2a: the advocate's note. Like saveLimit and pause: one id per change, kept only while its answer is unknown.
   // The note text passed noteText before it is sent; the pending key holds only a fingerprint, never the text.
@@ -448,6 +893,41 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
   if (row === null) return null;
 
+  const spendEntry = spend !== null && spend.email === email ? spend.entry : null;
+  const capsDefaults = spend !== null && spend.email === email ? spend.defaults : null;
+  const largestCall = spend !== null && spend.email === email ? spend.largestCall : null;
+  const ownForEmail: Partial<PeriodPlan> = ownCaps !== null && ownCaps.email === email ? ownCaps.values : {};
+  // The cap in force for a new call: the advocate's own value (`advPlan`, or the `after` of the last save) over the
+  // relay's defaults (settings over built-in). The running period's snapshot is only the fallback for an older relay.
+  // Non-caps plan fields (microUsd, drafts, days) are ignored here.
+  const ownCapsSaved: Partial<CapsValues> | null = ownCaps !== null && ownCaps.email === email
+    ? capsPartOf(ownForEmail)
+    : capsOwnPlanOf(spendEntry);
+  const baseCaps: CapsValues = capsDefaults ?? capsValuesOf(spendEntry?.period?.plan ?? null);
+  const capsValues: CapsValues = {
+    perDocumentMicroUsd: ownCapsSaved?.perDocumentMicroUsd ?? baseCaps.perDocumentMicroUsd,
+    perHourMicroUsd: ownCapsSaved?.perHourMicroUsd ?? baseCaps.perHourMicroUsd,
+    perDayMicroUsd: ownCapsSaved?.perDayMicroUsd ?? baseCaps.perDayMicroUsd,
+    draftsPerDay: ownCapsSaved?.draftsPerDay ?? baseCaps.draftsPerDay,
+    autoRenew: ownCapsSaved?.autoRenew ?? baseCaps.autoRenew,
+  };
+  // The relay names the advocate's own plan fields (`ownPlan` from `advPlan`, or the `after` of the last save); an
+  // older relay sends neither and falls back to the period view's `own`. Without the fields nothing is claimed.
+  const periodOwn: readonly string[] = spendEntry?.period?.own ?? [];
+  const capsOwn: CapsKey[] = ownCapsSaved !== null
+    ? CAPS_KEYS.filter((key) => ownCapsSaved[key] !== undefined && ownCapsSaved[key] !== null)
+    : CAPS_KEYS.filter((key) => periodOwn.includes(key));
+  // Usage of the four reset counters is not in the drawer's answers: each counter shows its name alone.
+  const resetItems: ResetCounterItem[] = RESET_COUNTERS.map((id) => ({ id, name: RESET_NAMES[id] }));
+  // The card states the period in force, so only that period's own plan is shown, never a plan saved for the next one.
+  const cardBase = spendEntry?.period?.plan ?? null;
+  const cardPlan: CardPlan = {
+    microUsd: cardBase?.microUsd ?? PERIOD_DEFAULTS.microUsd,
+    drafts: cardBase?.drafts ?? PERIOD_DEFAULTS.drafts,
+    days: cardBase?.days ?? PERIOD_DEFAULTS.days,
+  };
+  const spendReady = spend !== null && spend.email === email;
+  const retryHistory = (): void => { if (email !== '') void loadHistory(email); };
   const hint = amountHint(kind);
   const refusedAfter = previewCurrent === null ? null : previewCurrent.refusedByAfter;
   const previewText = previewCurrent === null
@@ -467,7 +947,25 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         role="dialog"
         aria-label={`Advocate ${row.email}`}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') onClose();
+          if (event.key !== 'Escape') return;
+          // An open question (confirm box) takes the Escape: only one closes, the one that has the focus (else the
+          // last one opened), focus goes back to its button, and the drawer stays open with what was typed.
+          // Escape with no question open closes the drawer.
+          const questions = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
+          );
+          if (questions.length > 0) {
+            event.stopPropagation();
+            const focused = questions.find((q) => q.contains(document.activeElement));
+            const question = focused ?? questions[questions.length - 1];
+            if (question !== undefined) {
+              const cancel = Array.from(question.querySelectorAll('button'))
+                .find((button) => button.textContent?.trim() === 'Cancel');
+              if (cancel instanceof HTMLButtonElement) cancel.click();
+            }
+            return;
+          }
+          onClose();
         }}
       >
         <header className="admin-drawer__head">
@@ -475,12 +973,12 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           <button type="button" className="admin-drawer__close" aria-label="Close" onClick={onClose}>×</button>
         </header>
 
-        <section aria-labelledby="admin-drawer-counters">
-          <h3 id="admin-drawer-counters">Counters this period</h3>
+        <section aria-labelledby="admin-drawer-counters" className="admin-drawer__monthly">
+          <h3 id="admin-drawer-counters">Monthly counters</h3>
           <dl className="admin-drawer__counts">
             {KINDS.map((k) => (
               <div key={k} className="admin-drawer__count">
-                <dt>{kindLabel(k)}</dt>
+                <dt>{k === 'drafts' ? 'Shared monthly drafts:' : kindLabel(k)}</dt>
                 <dd>{countLine(k, row.counts[k].used, row.counts[k].limit, row.counts[k].bonus)}</dd>
               </div>
             ))}
@@ -528,6 +1026,63 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               <p className="admin-quiet" role="status">Loading…</p>
             ) : null}
           </section>
+        ) : null}
+
+        {laterClient?.renewPeriod !== undefined && !periodGone && spendReady ? (
+          <div className="admin-drawer__period">
+            <PeriodCard
+              key={`period-${email}`}
+              email={email}
+              period={periodInfoOf(spendEntry)}
+              plan={cardPlan}
+              autoRenew={spendEntry?.period?.plan.autoRenew ?? false}
+              busy={renewBusy}
+              error={renewError}
+              onRenew={renewCard}
+            />
+          </div>
+        ) : null}
+
+        {laterClient?.periodHistory !== undefined && !historyGone ? (
+          <PeriodHistory key={`history-${email}`} rows={historyRows ?? []} busy={historyBusy} error={historyError} onRetry={retryHistory} />
+        ) : null}
+
+        {laterClient?.setAdvocatePlan !== undefined && !capsGone && spendReady ? (
+          <>
+            <CapsForm
+              key={`caps-${email}`}
+              who={email}
+              values={capsValues}
+              defaults={capsDefaults}
+              own={capsOwn}
+              largestCallMicroUsd={largestCall}
+              busy={capsBusy}
+              error={capsFailure !== null && !capsFailure.retry ? capsFailure.text : null}
+              onSave={saveCaps}
+              onBackToDefault={backCaps}
+            />
+            {capsFailure !== null && capsFailure.retry ? (
+              <div className="admin-failure" role="alert">
+                <p className="admin-failure__text">{capsFailure.text}</p>
+                <button type="button" className="admin-btn" disabled={capsBusy} onClick={retryCaps}>
+                  Try again
+                </button>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+
+        {laterClient?.resetCounter !== undefined && !resetGone ? (
+          <ResetCounter
+            key={`reset-${email}`}
+            email={email}
+            counters={resetItems}
+            busy={resetBusy}
+            error={resetFailure !== null ? resetFailure.text : null}
+            done={resetDone}
+            onReset={(id) => sendReset(id)}
+            onRetry={resetFailure !== null && resetFailure.retry ? retryReset : undefined}
+          />
         ) : null}
 
         {laterClient?.setNote !== undefined ? (
@@ -654,7 +1209,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               <>
                 <RefusalHistory days={later.view.days} />
                 <section aria-labelledby="admin-override-title">
-                  <h3 id="admin-override-title">Limits</h3>
+                  <h3 id="admin-override-title">Extra for this month</h3>
                   <p className="admin-quiet">
                     {translate('en', 'admin.override.limits_line', {
                       factor: later.view.overrideMaxFactor, max: later.view.overrideAccountsMax,

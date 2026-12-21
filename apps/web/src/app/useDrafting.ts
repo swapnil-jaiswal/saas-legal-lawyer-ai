@@ -48,6 +48,8 @@ import type {
 // N5: a failed call is told in the advocate's words, from its code, never in the relay's own English.
 import { relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
+import { parseLimitStop } from '@arzi/core/limits';
+import type { LimitStop } from '@arzi/core/limits';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 
 const SECTION_FAILED = 'workspace.msg.section_failed';
@@ -258,6 +260,50 @@ const keptInstructions = new Map<string, Instructions>();
 /** Forgets every kept instruction. For tests and for a fresh session of the same page. */
 export const resetKeptInstructions = (): void => {
   keptInstructions.clear();
+};
+
+// A section refused by a drafting limit is reported here so the page shows its allowance banner instead of the
+// generic refusal line. The stop carries only the limit kind and its end, never a note or any draft text.
+type LimitStopListener = (stop: LimitStop) => void;
+const limitStopListeners = new Set<LimitStopListener>();
+
+/** Listens for the last LimitStop of a refused section; the returned function stops listening. */
+export const subscribeLimitStops = (listener: LimitStopListener): (() => void) => {
+  limitStopListeners.add(listener);
+  return () => {
+    limitStopListeners.delete(listener);
+  };
+};
+
+/** Reports a LimitStop to the page, from a refused section or from a test of the page around it. */
+export const publishLimitStop = (stop: LimitStop): void => {
+  for (const listener of Array.from(limitStopListeners)) listener(stop);
+};
+
+// A section drafted or revised successfully is reported here so a stop shown for an earlier section of the same
+// open draft can go away. It carries only the draft id, never a word of the draft.
+type SectionSuccessListener = (matterId: string) => void;
+const sectionSuccessListeners = new Set<SectionSuccessListener>();
+
+/** Listens for a section drafted or revised successfully; the returned function stops listening. */
+export const subscribeSectionSuccess = (listener: SectionSuccessListener): (() => void) => {
+  sectionSuccessListeners.add(listener);
+  return () => {
+    sectionSuccessListeners.delete(listener);
+  };
+};
+
+/** Reports a successful section to the page, from useDrafting or from a test of the page around it. */
+export const publishSectionSuccess = (matterId: string): void => {
+  for (const listener of Array.from(sectionSuccessListeners)) listener(matterId);
+};
+
+/** The stop carried by a limit_reached result, or null when the fields are absent or damaged. */
+const stopOfRefusal = (result: unknown): LimitStop | null => {
+  if (typeof result !== 'object' || result === null) return null;
+  const body = result as Record<string, unknown>;
+  const direct = parseLimitStop({ limit: body.limit, untilMs: body.untilMs });
+  return direct ?? parseLimitStop(body.stop);
 };
 
 export interface Drafting {
@@ -687,6 +733,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         return;
       }
       if (stopped()) return;
+      if (where !== 'gone') publishSectionSuccess(matterId);
       const last = calls.at(-1) ?? null;
       const added = last?.added === true;
       const removedCitations = citationsTakenOut(sending.basedOn, answer);
@@ -727,9 +774,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           ? { ...held, [sending.sectionId]: '' } : held));
       }
     } else if (!stopped()) {
-      // N5: the code decides the words, and the relay's own message is never shown. A section cut at the output limit
-      // is told in its own words, with the Try again button.
-      setFault(relayFault('model', sectionFaultCode(result.code, result.message)));
+      const stop = result.code === 'limit_reached' ? stopOfRefusal(result) : null;
+      if (stop !== null) {
+        // A limit stopped the call: the finished sections stay as they are and the banner tells the stop, not the
+        // generic refusal line.
+        setError(null);
+        setFault(null);
+        publishLimitStop(stop);
+      } else {
+        // N5: the code decides the words, and the relay's own message is never shown. A section cut at the output limit
+        // is told in its own words, with the Try again button.
+        setFault(relayFault('model', sectionFaultCode(result.code, result.message)));
+      }
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
     refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus]);

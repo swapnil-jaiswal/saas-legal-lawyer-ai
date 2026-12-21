@@ -149,15 +149,16 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     expect(result.ok && result.reservation).toMatchObject({ id: 'res-one', microUsd: 100_000, period: 1,
       paper: 'petition', atMs: NOW })
     // The counting modules are given the step's values, the paper of the call, the reserve and the stamped time.
+    // PLAN3 3b (C7): and the month figures for a switch-over (effective draftsPerMonth, drafts counted).
     expect(standIn.periodOnClaim).toHaveBeenCalledWith(values, A, { matterId: M1, paper: 'petition', max: 100_000 },
-      limits, NOW)
+      limits, NOW, { draftsPerMonth: 10, drafted: 0 })
     expect(standIn.spendOnClaim).toHaveBeenCalledWith(values, A, JAN, 'petition', 100_000, true)
   })
 
   it('a call without a paper counts as other, and a summary names no matter', () => {
     memoryLedger().claim({ kind: 'summaryReview', maxCostMicroUsd: 5_000 })
     expect(standIn.periodOnClaim).toHaveBeenCalledWith(expect.anything(), A,
-      { matterId: null, paper: 'other', max: 5_000 }, limits, NOW)
+      { matterId: null, paper: 'other', max: 5_000 }, limits, NOW, { draftsPerMonth: 10, drafted: 0 })
     expect(standIn.spendOnClaim).toHaveBeenCalledWith(expect.anything(), A, JAN, 'other', 5_000, true)
   })
 
@@ -174,8 +175,9 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     expect(l.data.get(`period:${A}`)).toBe('garbage')
     expect(l.data.get(`spend:${JAN}`)).toBe(100_000)
     if (r.result.ok) {
+      // PLAN3 3b (K12): the paper's id (the matter) and the claim time ride along.
       expect(r.result.reservation).toEqual({ id: 'res-1', kind: 'model', account: A, month: JAN, microUsd: 100_000,
-        paper: 'other', atMs: NOW })
+        paper: 'other', paperId: M1, atMs: NOW })
     }
     expect(l.data.get('reservation:res-1')).toMatchObject({ state: 'reserved', paper: 'other' })
     expect(l.data.get('reservation:res-1')).not.toHaveProperty('period')
@@ -183,13 +185,14 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     expect(standIn.spendOnClaim).toHaveBeenCalledWith(expect.anything(), A, JAN, 'other', 100_000, false)
   })
 
-  it('ledgerKeys names the keys read: claim 11, model settle 8, release 7, claimIk no day, ik settle 5, release 4', () => {
+  it('ledgerKeys names the keys read: claim 14 (3b caps), model settle 8, release 7, claimIk no day, ik settle 5, release 4', () => {
     const res: Reservation = { id: 'res-1', kind: 'model', account: A, month: JAN, microUsd: 1_000, period: 2,
       paper: 'summary' }
     const claimOp = timed({ op: 'claim' as const, account: A, month: JAN, need: draft(M1), limits, reservationId: 'r' })
-    expect(ledgerKeys(claimOp)).toHaveLength(11)
+    expect(ledgerKeys(claimOp)).toHaveLength(14)
     expect(ledgerKeys(claimOp)).toEqual(expect.arrayContaining([
       `period:${A}`, `periodPlan:${A}`, `spendBy:${JAN}:${A}`, `spendSplit:${JAN}`, `daysUsed:${JAN}:${A}`,
+      `paperCost:${A}:${M1}`, `throttle:${A}`, `limitHits:${A}`,
     ]))
     // An Indian Kanoon claim marks no day: the day used is marked at settle only.
     const ikClaimKeys = ledgerKeys(timed({ op: 'claimIk' as const, account: A, month: JAN, microUsd: 1, limits,

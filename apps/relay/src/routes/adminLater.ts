@@ -9,14 +9,27 @@ import { noteText } from '@arzi/core/adminNote'
 import { OVERRIDE_FIELDS } from '@arzi/core/apiAdminLater'
 import type { AdminSpendResponse } from '@arzi/core/period'
 import { monthKey } from '@arzi/core/quota'
+import { parsePrices } from '@arzi/core/prices'
 import { SHARED_LIMIT_NAMES } from '@arzi/core/apiAdminLimits'
 import type { AdminSetLimitResponse, SharedLimitName } from '@arzi/core/apiAdminLimits'
 import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
+import {
+  ADMIN_CAPS_PATHS,
+  parseRenewRequest, parseSetPlanRequest, parsePeriodHistoryRequest, parseCloseRequest, parseResetCounterRequest,
+} from '@arzi/core/limits'
+import type {
+  AdminCapsPath, AdminCloseResponse, AdminRenewResponse, AdminResetCounterResponse, AdminSetPlanResponse,
+  MoreRequestsResponse, PeriodHistoryResponse, PlanChange, ResetCounter,
+} from '@arzi/core/limits'
+import type { PeriodPlan } from '@arzi/core/period'
 import type {
   AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminPauseAllResponse, AdminRefusalsResponse,
   AdminSetNoteResponse, AdminSetOverrideResponse, AdvocateNote, LimitOverride,
 } from '@arzi/core/apiAdminLater'
 import type { Env } from '../env'
+import { parseModelConfig } from '../config'
+import { largestCallMicroUsdOf } from '../largestCall'
+import { parseModelsConfig } from '../modelsConfig'
 import type { AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
 import type { AdminLaterAct, AdminLaterLedger, AdminLaterRead } from '../signaturesAdminLater'
 import {
@@ -46,6 +59,56 @@ export type LaterBody =
   | { path: 'set-note'; email: string; text: string; idempotencyId: string }
   | { path: 'spend' }
 
+/** The checked body of each ADMIN_CAPS_PATHS path (core limits.ts parsers), or null (400 bad_request). */
+export type CapsBody =
+  | { path: 'renew-period'; email: string; idempotencyId: string; seenN: number; plan?: Partial<PeriodPlan>; save?: true }
+  | { path: 'set-advocate-plan'; email: string; idempotencyId: string; change: PlanChange }
+  | { path: 'period-history'; email: string }
+  | { path: 'more-requests' }
+  | { path: 'close-request'; email: string; idempotencyId: string }
+  | { path: 'reset-counter'; email: string; idempotencyId: string; counter: ResetCounter }
+
+export function parseCapsBody(path: AdminCapsPath, body: unknown): CapsBody | null {
+  switch (path) {
+    case 'renew-period': {
+      const req = parseRenewRequest(body)
+      if (req === null) return null
+      const email = req.email.toLowerCase()
+      return {
+        path: 'renew-period', email, idempotencyId: req.idempotencyId, seenN: req.seenN,
+        ...(req.plan === undefined ? {} : { plan: req.plan }),
+        ...(req.save === true ? { save: true as const } : {}),
+      }
+    }
+    case 'set-advocate-plan': {
+      const req = parseSetPlanRequest(body)
+      if (req === null) return null
+      return { path: 'set-advocate-plan', email: req.email.toLowerCase(), idempotencyId: req.idempotencyId, change: req.change }
+    }
+    case 'period-history': {
+      const req = parsePeriodHistoryRequest(body)
+      return req === null ? null : { path: 'period-history', email: req.email.toLowerCase() }
+    }
+    case 'more-requests':
+      return isRecord(body) && Object.keys(body).length === 0 ? { path: 'more-requests' } : null
+    case 'close-request': {
+      const req = parseCloseRequest(body)
+      return req === null
+        ? null
+        : { path: 'close-request', email: req.email.toLowerCase(), idempotencyId: req.idempotencyId }
+    }
+    case 'reset-counter': {
+      const req = parseResetCounterRequest(body)
+      return req === null
+        ? null
+        : {
+          path: 'reset-counter', email: req.email.toLowerCase(), idempotencyId: req.idempotencyId,
+          counter: req.counter,
+        }
+    }
+  }
+}
+
 /** Every address with an `allow:` or `bind:` key, lowercased and sorted, with its AdvocateRef: the same list the
  *  overview read is given (routes/admin.ts listAdvocateEmails/advocateRefs, kept local because this file owns the
  *  spend path). */
@@ -66,6 +129,59 @@ async function spendAdvocateRefs(kv: KVNamespace): Promise<AdvocateRef[]> {
   const refs: AdvocateRef[] = []
   for (const email of [...emails].sort()) refs.push(await advocateRef(kv, email))
   return refs
+}
+
+/** The output limits of the prompt records that can be read, for the largest-call bound (largestCall.ts). A missing
+ *  binding, a failed list or a damaged record leaves the list shorter and never throws. */
+async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<number[]> {
+  if (prompts === undefined) return []
+  const limits: number[] = []
+  try {
+    let cursor: string | undefined
+    for (;;) {
+      const page = cursor === undefined
+        ? await prompts.list({ prefix: 'prompt:' })
+        : await prompts.list({ prefix: 'prompt:', cursor })
+      for (const key of page.keys) {
+        let raw: string | null
+        try {
+          raw = await prompts.get(key.name, 'text')
+        } catch {
+          continue
+        }
+        if (typeof raw !== 'string') continue
+        try {
+          const record = JSON.parse(raw) as unknown
+          const value = isRecord(record) ? record.maxOutputTokens : undefined
+          if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) limits.push(value)
+        } catch {
+          // Damaged prompt record: no output limit from it.
+        }
+      }
+      if (page.list_complete) break
+      cursor = page.cursor
+    }
+  } catch {
+    // A failed list: the prompt output limits stay as far as they were read.
+  }
+  return limits
+}
+
+/** The largest reserve of one model call from this request's configuration, or null when a setting it needs is
+ *  missing or damaged (prices, ceilings, output limits, measured-request bound). Never throws. */
+async function largestCallOf(env: Env): Promise<number | null> {
+  let prices: ReturnType<typeof parsePrices> | null
+  try {
+    prices = parsePrices(env.PRICES_JSON ?? '')
+  } catch {
+    prices = null
+  }
+  return largestCallMicroUsdOf({
+    prices,
+    config: parseModelConfig(env.MODEL_CONFIG_JSON),
+    models: parseModelsConfig(env.MODELS_JSON),
+    promptOutputTokens: await promptOutputTokensOf(env.ARZI_PROMPTS),
+  })
 }
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
@@ -89,9 +205,10 @@ const limitValueOf = (value: unknown): number | null | undefined =>
   value === null ? null
     : typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 
-export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody | null {
+export function parseLaterBody(path: AdminLaterPath | AdminCapsPath, body: unknown): LaterBody | CapsBody | null {
+  if ((ADMIN_CAPS_PATHS as readonly string[]).includes(path)) return parseCapsBody(path as AdminCapsPath, body)
   if (!isRecord(body)) return null
-  switch (path) {
+  switch (path as AdminLaterPath) {
     case 'refusals': {
       if (!hasExactKeys(body, ['email'])) return null
       const email = emailOf(body.email)
@@ -165,10 +282,12 @@ const NOTHING_TO_RESTORE = 'Nothing to put back. Use the three switches one by o
  *  (adminLaterAct) with v1's body hash, idempotency and refusal mapping (no_session 404, rate_limited 429,
  *  bonus_cap_reached 409, bad_request 400, a rejected ledger 503). ledger null: 404. */
 export async function handleAdminLater(
-  req: Request, env: Env, deps: AdminRouteDeps & { laterLedger: AdminLaterLedger | null }, path: AdminLaterPath,
-  admin: AdminSessionClaim, body: unknown,
+  req: Request, env: Env, deps: AdminRouteDeps & { laterLedger: AdminLaterLedger | null },
+  path: AdminLaterPath | AdminCapsPath, admin: AdminSessionClaim, body: unknown,
 ): Promise<Response> {
-  void req
+  if ((ADMIN_CAPS_PATHS as readonly string[]).includes(path)) {
+    return handleAdminCaps(req, env, deps, path as AdminCapsPath, admin, body)
+  }
   const fail = (code: ErrorCode, message: string): Response =>
     deps.respond(ERROR_STATUS[code], { error: { code, message } })
   const refused = (reason: AdminRefused['reason']): Response => {
@@ -183,7 +302,7 @@ export async function handleAdminLater(
   // A checker that throws (never a plain text check's own failure) fails closed as a bad body, 400.
   let parsed: LaterBody | null
   try {
-    parsed = parseLaterBody(path, body)
+    parsed = parseLaterBody(path as AdminLaterPath, body) as LaterBody | null
   } catch {
     parsed = null
   }
@@ -224,13 +343,18 @@ export async function handleAdminLater(
   }
 
   if (parsed.path === 'spend') {
+    const limits = limitsAt(env, new Date(nowMs))
+    if (limits === null) return fail('internal', MESSAGES.internal)
     let advocates: AdvocateRef[]
     try {
       advocates = await spendAdvocateRefs(deps.kv)
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
     }
-    const read: AdminLaterRead = { view: 'spend', month: monthKey(new Date(nowMs)), advocates }
+    const read: AdminLaterRead = {
+      view: 'spend', month: monthKey(new Date(nowMs)), advocates, setting: limits.limits.draftPeriod,
+      largestCallMicroUsd: await largestCallOf(env),
+    }
     try {
       const answer = await ledger.read(session, nowMs, read)
       if (!answer.ok) return refused(answer.reason)
@@ -284,7 +408,7 @@ export async function handleAdminLater(
   }
 
   try {
-    const hash = await bodyHashOf(deps, path, body as Record<string, unknown>)
+    const hash = await bodyHashOf(deps, path as AdminLaterPath, body as Record<string, unknown>)
     const answer = await ledger.act(session, nowMs, parsed.idempotencyId, act, hash)
     if (!answer.ok) {
       // A resume with nothing remembered is the ledger's bad_request; only this act says what to do instead.
@@ -300,6 +424,115 @@ export async function handleAdminLater(
     if (parsed.path === 'pause-all') return deps.respond(200, value as AdminPauseAllResponse)
     if (parsed.path === 'set-note') return deps.respond(200, value as AdminSetNoteResponse)
     return deps.respond(200, value as AdminAnnounceResponse)
+  } catch {
+    return fail('upstream_unavailable', MESSAGES.upstream)
+  }
+}
+
+/** PLAN3 3b/3c admin caps paths (ADMIN_CAPS_PATHS, core limits.ts): renew-period, set-advocate-plan,
+ *  period-history, more-requests, close-request, reset-counter. Bad parse -> 400 bad_request; email not on the
+ *  allow list -> 400; an act that needs the bound account without one -> 400. */
+export async function handleAdminCaps(
+  req: Request, env: Env, deps: AdminRouteDeps & { laterLedger: AdminLaterLedger | null },
+  path: AdminCapsPath, admin: AdminSessionClaim, body: unknown,
+): Promise<Response> {
+  void req
+  const fail = (code: ErrorCode, message: string): Response =>
+    deps.respond(ERROR_STATUS[code], { error: { code, message } })
+  const refused = (reason: AdminRefused['reason']): Response => {
+    const [code, message] = REFUSAL[reason]
+    return fail(code, message)
+  }
+  const ledger = deps.laterLedger
+  if (ledger === null) return fail('not_found', MESSAGES.notFound)
+  const session = admin as AdminSessionClaim | null
+  if (session === null) return fail('not_found', MESSAGES.notFound)
+
+  let parsed: CapsBody | null
+  try {
+    parsed = parseCapsBody(path, body)
+  } catch {
+    parsed = null
+  }
+  if (parsed === null) return fail('bad_request', MESSAGES.badRequest)
+  const nowMs = deps.auth.nowMs()
+
+  if (parsed.path === 'more-requests') {
+    let advocates: AdvocateRef[]
+    try {
+      advocates = await spendAdvocateRefs(deps.kv)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    try {
+      const answer = await ledger.read(session, nowMs, { view: 'moreRequests', advocates })
+      if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
+      return deps.respond(200, answer.value as MoreRequestsResponse)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  let advocate: AdvocateRef
+  try {
+    advocate = await advocateRef(deps.kv, parsed.email)
+  } catch {
+    return fail('upstream_unavailable', MESSAGES.upstream)
+  }
+  if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
+
+  if (parsed.path === 'period-history') {
+    if (advocate.account === null) {
+      return deps.respond(200, { email: parsed.email, periods: [] } satisfies PeriodHistoryResponse)
+    }
+    try {
+      const answer = await ledger.read(session, nowMs, {
+        view: 'periodHistory', email: parsed.email, account: advocate.account,
+      })
+      if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
+      return deps.respond(200, answer.value as PeriodHistoryResponse)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
+  let act: AdminLaterAct
+  if (parsed.path === 'renew-period') {
+    if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
+    const limits = limitsAt(env, new Date(nowMs))
+    if (limits === null) return fail('internal', MESSAGES.internal)
+    act = {
+      act: 'renewPeriod', advocate: { ...advocate, account: advocate.account }, seenN: parsed.seenN,
+      ...(parsed.plan === undefined ? {} : { plan: parsed.plan }),
+      ...(parsed.save === true ? { save: true as const } : {}),
+      setting: limits.limits.draftPeriod,
+    }
+  } else if (parsed.path === 'set-advocate-plan') {
+    if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
+    const limits = limitsAt(env, new Date(nowMs))
+    if (limits === null) return fail('internal', MESSAGES.internal)
+    act = {
+      act: 'setAdvocatePlan', email: parsed.email, account: advocate.account, change: parsed.change,
+      setting: limits.limits.draftPeriod,
+    }
+  } else if (parsed.path === 'close-request') {
+    act = { act: 'closeRequest', email: parsed.email, account: advocate.account }
+  } else {
+    if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
+    act = { act: 'resetCounter', email: parsed.email, account: advocate.account, counter: parsed.counter }
+  }
+
+  try {
+    const hash = await bodyHashOf(deps, path as unknown as AdminLaterPath, body as Record<string, unknown>)
+    const answer = await ledger.act(session, nowMs, parsed.idempotencyId, act, hash)
+    if (!answer.ok) return refused(answer.reason)
+    await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
+    if (parsed.path === 'renew-period') return deps.respond(200, answer.value as AdminRenewResponse)
+    if (parsed.path === 'set-advocate-plan') return deps.respond(200, answer.value as AdminSetPlanResponse)
+    if (parsed.path === 'close-request') return deps.respond(200, answer.value as AdminCloseResponse)
+    return deps.respond(200, answer.value as AdminResetCounterResponse)
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
   }

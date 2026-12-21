@@ -1252,10 +1252,12 @@ describe('UsageLedgerDO daily sweep alarm', () => {
 
   // Decision (admin page v1, P3/P4; fix round AF2): the daily alarm also lists `audit:` rows and `adminDone:` records
   // (swept after 12 months) and the admin session keys `adminNonce:`, `adminRate:` and `adminAdds:` (swept with
-  // sweepAdmin). Decision (admin page LATER, AL-plan): it also lists the tally keys `refusals:` and `errors:` (swept
+  // Decision (admin page LATER, AL-plan): it also lists the tally keys `refusals:` and `errors:` (swept
   // with sweepTally after 14 and 30 days), while an override and the announcement are never listed or swept.
+  // Decision (PLAN3 3b): it also lists `paperCost:` (a paperCost key last used over 60 days ago, nothing reserved,
+  // is swept).
   // The ledger's usage keys (usage:, spend:, reservation:) are still never listed or deleted.
-  it('alarm() sweeps only grant:, sessions:, dictation:, the admin keys (audit:, adminDone:, adminNonce:, adminRate:, adminAdds:) and the tally keys (refusals:, errors:), leaves ledger keys alone and sets the next alarm while anything is left', async () => {
+  it('alarm() sweeps only grant:, sessions:, dictation:, the admin keys (audit:, adminDone:, adminNonce:, adminRate:, adminAdds:), the tally keys (refusals:, errors:) and paperCost:, leaves ledger keys alone and sets the next alarm while anything is left', async () => {
     const calls: string[] = []
     const alarms = { at: null as number | null, sets: [] as number[] }
     const data = new Map<string, string>()
@@ -1282,18 +1284,18 @@ describe('UsageLedgerDO daily sweep alarm', () => {
     await inst.alarm()
     const after = Date.now()
 
-    // The sweep touched only the grant, session, dictation, admin and tally prefixes and never even listed a ledger
-    // key (nor an override or the announcement).
+    // The sweep touched only the grant, session, dictation, admin, tally and paperCost prefixes and never even listed
+    // a ledger key (nor an override or the announcement).
     expect(calls.filter((one) => one.startsWith('list:')).sort()).toEqual([
       'list:adminAdds:', 'list:adminDone:', 'list:adminNonce:', 'list:adminRate:', 'list:audit:',
-      'list:' + DICTATION_KEY_PREFIX, 'list:errors:', 'list:' + GRANT_KEY_PREFIX, 'list:refusals:',
-      'list:' + SESSIONS_KEY_PREFIX,
+      'list:' + DICTATION_KEY_PREFIX, 'list:errors:', 'list:' + GRANT_KEY_PREFIX, 'list:moreReqDay:', 'list:paperCost:',
+      'list:refusals:', 'list:' + SESSIONS_KEY_PREFIX,
     ])
     for (const key of keysInCalls(calls)) {
       expect(key.startsWith(GRANT_KEY_PREFIX) || key.startsWith(SESSIONS_KEY_PREFIX)
         || key.startsWith(DICTATION_KEY_PREFIX) || key.startsWith('audit:') || key.startsWith('adminDone:')
         || key.startsWith('adminNonce:') || key.startsWith('adminRate:') || key.startsWith('adminAdds:')
-        || key.startsWith('refusals:') || key.startsWith('errors:')).toBe(true)
+        || key.startsWith('refusals:') || key.startsWith('errors:') || key.startsWith('paperCost:')).toBe(true)
     }
     expect(calls.some((one) => one.includes('override:') || one.includes('admin:announcement'))).toBe(false)
     expect(data.get('override:A')).toBe(overrideValue)

@@ -18,7 +18,10 @@
 // tally op instead overwrites an unreadable counter with a fresh one (a lost count never blocks a request).
 import type { Limits, MonthKey } from '@arzi/core/types'
 import type { ErrorCode } from '@arzi/core/api'
-import type { AdminSpendResponse } from '@arzi/core/period'
+import type {
+  AdminSpendResponse, DraftPeriodSetting, PeriodPlan, PeriodView,
+} from '@arzi/core/period'
+import type { MoreRequestsResponse, PeriodHistoryResponse, PlanChange, ResetCounter } from '@arzi/core/limits'
 import type { DictationLimits } from '@arzi/core/apiDictation'
 import type { AdminRefusalsResponse, AdvocateNote, ErrorDay, LimitOverride, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
 import type { SharedLimitName, SharedLimitState, StoredSharedLimits } from '@arzi/core/apiAdminLimits'
@@ -86,8 +89,17 @@ export type IsRefusalCode = (code: ErrorCode) => code is RefusalCode
 export type AdminLaterRead =
   | ({ view: 'refusals'; advocate: AdvocateRef } & AdminLimits)
   | { view: 'errors' }
-  /** PLAN3 3a spend read (ledgerAdminSpend.ts): the month's counts and dollars for every advocate on the list. */
-  | { view: 'spend'; month: MonthKey; advocates: AdvocateRef[] }
+  /** PLAN3 3a spend read (ledgerAdminSpend.ts): the month's counts and dollars for every advocate on the list.
+   *  PLAN3 3b: `setting` is the request's LIMITS_JSON draftPeriod; its rule ON/OFF is the answer's `ruleOn`. Older
+   *  callers leave it out (rule off). `largestCallMicroUsd` is the largest reserve of one model call, computed by
+   *  the route from its configured prices, input ceiling, output limit and measured-request bound; absent when the
+   *  settings it needs are missing or damaged, and the answer then leaves the field out. */
+  | { view: 'spend'; month: MonthKey; advocates: AdvocateRef[]; setting?: DraftPeriodSetting;
+    largestCallMicroUsd?: number | null }
+  /** PLAN3 3b period-history read: the account's closed periods, newest first (ledgerAdminPeriod.ts). */
+  | { view: 'periodHistory'; email: string; account: AccountId }
+  /** PLAN3 3c more-requests read: the open requests, oldest first, with the advocate's email (not the account). */
+  | { view: 'moreRequests'; advocates: AdvocateRef[] }
 export type AdminLaterAct =
   | ({ act: 'setOverride'; advocate: AdvocateRef & { account: AccountId }; override: LimitOverride } & AdminLimits)
   /** until: the end instant of the announcement (epoch ms, 23:59:59.999 IST of an allowed day); absent: until removed. */
@@ -100,11 +112,22 @@ export type AdminLaterAct =
   | { act: 'pauseAll'; paused: boolean }
   /** set-note (ledgerAdminNote.ts): text already passed noteText; '' removes the note. */
   | { act: 'setNote'; email: string; text: string }
+  /** renew-period (ledgerAdminPeriod.ts, PLAN3 3b): ends the running period and starts the next one. seenN: the n
+   *  of the allowance the page showed (0 when none); refused allowance_changed (409) when it is not the stored n. */
+  | { act: 'renewPeriod'; advocate: AdvocateRef & { account: AccountId }; seenN: number; plan?: Partial<PeriodPlan>;
+    save?: true; setting: DraftPeriodSetting | undefined }
+  /** set-advocate-plan (ledgerAdminPeriod.ts): change of the advocate's own plan values. */
+  | { act: 'setAdvocatePlan'; email: string; account: AccountId; change: PlanChange; setting: DraftPeriodSetting | undefined }
+  /** close-request (PLAN3 3c): closes an open request for more; account null: an address with no bound account. */
+  | { act: 'closeRequest'; email: string; account: AccountId | null }
+  /** reset-counter (PLAN3 3c): sets one of the rolling counters back to zero. */
+  | { act: 'resetCounter'; email: string; account: AccountId; counter: ResetCounter }
 /** Audit rows for the new acts use AuditRow with action 'set-override' (email set, amount null), 'announce'
  *  (email, service, kind and paused null: the text itself is not copied into the audit; amount holds the end instant
  *  when an end date was set, else null) or 'set-limit' (email, kind and paused null; service = the limit name;
  *  amount = the new effective value). */
 export type AdminLaterAuditAction = 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
+  | 'renew-period' | 'set-advocate-plan' | 'close-request' | 'reset-counter'
 
 /** ledgerAdminLimits.ts (S4): the value checks and the writes of the setSharedLimit act. `writes` already holds the
  *  gate's and the rate check's writes; a refusal returns an empty writes map (nothing stored, not even a rate count). */
@@ -131,10 +154,12 @@ export type AdminLaterOp =
 export interface AdminLaterResults {
   /** pinnedNow (fix round AF-3, DeepSeek LOW 1): true only on the ok answer of the call where the DO itself wrote
    *  adminOwner:<email> (same rule as v1's stampPinned); absent on every other answer. */
-  adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] } | AdminSpendResponse; pinnedNow?: boolean } | AdminRefused
+  adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] } | AdminSpendResponse
+    | PeriodHistoryResponse | MoreRequestsResponse; pinnedNow?: boolean } | AdminRefused
   /** value: for set-limit, the SharedLimitState objects { value, stored } (never a bare number, risk R1). */
   adminLaterAct: {
-    ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote>; kvStep: KvStep; pinnedNow?: boolean
+    ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote
+      | PeriodView | Partial<PeriodPlan> | number | null>; kvStep: KvStep; pinnedNow?: boolean
   } | AdminRefused
   noteOutcome: null
   /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). shared:

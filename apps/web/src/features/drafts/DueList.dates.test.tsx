@@ -216,7 +216,8 @@ describe('Due Dates sheet: nothing typed is lost', () => {
       const row = screen.getByRole('button', { name: title }).closest('li')!;
       const change = within(row).getByRole('button', { name: 'Change dates' });
       expect(change).toHaveAccessibleDescription(title);
-      expect(change.style.minHeight).toBe('44px');
+      // Item 6 (changed on purpose): 44 px on a laptop, 48 px on a phone (--tap-min).
+      expect(change.style.minHeight).toBe('var(--tap-min, 44px)');
       await userEvent.click(change);
       const sheet = screen.getByRole('dialog', { name: `Dates: ${title}` });
       expect(within(sheet).getByLabelText(/^Due date/)).toHaveValue(due);
@@ -265,7 +266,8 @@ describe('Due Dates held above the view switch: Back and a move away lose nothin
     const rowButton = within(sectionOf('No date set')).getByRole('button', { name: ROW_NOT_SAVED });
     expect(rowButton).toHaveAccessibleDescription(`Invented undated plea ${ROW_NOT_SAVED_SENTENCE}`);
     expect(rowButton).toHaveTextContent(/^Not saved$/);
-    expect(rowButton.style.minHeight).toBe('44px');
+    // Item 6 (changed on purpose): 44 px on a laptop, 48 px on a phone (--tap-min).
+    expect(rowButton.style.minHeight).toBe('var(--tap-min, 44px)');
     expect(within(sectionOf('No date set')).queryByRole('button', { name: 'Add date' })).toBeNull();
 
     await userEvent.click(rowButton);

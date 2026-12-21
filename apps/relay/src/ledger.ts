@@ -8,6 +8,7 @@ import type {
 } from './signatures'
 import type { MonthKey, UsageRecord } from '@arzi/core/types'
 import type { PaperKey } from '@arzi/core/period'
+import { planOf } from '@arzi/core/period'
 import { emptyUsage, evaluateQuota, ikSpendCheck, ikTotalSpendFits } from '@arzi/core/quota'
 import { PAUSE_KEY, bonusKey, effectiveLimits, pausedFor, readMonthBonus } from './ledgerBonus'
 import { applyOverride, overrideKey, overridesIgnored, readOverride } from './ledgerOverride'
@@ -20,6 +21,8 @@ import {
   periodOnSettle,
   periodPlanKey,
 } from './ledgerPeriod'
+import { capsKeys, capsOnClaim, capsOnRelease, capsOnSettle, paperCostKey } from './ledgerCaps'
+import type { CapsResRef } from './ledgerCaps'
 import {
   daysUsedKey,
   markDayUsed,
@@ -78,7 +81,8 @@ interface LiveReservation {
   /** PLAN3 K8: n of the period charged (absent = none) and the paper the call was for (absent = 'other'). */
   period?: number
   paper?: PaperKey
-  /** The clock of the claim (absent on a reservation written before it). */
+  /** PLAN3 3b (K12): the paper's id for paperCost and the claim time for the hour slot and the day (absent = none). */
+  paperId?: string
   atMs?: number
 }
 
@@ -102,6 +106,56 @@ function mergeCounting(writes: Map<string, unknown>, counting: () => Map<string,
     return
   }
   for (const [key, value] of added) writes.set(key, value)
+}
+
+/** PLAN3 3b (W3): the period and the cap writes of one step name disjoint keys. A key written by both would let one
+ *  overwrite the other's count, so it is a bug, never a silent merge. */
+export function mergeDisjoint(into: Map<string, unknown>, from: ReadonlyMap<string, unknown>,
+  other: ReadonlyMap<string, unknown>): void {
+  for (const [key, value] of from) {
+    if (other.has(key)) throw new Error(`usage ledger step writes one key twice: ${key}`)
+    into.set(key, value)
+  }
+}
+
+/** The draftPeriod rule of the limits given: 'off' unless the setting says 'on'. */
+export const ruleOf = (limits: { draftPeriod?: { rule?: unknown } }): 'off' | 'on' =>
+  limits.draftPeriod?.rule === 'on' ? 'on' : 'off'
+
+/**
+ * The paper a model claim is charged to (K8): its matter for a draft; a summary or review names no paper, so its
+ * reservationId is used. That gives each of its calls a fresh (empty) paper state for the per-document cap check
+ * (its single call is still held to that cap), and claim writes no paperCost key for it (see paperIdOf's caller), so
+ * nothing piles up. Settle and release of such a reservation find no key and touch none, exactly as an old
+ * reservation of this kind does.
+ */
+const paperIdOf = (need: { kind: string; matterId?: string }, reservationId: string): string =>
+  need.kind === 'draft' && typeof need.matterId === 'string' ? need.matterId : reservationId
+
+/** The cap part of a reservation (K12): without paperId and atMs the cap keys are not touched. */
+const capsRefOf = (stored: LiveReservation): CapsResRef => ({
+  account: stored.account, microUsd: stored.microUsd, matterId: stored.matterId,
+  ...(stored.paperId === undefined ? {} : { paperId: stored.paperId }),
+  ...(stored.atMs === undefined ? {} : { atMs: stored.atMs }),
+})
+
+/** The period writes of a settle or release and its cap writes as one map; a key named by both throws. Each half that
+ *  cannot read its key is left alone and the other still goes out (on a settle or release these keys only count). */
+export function periodAndCaps(period: () => Map<string, unknown>, caps: () => Map<string, unknown>):
+  Map<string, unknown> {
+  const attempt = (step: () => Map<string, unknown>): Map<string, unknown> => {
+    try {
+      return step()
+    } catch {
+      return new Map()
+    }
+  }
+  const periodWrites = attempt(period)
+  const capWrites = attempt(caps)
+  const out = new Map<string, unknown>()
+  mergeDisjoint(out, periodWrites, capWrites)
+  mergeDisjoint(out, capWrites, periodWrites)
+  return out
 }
 
 /** What is known about a reservation id: nothing, a live one, or one that was used up already. */
@@ -236,7 +290,7 @@ function readReservation(values: ReadonlyMap<string, unknown>, id: string): Stor
   if (!isRecord(raw)) throw unreadable(key)
   if (raw.state === 'settled' || raw.state === 'released') return { state: raw.state }
   if (raw.state !== 'reserved') throw unreadable(key)
-  const { kind, account, month, microUsd, matterId, countedUnit, period, paper, atMs } = raw
+  const { kind, account, month, microUsd, matterId, countedUnit, period, paper, paperId, atMs } = raw
   if (kind !== 'model' && kind !== 'ik') throw unreadable(key)
   if (typeof account !== 'string' || typeof month !== 'string') throw unreadable(key)
   if (!isAmount(microUsd)) throw unreadable(key)
@@ -246,12 +300,14 @@ function readReservation(values: ReadonlyMap<string, unknown>, id: string): Stor
   // well formed, never read as a default.
   if (period !== undefined && (!isAmount(period) || period < 1)) throw unreadable(key)
   if (paper !== undefined && typeof paper !== 'string') throw unreadable(key)
-  // The claim's clock: optional on an older reservation, a whole non-negative number when present.
+  // PLAN3 3b (K12): absent on a reservation written before 3b; present they must be well formed.
+  if (paperId !== undefined && (typeof paperId !== 'string' || paperId.length === 0)) throw unreadable(key)
   if (atMs !== undefined && !isAmount(atMs)) throw unreadable(key)
   return {
     state: 'reserved', kind, account, month, microUsd, matterId, countedUnit,
     ...(period !== undefined ? { period } : {}),
     ...(paper !== undefined ? { paper } : {}),
+    ...(paperId !== undefined ? { paperId } : {}),
     ...(atMs !== undefined ? { atMs } : {}),
   }
 }
@@ -263,6 +319,7 @@ function isTheSameReservation(stored: StoredReservation | null, passed: Reservat
     stored.account !== passed.account || stored.month !== passed.month || stored.microUsd !== passed.microUsd) return false
   if (passed.period !== undefined && stored.period !== passed.period) return false
   if (passed.paper !== undefined && stored.paper !== passed.paper) return false
+  if (passed.paperId !== undefined && stored.paperId !== passed.paperId) return false
   if (passed.atMs !== undefined && stored.atMs !== passed.atMs) return false
   return true
 }
@@ -322,13 +379,16 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
   // which removes the flag that says the admin is off.
   const effLimits = effectiveLimits(applyOverride(withSharedLimits(limits, values), override), bonus)
 
+  const rule = ruleOf(limits)
   const decision = evaluateQuota({
     kind: need.kind,
     matterId: need.kind === 'draft' ? need.matterId : undefined,
     // The tenth and the eleventh draft at once: a running call's place counts like a counted draft, so two calls
     // can never pass the allowance between them.
     record: withPlaces(before),
-    limits: effLimits,
+    // PLAN3 3b (C9): with the rule on the period decides drafting; draftsPerMonth (override, bonus) no longer refuses
+    // a draft. Summaries and reviews keep their month allowance.
+    limits: rule === 'on' && need.kind === 'draft' ? { ...effLimits, draftsPerMonth: Number.MAX_SAFE_INTEGER } : effLimits,
   })
   if (!decision.ok) {
     // evaluateQuota only refuses for the quota; the ceiling is decided below, after the quota has passed.
@@ -358,18 +418,48 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
   const writes = new Map<string, unknown>()
   writes.set(usageKey(account, month), after)
   writes.set(spendKey(month), total)
-  // PLAN3 3a (M1): the same step counts the period and the advocate's spend and paper. These keys only count: a
-  // damaged stored value in one of them leaves that key alone and the claim goes on (COMMON3).
+  // PLAN3 3a (M1): the same step counts the period and the advocate's spend and paper.
+  // PLAN3 3b (W3): then the caps. With the rule off a damaged period or cap key is left alone and the claim goes on
+  // as today; with the rule on it reaches the caller (503): a damaged limit never lifts a limit.
   const paper: PaperKey = typeof need.paper === 'string' ? need.paper : 'other'
   const nowMs = nowMsOf(op)
+  const paperId = paperIdOf(need, reservationId)
+  const monthFigures = { draftsPerMonth: effLimits.draftsPerMonth, drafted: before.draftMatterIds.length }
   let periodN: number | null = null
+  let periodWrites: Map<string, unknown> = new Map()
+  let capsWrites: Map<string, unknown> = new Map()
+  let period: ReturnType<typeof periodOnClaim> | null = null
   try {
-    const period = periodOnClaim(values, account, { matterId, paper, max }, limits, nowMs)
+    period = periodOnClaim(values, account, { matterId, paper, max }, limits, nowMs, monthFigures)
     periodN = period.n
-    for (const [key, value] of period.writes) writes.set(key, value)
-  } catch {
-    // An unreadable counting key: left alone, the claim goes on and no period is charged.
+    periodWrites = period.writes
+  } catch (error) {
+    if (rule === 'on') throw error
+    // Rule off: an unreadable counting key is left alone, the claim goes on and no period is charged.
   }
+  try {
+    // The plan periodOnClaim used (its period ends over the plan in force), never a second read of the plan. With
+    // the rule off a period that could not be read gives no period part and the plan of the settings.
+    const plan = period !== null ? period.plan : planOf(limits.draftPeriod, undefined)
+    const caps = capsOnClaim(values, account, { maxMicroUsd: max, matterId, paperId }, plan, rule,
+      period !== null ? period.caps : null, nowMs)
+    if (caps.stop !== null) {
+      // A refused claim writes only limitHits: no usage, spend, period, roll or renewal (C1).
+      return { result: { ok: false, reason: 'limit_reached', stop: caps.stop, record: publicRecord(before) },
+        writes: caps.writes }
+    }
+    capsWrites = caps.writes
+  } catch (error) {
+    if (rule === 'on') throw error
+    // Rule off: a damaged paperCost or throttle key is left alone (dry run only).
+  }
+  // A summary or review names no paper (paperIdOf): one call would be a paper of its own and its paperCost key would
+  // pile up one per call. The call was still checked against the document cap on a fresh paper state above; no
+  // paperCost key is written for it. Its reservation keeps paperId = reservationId, so settle and release find no
+  // paperCost key and touch none (as for any old reservation of this kind).
+  if (need.kind !== 'draft') capsWrites.delete(paperCostKey(account, paperId))
+  mergeDisjoint(writes, periodWrites, capsWrites)
+  mergeDisjoint(writes, capsWrites, periodWrites)
   // A call that had no period (periodN null) counts its money as outside a period in spendBy.
   mergeCounting(writes, () => spendOnClaim(values, account, month, paper, max, periodN !== null))
   writes.set(reservationKey(reservationId), {
@@ -384,13 +474,14 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
     countedUnit: decision.countsNew,
     ...(periodN === null ? {} : { period: periodN }),
     paper,
+    paperId,
     atMs: nowMs,
   })
   return {
     result: {
       ok: true,
       reservation: { id: reservationId, kind: 'model', account, month, microUsd: max,
-        ...(periodN === null ? {} : { period: periodN }), paper, atMs: nowMs },
+        ...(periodN === null ? {} : { period: periodN }), paper, paperId, atMs: nowMs },
       countsNew: decision.countsNew,
       record: publicRecord(after),
     },
@@ -498,7 +589,8 @@ function settle(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op
     const periodRes = { account: stored.account, microUsd: stored.microUsd, matterId: stored.matterId, paper,
       ...(stored.period === undefined ? {} : { period: stored.period }),
       ...(stored.atMs === undefined ? {} : { atMs: stored.atMs }) }
-    mergeCounting(writes, () => periodOnSettle(values, periodRes, actual, failed, nowMs))
+    mergeCounting(writes, () => periodAndCaps(() => periodOnSettle(values, periodRes, actual, failed, nowMs),
+      () => capsOnSettle(values, capsRefOf(stored), actual, failed, nowMs)))
     mergeCounting(writes, () => spendOnSettle(values, stored.account, stored.month, paper, stored.microUsd, actual, nowMs,
       stored.period !== undefined))
     // L2: a failed call is not a day of use (the document path's rule); its money is still counted above.
@@ -559,7 +651,8 @@ function release(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
       paper: stored.paper, ...(stored.period === undefined ? {} : { period: stored.period }),
       ...(stored.atMs === undefined ? {} : { atMs: stored.atMs }) }
     const nowMs = nowMsOf(op)
-    mergeCounting(writes, () => periodOnRelease(values, periodRes, nowMs))
+    mergeCounting(writes, () => periodAndCaps(() => periodOnRelease(values, periodRes, nowMs),
+      () => capsOnRelease(values, capsRefOf(stored), nowMs)))
     mergeCounting(writes, () => spendOnRelease(values, stored.account, stored.month, stored.paper ?? 'other',
       stored.microUsd, stored.period !== undefined))
   }
@@ -618,11 +711,13 @@ export const ledgerKeys: LedgerKeys = (op) => {
       // Admin page v1 (P1): the month's bonus and the owner's pause are read beside the account record and the
       // month spend, so a paused claim refuses and a bonus raises the account's limits in the very same step.
       // PLAN3 3a (M15): the period, the advocate's own plan, the month's spend for the advocate and its split, and
-      // the days used are read in the same step: 6 + 5 = 11 keys.
+      // the days used are read in the same step: 6 + 5 = 11 keys. PLAN3 3b (C10): periodPlanKey is
+      // `advPlan:<account>`, and the paper's cost, the throttle and the limit hits make 14.
       return [usageKey(op.account, op.month), spendKey(op.month), bonusKey(op.month, op.account), PAUSE_KEY,
         overrideKey(op.account), SHARED_LIMITS_KEY,
         ...countingKeys(() => [periodKey(op.account), periodPlanKey(op.account),
-          spendByKey(op.month, op.account), spendSplitKey(op.month), daysUsedKey(op.month, op.account)])]
+          spendByKey(op.month, op.account), spendSplitKey(op.month), daysUsedKey(op.month, op.account),
+          ...capsKeys(op.account, paperIdOf(op.need, op.reservationId))])]
     case 'claimIk':
       // Indian Kanoon spend is capped per account and over all accounts together, and is never part of the month's
       // model spend. The account's own record, the month's total and the month's account records are read in the same
@@ -654,7 +749,9 @@ export const ledgerKeys: LedgerKeys = (op) => {
         ...countingKeys(() => [periodKey(reservation.account),
           ...(reservation.period === undefined ? [] : [periodHistKey(reservation.account, reservation.period)]),
           spendByKey(reservation.month, reservation.account), spendSplitKey(reservation.month),
-          ...(op.op === 'settle' ? [daysUsedKey(reservation.month, reservation.account)] : [])]),
+          ...(op.op === 'settle' ? [daysUsedKey(reservation.month, reservation.account)] : []),
+          // PLAN3 3b (C10): the cap keys of a reservation that names its paper (3 more: settle 11, release 10).
+          ...(typeof reservation.paperId === 'string' ? capsKeys(reservation.account, reservation.paperId) : [])]),
       ]
     }
   }

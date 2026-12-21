@@ -67,6 +67,23 @@ describe('outside a period: the money of calls that had no period is counted dir
     expect(readSpendBy(values, JAN, A).outsideMicroUsd).toBe(40)
   })
 
+  it('settle of a call claimed before outsideMicroUsd existed clamps the subtraction at zero (never drops the update)', () => {
+    // The record has no outsideMicroUsd (read as 0) and holds the 400000 reserve of the open call.
+    const old = { microUsd: 400_000, settledMicroUsd: 0, calls: 0, papers: { petition: { calls: 0, microUsd: 400_000 } } }
+    let values: ReadonlyMap<string, unknown> = new Map([[spendByKey(JAN, A), old]])
+    const writes = spendOnSettle(values, A, JAN, 'petition', 400_000, 50_000, ist(2030, 1, 15), false)
+    expect(writes.has(spendByKey(JAN, A))).toBe(true)
+    values = run(values, writes)
+    expect(readSpendBy(values, JAN, A)).toEqual({
+      microUsd: 50_000, settledMicroUsd: 50_000, calls: 1,
+      papers: { petition: { calls: 1, microUsd: 50_000 } }, outsideMicroUsd: 50_000,
+    })
+    // A partial outside figure smaller than the reserve clamps at zero too.
+    const partial = new Map<string, unknown>([[spendByKey(JAN, A), { ...old, outsideMicroUsd: 100_000 }]])
+    const after = run(partial, spendOnSettle(partial, A, JAN, 'petition', 400_000, 50_000, ist(2030, 1, 15), false))
+    expect(readSpendBy(after, JAN, A).outsideMicroUsd).toBe(50_000)
+  })
+
   it('a call inside a period moves outsideMicroUsd not at all', () => {
     const now = ist(2030, 1, 15, 12)
     let values: ReadonlyMap<string, unknown> = new Map()

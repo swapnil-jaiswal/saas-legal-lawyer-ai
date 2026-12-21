@@ -1,26 +1,10 @@
 // PLAN3 3a, piece A7: the admin Spending read (ledgerAdminSpend.ts) and its 'spend' read op in ledgerAdminLater.ts.
-// Piece A1 (ledgerPeriod.ts) and A2 (ledgerSpendBy.ts) are built by others: the agreed signatures are stood in for
-// here (plain reads of the documented keys), and go away when those pieces land.
-import { describe, expect, it, vi } from 'vitest'
-import type { PeriodRecord, PeriodPlan } from '@arzi/core/period'
+// Real ledgerPeriod / ledgerSpendBy readers (the stand-ins of 3a are gone).
+import { describe, expect, it } from 'vitest'
+import type { AdminSpendResponse, PeriodRecord, PeriodPlan } from '@arzi/core/period'
 import { daysSince } from '@arzi/core/periodFigures'
 import type { AdminSessionClaim, AdvocateRef } from './signaturesAdmin'
 import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
-
-vi.mock('./ledgerSpendBy', () => ({
-  spendByKey: (month: string, account: string) => `spendBy:${month}:${account}`,
-  spendSplitKey: (month: string) => `spendSplit:${month}`,
-  daysUsedKey: (month: string, account: string) => `daysUsed:${month}:${account}`,
-  readSpendBy: (values: ReadonlyMap<string, unknown>, month: string, account: string) =>
-    values.get(`spendBy:${month}:${account}`) ?? { microUsd: 0, settledMicroUsd: 0, calls: 0, papers: {}, outsideMicroUsd: 0 },
-  readSpendSplit: (values: ReadonlyMap<string, unknown>, month: string) => values.get(`spendSplit:${month}`) ?? null,
-}))
-vi.mock('./ledgerPeriod', () => ({
-  periodKey: (account: string) => `period:${account}`,
-  periodHistKey: (account: string, n: number) => `periodHist:${account}:${n}`,
-  periodPlanKey: (account: string) => `periodPlan:${account}`,
-  readPeriod: (values: ReadonlyMap<string, unknown>, account: string) => values.get(`period:${account}`) ?? null,
-}))
 
 import { readSpend, spendReadKeys, type SpendRead } from './ledgerAdminSpend'
 import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
@@ -81,19 +65,22 @@ describe('spendReadKeys', () => {
     const keys = spendReadKeys({ month: MONTH, advocates: ADVOCATES, nowMs: NOW })
     expect(keys).toEqual([
       `spend:${MONTH}`, `spendSplit:${MONTH}`, `ikAccounts:${MONTH}`,
-      `spendBy:${MONTH}:sub-1`, 'period:sub-1', `spendBy:${MONTH}:sub-2`, 'period:sub-2',
+      `spendBy:${MONTH}:sub-1`, 'period:sub-1', 'limitHits:sub-1', 'advPlan:sub-1',
+      `spendBy:${MONTH}:sub-2`, 'period:sub-2', 'limitHits:sub-2', 'advPlan:sub-2',
     ])
     // The same account mentioned twice reads its keys once.
     const twice = spendReadKeys({ month: MONTH, advocates: [ADVOCATES[0]!, ADVOCATES[0]!], nowMs: NOW })
-    expect(twice).toHaveLength(5)
+    expect(twice).toHaveLength(7)
   })
 
-  it('100 advocates: 3 + 2 x 100 keys, all invented and distinct', () => {
+  it('100 advocates: 3 + 4 x 100 keys, all invented and distinct', () => {
     const many: AdvocateRef[] = Array.from({ length: 100 }, (_, i) => refOf('adv' + i + '@' + 'example.com', 'sub-' + i))
     const keys = spendReadKeys({ month: MONTH, advocates: many, nowMs: NOW })
-    expect(keys).toHaveLength(3 + 2 * 100)
+    expect(keys).toHaveLength(3 + 4 * 100)
     expect(new Set(keys).size).toBe(keys.length)
     expect(keys).toContain('period:sub-99')
+    expect(keys).toContain('limitHits:sub-0')
+    expect(keys).toContain('advPlan:sub-99')
     expect(keys).toContain(`spendBy:${MONTH}:sub-0`)
   })
 })
@@ -124,7 +111,7 @@ describe('readSpend', () => {
     expect(a1.period).toEqual({
       n: 1, startMs: Date.UTC(2030, 0, 2), endsMs: Date.UTC(2030, 0, 2) + 30 * 86_400_000, enforced: false,
       plan: PLAN, spentMicroUsd: 600, settledMicroUsd: 550, calls: 3, drafts: 5, usedDays: 3,
-      endedMs: null, endedBy: null,
+      endedMs: null, endedBy: null, renewedBy: null, own: [],
     })
     expect(a1.outsideMicroUsd).toBe(0) // the period began this month and holds all 600
     // Average per draft counts draft papers only: petition 300 / 5 drafts.
@@ -228,6 +215,45 @@ describe('readSpend', () => {
     expect(out.periods.every((row) => row.period === null)).toBe(true)
   })
 
+  it('the period line carries renewedBy and the own plan fields of the advocate advPlan record', () => {
+    const values = seed()
+    values.set('period:sub-1', periodOf({ renewedBy: 'auto' }))
+    values.set('advPlan:sub-1', { v: 1, drafts: 5, autoRenew: true })
+    const out = readSpend(values, { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW })
+    expect(out.periods[0]!.period).toMatchObject({ renewedBy: 'auto', own: ['drafts', 'autoRenew'] })
+    // A damaged advPlan names the advocate and leaves the own list empty; the period itself is shown.
+    const damaged = seed()
+    damaged.set('advPlan:sub-1', { v: 1, zqExtra: 1 })
+    const bad = readSpend(damaged, { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW })
+    expect(bad.unreadable.emails).toEqual([A1])
+    expect(bad.periods[0]!.period).toMatchObject({ n: 1, own: [] })
+  })
+
+  it('the spend answer carries the relay defaults and each advocate ownPlan, none when advPlan is damaged', () => {
+    const values = seed()
+    values.set('advPlan:sub-1', { v: 1, perDayMicroUsd: 9_000_000, autoRenew: true })
+    const out = readSpend(values, {
+      month: MONTH, advocates: ADVOCATES, nowMs: NOW, setting: { perDayMicroUsd: 9_000_000 },
+    })
+    // defaults = LIMITS_JSON draftPeriod over the built-in defaults (settings over built-in).
+    expect(out.defaults).toMatchObject({ perDayMicroUsd: 9_000_000, draftsPerDay: 10, perDocumentMicroUsd: 3_000_000 })
+    expect(out.periods[0]!.ownPlan).toEqual({ perDayMicroUsd: 9_000_000, autoRenew: true })
+    expect(out.periods[1]!.ownPlan).toEqual({})
+    // An unbound advocate has no advPlan record: no ownPlan.
+    expect(out.periods[2]!.ownPlan).toBeUndefined()
+    // Without a setting the defaults are the built-in ones.
+    expect(readSpend(seed(), { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW }).defaults)
+      .toMatchObject({ perDayMicroUsd: 6_000_000, draftsPerDay: 10 })
+
+    const damaged = seed()
+    damaged.set('advPlan:sub-1', { v: 1, zqExtra: 1 })
+    const bad = readSpend(damaged, { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW })
+    expect(bad.unreadable.emails).toEqual([A1])
+    expect(bad.periods[0]!.ownPlan).toBeUndefined()
+    expect('ownPlan' in bad.periods[0]!).toBe(false)
+    expect(bad.defaults).toBeDefined()
+  })
+
   it('holds no matter id, document id or title', () => {
     const values = seed()
     const matterId = 'matter-7f3a-title-secret'
@@ -241,6 +267,55 @@ describe('readSpend', () => {
     values.set(`doc:${MONTH}:sub-1:${docId}`, { title, text: 'private client text' })
     const json = JSON.stringify(readSpend(values, { month: MONTH, advocates: ADVOCATES, nowMs: NOW }))
     for (const banned of [matterId, docId, title, 'private client text']) expect(json).not.toContain(banned)
+  })
+
+  it('limit hits of the listed advocates: newest first, dry flag kept, ruleOn from the read', () => {
+    const values = seed()
+    values.set('limitHits:sub-1', {
+      paper_dollars: { n: 2, lastMs: NOW - 1000, dry: true },
+      hour_dollars: { n: 1, lastMs: NOW + 5000, dry: false },
+    })
+    values.set('limitHits:sub-2', { day_drafts: { n: 4, lastMs: NOW, dry: true } })
+    const off = readSpend(values, { month: MONTH, advocates: ADVOCATES, nowMs: NOW })
+    expect(off.ruleOn).toBe(false)
+    expect(off.limitHits).toEqual([
+      { email: A1, limit: 'hour_dollars', count: 1, lastMs: NOW + 5000, dry: false },
+      { email: A2, limit: 'day_drafts', count: 4, lastMs: NOW, dry: true },
+      { email: A1, limit: 'paper_dollars', count: 2, lastMs: NOW - 1000, dry: true },
+    ])
+    const on = readSpend(values, { month: MONTH, advocates: ADVOCATES, nowMs: NOW, ruleOn: true })
+    expect(on.ruleOn).toBe(true)
+    expect(on.limitHits).toEqual(off.limitHits)
+    // A stored limitHits of an advocate not listed is not read.
+    const one = readSpend(values, { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW })
+    expect(one.limitHits?.every((row) => row.email === A1)).toBe(true)
+    // Nothing stored: no rows at all.
+    expect(readSpend(new Map(), { month: MONTH, advocates: ADVOCATES, nowMs: NOW }).limitHits).toEqual([])
+  })
+
+  it('a damaged limitHits names the advocate in unreadable and does not fail the answer', () => {
+    const values = seed()
+    values.set('limitHits:sub-1', 'damaged')
+    values.set('limitHits:sub-2', { paper_dollars: { n: -1, lastMs: NOW, dry: false } })
+    const out = readSpend(values, { month: MONTH, advocates: ADVOCATES, nowMs: NOW })
+    expect(out.unreadable.emails).toEqual([A1, A2])
+    expect(out.limitHits).toEqual([])
+    expect(out.periods[0]!.period).not.toBeNull() // the rest of the answer is intact
+
+    // A partly damaged record keeps its good rows and still names the advocate.
+    const mixed = seed()
+    mixed.set('limitHits:sub-1', {
+      hour_dollars: { n: 1, lastMs: NOW, dry: false },
+      not_a_limit: { n: 5, lastMs: NOW, dry: false },
+    })
+    const part = readSpend(mixed, { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW })
+    expect(part.unreadable.emails).toEqual([A1])
+    expect(part.limitHits).toEqual([{ email: A1, limit: 'hour_dollars', count: 1, lastMs: NOW, dry: false }])
+
+    // An empty record is not damaged.
+    const empty = seed()
+    empty.set('limitHits:sub-1', {})
+    expect(readSpend(empty, { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW }).unreadable.emails).toEqual([])
   })
 })
 
@@ -289,6 +364,7 @@ describe('the spend read through ledgerAdminLater', () => {
       values.set(`spendBy:${MONTH}:sub-${i}`, { microUsd: 100 + i, settledMicroUsd: 100 + i, calls: 1, papers: {}, outsideMicroUsd: 0 })
       if (i >= 50) values.set(`period:sub-${i}`, periodOf({ startMs: Date.UTC(2030, 0, 3), settledMicroUsd: 100 + i, reservedMicroUsd: 0 }))
     }
+    values.set('limitHits:sub-0', { day_dollars: { n: 1, lastMs: NOW, dry: true } })
     const s = store(values)
     const answer = s.run(op({ month: MONTH, advocates: many, nowMs: NOW }))
     expect(answer.ok).toBe(true)
@@ -299,9 +375,41 @@ describe('the spend read through ledgerAdminLater', () => {
       expect(value.byAdvocate[i]).toEqual({ email: 'adv' + i + '@' + 'example.com', calls: 1, microUsd: 100 + i, ikMicroUsd: 0 })
       expect(value.periods[i]!.period === null).toBe(i < 50)
     }
-    // 1 gate key + 203 spend keys = 204 keys read in 3 groups, none above 100.
-    expect(s.calls).toHaveLength(3)
+    expect(value.limitHits).toEqual([
+      { email: 'adv' + '0' + '@' + 'example.com', limit: 'day_dollars', count: 1, lastMs: NOW, dry: true },
+    ])
+    // 1 gate key + 403 spend keys = 404 keys read in 5 groups, none above 100.
+    expect(s.calls).toHaveLength(5)
     expect(s.calls.every((batch) => batch.length <= 100)).toBe(true)
-    expect(s.calls.reduce((sum, batch) => sum + batch.length, 0)).toBe(204)
+    expect(s.calls.reduce((sum, batch) => sum + batch.length, 0)).toBe(404)
+  })
+
+  it('the read carries the rule: setting.rule on gives ruleOn true, absent or off gives false', () => {
+    const off = store(seed()).run(op({ month: MONTH, advocates: ADVOCATES, nowMs: NOW }))
+    expect((off as Extract<typeof off, { ok: true }>).value as AdminSpendResponse).toMatchObject({ ruleOn: false })
+    const withSetting = (setting: { rule?: 'off' | 'on' } | undefined) => ({
+      op: 'adminLaterRead' as const, session, nowMs: NOW,
+      read: { view: 'spend' as const, month: MONTH, advocates: ADVOCATES, ...(setting === undefined ? {} : { setting }) },
+    })
+    const on = store(seed()).run(withSetting({ rule: 'on' }))
+    expect((on as Extract<typeof on, { ok: true }>).value as AdminSpendResponse).toMatchObject({ ruleOn: true })
+    const offSet = store(seed()).run(withSetting({ rule: 'off' }))
+    expect((offSet as Extract<typeof offSet, { ok: true }>).value as AdminSpendResponse).toMatchObject({ ruleOn: false })
+  })
+
+  it('the read carries largestCallMicroUsd when the route computed one, and leaves it out when absent or damaged', () => {
+    const withLargest = (largestCallMicroUsd?: number | null) => ({
+      op: 'adminLaterRead' as const, session, nowMs: NOW,
+      read: { view: 'spend' as const, month: MONTH, advocates: ADVOCATES,
+        ...(largestCallMicroUsd === undefined ? {} : { largestCallMicroUsd }) },
+    })
+    const valueOf = (res: unknown): AdminSpendResponse => (res as { ok: true; value: AdminSpendResponse }).value
+    expect(valueOf(store(seed()).run(withLargest(4_500_000))).largestCallMicroUsd).toBe(4_500_000)
+    // An old caller leaves the field out; a null or damaged value is not sent on either (field absent, no warning).
+    expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest()))).toBe(false)
+    expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest(null)))).toBe(false)
+    expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest(0)))).toBe(false)
+    expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest(-5)))).toBe(false)
+    expect('largestCallMicroUsd' in readSpend(new Map(), { month: MONTH, advocates: [], nowMs: NOW })).toBe(false)
   })
 })

@@ -15,6 +15,8 @@ test('the tracker is cards on a phone and document types read in Hindi', async (
   for (const [title, docType] of [['Invented phone writ', undefined], ['Invented phone notice', 'notice_tpa_106']] as const) {
     // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
     const titleBox = page.getByRole('textbox', { name: 'Case title' });
+    // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
+    await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await titleBox.fill(title);
     // Stage 6: the form offers Writ petition, Stay application only, and Other document types, which opens the picker.

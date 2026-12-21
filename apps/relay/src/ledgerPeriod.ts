@@ -1,40 +1,72 @@
-// PLAN3 piece A1: period records in the ledger (K1 `period:<account>`, K2 `periodHist:<account>:<n>`, K3
-// `periodPlan:<account>`). Pure: no clock, no I/O, the caller supplies nowMs. 3a COUNTS only: periodOnClaim never
-// refuses and never throws on a damaged counting key (the claim goes on, that key is left alone; the admin readers
-// readPeriod/readPeriodHist/readPeriodPlan throw so the admin page can say "could not be read").
+// PLAN3 pieces A1 + B3: period records in the ledger (K1 `period:<account>`, K2 `periodHist:<account>:<n>`, the
+// advocate's own values K3 `advPlan:<account>` read through ledgerAdvPlan). Pure: no clock, no I/O, the caller
+// supplies nowMs.
 //
 // A period starts at the advocate's first draft claim (need.matterId !== null); a document call before that is
-// outside any period. With the rule off (3a) a window whose end condition is met is closed into history at the
-// next draft claim and a new one starts in the same step (M3). Money, papers, docs (per draft matter), the hour
-// bucket, the day bucket, usedDays and lastUsedDay are kept in the record so every figure shown is the stored one.
+// outside any period. Money, papers, docs (per draft matter), the hour bucket, the day bucket, usedDays and
+// lastUsedDay are kept in the record so every figure shown is the stored one.
 // papers[paper].microUsd holds SETTLED money only (nothing at claim, the actual at settle), so the paper parts add
 // up to settledMicroUsd and the averages are on settled money; reservedMicroUsd keeps the running reserve.
+//
+// Rule 'off' (LIMITS_JSON draftPeriod.rule, the default) COUNTS only, exactly as 3a: periodOnClaim never throws on a
+// damaged counting key (the claim goes on, that key is left alone) and a window whose end is met is closed into
+// history at the next draft claim and a new one starts in the same step (M3).
+// Rule 'on' (3b): a damaged period or advPlan key throws `unreadable` (the claim answers 503; a damaged limit never
+// lifts a limit). C7: the first claim that finds a window counted under the rule off closes it (endedBy 'switch')
+// and starts an enforced period whose drafts are max(plan.drafts, effective draftsPerMonth - drafted this month).
+// C6: a period that has ended (its dollars, drafts or days do not hold this call) is renewed in the same step when
+// autoRenew is on (history n with renewedBy 'auto', n + 1 with the plan in force); with autoRenew off it is left as
+// it is and the caller's capCheck refuses period_* with untilMs null until the admin renews.
+// periodOnClaim itself never refuses: the one rule for every limit is core capCheck.ts, fed with `caps` and `plan`.
 
 import type { Limits } from '@arzi/core/types'
 import { indiaDay } from '@arzi/core/indiaTime'
-import { PAPER_KEYS_MAX, PERIOD_DOCS_MAX, PERIOD_DRAFT_IDS_MAX, PERIOD_OPEN_MAX, planOf, readPeriodFields } from '@arzi/core/period'
+import { capCheck } from '@arzi/core/capCheck'
+import type { LimitKind } from '@arzi/core/capCheck'
+import { PAPER_KEYS_MAX, PERIOD_DOCS_MAX, PERIOD_DRAFT_IDS_MAX, PERIOD_HISTORY_MAX, PERIOD_OPEN_MAX, planOf } from '@arzi/core/period'
 import type {
   PaperKey,
   PaperTally,
   PeriodEndReason,
   PeriodEndedBy,
   PeriodPlan,
-  PeriodPlanOverride,
   PeriodRecord,
+  PeriodRenewedBy,
+  PeriodView,
+  PlanField,
 } from '@arzi/core/period'
+import { advPlanKey, readAdvPlan } from './ledgerAdvPlan'
+import type { CapsPeriodState } from './ledgerCaps'
 import type { AccountId } from './signatures'
 
-export type PeriodRefusal = 'dollars' | 'drafts' | 'days' | 'document' | 'hour' | 'day' | 'dayDrafts'
 export interface PeriodNeed { matterId: string | null; paper: PaperKey; max: number }
 export interface PeriodResRef { account: AccountId; period?: number; paper?: PaperKey; microUsd: number;
   matterId: string | null; atMs?: number }
+/** A stored record: PeriodRecord (renewedBy now lives in core period.ts). */
+export type StoredPeriodRecord = PeriodRecord
+export type { PeriodRenewedBy }
+/** C7: the month figures of the advocate at the switch-over: the effective draftsPerMonth (override and bonus
+ *  included) and the drafts counted this month. */
+export interface PeriodMonth { draftsPerMonth: number; drafted: number }
+export interface PeriodClaim {
+  /** The period the reservation is stamped with (K12), or null when the call is outside a period. */
+  n: number | null
+  /** Always null: a refusal comes only from capCheck (kept for the callers' shape). */
+  refusal: 'period_ended' | null
+  /** The period part of capCheck's CapState, before this call's reserve; null outside a period. */
+  caps: CapsPeriodState | null
+  /** The plan capCheck must use: the period ends (microUsd, drafts, days) of the record `caps` describes, the
+   *  window limits from the plan in force. */
+  plan: PeriodPlan
+  writes: Map<string, unknown>
+}
 
 const HOUR_MS = 3_600_000
-const DAY_MS = 86_400_000
 
 export const periodKey = (account: AccountId): string => `period:${account}`
 export const periodHistKey = (account: AccountId, n: number): string => `periodHist:${account}:${n}`
-export const periodPlanKey = (account: AccountId): string => `periodPlan:${account}`
+/** The key of the advocate's own values (3b: `advPlan:<account>`, ledgerAdvPlan.ts). */
+export const periodPlanKey = (account: AccountId): string => advPlanKey(account)
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -100,13 +132,15 @@ function readPlan(raw: unknown, key: string): PeriodPlan {
   return plan
 }
 
-function readRecord(value: unknown, key: string): PeriodRecord {
-  if (!isRecord(value)) throw unreadable(key)
-  // A later build may add who renewed a closed period: read and left out here, so going back to this build still
-  // reads the record.
-  const { renewedBy, ...raw } = value
-  if (renewedBy !== undefined && renewedBy !== null && typeof renewedBy !== 'string') throw unreadable(key)
-  if (!hasExactFields(raw, RECORD_FIELDS)) throw unreadable(key)
+const RENEWED_BY: ReadonlySet<unknown> = new Set([null, 'admin', 'auto'])
+
+function readRecord(raw: unknown, key: string): StoredPeriodRecord {
+  if (!isRecord(raw)) throw unreadable(key)
+  // renewedBy (3b) is the only optional field: a record written before it has none.
+  const hasRenewedBy = Object.hasOwn(raw, 'renewedBy')
+  if (hasRenewedBy && !RENEWED_BY.has(raw.renewedBy)) throw unreadable(key)
+  const { renewedBy, ...fields } = raw
+  if (!hasExactFields(fields, RECORD_FIELDS)) throw unreadable(key)
   if (raw.v !== 1) throw unreadable(key)
   if (!isAmount(raw.n) || raw.n < 1) throw unreadable(key)
   if (!isAmount(raw.startMs) || typeof raw.enforced !== 'boolean') throw unreadable(key)
@@ -119,7 +153,10 @@ function readRecord(value: unknown, key: string): PeriodRecord {
   if (!Array.isArray(draftIds) || draftIds.length > PERIOD_DRAFT_IDS_MAX) throw unreadable(key)
   if (!draftIds.every((id) => typeof id === 'string')) throw unreadable(key)
 
+  // An entry with 0 open claims is no open place (finding 7): a damaged record holding one is read as if it were
+  // not there, so it can never hold a draft place and never refuses a new draft; the next write drops it.
   const open = readAmountMap(raw.open, key, PERIOD_OPEN_MAX)
+  for (const matterId of Object.keys(open)) if (open[matterId] === 0) delete open[matterId]
   const docs = readAmountMap(raw.docs, key, PERIOD_DOCS_MAX)
 
   const hourRaw = raw.hour
@@ -168,11 +205,12 @@ function readRecord(value: unknown, key: string): PeriodRecord {
     lastUsedDay: lastUsedDay as string | null,
     endedMs: endedMs as number | null,
     endedBy: endedBy as PeriodEndedBy | null,
+    ...(hasRenewedBy ? { renewedBy: renewedBy as PeriodRenewedBy | null } : {}),
   }
 }
 
 /** Reads `period:<account>`; absent is null; anything that does not read back as written throws `unreadable`. */
-export function readPeriod(values: ReadonlyMap<string, unknown>, account: AccountId): PeriodRecord | null {
+export function readPeriod(values: ReadonlyMap<string, unknown>, account: AccountId): StoredPeriodRecord | null {
   const key = periodKey(account)
   const raw = values.get(key)
   if (raw === undefined) return null
@@ -180,29 +218,20 @@ export function readPeriod(values: ReadonlyMap<string, unknown>, account: Accoun
 }
 
 /** Reads `periodHist:<account>:<n>`; absent is null; damaged throws. */
-export function readPeriodHist(values: ReadonlyMap<string, unknown>, account: AccountId, n: number): PeriodRecord | null {
+export function readPeriodHist(values: ReadonlyMap<string, unknown>, account: AccountId, n: number): StoredPeriodRecord | null {
   const key = periodHistKey(account, n)
   const raw = values.get(key)
   if (raw === undefined) return null
   return readRecord(raw, key)
 }
 
-/** The plan in force: the advocate's own `periodPlan` values over the setting over the defaults. Damaged throws. */
+/** The plan in force: the advocate's own `advPlan` values over the setting over the defaults (0 = no limit of that
+ *  kind is kept). Damaged throws `unreadable` (ledgerAdvPlan.readAdvPlan). */
 export function readPeriodPlan(values: ReadonlyMap<string, unknown>, account: AccountId, limits: Limits): PeriodPlan {
-  const key = periodPlanKey(account)
-  const raw = values.get(key)
-  let own: PeriodPlanOverride | undefined
-  if (raw !== undefined) {
-    try {
-      own = readPeriodFields(raw, false) as PeriodPlanOverride
-    } catch {
-      throw unreadable(key)
-    }
-  }
-  return planOf(limits.draftPeriod, own)
+  return planOf(limits.draftPeriod, readAdvPlan(values, account))
 }
 
-const cloneRecord = (r: PeriodRecord): PeriodRecord => {
+const cloneRecord = (r: StoredPeriodRecord): StoredPeriodRecord => {
   const papers: Record<PaperKey, PaperTally> = {}
   for (const [paper, tally] of Object.entries(r.papers)) papers[paper] = { ...tally }
   return {
@@ -217,12 +246,12 @@ const cloneRecord = (r: PeriodRecord): PeriodRecord => {
   }
 }
 
-const freshRecord = (n: number, startMs: number, plan: PeriodPlan): PeriodRecord => ({
+const freshRecord = (n: number, startMs: number, plan: PeriodPlan, enforced: boolean): PeriodRecord => ({
   v: 1,
   n,
   startMs,
-  // 3a never enforces a period. 3b starts an enforced one (M4/M6).
-  enforced: false,
+  // A window started under the rule off only counts; one started under the rule on is enforced (C6/C7).
+  enforced,
   plan,
   reservedMicroUsd: 0,
   settledMicroUsd: 0,
@@ -249,44 +278,122 @@ const paperSlot = (papers: Record<PaperKey, PaperTally>, paper: PaperKey): Paper
   return Object.keys(papers).length < limit ? paper : 'other'
 }
 
-/** open claims of matters not yet counted (the places a new draft would add to). */
-const newOpenCount = (r: PeriodRecord): number =>
-  Object.keys(r.open).filter((matterId) => !r.draftIds.includes(matterId)).length
+/** A period as the screens show it. ONE copy for every answer that shows a period: the admin's Spending table, the
+ *  admin acts (renew, period history) and the drawer's renewal/own column. A caller that must not show `own` or
+ *  `renewedBy` (the advocate's own /v1/me) removes them from this view explicitly. */
+const DAY_MS = 86_400_000
+const PLAN_FIELD_ORDER: readonly PlanField[] = ['microUsd', 'drafts', 'days', 'perDocumentMicroUsd',
+  'perHourMicroUsd', 'perDayMicroUsd', 'draftsPerDay', 'autoRenew']
 
-const hourUsed = (r: PeriodRecord, nowMs: number): number =>
-  nowMs >= r.hour.startMs && nowMs < r.hour.startMs + HOUR_MS ? r.hour.microUsd : 0
+/** The plan fields the advocate's own advPlan record sets (the record itself, never a guess from values that happen
+ *  to differ from the defaults), in plan order. */
+export const ownFields = (own: Partial<PeriodPlan>): PlanField[] =>
+  PLAN_FIELD_ORDER.filter((field) => Object.hasOwn(own, field) && own[field] !== undefined)
 
-const dayUsed = (r: PeriodRecord, nowMs: number): number =>
-  r.day.day === indiaDay(nowMs) ? r.day.microUsd : 0
+export function periodViewOf(record: PeriodRecord, own: Partial<PeriodPlan>): PeriodView {
+  return {
+    n: record.n,
+    startMs: record.startMs,
+    endsMs: record.startMs + record.plan.days * DAY_MS,
+    enforced: record.enforced,
+    plan: { ...record.plan },
+    spentMicroUsd: record.reservedMicroUsd + record.settledMicroUsd,
+    settledMicroUsd: record.settledMicroUsd,
+    calls: record.calls,
+    drafts: record.drafts,
+    usedDays: record.usedDays,
+    endedMs: record.endedMs,
+    endedBy: record.endedBy,
+    renewedBy: record.renewedBy ?? null,
+    own: ownFields(own),
+  }
+}
 
-const draftsFull = (r: PeriodRecord, matterId: string | null): boolean =>
-  matterId !== null && !r.draftIds.includes(matterId) && !Object.hasOwn(r.open, matterId)
-  && r.drafts + newOpenCount(r) >= r.plan.drafts
+/** The period part of capCheck's CapState. openMatters are the places a new draft would add to: matters held open
+ *  and not yet counted (a counted draft with a call still running is counted once, through draftIds). */
+export const capsOf = (r: PeriodRecord): CapsPeriodState => ({
+  startMs: r.startMs,
+  reservedMicroUsd: r.reservedMicroUsd,
+  settledMicroUsd: r.settledMicroUsd,
+  drafts: r.drafts,
+  // Only an entry with a positive count is a place held by a running call (finding 7: a 0 is no open place).
+  openMatters: Object.keys(r.open).filter((matterId) => (r.open[matterId] ?? 0) > 0 && !r.draftIds.includes(matterId)),
+  draftIds: [...r.draftIds],
+})
 
-/**
- * The reason the period would end for this call, or null. In 3a the period never refuses a claim; this only says
- * whether the counting window has reached one of the ends of its plan (3b checks it before a claim).
- */
-export function periodRefusal(r: PeriodRecord, need: PeriodNeed, nowMs: number): PeriodRefusal | null {
-  if (r.reservedMicroUsd + r.settledMicroUsd + need.max > r.plan.microUsd) return 'dollars'
-  if (draftsFull(r, need.matterId)) return 'drafts'
-  if (nowMs >= r.startMs + r.plan.days * DAY_MS) return 'days'
-  if (need.matterId !== null && (r.docs[need.matterId] ?? 0) + need.max > r.plan.perDocumentMicroUsd) return 'document'
-  if (hourUsed(r, nowMs) + need.max > r.plan.perHourMicroUsd) return 'hour'
-  if (dayUsed(r, nowMs) + need.max > r.plan.perDayMicroUsd) return 'day'
-  if (need.matterId !== null && !r.draftIds.includes(need.matterId) && r.day.drafts + 1 > r.plan.draftsPerDay) return 'dayDrafts'
+/** The plan capCheck uses for a call in record r: r's own period ends (microUsd, drafts, days: fixed for the life of
+ *  a period, changed by a renewal) over the plan in force (document, hour, day, day drafts, autoRenew: as now). */
+const planWithEnds = (r: PeriodRecord | null, inForce: PeriodPlan): PeriodPlan =>
+  r === null ? inForce : { ...inForce, microUsd: r.plan.microUsd, drafts: r.plan.drafts, days: r.plan.days }
+
+const PERIOD_ENDS: Partial<Record<LimitKind, PeriodEndReason>> = {
+  period_dollars: 'dollars', period_drafts: 'drafts', period_days: 'days',
+}
+
+/** The end of r's window this call meets (C6: dollars, drafts, days, in that order), or null. The rule is capCheck's
+ *  own period part (0 = no limit of that kind), so a roll, an auto-renewal and a refusal can never disagree. */
+function windowEnd(r: PeriodRecord, need: PeriodNeed, nowMs: number): PeriodEndReason | null {
+  const ends: PeriodPlan = { ...r.plan, perDocumentMicroUsd: 0, perHourMicroUsd: 0, perDayMicroUsd: 0, draftsPerDay: 0 }
+  const state = { period: capsOf(r), paper: { reservedMicroUsd: 0, settledMicroUsd: 0 }, slots: [], day: null }
+  const { stops } = capCheck(state, { maxMicroUsd: need.max, matterId: need.matterId }, ends, nowMs)
+  for (const stop of stops) {
+    const reason = PERIOD_ENDS[stop.limit]
+    if (reason !== undefined) return reason
+  }
   return null
 }
 
-/** The three ends of a period window (C6): dollars, drafts, days. A rule-off window rolls on these (M3). */
-const windowEnd = (r: PeriodRecord, need: PeriodNeed, nowMs: number): PeriodEndReason | null => {
-  if (r.reservedMicroUsd + r.settledMicroUsd + need.max > r.plan.microUsd) return 'dollars'
-  if (draftsFull(r, need.matterId)) return 'drafts'
-  if (nowMs >= r.startMs + r.plan.days * DAY_MS) return 'days'
-  return null
+/** C7: the plan of the first enforced period. Nobody loses drafts at the switch-over: drafts = max(plan.drafts,
+ *  effective draftsPerMonth - drafted this month); dollars and days are the plan's, fresh. 0 (no limit) stays 0. */
+function switchPlan(plan: PeriodPlan, month: PeriodMonth | undefined): PeriodPlan {
+  if (month === undefined || plan.drafts === 0) return plan
+  const allowed = requireAmount(month.draftsPerMonth, 'month.draftsPerMonth')
+  const left = Math.max(0, allowed - requireAmount(month.drafted, 'month.drafted'))
+  // A drafts limit is never above the ids a period can store (PERIOD_BOUNDS).
+  return { ...plan, drafts: Math.min(PERIOD_DRAFT_IDS_MAX, Math.max(plan.drafts, left)) }
 }
 
-/** The plan for a new record; a damaged `periodPlan` key is left alone and the settings/defaults apply. */
+/** r after this call's reserve: money, hour and day buckets, the paper and (a draft) its open place and docs. */
+function reserveIn(r: StoredPeriodRecord, need: PeriodNeed, nowMs: number): StoredPeriodRecord {
+  const after = cloneRecord(r)
+  after.reservedMicroUsd += need.max
+
+  const today = indiaDay(nowMs)
+  if (nowMs < after.hour.startMs || nowMs >= after.hour.startMs + HOUR_MS) after.hour = { startMs: nowMs, microUsd: 0 }
+  after.hour.microUsd += need.max
+  if (after.day.day !== today) after.day = { day: today, microUsd: 0, drafts: 0 }
+  after.day.microUsd += need.max
+
+  // papers[paper].microUsd is settled money only: a claim adds nothing to it (the reserve is reservedMicroUsd).
+
+  if (need.matterId !== null) {
+    const matterId = need.matterId
+    const held = after.open[matterId]
+    if (held !== undefined && held > 0) after.open[matterId] = held + 1
+    else if (held !== undefined) after.open[matterId] = 1
+    else if (Object.keys(after.open).length < PERIOD_OPEN_MAX) after.open[matterId] = 1
+    // H1: the open map is full (50 matters at once). A new matter is counted as a draft now, by its id, instead of at
+    // its settle: it counts once however many calls run on it, and no place is left behind. Should its only call
+    // fail, it stays counted. Its settle finds it counted and its release finds no open place. The draft is counted
+    // in all three figures here (drafts, the paper's drafts, the day's drafts), so the paper and day figures never
+    // read too low; the settle skips the draft (its id is in draftIds) and only adds calls and settled money.
+    else if (!after.draftIds.includes(matterId) && after.draftIds.length < PERIOD_DRAFT_IDS_MAX) {
+      after.drafts += 1
+      after.draftIds.push(matterId)
+      const slot = paperSlot(after.papers, need.paper)
+      const tally = after.papers[slot] ?? { calls: 0, microUsd: 0, drafts: 0 }
+      after.papers[slot] = { calls: tally.calls, microUsd: tally.microUsd, drafts: tally.drafts + 1 }
+      after.day.drafts += 1
+    }
+    if (Object.hasOwn(after.docs, matterId) || Object.keys(after.docs).length < PERIOD_DOCS_MAX) {
+      after.docs[matterId] = (after.docs[matterId] ?? 0) + need.max
+    }
+  }
+  return after
+}
+
+/** The plan for a new record; under the rule off a damaged `advPlan` key is left alone and the
+ *  settings/defaults apply. */
 function planFor(values: ReadonlyMap<string, unknown>, account: AccountId, limits: Limits, fallback: PeriodPlan | null): PeriodPlan {
   try {
     return readPeriodPlan(values, account, limits)
@@ -310,79 +417,124 @@ function nextPeriodNumber(values: ReadonlyMap<string, unknown>, account: Account
 }
 
 /**
- * A claim in the period. In 3a it never refuses (refusal is always null) and never throws on a damaged key:
- * * a draft claim (need.matterId !== null) opens period 1 when there is none, joins the current one, and when the
+ * A claim in the period. It never refuses (refusal is always null): the caller runs capCheck on the returned `caps`
+ * and `plan` and, when that refuses, drops these writes. The returned n is the period the reservation is stamped
+ * with (K12), or null when the call is outside a period.
+ *
+ * Rule 'off' (the default; 3a exactly): never throws on a damaged key.
+ * * a draft claim (need.matterId !== null) opens a period when there is none, joins the current one, and when the
  *   window's end is met closes it into history (endedMs = nowMs, endedBy = the reason) and starts n + 1 with the
- *   plan in force, all in the same writes;
- * * a document call (need.matterId === null) counts in the current period when there is one and starts none.
- * A damaged `period:<account>` (or a damaged `periodPlan:<account>` when a new period needs it) leaves that key
- * alone; the claim goes on with n = null (or with the settings/defaults plan).
- * The returned n is the period the reservation is stamped with (K12), or null when the call is outside a period.
+ *   plan in force, all in the same writes; a document call counts in the current period and starts none;
+ * * a damaged `period:<account>` (or `advPlan:<account>` when a new period needs it) is left alone; the claim goes on
+ *   with n = null (or with the settings/defaults plan);
+ * * caps (for the dry run, C8) describe the window as found, before a roll: what a check under the rule on would
+ *   have seen.
+ * Rule 'on' (3b): a damaged `period:` or `advPlan:` key throws `unreadable` (503). A window counted under the rule
+ * off is closed by the first claim (endedBy 'switch', C7); an ended period is renewed in the same step when the plan
+ * in force has autoRenew (C6); caps describe the period the call is charged to.
+ * `month` (C7) is the advocate's effective draftsPerMonth and drafts counted this month; without it the first
+ * enforced period takes the plan's drafts.
  */
 export function periodOnClaim(values: ReadonlyMap<string, unknown>, account: AccountId, need: PeriodNeed, limits: Limits,
-  nowMs: number): { n: number | null; refusal: 'period_ended' | null; writes: Map<string, unknown> } {
-  const writes = new Map<string, unknown>()
+  nowMs: number, month?: PeriodMonth): PeriodClaim {
   requireAmount(nowMs, 'nowMs')
   requireAmount(need.max, 'need.max')
-  const draft = need.matterId !== null
+  return (limits.draftPeriod?.rule ?? 'off') === 'on'
+    ? claimRuleOn(values, account, need, limits, nowMs, month)
+    : claimRuleOff(values, account, need, limits, nowMs)
+}
 
-  let current: PeriodRecord | null
+function claimRuleOff(values: ReadonlyMap<string, unknown>, account: AccountId, need: PeriodNeed, limits: Limits,
+  nowMs: number): PeriodClaim {
+  const writes = new Map<string, unknown>()
+  const draft = need.matterId !== null
+  const outside = (): PeriodClaim => ({ n: null, refusal: null, caps: null, plan: planFor(values, account, limits, null), writes })
+
+  let current: StoredPeriodRecord | null
   try {
     current = readPeriod(values, account)
   } catch {
-    // Damaged counting key in 3a: left alone, the claim goes on outside any period.
-    return { n: null, refusal: null, writes }
+    // Damaged counting key under the rule off: left alone, the claim goes on outside any period.
+    return outside()
   }
 
   let nextN: number | null = null
   if (current !== null && current.endedMs !== null) {
-    // A closed record still in the current slot (history kept as it is; never rewritten here).
-    if (!draft) return { n: null, refusal: null, writes }
+    // A closed record still in the current slot (a removed advocate's period): it moves to history n as it
+    // stands (endedMs, endedBy 'removed') and n + 1 starts in the same step. A document call stays out.
+    if (!draft) return outside()
+    writes.set(periodHistKey(account, current.n), { ...current })
     nextN = current.n + 1
     current = null
   }
 
-  let r: PeriodRecord
+  let r: StoredPeriodRecord
+  let seen: StoredPeriodRecord
   if (current === null) {
-    if (!draft) return { n: null, refusal: null, writes }
-    r = freshRecord(nextN ?? nextPeriodNumber(values, account), nowMs, planFor(values, account, limits, null))
+    if (!draft) return outside()
+    r = freshRecord(nextN ?? nextPeriodNumber(values, account), nowMs, planFor(values, account, limits, null), false)
+    seen = r
   } else if (draft) {
     const ended = windowEnd(current, need, nowMs)
     if (ended !== null) {
       writes.set(periodHistKey(account, current.n), { ...current, endedMs: nowMs, endedBy: ended })
-      r = freshRecord(current.n + 1, nowMs, planFor(values, account, limits, current.plan))
+      r = freshRecord(current.n + 1, nowMs, planFor(values, account, limits, current.plan), false)
     } else {
       r = current
     }
+    seen = current
   } else {
     r = current
+    seen = current
   }
 
-  const after = cloneRecord(r)
-  after.reservedMicroUsd += need.max
+  writes.set(periodKey(account), reserveIn(r, need, nowMs))
+  return { n: r.n, refusal: null, caps: capsOf(seen), plan: planWithEnds(seen, planFor(values, account, limits, seen.plan)), writes }
+}
 
-  const today = indiaDay(nowMs)
-  if (nowMs < after.hour.startMs || nowMs >= after.hour.startMs + HOUR_MS) after.hour = { startMs: nowMs, microUsd: 0 }
-  after.hour.microUsd += need.max
-  if (after.day.day !== today) after.day = { day: today, microUsd: 0, drafts: 0 }
-  after.day.microUsd += need.max
+function claimRuleOn(values: ReadonlyMap<string, unknown>, account: AccountId, need: PeriodNeed, limits: Limits,
+  nowMs: number, month: PeriodMonth | undefined): PeriodClaim {
+  const writes = new Map<string, unknown>()
+  const draft = need.matterId !== null
+  // A damaged period or advPlan key throws here: the claim answers 503, a damaged limit never lifts a limit.
+  const found = readPeriod(values, account)
+  const inForce = readPeriodPlan(values, account, limits)
 
-  // papers[paper].microUsd is settled money only: a claim adds nothing to it (the reserve is reservedMicroUsd).
-
-  if (need.matterId !== null) {
-    const matterId = need.matterId
-    after.open = { ...after.open }
-    const held = after.open[matterId]
-    if (held !== undefined) after.open[matterId] = held + 1
-    else if (Object.keys(after.open).length < PERIOD_OPEN_MAX) after.open[matterId] = 1
-    after.docs = { ...after.docs }
-    if (Object.hasOwn(after.docs, matterId) || Object.keys(after.docs).length < PERIOD_DOCS_MAX) {
-      after.docs[matterId] = (after.docs[matterId] ?? 0) + need.max
+  let r: StoredPeriodRecord
+  if (found === null || found.endedMs !== null) {
+    // No running period: a draft claim starts one, a document call stays outside.
+    if (!draft) return { n: null, refusal: null, caps: null, plan: inForce, writes }
+    if (found !== null) {
+      // A closed record still in the current slot (a removed advocate's period): history n as it stands
+      // (endedMs, endedBy 'removed'), whatever autoRenew says, and n + 1 starts in this same step.
+      writes.set(periodHistKey(account, found.n), { ...found })
+    }
+    const n = found === null ? nextPeriodNumber(values, account) : found.n + 1
+    // The first enforced period (nothing before it, or only windows counted under the rule off) is a switch-over.
+    r = freshRecord(n, nowMs, found?.enforced === true ? inForce : switchPlan(inForce, month), true)
+  } else if (!found.enforced) {
+    // C7: the window counted under the rule off is closed by the first claim, whatever kind of claim it is.
+    writes.set(periodHistKey(account, found.n), { ...found, endedMs: nowMs, endedBy: 'switch' })
+    r = freshRecord(found.n + 1, nowMs, switchPlan(inForce, month), true)
+  } else {
+    const ended = windowEnd(found, need, nowMs)
+    if (ended !== null && inForce.autoRenew) {
+      // C6 auto-renew: history n, n + 1 with the plan in force, in this same step. Finding 4: an auto-renewal keeps
+      // at most PERIOD_HISTORY_MAX history rows, so it deletes the row that falls out (n - 120) here; the value is
+      // null, which the claim step's writes turn into a plain key delete (ledgerDo.ts applyWrites), so the claim
+      // step needs no extra read for it.
+      writes.set(periodHistKey(account, found.n), { ...found, endedMs: nowMs, endedBy: ended, renewedBy: 'auto' })
+      if (found.n > PERIOD_HISTORY_MAX) writes.set(periodHistKey(account, found.n - PERIOD_HISTORY_MAX), null)
+      r = freshRecord(found.n + 1, nowMs, inForce, true)
+    } else {
+      // Running, or ended with autoRenew off: the caller's capCheck refuses period_* (untilMs null) on these caps
+      // until the admin renews, and these writes are dropped.
+      r = found
     }
   }
 
-  writes.set(periodKey(account), after)
-  return { n: after.n, refusal: null, writes }
+  writes.set(periodKey(account), reserveIn(r, need, nowMs))
+  return { n: r.n, refusal: null, caps: capsOf(r), plan: planWithEnds(r, inForce), writes }
 }
 
 /** The record holding period n: the current one when it has n, else `periodHist:<account>:<n>`. Damaged: null. */
@@ -430,10 +582,17 @@ export function periodOnSettle(values: ReadonlyMap<string, unknown>, res: Period
 
   const matterId = res.matterId
   let counted = false
-  if (!failed && matterId !== null && !after.draftIds.includes(matterId)) {
+  // Finding 6: a draft is counted only while its id can be stored in draftIds (at most PERIOD_DRAFT_IDS_MAX ids).
+  // Above that many distinct matters in one period the list is full and no further draft is counted: drafts holds
+  // at PERIOD_DRAFT_IDS_MAX and neither the first settle of a new matter nor a later call on a matter whose id
+  // was not stored adds to it (counting without storing would count that matter again on every later settle).
+  // A drafts limit is at most PERIOD_DRAFT_IDS_MAX (PERIOD_BOUNDS) and 0 is no limit, so above the list only
+  // "no drafts limit" plans reach this point; the plan's drafts figure and the paper's stop at the stored ids.
+  if (!failed && matterId !== null && after.draftIds.length < PERIOD_DRAFT_IDS_MAX
+    && !after.draftIds.includes(matterId)) {
     counted = true
     after.drafts += 1
-    if (after.draftIds.length < PERIOD_DRAFT_IDS_MAX) after.draftIds.push(matterId)
+    after.draftIds.push(matterId)
   }
 
   const slot = paperSlot(after.papers, res.paper ?? 'other')

@@ -27,6 +27,9 @@ import { buildRegistry } from '@arzi/core/doctypeRegistry'
 import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
 import { paperKeyOf } from '@arzi/core/period'
 import { usageSnapshot } from '@arzi/core/quota'
+import { reserveInputTokens, utf8Bytes } from '@arzi/core/reserve'
+import { messageFor } from '@arzi/core/messages'
+import type { LimitReachedBody } from '@arzi/core/limits'
 import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
 import { docPromptName, isDocRequest } from '../docPrompts'
 import type { AnthropicCall, ClaimResult, HandleModel, ModelConfig, ModelRouteDeps, PromptName,
@@ -61,8 +64,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_REQUEST_ID_CHARS = 128
 /** What the service adds to a request by itself: the wrapping of messages and the text that explains the tool. */
 const INPUT_OVERHEAD_TOKENS = 1_000
-
-const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length
 
 /** The sections the model drafts; the two code-built sections never reach this route. */
 const SECTION_IDS = ['synopsis', 'facts', 'grounds', 'prayer', 'affidavit', 'verification', 'stay_application',
@@ -401,10 +402,17 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this
   // check a request larger than the configured ceiling would cost more than was reserved for it.
-  if (utf8Bytes(call.system) + utf8Bytes(call.user) + utf8Bytes(JSON.stringify(call.tool)) + INPUT_OVERHEAD_TOKENS
-    > maxInputTokens) {
+  const systemBytes = utf8Bytes(call.system)
+  const userBytes = utf8Bytes(call.user)
+  const toolBytes = utf8Bytes(JSON.stringify(call.tool))
+  if (systemBytes + userBytes + toolBytes + INPUT_OVERHEAD_TOKENS > maxInputTokens) {
     return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
   }
+  // T1 (PLAN3, not behind the rule switch: it only ever lowers a reserve): on BOTH configuration paths reserve on this
+  // request's measured bytes (the system text with any language record, the user text and the serialized tool) rather
+  // than the whole configured ceiling. The byte check above keeps the ceiling as the hard bound: the reserve is never
+  // above the ceiling and never below the bytes the call can bill.
+  maxInputTokens = reserveInputTokens({ systemBytes, userBytes, toolBytes, ceiling: maxInputTokens })
 
   // The bound covers the enforced input ceiling, the enforced output limit and the price of the chosen model.
   let maxCostMicroUsd: number
@@ -430,16 +438,30 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
   if (!claimed.ok) {
+    if (claimed.reason === 'limit_reached') {
+      const body = { error: { code: 'limit_reached', message: messageFor('limit_reached') }, limit: claimed.stop.limit,
+        untilMs: claimed.stop.untilMs } satisfies LimitReachedBody
+      return deps.respond(429, body)
+    }
     const message = claimed.reason === 'quota_exceeded' ? MESSAGES.quotaExceeded : MESSAGES.spendCeilingReached
     return fail(deps, claimed.reason, message)
   }
   const reservation = claimed.reservation
 
   // A call that failed carries the one word that gives its draft's place back; a call that answered carries nothing.
-  const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> =>
-    awaitable(() => failed === undefined
+  const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> => {
+    // M3: a settle above the reservation is the one signal the owner gets that a cap was passed by a provider
+    // billing above its limits. Fixed word, kind of call, reserved and actual amounts only: no email, account,
+    // matter or text. No answer changes.
+    if (actualMicroUsd > reservation.microUsd) {
+      const over = { event: 'over_reserve', task: request.task, reservedMicroUsd: reservation.microUsd, actualMicroUsd }
+      // eslint-disable-next-line no-console -- the one line the owner can read on a settle above the reserve
+      console.error(JSON.stringify(over))
+    }
+    return awaitable(() => failed === undefined
       ? ledger.settle(reservation, actualMicroUsd)
       : ledger.settle(reservation, actualMicroUsd, failed))
+  }
   const release = (): Promise<void> => awaitable(() => ledger.release(reservation))
 
   // If the actual cost cannot be worked out, the reservation is settled in full: never less than was billed.

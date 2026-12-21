@@ -14,17 +14,23 @@ export interface ContinueCardProps {
   last: { id: string; title: string; stage?: Stage; dueDate?: string | null; nextDate?: string | null; urgent?: boolean } | null;
   onContinue(id: string): void;
   onNew(): void;
+  /** While a limit stops drafting, "Start your first draft" stays plain, never the page's filled button. */
+  plainStart?: boolean;
 }
 
 // Labels can be long (a stage name in either language), so a button never forces the row wider than the screen.
-const buttonStyle: CSSProperties = {
+// 44 px on a laptop and 48 px on a phone (--tap-min). The Drafts screen's "+ New draft" shares this style and the
+// continue-card__new class, so the two buttons never drift apart.
+export const continueCardButtonStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
   minWidth: 0,
+  minHeight: 'var(--tap-min, 44px)',
   whiteSpace: 'normal',
   overflowWrap: 'anywhere',
   textAlign: 'left',
 };
+const buttonStyle = continueCardButtonStyle;
 
 
 // The draft's own title, on a line of its own above the buttons; a long title wraps rather than widening the row.
@@ -40,13 +46,18 @@ const titleLineStyle: CSSProperties = {
 const stageLabelKey = (stage: Stage | undefined): string =>
   (STAGES.find((entry) => entry.id === stage) ?? STAGES[0])?.labelKey ?? 'stagesix_header.stage.brief';
 
-export function ContinueCard({ last, onContinue, onNew }: ContinueCardProps) {
+export function ContinueCard({ last, onContinue, onNew, plainStart = false }: ContinueCardProps) {
   const t = useT();
   const titleId = useId();
   if (last === null) {
     return (
       <div className="continue-card">
-        <button type="button" className="btn-primary continue-card__primary" style={buttonStyle} onClick={onNew}>
+        <button
+          type="button"
+          className={plainStart ? 'continue-card__primary' : 'btn-primary continue-card__primary'}
+          style={buttonStyle}
+          onClick={onNew}
+        >
           {t('stagesix_home.start_first')}
         </button>
       </div>

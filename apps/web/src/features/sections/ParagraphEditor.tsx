@@ -68,8 +68,8 @@ const boxStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, padding: '6px 8px',
 };
 
-// The size of the other notes (the status lines) is in paperSheet.css (.paragraph-editor__note): 12 px on a laptop,
-// 14 px on a phone.
+// The size of the other notes (the status lines) is in paperSheet.css (.paragraph-editor__note): 14 px on a line
+// of 21 px, on a laptop and a phone alike (round 2, item 7).
 const noteStyle: CSSProperties = { margin: '2px 0 0' };
 // An empty status line takes no room.
 const emptyNoteStyle: CSSProperties = { margin: 0 };

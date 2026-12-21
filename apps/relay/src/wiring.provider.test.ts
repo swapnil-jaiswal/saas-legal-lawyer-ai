@@ -14,6 +14,8 @@ import { createKvAllowList } from './allowList'
 import { UsageLedgerDO, createDoLedger } from './ledgerDo'
 import { handleRequest } from './router'
 import { notConfiguredMessage } from './signaturesProvider'
+import { reserveInputTokens, utf8Bytes } from '@arzi/core/reserve'
+import { toolFor } from './upstream/toolSchemas'
 import worker from './index'
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -379,6 +381,15 @@ const openaiPrice = () => {
   if (price === undefined) throw new Error('test prices')
   return price
 }
+/** T1: the extract call's reservation is the measured request bytes (the ceiling 20_000 is only the hard bound),
+ *  plus the whole configured output limit at the output price. */
+const extractReserve = (): number => {
+  const system = [PROMPT_TEXT.common, PROMPT_TEXT.extract].join('\n\n')
+  const tool = toolFor('extract', 'placeholder tool')
+  const maxInputTokens = reserveInputTokens({ systemBytes: utf8Bytes(system), userBytes: utf8Bytes(MASKED),
+    toolBytes: utf8Bytes(JSON.stringify(tool)), ceiling: openaiChoice.maxInputTokens })
+  return estimateMaxCost({ maxInputTokens, maxOutputTokens: openaiChoice.maxOutputTokens, price: openaiPrice() })
+}
 
 describe.each(ENTRIES)('MODELS_JSON chooses the provider (%s)', (_name, call) => {
   it('a light use on openai: one call to the fixed Responses address with the OpenAI key, settled on its usage', async () => {
@@ -454,7 +465,7 @@ describe.each(ENTRIES)('MODELS_JSON chooses the provider (%s)', (_name, call) =>
     const w = makeWorld({ env: openaiEnv({ light: openaiChoice }), openai: () => new Response('<html>', { status: 500 }) })
     const res = await call(req('/v1/model', { token: await idToken(), body: extractBody() }), w)
     expect(res.status).toBe(502)
-    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 20_000, maxOutputTokens: 8_000, price: openaiPrice() }))
+    expect(await spend(w)).toBe(extractReserve())
     expect(count(w.ledgerNs.ops, 'settle')).toBe(1)
     expect(count(w.ledgerNs.ops, 'release')).toBe(0)
     expect((await usage(w)).draftMatterIds).toEqual([])
@@ -469,7 +480,7 @@ describe.each(ENTRIES)('MODELS_JSON chooses the provider (%s)', (_name, call) =>
     expect(await errorCode(res)).toBe('not_configured')
     expect(await errorMessage(res)).toMatch(/owner/)
     expect(await res.text()).not.toContain('UPSTREAM-' + 'DETAIL')
-    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 20_000, maxOutputTokens: 8_000, price: openaiPrice() }))
+    expect(await spend(w)).toBe(extractReserve())
   })
 
   it('a reading task can have its own provider', async () => {

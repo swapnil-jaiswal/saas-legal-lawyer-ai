@@ -220,7 +220,9 @@ export function spendOnSettle(values: ReadonlyMap<string, unknown>, account: Acc
     if (previous === undefined) throw new RangeError('no stored reserve for the paper')
     const nextTotal = requireAmount(current.microUsd - r + a)
     const nextPaper = requireAmount(previous.microUsd - r + a)
-    const nextOutside = inPeriod ? current.outsideMicroUsd : requireAmount(current.outsideMicroUsd - r + a)
+    // A reservation claimed before outsideMicroUsd existed has no reserve in that field: subtract at zero, as
+    // release does, never below it; the whole spend update must not be dropped for that.
+    const nextOutside = inPeriod ? current.outsideMicroUsd : requireAmount(Math.max(0, current.outsideMicroUsd - r) + a)
     const nextBy: SpendBy = {
       microUsd: nextTotal,
       settledMicroUsd: addAmount(current.settledMicroUsd, a),

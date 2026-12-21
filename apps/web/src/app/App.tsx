@@ -70,7 +70,7 @@ import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
 import { ADDRESS_TABS, stageOfTab, type Stage } from './stages';
-import { ContinueCard } from '../features/drafts/ContinueCard';
+import { ContinueCard, continueCardButtonStyle } from '../features/drafts/ContinueCard';
 import { useNavHistory } from './navHistory';
 import type { NavHistoryHandle } from './navHistory';
 import type { UnsavedGuardHandle } from './unsavedEdits';
@@ -89,6 +89,11 @@ import { createHindiShushaStore } from '../lib/hindiShushaStore';
 import { reconcileHindiModes } from '../lib/hindiModes';
 import { HINDI_SOUND_STORAGE_KEY } from '../contractHindiSound';
 import { HINDI_SHUSHA_STORAGE_KEY } from '../contractHindiShusha';
+import { parseAllowanceView, REQUEST_MORE_PATH } from '@arzi/core/limits';
+import type { AllowanceView, LimitKind, LimitStop } from '@arzi/core/limits';
+import { AllowanceBanner } from './AllowanceBanner';
+import type { AllowanceRequest, AllowanceState } from './AllowanceBanner';
+import { subscribeLimitStops, subscribeSectionSuccess } from './useDrafting';
 import './global.css';
 
 // What the workspace needs from the app's own wiring: the template data and the one way out
@@ -153,10 +158,16 @@ const DRAFT_VIEWS: { id: DraftView; labelKey: string }[] = [
   { id: 'week', labelKey: 'drafts.view.week' },
 ];
 
-// The switch is a row of buttons that wraps at 375 px; each is at least 44 px tall so a thumb can hit it.
+// The switch is a row of buttons that wraps at 375 px; each is 44 px tall on a laptop and 48 px on a phone
+// (--tap-min) so a thumb can hit it.
 const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px', maxWidth: '100%' } as const;
-const viewButtonStyle = { minHeight: 44, padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
-const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 700, textDecoration: 'underline' } as const;
+const viewButtonStyle = { minHeight: 'var(--tap-min, 44px)', padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
+// Item 8: the pressed view looks the same everywhere: 600 weight, --accent border and --tint fill from the shared
+// pressed rule, no underline. The buttons stay separate so a wrapped label at 375 px never breaks a joined group.
+const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 600 } as const;
+
+// Item 8: "+ New draft" beside the Drafts heading is the same outline button Due carries: it shares the Due button's
+// style and its class rather than a copy, so the two never drift apart.
 
 // The question that confirms the delete keeps its own row inside the "Draft actions" menu of the workspace header.
 const deleteRowStyle = { marginTop: 8 } as const;
@@ -190,6 +201,8 @@ const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
 export const DICTATION_VISIBILITY_REFRESH_MS = 5 * 60 * 1000;
 /** A second past the UTC day change, so the day read is the new day and not the old one. */
 const UTC_DAY_MARGIN_MS = 1000;
+// The longest delay setTimeout takes without wrapping in some engines; a deadline further away is scheduled in steps.
+const MAX_TIMER_DELAY_MS = 2147483647;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Milliseconds from `at` to the next midnight UTC, never negative. */
@@ -217,6 +230,38 @@ export const readDictationSeconds = async (
   } catch {
     // A body that is empty or not JSON carries no balance.
   }
+};
+
+/** The banner state for one limit stop: what stopped the call and when the advocate can go on. */
+export const allowanceStateForStop = (stop: LimitStop): AllowanceState => {
+  switch (stop.limit) {
+    case 'period_dollars':
+    case 'period_drafts':
+    case 'period_days':
+      return { kind: 'ended' };
+    case 'paper_dollars':
+      return { kind: 'document' };
+    case 'hour_dollars':
+      return stop.untilMs === null ? { kind: 'document' } : { kind: 'hour', againMs: stop.untilMs };
+    case 'day_dollars':
+      return stop.untilMs === null ? { kind: 'document' } : { kind: 'day', againMs: stop.untilMs };
+    case 'day_drafts':
+      return stop.untilMs === null ? { kind: 'document' } : { kind: 'dayDrafts', againMs: stop.untilMs };
+  }
+};
+
+/**
+ * The allowance banner's state from /v1/me's allowance and the last LimitStop of a refused section. A missing or
+ * damaged allowance and no stop leave the banner off, which is the app as it was.
+ */
+export const allowanceBannerState = (
+  allowance: AllowanceView | null,
+  lastStop: LimitStop | null,
+): AllowanceState | null => {
+  const stop = lastStop ?? allowance?.stops[0] ?? null;
+  if (stop !== null) return allowanceStateForStop(stop);
+  if (allowance !== null && allowance.pct >= 80) return { kind: 'near', percent: allowance.pct };
+  return null;
 };
 
 // The draft language and the numerals are defaults for the next new draft, kept in this browser and nowhere else:
@@ -503,6 +548,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [dictation, setDictation] = useState<DictationStatus | undefined>(undefined);
   // /v1/me's announcement line (admin on and one set). Absent: undefined, and nothing is shown.
   const [announcement, setAnnouncement] = useState<{ id: string; text: string } | undefined>(undefined);
+  // /v1/me's drafting allowance. Absent or damaged: null, and the page is exactly as it was before it existed.
+  const [allowance, setAllowance] = useState<AllowanceView | null>(null);
+  // The last limit that stopped a section, until the account changes or a newer stop arrives.
+  const [lastStop, setLastStop] = useState<LimitStop | null>(null);
+  // The answer to Request more: none, sending, sent or failed.
+  const [moreRequest, setMoreRequest] = useState<AllowanceRequest>('none');
+  const relayWorkspace = p.workspace;
   const [reloadToken, setReloadToken] = useState(0);
 
   // The dictation hook keeps the relay's seconds left to itself; each /v1/dictate answer carries it. The dictation
@@ -702,6 +754,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The record of the draft open for editing, read once each time the draft is opened.
   const openId = drafts.openId;
+  const openVisitDraftId = editingRecord !== null && editingRecord.meta.id === openId && !editingRecord.meta.deleted
+    ? editingRecord.meta.id
+    : null;
+  const openVisitDraftRef = useRef<string | null>(openVisitDraftId);
+  openVisitDraftRef.current = openVisitDraftId;
   const routed = p.workspace !== undefined;
   useEffect(() => {
     if (openId === null || account === null) {
@@ -782,8 +839,99 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // Another account never sees the numbers or the notices of the one before it.
   const sessionSub = session?.sub ?? null;
+  const subNowRef = useRef(sessionSub);
+  subNowRef.current = sessionSub;
+  const moreSeq = useRef(0);
+  // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
+  // request starts, and each stop remembers the counter at its arrival.
+  const meAskSeq = useRef(0);
+  const lastStopMeSeq = useRef(0);
+  const nowRef = useRef(now);
+  nowRef.current = now;
+  // A refused section's stop is shown by the banner; the listener follows the signed-in account and the open draft.
   useEffect(() => {
+    if (sessionSub === null) return undefined;
+    const sub = sessionSub;
+    return subscribeLimitStops((stop) => {
+      if (subNowRef.current !== sub) return;
+      lastStopMeSeq.current = meAskSeq.current;
+      setLastStop(stop);
+    });
+  }, [sessionSub]);
+  // A later section of the open draft drafted or revised successfully: the stop it got past is gone.
+  useEffect(() => {
+    if (sessionSub === null) return undefined;
+    const sub = sessionSub;
+    return subscribeSectionSuccess((draftId) => {
+      if (subNowRef.current !== sub) return;
+      if (draftId !== openVisitDraftRef.current) return;
+      setLastStop(null);
+      setAllowance((current) => (current === null || current.stops.length === 0
+        ? current
+        : { ...current, stops: [] }));
+    });
+  }, [sessionSub]);
+  // Another draft opened (or the open one closed) ends the visit the refused section belonged to.
+  useEffect(() => {
+    setLastStop(null);
+  }, [openVisitDraftId]);
+  const bannerStop = lastStop ?? allowance?.stops[0] ?? null;
+  const bannerStopKey = bannerStop === null ? null : `${bannerStop.limit}:${bannerStop.untilMs ?? 'null'}`;
+  const bannerStopKeyRef = useRef<string | null>(bannerStopKey);
+  bannerStopKeyRef.current = bannerStopKey;
+  // A sent answer belongs to the stop it was sent for: a new kind or no stop lets a later stop be asked about again.
+  // A request still sending is left alone so its one answer is never cut off.
+  useEffect(() => {
+    setMoreRequest((request) => (request === 'sent' ? 'none' : request));
+  }, [bannerStopKey]);
+  // A stop whose time has passed goes away: one timer, set again for the next deadline or in steps for one further
+  // away than setTimeout allows, and taken away with the screen.
+  useEffect(() => {
+    const deadlines: number[] = [];
+    if (lastStop !== null && lastStop.untilMs !== null) deadlines.push(lastStop.untilMs);
+    if (allowance !== null) {
+      for (const stop of allowance.stops) if (stop.untilMs !== null) deadlines.push(stop.untilMs);
+    }
+    if (deadlines.length === 0) return undefined;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+    const expire = (at: number): void => {
+      setLastStop((current) => (current !== null && current.untilMs !== null && at >= current.untilMs
+        ? null
+        : current));
+      setAllowance((current) => {
+        if (current === null) return current;
+        const kept = current.stops.filter((stop) => stop.untilMs === null || at < stop.untilMs);
+        return kept.length === current.stops.length ? current : { ...current, stops: kept };
+      });
+    };
+    const schedule = (): void => {
+      if (cancelled) return;
+      const at = Date.parse(nowRef.current());
+      if (!Number.isFinite(at)) return;
+      const future = deadlines.filter((deadline) => deadline > at);
+      if (future.length < deadlines.length) {
+        expire(at);
+        return;
+      }
+      const delay = Math.min(Math.max(0, Math.min(...future) - at), MAX_TIMER_DELAY_MS);
+      timer = setTimeout(() => {
+        timer = null;
+        schedule();
+      }, delay);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [lastStop, allowance]);
+  useEffect(() => {
+    moreSeq.current += 1;
     setUsage(null);
+    setAllowance(null);
+    setLastStop(null);
+    setMoreRequest('none');
     setRestoreNotice(null);
     setSignInAgainFailed(false);
   }, [sessionSub]);
@@ -810,6 +958,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
 
     const sub = sessionSub;
+    const askSeq = ++meAskSeq.current;
     let cancelled = false;
     const knownHere = approval.isApproved(sub);
     if (!knownHere) setGateState({ sub, gate: 'checking' });
@@ -838,6 +987,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           setIkConnected(typeof result.data.ikConnected === 'boolean' ? result.data.ikConnected : null);
           setDictation(result.data.dictation);
           setAnnouncement(result.data.announcement);
+          const nextAllowance = parseAllowanceView(result.data.allowance);
+          setAllowance(nextAllowance);
+          // A stop of this visit goes away when an answer asked for after it lists no stop of that kind. A
+          // paper_dollars stop is never listed there and stays until a later section succeeds or another draft opens.
+          setLastStop((current) => {
+            if (current === null || current.limit === 'paper_dollars') return current;
+            if (askSeq <= lastStopMeSeq.current || nextAllowance === null) return current;
+            return nextAllowance.stops.some((stop) => stop.limit === current.limit) ? current : null;
+          });
           return;
         }
         if (result.status === 401) {
@@ -855,6 +1013,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           approval.forget(sub);
           setGateState({ sub, gate: 'denied' });
           setUsage(null);
+          setAllowance(null);
+          setLastStop(null);
           return;
         }
         notChecked();
@@ -871,6 +1031,44 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const refreshMe = useCallback((): void => {
     setReloadToken((token) => token + 1);
   }, []);
+
+  // Request more for a stopped draft: the note and the limit go to the relay's own path and nowhere else. A failed
+  // answer leaves the banner offering another try with the note still typed there.
+  const sendMoreRequest = useCallback((note: string): void => {
+    const stop = lastStop ?? allowance?.stops[0] ?? null;
+    const limit: LimitKind | null = stop === null ? null : stop.limit;
+    const sentFor = bannerStopKey;
+    const seq = ++moreSeq.current;
+    const sub = subNowRef.current;
+    setMoreRequest('sending');
+    const finish = (state: AllowanceRequest): void => {
+      if (seq !== moreSeq.current || subNowRef.current !== sub) return;
+      // An answer for a stop that moved on while the request ran never reads as sent for the new one.
+      setMoreRequest(state === 'sent' && sentFor !== bannerStopKeyRef.current ? 'none' : state);
+    };
+    const workspace = relayWorkspace;
+    if (workspace === undefined) {
+      finish('failed');
+      return;
+    }
+    let token: string | null;
+    try {
+      token = workspace.getIdToken();
+    } catch {
+      finish('failed');
+      return;
+    }
+    if (token === null || token === '') {
+      finish('failed');
+      return;
+    }
+    const url = `${workspace.relayBaseUrl.replace(/\/+$/, '')}${REQUEST_MORE_PATH}`;
+    void workspace.fetchImpl(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ limit, note }),
+    }).then((response) => finish(response.ok ? 'sent' : 'failed'), () => finish('failed'));
+  }, [lastStop, allowance, relayWorkspace, bannerStopKey]);
 
   // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read
   // again so the minutes line starts the new day without a reload. The timer is set again for the next day.
@@ -2072,6 +2270,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }
 
   const notice = usageError ?? drafts.notice ?? restoreNotice ?? drafts.sync.message;
+  const allowanceState = allowanceBannerState(allowance, lastStop);
   // A change that was not saved because the draft is gone cannot be fixed by retrying it.
   const noticeRetryable = usageError !== null || (drafts.notice !== null && drafts.notice !== DELETED_ELSEWHERE);
   const banner =
@@ -2226,7 +2425,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const continueIsOpen = openRecord !== null && lastDraft !== null && lastDraft.id === openRecord.meta.id;
   const stillOpenBar =
     openRecord === null || draftShown || (view === 'due' && continueIsOpen) ? null : (
-      <div className="app-banner" role="status">
+      <div className="app-banner app-banner--info" role="status">
         <p style={{ margin: 0 }}>{t('drafts.still_open', { title: openRecord.meta.title })}</p>
         <button type="button" className="btn-primary" onClick={bringDraftToFront}>
           {t('drafts.back_to_draft')}
@@ -2348,7 +2547,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           {rows.length > 0 ? (
             <button
               type="button"
-              className="btn-quiet"
+              className="continue-card__new"
+              style={continueCardButtonStyle}
               aria-expanded={newDraftFormOpen}
               aria-controls="new-draft-form"
               ref={newDraftToggleRef}
@@ -2440,6 +2640,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
         <ContinueCard
           last={continueLast}
+          plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
           onContinue={continueDraft}
           onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
         />
@@ -2522,6 +2723,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         dismissLabel={t('interview.dismiss')}
         storage={safeStorage('local')}
       />
+      <AllowanceBanner state={allowanceState} request={moreRequest} onRequestMore={sendMoreRequest}
+        documentOpen={draftShown} />
       {signInAgainBar}
       {stillOpenBar}
       {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}

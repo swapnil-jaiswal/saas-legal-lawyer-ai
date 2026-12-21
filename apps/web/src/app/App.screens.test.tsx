@@ -230,6 +230,8 @@ describe('the settings screen', () => {
     // A draft exists: the list is in sight and the form is not open yet.
     expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
     const open = screen.getByRole('button', { name: '+ New draft' });
+    expect(open).toHaveClass('continue-card__new');
+    expect(open.style.minHeight).toBe('var(--tap-min, 44px)');
     expect(open).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('textbox', { name: 'Case title' })).toBeNull();
     await userEvent.click(open);
