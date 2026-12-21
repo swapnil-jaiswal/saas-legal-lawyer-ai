@@ -2,6 +2,7 @@
 # Self-test: old local-folder dry-run behaviour, then the Python unittest
 # suite (fake clock/load, fake hermes, local bare git repo, temp folders).
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNNER="$HERE/queue_runner.py"

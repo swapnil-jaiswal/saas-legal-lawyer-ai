@@ -1198,7 +1198,7 @@ class Runner:
             signal.signal(signal.SIGTERM, handle_signal)
             while not stopping["flag"]:
                 self.reap()
-                self.schedule_pass(False, False)
+                self.schedule_pass(self.dry_run, False)
                 deadline = time.time() + float(self.args.poll)
                 while time.time() < deadline and not stopping["flag"]:
                     self.reap()
