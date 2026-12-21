@@ -177,14 +177,18 @@ describe('the gate of a document type other than petition', () => {
   it("names the required sections of that type, not the petition's", () => {
     const { result } = mountFor('notice_tpa_106');
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['notice_subject', 'notice_body']);
-    // Both are advisories: the notice can still be written.
-    expect(result.current.gate.canExport).toBe(true);
+    // Both are advisories. The filed-under provision is a block on every notice (decided rule), so the file waits for it.
+    expect(result.current.gate.blockedBy).toEqual(['filed_under_missing']);
+    expect(result.current.gate.canExport).toBe(false);
   });
 
   it('gives an appeal its own required sections and readies the file', () => {
     const { result } = mountFor('second_appeal');
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['facts', 'questions_of_law', 'grounds_of_appeal', 'prayer']);
-    expect(result.current.gate.canExport).toBe(true);
+    // Decided rule: an appeal is blocked until its impugned order is ticked, the court fee is stated and the filed-under
+    // provision is given. An empty appeal therefore cannot export yet.
+    expect(result.current.gate.blockedBy).toEqual(['impugned_order_missing', 'appeal_particulars', 'filed_under_missing']);
+    expect(result.current.gate.canExport).toBe(false);
   });
 
   it('a type this build does not know blocks the file and writes nothing', async () => {
