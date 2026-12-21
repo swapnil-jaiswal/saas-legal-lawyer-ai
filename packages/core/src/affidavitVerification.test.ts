@@ -172,7 +172,7 @@ describe('affidavit verification clauses', () => {
       preliminary_submissions: sec('preliminary_submissions', [['ps1', 'Invented preliminary submission.', null]]),
       para_wise_reply: sec('para_wise_reply', [['pr1', 'Invented para-wise reply.', null]]),
       verification: sec('verification', [['v1', 'Invented verification paragraph.', 'personal_knowledge']]),
-    }), { ps1: '1', pr1: '1', v1: '1' })
+    }), { ps1: '1', pr1: '2', v1: '1' })
     const texts = verificationTexts(doc)
     expect(texts[0]).toContain('VERIFICATION')
     expect(texts).toContain('Invented verification paragraph.')
