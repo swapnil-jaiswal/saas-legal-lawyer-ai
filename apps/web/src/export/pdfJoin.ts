@@ -340,15 +340,8 @@ export const joinPdfs: JoinPdfsFn = async (input) => {
     }
     return out
   }
-  if (settings.oneFile) {
-    const bytes = await buildFile(pdfLib, firstPageOf, settings, mainTitle)
-    return [{ fileName: `${stem}-filing.pdf`, bytes }]
-  }
-
-  const out: JoinOutput[] = []
-  for (const entry of firstPageOf) {
-    const bytes = await buildFile(pdfLib, [entry], settings, mainTitle)
-    out.push({ fileName: `${stem}-${out.length + 1}.pdf`, bytes })
-  }
-  return out
+  // Every non-split filing is one joined PDF. The old both-off state (oneFile false, onePerApplication false)
+  // is read as this same single joined filing, never as an unlabelled file-per-input third mode.
+  const bytes = await buildFile(pdfLib, firstPageOf, settings, mainTitle)
+  return [{ fileName: `${stem}-filing.pdf`, bytes }]
 }

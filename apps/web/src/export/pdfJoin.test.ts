@@ -108,21 +108,13 @@ describe('joinPdfs, one file', () => {
   })
 })
 
-describe('joinPdfs, a file for each part', () => {
-  it('makes one file per part, numbered on from where the joined file would have put it', async () => {
-    const out = await joinPdfs(await input({ settings: { ...SETTINGS, oneFile: false } }))
-    expect(out.map((file) => file.fileName)).toEqual(['petition-zorvan-1.pdf', 'petition-zorvan-2.pdf'])
-    expect(await countPages(out[0]!.bytes)).toBe(3)
-    expect(await countPages(out[1]!.bytes)).toBe(2)
-    const second = await textOfPages(out[1]!.bytes)
-    expect(second[0]!.match(/\d+$/)![0]).toBe('4')
-    expect(second[1]!.match(/\d+$/)![0]).toBe('5')
-  })
-
-  it('gives every part its own bookmark when the parts are separate files', async () => {
-    const out = await joinPdfs(await input({ settings: { ...SETTINGS, oneFile: false } }))
-    const second = new TextDecoder('latin1').decode(out[1]!.bytes)
-    expect(second).toContain('Annexure A-1')
+describe('joinPdfs, the old both-off settings are still one joined PDF', () => {
+  it('reads oneFile false with onePerApplication false as the single joined PDF, never one file per input', async () => {
+    const out = await joinPdfs(await input({ settings: { ...SETTINGS, oneFile: false, onePerApplication: false } }))
+    expect(out.map((file) => file.fileName)).toEqual(['petition-zorvan-filing.pdf'])
+    expect(await countPages(out[0]!.bytes)).toBe(5)
+    const pages = await textOfPages(out[0]!.bytes)
+    expect(pages[3]).toContain('bravone')
   })
 
   it('makes nothing at all for no part, rather than an empty file', async () => {
