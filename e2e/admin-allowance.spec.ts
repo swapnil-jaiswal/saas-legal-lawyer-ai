@@ -292,9 +292,11 @@ test.describe('admin page: drafting allowance wiring', () => {
     await expect.poll(() => fake.callsOf('renew-period').length).toBe(1);
     const body = fake.callsOf('renew-period')[0] as Record<string, unknown>;
     // Plain Renew sends no explicit plan, so the relay keeps the advocate's own saved caps.
+    // seenN is the period the admin was looking at, so a late press never ends a newer one.
     expect(body).toEqual({
       email: ADVOCATE,
       idempotencyId: expect.stringMatching(UUID),
+      seenN: 1,
     });
     expect(body).not.toHaveProperty('plan');
     expect(body).not.toHaveProperty('save');
@@ -309,8 +311,9 @@ test.describe('admin page: drafting allowance wiring', () => {
     await dialog.getByRole('button', { name: 'Yes, renew' }).click();
 
     await expect.poll(() => fake.callsOf('renew-period').length).toBe(1);
+    // This advocate has no period yet, so the number seen is 0.
     expect(fake.callsOf('renew-period')[0]).toEqual({
-      email: ASKER, idempotencyId: expect.stringMatching(UUID),
+      email: ASKER, idempotencyId: expect.stringMatching(UUID), seenN: 0,
     });
     await expect(page.getByRole('heading', { name: /Requests for more/ })).toHaveCount(0);
   });
