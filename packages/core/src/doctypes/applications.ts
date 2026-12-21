@@ -200,7 +200,7 @@ export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
   },
   {
     kind: 'arzi-doctype', version: 1, id: 'injunction_application', title: 'Application for temporary injunction',
-    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    family: 'application', forum: 'district_court', confirmed: false, parent: null,
     parties: INJUNCTION_SIDES, sections: INJUNCTION_SECTIONS, layout: INJUNCTION_LAYOUT,
     questions: INJUNCTION_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INJUNCTION_NUMBERING,
     titleHeading: true,

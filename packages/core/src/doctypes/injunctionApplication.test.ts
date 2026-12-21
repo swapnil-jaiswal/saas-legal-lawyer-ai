@@ -1,6 +1,7 @@
 // The injunction application (suits): its four Order XXXIX tests, prayer, supporting affidavit and closing
 // verification, its provisional pre-filled provision and the ex parte reminder and checklist point. Invented data only.
 import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
 import { APPLICATION_DEFINITIONS, INJUNCTION_FILED_UNDER_DEFAULT } from './applications'
 import { ALL_DEFINITIONS } from './index'
 import { V1_DEFINITIONS } from './v1'
@@ -94,6 +95,7 @@ describe('the injunction application definition', () => {
     const d = def(ID)
     expect(d.title).toBe('Application for temporary injunction')
     expect(d.family).toBe('application')
+    expect(d.forum).toBe('district_court')
     expect(d.confirmed).toBe(false)
     expect(d.parent).toBeNull()
     expect(APPLICATION_DEFINITIONS.map((one) => one.id)).toContain(ID)
@@ -601,5 +603,58 @@ describe('boolean answers never satisfy a text question, and a heading prints on
       const title = def(ID).sections.find((s) => s.key === key)!.title
       expect(headings(doc), key).not.toContain(title)
     }
+  })
+})
+
+
+describe('the forum and High Court leftovers', () => {
+  it('asks no High Court detail of a full injunction draft and warns of none', () => {
+    const d = def(ID)
+    for (const q of d.questions) expect(q.key, q.key).not.toBe('bench')
+    for (const q of d.questions) expect(q.label).not.toMatch(/bench/i)
+    const noHighCourtDetails = matter({
+      caseDetails: { advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099',
+        counselFor: 'Plaintiff', deponent: 'Zorvan Quillfeather', place: 'Lucknow', date: '05-04-2031' },
+    })
+    const g = gateOf(noHighCourtDetails)
+    expect(gateItem(g, 'details_missing')?.detail).toEqual([])
+    expect(gateItem(g, 'details_missing')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('prints a full invented injunction draft with no High Court words', () => {
+    const doc = build(matter())
+    const all = [...texts(doc), ...headings(doc)].join('\n')
+    expect(all).not.toMatch(/high court/i)
+    expect(all).toContain('In the Court of the Civil Judge (Senior Division), Lucknow')
+    expect(all).toContain('Original Suit No. 17 of 2031')
+  })
+
+  it('leaves the other 18 definitions byte for byte as before', () => {
+    const expected: Record<string, string> = {
+      petition: '5c3f3b7a2d6f7cd26748bb047f208ee8bc020ddac3000df95f5cd8dd9a7907c3',
+      stay: '107cc2ae274a74a8b4c1959ae5fa546cc9f50cc4c668dd8ec1314709ffc8a88b',
+      misc_application: 'c8d3f4619408da3b031c6423f4ba9341786c9248b51beae988400f5d04a6507c',
+      condonation_application: '7ea544efaa5b38f5efb8f44dff3eb1a4eefcd66066bbd061e997d4ccf3bdb338',
+      early_hearing_application: '7eef688f0cb3a9baed7e6eca7be1ac20b04492925812442b2ab5336f3205f2af',
+      amendment_application: '2b1d072e1c2d324eaf4db8ed795e19e63fc404d97c7d08c57bdd45e10ec8fd7a',
+      substitution_application: '392e43346ffb9e614051274ea9199d03730037c54f7a3a7d8eb6e5c814834fea',
+      interim_relief_application: '8b58cceceec57db33dc9cfd9b1fa30f6385cf4212c5789b5e39229bd47cfa230',
+      notice_tpa_106: '99576c83af1a886890d040609df44215920e606a256aa64db2078b55bd82b2a6',
+      notice_ni_138: 'efeea28839477d5a335d7dccb6c4c22102eb22bf7af6c0165489649872ba8d81',
+      replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
+      rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
+      evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
+      first_appeal: '8d04c174981a894f0f87770ddbbbca182c63dea4192c14beb1caf884097b5b58',
+      second_appeal: '88ef24e98c43bfac033f67aa0f8f52f644bbddc30680d7b309b63a78bc267273',
+      fafo: '58c692f998dde763b1e6a01c6e23535b8f82380cd839ae7c8630f5946af177b9',
+      special_appeal: '7ceadd5e5188826a40f48972bf81ae8d73f3aaf81c8af64e1a61bd5ff69360c6',
+      counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
+    }
+    for (const d of ALL_DEFINITIONS) {
+      if (d.id === ID) continue
+      expect(createHash('sha256').update(JSON.stringify(d)).digest('hex'), d.id).toBe(expected[d.id])
+    }
+    expect(ALL_DEFINITIONS.filter((d) => d.causeTitleQuestions !== undefined).map((d) => d.id)).toEqual([ID])
   })
 })

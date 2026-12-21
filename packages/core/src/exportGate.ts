@@ -531,7 +531,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const typed = m.caseDetails ?? {};
   const real = realParties(m.parties).filter((party) => party.roleChosen !== false);
   const detail: string[] = [];
-  for (const { field, label } of DETAIL_LABELS) {
+  for (const { field, label } of DETAIL_LABELS.filter(({ field }) => definitionFor(document)?.causeTitleQuestions === undefined || !['court', 'bench', 'caseNumber'].includes(field))) {
     const value = typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) detail.push(label);
