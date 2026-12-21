@@ -136,7 +136,7 @@ An allowance, called a period, starts at the advocate's first use. Before that t
 
 "Limit reached" names "Dollars", "Drafts" or "Days" when the current allowance has reached that end. Otherwise it shows a dash.
 
-Money used before the current allowance began, or in an earlier allowance, is outside the period. It still counts in "Spent this month". In the side panel for an advocate, the Spending lines give the days, when counting began with "Counting since", what would end the allowance, and the money "Outside the current allowance:". When there is no spending to show there, it says "No spending recorded for this advocate this month.".
+Money from calls made while no allowance was running is outside the period. Money of an earlier allowance is not part of that figure. Both still count in "Spent this month". In the side panel for an advocate, the Spending lines give the days, when counting began with "Counting since", what would end the allowance, and the money "Outside the current allowance:". When there is no spending to show there, it says "No spending recorded for this advocate this month.".
 
 ### The table by paper and the day chart
 
