@@ -13,6 +13,7 @@ import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
 import { LimitForm } from './LimitForm';
+import { MoreRequests, type MoreRequestRow as MoreRow } from './MoreRequests';
 import { shownHighest, shownLowest } from './limitText';
 import { Meters, minutesText } from './Meters';
 import { PauseAll } from './PauseAll';
@@ -22,8 +23,9 @@ import { dollars } from './adminAct';
 import { SpendChart } from './SpendChart';
 import { SpendTable } from './SpendTable';
 import {
-  spendChartData, spendIsEmpty, spendTableData, unreadableText
+  advocatePeriodOf, periodReached, spendChartData, spendIsEmpty, spendTableData, unreadableText
 } from './spendRows';
+import type { MoreRequestsResponse } from '@arzi/core/limits';
 import {
   AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
@@ -85,6 +87,23 @@ const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | und
 
 /** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
 export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
+
+/** The requests list rows: the requests themselves plus each advocate's spend figures when the spend read answered. */
+const moreRowsOf = (rows: MoreRequestsResponse['rows'], spend: AdminSpendResponse | null): MoreRow[] =>
+  rows.map((row) => {
+    const entry = spend === null ? null : advocatePeriodOf(spend, row.email);
+    const period = entry?.period ?? null;
+    return {
+      email: row.email,
+      askedMs: row.askedMs,
+      note: row.note,
+      drafts: `${period?.drafts ?? 0} drafts`,
+      spent: dollars(period?.spentMicroUsd ?? 0),
+      reached: entry === null ? null : periodReached(period, entry.daysSince),
+    };
+  });
+
+const MORE_UNAVAILABLE = 'This page is not available.';
 
 export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.now, renderAdvocates, laterClient }) => {
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
@@ -210,6 +229,97 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     setSpendOpen(true);
     void loadSpend();
   }, [spendOpen, loadSpend]);
+
+  // PLAN3 3a: requests for more. Read with the spend figures when the later client has the path; a 404 hides the
+  // part and never ends the admin's session. Every act re-reads the list.
+  const [moreRows, setMoreRows] = useState<MoreRow[] | null>(null);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  const [moreBusyEmail, setMoreBusyEmail] = useState<string | null>(null);
+  const [moreGone, setMoreGone] = useState(false);
+  const moreSeq = useRef(0);
+
+  const loadMore = useCallback(async (): Promise<void> => {
+    if (laterClient?.moreRequests === undefined) return;
+    moreSeq.current += 1;
+    const seq = moreSeq.current;
+    setMoreError(null);
+    const readSpend = spendReadOf(laterClient);
+    const [reqAnswer, spendAnswer] = await Promise.all([
+      laterClient.moreRequests(),
+      readSpend === undefined ? Promise.resolve(null) : readSpend(),
+    ]);
+    if (seq !== moreSeq.current || goneRef.current) return;
+    if (!reqAnswer.ok) {
+      setMoreRows(null);
+      if (reqAnswer.kind === 'gone') {
+        setMoreGone(true);
+        return;
+      }
+      setMoreError(reqAnswer.kind === 'refused' ? codeMessage(reqAnswer.code, reqAnswer.status)
+        : 'Could not reach the relay. Try again.');
+      return;
+    }
+    setMoreGone(false);
+    const spendValue = spendAnswer !== null && spendAnswer.ok ? spendAnswer.value : null;
+    setMoreRows(moreRowsOf(reqAnswer.value.rows, spendValue));
+  }, [laterClient]);
+
+  useEffect(() => {
+    void loadMore();
+  }, [loadMore]);
+
+  // Renew or say not now for one request. The promise REJECTS on any failure, so MoreRequests keeps its question
+  // open and the reason shows in its error prop. One id per request and act, kept only while the answer is unknown.
+  const moreAct = useCallback(async (action: 'renew' | 'decline', email: string): Promise<void> => {
+    const isRenew = action === 'renew';
+    const renew = laterClient?.renewPeriod;
+    const close = laterClient?.closeRequest;
+    if (isRenew ? renew === undefined : close === undefined) throw new Error(MORE_UNAVAILABLE);
+    const key = `${isRenew ? 'renew' : 'close'}|${email}`;
+    if (pending.get(key) !== null) {
+      setMoreError(PENDING_CHANGE_TEXT);
+      throw new Error(PENDING_CHANGE_TEXT);
+    }
+    const fresh = newId();
+    if (fresh === null) {
+      const msg = 'This browser cannot generate a safe request id. Use a current browser and try again.';
+      setMoreError(msg);
+      throw new Error(msg);
+    }
+    pending.keep(key, fresh);
+    setMoreBusyEmail(email);
+    setMoreError(null);
+    const answer = isRenew
+      ? await (renew as NonNullable<typeof renew>)({ email, idempotencyId: fresh })
+      : await (close as NonNullable<typeof close>)({ email, idempotencyId: fresh });
+    setMoreBusyEmail(null);
+    if (goneRef.current) {
+      pending.settle(key);
+      throw new Error(MORE_UNAVAILABLE);
+    }
+    if (answer.ok) {
+      pending.settle(key);
+      await loadMore();
+      void load();
+      return;
+    }
+    if (answer.kind === 'gone') {
+      pending.settle(key);
+      setMoreGone(true);
+      setMoreError(MORE_UNAVAILABLE);
+      throw new Error(MORE_UNAVAILABLE);
+    }
+    const keep = answer.kind === 'network'
+      || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+    if (!keep) pending.settle(key);
+    const msg = answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
+      : 'Could not reach the relay. Try again.';
+    setMoreError(msg);
+    throw new Error(msg);
+  }, [laterClient, load, loadMore, pending]);
+
+  const moreRenew = useCallback((email: string): Promise<void> => moreAct('renew', email), [moreAct]);
+  const moreDecline = useCallback((email: string): Promise<void> => moreAct('decline', email), [moreAct]);
 
   const openAudit = useCallback(async (cursor?: string): Promise<void> => {
     setAuditLoading(true);
@@ -412,7 +522,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
         </span>
         <div className="admin-bar__actions">
-          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
+          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); void loadMore(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
           <button type="button" className="admin-btn" onClick={() => { setView('overview'); void openAudit(); }}>Audit</button>
           <button type="button" className="admin-btn" onClick={onSignOut}>Sign out</button>
         </div>
@@ -504,6 +614,17 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                     ) : null}
                   </div>
                 ) : null}
+              </section>
+            ) : null}
+            {laterClient?.moreRequests !== undefined && !moreGone ? (
+              <section className="admin-section" aria-label="Requests for more">
+                <MoreRequests
+                  rows={moreRows ?? []}
+                  busyEmail={moreBusyEmail}
+                  error={moreError}
+                  onRenew={moreRenew}
+                  onDecline={moreDecline}
+                />
               </section>
             ) : null}
             {laterClient !== undefined ? (
