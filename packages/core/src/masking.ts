@@ -238,6 +238,7 @@ interface Matcher {
 // bounded by no digit on either side, so the spacing or punctuation of a phone number does not undo the hiding.
 // Devanagari digits count as digits and match the same value in either script.
 const DEVANAGARI_DIGITS = '\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f';
+const LONG_NUMBER_DIGITS = 9;
 const DATE_LIKE = /^[\p{Nd}]{1,4}[./-][\p{Nd}]{1,2}[./-][\p{Nd}]{1,4}$/u;
 const asciiDigit = (char: string): string | null => {
   const at = char.codePointAt(0) ?? -1;
@@ -340,9 +341,9 @@ const numericPattern = (digits: string, original: string = digits): string => {
   }
   return `(?<![\\p{Nd}])(?:${body})(?![\\p{Nd}])`;
 };
-/** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
+/** True for a telephone, Aadhaar or account number: nine digits or more and no letter. A date or a sum is shorter. */
 export const isLongNumber = (text: string): boolean =>
-  !text.includes(',') && (numericDigitsOf(collapse(text))?.length ?? 0) >= 10;
+  !text.includes(',') && (numericDigitsOf(collapse(text))?.length ?? 0) >= LONG_NUMBER_DIGITS;
 /** The ways a hidden number stands in a text ("24110-12345" for "2411012345"), each once and as typed there. */
 export const numberSpellings = (text: string, word: string): string[] => {
   const collapsed = collapse(word);
@@ -1100,12 +1101,15 @@ const throughIn = (typed: string): string[] =>
       const before = all[all.length - words.length - 1];
       if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
-      // One bare word after a comma is a place or a department ("through Collector, Unnao").
-      const place = (segIndex > 0 || index > 0) && titled === null && !partPrivate && !segPrivate && !/\s/u.test(name);
+      // One bare word after a comma is a place or a department ("through Collector, Unnao"). A long number is no
+      // place: an account or telephone number standing alone in the tail is private and is hidden like any other.
+      const longNumber = isLongNumber(name);
+      const place = (segIndex > 0 || index > 0) && titled === null && !partPrivate && !segPrivate && !longNumber
+        && !/\s/u.test(name);
       // The whole segment is checked too: role stripping takes "Bank of Baroda" down to "Baroda", which alone names
       // no office. Title or private-role evidence wins over any public alias ("its proprietor Rera", "Mr Rera").
       const person = titled !== null || segPrivate || segTitled !== null;
-      if (!(longEnough(name) && !place && (person || (!isPublicBody(name) && !isPublicBody(segment))))) return [];
+      if (!((longEnough(name) || longNumber) && !place && (person || (!isPublicBody(name) && !isPublicBody(segment))))) return [];
       // A private numeric tail stays hidden with its name, and the letters-only name part is recorded too so a later
       // bare repeat hides ("Rera 11223344556677" and "rera").
       const tail = /^(.*\S)\s+\p{N}[\p{N}\s./-]*$/u.exec(name);
@@ -1134,7 +1138,7 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
     const key = original === '' ? '' : keyOf(original);
     if (key === '' || seen.has(key)) return false;
     seen.add(key);
-    entries.push({ original, token });
+    entries.push({ original, token, ...(isLongNumber(original) ? { hidden: true as const } : {}) });
     return true;
   };
   const typedOf = (party: Pick<Party, 'name' | 'aliases'>): string[] => [party.name, ...party.aliases].map((raw) => raw ?? '');
@@ -1422,19 +1426,32 @@ const MIXED_PHONE = new RegExp(
 const PAN_LIKE = /(?<![\p{L}\d])[A-Za-z]{5}\d{4}[A-Za-z](?![\p{L}\d])/gu;
 const plainNumbers = (text: string): string => plainSeparators(text).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
 
+// A run of nine or more digits grouped by spaces, dashes or line-free gaps: a long number in any grouping, in either
+// digit script. Letters and other separators (a dot, a slash, a comma) end the run, so dates, sums and citations are
+// never read across them.
+const LONG_NUMBER_RUN = new RegExp(
+  '(?<![\\p{L}\\p{Nd}])\\p{Nd}(?:[ \\t\\u00a0\\u2000-\\u200a\\u202f\\u205f\\u3000\\-\\u2010-\\u2015]{0,5}\\p{Nd}){8,}(?![\\p{L}\\p{Nd}])', 'gu');
+
 interface PersonalRun { raw: string; digits: string | null; start: number }
-// The phone-like, Aadhaar-like, bracketed phone and PAN runs that are not a legal number, as typed and as digits. A
-// slash-grouped run needs a group of three digits or more: a section list of two-digit numbers is not a telephone.
-const personalRunsOf = (text: string): PersonalRun[] => {
-  const plain = plainNumbers(text);
+// The phone-like, Aadhaar-like, bracketed phone, long-number and PAN runs that are not a legal number, as typed and
+// as digits. A slash-grouped run needs a group of three digits or more: a section list of two-digit numbers is not a
+// telephone.
+const personalRunsOf = (source: string): PersonalRun[] => {
+  const plain = plainNumbers(source);
   const spans: { start: number; end: number }[] = [];
   const found: PersonalRun[] = [];
+  // The advocate's own spelling is cut from the text when the normalised copy has the same length, so a Devanagari
+  // digit or a special dash is hidden and restored exactly as typed.
+  const typedAt = (at: number, length: number, fallback: string): string =>
+    (plain.length === source.length ? source.slice(at, at + length) : fallback).trim();
   const add = (raw: string, at: number, legal: boolean = true): void => {
     const text = raw.trim();
-    const digits = text.replace(/\D/gu, '');
-    if (text === '' || digits.length < 10 || found.some((run) => run.raw === text && run.start === at)) return;
+    const typed = typedAt(at, raw.length, text);
+    const digits = asciiDigitsText(text).replace(/\D/gu, '');
+    if (typed === '' || digits.length < LONG_NUMBER_DIGITS
+      || found.some((run) => run.raw === typed && run.start === at)) return;
     if (legal && legalNumberAt(plain, at, text)) return;
-    found.push({ raw: text, digits, start: at });
+    found.push({ raw: typed, digits, start: at });
   };
   for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
     const at = match.index ?? 0;
@@ -1456,6 +1473,19 @@ const personalRunsOf = (text: string): PersonalRun[] => {
     const at = match.index ?? 0;
     if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, at + match[0].length)) continue;
     add(match[0] ?? '', at);
+  }
+  for (const match of source.matchAll(LONG_NUMBER_RUN)) {
+    const raw = match[0] ?? '';
+    const at = match.index ?? 0;
+    if (raw === '' || !isLongNumber(raw)) continue;
+    const end = at + raw.length;
+    if (found.some((run) => at < run.start + run.raw.length && run.start < end)) continue;
+    const before = plainNumbers(source.slice(0, at));
+    const ascii = asciiDigitsText(raw);
+    if (legalNumberAt(before + ascii, before.length, ascii)) continue;
+    const digits = ascii.replace(/\D/gu, '');
+    if (digits.length < LONG_NUMBER_DIGITS || found.some((run) => run.raw === raw && run.start === at)) continue;
+    found.push({ raw, digits, start: at });
   }
   for (const match of plain.matchAll(new RegExp(PAN_LIKE.source, 'gu'))) {
     const at = match.index ?? 0;
