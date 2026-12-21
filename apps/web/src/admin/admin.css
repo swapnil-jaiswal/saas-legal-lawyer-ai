@@ -101,6 +101,8 @@
 
 .admin-quiet {
   margin: 8px 0;
+  /* A long advocate address breaks inside the line instead of widening the page on a phone. */
+  overflow-wrap: anywhere;
   color: var(--ink-soft, #4a5160);
   font-size: 0.9375rem;
 }

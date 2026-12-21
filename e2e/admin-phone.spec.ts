@@ -430,9 +430,6 @@ for (const width of [375, 390, 768] as const) {
     });
 
     test('Spending shown', async ({ page }) => {
-      if (width < 640) {
-        test.fail(true, 'Spending period line with a long address overflows at phone widths: .admin-quiet lacks overflow-wrap');
-      }
       await openAdmin(page);
       const spending = page.locator('section[aria-label="Spending"]');
       await spending.scrollIntoViewIfNeeded();

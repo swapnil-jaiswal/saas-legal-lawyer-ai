@@ -727,14 +727,12 @@ for (const lang of ['en', 'hi'] as const) {
   });
 }
 
-// ---- a real fault: a damaged 200 reply of more-requests is shown as sent ---------------------------------------
+// ---- a damaged 200 reply of more-requests is not shown as sent ----------------------------------------------------
 
-// DEFECT: apps/web/src/app/App.tsx:1064 treats any 2xx reply of POST /v1/me/request-more as sent without reading
-// the body; an empty body or a body that is not JSON shows "Your request was sent" and drops the typed note, though
-// the relay's contract (packages/core/src/limits.ts MoreRequestResponse) answers { state: 'open', askedMs } and the
-// other clients raise an unreadable body as a failure (apps/web/src/lib/relayClient.ts readResult).
+// The relay's contract (packages/core/src/limits.ts MoreRequestResponse) answers { state: 'open', askedMs }. An empty
+// body or a body that is not JSON is a failure, as in the other clients (apps/web/src/lib/relayClient.ts readResult):
+// the banner keeps the typed note and offers another try.
 test('more-requests: a 200 reply with an empty or unreadable body is not shown as sent (en, hi)', async ({ page }) => {
-  test.fail(true, 'DEFECT: App.tsx:1064 shows sent on any 2xx, even an empty or unreadable body');
   test.setTimeout(240_000);
   const world = await fakeRelay(page);
   await signInLocalized(page, 'en');
