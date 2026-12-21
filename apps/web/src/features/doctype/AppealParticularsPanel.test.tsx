@@ -7,7 +7,7 @@ import { translate } from '@arzi/core/i18n'
 import { UiLangProvider } from '../../i18n/language'
 import { englishLeft } from '../../i18n/testing'
 import { AppealParticularsPanel } from './AppealParticularsPanel'
-import { appealFieldName } from './docTypeName'
+import { docFieldName } from './docTypeName'
 
 const hi = (key: string): string => translate('hi', key)
 const en = (key: string): string => translate('en', key)
@@ -54,7 +54,7 @@ describe('AppealParticularsPanel', () => {
   it('names every appeal field and the panel in both languages, the English being the definition label', () => {
     for (const definition of APPEAL_DEFINITIONS) {
       for (const field of definition.fields) {
-        const key = `doctype.appeal_field.${field.key}`
+        const key = `doctype.field.${field.key}`
         expect(translate('en', key), key).toBe(field.label)
         expect(hi(key), key).toMatch(DEVANAGARI)
       }
@@ -72,11 +72,11 @@ describe('AppealParticularsPanel', () => {
     )
     const allowed = [
       hi('doctype.appeal_particulars.heading'), hi('doctype.appeal_particulars.required'),
-      ...APPEAL_DEFINITIONS[0]!.fields.map((field) => hi(`doctype.appeal_field.${field.key}`)),
+      ...APPEAL_DEFINITIONS[0]!.fields.map((field) => hi(`doctype.field.${field.key}`)),
     ]
     expect(englishLeft(container, allowed)).toEqual([])
-    expect(screen.getByLabelText(new RegExp(hi('doctype.appeal_field.court_fee').replace(/[()]/g, '\\$&')))).toBeTruthy()
+    expect(screen.getByLabelText(new RegExp(hi('doctype.field.court_fee').replace(/[()]/g, '\\$&')))).toBeTruthy()
     cleanup()
-    expect(appealFieldName('other_field', 'Other label', hi)).toBe('Other label')
+    expect(docFieldName('other_field', 'Other label', hi)).toBe('Other label')
   })
 })
