@@ -90,6 +90,8 @@ export interface ReadingSelection {
   docHidden: readonly string[]
   task: 'summary' | 'review'
   refDoc: ReadDocument | null
+  /** True while a chosen second paper could not be read: a retry then goes back to the panel (EA L1). */
+  refBlocked?: boolean
 }
 
 // Published by the panel without re-rendering anything: the hook reads it only when Try again is pressed.
@@ -757,7 +759,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         : selection === null ? last.refDoc : selection.refDoc ?? undefined
       const unchanged = selection === null || (selection.doc === last.doc && selection.task === last.task
         && (last.task !== 'review' || (selection.refDoc ?? null) === (last.refDoc ?? null))
-        && sameHidden(selection.docHidden, last.docHidden))
+        && selection.refBlocked !== true && sameHidden(selection.docHidden, last.docHidden))
       const now = unchanged && doc !== null ? runSnapshot(doc, docHidden, refDoc) : null
       if (unchanged && doc !== null && now !== null && now === last.ticked) {
         onRun({ doc, docHidden, task, ...(refDoc === undefined ? {} : { refDoc }) })

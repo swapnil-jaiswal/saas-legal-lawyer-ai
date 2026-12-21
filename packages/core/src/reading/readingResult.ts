@@ -10,7 +10,7 @@ import { translate } from '../i18n'
 import type { UiLang } from '../signaturesNext'
 import { describeRefs, unreadRefs } from './pageText'
 import { quoteIsOnPage, quoteLengthFits } from './quoteCheck'
-import { MAX_QUOTE_CHARS, MIN_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
+import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
 import type {
   CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
   ReadingResult, ReadingTask, SanitizeReadingsFn, ReadingRecord,
@@ -102,7 +102,7 @@ const MAX_WIRE_QUOTE_CHARS = MAX_QUOTE_CHARS * 5
 const MAX_STORED_QUOTE_CHARS = MAX_WIRE_QUOTE_CHARS
 
 /** A quote in the second paper on the wire (masked): not blank. A quote holding a token is bounded only by the
- *  wire cap; one without a token keeps the MIN..MAX rule at once. */
+ *  wire cap; one without a token keeps the MIN..MAX rule at once, on its normalised text. */
 const readWireRefQuote = (value: unknown): string | null => {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
@@ -110,9 +110,14 @@ const readWireRefQuote = (value: unknown): string | null => {
   if (HAS_TOKEN.test(trimmed)) {
     return trimmed.length <= MAX_WIRE_QUOTE_CHARS ? cut(value, MAX_WIRE_QUOTE_CHARS) : null
   }
-  if (trimmed.length < MIN_QUOTE_CHARS || trimmed.length > MAX_QUOTE_CHARS) return null
-  return cut(value, MAX_QUOTE_CHARS)
+  if (trimmed.length > MAX_WIRE_QUOTE_CHARS || !quoteLengthFits(value)) return null
+  return cut(value, MAX_WIRE_QUOTE_CHARS)
 }
+
+/** The main quote on the wire (masked). One holding a token is judged after its unmask, so the cut never falls inside
+ *  a token; one without a token follows the stored rule at once. */
+const readWireQuote = (value: string): string =>
+  HAS_TOKEN.test(value) ? cut(value, MAX_WIRE_QUOTE_CHARS) : storedQuote(value)
 
 /** A quote as it is stored (unmasked original): the one agreed rule, the normalised length the live check measured,
  *  so a quote that passed live still passes on reopen. */
@@ -158,7 +163,7 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   const ref = readPlace(raw)
   if (ref === null) return null
   const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
-    quote: cut(quote, MAX_QUOTE_CHARS) }
+    quote: readWireQuote(quote) }
   if (task !== 'review') return base
   const reference = readReference(raw)
   if (reference.state === 'good') return { ...base, refAt: reference.refAt, refQuote: reference.refQuote }
@@ -284,7 +289,7 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
     if (text === null || quote === null || !HEADINGS[task].includes(heading)) return null
     const ref = readRef(point.ref)
     if (ref === null) return null
-    const base: ReadingPoint = { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote }
+    const base: ReadingPoint = { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote: storedQuote(quote) }
     if (task !== 'review') return { point: base, refFailed: false }
     if (damagedRefs.has(point)) return { point: base, refFailed: true }
     const rawAt = point.refAt
@@ -476,19 +481,14 @@ const isIncomplete = (result: ReadingResult): boolean =>
   (result as ReadingResult & { incomplete?: boolean }).incomplete === true
 
 /**
- * Review headings a cut-off answer never reached: those after the last heading any point it holds names, in the fixed
- * order of the task. A heading checked and found empty is not one of these, and a complete review has none; a cut-off
- * review with no point reached none of its headings.
+ * Review headings a cut-off answer may never have reached: every one that no point names, in the fixed order of the
+ * task. The model need not write its points in that order, so a point under a late heading proves nothing about the
+ * ones before it. A complete review has none.
  */
 export const notAssessedHeadings = (result: ReadingResult): PointHeading[] => {
   if (result.task !== 'review' || !isIncomplete(result)) return []
-  const headings = HEADINGS[result.task]
-  let last = -1
-  for (const point of [...result.points, ...result.notFound]) {
-    const at = headings.indexOf(point.heading)
-    if (at > last) last = at
-  }
-  return headings.slice(last + 1)
+  const named = new Set([...result.points, ...result.notFound].map((point) => point.heading))
+  return HEADINGS[result.task].filter((heading) => !named.has(heading))
 }
 
 /** The points of a result, heading by heading, in the fixed order of the task. */

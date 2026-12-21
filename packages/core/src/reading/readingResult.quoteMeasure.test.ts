@@ -91,3 +91,38 @@ describe('case 2: a masked quote that grows on unmask passes live and survives s
     expect(reopened?.refQuote).toBe(RAW)
   })
 })
+
+describe('the main quote and a plain reference quote follow the same rule on the wire (EA M1, L3)', () => {
+  it('keeps a near-limit main quote whose masked form is longer than the limit', () => {
+    const short = 'Ilo Vask'
+    const shortMap = buildMaskMap([short])
+    const original = `${'a'.repeat(390)} ${short}`
+    const masked = `${'a'.repeat(390)} ${mask(short, shortMap)}`
+    expect(original.length).toBeLessThanOrEqual(MAX_QUOTE_CHARS)
+    expect(masked.length).toBeGreaterThan(MAX_QUOTE_CHARS)
+    const paper: ReadDocument = { name: 'statement.pdf', source: 'pdf', pages: [
+      { ref: { kind: 'page', n: 1 }, status: 'read', text: `${original} and more.` }] }
+    const parsed = parseReadingOutput('review', wirePoint({ quote: masked })) ?? []
+    const result = checkPoints({ task: 'review', question: null, points: parsed, doc: paper, map: shortMap, lookedAt: null })
+    expect(result.notFound).toEqual([])
+    expect(result.points[0]?.quote).toBe(original)
+  })
+
+  it('still shortens a main quote over the limit, masked or not, instead of losing its point', () => {
+    const long = `${NAME} ${'b'.repeat(MAX_QUOTE_CHARS + 50)}`
+    const paper: ReadDocument = { name: 'statement.pdf', source: 'pdf', pages: [
+      { ref: { kind: 'page', n: 1 }, status: 'read', text: long }] }
+    for (const quote of [mask(long, map), 'b'.repeat(MAX_QUOTE_CHARS + 50)]) {
+      const parsed = parseReadingOutput('review', wirePoint({ quote })) ?? []
+      const result = checkPoints({ task: 'review', question: null, points: parsed, doc: paper, map, lookedAt: null })
+      expect(result.points).toHaveLength(1)
+      expect(result.points[0]?.quote).toHaveLength(MAX_QUOTE_CHARS)
+    }
+  })
+
+  it('measures a plain reference quote without its extra spaces', () => {
+    const spaced = `${'b'.repeat(380)}${' '.repeat(12)}${'c'.repeat(10)}`
+    expect(spaced.length).toBeGreaterThan(MAX_QUOTE_CHARS)
+    expect(parseReadingOutput('review', wirePoint({ refPage: 1, refQuote: spaced }))?.[0]?.refQuote).toBe(spaced)
+  })
+})
