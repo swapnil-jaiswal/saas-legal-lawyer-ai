@@ -1,0 +1,46 @@
+// The document-type answers (docAnswers) reach the drafting request the way the other answers do: as question and
+// answer lines in the prompt matter. A yes is sent as Yes, a no as No, a typed answer as typed; an empty one is not sent.
+import { describe, expect, it } from 'vitest';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { buildDocRequest } from './useDrafting';
+
+const AT = '2026-12-21T10:00:00.000Z';
+
+const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  stay: { sought: false, interimRelief: '' },
+  parties: [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
+  facts: [{ id: 'f1', text: 'The party died during the pendency of the appeal.', source: 'advocate', status: 'confirmed',
+    quote: null, createdAt: AT }],
+  chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [],
+  confirmations: [], docTypeId: 'substitution_application', ...over,
+});
+
+const build = (m: MatterBodyV1) => buildDocRequest({ matter: m, matterId: 'd1', docType: 'substitution_application',
+  sectionId: 'application', instruction: null, requestId: 'r-1', passageText: () => null });
+
+describe('document-type answers in the drafting request', () => {
+  it('sends a yes answer as a question and answer line, under the question label', () => {
+    const req = build(matter({ docAnswers: { setting_aside_abatement: true } }));
+    expect(req.matter.answers).toEqual([
+      { question: 'Is setting aside of abatement also sought?', answer: 'Yes' },
+    ]);
+  });
+
+  it('sends a no answer as No and a typed answer as typed, and keeps the advocate question lines', () => {
+    const req = build(matter({
+      docAnswers: { setting_aside_abatement: false, deceased_party: '  Ramesh Kumar  ' },
+      questions: [{ id: 'q1', text: 'Any interim order?', status: 'answered', answer: 'No', createdAt: AT } as never],
+    }));
+    expect(req.matter.answers).toEqual([
+      { question: 'Any interim order?', answer: 'No' },
+      { question: 'Which party has died?', answer: 'Ramesh Kumar' },
+      { question: 'Is setting aside of abatement also sought?', answer: 'No' },
+    ]);
+  });
+
+  it('leaves the answers as they were when no document-type answer is held or the answer is empty', () => {
+    expect(build(matter()).matter.answers).toEqual([]);
+    expect(build(matter({ docAnswers: { deceased_party: '   ' } })).matter.answers).toEqual([]);
+  });
+});

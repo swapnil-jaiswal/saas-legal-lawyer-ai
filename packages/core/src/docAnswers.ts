@@ -20,6 +20,24 @@ export const matchingTitleVariant = (definition: DocTypeDefinition,
   return null;
 };
 
+/**
+ * The answers a document type's questions hold, as the question and answer lines a drafting request carries like the
+ * other answers: a yes is Yes, a no is No, a typed answer is trimmed, and an empty answer is left out. In the order the
+ * definition asks the questions.
+ */
+export const docAnswerLines = (definition: DocTypeDefinition,
+  answers: DocAnswers | undefined): { question: string; answer: string }[] => {
+  if (answers === undefined) return [];
+  const lines: { question: string; answer: string }[] = [];
+  for (const question of definition.questions ?? []) {
+    const value = docAnswerOf(answers, question.key);
+    if (value === undefined) continue;
+    const answer = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value.trim();
+    if (answer !== '') lines.push({ question: question.label, answer });
+  }
+  return lines;
+};
+
 /** The title the document carries: the matching variant when an answer selects one, else its definition title. */
 export const documentTitleFor = (definition: DocTypeDefinition, answers: DocAnswers | undefined): string => {
   const variant = matchingTitleVariant(definition, answers);
