@@ -198,15 +198,192 @@ describe('fetchGoogleJwks', () => {
     expect(result).toEqual({ ok: false, reason: 'keys_unavailable' })
   })
 
-  it('a caller that arrives while a fetch is running shares that fetch', async () => {
-    const counter = stubCerts(() => certs('public, max-age=3600'))
+  it('a fetch that never ends holds up only the request that started it', async () => {
+    // A cancelled request leaves its fetch unfinished for good. Every later sign-in must still get the keys.
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', () => {
+      calls.count += 1
+      return calls.count === 1 ? new Promise<Response>(() => undefined) : Promise.resolve(certs())
+    })
     const fetchJwks = await freshSource()
-    const [first, second] = await Promise.all([fetchJwks(), fetchJwks()])
-    expect(second).toEqual(first)
-    expect(counter.calls).toBe(1)
+    void fetchJwks()
+    expect((await fetchJwks()).map((key) => key.kid)).toEqual(['k1'])
+    vi.setSystemTime(NOW_MS + 2 * HOUR)
+    expect((await fetchJwks()).map((key) => key.kid)).toEqual(['k1'])
+    expect(calls.count).toBe(3)
   })
 
-  it('a refresh caller arriving during a fetch waits for that fetch, with keys already in hand', async () => {
+  it('a refresh that never ends does not stop the next refresh', async () => {
+    const rotated: Jwk = { ...jwk, kid: 'k2' }
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', () => {
+      calls.count += 1
+      if (calls.count === 2) return new Promise<Response>(() => undefined)
+      return Promise.resolve(calls.count === 1 ? certs() : certs('public, max-age=3600', [rotated]))
+    })
+    const fetchJwks = await freshSource()
+    await fetchJwks()
+    vi.setSystemTime(NOW_MS + 2 * MINUTE)
+    void fetchJwks(true)
+    expect((await fetchJwks(true)).map((key) => key.kid)).toEqual(['k2'])
+  })
+
+  it('with no keys in hand a failure is tried again after five seconds, not sooner', async () => {
+    const counter = stubCerts((call) => {
+      if (call === 1) throw new Error('network down')
+      return certs()
+    })
+    const fetchJwks = await freshSource()
+    await expect(fetchJwks()).rejects.toThrow()
+    vi.setSystemTime(NOW_MS + 4_999)
+    await expect(fetchJwks()).rejects.toThrow('google_jwks_throttled')
+    expect(counter.calls).toBe(1)
+    vi.setSystemTime(NOW_MS + 5_000)
+    expect((await fetchJwks()).map((key) => key.kid)).toEqual(['k1'])
+    expect(counter.calls).toBe(2)
+  })
+
+  it('a failed fetch uses the keys another request brought in meanwhile', async () => {
+    let failFirst: (error: Error) => void = () => undefined
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', () => {
+      calls.count += 1
+      return calls.count === 1
+        ? new Promise<Response>((_resolve, reject) => { failFirst = reject })
+        : Promise.resolve(certs())
+    })
+    const fetchJwks = await freshSource()
+    const first = fetchJwks()
+    const second = await fetchJwks()
+    failFirst(new Error('network down'))
+    expect(await first).toBe(second)
+  })
+
+  it('a failure counts from its end: a fetch that hangs for eight seconds is not tried again at once', async () => {
+    const counter = stubCerts((call) => {
+      if (call > 1) return certs()
+      vi.setSystemTime(NOW_MS + 8_000)
+      throw new Error('timed out')
+    })
+    const fetchJwks = await freshSource()
+    await expect(fetchJwks()).rejects.toThrow('timed out')
+    vi.setSystemTime(NOW_MS + 12_999)
+    await expect(fetchJwks()).rejects.toThrow('google_jwks_throttled')
+    expect(counter.calls).toBe(1)
+    vi.setSystemTime(NOW_MS + 13_000)
+    expect(await fetchJwks()).toHaveLength(1)
+  })
+
+  it('a rotated key id is looked for again five seconds after a failed refresh, not a minute', async () => {
+    const rotated: Jwk = { ...jwk, kid: 'k2' }
+    const counter = stubCerts((call) => {
+      if (call === 2) throw new Error('network down')
+      return call === 1 ? certs() : certs('public, max-age=3600', [rotated])
+    })
+    const fetchJwks = await freshSource()
+    const held = await fetchJwks()
+    vi.setSystemTime(NOW_MS + 2 * MINUTE)
+    expect(await fetchJwks(true)).toBe(held)
+    vi.setSystemTime(NOW_MS + 2 * MINUTE + 4_999)
+    expect(await fetchJwks(true)).toBe(held)
+    expect(counter.calls).toBe(2)
+    vi.setSystemTime(NOW_MS + 2 * MINUTE + 5_000)
+    expect((await fetchJwks(true)).map((key) => key.kid)).toEqual(['k2'])
+  })
+
+  it('a failed refresh does not hand out keys that ran out while it was running', async () => {
+    stubCerts((call) => {
+      if (call === 1) return certs('public, max-age=3600')
+      vi.setSystemTime(NOW_MS + HOUR + 1000)
+      throw new Error('network down')
+    })
+    const fetchJwks = await freshSource()
+    await fetchJwks()
+    vi.setSystemTime(NOW_MS + HOUR - 1000)
+    await expect(fetchJwks(true)).rejects.toThrow('network down')
+  })
+
+  it('a burst starts three fetches at most, and everyone gets the keys', async () => {
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', async () => {
+      calls.count += 1
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      return certs()
+    })
+    const fetchJwks = await freshSource()
+    const answers = await Promise.all(Array.from({ length: 50 }, () => fetchJwks()))
+    expect(calls.count).toBe(3)
+    expect(answers.every((keys) => keys[0]?.kid === 'k1')).toBe(true)
+  })
+
+  it('a burst that fails is refused, and does not start more fetches', async () => {
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', async () => {
+      calls.count += 1
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      throw new Error('network down')
+    })
+    const fetchJwks = await freshSource()
+    const answers = await Promise.allSettled(Array.from({ length: 50 }, () => fetchJwks()))
+    expect(calls.count).toBe(3)
+    expect(answers.every((answer) => answer.status === 'rejected')).toBe(true)
+  })
+
+  it('fetches that never end stop counting after the time limit', async () => {
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', () => {
+      calls.count += 1
+      return calls.count <= 3 ? new Promise<Response>(() => undefined) : Promise.resolve(certs())
+    })
+    const fetchJwks = await freshSource()
+    for (let i = 0; i < 3; i += 1) void fetchJwks()
+    await expect(fetchJwks()).rejects.toThrow('google_jwks_throttled')
+    expect(calls.count).toBe(3)
+    vi.setSystemTime(NOW_MS + 8_000)
+    expect((await fetchJwks()).map((key) => key.kid)).toEqual(['k1'])
+  })
+
+  it('an older answer that arrives late does not replace a newer one', async () => {
+    const rotated: Jwk = { ...jwk, kid: 'k2' }
+    let answerFirst: (response: Response) => void = () => undefined
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', () => {
+      calls.count += 1
+      return calls.count === 1
+        ? new Promise<Response>((resolve) => { answerFirst = resolve })
+        : Promise.resolve(certs('public, max-age=3600', [rotated]))
+    })
+    const fetchJwks = await freshSource()
+    const first = fetchJwks()
+    const second = await fetchJwks()
+    answerFirst(certs())
+    expect(await first).toBe(second)
+    expect((await fetchJwks()).map((key) => key.kid)).toEqual(['k2'])
+  })
+
+  it('the fetch ends after eight seconds, also while the body is still arriving', async () => {
+    const limit = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+    try {
+      vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+        const body = new ReadableStream({
+          start(controller) {
+            init?.signal?.addEventListener('abort', () => controller.error(new Error('aborted')))
+          },
+        })
+        setTimeout(() => limit.abort(), 5)
+        return new Response(body, { status: 200 })
+      })
+      const fetchJwks = await freshSource()
+      await expect(fetchJwks()).rejects.toThrow('google_jwks_invalid')
+      expect(timeout).toHaveBeenCalledWith(8_000)
+      await expect(fetchJwks()).rejects.toThrow('google_jwks_throttled')
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+
+  it('two callers with a just-rotated key id both get the new set, with keys already in hand', async () => {
     // Google has just published a new key id, so both callers hold the same valid token for it. The set in
     // hand is still inside its max-age, which must not be handed back to a caller that needs the new set.
     const rotated: Jwk = { ...jwk, kid: 'k2' }
@@ -236,7 +413,7 @@ describe('fetchGoogleJwks', () => {
     // because the admin gate needs the token's iat for the nonce's iat check.
     expect(first).toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234', iatSec: NOW_S - 60 } })
     expect(second).toEqual(first)
-    // One refresh fetch, shared: the warm fetch and the one that published the new key id.
-    expect(calls.count).toBe(2)
+    // The warm fetch, and one refresh for each caller: a running fetch is never awaited by another request.
+    expect(calls.count).toBe(3)
   })
 })
