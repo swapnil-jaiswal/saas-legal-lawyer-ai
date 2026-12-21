@@ -1305,8 +1305,8 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gu;
 // A ten-digit mobile number whose digits may be split by brackets, spaces, dots or dashes anywhere, with or without
 // a +91/0091/0 prefix: "(987) 654 3210", "98765 (43210)", "(9876) 543 210", "98765.43210".
 const MIXED_PHONE = new RegExp(
-  '(?<![\\d\\p{L}+])(?:(?:\\+|00)?91[ .()\\[\\]-]{0,3}(?:\\(?0\\)?[ .()\\[\\]-]{0,3})?|\\(?0\\)?[ .()\\[\\]-]{0,3})?'
-  + '\\d(?:[ .()\\[\\]-]{0,3}\\d){9}(?![\\d\\p{L}])', 'gu');
+  '(?<![\\d\\p{L}+])(?:(?:\\+|00)?91[ .()[\\]-]{0,3}(?:\\(?0\\)?[ .()[\\]-]{0,3})?|\\(?0\\)?[ .()[\\]-]{0,3})?'
+  + '\\d(?:[ .()[\\]-]{0,3}\\d){9}(?![\\d\\p{L}])', 'gu');
 // An Indian PAN: five letters, four digits and one letter, any case, with optional spaces or dashes between groups.
 const PAN_LIKE = /(?<![\p{L}\d])[A-Za-z]{5}[ .-]?\d{4}[ .-]?[A-Za-z](?![\p{L}\d])/gu;
 const plainNumbers = (text: string): string => plainSeparators(text).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
@@ -1337,7 +1337,7 @@ const personalRunsOf = (text: string): PersonalRun[] => {
   }
   for (const match of plain.matchAll(new RegExp(MIXED_PHONE.source, 'gu'))) {
     const at = match.index ?? 0;
-    const raw = (match[0] ?? '').replace(/[ .()\[\]-]+$/u, '');
+    const raw = (match[0] ?? '').replace(/[ .()[\]-]+$/u, '');
     if (insideSpan(spans, at, at + raw.length)) continue;
     add(raw, at);
   }
