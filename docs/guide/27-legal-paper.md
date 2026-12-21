@@ -1,6 +1,6 @@
 # Legal (F.S.) paper
 
-The app prints a new draft on "Legal (F.S.)" paper by default. "A4" stays available for a draft you want on A4.
+The app offers "Legal (F.S.)" paper and "A4" for a new draft. "Legal (F.S.)" is the paper a new draft for the "Lucknow Bench (provisional)" starts on.
 
 ## Choosing the paper for a new draft
 
@@ -12,7 +12,7 @@ The app prints a new draft on "Legal (F.S.)" paper by default. "A4" stays availa
 
 The group is closed at first. The line on the closed group shows the paper and the draft language.
 
-A new draft for the "Lucknow Bench (provisional)" starts on "Legal (F.S.)". A new writ petition for the "Delhi High Court" starts on "A4". A stay application and the other document types keep no court choice and start on "Legal (F.S.)".
+With no saved default page set, a new draft for the "Lucknow Bench (provisional)" starts on "Legal (F.S.)". A new writ petition for the "Delhi High Court" starts on "A4". A stay application and the other document types keep no court choice and start on "Legal (F.S.)".
 
 ## The paper size on the export screen
 
