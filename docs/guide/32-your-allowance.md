@@ -44,7 +44,7 @@ A reading stopped by a limit says one plain sentence with no money in it: "This 
 
 ## When you can go on
 
-At the one-hour limit, the line gives the time you can go on. At the day limit, the line gives the time and the date you can go on. Both are shown on the clock in India. Twelve o'clock at night is said as "midnight". In Hindi the time is said as सुबह, दोपहर, शाम or रात, and आधी रात for midnight, never with Latin am or pm.
+At the one-hour limit, the line gives the time you can go on. At the day limit, the line gives the date from which you can go on. Both follow the clock in India. Twelve o'clock at night is said as "midnight". In Hindi the time is said as सुबह, दोपहर, शाम or रात, and आधी रात for midnight, never with Latin am or pm.
 
 When the allowance is used up, the office renews it. Until then, you can still open, edit and download your drafts. While a limit is in force, "Start your first draft" is a plain button, so that "Request more" is the only filled button on the page.
 

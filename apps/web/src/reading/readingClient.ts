@@ -448,8 +448,9 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
   if (refOriginal !== null) checkArgs.refDoc = refOriginal
   const result = checkPoints(checkArgs)
   if (answered.stopped !== undefined) {
-    // A stop is its own reason: the kept parts are shown under the stop notice, never as a cut-off answer.
-    return { ok: true, result: { ...result, stopped: answered.stopped } as ReadingResult, followUps }
+    // incomplete stays set: headings of the parts never read must say so on screen, in the copied text and in Word.
+    // The screen itself shows the stop notice instead of the cut-off line.
+    return { ok: true, result: { ...result, incomplete: true, stopped: answered.stopped } as ReadingResult, followUps }
   }
   if (!answered.truncated) return { ok: true, result, followUps }
   return { ok: true, result: { ...result, incomplete: true } as ReadingResult, followUps }

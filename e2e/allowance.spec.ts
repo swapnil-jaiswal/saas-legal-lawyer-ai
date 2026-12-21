@@ -30,7 +30,7 @@ const UNTIL_MIDNIGHT_IST = Date.UTC(2030, 4, 15, 18, 30);
 /** 11:59 pm IST on 15 May 2030 (18:29 UTC on 15 May 2030). */
 const UNTIL_LATE_IST = Date.UTC(2030, 4, 15, 18, 29);
 
-const DAY_TEXT = "You have reached today's limit. You can go on at midnight on 16 May 2030.";
+const DAY_TEXT = "You have reached today's limit. You can go on from 16 May 2030.";
 const HOUR_TEXT = 'You have reached the limit for one hour. You can go on at 11:59 pm.';
 const ENDED_TEXT = 'Your drafting allowance is used up. You can still open, edit and download your drafts.';
 const DOCUMENT_TEXT = 'This document has reached its safety limit. Ask for more if you need to go on.';
@@ -429,7 +429,7 @@ test('the banner and its note form follow the Hindi interface at 360 px, with 44
 
   const hiBanner = page.getByRole('region', { name: 'मसौदों की सीमा' });
   await expect(hiBanner).toContainText(
-    'आप आज की सीमा तक पहुँच गए हैं। आप 16 मई 2030 को आधी रात आगे बढ़ सकते हैं।',
+    'आप आज की सीमा तक पहुँच गए हैं। आप 16 मई 2030 से आगे बढ़ सकते हैं।',
   );
   await expect(hiBanner).not.toContainText(/\b(?:am|pm)\b/i);
   await expect(page.getByText(/reached today's limit/)).toHaveCount(0);

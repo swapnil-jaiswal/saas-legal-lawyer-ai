@@ -79,7 +79,7 @@ describe('runReading stopped by a limit on a part', () => {
     expect(out.ok).toBe(true)
     if (!out.ok) return
     const result = out.result as typeof out.result & { incomplete?: boolean }
-    expect(result.incomplete).toBeUndefined()
+    expect(result.incomplete).toBe(true)
     expect(out.result.stopped).toEqual({ limit: 'day_drafts', untilMs: UNTIL, partsDone: 2, of: 5 })
     expect(out.result.points.map((p) => p.text)).toEqual(['Point of part 1.', 'Point of part 2.'])
     expect(sent.map((b) => b.task)).toEqual(['reading_summary', 'reading_summary', 'reading_summary'])

@@ -255,7 +255,7 @@ export const readingWords: UiCatalogue = {
   },
   'reading.stopped_until': {
     en: 'You can go on at {time} India time.',
-    hi: 'आप {time} भारतीय समय के बाद आगे बढ़ सकते हैं।',
+    hi: 'आप {time} (भारतीय समय) आगे बढ़ सकते हैं।',
   },
   'reading.stopped_ask_admin': {
     en: 'This stays so until your administrator renews it.',
@@ -283,7 +283,7 @@ export const readingWords: UiCatalogue = {
   },
   'reading.limit_stopped_until': {
     en: 'Stopped: {limit} You can go on at {time} India time.',
-    hi: 'रुक गया: {limit} आप {time} भारतीय समय के बाद आगे बढ़ सकते हैं।',
+    hi: 'रुक गया: {limit} आप {time} (भारतीय समय) आगे बढ़ सकते हैं।',
   },
   'reading.limit_stopped_admin': {
     en: 'Stopped: {limit} This stays so until your administrator renews it.',

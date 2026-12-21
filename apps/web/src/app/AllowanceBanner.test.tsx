@@ -24,9 +24,9 @@ const DOCUMENT = 'This document has reached its safety limit. Ask for more if yo
 const DOCUMENT_OPEN = 'This document has reached its safety limit. Your finished parts are saved. Ask for more if you need to go on.';
 const HOUR_2359 = 'You have reached the limit for one hour. You can go on at 11:59 pm.';
 const HOUR_0000 = 'You have reached the limit for one hour. You can go on at midnight.';
-const DAY_2126 = "You have reached today's limit. You can go on at 11:59 pm on 21 December 2026.";
-const DAY_2226 = "You have reached today's limit. You can go on at midnight on 22 December 2026.";
-const DAY_0130 = "You have reached today's limit. You can go on at 1:30 am on 22 December 2026.";
+const DAY_2126 = "You have reached today's limit. You can go on from 21 December 2026.";
+const DAY_2226 = "You have reached today's limit. You can go on from 22 December 2026.";
+const DAY_0130 = "You have reached today's limit. You can go on from 22 December 2026.";
 const HINT = 'Do not enter client names or case details.';
 const SENT = 'Your request was sent. You will be able to go on once it is approved.';
 const FAILED = 'The request could not be sent. Please try again.';
@@ -120,7 +120,7 @@ describe('AllowanceBanner: times and dates in India across midnight', () => {
   it('crosses the year end in India: midnight on 1 January 2027 at 18:30 UTC on 31 December 2026', () => {
     draw({ kind: 'day', againMs: Date.UTC(2026, 11, 31, 18, 30) });
     expect(screen.getByText(
-      "You have reached today's limit. You can go on at midnight on 1 January 2027.",
+      "You have reached today's limit. You can go on from 1 January 2027.",
     )).toBeInTheDocument();
   });
 
@@ -413,11 +413,11 @@ describe('AllowanceBanner: largest and unusable values', () => {
   it('shows dashes, never NaN or an empty cell, for an unusable time', () => {
     const { rerender } = draw({ kind: 'day', againMs: Number.NaN });
     expect(screen.getByText(/You have reached today's limit/).textContent)
-      .toBe("You have reached today's limit. You can go on at — on —.");
+      .toBe("You have reached today's limit. You can go on from —.");
     expect(screen.getByText(/You have reached today's limit/).textContent).not.toMatch(/NaN|undefined|Invalid/);
     rerender(<AllowanceBanner state={{ kind: 'day', againMs: Number.MAX_SAFE_INTEGER }} request="none" onRequestMore={vi.fn()} />);
     expect(screen.getByText(/You have reached today's limit/).textContent).toBe(
-      "You have reached today's limit. You can go on at — on —.",
+      "You have reached today's limit. You can go on from —.",
     );
     rerender(<AllowanceBanner state={{ kind: 'hour', againMs: Number.POSITIVE_INFINITY }} request="none" onRequestMore={vi.fn()} />);
     expect(screen.getByText(/You have reached the limit for one hour/).textContent)
@@ -477,14 +477,14 @@ describe('AllowanceBanner: the Hindi interface', () => {
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'आप आज की सीमा तक पहुँच गए हैं। आप 21 दिसंबर 2026 को रात 11:59 बजे आगे बढ़ सकते हैं।',
+      'आप आज की सीमा तक पहुँच गए हैं। आप 21 दिसंबर 2026 से आगे बढ़ सकते हैं।',
     )).toBeInTheDocument();
   });
 
   it('says midnight as आधी रात and never carries Latin am or pm in Hindi', () => {
     const { container, rerender } = drawHi({ kind: 'day', againMs: MIDNIGHT_22 });
     expect(screen.getByText(
-      'आप आज की सीमा तक पहुँच गए हैं। आप 22 दिसंबर 2026 को आधी रात आगे बढ़ सकते हैं।',
+      'आप आज की सीमा तक पहुँच गए हैं। आप 22 दिसंबर 2026 से आगे बढ़ सकते हैं।',
     )).toBeInTheDocument();
     for (const at of [LATE_21, MIDNIGHT_22, AFTER_UTC_DAY]) {
       rerender(

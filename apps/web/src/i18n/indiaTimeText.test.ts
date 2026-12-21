@@ -24,7 +24,7 @@ describe('indiaTimeText', () => {
   });
 
   it('says twelve at night as आधी रात in Hindi and never carries Latin am or pm', () => {
-    expect(indiaTimeText(MIDNIGHT, 'hi')).toBe('आधी रात');
+    expect(indiaTimeText(MIDNIGHT, 'hi')).toBe('आधी रात को');
     for (const at of [LATE, MIDNIGHT, EARLY, MORNING, AFTERNOON, EVENING]) {
       expect(indiaTimeText(at, 'hi') ?? '').not.toMatch(/\b(?:am|pm)\b/i);
     }

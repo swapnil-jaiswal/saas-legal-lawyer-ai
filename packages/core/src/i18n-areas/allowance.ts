@@ -23,8 +23,8 @@ export const allowanceWords: UiCatalogue = {
     hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {time} आगे बढ़ सकते हैं।',
   },
   'allowance.day': {
-    en: "You have reached today's limit. Your finished parts are saved. You can go on at {time} on {date}.",
-    hi: 'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {date} को {time} आगे बढ़ सकते हैं।',
+    en: "You have reached today's limit. Your finished parts are saved. You can go on from {date}.",
+    hi: 'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {date} से आगे बढ़ सकते हैं।',
   },
   // The same three states on a page where no document is open: nothing is said about finished parts.
   'allowance.document_closed': {
@@ -36,8 +36,8 @@ export const allowanceWords: UiCatalogue = {
     hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आप {time} आगे बढ़ सकते हैं।',
   },
   'allowance.day_closed': {
-    en: "You have reached today's limit. You can go on at {time} on {date}.",
-    hi: 'आप आज की सीमा तक पहुँच गए हैं। आप {date} को {time} आगे बढ़ सकते हैं।',
+    en: "You have reached today's limit. You can go on from {date}.",
+    hi: 'आप आज की सीमा तक पहुँच गए हैं। आप {date} से आगे बढ़ सकते हैं।',
   },
 
   // Request more and its note form.

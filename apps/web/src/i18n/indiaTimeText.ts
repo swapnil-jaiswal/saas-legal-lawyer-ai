@@ -14,7 +14,7 @@ export const indiaTimeText = (ms: number, lang: UiLang): string | null => {
   const india = toIndiaTime(at);
   const hours = india.getUTCHours();
   const minutes = india.getUTCMinutes();
-  if (hours === 0 && minutes === 0) return lang === 'hi' ? 'आधी रात' : 'midnight';
+  if (hours === 0 && minutes === 0) return lang === 'hi' ? 'आधी रात को' : 'midnight';
   if (lang === 'hi') {
     const part = hours < 4 ? 'रात' : hours < 12 ? 'सुबह' : hours < 16 ? 'दोपहर' : hours < 20 ? 'शाम' : 'रात';
     const hour12 = hours % 12 === 0 ? 12 : hours % 12;

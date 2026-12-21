@@ -60,7 +60,8 @@ const messageFor = (t: T, state: AllowanceState, lang: UiLang, documentOpen: boo
     case 'day':
     case 'dayDrafts':
       return t(`allowance.day${suffix}` as Parameters<T>[0], {
-        time: indiaTime(state.againMs, lang), date: indiaDate(state.againMs, lang),
+        // The day starts again at midnight: the date alone, since "midnight on" a date is read as its end.
+        date: indiaDate(state.againMs, lang),
       });
   }
 };
