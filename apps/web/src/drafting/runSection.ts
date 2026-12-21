@@ -9,7 +9,7 @@ import { translate } from '@arzi/core/i18n';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
-import { withOutgoingHidden } from './docAnswerNames';
+import { withOutgoingHidden, withRequestHidden } from './docAnswerNames';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Facts and dates, not an Entry tab.
@@ -66,9 +66,6 @@ export const runSection: RunSection = async (input, deps) => {
   const registerMap = core.buildMaskMapFromParties(matter.parties);
   if (registerMap.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
   const definition = definitionFor(draftType);
-  // One mask map for the request and the reply: the register's entries plus the hidden document-answer names and
-  // numbers the body builder masks on the wire, so every token sent can be read back and unmasked here.
-  const map = withOutgoingHidden(registerMap, definition, matter, instruction);
   // A section its definition marks as needing a fact is refused before anything is sent when the matter holds no
   // confirmed fact (a date the advocate typed in this type's date fields stands as one). A section that needs none
   // is still drafted.
@@ -77,16 +74,25 @@ export const runSection: RunSection = async (input, deps) => {
     return failed('invalid_output', NO_CONFIRMED_FACT, false);
   }
 
-  // The previewed body is the one that goes out, byte for byte; otherwise this runner builds its own.
+  // The previewed body is the one that goes out, byte for byte; otherwise this runner builds its own. The built
+  // request is also what the mask map is derived from, so the map that masked the wire and the map that unmasks the
+  // reply are the same map over the same object.
   let outgoing = input.body;
-  if (outgoing === undefined) {
-    const request = core.buildSectionRequest({
+  let request = input.request;
+  if (request === undefined && outgoing === undefined) {
+    request = core.buildSectionRequest({
       m: matter, matterId, sectionId, instruction, requestId: deps.newId(), passageText,
     });
+  }
+  const map = request !== undefined
+    ? withRequestHidden(registerMap, definition, matter, request)
+    : withOutgoingHidden(registerMap, definition, matter, instruction);
+  if (outgoing === undefined && request !== undefined) {
     const body = build('model', request, map);
     if (!body.ok) return failed(body.code, body.message, false);
     outgoing = body.body;
   }
+  if (outgoing === undefined) return failed('invalid_output', INVALID_OUTPUT, false);
 
   // Closed or another account since the body was built: nothing is sent.
   if (deps.signal?.aborted) return failed('network', '', false);

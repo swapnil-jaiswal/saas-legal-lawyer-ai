@@ -5,18 +5,27 @@ import { describe, expect, it } from 'vitest';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { docAnswerNamesNotInRegister, withDocAnswerHidden } from './docAnswerNames';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { outgoingNamesNotInRegister, withOutgoingHidden } from './docAnswerNames';
 
 const DOC = 'substitution_application' as const;
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
 const def = definitionFor(DOC);
 const answersOf = (text: string): DocAnswers => ({ legal_representatives: text });
+const AT = '2026-12-21T10:00:00.000Z';
+const matterOf = (answers: DocAnswers, interview: { key: string; answer: string }[] = []): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  stay: { sought: false, interimRelief: '' }, parties: PARTIES, facts: [], chronology: [], annexures: [],
+  interview: interview.map((entry) => ({ ...entry, notApplicable: false, answeredAt: AT })), sections: {},
+  questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [], docAnswers: answers,
+});
+
 const maskOf = (text: string): { masked: string; names: string[] } => {
   const answers = answersOf(text);
-  const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+  const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
   return {
     masked: (maskDeep({ text }, map) as { text: string }).text,
-    names: docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather']),
+    names: outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']),
   };
 };
 
@@ -40,7 +49,7 @@ describe('emails and phones in document answers never stay in clear', () => {
     it(`hides "${contact}" whole and restores it`, () => {
       const text = `Contact ${contact} for the application.`;
       const answers = answersOf(text);
-      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
       const masked = (maskDeep({ text }, map) as { text: string }).text;
       expect(masked).not.toContain(contact);
       expect(masked).toMatch(/\[\[PARTY_\d+\]\]/);

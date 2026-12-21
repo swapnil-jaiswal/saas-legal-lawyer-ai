@@ -8,7 +8,7 @@ import { buildMaskMapFromParties } from '@arzi/core/masking';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { buildOutgoing } from '../../drafting/outgoing';
 import { buildDocRequest } from '../../app/useDrafting';
-import { docAnswerNamesNotInRegister } from '../../drafting/docAnswerNames';
+import { outgoingNamesNotInRegister } from '../../drafting/docAnswerNames';
 import { SendPreview } from './SendPreview';
 
 const AT = '2026-12-21T10:00:00.000Z';
@@ -51,8 +51,8 @@ describe('document-type answers in the send preview', () => {
   it('finds the unregistered names in the typed answers, and not the registered ones', () => {
     const m = matter({ docAnswers: { ...answers, deceased_party: 'Zorvan Quillfeather' } });
     const def = definitionFor(DOC);
-    expect(docAnswerNamesNotInRegister(def, m.docAnswers, ['Zorvan Quillfeather'])).toContain('Ravi Shankar Pillai');
-    expect(docAnswerNamesNotInRegister(def, m.docAnswers, ['Zorvan Quillfeather'])).not.toContain('Zorvan Quillfeather');
+    expect(outgoingNamesNotInRegister(def, m, ['Zorvan Quillfeather'])).toContain('Ravi Shankar Pillai');
+    expect(outgoingNamesNotInRegister(def, m, ['Zorvan Quillfeather'])).not.toContain('Zorvan Quillfeather');
   });
 
   it('warns about an unregistered name in a document-type answer and asks for the tick before anything is sent', () => {
@@ -60,7 +60,7 @@ describe('document-type answers in the send preview', () => {
     const { built } = sentBody(m);
     expect(built.ok).toBe(true);
     if (!built.ok) return;
-    const suggested = docAnswerNamesNotInRegister(definitionFor(DOC), m.docAnswers, ['Zorvan Quillfeather']);
+    const suggested = outgoingNamesNotInRegister(definitionFor(DOC), m, ['Zorvan Quillfeather']);
     const onAddName = vi.fn();
     const { onConfirm } = renderPreview(built.body.json, { suggestedNotInRegister: suggested, onAddName });
     expect(screen.getByRole('heading', { name: 'Possible names, please check' })).toBeTruthy();

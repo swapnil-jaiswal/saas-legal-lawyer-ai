@@ -218,6 +218,7 @@ interface Matcher {
   regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
+  exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
 }
 
 // A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
@@ -348,11 +349,13 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const hidden: (HiddenPattern & { key: string; weight: number })[] = [];
   const hiddenKeys = new Map<string, string>();
   const altTokens = new Map<string, string>();
+  const exact = new Map<string, string>();
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
     if (key === '') continue;
+    if (!exact.has(original)) exact.set(original, entry.token);
     if (seen.has(key)) {
       if (entry.hidden !== true && byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
       continue;
@@ -388,7 +391,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
-  return { regex, byKey, hidden, hiddenKeys, alt };
+  return { regex, byKey, hidden, hiddenKeys, alt, exact };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -399,6 +402,8 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
   const tail = POSSESSIVE_TAIL.test(raw) ? raw.slice(-2) : '';
   const body = tail === '' ? raw : raw.slice(0, -2);
   const whole = keyOf(body);
+  const exactToken = matcher.exact.get(collapse(body));
+  if (exactToken !== undefined) return { token: exactToken, key: whole, body, tail };
   const direct = matcher.byKey.get(whole);
   if (direct !== undefined) return { token: direct, key: whole, body, tail };
   for (let cut = body.length - 1; cut > 0; cut -= 1) {
@@ -616,7 +621,7 @@ const replaceNames = (text: string, matcher: Matcher,
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || meets(from, to)) continue;
         taken.fill(1, from, to);
-        laid.push({ from, to, token: matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
+        laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
     }
     if (laid.length > 0) {
