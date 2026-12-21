@@ -142,6 +142,58 @@ describe('counter affidavit verification paragraph numbers', () => {
     ]) expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('warn');
   });
 
+  it('reads Hindi part qualifiers with के, का, की, oblique plural अनुच्छेदों and nuqta पैराग्राफ़', () => {
+    const stale = [
+      'पैरा-वार उत्तर के पैरा १ सही है।',
+      'पैरा-वार उत्तर का पैरा १ सही है।',
+      'पैरा-वार उत्तर की पैरा १ सही है।',
+      'प्रारंभिक बातों के पैरा ३ सही है।',
+      'प्रारंभिक बातों का पैरा ३ सही है।',
+      'प्रारंभिक बातें की पैरा ३ सही है।',
+      'अनुच्छेदों ९ सही हैं।',
+      'अनुच्छेदों 9 सही हैं।',
+      // नुकता: फ + ़ (decomposed) and the precomposed फ़ letter.
+      '\u092a\u0948\u0930\u093e\u0917\u094d\u0930\u093e\u092b\u093c ९ सही है।',
+      '\u092a\u0948\u0930\u093e\u0917\u094d\u0930\u093e\u095e ९ सही है।',
+    ]
+    for (const text of stale) expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('warn')
+    const fine = [
+      'पैरा-वार उत्तर के पैरा ३ सही है।',
+      'पैरा-वार उत्तर का पैरा ४ सही है।',
+      'पैरा-वार उत्तर की पैरा ३ सही है।',
+      'प्रारंभिक बातों के पैरा १ सही है।',
+      'प्रारंभिक बातों का पैरा २ सही है।',
+      'प्रारंभिक बातें की पैरा १ सही है।',
+      'अनुच्छेदों ३ सही हैं।',
+      'अनुच्छेदों 2 सही हैं।',
+      '\u092a\u0948\u0930\u093e\u0917\u094d\u0930\u093e\u092b\u093c २ सही है।',
+      '\u092a\u0948\u0930\u093e\u0917\u094d\u0930\u093e\u095e २ सही है।',
+    ]
+    for (const text of fine) expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('pass')
+  })
+
+  it('leaves paragraphs of a notice or नोटिस alone in English and Hindi', () => {
+    for (const text of [
+      'The contents of paragraph 9 of the notice are denied.',
+      'The contents of paragraphs 5 to 9 of the notice are denied.',
+      'नोटिस के अनुच्छेद ९ का खंडन किया गया है।',
+      'नोटिस के अनुच्छेदों ९ का खंडन किया गया है।',
+      'नोटिस के पैराग्राफ़ ९ का खंडन किया गया है।',
+      'नोटिस की पैरा ९ सही नहीं है।',
+    ]) expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('pass')
+    for (const text of [
+      'The contents of paragraph 9 of the notice and paragraph 9 of this affidavit are denied.',
+      'नोटिस के अनुच्छेद 9 और इस शपथपत्र के अनुच्छेद 9 का खंडन किया गया है।',
+    ]) expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('warn')
+  })
+
+  it('answers a long Hindi text with nuqta and oblique plurals fast', () => {
+    const text = `${'पैराग्राफ़ ९ '.repeat(12000)}${'अनुच्छेदों ९ '.repeat(6000)}`
+    const started = Date.now()
+    expect(item(gate(matter(text)), 'verification_numbers')?.status).toBe('warn')
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+
   it('does not warn for a number of an Act, a date or an annexure', () => {
     for (const text of ['Section 138 of the Act and Act No. 5 of 2020.',
       'The notice is dated 13.10.2026 and Annexure No. 5 is filed.',
