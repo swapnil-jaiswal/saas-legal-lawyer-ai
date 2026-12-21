@@ -198,14 +198,14 @@ an issue for the cause.
 - Next version, unreleased. New documents, Hindi typing and dates change as set out below. The app still marks these document types "Not yet confirmed".
 
   New documents
-  - An application for a temporary injunction in a suit can be drafted. The advocate types the court and the suit number. The provision is prefilled as Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908. The advocate can edit it. Section 151 is optional. The three conditions - prima facie case, balance of convenience and irreparable injury - each need text before the application can be downloaded.
+  - An application for a temporary injunction in a suit can be drafted. The advocate types the court and the suit number. The provision is prefilled as Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908. The advocate can edit it. Section 151 is optional. The three conditions are prima facie case, balance of convenience and irreparable injury. Each needs text before the application can be downloaded.
 
   Drafting and printing
   - The counter affidavit's paragraph numbers run on from the preliminary submissions into the para-wise reply. Note: a verification already typed is not changed by the app, so an advocate whose verification says "paragraph 1 of the para-wise reply" must correct the number by hand.
 
   Hindi
-  - Hindi can be typed with Shusha keys. Typed keys turn into Unicode Devanagari when a word is finished.
-  - Comma: directly after a Shusha letter that takes a nukta (k, K, ga, ja, D, Z, f) it adds the nukta; anywhere else it types a plain comma; a second comma straight after that nukta removes the nukta and leaves the plain letter with a comma.
+  - Hindi can be typed with Shusha keys. Typed keys turn into Devanagari letters when a word is finished.
+  - Comma: directly after a Shusha letter that takes a nukta (k, K, ga, ja, D, Z, f), a comma adds the nukta; anywhere else it types a plain comma; a second comma straight after that nukta removes the nukta and leaves the plain letter with a comma.
   - Full stop: after a letter it types a danda; after a digit, a space or at the start of a field it stays a plain full stop; a second full stop straight after a freshly typed danda replaces it with a plain full stop.
   - Shusha typing fixes keep numbers and dates as typed, leave existing Devanagari alone and keep a leading full stop plain. They also let Backspace or the convert button take back a conversion straight after it.
   - Dates in Hindi drafts print in Hindi. Date facts the app writes and dates it writes in words use Hindi month names and the numerals the draft asks for. English drafts do not change. A date already saved as an English fact stays as saved.
