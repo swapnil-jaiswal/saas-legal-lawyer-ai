@@ -280,6 +280,8 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     });
     fireEvent.change(screen.getByLabelText(/^Court fee paid on the memo of appeal/), { target: { value: 'Rs 5,000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add annexure' }));
+    // A ticked impugned order must be an attached annexure: the gate blocks a ticked one with no copy attached.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Attached' }));
     fireEvent.click(screen.getByLabelText('This is the impugned order or decree'));
     await flushEdits();
     await goTab('Draft');
@@ -352,6 +354,21 @@ describe('a version 1 draft', () => {
     await clickDownload();
     expect(saved).toHaveLength(1);
     expect(clicks[0]?.download).toBe(exportFileName('Invented writ', 'petition', NOW.slice(0, 10)));
+  });
+
+  it('offers the optional Filed under field on the companion stay application and saves it', async () => {
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented writ' })]);
+    mount({ store, fetchImpl: modelFetch('unused.').impl });
+    await opened();
+
+    await goTab('Draft');
+    fireEvent.click(screen.getByRole('tab', { name: 'Stay application' }));
+    await tick(20);
+    await goTab('Brief');
+    const field = screen.getByLabelText('Filed under (section, order or rule, and the Act)');
+    fireEvent.change(field, { target: { value: 'Section 22 of the Invented Act' } });
+    await flushEdits();
+    expect(bodyOf(rows)?.docAnswers).toEqual({ filed_under: 'Section 22 of the Invented Act' });
   });
 });
 

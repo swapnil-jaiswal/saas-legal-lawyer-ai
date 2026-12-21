@@ -2419,9 +2419,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             stay={matter.stay}
             onStayChange={(stay) => edit({ ...matter, stay })}
           />
-          {definition === null ? null : (
+          {(stayDocument ? definitionFor('stay') : definition) === null ? null : (
             <DocQuestionsPanel
-              definition={definition}
+              definition={(stayDocument ? definitionFor('stay') : definition)!}
               answers={matter.docAnswers ?? {}}
               onChange={(key, value) => edit({
                 ...matter,
