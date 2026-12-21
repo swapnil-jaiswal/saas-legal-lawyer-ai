@@ -2,7 +2,7 @@
 // offers the names of the facts: the same two suggestion functions, read over the answers that are sent.
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
-import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
+import { promptMatterFreeTexts, revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
@@ -53,6 +53,18 @@ export const outgoingFreeTexts = (definition: DocTypeDefinition | null, matter: 
   ...promptMatterFreeTexts(toPromptMatter(matter)),
   ...(definition === null ? [] : docAnswerFreeTexts(definition, matter.docAnswers)),
   ...(instruction === null ? [] : [instruction]),
+].filter((text) => text.trim() !== '');
+
+/**
+ * The other texts a request may carry that the advocate can type in: the drafted sections, sent as context or as the
+ * text to revise, the party descriptions and the authority that made the order. They are hidden like the rest but
+ * are no source of suggestions, and no figure may stand on them, so they are not in promptMatterFreeTexts.
+ */
+const outgoingOtherTexts = (matter: MatterBodyV1): string[] => [
+  ...Object.values(matter.sections).flatMap((section) =>
+    (revisionInForce(section)?.paragraphs ?? []).map((paragraph) => paragraph.text)),
+  ...toPromptMatter(matter).parties.map((party) => party.description),
+  matter.impugnedOrder?.authority ?? '',
 ].filter((text) => text.trim() !== '');
 
 /** The names in the answers that the register does not hold, in the order found; none when the type has no definition. */
@@ -122,9 +134,11 @@ export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition 
  * The register's map with every free text the outgoing prompt body carries hidden — built from the same
  * toPromptMatter view the request body is built from (outgoingFreeTexts), so any field sent is scanned: facts,
  * chronology and annexure descriptions, every interview answer, the impugned order text, relief and interim relief,
- * the typed question answers, the document-type answers and the revise instruction. The same map is used to unmask
+ * the typed question answers, the document-type answers and the revise instruction, plus the drafted sections, the
+ * party descriptions and the authority of the order (outgoingOtherTexts). The same map is used to unmask
  * the reply, so a saved draft restores exactly.
  */
 export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   instruction: string | null = null): MaskMap =>
-  hiddenMapWith(map, definition, matter.docAnswers, outgoingFreeTexts(definition, matter, instruction));
+  hiddenMapWith(map, definition, matter.docAnswers,
+    [...outgoingFreeTexts(definition, matter, instruction), ...outgoingOtherTexts(matter)]);

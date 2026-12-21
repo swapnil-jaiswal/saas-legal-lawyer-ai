@@ -1494,19 +1494,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : visibleNameParts(textOfBody(drafting.preview.json), matter.parties)), [drafting.preview, matter.parties]);
   // The names in the document-type answers that the register does not hold: the same suggestion the masking preview
   // makes for the facts, read over the answers that are sent with the body.
-  const suggestedInSend = useMemo(() => outgoingNamesNotInRegister(definition, matter, registerNames),
-    [definition, matter, registerNames]);
+  // Both lists show in the send preview alone, so they are read only while it is open, never on every key typed.
+  const sendPreviewOpen = drafting.preview !== null;
+  const suggestedInSend = useMemo(() => (sendPreviewOpen
+    ? outgoingNamesNotInRegister(definition, matter, registerNames) : []),
+  [sendPreviewOpen, definition, matter, registerNames]);
   // Possible names left in clear in the outgoing prompt text: single names and words the word list does
   // not hold. Read over those texts alone, and never over a word the register or the request's own map already hides.
   const possibleNamesInSend = useMemo(() => {
-    const texts = outgoingFreeTexts(definition, matter);
+    const texts = sendPreviewOpen ? outgoingFreeTexts(definition, matter) : [];
     if (texts.length === 0) return { names: [] as string[], total: 0, more: 0 };
     const registerMap = buildMaskMapFromParties(matter.parties);
     const requestMap = withOutgoingHidden(registerMap, definition, matter);
     return findPossibleNamesIn(texts, {
       exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
     });
-  }, [definition, matter, registerNames]);
+  }, [sendPreviewOpen, definition, matter, registerNames]);
 
   // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
   // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.

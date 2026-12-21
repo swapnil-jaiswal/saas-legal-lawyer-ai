@@ -4,7 +4,8 @@
 // request body is built from. Invented names and phones only, assembled from parts so no literal is a real
 // identifier; legal phrases, amounts and case numbers stay in clear.
 import { describe, expect, it, vi } from 'vitest';
-import type { MatterBodyV1, ModelRequest, ModelResponse, Question, SectionId } from '@arzi/core/matter';
+import type { MatterBodyV1, ModelSectionId, Question } from '@arzi/core/matter';
+import type { ModelRequest, ModelResponse } from '@arzi/core/api';
 import * as C from '@arzi/core/citations';
 import * as G from '@arzi/core/grounding';
 import * as K from '@arzi/core/masking';
@@ -59,7 +60,7 @@ const buildBodyFor = (m: MatterBodyV1, docTypeId: string) => {
     ?? definition.sections.find((entry) => entry.source === 'model');
   if (section === undefined) throw new Error(`${docTypeId} has no model section`);
   const request = isV1
-    ? S.buildSectionRequest({ m, matterId: 'm1', sectionId: section.key as SectionId, instruction: null,
+    ? S.buildSectionRequest({ m, matterId: 'm1', sectionId: section.key as ModelSectionId, instruction: null,
       requestId: 'r1', passageText: () => null })
     : buildDocRequest({ matter: m, matterId: 'm1', docType: docTypeId as DocTypeId,
       sectionId: section.key as SectionKey, instruction: null, requestId: 'r1', passageText: () => null });
@@ -176,5 +177,36 @@ describe('F16: other advocate-typed free text in the same body is masked, keep-c
     expect(restored.event).toBe(m.chronology[0]?.event ?? '');
     expect(restored.annexure).toBe(m.annexures[0]?.description ?? '');
     expect(restored.order).toBe(m.impugnedOrder?.text ?? '');
+  });
+});
+
+describe('the drafted text and the particulars a request carries', () => {
+  const drafted = (key: string) => ({ [key]: { sectionId: key, status: 'drafted', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'p1', text: ANSWER, factIds: ['f1'], basis: 'records' }] }] } });
+  it.each([
+    ['a drafted section sent as context', { sections: { ...drafted('facts'), ...drafted('grounds'), ...drafted('text') } }],
+    ['the authority that made the order', { impugnedOrder: { date: null, text: 'The appeal is refused.',
+      authority: `${INVENTED_NAME}, phone ${PHONE}` } }],
+    ['a party description', { parties: [{ ...PARTIES[0], description: `son of ${INVENTED_NAME}, phone ${PHONE}` }] }],
+  ])('%s leaves no unregistered name or phone in clear', (_name, over) => {
+    let carried = 0;
+    for (const definition of ALL_DEFINITIONS) {
+      const m = matterOf(over as unknown as Partial<MatterBodyV1>, definition.id);
+      for (const section of definition.sections.filter((one) => one.source === 'model')) {
+        const request = definition.id === 'petition' || definition.id === 'stay'
+          ? S.buildSectionRequest({ m, matterId: 'm1', sectionId: section.key as ModelSectionId, instruction: null,
+            requestId: 'r1', passageText: () => null })
+          : buildDocRequest({ matter: m, matterId: 'm1', docType: definition.id, sectionId: section.key as SectionKey,
+            instruction: null, requestId: 'r1', passageText: () => null });
+        if (JSON.stringify(request).includes(INVENTED_NAME)) carried += 1;
+        const built = buildOutgoing('model', request as never,
+          withOutgoingHidden(K.buildMaskMapFromParties(m.parties), definition, m));
+        if (!built.ok) throw new Error(`${definition.id} ${section.key}: ${built.code}`);
+        expect(built.body.json, `${definition.id} ${section.key}`).not.toContain(INVENTED_NAME);
+        expect(built.body.json, `${definition.id} ${section.key}`).not.toContain(PHONE);
+      }
+    }
+    expect(carried).toBeGreaterThan(0);
   });
 });
