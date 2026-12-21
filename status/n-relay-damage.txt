@@ -1,1 +1,1 @@
-started on L2 (01:36 IST, L2)
+done, l2/n-relay-damage 299523f0: 953 tests over every stored field, real router, rule off and on; no product fault (01:46 IST, L2)
