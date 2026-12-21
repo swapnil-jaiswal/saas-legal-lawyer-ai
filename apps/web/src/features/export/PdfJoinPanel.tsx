@@ -413,14 +413,17 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   // a press that could only end in the generic error is never offered.
   const overParts = annexures.length + 1 > FILING_LIMITS.parts.max;
   const overPages = plan.totalPages > FILING_LIMITS.pages.max;
+  // An appeal cannot be made without the impugned order or decree ticked, the same rule the Word index follows.
+  const impugnedNeeded = askImpugned && !impugnedTicked;
   const canMake = !report.blocked && !overParts && !overPages && !busy && reading === 0 && everyPartChosen
-    && Object.keys(refused).length === 0;
+    && !impugnedNeeded && Object.keys(refused).length === 0;
   // Why the button is off, in the words the screen already uses for the other reasons. Shown beside the button, and
   // named by it, so a disabled button is never silent.
   const makeReason: string | null = canMake || busy || overParts || overPages ? null
     : reading > 0 ? t('pdf_join.make_reading')
       : Object.keys(refused).length > 0 ? t('pdf_join.make_refused')
-        : !everyPartChosen ? t('pdf_join.make_missing') : null;
+        : impugnedNeeded ? t('pdf_join.impugned_missing')
+          : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
   // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) has no page in the
   // plan, so the checks name the block but not the part. Its own words are printed here with the reason, so the
@@ -832,6 +835,8 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
 
   const make = async () => {
     if (making.current) return;
+    // The button is off without the tick; the writer refuses too, so no path can build an appeal PDF unticked.
+    if (askImpugned && !impugnedTicked) return;
     making.current = true;
     const usedStamp = latestSignature.current;
     const usedSettings = current;
