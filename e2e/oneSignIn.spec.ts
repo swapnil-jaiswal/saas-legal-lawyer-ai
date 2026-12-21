@@ -85,7 +85,9 @@ test('Save on this device only never asks for the Drive scope', async ({ page })
   const world = await fakeOneSignIn(page);
   await page.goto('/');
   await expect(page.getByRole('button', { name: DEVICE_ONLY })).toBeVisible();
-  await page.getByRole('button', { name: DEVICE_ONLY }).click();
+  // The press leaves for Google and returns to this page with the code. Wait for that return page to load before
+  // asking for the signed-in screen, so the whole reload is not spent inside the screen's expect budget.
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: DEVICE_ONLY }).click()]);
   await signedInReady(page);
 
   const auth = onlyAuthRequest(world);

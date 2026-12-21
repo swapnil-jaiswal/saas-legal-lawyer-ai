@@ -35,8 +35,8 @@ const swornWithoutBasis = (sectionId: SectionId): SectionDraft => ({
 });
 
 const foldButton = (prefix: RegExp): HTMLElement => {
-  const found = Array.from(document.querySelectorAll<HTMLElement>('button[aria-expanded]'))
-    .find((element) => prefix.test((element.textContent ?? '').trim()));
+  const found = screen.getAllByRole('button', { name: prefix })
+    .find((element) => element.hasAttribute('aria-expanded'));
   if (found === undefined) throw new Error(`no fold button for ${String(prefix)}`);
   return found;
 };
