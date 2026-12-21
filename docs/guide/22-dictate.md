@@ -1,4 +1,4 @@
-# The Dictate button
+# The "Dictate" button
 
 Arzi can turn speech into text. The button appears only when the office has switched dictation on. Until then there is no "Dictate" button on the screen.
 
@@ -16,7 +16,7 @@ Arzi records in short pieces. It cuts a piece at a pause after about fifteen sec
 
 The text arrives in the bar's box, "Dictated text to check". Read it there and correct it if you need to. Press "Insert" to put it into the box you are writing in, or "Discard" to throw it away. Nothing goes into the draft until you press "Insert". Right after inserting, "Undo insert" takes it out again.
 
-Check numbers, dates, sections and names: read every number, date, section and name in the dictated text before you insert it, and again before you download the file. A name you spoke is not hidden by the party list; what you speak is not masked.
+Check numbers, dates, sections and names: read every number, date, section and name in the dictated text before you insert it and again before you download the file. A name you spoke is not hidden by the party list; what you speak is not masked.
 
 If one part could not be written down, the bar shows which stretch of the recording is missing. Press "Retry (counts again)" to send it again, or "Type instead" to write it yourself. The rest of the text stays. A part that failed still uses its seconds from the day's time.
 

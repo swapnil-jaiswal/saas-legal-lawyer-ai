@@ -1,25 +1,25 @@
 # The annexures
 
-An annexure is a paper you attach to the petition. The app numbers them and checks them, and it never keeps the files.
+An annexure is a paper you attach to the petition. The app numbers them and checks them and it never keeps the files.
 
-## The list in the Annexures step
+## The list in the "Annexures" step
 
-Each annexure is a row with six parts. The list sits in the "Brief" stage, on the step "Annexures", and the check on it is in the "Check and download" stage.
+Each annexure is a row with six parts. The list sits in the "Brief" stage, on the step "Annexures" and the check on it is in the "Check and download" stage.
 
 - Its number, given by the court format. It is not typed by you.
 - "Description": what the paper is, in your words.
-- The application it is filed with: Main petition or an application that can be filed with this draft.
+- The application it is filed with: "Main petition" or an application that can be filed with this draft.
 - "Date": the date on the paper, if it has one.
 - "Attached": a tick when the file is with you.
 - "Scanned": a tick when the paper is a picture and its text was never read.
 
-Press "Add annexure" for the next one. "Move up" and "Move down" set the order, and "Remove" takes one away. An empty list says "No annexures yet".
+Press "Add annexure" for the next one. "Move up" and "Move down" set the order and "Remove" takes one away. An empty list says "No annexures yet".
 
 ## Numbering and order
 
 The template decides how an annexure is named. A new annexure takes the next number that was not used yet.
 
-A number stays with its annexure. "Move up" and "Move down" change the order of the list and of the index, never a number, and "Remove" leaves a gap. So a sentence that names an annexure still points at the same paper. Where a text of the draft speaks of an annexure, the list says "The numbers stay as they are, because the text refers to them.".
+A number stays with its annexure. "Move up" and "Move down" change the order of the list and of the index, never a number and "Remove" leaves a gap. So a sentence that names an annexure still points at the same paper. Where a text of the draft speaks of an annexure, the list says "The numbers stay as they are, because the text refers to them.".
 
 When the order and the numbers disagree, the list offers "Number again in this order". The first press changes nothing. It shows the places that name or mention an annexure, under "The text refers to these places. Correct those sentences yourself first.", so you can correct them. If the app found no such place, it says "No text was found that names an annexure. Read the draft for one yourself first.". The second press numbers the list in its order. The places whose number then belongs to another annexure are listed under "These places must be checked: their number now belongs to another annexure.".
 
@@ -29,9 +29,9 @@ The app never rewrites those sentences. It says so: "The draft still prints the 
 
 Nothing of the file. An annexure is a line in the matter: the description, the date, the two ticks. The paper itself stays where you put it.
 
-That is why the file you attach at the counter is your own copy. If a scanned page is attached, its text is not in the app, and "This annexure is a scanned image, so its text was not read. Check it yourself." says so on the check.
+That is why the file you attach at the counter is your own copy. If a scanned page is attached, its text is not in the app and "This annexure is a scanned image, so its text was not read. Check it yourself." says so on the check.
 
-The same holds for a PDF you import: a line is added to the list, and the file stays on your computer.
+The same holds for a PDF you import: a line is added to the list and the file stays on your computer.
 
 ## The annexure check
 
@@ -47,13 +47,13 @@ Each row has an "Annexure", a "Status" and a "Query". The advice you may read is
 
 "Open annexures" takes you to the annexure list in the "Brief" step "Annexures". With no annexure at all the panel says "No annexures to check.".
 
-## Registry defects
+## "Registry defects"
 
 When the office has supplied a list of registry defects, a second panel headed "Registry defects" appears under the annexure check. Each line is a defect the registry may raise, with the answer from your matter.
 
 The "Settings" view has a panel for registry defect checks where you can change this list. Every built-in check has a switch, so you can turn off one that does not apply to your practice. You can also add checks of your own. Give a check a short title and a description. You can edit it, switch it off or delete it.
 
-Your own checks appear at the end of the checklist before download, with a tag that says they are your own. They are reminders you tick yourself. They are never automatic checks and they never hold a download back. They are kept on this device and they travel in your backup file.
+"Your own checks" appear at the end of the checklist before download, with a tag that says they are your own. They are reminders you tick yourself. They are never automatic checks and they never hold a download back. They are kept on this device and they travel in your backup file.
 
 ## Gaps are warnings, not blocks
 

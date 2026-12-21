@@ -4,14 +4,14 @@ The app asks rather than guesses. Every gap it finds becomes a question in the "
 
 ## Where the questions come from
 
-- The seven topics of the interview in the Brief step "Questions about the case": territorial jurisdiction, maintainability and alternative remedy, delay, earlier proceedings, necessary parties, urgency and the deponent's authority.
+- The seven topics of the interview in the "Brief" step "Questions about the case": territorial jurisdiction, maintainability and alternative remedy, delay, earlier proceedings, necessary parties, urgency and the deponent's authority.
 - A question of the document type itself, asked on the same step for some types.
 - A fact that a section needs and the two boxes do not carry.
 - A date missing from the list of dates.
 
 You answer in your own words. The answer is kept with the matter and used when the sections are drafted.
 
-## Open questions
+## "Open questions"
 
 The panel is headed "Questions". Under "Open questions" each question sits in its own card.
 
@@ -26,15 +26,15 @@ An empty list reads "No open questions". That is a good sign, not a proof: read 
 
 "Dismiss" is for a question that does not apply to this matter. The question leaves the open list and is not asked again.
 
-Use it with care. A dismissed question is not answered, and no sentence is written for it. If the point matters later, add the words to the bare facts instead.
+Use it with care. A dismissed question is not answered and no sentence is written for it. If the point matters later, add the words to the bare facts instead.
 
-## Contradictions
+## "Contradictions"
 
 The "Draft" stage has a "Check for contradictions" button. It compares the sections with each other and with the facts and the list of dates.
 
-The number found stands beside the button. The findings themselves are in the "Questions" panel in the "Draft" stage under the heading "Contradictions", each with its section and paragraph. Two dates that disagree or a party named in two roles are the usual findings. The check reads the paragraphs drafted in the usual sections of a petition and a stay application, and the count covers the whole draft. When nothing is found it says "No contradictions found in the drafted paragraphs". For a draft with other sections it says "The check for contradictions reads only some sections of this draft. Read the other sections yourself." beside any count, and the same line stands in the "Questions" panel. For a draft none of whose sections it reads, such as a notice, it says "The check for contradictions reads none of the sections of this draft. Read the whole draft yourself."
+The number found stands beside the button. The findings themselves are in the "Questions" panel in the "Draft" stage under the heading "Contradictions", each with its section and paragraph. Two dates that disagree or a party named in two roles are the usual findings. The check reads the paragraphs drafted in the usual sections of a petition and a stay application and the count covers the whole draft. When nothing is found it says "No contradictions found in the drafted paragraphs". For a draft with other sections it says "The check for contradictions reads only some sections of this draft. Read the other sections yourself." beside any count and the same line stands in the "Questions" panel. For a draft none of whose sections it reads, such as a notice, it says "The check for contradictions reads none of the sections of this draft. Read the whole draft yourself."
 
-A figure the facts do not carry is caught before it reaches the draft: the paragraph that states it is left out, and a question under "Open questions" says so. The panel itself does not compare figures.
+A figure the facts do not carry is caught before it reaches the draft: the paragraph that states it is left out and a question under "Open questions" says so. The panel itself does not compare figures.
 
 A contradiction is shown, never repaired. The app does not choose which of the two versions is right. You do.
 
@@ -44,19 +44,19 @@ The interview shows one topic at a time, with "Previous topic" and "Next topic" 
 
 "Show full form" puts every topic on one page, for the days you would rather type it all at once. "Show interview" goes back to one at a time.
 
-The same Brief step also has "Stay sought" and "Interim relief" for the stay application. Both are kept with the matter, and the stay is drafted from them.
+The same Brief step also has "Stay sought" and "Interim relief" for the stay application. Both are kept with the matter and the stay is drafted from them.
 
 ## Questions a document type asks
 
-Some document types ask questions of their own. They sit in the Brief step "Questions about the case", in a panel headed Questions this document type asks. A question with free text is a box. A yes or no question is a pair of radio buttons.
+Some document types ask questions of their own. They sit in the "Brief" step "Questions about the case", in a panel headed "Questions this document type asks". A question with free text is a box. A yes or no question is a pair of radio buttons.
 
-The questions that repeat an interview topic are asked once, by the interview. The others belong to the type. Your answer is kept with the draft and a title can change with it. For a substitution application the question asks whether setting aside of abatement is also sought. A yes changes the title to Application for substitution and for setting aside abatement. The new title shows on the draft and in the Word file.
+The questions that repeat an interview topic are asked once, by the interview. The others belong to the type. Your answer is kept with the draft and a title can change with it. For a substitution application the question asks whether setting aside of abatement is also sought. A yes changes the title to "Application for substitution and for setting aside abatement". The new title shows on the draft and in the Word file.
 
 Applications, appeals and notices also ask the provision they are filed under. That question is described with [the document types and their layout](18-document-types.md).
 
 ## What the answers are for
 
-An answer is part of the matter. It is masked, stored and exported like the rest of the text, and it is never put in the draft word for word unless it belongs there.
+An answer is part of the matter. It is masked, stored and exported like the rest of the text and it is never put in the draft word for word unless it belongs there.
 
 A question left open is not a fault. It is a fact the app is waiting for.
 

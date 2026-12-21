@@ -1,6 +1,6 @@
 # Pasting the order and the facts
 
-This page is about the boxes on the Brief step "The order and the facts" (the first step after "Overview"). They hold the matter as you have it: the impugned order and the bare facts.
+This page is about the boxes on the "Brief" step "The order and the facts" (the first step after "Overview"). They hold the matter as you have it: the impugned order and the bare facts.
 
 ## The order box
 
@@ -9,7 +9,7 @@ The step is headed "The order and the facts". Above the order box are two choice
 - "Impugned order": paste the text of the order you are challenging.
 - "Bare facts": type the facts of your case, in your own words.
 
-Type, or paste, and carry on. There is no save button. The top of the draft says "Saved" with the time of the last saved change, or "Saving" while the app writes, and the draft keeps itself.
+Type, or paste and carry on. There is no save button. The top of the draft says "Saved" with the time of the last saved change, or "Saving" while the app writes and the draft keeps itself.
 
 ## What makes good bare facts
 
@@ -35,7 +35,7 @@ Kept text is added to the impugned order. A text file stays on your computer and
 
 A .pdf file is not read. The app says so in one line: "The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.".
 
-So the annexure list gains a row for the PDF, and you attach the file by hand at the filing counter. If you need the words inside it, type or paste them.
+So the annexure list gains a row for the PDF and you attach the file by hand at the filing counter. If you need the words inside it, type or paste them.
 
 ## Before you can send
 
@@ -48,7 +48,7 @@ A party is added on the step "Parties" with "Add party". The page [the parties a
 
 ## What the app does with the text
 
-The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the "Preview" sheet, opened by "Review masked text". Names in the register are replaced by tokens, and the tokens are put back before you read a section.
+The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the "Preview" sheet, opened by "Review masked text". Names in the register are replaced by tokens and the tokens are put back before you read a section.
 
 Open the order text again as often as you like. An edit after the preview was made means the preview has to be made again before anything is sent.
 

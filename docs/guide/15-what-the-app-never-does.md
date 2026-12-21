@@ -6,13 +6,13 @@ Seven limits are built into the app. Knowing them is part of using it well.
 
 Nothing in the app reaches a court, a registry or a counter. There is no filing button and no court connection.
 
-The last step is yours: download the file, print it, sign it and file it. The app does not file it, and no date in the app is a filing.
+The last step is yours: download the file, print it, sign it and file it. The app does not file it and no date in the app is a filing.
 
 ## It never decides
 
 The app shows and asks. It does not choose.
 
-- A contradiction is shown, and the app does not say which version is right.
+- A contradiction is shown and the app does not say which version is right.
 - A basis on a sworn paragraph is yours to choose.
 - A citation is confirmed by you, against a passage you marked.
 - A warning in the annexure check is read by you. It does not change your text.
@@ -22,7 +22,7 @@ Where the app is unsure it asks a question. A question is never a decision.
 
 ## What it is held back from inventing
 
-The drafting step is told to use only your facts, and the app checks its answer. The check can miss something, so compare every fact, date and name with what you gave.
+The drafting step is told to use only your facts and the app checks its answer. The check can miss something, so compare every fact, date and name with what you gave.
 
 - A fact you did not give. A gap should become a question.
 - A step in the history. The list of dates is built from what you typed and what you confirmed.
@@ -36,7 +36,7 @@ The drafting step works from the matter in front of it and does not look anythin
 
 The names and aliases in the register are masked in your browser before any text leaves it. The tokens are put back here. A person who is not in the register, or a form of a name that is not there, is not hidden.
 
-That is not a promise on trust. The sheet opened by "Review masked text" shows the exact text that would go, and you can read it word for word.
+That is not a promise on trust. The sheet opened by "Review masked text" shows the exact text that would go and you can read it word for word.
 
 If a name from the register is still visible the app refuses the send, with "A real name is still in the text. Mask every name before you send this.".
 
@@ -60,6 +60,6 @@ The affidavit and the verification need a signature and a date in your hand. The
 
 ## The line at the foot of the screen
 
-Every signed-in screen ends with one sentence, and it is the shortest summary of all of this: "Every output is a first draft. Read it through and check it before you rely on it.".
+Every signed-in screen ends with one sentence and it is the shortest summary of all of this: "Every output is a first draft. Read it through and check it before you rely on it.".
 
 Next: [what to do when something goes wrong](16-when-something-goes-wrong.md).
