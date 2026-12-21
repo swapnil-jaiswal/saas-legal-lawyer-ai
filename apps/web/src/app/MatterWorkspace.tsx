@@ -177,6 +177,7 @@ import { readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
 import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { docAnswerNamesNotInRegister } from '../drafting/docAnswerNames';
 import type { HindiSoundTyping } from './useHindiSound';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
@@ -1414,6 +1415,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     [preview.masked, matter.parties]);
   const visibleInSend = useMemo(() => (drafting.preview === null ? []
     : visibleNameParts(textOfBody(drafting.preview.json), matter.parties)), [drafting.preview, matter.parties]);
+  // The names in the document-type answers that the register does not hold: the same suggestion the masking preview
+  // makes for the facts, read over the answers that are sent with the body.
+  const suggestedInSend = useMemo(() => docAnswerNamesNotInRegister(definition, matter.docAnswers, registerNames),
+    [definition, matter.docAnswers, registerNames]);
 
   // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
   // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.
@@ -2696,6 +2701,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               busyReason={drafting.busyReason === null ? null : showInLang(t, drafting.busyReason)}
               omitted={drafting.preview.omitted}
               visibleParts={visibleInSend}
+              suggestedNotInRegister={suggestedInSend}
+              onAddName={onAddName}
               maskMap={maskMap}
               parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}
