@@ -98,9 +98,7 @@ describe('PdfJoinPanel, the impugned order or decree', () => {
     expect(screen.queryByText(pdfJoinWords['pdf_join.impugned_missing']!.en)).toBeNull()
   })
 
-  it('joins the ticked order first even when it is assigned to an application with its own principal paper', async () => {
-    // Sol #3: A2 ticked and assigned to condonation with its paper uploaded. The index lists A2 first, so the writer
-    // must receive it first among the annexures, after its application's paper, not after A1 and A3.
+  it('blocks Make when the ticked impugned order is filed with another application, and says why', async () => {
     const assigned = [
       annexure('a1'), annexure('a2', { impugned: true, application: 'condonation_application' }), annexure('a3'),
     ]
@@ -112,13 +110,14 @@ describe('PdfJoinPanel, the impugned order or decree', () => {
     }
     await userEvent.upload(screen.getByLabelText('The principal paper of the Condonation of delay, saved as PDF'), file('cond.pdf'))
     const button = screen.getByRole('button', { name: 'Make the PDF' }) as HTMLButtonElement
-    await waitFor(() => expect(button.disabled).toBe(false))
+    expect(button.disabled).toBe(true)
+    const reason = 'The impugned order must be filed with the appeal'
+    expect(screen.getAllByText(reason).length).toBeGreaterThan(0)
+    const reasons = (button.getAttribute('aria-describedby') ?? '').split(' ')
+      .map((key) => document.getElementById(key)?.textContent ?? '')
+    expect(reasons).toContain(reason)
     fireEvent.click(button)
-    await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
-    const parts = join.mock.calls[0]![0].parts
-    expect(parts.map((part) => part.key)).toEqual(['main', 'principal:condonation_application', 'a2', 'a1', 'a3'])
-    const order = listedAnnexures('first_appeal', assigned).map((a) => a.id)
-    const filed = parts.filter((part) => part.kind === 'annexure').map((part) => part.key)
-    expect(filed).toEqual(order)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(join).not.toHaveBeenCalled()
   })
 })
