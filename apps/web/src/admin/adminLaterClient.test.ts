@@ -22,15 +22,18 @@ describe('createAdminLaterClient', () => {
     await client.refusals({ email: 'advocate@example.com' });
     await client.setOverride({ email: 'advocate@example.com', override: { draftsPerMonth: 3 }, idempotencyId: ID });
     await client.announce({ text: 'Office closed on Monday.', idempotencyId: ID });
+    await client.setLimit?.({ limit: 'drafting', value: 20_000_000, idempotencyId: ID });
     const urls = fetchImpl.mock.calls.map((call) => (call as unknown[])[0]);
     expect(urls).toEqual([`${RELAY}/v1/admin/errors`, `${RELAY}/v1/admin/refusals`, `${RELAY}/v1/admin/set-override`,
-      `${RELAY}/v1/admin/announce`]);
+      `${RELAY}/v1/admin/announce`, `${RELAY}/v1/admin/set-limit`]);
     const init = (fetchImpl.mock.calls[0] as unknown[])[1] as RequestInit;
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('omit');
     expect(init.cache).toBe('no-store');
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer id-token-x');
     expect(JSON.parse(String(init.body))).toEqual({});
+    const limitInit = (fetchImpl.mock.calls[4] as unknown[])[1] as RequestInit;
+    expect(JSON.parse(String(limitInit.body))).toEqual({ limit: 'drafting', value: 20_000_000, idempotencyId: ID });
   });
 
   it('a 404 is gone and calls onGone; another error is refused with its code; a throw is network', async () => {

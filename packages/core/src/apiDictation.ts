@@ -50,6 +50,8 @@ export interface DictationLimits {
   secondsPerDayPerAccount: number; secondsPerDayTotal: number
   /** The admin override cap factor (LIMITS_JSON overrideMaxFactor), when the JSON sets one; absent: the default 4. */
   overrideMaxFactor?: number
+  /** The highest day total the admin page may set (LIMITS_JSON dictationSecondsPerDayTotalMax); absent: the default. */
+  secondsPerDayTotalMax?: number
 }
 export type ParseDictationLimits = (limitsJson: string | undefined) => DictationLimits | null
 

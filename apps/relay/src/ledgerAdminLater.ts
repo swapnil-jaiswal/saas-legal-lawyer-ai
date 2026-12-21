@@ -22,11 +22,11 @@ import {
   type OverrideField,
 } from '@arzi/core/apiAdminLater'
 import { announcementId } from '@arzi/core/announcement'
+import type { SharedLimitState } from '@arzi/core/apiAdminLimits'
 import { monthKey } from '@arzi/core/quota'
 import { isAmount, unreadable } from './ledger'
 import { bonusKey, dictationBonusKey, readBonus } from './ledgerBonus'
 import {
-  AUDIT_SEQ,
   DONE_BODY_HASH_UNKNOWN,
   adminDoneKey,
   adminHourOf,
@@ -36,8 +36,11 @@ import {
   auditKey,
   gateCheck,
   rateCheck,
+  AUDIT_SEQ,
 } from './ledgerAdminGate'
+import { applySetSharedLimit, appendLaterAudit, sharedLimitActKeys } from './ledgerAdminLimits'
 import { OVERRIDE_ACCOUNTS, checkOverride, overrideKey, readOverride, readOverrideAccounts } from './ledgerOverride'
+import { SHARED_LIMITS_KEY, readSharedLimits } from './ledgerShared'
 import { applyTally, errorDayKeys, readErrorDays, readRefusalDays, refusalDayKeys, tallyKeys } from './admin/tally'
 import type { AdminRefused, AdminSessionClaim, Bonus, KvStep } from './signaturesAdmin'
 import type {
@@ -94,15 +97,15 @@ function storedAnnouncement(values: ReadonlyMap<string, unknown>): { text: strin
 
 // ---- the done record of the two new acts --------------------------------------------------------------------------
 
-/** The two acts whose done records carry `op`, so a record of the other family (v1) or of the other later act is
+/** The acts whose done records carry `op`, so a record of the other family (v1) or of another later act is
  *  never read as this act's first answer (fix round AF-3, Opus L3 / DeepSeek LOW 2). */
-type LaterActName = 'setOverride' | 'announce'
+type LaterActName = 'setOverride' | 'announce' | 'setSharedLimit'
 
 /** What `adminDone:<idempotencyId>` holds for these acts: same fields as v1's done record, plus the act name; the
- *  before/after are the stored override (object) or the text (string). */
+ *  before/after are the stored override (object), the text (string) or the shared limit state ({value, stored}). */
 interface LaterDone {
   op: LaterActName
-  response: AdminActResponse<LimitOverride | string>
+  response: AdminActResponse<LimitOverride | string | SharedLimitState>
   kvStep: KvStep
   outcome: 'applied'
   atMs: number
@@ -123,7 +126,7 @@ function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: stri
   if (raw === undefined) return null
   if (!isRecord(raw)) throw unreadable(key)
   const { op, response, kvStep, outcome, atMs, bodyHash } = raw
-  if (op !== 'setOverride' && op !== 'announce') throw unreadable(key)
+  if (op !== 'setOverride' && op !== 'announce' && op !== 'setSharedLimit') throw unreadable(key)
   if (op !== expected) throw unreadable(key)
   if (atMs !== undefined && !isAmount(atMs)) throw unreadable(key)
   if (bodyHash !== undefined && (typeof bodyHash !== 'string' || bodyHash.length === 0)) throw unreadable(key)
@@ -137,7 +140,7 @@ function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: stri
   if (op === 'announce' ? !bothStrings : !bothRecords) throw unreadable(key)
   return {
     op,
-    response: { result: response.result, before, after } as AdminActResponse<LimitOverride | string>,
+    response: { result: response.result, before, after } as AdminActResponse<LimitOverride | string | SharedLimitState>,
     kvStep: kvStep as KvStep,
     outcome: outcome as 'applied',
     atMs: atMs === undefined ? 0 : (atMs as number),
@@ -145,38 +148,7 @@ function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: stri
   }
 }
 
-// ---- the audit row of the two new acts ----------------------------------------------------------------------------
-
-interface LaterAuditRow {
-  atMs: number
-  by: string
-  action: 'set-override' | 'announce'
-  outcome: 'applied'
-  email: string | null
-  /** announce: the end instant (epoch ms) when an end date was set, else null; set-override: null. Stored in the
-   *  row's `amount`: the row records that an end date was set and the date, never the text. */
-  until?: number | null
-}
-
-/** Appends one audit row exactly as ledgerAdminGate.appendAudit stores it (same auditSeq and audit:<month>:<seq>
- *  key), so the audit page reads it back once its ACTIONS list names the two new actions. */
-function appendLaterAudit(values: ReadonlyMap<string, unknown>, writes: Map<string, unknown>, row: LaterAuditRow): void {
-  const rawSeq = values.get(AUDIT_SEQ)
-  if (rawSeq !== undefined && !isAmount(rawSeq)) throw unreadable(AUDIT_SEQ)
-  const seq = rawSeq === undefined ? 0 : rawSeq
-  const next = seq + 1
-  if (!Number.isSafeInteger(next)) throw unreadable(AUDIT_SEQ)
-  const month = monthKey(new Date(row.atMs))
-  const id = `${month}:${next}`
-  const key = auditKey(month, next)
-  // A row already sitting under the next sequence is damaged state: never overwrite an audit row.
-  if (values.get(key) !== undefined) throw unreadable(key)
-  writes.set(AUDIT_SEQ, next)
-  writes.set(key, {
-    id, atMs: row.atMs, by: row.by, action: row.action, outcome: row.outcome,
-    email: row.email, service: null, kind: null, amount: row.until ?? null, paused: null,
-  })
-}
+// ---- the audit row of the later acts (ledgerAdminLimits.appendLaterAudit) ----------------------------------------
 
 // ---- the ops ------------------------------------------------------------------------------------------------------
 
@@ -296,7 +268,7 @@ function applyAnnounce(values: ReadonlyMap<string, unknown>, act: Extract<AdminL
   // The announcement text is never copied into the audit row; the end date alone is recorded (as `amount`).
   appendLaterAudit(values, writes, {
     atMs: op.nowMs, by: op.session.email, action: 'announce', outcome: 'applied', email: null,
-    until: after === '' ? null : until ?? null,
+    amount: after === '' ? null : until ?? null,
   })
   const response: AdminActResponse<string> = { result: 'applied', before, after }
   writes.set(adminDoneKey(op.idempotencyId), {
@@ -320,7 +292,7 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
   const done = findLaterDone(values, op.idempotencyId, op.act.act)
   if (done !== null) {
     if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
-    const value: AdminActResponse<LimitOverride | string> = { ...done.response, result: 'repeat' }
+    const value: AdminActResponse<LimitOverride | string | SharedLimitState> = { ...done.response, result: 'repeat' }
     return stampPinned(
       { result: { ok: true, value, kvStep: done.kvStep }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
@@ -343,6 +315,9 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
   if (op.act.act === 'announce') {
     return stampPinned(applyAnnounce(values, op.act, op, writes), gate.writes, op.session.email)
   }
+  if (op.act.act === 'setSharedLimit') {
+    return stampPinned(applySetSharedLimit(values, op.act, op, writes), gate.writes, op.session.email)
+  }
   throw new RangeError('bad admin later act')
 }
 
@@ -360,9 +335,11 @@ function applyGetMeAdmin(values: ReadonlyMap<string, unknown>,
   const bonus: Bonus = readBonus(values, op.account, op.month, op.day)
   const announcement = readAnnouncement(values)
   // Fix round AF-3 (Opus M1 / DeepSeek MEDIUM 1): the stored override is read in the same call, so /v1/me's usage
-  // shows the limits the account really has (override, then the bonus).
+  // shows the limits the account really has (override, then the bonus). The stored shared limits are read here too
+  // (piece S4), so /v1/me sees the effective shared limits (applyStoredShared in router.ts).
   const override: LimitOverride = readOverride(values, op.account)
-  return { result: { bonus, announcement, override }, writes: new Map() }
+  const shared = readSharedLimits(values)
+  return { result: { bonus, announcement, override, shared }, writes: new Map() }
 }
 
 function apply(values: ReadonlyMap<string, unknown>, op: AdminLaterOp): Applied {
@@ -416,6 +393,7 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
     const keys = [...gateKeys(op.session, op.nowMs, 'act'), adminDoneKey(op.idempotencyId), AUDIT_SEQ]
     const act = op.act
     if (act.act === 'setOverride') keys.push(overrideKey(act.advocate.account), OVERRIDE_ACCOUNTS)
+    else if (act.act === 'setSharedLimit') keys.push(...sharedLimitActKeys(act, op.nowMs))
     else keys.push(ANNOUNCEMENT_KEY)
     // A second pass, once auditSeq is known: the row this act may write (to never overwrite a damaged row).
     if (first !== undefined) {
@@ -427,7 +405,7 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
   if (op.op === 'getMeAdmin') {
     return dedupe([
       bonusKey(op.month, op.account), dictationBonusKey(op.day, op.account), ANNOUNCEMENT_KEY,
-      overrideKey(op.account),
+      overrideKey(op.account), SHARED_LIMITS_KEY,
     ])
   }
   // noteOutcome: the tally keys; a malformed event reads nothing (apply counts nothing for it too).

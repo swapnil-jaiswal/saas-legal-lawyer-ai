@@ -440,3 +440,128 @@
     flex: 1 1 auto;
   }
 }
+
+/* ---- shared limits (S7/S8): change-limit button on each card and the form under the cards --------------------- */
+
+.admin-meter__actions {
+  margin-top: 8px;
+}
+
+.admin-meter__change {
+  width: 100%;
+}
+
+.admin-meter__source,
+.admin-meter__reset {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
+/* The form follows the override form's look: card background, the same fields and buttons, the same warn box. */
+.lim-form {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius-card, 10px);
+  box-shadow: var(--shadow-card, 0 1px 2px rgb(27 31 42 / 5%));
+}
+
+.lim-form label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.9375rem;
+}
+
+.lim-form input,
+.lim-form select {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+}
+
+.lim-form h3,
+.lim-form h4 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.lim-facts {
+  margin: 0 0 10px;
+  font-size: 0.9375rem;
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
+.lim-note {
+  margin: 8px 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
+.lim-warn {
+  margin: 10px 0;
+  padding: 10px 12px;
+  font-size: 0.9375rem;
+  background: var(--warn-bg, #fff4e0);
+  border: 1px solid var(--warn-line, #e6cb9a);
+  border-radius: var(--radius, 6px);
+  color: var(--warn, #8a4b00);
+  overflow-wrap: anywhere;
+}
+
+.lim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.lim-actions .admin-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 639.98px) {
+  .lim-form {
+    padding: 10px;
+  }
+
+  .lim-actions .admin-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* The second confirmation: a normal tick box beside its words, not a field of full width. */
+.lim-form .lim-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.lim-form .lim-tick input {
+  flex: 0 0 auto;
+  width: 22px;
+  min-height: 0;
+  height: 22px;
+  padding: 0;
+}
+
+/* No colour theme switch exists on the admin page today (global.css sets color-scheme: light). Every rule above uses
+   the shared custom properties, so a dark theme that redefines them needs no changes here. */

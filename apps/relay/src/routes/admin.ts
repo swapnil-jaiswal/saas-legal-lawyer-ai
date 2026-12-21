@@ -66,13 +66,17 @@ export const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCod
   rate_limited: ['rate_limited', MESSAGES.rateLimited],
   bonus_cap_reached: ['bonus_cap_reached', MESSAGES.bonusCap],
   bad_request: ['bad_request', MESSAGES.badRequest],
+  // Shared limits (set-limit): plain English, no numbers; the site shows its own text with the numbers.
+  limit_below_used: ['bonus_cap_reached', 'That limit is below what has already been used. Choose a higher limit.'],
+  limit_above_max: ['bonus_cap_reached', 'That limit is above the highest allowed. The highest is a server setting.'],
+  confirm_needed: ['bad_request', 'Going above the owner amount needs the second confirmation.'],
 }
 
 const ADMIN_PATHS: readonly AdminPath[] = [
   'nonce', 'overview', 'preview-bonus', 'give-bonus', 'pause', 'allow-add', 'allow-remove', 'audit', 'sign-out',
 ]
-/** The four LATER paths (apiAdminLater.ts): v1's gate first, then routes/adminLater.ts. */
-export const LATER_PATHS: readonly AdminLaterPath[] = ['refusals', 'errors', 'set-override', 'announce']
+/** The LATER paths (apiAdminLater.ts): v1's gate first, then routes/adminLater.ts. */
+export const LATER_PATHS: readonly AdminLaterPath[] = ['refusals', 'errors', 'set-override', 'announce', 'set-limit']
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

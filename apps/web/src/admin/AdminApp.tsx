@@ -1,17 +1,21 @@
 // W2: the admin page frame: bar, last five actions, the three meters with their pause switches, the advocate
 // section (W3's table, add form and drawer, given the rows through renderAdvocates) and the full audit list.
 // Counts only, never content. Any 404 from the relay means the page is not available: the token is cleared.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
 import type { AdminAnnouncementStored, ErrorDay } from '@arzi/core/apiAdminLater';
+import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminLimits';
 import type { AdminAppLaterProps } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
 import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
-import { Meters } from './Meters';
+import { LimitForm } from './LimitForm';
+import { shownHighest, shownLowest } from './limitText';
+import { Meters, minutesText } from './Meters';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
+import { dollars } from './adminAct';
 import {
   AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, type PendingStore,
 } from './adminPending';
@@ -42,6 +46,18 @@ const codeMessage = (code: string, status: number): string => {
 
 const timeIst = (atMs: number): string => formatIst(atMs).split(', ')[1] ?? '';
 
+/** A shared limit as the page says it: dollars for the two money limits, minutes for dictation. */
+const limitValueText = (name: SharedLimitName, value: number): string =>
+  (name === 'dictation' ? `${minutesText(value)} minutes` : dollars(value));
+
+/** A refused set-limit that is not one of the two known ranges: no company name, no settings key on screen. */
+const limitRefusedText = (code: string, status: number): string => {
+  if (code === 'rate_limited') return 'Too many changes in a short time. Try again later.';
+  if (code === 'busy') return 'Another change is still finishing. Try again in a minute.';
+  if (status >= 500) return 'The change did not finish. Try again.';
+  return 'The change did not go through.';
+};
+
 // The props (AdminAppProps) are stated in ../contractAdmin.ts, shared with main.tsx, which renders AdminApp.
 
 type View = 'overview' | 'audit';
@@ -65,6 +81,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [auditNext, setAuditNext] = useState<string | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+  // S8: which shared-limit card's "Change limit" form is open, and whether a set-limit call is in flight.
+  const [limitOpen, setLimitOpen] = useState<SharedLimitName | null>(null);
+  const [limitBusy, setLimitBusy] = useState(false);
   const goneRef = useRef(false);
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
   // keyed by the change, and are dropped only when the admin presses Refresh and that overview read succeeds. A
@@ -80,25 +99,26 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     onSignOut();
   }, [onSignOut]);
 
-  const load = useCallback(async (clearPending = false): Promise<void> => {
+  const load = useCallback(async (clearPending = false): Promise<AdminOverviewResponse | null> => {
     setLoading(true);
     setLoadError(null);
     const answer = await client.overview();
-    if (goneRef.current) return;
+    if (goneRef.current) return null;
     if (answer.ok) {
       // Decision (SG3, SFR-opus N2): only an explicit Refresh drops kept ids, after the overview has been read.
       if (clearPending) pending.settleAll();
       setOverview(answer.value);
       setLoading(false);
-      return;
+      return answer.value;
     }
     if (answer.kind === 'gone') {
       failClosed();
-      return;
+      return null;
     }
     setLoading(false);
     setLoadError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
       : 'Could not reach the relay. Try again.');
+    return null;
   }, [client, failClosed, pending]);
 
   useEffect(() => {
@@ -191,6 +211,74 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     };
   }, [client, failClosed, load, pending]);
 
+  // S8: set one shared limit (or back to the default). Like pause: one id per change, kept only while its answer is
+  // unknown (a network failure, a 503 or a 429), so Retry repeats the same change and never applies it twice.
+  const saveLimit = useCallback(async (
+    name: SharedLimitName, value: number | null, aboveOwnerAmount: boolean, retry = false,
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (laterClient === undefined || laterClient.setLimit === undefined) {
+      return { ok: false, message: 'This page is not available.' };
+    }
+    const key = `limit|${name}|${value === null ? 'default' : String(value)}|${aboveOwnerAmount ? 'above' : 'no'}`;
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
+    let id = retry ? pending.get(key) : null;
+    if (id === null) {
+      const fresh = newId();
+      if (fresh === null) {
+        return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
+      }
+      id = fresh;
+      pending.keep(key, id);
+    }
+    setLimitBusy(true);
+    const req: AdminSetLimitRequest = value !== null && aboveOwnerAmount && name === 'ik'
+      ? { limit: name, value, aboveOwnerAmount: true, idempotencyId: id }
+      : { limit: name, value, idempotencyId: id };
+    const answer = await laterClient.setLimit(req);
+    setLimitBusy(false);
+    if (goneRef.current) return { ok: false, message: 'This page is not available.' };
+    if (answer.ok) {
+      pending.settle(key);
+      await load();
+      return { ok: true };
+    }
+    if (answer.kind === 'gone') {
+      failClosed();
+      pending.settle(key);
+      return { ok: false, message: 'This page is not available.' };
+    }
+    const keep = answer.kind === 'network'
+      || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+    if (!keep) pending.settle(key);
+    if (answer.kind === 'network') return { ok: false, message: 'Could not reach the relay. Try again.' };
+    if (answer.code === 'bonus_cap_reached') {
+      // The amounts may have moved since the page was read: read them again, so the text names the ones that ruled.
+      const limit = (await load())?.meters[name].limit;
+      if (limit === undefined) {
+        return { ok: false, message: 'The change was refused and the newest numbers could not be read. Press Refresh and try again.' };
+      }
+      const target = value === null ? limit.default : value;
+      if (target < limit.min) {
+        return { ok: false, message: `That is less than what is already used (${limitValueText(name, shownLowest(name, limit.min))}). Choose at least that.` };
+      }
+      if (target > limit.max) {
+        return { ok: false, message: `That is above the highest allowed (${limitValueText(name, shownHighest(name, limit.max))}). The highest is a server setting.` };
+      }
+      return { ok: false, message: 'The amount used has just changed. Check the numbers and try again.' };
+    }
+    return { ok: false, message: limitRefusedText(answer.code, answer.status) };
+  }, [laterClient, failClosed, load, pending]);
+
+  const openLimit = useCallback((name: SharedLimitName): void => { setLimitOpen(name); }, []);
+  const closeLimit = useCallback((): void => { setLimitOpen(null); }, []);
+  // A stable handler for the open form (a new function each render could restart a form effect that lists it).
+  const limitFormSave = useMemo(() => {
+    if (limitOpen === null) return undefined;
+    const name = limitOpen;
+    return (value: number | null, aboveOwnerAmount: boolean, retry?: boolean) =>
+      saveLimit(name, value, aboveOwnerAmount, retry);
+  }, [limitOpen, saveLimit]);
+
   if (gone) {
     return (
       <main className="admin-page">
@@ -229,7 +317,22 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           <>
             <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
             <section className="admin-section" aria-label="Meters and pauses">
-              <Meters meters={overview.meters} />
+              <Meters
+                meters={overview.meters}
+                onChangeLimit={laterClient?.setLimit !== undefined ? openLimit : undefined}
+                readOnly={laterClient?.setLimit === undefined}
+                busy={loading || limitBusy}
+              />
+              {limitOpen !== null && limitFormSave !== undefined && overview.meters[limitOpen].limit !== undefined ? (
+                // The key starts a clean form for each card: an amount typed for one limit never carries to another.
+                <LimitForm
+                  key={limitOpen}
+                  name={limitOpen}
+                  meter={overview.meters[limitOpen]}
+                  onSave={limitFormSave}
+                  onClose={closeLimit}
+                />
+              ) : null}
               <PauseSwitches paused={overview.paused} onPause={pause} />
             </section>
             {renderAdvocates !== undefined ? (

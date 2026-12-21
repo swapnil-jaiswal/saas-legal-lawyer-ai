@@ -7,11 +7,12 @@
 // draft or client text. Refusal history and error counts hold a code and a count only.
 
 import type { AdminIdempotent, AdminActResponse } from './apiAdmin'
+import type { AdminSetLimitRequest, AdminSetLimitResponse } from './apiAdminLimits'
 import type { ErrorCode } from './api'
 import { INDIA_OFFSET_MS, indiaDayOf } from './indiaTime'
 
 /** The new paths after ADMIN_PREFIX, POST JSON like v1. AL-4 adds them to the route's list. */
-export type AdminLaterPath = 'refusals' | 'errors' | 'set-override' | 'announce'
+export type AdminLaterPath = 'refusals' | 'errors' | 'set-override' | 'announce' | 'set-limit'
 
 // ---- (3) persistent per-account limit overrides ----------------------------------------------------------------
 
@@ -141,9 +142,9 @@ export type AdminAnnounceResponse = AdminActResponse<string>
 
 export interface AdminLaterRequests {
   'refusals': AdminRefusalsRequest; 'errors': AdminErrorsRequest; 'set-override': AdminSetOverrideRequest
-  'announce': AdminAnnounceRequest
+  'announce': AdminAnnounceRequest; 'set-limit': AdminSetLimitRequest
 }
 export interface AdminLaterResponses {
   'refusals': AdminRefusalsResponse; 'errors': AdminErrorsResponse; 'set-override': AdminSetOverrideResponse
-  'announce': AdminAnnounceResponse
+  'announce': AdminAnnounceResponse; 'set-limit': AdminSetLimitResponse
 }
