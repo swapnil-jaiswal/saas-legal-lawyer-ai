@@ -33,8 +33,10 @@ const rowStyle: CSSProperties = {
   padding: 14,
 };
 
-const whenStyle: CSSProperties = { boxSizing: 'border-box', flex: '1 1 220px', minWidth: 0, maxWidth: '100%' };
-const matterStyle: CSSProperties = { boxSizing: 'border-box', flex: '1 1 260px', minWidth: 0, maxWidth: '100%' };
+// Item 6: on a phone the date block still reads first, left-aligned. On a laptop the matter fills the row from the
+// left and the date block is pushed to the inline end and right-aligned (dueList.css at 640 px and up).
+const whenStyle: CSSProperties = { boxSizing: 'border-box', minWidth: 0, maxWidth: '100%' };
+const matterStyle: CSSProperties = { boxSizing: 'border-box', minWidth: 0, maxWidth: '100%' };
 
 // Phone round, item 9: one date line a row, "Work due 24 December 2026 · in 4 days", bold at 16 px; a hearing has a line
 // of its own under it.
@@ -63,16 +65,15 @@ const titleButtonStyle: CSSProperties = {
 };
 
 // The one grey line under the title: the court and the kind of document, at 14 px.
-const metaStyle: CSSProperties = { marginTop: 4, fontSize: 14, lineHeight: '20px', overflowWrap: 'anywhere' };
+const metaStyle: CSSProperties = { fontSize: 14, lineHeight: '20px', overflowWrap: 'anywhere' };
 
 // Final design check, item 5(d): the date links are 15 px sans, not bold serif, so the case title is the only
 // serif link in a row.
 const addDateStyle: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 44,
+  minHeight: 'var(--tap-min, 44px)',
   padding: '6px 0',
-  marginTop: 2,
   background: 'none',
   border: 'none',
   fontFamily: "'Arzi Sans', system-ui, sans-serif",
@@ -408,29 +409,35 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
                         {item.title}
                       </button>
                       {hasWhen ? null : urgentBadge}
-                      {metaParts.length === 0 ? null : (
-                        <div className="muted" style={metaStyle}>
-                          {metaParts.join(' · ')}
+                      {/* Item 6 (Astra 7): the type line and the date link share one wrapping line under the title. */}
+                      {metaParts.length === 0 && !(canEditDates || eventDate === null) ? null : (
+                        <div className="due-row__meta">
+                          {metaParts.length === 0 ? null : (
+                            <div className="muted" style={metaStyle}>
+                              {metaParts.join(' · ')}
+                            </div>
+                          )}
+                          {/* "Add date" on a row with no date, "Change dates" on one that has a date or a hearing: one
+                              button either way, so a date written from the sheet changes its word and never takes it
+                              away. */}
+                          {canEditDates || eventDate === null ? (
+                            <button type="button" className="due-row__date-link" style={addDateStyle}
+                              aria-describedby={rowNotSaved ? `${baseId}-title-${item.id} ${baseId}-unsaved-${item.id}`
+                                : `${baseId}-title-${item.id}`}
+                              onClick={(event) => {
+                                // Item 9: the Dates form the Drafts list has, in a sheet; without it, the draft opens.
+                                if (canEditDates) {
+                                  openDates(item);
+                                } else {
+                                  onOpen(item.id, event.currentTarget, resumeStageOf(item));
+                                }
+                              }}>
+                              {rowNotSaved ? t('design_g8.due_row_not_saved')
+                                : rowEventDate === null ? t('polish_due_drafts.due.add_date') : t('design_g2.change_dates')}
+                            </button>
+                          ) : null}
                         </div>
                       )}
-                      {/* "Add date" on a row with no date, "Change dates" on one that has a date or a hearing: one button
-                          either way, so a date written from the sheet changes its word and never takes it away. */}
-                      {canEditDates || eventDate === null ? (
-                        <button type="button" className="due-row__date-link" style={addDateStyle}
-                          aria-describedby={rowNotSaved ? `${baseId}-title-${item.id} ${baseId}-unsaved-${item.id}`
-                            : `${baseId}-title-${item.id}`}
-                          onClick={(event) => {
-                            // Item 9: the Dates form the Drafts list has, in a sheet; without it, the draft opens.
-                            if (canEditDates) {
-                              openDates(item);
-                            } else {
-                              onOpen(item.id, event.currentTarget, resumeStageOf(item));
-                            }
-                          }}>
-                          {rowNotSaved ? t('design_g8.due_row_not_saved')
-                            : rowEventDate === null ? t('polish_due_drafts.due.add_date') : t('design_g2.change_dates')}
-                        </button>
-                      ) : null}
                       {/* The short word on the row, the full sentence read with it: open to try again. */}
                       {rowNotSaved ? (
                         <span id={`${baseId}-unsaved-${item.id}`} className="visually-hidden">

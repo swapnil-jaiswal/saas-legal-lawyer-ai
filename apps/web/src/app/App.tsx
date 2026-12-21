@@ -161,7 +161,21 @@ const DRAFT_VIEWS: { id: DraftView; labelKey: string }[] = [
 // The switch is a row of buttons that wraps at 375 px; each is at least 44 px tall so a thumb can hit it.
 const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px', maxWidth: '100%' } as const;
 const viewButtonStyle = { minHeight: 44, padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
-const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 700, textDecoration: 'underline' } as const;
+// Item 8: the pressed view looks the same everywhere: 600 weight, --accent border and --tint fill from the shared
+// pressed rule, no underline. The buttons stay separate so a wrapped label at 375 px never breaks a joined group.
+const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 600 } as const;
+
+// Item 8: "+ New draft" beside the Drafts heading is the same outline button Due carries: plain, wrapping words,
+// 44 px on a laptop and 48 px on a phone.
+const draftsNewButtonStyle = {
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  minWidth: 0,
+  minHeight: 'var(--tap-min, 44px)',
+  whiteSpace: 'normal',
+  overflowWrap: 'anywhere',
+  textAlign: 'left',
+} as const;
 
 // The question that confirms the delete keeps its own row inside the "Draft actions" menu of the workspace header.
 const deleteRowStyle = { marginTop: 8 } as const;
@@ -2419,7 +2433,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const continueIsOpen = openRecord !== null && lastDraft !== null && lastDraft.id === openRecord.meta.id;
   const stillOpenBar =
     openRecord === null || draftShown || (view === 'due' && continueIsOpen) ? null : (
-      <div className="app-banner" role="status">
+      <div className="app-banner app-banner--info" role="status">
         <p style={{ margin: 0 }}>{t('drafts.still_open', { title: openRecord.meta.title })}</p>
         <button type="button" className="btn-primary" onClick={bringDraftToFront}>
           {t('drafts.back_to_draft')}
@@ -2541,7 +2555,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           {rows.length > 0 ? (
             <button
               type="button"
-              className="btn-quiet"
+              style={draftsNewButtonStyle}
               aria-expanded={newDraftFormOpen}
               aria-controls="new-draft-form"
               ref={newDraftToggleRef}

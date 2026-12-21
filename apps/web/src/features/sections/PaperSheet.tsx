@@ -32,6 +32,7 @@ import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
 import type { SectionsScreenProps } from '../../contract';
 import type { DraftView } from '../../app/stages';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 import { SheetFootContext, SideSheet } from '../../ui/SideSheet';
 import { paperCitationStyle, paperCitationText } from '../authorities/paperCitation';
 import type { PaperCitationLinkProps } from '../authorities/paperCitation';
@@ -390,7 +391,11 @@ export function PaperSheet({
               <button type="button" className="paper-sheet__outline-jump" style={{ minHeight: 48 }}
                 data-outline={spec.id} onClick={() => goToSection(spec.id)}>
                 <span className="paper-sheet__outline-title">{titleInLang(t, spec.title)}</span>
-                <span className="paper-sheet__outline-status">{t(statusKey(sections[spec.id], hasText))}</span>
+                {/* Round 2, item 13: a drafted or approved row carries the tick and the done words, as on the Brief rail. */}
+                <span className={hasText ? 'paper-sheet__outline-status paper-sheet__outline-status--done' : 'paper-sheet__outline-status'}>
+                  {hasText ? <Icon name="circle-check" size={16} /> : null}
+                  {t(statusKey(sections[spec.id], hasText))}
+                </span>
               </button>
             </li>
           );
@@ -533,7 +538,8 @@ export function PaperSheet({
                     <label htmlFor={`paper-basis-${spec.id}-${paragraph.id}`} style={{ flexBasis: '100%' }}>
                       {t('polish_paper.basis_of_verification')}
                     </label>
-                    <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 44 }}
+                    {/* Round 2, item 7: a 16 px field, 8 px 12 px inside, 44 px on a laptop and 48 px on a phone. */}
+                    <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: wide ? 44 : 48 }}
                       value={paragraph.basis ?? ''} disabled={busy === spec.id}
                       onChange={(event) => onSetBasis?.(spec.id, paragraph.id,
                         event.target.value === '' ? null : event.target.value as Basis)}>

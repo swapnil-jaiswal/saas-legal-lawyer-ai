@@ -79,7 +79,7 @@ export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolea
 
   if (state === 'not_connected') {
     return (
-      <div className="sync-status">
+      <div className="sync-status" style={{ padding: 16 }}>
         <p>{t('frame.sync.not_connected')}</p>
         <button type="button" onClick={onConnect}>
           {t('frame.sync.connect')}
@@ -92,7 +92,7 @@ export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolea
   const offline = state === 'offline';
 
   return (
-    <div className="sync-status">
+    <div className="sync-status" style={{ padding: 16 }}>
       <p>
         {lastSyncedAt === null ? (
           t('frame.sync.never')

@@ -142,6 +142,11 @@ const buttonStyle: CSSProperties = {
   fontSize: 16,
 }
 
+// The disclosure link sits on the card's text edge (Fable item F / Astra 6): its 16 px inline padding is pulled back by
+// the same amount with a negative inline margin, so the target keeps its 44 px height and the words line up with the
+// heading above.
+const disclosureStyle: CSSProperties = { ...buttonStyle, marginInlineStart: -16 }
+
 /** A typed or chosen control is 44 px high and never wider than the box it stands in. */
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -321,7 +326,7 @@ export const AnnexureWarningsPanel: FC<AnnexureWarningsPanelProps> = ({
       <button
         type="button"
         className="btn-quiet"
-        style={buttonStyle}
+        style={disclosureStyle}
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => { setOpen(!open) }}

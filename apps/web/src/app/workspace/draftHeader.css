@@ -29,6 +29,23 @@
   outline-offset: 2px;
 }
 
+/* On a laptop the phone's back icon stays out of sight. */
+.draft-header .draft-header__back-icon {
+  display: none;
+}
+
+/* From 640 px the four stages start at the title's left edge (the tab's own 12 px padding lines the word up with it)
+   and the brass rule sits on the header's hairline. */
+@media (min-width: 640px) {
+  .draft-header {
+    padding-bottom: 0;
+  }
+
+  .draft-header .stage-stepper {
+    margin-inline-start: -12px;
+  }
+}
+
 /* Saved and Saving read as plain grey words with their mark; a save that failed keeps its own badge and words. */
 .draft-header__saved .badge--ok,
 .draft-header__saved .badge--info {
@@ -84,6 +101,21 @@
 
   .draft-header .draft-header__back-word {
     display: none;
+  }
+
+  /* The phone back: the laptop's "‹" makes way for a mirrored 20 px chevron-right in the same 48 px box. */
+  .draft-header .draft-header__back-glyph {
+    display: none;
+  }
+
+  .draft-header .draft-header__back-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .draft-header .draft-header__back-icon .icon {
+    transform: scaleX(-1);
   }
 
   .draft-header .draft-header__main > h1.draft-header__title {

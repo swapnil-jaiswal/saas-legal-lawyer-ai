@@ -141,7 +141,8 @@ describe('DueList', () => {
     const noDate = sectionOf('No date set');
     expect(noDate).toHaveTextContent('Invented undated plea');
     const add = within(noDate).getByRole('button', { name: 'Add date' });
-    expect(add.style.minHeight).toBe('44px');
+    // Item 6 (changed on purpose): the date link is 44 px on a laptop and 48 px on a phone, through --tap-min.
+    expect(add.style.minHeight).toBe('var(--tap-min, 44px)');
     await userEvent.click(add);
     expect(onOpen).toHaveBeenCalledWith('d2', add, 'brief');
   });
@@ -323,7 +324,8 @@ describe('DueList', () => {
       expect(link.style.fontFamily).toContain('Arzi Sans');
       expect(link.style.color).toBe('var(--accent)');
       expect(link.style.textDecoration).toBe('underline');
-      expect(link.style.minHeight).toBe('44px');
+      // Item 6 (changed on purpose): 44 px on a laptop, 48 px on a phone (--tap-min).
+      expect(link.style.minHeight).toBe('var(--tap-min, 44px)');
     }
   });
 

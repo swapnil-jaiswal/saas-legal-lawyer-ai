@@ -74,6 +74,14 @@
   line-height: 1.4;
 }
 
+/* Fable F / item 14: one 16 px gap between the cards of the check and download stage, the panel's own sections and
+   the annexure cards under them alike. The panel sets its section gap inline, so this screen rule carries the flag. */
+@media screen {
+  .form-pane .card {
+    margin-block: 16px !important;
+  }
+}
+
 /* The notes card folded inside the panel on a phone: one card edge, not a card inside a card. */
 .check-notes-fold .fold__body {
   padding: 0 !important;

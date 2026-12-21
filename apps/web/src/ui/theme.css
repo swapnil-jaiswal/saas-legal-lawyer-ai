@@ -271,7 +271,8 @@ a {
   text-underline-offset: 0.2em;
 }
 
-/* An empty list: an icon, the sentence that was always there and its one action. */
+/* An empty list: an icon, the sentence that was always there and its one action. A solid edge like a card, with the
+   icon beside the words (design round 2, item 10). */
 .empty-state {
   max-width: 100%;
   display: flex;
@@ -281,9 +282,17 @@ a {
   padding: 1.25rem 1rem;
   color: var(--ink-soft);
   background: var(--card);
-  border: 1px dashed var(--field-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
   margin-block: 1rem;
+}
+
+.empty-state__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Tables */
@@ -323,6 +332,29 @@ a {
 
 .fold__button .icon {
   color: var(--ink-soft);
+}
+
+/* One frame per panel (design round 2, item 2): the resting fold head is plain text on the card, not a field drawn
+   inside it. The pointer still tints the head, and the focus ring sits inside so the card edge cannot clip it. */
+.card.fold .fold__button {
+  padding: 12px 16px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: calc(var(--radius-card) - 1px);
+}
+
+.card.fold .fold__button:hover:not(:disabled) {
+  background: var(--tint);
+}
+
+.card.fold .fold__button:focus-visible {
+  outline-offset: -3px;
+}
+
+/* A hairline above the body only while it is open. */
+.card.fold .fold__body:not([hidden]) {
+  border-top: 1px solid var(--line);
 }
 
 .fold__summary {
@@ -568,6 +600,46 @@ a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+/* On a phone (design round 2, item 10): no orphan dot; the storage words take their own line and Connect Google Drive
+   and Back up stand together on one 12px gap under them. The error line keeps its own shape (SyncStatus's block). */
+@media (max-width: 639.98px) {
+  .status-row__dot {
+    display: none;
+  }
+
+  .status-row--foot .sync-line {
+    display: contents;
+  }
+
+  .status-row--foot .sync-line__text {
+    flex: 1 0 100%;
+  }
+}
+
+/* Hindi underlines clear the vowel marks and captions keep a line height of their own (design round 2, item 15);
+   no size changes. */
+html:lang(hi) a,
+html:lang(hi) .title-link,
+html:lang(hi) button.btn-quiet,
+[lang='hi'] a,
+[lang='hi'] .title-link,
+[lang='hi'] button.btn-quiet {
+  text-underline-offset: 0.25em;
+}
+
+html:lang(hi) .muted,
+html:lang(hi) .status-row,
+html:lang(hi) .fold__summary,
+html:lang(hi) .fold__status,
+html:lang(hi) .empty-state,
+[lang='hi'] .muted,
+[lang='hi'] .status-row,
+[lang='hi'] .fold__summary,
+[lang='hi'] .fold__status,
+[lang='hi'] .empty-state {
+  line-height: 1.6;
 }
 
 /* Card paragraphs on laptops keep a comfortable measure; forms and tables keep their full width. */

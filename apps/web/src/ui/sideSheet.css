@@ -36,6 +36,14 @@
   }
 }
 
+/* On a laptop the sheet lifts off the workspace it covers (design round 2, item 11); below 1024 px it is the full
+   width, so it keeps the plain seam. */
+@media (min-width: 1024px) {
+  .side-sheet {
+    box-shadow: -8px 0 24px rgb(31 58 95 / 12%);
+  }
+}
+
 .side-sheet__bar {
   flex: 0 0 auto;
   display: flex;
@@ -77,6 +85,7 @@
     max-width: 100% !important;
     top: auto !important;
     border: 0;
+    box-shadow: none;
     animation: none;
   }
 

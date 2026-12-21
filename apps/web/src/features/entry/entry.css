@@ -17,17 +17,29 @@
 
 .entry-steps__rail {
   position: sticky;
-  top: 16px;
+  /* Below the sticky case header on a laptop: its height is kept on the root as --draft-header-h. */
+  top: calc(var(--draft-header-h, 0px) + 12px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   width: 240px;
   max-width: 100%;
   min-width: 0;
+  /* It scrolls inside itself when it cannot fit under the header. */
+  max-height: calc(100dvh - var(--draft-header-h, 0px) - 24px);
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* A very short window: the rail stays in the page's flow instead of sticking. */
+@media (max-height: 600px) {
+  .entry-steps__rail {
+    position: static;
+    max-height: none;
+  }
 }
 
 .entry-steps__rail-row {
@@ -49,10 +61,20 @@
 }
 
 .entry-steps__rail-row:hover:not(:disabled):not([aria-current='step']) {
-  background: transparent;
+  background: var(--card-hover);
   border-color: transparent;
+}
+
+/* The name alone is underlined under the pointer; the status word is not a link of its own. */
+.entry-steps__rail-row:hover:not(:disabled):not([aria-current='step']) .entry-steps__rail-name {
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+
+/* The rail may scroll, so the ring is drawn inside the row. */
+.entry-steps__rail-row:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
 }
 
 .entry-steps__rail-row[aria-current='step'] {
@@ -100,7 +122,7 @@
   gap: 12px;
   margin-top: 16px;
   padding: 12px 0;
-  background: var(--card);
+  background: var(--paper);
   border-top: 1px solid var(--line);
 }
 

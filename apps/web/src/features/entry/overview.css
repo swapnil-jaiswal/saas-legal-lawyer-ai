@@ -44,3 +44,22 @@
 .draft-overview .btn-primary {
   margin-top: 12px;
 }
+
+/* From 640 px the Overview reads as a white card beside the white rail, on the same paper ground as the rest. */
+@media (min-width: 640px) {
+  .draft-overview {
+    padding: 20px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+  }
+
+  .draft-overview__start li::marker {
+    color: var(--brass);
+    font-weight: 600;
+  }
+
+  .draft-overview .btn-primary {
+    margin-top: 16px;
+  }
+}

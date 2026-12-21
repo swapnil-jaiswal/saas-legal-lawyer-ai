@@ -34,7 +34,7 @@ const infoStyle: CSSProperties = { margin: '0 0 12px', fontSize: 17, display: 'f
 
 const staleStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 'var(--danger)' };
 
-const linkButtonStyle: CSSProperties = { minHeight: 44, padding: '6px 8px', fontSize: 15, display: 'inline-flex', alignItems: 'center' };
+const linkButtonStyle: CSSProperties = { minHeight: 44, padding: '6px 8px', fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 const noteStyle: CSSProperties = { margin: '8px 0 0', fontSize: 14 };
 

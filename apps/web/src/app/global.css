@@ -37,6 +37,8 @@
   --shadow-card: 0 1px 2px rgb(27 31 42 / 5%);
   --shadow-sheet: 0 1px 3px rgb(27 31 42 / 10%), 0 8px 24px rgb(27 31 42 / 5%);
   --space: 1rem;
+  /* Small print a senior advocate reads at arm's length: 14 px everywhere, never 13 (the phone rule below keeps it). */
+  --small-text: 14px;
   --font-serif: 'Arzi Serif', 'Arzi Sans', Georgia, 'Nirmala UI', serif;
   font-family: 'Arzi Sans', system-ui, -apple-system, 'Segoe UI', 'Nirmala UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 100%;
@@ -306,6 +308,14 @@ video {
   overflow-wrap: anywhere;
 }
 
+/* Item 5: the "Still open" bar is information, not an amber warning. Only this bar takes the modifier; .app-banner
+   itself stays amber for the delete question and the alerts that share it. Navy on --tint is 9.6 to 1. */
+.app-banner--info {
+  background: var(--tint);
+  border-color: var(--tint-line);
+  color: var(--accent);
+}
+
 /* An opened draft, with the one control the list does not carry. */
 .draft-open {
   padding: 0.75rem;
@@ -388,6 +398,22 @@ video {
 /* Final design check, item 12: no trailing margin under the links, so the card's foot padding equals its top padding. */
 .sign-in__pages {
   margin-bottom: 0;
+}
+
+/* Item 12 (Astra 15): the About and Privacy links are 14 px/21 px over a hairline, with 12 px of air above them. */
+.sign-in__pages {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+/* Item 12: the masking line, the quiet sentence under the sign-in button, is 15 px/23 px in full ink. It is the
+   note that is a direct child of the card; the smaller drive-only note inside the choices keeps its 14 px grey. */
+.sign-in > .sign-in__note {
+  font-size: 15px;
+  line-height: 23px;
+  color: var(--ink);
 }
 
 .sign-in__device {

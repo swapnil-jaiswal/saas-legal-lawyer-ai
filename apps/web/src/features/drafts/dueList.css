@@ -1,6 +1,15 @@
-/* Final design check, item 5(b): on a laptop (640 px and up, the same breakpoint as theme.css and layout.css) the
-   matter comes first and its date second; on a phone the two blocks stack and the date still reads first. The date
-   block is not drawn at all when a row has no date, hearing or Urgent mark (DueList.tsx). */
+/* Final design check, item 5(b) + item 6 (Astra 7): on a laptop (640 px and up, the same breakpoint as theme.css and
+   layout.css) the matter comes first and fills the row from the left, its date block pushed to the inline end and
+   right-aligned; on a phone the two blocks stack and the date still reads first, left-aligned. The date block is not
+   drawn at all when a row has no date, hearing or Urgent mark (DueList.tsx). */
+
+.due-row__when {
+  flex: 1 1 220px;
+}
+
+.due-row__matter {
+  flex: 1 1 260px;
+}
 
 @media (min-width: 640px) {
   .due-row__matter {
@@ -9,5 +18,40 @@
 
   .due-row__when {
     order: 2;
+  }
+}
+
+/* Item 6: the type line and the date link share one wrapping line under the title (12 px apart); the date block
+   cannot grow and wraps its longer Hindi dates instead of pushing the row sideways. Print keeps its plain block. */
+.due-row__meta {
+  margin-top: 4px;
+}
+
+.due-row__date-link {
+  margin-top: 2px;
+}
+
+@media screen {
+  .due-row__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .due-row__date-link {
+    margin-top: 0;
+  }
+}
+
+@media screen and (min-width: 640px) {
+  .due-row__matter {
+    flex: 1 1 auto;
+  }
+
+  .due-row__when {
+    flex: 0 1 auto;
+    margin-inline-start: auto;
+    text-align: end;
   }
 }

@@ -87,12 +87,14 @@
   cursor: pointer;
 }
 
-/* Basis of verification below a paragraph that needs one; approve and redraft at the end of a section. */
+/* Basis of verification below a paragraph that needs one; approve and redraft at the end of a section.
+   The row's own 4 px gap makes 16 px above its label. */
 .paper-sheet__basis {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+  margin-top: 12px;
   font-size: 14px;
 }
 
@@ -318,9 +320,17 @@
   font-size: 15px;
 }
 
-/* The notes under a paragraph box: 12 px on a laptop as before, 14 px on a phone. */
+/* The notes under a paragraph box: 14 px on a line of 21 px, on a laptop and a phone alike (round 2, item 7). */
 .paragraph-editor__note {
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+/* The citation key under the box: its own ground, inset so a long list reads apart from the notes. */
+.paragraph-editor__cites {
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--paper);
 }
 
 .paper-sheet__outline-title {
@@ -329,8 +339,16 @@
 }
 
 .paper-sheet__outline-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--small-text, 13px);
   color: var(--ink-soft);
+}
+
+/* A drafted or approved row: the tick and the words carry the done state, as on the Brief rail. */
+.paper-sheet__outline-status--done {
+  color: var(--ok);
 }
 
 /* The one 48 px row above the paper on a phone: the two-part "Reading | Edit" switch and the Outline button. */
@@ -360,7 +378,9 @@
 .draft-view-switch button[aria-pressed='true'] {
   background: var(--tint);
   border-color: var(--accent);
+  color: var(--accent);
   font-weight: 600;
+  text-decoration: none;
 }
 
 /* A phone's two-part switch: one piece, each half a 48 px target, its own width so nothing moves onto its line. The
@@ -432,10 +452,6 @@
     border-radius: 0;
   }
 
-  .paragraph-editor__note {
-    font-size: 14px;
-  }
-
   /* No 13 px text on a phone: the small labels of the reading view take --small-text (14 px) here. */
   .paper-sheet__dates th,
   .paper-sheet__label,
@@ -443,6 +459,29 @@
   .paper-sheet__para-label,
   .paper-sheet__outline-status {
     font-size: var(--small-text, 14px);
+  }
+}
+
+@media screen {
+  /* The paper's top controls end on a hairline: 12 px below the row, then 20 px before the first heading. */
+  .paper-sheet__top {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 20px;
+  }
+
+  /* An empty model section is one row, 8 px under the section before it; drafted prose keeps its 24 px. */
+  .paper-sheet__section + .paper-sheet__empty-row {
+    margin-top: 8px;
+  }
+
+  /* Every field is 16 px so a phone never zooms on focus; 8 px 12 px inside, 44 px (48 on a phone inline). */
+  .paper-sheet__basis select {
+    min-width: 12rem;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 16px;
   }
 }
 

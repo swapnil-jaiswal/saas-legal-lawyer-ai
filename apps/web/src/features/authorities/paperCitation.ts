@@ -13,11 +13,13 @@ export interface PaperCitationLinkProps {
   onOpenAuthority?(authorityId: string, paragraphId: string, quoteStart: number): void;
 }
 
-/** The look of a linked citation on paper: navy words, underlined, in the running text. */
+/** The look of a linked citation on paper: navy words, underlined, in the running text; wrapped lines start at
+ *  the left edge like the paragraph (round 2, item 13). */
 export const paperCitationStyle: CSSProperties = {
   color: 'var(--accent)',
   textDecoration: 'underline',
   textUnderlineOffset: '2px',
+  textAlign: 'start',
   background: 'none',
   border: 0,
   padding: 0,
