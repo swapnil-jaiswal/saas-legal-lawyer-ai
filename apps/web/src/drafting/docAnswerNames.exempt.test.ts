@@ -198,6 +198,12 @@ describe('a listed word that is also an everyday name does not keep a person in 
     ['Shiksha Dorawat Order', /Shiksha|Dorawat/iu],
     ['Sunita Shiksha Tribunal', /Sunita|Shiksha/iu],
     ['heard by Justice Puri today', /Puri/iu],
+    ['Ramesh Nagar filed the suit', /Ramesh|Nagar/iu],
+    ['the reply of Sunita Date is false', /Sunita|Date/iu],
+    ['Ramesh Nagar Order', /Ramesh|Nagar/iu],
+    ['Sunita Date acts as agent', /Sunita|Date/iu],
+    ['Gautam Kelvar Court', /Gautam|Kelvar/iu],
+    ['heard by Justice Nagar today', /Nagar/iu],
     ['examined by Dr Vikas today', /Vikas/iu],
   ])('hides the whole name in "%s"', (text, pattern) => {
     expectHidden(text, pattern);
@@ -206,7 +212,8 @@ describe('a listed word that is also an everyday name does not keep a person in 
   it.each(['Puri District Court', 'Mathura District Court', 'Bharatiya Nyaya Sanhita',
     'Bharatiya Nagarik Suraksha Sanhita', 'Bharatiya Sakshya Adhiniyam', 'Kotak Mahindra Bank Limited',
     'Bharat Sanchar Nigam Limited', 'State of Uttar Pradesh', 'Union of India',
-    'Consumer Disputes Redressal Commission', 'National Company Law Tribunal', 'the late January rains',
+    'Consumer Disputes Redressal Commission', 'National Company Law Tribunal', 'the late January rains', 'Gomti Nagar', 'Gautam Buddh Nagar', 'Kanpur Nagar', 'Ashok Nagar police station',
+    'Nagar Nigam', 'the Filing Date', 'Indira Nagar, Lucknow',
     'Minimum Wages Act', 'Information Technology Act', 'Foreign Exchange Management Act', 'National Security Act',
     'Official Secrets Act', 'Christian Marriage Act', 'Indian Christian Marriage Act', 'Mental Healthcare Act',
     'Uttar Pradesh Sales Tax Act', 'Central Sales Tax Act', 'Provincial Small Cause Courts Act', 'Legal Metrology Act',
