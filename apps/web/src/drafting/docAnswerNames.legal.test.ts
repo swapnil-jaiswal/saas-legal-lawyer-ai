@@ -2,7 +2,7 @@
 // invented person name is still hidden and still offered in the preview as a possible name.
 import { describe, expect, it } from 'vitest';
 import { definitionFor } from '@arzi/core/buildDocument';
-import { buildMaskMapFromParties, maskDeep } from '@arzi/core/masking';
+import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { docAnswerNamesNotInRegister, withDocAnswerHidden } from './docAnswerNames';
 
@@ -33,6 +33,73 @@ describe('legal and institutional phrases in document-type answers', () => {
       expect(hidden.text).not.toMatch(/\[\[PARTY_\d+\]\]/);
     });
   }
+
+  const plainAnswers = [
+    'without prejudice',
+    'ex parte',
+    'prima facie',
+    'rupees fifty thousand',
+    'Order 2024 A',
+    'Diary 1234 A',
+    'dated 2024 a',
+    'Case No. 1234567890',
+  ];
+  for (const text of plainAnswers) {
+    it(`leaves the whole answer "${text}" in clear`, () => {
+      const answers = answersOf(text);
+      expect(docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather'])).not.toContain(text);
+      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      const hidden = maskDeep({ text }, map) as { text: string };
+      expect(hidden.text).toBe(text);
+    });
+  }
+
+  it('hides dotted, glued and paid-range phones in answers, and keeps dates, amounts and case numbers clear', () => {
+    const DOTTED = ['98', '76', '54', '32', '10'].join('.');
+    const DOT_PAIR = ['98765', '43210'].join('.');
+    const MOBILE = ['98765', '43210'].join('');
+    const DASH = ['98765', '43210'].join('-');
+    const hidden = [
+      [`Call ${DOTTED} now`, DOTTED],
+      [`Call ${DOT_PAIR} now`, DOT_PAIR],
+      [`${['paid', MOBILE].join('')} today`, MOBILE],
+      [`Paid ${DASH} Rs today`, DASH],
+    ] as const;
+    for (const [text, needle] of hidden) {
+      const answers = answersOf(text);
+      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      const masked = (maskDeep({ text }, map) as { text: string }).text;
+      expect(masked, text).not.toContain(needle);
+      expect((unmaskDeep({ text: masked }, map) as { text: string }).text).toBe(text);
+    }
+    const clear = [
+      `Case No. ${DOTTED} is listed`,
+      `Diary No. ${DOT_PAIR} is listed`,
+      'Dated 21.12.2026 the application was filed.',
+      `The fee is Rs. ${MOBILE} in all.`,
+      `The fee is ₹${MOBILE} in all.`,
+    ];
+    for (const text of clear) {
+      const answers = answersOf(text);
+      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      const masked = (maskDeep({ text }, map) as { text: string }).text;
+      expect(masked, text).toBe(text);
+    }
+  });
+
+  it('still hides a real PAN, a phone after a phone cue and a real-looking invented person name', () => {
+    const PAN = ['ABCDE', '1234', 'F'].join('');
+    const TEN = ['12345', '67890'].join('');
+    const answers = answersOf(`Code ${PAN}, Phone No. ${TEN} and Ramesh Kumar Verma.`);
+    const names = docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather']);
+    expect(names).toContain('Ramesh Kumar Verma');
+    const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+    const hidden = maskDeep({ text: `Code ${PAN}, Phone No. ${TEN} and Ramesh Kumar Verma.` }, map) as { text: string };
+    expect(hidden.text).not.toContain(PAN);
+    expect(hidden.text).not.toContain(TEN);
+    expect(hidden.text).not.toContain('Ramesh Kumar Verma');
+    expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
+  });
 
   it('still hides a real-looking invented person name and offers it in the preview', () => {
     const answers = answersOf('Ramesh Kumar Verma signed the application.');

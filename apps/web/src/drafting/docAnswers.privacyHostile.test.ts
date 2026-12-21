@@ -362,11 +362,18 @@ describe('free-text document answers: Aadhaar-like runs, emails, PAN-like codes 
   });
 
   it('masks a PAN-like code', async () => {
-    for (const pan of [PAN, PAN_SPACED, PAN_LOWER]) {
+    for (const pan of [PAN, PAN_LOWER]) {
       const r = await send(`Code ${pan} is recorded.`);
       expect(r.sent, pan).not.toBeNull();
       expect(r.sent ?? '', pan).not.toContain(pan);
     }
+  });
+
+  // A real PAN is one unbroken token: spaced words and dates ("Order 2024 A", "dated 2024 a") are legal text.
+  it('leaves a spaced five-letters-four-digits-letter sequence in clear', async () => {
+    const r = await send(`Code ${PAN_SPACED} is recorded.`);
+    expect(r.sent).not.toBeNull();
+    expect(answerIn(r.sent)).toContain(PAN_SPACED);
   });
 
   it('leaves section numbers, dates, amounts and case numbers in clear', async () => {
