@@ -93,6 +93,9 @@ export interface ReadingSelection {
   docHidden: readonly string[]
   task: 'summary' | 'review'
   refDoc: ReadDocument | null
+  /** The focus text in the panel now, trimmed; '' when there is none or the task is not a summary. Try again sends
+   *  this and never the focus of the failed request, so an edited or removed focus is not sent from a stale copy. */
+  focus: string
 }
 
 // Published by the panel without re-rendering anything: the hook reads it only when Try again is pressed.
@@ -784,8 +787,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       const task = selection === null ? last.task : selection.task
       const refDoc = task !== 'review' ? undefined
         : selection === null ? last.refDoc : selection.refDoc ?? undefined
-      const focus = task === 'summary' ? last.focus : undefined
+      // With a panel, the focus on screen now is the one that may go; it equals the ticked one only when unchanged.
+      const panelFocus = selection === null ? undefined : selection.focus.trim()
+      const focus = task !== 'summary' ? undefined
+        : panelFocus === undefined ? last.focus : panelFocus === '' ? undefined : panelFocus
       const unchanged = selection === null || (selection.doc === last.doc && selection.task === last.task
+        && (task !== 'summary' || (panelFocus ?? '') === (last.focus ?? ''))
         && (last.task !== 'review' || (selection.refDoc ?? null) === (last.refDoc ?? null))
         && sameHidden(selection.docHidden, last.docHidden))
       const now = unchanged && doc !== null ? runSnapshot(doc, docHidden, refDoc, focus) : null
