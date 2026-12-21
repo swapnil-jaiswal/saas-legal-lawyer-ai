@@ -210,4 +210,12 @@ describe('the main quote and a plain reference quote follow the same rule on the
       expect(readingNoteText('reply.pdf', result)).toContain('He declined the cross-examination on the first of March.')
     }
   })
+
+  it.each([['form 12-\nremaining papers were filed', 'form 12- remaining papers were filed'],
+    ['given to the respondent -\nwho was then away', 'given to the respondent - who was then away']])(
+    'keeps the space after a dash that breaks no word: %j', (quote, printed) => {
+      const result = run({ quote }, onPage(`It was ${quote}.`))
+      expect(result.points).toHaveLength(1)
+      expect(readingNoteText('reply.pdf', result)).toContain(printed)
+    })
 })

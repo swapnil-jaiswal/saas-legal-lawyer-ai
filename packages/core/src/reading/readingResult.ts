@@ -110,14 +110,16 @@ const collapse = (value: string): string => value.normalize('NFC').replace(/\u00
  *  a word broken at a line end. Text with no space to end at is cut at the limit itself. */
 const firstWords = (value: string): string => {
   const text = collapse(value)
-  if (text === '') return cut(value, MAX_QUOTE_CHARS)
+  if (text === '') return cut(value.trim(), MAX_QUOTE_CHARS)
   if (text.length <= MAX_QUOTE_CHARS) return text
   const head = text.slice(0, MAX_QUOTE_CHARS + 1).replace(/\s\S*$/, '').replace(/\s\S*[-\u2010]$/, '')
   return head.length >= MAX_QUOTE_CHARS / 2 && head.length <= MAX_QUOTE_CHARS ? head : cut(text, MAX_QUOTE_CHARS)
 }
 
-/** A quote on one line of the note. A hyphen at a line end stays, as it does on the page: 'cross-examination'. */
-const quoteLine = (quote: string): string => oneLine(quote.replace(/([-\u2010])[ \t]*\r?\n[ \t]*(?=[\p{Ll}\p{Lo}])/gu, '$1'))
+/** A quote on one line of the note. The hyphen of a word broken at a line end stays, as it does on the page
+ *  ('cross-examination'); a spaced dash, or one after a digit, is no broken word and keeps its space, as in the check. */
+const quoteLine = (quote: string): string =>
+  oneLine(quote.replace(/([\p{Ll}\p{Lo}\p{M}][-\u2010])[ \t]*\r?\n[ \t]*(?=[\p{Ll}\p{Lo}\p{M}])/gu, '$1'))
 
 /** A quote over the raw cap, with its runs of spaces collapsed, so nothing is cut off before the check or after it
  *  (EB M2, M3). A quote inside the cap is left exactly as it is. */
