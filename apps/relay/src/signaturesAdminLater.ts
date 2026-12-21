@@ -91,8 +91,11 @@ export type AdminLaterRead =
   | { view: 'errors' }
   /** PLAN3 3a spend read (ledgerAdminSpend.ts): the month's counts and dollars for every advocate on the list.
    *  PLAN3 3b: `setting` is the request's LIMITS_JSON draftPeriod; its rule ON/OFF is the answer's `ruleOn`. Older
-   *  callers leave it out (rule off). */
-  | { view: 'spend'; month: MonthKey; advocates: AdvocateRef[]; setting?: DraftPeriodSetting }
+   *  callers leave it out (rule off). `largestCallMicroUsd` is the largest reserve of one model call, computed by
+   *  the route from its configured prices, input ceiling, output limit and measured-request bound; absent when the
+   *  settings it needs are missing or damaged, and the answer then leaves the field out. */
+  | { view: 'spend'; month: MonthKey; advocates: AdvocateRef[]; setting?: DraftPeriodSetting;
+    largestCallMicroUsd?: number | null }
   /** PLAN3 3b period-history read: the account's closed periods, newest first (ledgerAdminPeriod.ts). */
   | { view: 'periodHistory'; email: string; account: AccountId }
   /** PLAN3 3c more-requests read: the open requests, oldest first, with the advocate's email (not the account). */

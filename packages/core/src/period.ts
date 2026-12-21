@@ -224,6 +224,10 @@ export interface AdminSpendResponse {
    *  defaults; `planOf(limits.draftPeriod, undefined)`). Optional: absent from an older relay, and then the screen
    *  claims nothing about defaults. */
   defaults?: PeriodPlan;
+  /** Optional: the largest reserve of one model call in micro-USD, from the configured prices, input ceiling,
+   *  output limit and the measured-request bound (the same sum the reserve uses). Absent on an older relay, and
+   *  absent when a setting it needs is missing or damaged. */
+  largestCallMicroUsd?: number;
   /** Counters that could not be read: the advocates concerned, and whether the split by paper and day is one. They
    *  read as zero in the rest of the answer. */
   unreadable: { emails: string[]; split: boolean };

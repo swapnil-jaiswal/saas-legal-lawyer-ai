@@ -77,7 +77,6 @@ Reviewed by DeepSeek and Opus only, waiting for Sol:
 All of these matter only once `draftPeriod.rule` is on, except the last two.
 
 - The first call of a document can be refused with nothing used yet when its largest possible cost is above that advocate's document, hour or day limit. The admin form does not warn about it, because the relay sends no such figure.
-- Above 50 matters open at the same moment, a new matter is counted as a draft at once, also if its call then fails. The drafts by paper type do not count it.
 - A period that ran out of days and is renewed later is kept in the history as ended by the renewal.
 - An open request for more whose limit has an unknown name shows neither as a request nor as unreadable.
 - The history keeps 120 past periods; with the rule off old rows are not deleted.

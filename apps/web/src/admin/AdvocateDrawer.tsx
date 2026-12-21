@@ -27,7 +27,7 @@ import { PeriodCard, type PeriodEnded, type PeriodInfo, type PeriodPlan as CardP
 import { PeriodHistory, type PeriodEndReason, type PeriodHistoryRow } from './PeriodHistory';
 import { CapsForm, type CapsKey, type CapsValues } from './CapsForm';
 import { ResetCounter, type ResetCounterItem } from './ResetCounter';
-import { advocatePeriodOf, capsDefaultsOf, capsOwnPlanOf } from './spendRows';
+import { advocatePeriodOf, capsDefaultsOf, capsOwnPlanOf, largestCallOf } from './spendRows';
 import { outsideText, periodDaysText, windowText } from './spendText';
 
 type SpendRead = NonNullable<AdminLaterClient['spend']>;
@@ -185,7 +185,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // PLAN3 A9: this advocate's own spending line (period days, the counting window, money outside a period), read
   // when the drawer opens. A failed read stays in this block and never closes the drawer or the page. A relay
   // without the spend path answers 404: the block is simply not shown, with no alert.
-  const [spend, setSpend] = useState<{ email: string; entry: AdvocatePeriod | null; defaults: CapsValues | null } | null>(null);
+  const [spend, setSpend] = useState<{
+    email: string; entry: AdvocatePeriod | null; defaults: CapsValues | null; largestCall: number | null;
+  } | null>(null);
   const [spendError, setSpendError] = useState<{ email: string; text: string } | null>(null);
   const [spendUnavailable, setSpendUnavailable] = useState(false);
   const [spendLoading, setSpendLoading] = useState(false);
@@ -296,6 +298,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (answer.ok) {
       setSpend({
         email: target, entry: advocatePeriodOf(answer.value, target), defaults: capsDefaultsOf(answer.value),
+        largestCall: largestCallOf(answer.value),
       });
       return true;
     }
@@ -892,6 +895,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
   const spendEntry = spend !== null && spend.email === email ? spend.entry : null;
   const capsDefaults = spend !== null && spend.email === email ? spend.defaults : null;
+  const largestCall = spend !== null && spend.email === email ? spend.largestCall : null;
   const ownForEmail: Partial<PeriodPlan> = ownCaps !== null && ownCaps.email === email ? ownCaps.values : {};
   // The cap in force for a new call: the advocate's own value (`advPlan`, or the `after` of the last save) over the
   // relay's defaults (settings over built-in). The running period's snapshot is only the fallback for an older relay.
@@ -1051,6 +1055,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               values={capsValues}
               defaults={capsDefaults}
               own={capsOwn}
+              largestCallMicroUsd={largestCall}
               busy={capsBusy}
               error={capsFailure !== null && !capsFailure.retry ? capsFailure.text : null}
               onSave={saveCaps}

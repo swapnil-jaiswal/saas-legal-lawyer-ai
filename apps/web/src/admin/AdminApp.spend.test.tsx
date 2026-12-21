@@ -287,16 +287,27 @@ describe('AdminApp: Spending limits reached and period notes', () => {
     expect(screen.queryByRole('table', { name: 'By advocate and limit' })).toBeNull();
   });
 
-  it('shows the period number and carries renewedBy and historyCount only when they are in the answer', () => {
+  it('shows the period number and carries renewedBy only when it is in the answer', () => {
+    // Decision: nothing sends historyCount (parsePeriodView rebuilds only its known fields), so the dead branch is
+    // gone and only renewedBy is shown when the answer carries it.
     const plain = periodNoteLines(SPEND);
     expect(plain).toEqual([`${EMAIL}: Period 1.`]);
     const rich: AdminSpendResponse = {
       ...SPEND,
       periods: [{
         ...SPEND.periods[0]!,
-        period: { ...PERIOD, renewedBy: 'auto', historyCount: 2 } as PeriodView,
+        period: { ...PERIOD, renewedBy: 'auto' } as PeriodView,
       }],
     };
-    expect(periodNoteLines(rich)).toEqual([`${EMAIL}: Period 1. Renewed by: auto. Past periods: 2.`]);
+    expect(periodNoteLines(rich)).toEqual([`${EMAIL}: Period 1. Renewed by: auto.`]);
+    // A historyCount in the answer (nothing sends one) is ignored: the dead branch is gone.
+    const dead: AdminSpendResponse = {
+      ...SPEND,
+      periods: [{
+        ...SPEND.periods[0]!,
+        period: { ...PERIOD, renewedBy: 'auto', historyCount: 2 } as unknown as PeriodView,
+      }],
+    };
+    expect(periodNoteLines(dead)).toEqual([`${EMAIL}: Period 1. Renewed by: auto.`]);
   });
 });

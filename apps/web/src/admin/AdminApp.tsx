@@ -75,13 +75,10 @@ export const periodNoteLines = (answer: AdminSpendResponse): string[] => {
   for (const entry of answer.periods) {
     const period = entry.period;
     if (period === null) continue;
-    const extra = period as PeriodView & { renewedBy?: unknown; historyCount?: unknown };
+    const extra = period as PeriodView & { renewedBy?: unknown };
     const parts: string[] = [];
     if (Number.isSafeInteger(period.n) && period.n >= 1) parts.push(`Period ${String(period.n)}.`);
     if (extra.renewedBy === 'admin' || extra.renewedBy === 'auto') parts.push(`Renewed by: ${extra.renewedBy}.`);
-    if (typeof extra.historyCount === 'number' && Number.isSafeInteger(extra.historyCount) && extra.historyCount >= 0) {
-      parts.push(`Past periods: ${String(extra.historyCount)}.`);
-    }
     if (parts.length === 0) continue;
     lines.push(`${entry.email}: ${parts.join(' ')}`);
   }
@@ -291,6 +288,13 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [moreBusyEmail, setMoreBusyEmail] = useState<string | null>(null);
   const [moreGone, setMoreGone] = useState(false);
   const moreSeq = useRef(0);
+  // After the last request is renewed or declined, the section disappears: focus goes to this status line, never
+  // back to the page top.
+  const [moreCleared, setMoreCleared] = useState(false);
+  const moreStatusRef = useRef<HTMLParagraphElement | null>(null);
+  // The list's latest answer, readable at once in async handlers (state is not updated inside the same tick).
+  const moreRowsRef = useRef<MoreRow[] | null>(null);
+  const moreUnreadableRef = useRef<string[]>([]);
 
   // The spend figures are read only when at least one request is open, and only after the requests came: with none
   // open this list sends no spend request (the Spending section's Show sends its own). True only when the spend read
@@ -311,8 +315,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       return false;
     }
     setMoreGone(false);
-    setMoreUnreadable(unreadableEmailsOf(reqAnswer.value));
+    const unreadableNow = unreadableEmailsOf(reqAnswer.value);
+    moreUnreadableRef.current = unreadableNow;
+    setMoreUnreadable(unreadableNow);
     if (reqAnswer.value.rows.length === 0) {
+      moreRowsRef.current = [];
       setMoreRows([]);
       moreSpendKnownRef.current = false;
       return false;
@@ -325,7 +332,10 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     const seenN = new Map<string, number>();
     for (const entry of spendValue?.periods ?? []) seenN.set(entry.email, entry.period?.n ?? 0);
     moreSeenNRef.current = seenN;
-    setMoreRows(moreRowsOf(reqAnswer.value.rows, spendValue, nowRef.current()));
+    const mapped = moreRowsOf(reqAnswer.value.rows, spendValue, nowRef.current());
+    moreRowsRef.current = mapped;
+    setMoreCleared(false);
+    setMoreRows(mapped);
     return spendValue !== null;
   }, [laterClient]);
 
@@ -408,6 +418,10 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       settled();
       await loadMore();
       void load();
+      // The last request just went: focus moves to the status line where the section stood (never the page top).
+      if ((moreRowsRef.current?.length ?? 0) === 0 && moreUnreadableRef.current.length === 0) {
+        setMoreCleared(true);
+      }
       return;
     }
     if (answer.kind === 'gone') {
@@ -641,6 +655,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // failed and needs an answer on screen).
   const hasMoreRequests = moreGone === false
     && ((moreRows !== null && moreRows.length > 0) || moreUnreadable.length > 0 || moreError !== null);
+  useEffect(() => {
+    if (moreCleared && !hasMoreRequests) moreStatusRef.current?.focus();
+  }, [moreCleared, hasMoreRequests]);
   // A stable handler for the open form (a new function each render could restart a form effect that lists it).
   const limitFormSave = useMemo(() => {
     if (limitOpen === null) return undefined;
@@ -701,6 +718,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   onRetry={() => { setMoreError(null); void loadMore(); }}
                 />
               </section>
+            ) : null}
+            {laterClient?.moreRequests !== undefined && !hasMoreRequests && moreCleared ? (
+              <p className="admin-quiet" role="status" tabIndex={-1} ref={moreStatusRef}>No requests for more.</p>
             ) : null}
             <section className="admin-section" aria-label="Meters and pauses">
               <Meters

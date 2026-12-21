@@ -374,10 +374,16 @@ function reserveIn(r: StoredPeriodRecord, need: PeriodNeed, nowMs: number): Stor
     else if (Object.keys(after.open).length < PERIOD_OPEN_MAX) after.open[matterId] = 1
     // H1: the open map is full (50 matters at once). A new matter is counted as a draft now, by its id, instead of at
     // its settle: it counts once however many calls run on it, and no place is left behind. Should its only call
-    // fail, it stays counted. Its settle finds it counted and its release finds no open place.
+    // fail, it stays counted. Its settle finds it counted and its release finds no open place. The draft is counted
+    // in all three figures here (drafts, the paper's drafts, the day's drafts), so the paper and day figures never
+    // read too low; the settle skips the draft (its id is in draftIds) and only adds calls and settled money.
     else if (!after.draftIds.includes(matterId) && after.draftIds.length < PERIOD_DRAFT_IDS_MAX) {
       after.drafts += 1
       after.draftIds.push(matterId)
+      const slot = paperSlot(after.papers, need.paper)
+      const tally = after.papers[slot] ?? { calls: 0, microUsd: 0, drafts: 0 }
+      after.papers[slot] = { calls: tally.calls, microUsd: tally.microUsd, drafts: tally.drafts + 1 }
+      after.day.drafts += 1
     }
     if (Object.hasOwn(after.docs, matterId) || Object.keys(after.docs).length < PERIOD_DOCS_MAX) {
       after.docs[matterId] = (after.docs[matterId] ?? 0) + need.max

@@ -13,6 +13,7 @@ import type { ReadingStopped } from '@arzi/core/limits'
 import { notAssessedHeadings, readingNoteText } from '@arzi/core/reading/readingResult'
 import type { DescribePlaces, ReadingResultViewProps } from '../../contractReading';
 import { useUiLang } from '../../i18n/language';
+import { indiaDateText } from '../../i18n/indiaDate';
 import { indiaTimeText } from '../../i18n/indiaTimeText';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
@@ -105,8 +106,12 @@ const unreadOf = (result: ReadingResult): PlaceRef[] => {
   return refs
 }
 
-// PLAN3 3b: the time a stopped reading may go on, in India time. Null when the value is not a usable instant.
-const istTimeText = (untilMs: number, lang: 'en' | 'hi'): string | null => indiaTimeText(untilMs, lang);
+// PLAN3 3b: the time a stopped reading may go on, in India time, without को so the sentence places it. Null when the
+// value is not a usable instant.
+const istTimeText = (untilMs: number, lang: 'en' | 'hi'): string | null =>
+  indiaTimeText(untilMs, lang);
+// The date from which a day-limited reading may go on, on the clock in India.
+const istDateText = (untilMs: number, lang: 'en' | 'hi'): string | null => indiaDateText(untilMs, lang);
 
 // ---- The screen ----
 // Request more from a stopped reading asks for a note as the allowance banner does: the relay keeps one open request
@@ -308,9 +313,13 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
                   ))
                 : (
                   <p style={lineStyle}>
-                    {t('reading.stopped_until', {
-                      time: istTimeText(first.stopped.untilMs, lang) ?? '',
-                    })}
+                    {first.stopped.limit === 'day_dollars' || first.stopped.limit === 'day_drafts'
+                      ? t('reading.stopped_from', {
+                        date: istDateText(first.stopped.untilMs, lang) ?? '',
+                      })
+                      : t('reading.stopped_until', {
+                        time: istTimeText(first.stopped.untilMs, lang) ?? '',
+                      })}
                   </p>
                 )}
             {onRequestMore === undefined || first.stopped.limit === 'hour_dollars' ? null : (
@@ -415,6 +424,11 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
           {(result as ReadingResult & { incomplete?: boolean }).incomplete === true
             && (result as ReadingResult).stopped === undefined ? (
             <p className="callout callout--warn" style={lineStyle}>{t('reading_result.incomplete')}</p>
+          ) : null}
+          {result.task === 'review' && result.stopped !== undefined ? (
+            <p className="callout callout--warn" style={lineStyle}>
+              {t('reading_result.stopped_review', { done: result.stopped.partsDone, of: result.stopped.of })}
+            </p>
           ) : null}
 
           <section style={sectionStyle} aria-label={t('reading_result.points')}>

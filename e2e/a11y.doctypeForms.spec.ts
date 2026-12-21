@@ -62,6 +62,8 @@ const switchUiHindi = async (page: Page): Promise<void> => {
 /** Opens the new-draft form's document type picker and fills the form without creating the draft yet. */
 const chooseDocType = async (page: Page, title: string, docType: string): Promise<void> => {
   const titleBox = page.getByRole('textbox', { name: 'Case title' });
+  // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
+  await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
   if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
   await titleBox.fill(title);
   await page.getByRole('radio', { name: 'Other document types' }).check();

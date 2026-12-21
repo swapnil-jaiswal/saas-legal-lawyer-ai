@@ -190,7 +190,7 @@ describe('period views, history, allowance, act answers', () => {
     }
     expect(parseAdminSpendResponse(old)).toEqual(old)
     const withFields = {
-      ...old, ruleOn: true, defaults: PLAN,
+      ...old, ruleOn: true, defaults: PLAN, largestCallMicroUsd: 2_500_000,
       periods: [{ ...entry, ownPlan: { draftsPerDay: 7, autoRenew: true } }],
       limitHits: [{ email: EMAIL, limit: 'day_drafts', count: 2, lastMs: AT, dry: true }],
     }
@@ -198,12 +198,18 @@ describe('period views, history, allowance, act answers', () => {
     // Damaged new fields or unknown keys are refused, never read as zero.
     expect(parseAdminSpendResponse({ ...old, defaults: { ...PLAN, zq: 1 } })).toBeNull()
     expect(parseAdminSpendResponse({ ...old, defaults: { ...PLAN, drafts: -1 } })).toBeNull()
+    // largestCallMicroUsd must be a positive whole number when present; an old relay answer without it is kept.
+    expect(parseAdminSpendResponse({ ...old, largestCallMicroUsd: 0 })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, largestCallMicroUsd: -1 })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, largestCallMicroUsd: 1.5 })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, largestCallMicroUsd: '5' })).toBeNull()
     expect(parseAdminSpendResponse({ ...old, periods: [{ ...entry, ownPlan: { nope: 1 } }] })).toBeNull()
     expect(parseAdminSpendResponse({ ...old, extra: 1 })).toBeNull()
     expect(parseAdminSpendResponse({ ...old, unreadable: { emails: [], split: true } })).not.toBeNull()
     // Optional fields stay absent when the relay did not send them.
     const parsed = parseAdminSpendResponse(old)
     expect(parsed !== null && 'defaults' in parsed).toBe(false)
+    expect(parsed !== null && 'largestCallMicroUsd' in parsed).toBe(false)
     expect(parsed?.periods[0] !== undefined && 'ownPlan' in parsed.periods[0]).toBe(false)
   })
 })

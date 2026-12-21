@@ -9,6 +9,7 @@ import { noteText } from '@arzi/core/adminNote'
 import { OVERRIDE_FIELDS } from '@arzi/core/apiAdminLater'
 import type { AdminSpendResponse } from '@arzi/core/period'
 import { monthKey } from '@arzi/core/quota'
+import { parsePrices } from '@arzi/core/prices'
 import { SHARED_LIMIT_NAMES } from '@arzi/core/apiAdminLimits'
 import type { AdminSetLimitResponse, SharedLimitName } from '@arzi/core/apiAdminLimits'
 import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
@@ -26,6 +27,9 @@ import type {
   AdminSetNoteResponse, AdminSetOverrideResponse, AdvocateNote, LimitOverride,
 } from '@arzi/core/apiAdminLater'
 import type { Env } from '../env'
+import { parseModelConfig } from '../config'
+import { largestCallMicroUsdOf } from '../largestCall'
+import { parseModelsConfig } from '../modelsConfig'
 import type { AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
 import type { AdminLaterAct, AdminLaterLedger, AdminLaterRead } from '../signaturesAdminLater'
 import {
@@ -125,6 +129,59 @@ async function spendAdvocateRefs(kv: KVNamespace): Promise<AdvocateRef[]> {
   const refs: AdvocateRef[] = []
   for (const email of [...emails].sort()) refs.push(await advocateRef(kv, email))
   return refs
+}
+
+/** The output limits of the prompt records that can be read, for the largest-call bound (largestCall.ts). A missing
+ *  binding, a failed list or a damaged record leaves the list shorter and never throws. */
+async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<number[]> {
+  if (prompts === undefined) return []
+  const limits: number[] = []
+  try {
+    let cursor: string | undefined
+    for (;;) {
+      const page = cursor === undefined
+        ? await prompts.list({ prefix: 'prompt:' })
+        : await prompts.list({ prefix: 'prompt:', cursor })
+      for (const key of page.keys) {
+        let raw: string | null
+        try {
+          raw = await prompts.get(key.name, 'text')
+        } catch {
+          continue
+        }
+        if (typeof raw !== 'string') continue
+        try {
+          const record = JSON.parse(raw) as unknown
+          const value = isRecord(record) ? record.maxOutputTokens : undefined
+          if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) limits.push(value)
+        } catch {
+          // Damaged prompt record: no output limit from it.
+        }
+      }
+      if (page.list_complete) break
+      cursor = page.cursor
+    }
+  } catch {
+    // A failed list: the prompt output limits stay as far as they were read.
+  }
+  return limits
+}
+
+/** The largest reserve of one model call from this request's configuration, or null when a setting it needs is
+ *  missing or damaged (prices, ceilings, output limits, measured-request bound). Never throws. */
+async function largestCallOf(env: Env): Promise<number | null> {
+  let prices: ReturnType<typeof parsePrices> | null
+  try {
+    prices = parsePrices(env.PRICES_JSON ?? '')
+  } catch {
+    prices = null
+  }
+  return largestCallMicroUsdOf({
+    prices,
+    config: parseModelConfig(env.MODEL_CONFIG_JSON),
+    models: parseModelsConfig(env.MODELS_JSON),
+    promptOutputTokens: await promptOutputTokensOf(env.ARZI_PROMPTS),
+  })
 }
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
@@ -296,6 +353,7 @@ export async function handleAdminLater(
     }
     const read: AdminLaterRead = {
       view: 'spend', month: monthKey(new Date(nowMs)), advocates, setting: limits.limits.draftPeriod,
+      largestCallMicroUsd: await largestCallOf(env),
     }
     try {
       const answer = await ledger.read(session, nowMs, read)

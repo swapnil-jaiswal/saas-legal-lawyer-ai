@@ -11,6 +11,7 @@ import type { MeResponse } from '@arzi/core/api'
 import type { ReadDocument, ReadingRecord, ReadingResult } from '@arzi/core/reading/contract'
 import { CostNotice } from '../../app/CostNotice'
 import { readingShared, useReading } from '../../app/useReading'
+import { UiLangProvider } from '../../i18n/language'
 import { ReadingResultView } from './ReadingResultView'
 
 const NOW = '2026-01-02T03:04:05.000Z'
@@ -50,6 +51,25 @@ describe('ReadingResultView: stopped at a limit', () => {
     render(<ReadingResultView {...props(rec, { nowMs: UNTIL })} />)
     expect(screen.queryByRole('button', { name: 'reading.stopped_go_on' })).toBeNull()
     expect(screen.getByText('reading.stopped_again')).toBeTruthy()
+  })
+
+  it('a day limit names only the India date from which one can go on, in English and Hindi', () => {
+    const rec = recordOf({ limit: 'day_drafts', untilMs: UNTIL, partsDone: 1, of: 5 })
+    const { rerender } = render(<ReadingResultView {...props(rec, { nowMs: UNTIL - 60_000 })} />)
+    // Decision: the day limit names the India date alone, as the drafting banner does.
+    expect(screen.getByText(/reading\.stopped_from/).textContent).toContain('"date":"2 January 2026"')
+    rerender(
+      <UiLangProvider value="hi">
+        <ReadingResultView {...props(rec, { nowMs: UNTIL - 60_000 })} />
+      </UiLangProvider>,
+    )
+    expect(screen.getByText(/reading\.stopped_from/).textContent).toContain('"date":"2 जनवरी 2026"')
+  })
+
+  it('an hour limit keeps its India time in the reading stop', () => {
+    const rec = recordOf({ limit: 'hour_dollars', untilMs: UNTIL, partsDone: 1, of: 5 })
+    render(<ReadingResultView {...props(rec, { nowMs: UNTIL - 60_000 })} />)
+    expect(screen.getByText(/reading\.stopped_until/).textContent).toContain('"time":"5:30 pm"')
   })
 
   it('without a time, while the hook holds the run, offers Go on under the administrator line', async () => {

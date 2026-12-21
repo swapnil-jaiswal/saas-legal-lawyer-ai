@@ -341,7 +341,7 @@ export const isRequestState = (v: unknown): v is 'open' | 'done' | null => v ===
 // ---- the admin Spending answer parser (PLAN3 3b: defaults and ownPlan are optional) ------------------------------
 const SPEND_KEYS = [
   'month', 'fromMs', 'byAdvocate', 'byPaper', 'notSplitMicroUsd', 'days', 'periods', 'limitHits', 'ruleOn',
-  'unreadable', 'defaults',
+  'unreadable', 'defaults', 'largestCallMicroUsd',
 ]
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 const parseDraftsPer = (raw: unknown): AdvocatePeriod['draftsPer25'] | null => {
@@ -449,6 +449,10 @@ export function parseAdminSpendResponse(raw: unknown): AdminSpendResponse | null
     const defaults = parsePlan(raw.defaults)
     if (defaults === null) return null
     out.defaults = defaults
+  }
+  if (Object.hasOwn(raw, 'largestCallMicroUsd')) {
+    if (!isWhole(raw.largestCallMicroUsd) || raw.largestCallMicroUsd <= 0) return null
+    out.largestCallMicroUsd = raw.largestCallMicroUsd
   }
   return out
 }

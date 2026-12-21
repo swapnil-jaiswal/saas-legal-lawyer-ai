@@ -78,4 +78,33 @@ describe('the Hindi words of the allowance and the reading', () => {
       expect(hi.length).toBeGreaterThan(0)
     }
   })
+
+  it('names the date a day-limited reading can go on, in both languages', () => {
+    expect(translate('en', 'reading.stopped_from', { date: '22 December 2026' }))
+      .toBe('You can go on from 22 December 2026.')
+    expect(translate('hi', 'reading.stopped_from', { date: '22 दिसंबर 2026' }))
+      .toBe('आप 22 दिसंबर 2026 से आगे बढ़ सकते हैं।')
+    expect(translate('en', 'reading.limit_stopped_from',
+      { limit: 'You have reached the limit for one day.', date: '22 December 2026' }))
+      .toBe('Stopped: You have reached the limit for one day. You can go on from 22 December 2026.')
+    expect(translate('hi', 'reading.limit_stopped_from',
+      { limit: 'आप एक दिन की सीमा तक पहुँच गए हैं।', date: '22 दिसंबर 2026' }))
+      .toBe('रुक गया: आप एक दिन की सीमा तक पहुँच गए हैं। आप 22 दिसंबर 2026 से आगे बढ़ सकते हैं।')
+  })
+
+  it('keeps the hour limit time, with को only in midnight itself, both languages', () => {
+    expect(translate('en', 'reading.stopped_until', { time: '11:59 pm' }))
+      .toBe('You can go on at 11:59 pm India time.')
+    expect(translate('en', 'reading.limit_stopped_until',
+      { limit: 'You have reached the limit for one hour.', time: '11:59 pm' }))
+      .toBe('Stopped: You have reached the limit for one hour. You can go on at 11:59 pm India time.')
+    // Decision: midnight reads आधी रात को (भारतीय समय), the wording of 1.16.0; other times carry no को.
+    expect(translate('hi', 'reading.stopped_until', { time: 'आधी रात को' }))
+      .toBe('आप आधी रात को (भारतीय समय) आगे बढ़ सकते हैं।')
+    expect(translate('hi', 'reading.limit_stopped_until',
+      { limit: 'आप एक घंटे की सीमा तक पहुँच गए हैं।', time: 'आधी रात को' }))
+      .toBe('रुक गया: आप एक घंटे की सीमा तक पहुँच गए हैं। आप आधी रात को (भारतीय समय) आगे बढ़ सकते हैं।')
+    expect(translate('hi', 'reading.stopped_until', { time: 'रात 11:59 बजे' }))
+      .toBe('आप रात 11:59 बजे (भारतीय समय) आगे बढ़ सकते हैं।')
+  })
 })
