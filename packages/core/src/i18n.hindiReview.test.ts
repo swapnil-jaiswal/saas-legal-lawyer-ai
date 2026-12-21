@@ -18,7 +18,7 @@ const EXPECTED: Record<string, string> = {
   'defect_checks.own_list_label': 'आपकी अपनी दोषों की जाँचें',
   'stay_title.ph_application_number': 'स्थगन आवेदन की अपनी संख्या',
   'stay_title.ph_case_number': 'मुख्य वाद की संख्या',
-  'stay_title.unknown_placeholder': 'यह शीर्षक {token} को नहीं भरता। वह खाली पंक्ति के रूप में छपेगा।',
+  'stay_title.unknown_placeholder': 'यह शीर्षक {token} को नहीं भरता। वह अंडरस्कोर (____) की पंक्ति के रूप में छपेगा, जिसे आप हाथ से भरेंगे।',
   'pdf_join.sign_notice':
     'ई-फाइलिंग से पहले हर पीडीएफ पर अपने डिजिटल हस्ताक्षर लगाएँ। आरज़ी फ़ाइलों पर हस्ताक्षर नहीं करता है।',
 }

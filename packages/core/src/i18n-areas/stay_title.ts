@@ -51,7 +51,7 @@ export const stayTitleWords: UiCatalogue = {
     hi: 'आप अधिकतम {max} पंक्तियाँ रख सकते हैं। दूसरी जोड़ने के लिए एक पंक्ति हटाएँ।',
   },
   'stay_title.unknown_placeholder': {
-    en: 'This title does not fill {token}. It will print as a blank line.',
-    hi: 'यह शीर्षक {token} को नहीं भरता। वह खाली पंक्ति के रूप में छपेगा।',
+    en: 'This title does not fill {token}. It will print as a row of underscores for you to fill by hand.',
+    hi: 'यह शीर्षक {token} को नहीं भरता। वह अंडरस्कोर (____) की पंक्ति के रूप में छपेगा, जिसे आप हाथ से भरेंगे।',
   },
 }
