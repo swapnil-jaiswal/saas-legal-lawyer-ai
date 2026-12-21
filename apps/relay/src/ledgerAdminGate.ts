@@ -256,7 +256,8 @@ export const rateCheck: RateCheck = (values, input) => {
 // ---- appendAudit ------------------------------------------------------------------------------------------------
 
 const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce',
-  'set-limit', 'pause-all', 'set-note']
+  'set-limit', 'pause-all', 'set-note',
+  'renew-period', 'set-advocate-plan', 'close-request', 'reset-counter'] // PLAN3 3b/3c (limits.ts)
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']

@@ -20,12 +20,15 @@
 //   of a reservation changes anything; a passed reservation that differs from the stored one in any field changes
 //   nothing. Bad docId (not a UUID), bad amount or another word than 'failed': RangeError, nothing written.
 import type { PaperKey } from '@arzi/core/period'
+import type { LimitStop } from '@arzi/core/limits'
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
 
 // period/paper as on Reservation (PLAN3 K8): absent = no period / 'other'.
 export interface DocReservation { id: string; account: AccountId; month: MonthKey; microUsd: number; docId: string;
-  purpose: DocPurpose; period?: number; paper?: PaperKey }
+  purpose: DocPurpose; period?: number; paper?: PaperKey
+  // PLAN3 3b (K12): paperId (= docId) for paperCost, atMs for the hour slot and the India day; absent touches no cap.
+  paperId?: string; atMs?: number }
 export type DocPurpose = 'read' | 'followup'
 export interface DocNeed { docId: string; purpose: DocPurpose; maxCostMicroUsd: number }
 export type DocClaimResult =
@@ -39,6 +42,10 @@ export type DocLedgerOp =
   | { op: 'claimDoc'; account: AccountId; month: MonthKey; need: DocNeed; limits: Limits; reservationId: string }
   | { op: 'settleDoc'; reservation: DocReservation; actualMicroUsd: number; failed?: 'failed' }
   | { op: 'releaseDoc'; reservation: DocReservation }
+// PLAN3 3b: the cap refusal of claimDoc. NOT yet a member of DocClaimResult, because ledgerDoc.ts:85 derives its
+// refuse() reason from that union; piece B4 adds `| DocLimitRefusal` here and narrows ledgerDoc.ts:85 to
+// `Exclude<..., 'limit_reached'>` in the same commit.
+export type DocLimitRefusal = { ok: false; reason: 'limit_reached'; stop: LimitStop; followUpsUsed: number; record: UsageRecord }
 export interface DocLedgerResults { claimDoc: DocClaimResult; settleDoc: null; releaseDoc: null }
 export type DocLedgerKeys = (op: DocLedgerOp) => string[]                                  // ledgerDoc.ts
 export type ApplyDocLedgerOp = <O extends DocLedgerOp>(values: ReadonlyMap<string, unknown>, op: O)

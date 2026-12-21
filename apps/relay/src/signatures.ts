@@ -1,5 +1,6 @@
 import type { TokenUsage, Prices } from '@arzi/core/types';
 import type { PaperKey } from '@arzi/core/period'
+import type { LimitStop } from '@arzi/core/limits'
 import type { ModelSectionId } from '@arzi/core/matter';
 import type { ModelRequest, ModelTask, IkAttribution, IkDocMeta, IkSearchHit, IkOperation } from '@arzi/core/api';
 import type { EstimateMaxCostFn, CostMicroUsdFn, IkCostFn } from '@arzi/core/signatures';
@@ -45,9 +46,16 @@ export type AccountId = string;
 // The caller keeps the Reservation as given and hands it back unchanged to settle or release.
 // period: n of the period charged (absent = none); paper: what the call was for (absent = 'other'). PLAN3 K8.
 export interface Reservation { id: string; kind: 'model' | 'ik'; account: AccountId; month: MonthKey; microUsd: number;
-  period?: number; paper?: PaperKey }
+  period?: number; paper?: PaperKey
+  // PLAN3 3b (K12): the paper's id (matterId) for paperCost:<account>:<id>, and the claim time for the hour slot and
+  // the India day. Absent on a reservation of an older build: settle/release then touch no cap key.
+  paperId?: string; atMs?: number }
 export type ClaimResult = { ok: true; reservation: Reservation; countsNew: boolean; record: UsageRecord }
-  | { ok: false; reason: Extract<QuotaDenyReason, 'quota_exceeded' | 'spend_ceiling_reached'> | ServicePaused; record: UsageRecord };
+  | { ok: false; reason: Extract<QuotaDenyReason, 'quota_exceeded' | 'spend_ceiling_reached'> | ServicePaused; record: UsageRecord }
+  // PLAN3 3b: a cap stopped the claim (only while draftPeriod.rule is on; nothing returns it before B4).
+  | LimitRefusal;
+/** The claim refusal of a cap (C1): the stop with the latest until; the route answers 429 limit_reached. */
+export type LimitRefusal = { ok: false; reason: 'limit_reached'; stop: LimitStop; record: UsageRecord }
 export type IkClaimResult = { ok: true; reservation: Reservation; record: UsageRecord }
   | { ok: false; reason: Extract<QuotaDenyReason, 'ik_cap_reached'> | ServicePaused; record: UsageRecord };
 // Admin page v1: the owner paused the service (`admin:pause`, signaturesAdmin.ts). Checked before every other reason,
@@ -130,7 +138,9 @@ export type ApplyLedgerOp = <O extends LedgerOp>(values: ReadonlyMap<string, unk
 // ledger null, or a ledger that rejects before a paid call: every route that needs usage or spend (including /v1/me, which cannot read
 // usage without it) answers 503 upstream_unavailable and calls no model. A full ceiling is 429 spend_ceiling_reached.
 export interface RouterDeps { verify: VerifyGoogleIdToken; fetchJwks: FetchGoogleJwks; allowList: AllowList; ledger: UsageLedger | null;
-  now(): Date }
+  now(): Date
+  // PLAN3 3c: called after a Request more is stored (the mail slot). Absent = no-op. Never gets more than the row.
+  onMoreRequest?: (row: import('@arzi/core/limits').MoreRequestRow) => Promise<void> }
 // matterId is the draft's DraftMeta.id, an opaque UUID, never a title or a name; anything else gives 400 bad_request.
 // maxCostMicroUsd must be a non-negative safe integer; anything else gives 400 bad_request before the ledger.
 // It is a conservative upper bound, never an estimate: it covers the input size, the output limit the call enforces

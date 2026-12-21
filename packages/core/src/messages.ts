@@ -25,6 +25,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   service_paused: 'This service is paused for now by the person who runs the app. Try again later.',
   rate_limited: 'Too many changes in a short time. Wait a while, then try again.',
   bonus_cap_reached: 'That is more extra allowance than can be given. Choose a smaller amount.',
+  limit_reached: 'You have reached one of your drafting limits. Your finished work is saved. Ask your administrator if you need more.',
   upstream_unavailable: 'A service the app needs cannot be reached right now. Try again in a few minutes.',
   internal: 'Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.',
   payload_too_large: 'The text you sent is too long. Shorten it and try again.',

@@ -49,6 +49,15 @@ const describe = (row: AuditRow): string => {
       return row.paused === true ? 'paused all AI' : 'put the switches back as before the pause';
     case 'set-note':
       return `changed the note of ${who}`;
+    // PLAN3 3b/3c (core limits.ts): only the advocate's email is in the row.
+    case 'renew-period':
+      return `renewed the drafting allowance of ${who}`;
+    case 'set-advocate-plan':
+      return `changed the drafting limits of ${who}`;
+    case 'close-request':
+      return `marked the request for more of ${who} as done`;
+    case 'reset-counter':
+      return `reset a counter of ${who}`;
     default:
       // A row written by a newer relay with an action this build does not know: shown plainly, never left blank.
       return 'changed a setting';
