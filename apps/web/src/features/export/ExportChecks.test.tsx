@@ -2,7 +2,7 @@
 // then one quiet button that unfolds the rows that passed; the one primary Download with its reason directly under it;
 // and the paper control, which shows the size the draft's own page values really print on.
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
@@ -156,6 +156,22 @@ describe('the repair link of a blocked check', () => {
     await userEvent.click(within(rowOf('details_missing')).getByRole('button', { name: 'Fix this in Brief' }))
     await userEvent.click(within(rowOf('sworn_basis')).getByRole('button', { name: 'Fix this in Draft' }))
     expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['sections']])
+  })
+
+  it('opens the Questions step of Brief and focuses the first empty required answer', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-questions'
+    pane.innerHTML = '<div><label for="q-court">Court</label><textarea id="q-court">Invented Court</textarea></div>'
+      + '<div><label for="q-suit">Suit number and date of filing</label><textarea id="q-suit"></textarea></div>'
+    document.body.appendChild(pane)
+    const view = render(<ExportChecks gate={gateOf([item('required_answer_missing', 'block',
+      ['Court', 'Suit number and date of filing'])])} gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('required_answer_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry']])
+    await waitFor(() => expect(document.getElementById('q-suit')).toHaveFocus())
+    view.unmount()
+    pane.remove()
   })
 
   it('shows no repair link on a warning, a passed check or a block with no known screen', async () => {

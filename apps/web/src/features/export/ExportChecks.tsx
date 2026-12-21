@@ -199,7 +199,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   dates_unconfirmed: 'entry',
   annexures: 'export',
   impugned_order_missing: 'entry',
-  required_answer_missing: 'sections',
+  required_answer_missing: 'entry',
   party_role_missing: 'entry',
 };
 
@@ -230,6 +230,53 @@ export const repairOf = (id: ExportGateItemId): Repair | undefined => {
   const target = REPAIR_TARGET[id];
   if (target === undefined) return undefined;
   return { target, fold: target === 'entry' ? REPAIR_FOLD[id] : undefined };
+};
+
+
+/**
+ * The required answers of a document type live in the Questions about the case step of Brief. Opening Brief shows
+ * that step (or its fold on a phone), scrolls to its first empty required box and puts the keyboard there, so the
+ * repair press lands on the answer that still needs typing.
+ */
+const focusFirstRequiredAnswer = (t: T, lang: UiLang, labels: readonly string[]): void => {
+  const tryFocus = (attempt: number): void => {
+    const pane = globalThis.document.getElementById('step-questions');
+    if (pane !== null) {
+      const words = labels.map((label) => shownLabel(lang, t, label));
+      const labelEls = Array.from(pane.querySelectorAll<HTMLLabelElement>('label[for]'));
+      for (let i = 0; i < labels.length; i += 1) {
+        const label = labelEls.find((one) => (one.textContent ?? '').trim() === (words[i] ?? ''));
+        if (label === undefined) continue;
+        const field = globalThis.document.getElementById(label.htmlFor);
+        if (!(field instanceof HTMLElement) || field.closest('[hidden]') !== null) continue;
+        if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)
+          && field.value.trim() !== '') continue;
+        if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
+        field.focus();
+        return;
+      }
+      if (pane.closest('[hidden]') !== null) {
+        const foldButton = globalThis.document.getElementById('step-questions-fold-button');
+        if (foldButton instanceof HTMLElement && foldButton.getAttribute('aria-expanded') === 'false') foldButton.click();
+        const rail = globalThis.document.querySelector('.entry-steps__rail');
+        if (rail !== null) {
+          const title = t('stagesix_brief.step.questions');
+          const row = Array.from(rail.querySelectorAll<HTMLElement>('button')).find((button) =>
+            (button.querySelector('.entry-steps__rail-name')?.textContent ?? '').trim() === title);
+          if (row !== undefined && row.getAttribute('aria-current') !== 'step') row.click();
+        }
+      }
+    }
+    if (attempt > 0) globalThis.setTimeout(() => { tryFocus(attempt - 1); }, 0);
+  };
+  globalThis.setTimeout(() => { tryFocus(10); }, 0);
+};
+
+const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string) => void,
+  t: T, lang: UiLang): void => {
+  if (repair.fold === undefined) onRepair(repair.target);
+  else onRepair(repair.target, repair.fold);
+  if (item.id === 'required_answer_missing') focusFirstRequiredAnswer(t, lang, item.detail);
 };
 
 const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
@@ -321,7 +368,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
         <button
           type="button"
           style={linkButtonStyle}
-          onClick={() => { if (repair.fold === undefined) onRepair(repair.target); else onRepair(repair.target, repair.fold); }}
+          onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
         >
           {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
         </button>
@@ -376,6 +423,7 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
   onRepair?(target: string, fold?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
   const t = useT();
+  const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
   const verdict = ready
@@ -420,7 +468,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
                 <button
                   type="button"
                   style={repairButtonStyle}
-                  onClick={() => { if (repair.fold === undefined) onRepair(repair.target); else onRepair(repair.target, repair.fold); }}
+                  onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
                 >
                   {t('design_m.repair_in', { tab: t(`workspace.tab.${repair.target}`) })}
                 </button>
