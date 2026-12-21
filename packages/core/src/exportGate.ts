@@ -478,7 +478,8 @@ const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
 function placeholderPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   const lines: string[] = [];
   for (const printed of printedTexts(m, document, template)) {
-    for (const kind of readings(printed.text).flatMap((text) => leftoverPlaceholders(text))) {
+    const options = printed.refsResolved === false ? { refsSettled: false } : undefined;
+    for (const kind of readings(printed.text).flatMap((text) => leftoverPlaceholders(text, options))) {
       const line = `${printed.place}: ${PLACEHOLDER_TEXT[kind]}`;
       if (!lines.includes(line)) lines.push(line);
     }

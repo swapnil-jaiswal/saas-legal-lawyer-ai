@@ -79,13 +79,21 @@ const CITATION_REMOVED_ALL = /\[\s*citation\s+removed\s*\]/gi;
 // is not here: that is a blank line the advocate typed for their own pen, and it prints as it stands.
 export type PlaceholderKind = 'citation_removed' | 'marker';
 
-export const leftoverPlaceholders = (text: string): PlaceholderKind[] => {
+export interface LeftoverOptions {
+  /** True when the builder resolves paragraph and citation markers in this text. False for a heading it prints raw. */
+  readonly refsSettled?: boolean;
+}
+
+export const leftoverPlaceholders = (text: string, options: LeftoverOptions = {}): PlaceholderKind[] => {
   if (typeof text !== 'string' || text === '') return [];
+  const refsSettled = options.refsSettled !== false;
   const kinds: PlaceholderKind[] = [];
   const add = (kind: PlaceholderKind): void => { if (!kinds.includes(kind)) kinds.push(kind); };
   if (CITATION_REMOVED.test(text)) add('citation_removed');
   const pairs = text.replace(CITATION_REMOVED_ALL, ' ');
-  for (const match of pairs.matchAll(TOKEN_PAIR)) if (!SETTLED_PAIR.test(match[0])) add('marker');
+  for (const match of pairs.matchAll(TOKEN_PAIR)) {
+    if (!SETTLED_PAIR.test(match[0]) || !refsSettled) add('marker');
+  }
   const outsidePairs = pairs.replace(TOKEN_PAIR, ' ');
   if (new RegExp(HALF_TOKEN.source).test(outsidePairs)) add('marker');
   // A single-brace placeholder such as "{ court }" is printed as it stands by the builder, so it is reported too.
