@@ -14,7 +14,7 @@ import { AdvocateDrawer } from './AdvocateDrawer';
 import { CapsForm, type CapsValues } from './CapsForm';
 import { PeriodCard, type PeriodInfo } from './PeriodCard';
 import { ResetCounter } from './ResetCounter';
-import { createPendingStore, PENDING_CHANGE_TEXT } from './adminPending';
+import { createPendingStore, openRenewals, PENDING_CHANGE_TEXT } from './adminPending';
 
 const EMAIL = 'advocate@example.com';
 const OTHER = ['second', 'advocate'].join('-') + '@' + 'example.com';
@@ -120,6 +120,22 @@ describe('Q-DRAWER 1: a child frees itself when the parent answers at once witho
       expect(screen.getByRole('button', { name: 'Renew' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Renew with changes' })).toBeEnabled();
     }
+  });
+
+  it('the drawer: while a renewal of the list is on its way, Renew says so twice, sends nothing and stays usable', async () => {
+    const pending = createPendingStore();
+    openRenewals(pending).set(EMAIL, { key: 'renew|other', id: 'x', seenN: 1, inFlight: true });
+    const { later, renewPeriod } = makeLater();
+    renderDrawer(later, { pending });
+    const card = await periodCard();
+    for (let i = 1; i <= 2; i += 1) {
+      await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+      await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+        .getByRole('button', { name: 'Renew' }));
+      expect(await within(card).findByText(PENDING_CHANGE_TEXT)).toBeInTheDocument();
+      expect(within(card).getByRole('button', { name: 'Renew' })).toBeEnabled();
+    }
+    expect(renewPeriod).not.toHaveBeenCalled();
   });
 
   it('the drawer: making an id fails twice and the renewal buttons stay usable', async () => {

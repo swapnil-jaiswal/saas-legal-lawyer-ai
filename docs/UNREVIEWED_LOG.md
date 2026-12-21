@@ -71,3 +71,15 @@ Reviewed by DeepSeek and Opus only, waiting for Sol:
 
 - 1.14.12 (sign-in keys, `apps/relay/src/auth.ts`): a waiting sign-in gives up after 2 seconds while a download may run 8 seconds, so in a slow minute the advocate has to press sign in again; one comment near the top describes the older rule; a few small test gaps. Both reviewers approved with these open.
 - Shared limits on the admin page: an unknown field in the stored limits stops claims on purpose (no limit is ever lifted by a damaged value), so a later release that adds a field cannot simply be rolled back. The server cannot be rolled back to 1.14.12 or older after a limit was changed: fix forward. When the used amount and the highest lie within the same cent or minute, the form shows a lowest just above the highest and sometimes only Close is left, not always Back to the default.
+
+## Drafting allowances (parts 3b and 3c), accepted small points
+
+All of these matter only once `draftPeriod.rule` is on, except the last two.
+
+- The first call of a document can be refused with nothing used yet when its largest possible cost is above that advocate's document, hour or day limit. The admin form does not warn about it, because the relay sends no such figure.
+- Above 50 matters open at the same moment, a new matter is counted as a draft at once, also if its call then fails. The drafts by paper type do not count it.
+- A period that ran out of days and is renewed later is kept in the history as ended by the renewal.
+- An open request for more whose limit has an unknown name shows neither as a request nor as unreadable.
+- The history keeps 120 past periods; with the rule off old rows are not deleted.
+- Going back to 1.15.2 is safe for every answer. A call running at that moment leaves its reserve in the cost of its document: reset that counter on the admin page after going forward again.
+- A renewal whose answer was lost is remembered only until the admin signs out. After signing in again the page reads the figures afresh and shows the new allowance; Renew then makes one more. The same holds for a second tab.

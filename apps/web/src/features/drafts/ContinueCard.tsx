@@ -14,6 +14,8 @@ export interface ContinueCardProps {
   last: { id: string; title: string; stage?: Stage; dueDate?: string | null; nextDate?: string | null; urgent?: boolean } | null;
   onContinue(id: string): void;
   onNew(): void;
+  /** While a limit stops drafting, "Start your first draft" stays plain, never the page's filled button. */
+  plainStart?: boolean;
 }
 
 // Labels can be long (a stage name in either language), so a button never forces the row wider than the screen.
@@ -40,13 +42,18 @@ const titleLineStyle: CSSProperties = {
 const stageLabelKey = (stage: Stage | undefined): string =>
   (STAGES.find((entry) => entry.id === stage) ?? STAGES[0])?.labelKey ?? 'stagesix_header.stage.brief';
 
-export function ContinueCard({ last, onContinue, onNew }: ContinueCardProps) {
+export function ContinueCard({ last, onContinue, onNew, plainStart = false }: ContinueCardProps) {
   const t = useT();
   const titleId = useId();
   if (last === null) {
     return (
       <div className="continue-card">
-        <button type="button" className="btn-primary continue-card__primary" style={buttonStyle} onClick={onNew}>
+        <button
+          type="button"
+          className={plainStart ? 'continue-card__primary' : 'btn-primary continue-card__primary'}
+          style={buttonStyle}
+          onClick={onNew}
+        >
           {t('stagesix_home.start_first')}
         </button>
       </div>

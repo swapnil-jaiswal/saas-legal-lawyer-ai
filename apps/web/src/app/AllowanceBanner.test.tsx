@@ -20,12 +20,13 @@ const AFTER_UTC_DAY = Date.UTC(2026, 11, 21, 20, 0);
 
 const NEAR = (percent: number): string => `You have used ${percent}% of your drafting allowance.`;
 const ENDED = 'Your drafting allowance is used up. You can still open, edit and download your drafts.';
-const DOCUMENT = 'This document has reached its safety limit. Your finished parts are saved. Ask for more if you need to go on.';
-const HOUR_2359 = 'You have reached the limit for one hour. Your finished parts are saved. You can go on at 11:59 pm.';
-const HOUR_0000 = 'You have reached the limit for one hour. Your finished parts are saved. You can go on at 12:00 am.';
-const DAY_2126 = "You have reached today's limit. Your finished parts are saved. You can go on at 11:59 pm on 21 December 2026.";
-const DAY_2226 = "You have reached today's limit. Your finished parts are saved. You can go on at 12:00 am on 22 December 2026.";
-const DAY_0130 = "You have reached today's limit. Your finished parts are saved. You can go on at 1:30 am on 22 December 2026.";
+const DOCUMENT = 'This document has reached its safety limit. Ask for more if you need to go on.';
+const DOCUMENT_OPEN = 'This document has reached its safety limit. Your finished parts are saved. Ask for more if you need to go on.';
+const HOUR_2359 = 'You have reached the limit for one hour. You can go on at 11:59 pm.';
+const HOUR_0000 = 'You have reached the limit for one hour. You can go on at midnight.';
+const DAY_2126 = "You have reached today's limit. You can go on at 11:59 pm on 21 December 2026.";
+const DAY_2226 = "You have reached today's limit. You can go on at midnight on 22 December 2026.";
+const DAY_0130 = "You have reached today's limit. You can go on at 1:30 am on 22 December 2026.";
 const HINT = 'Do not enter client names or case details.';
 const SENT = 'Your request was sent. You will be able to go on once it is approved.';
 const FAILED = 'The request could not be sent. Please try again.';
@@ -116,10 +117,21 @@ describe('AllowanceBanner: times and dates in India across midnight', () => {
     expect(screen.getByText(DAY_2226)).toBeInTheDocument();
   });
 
-  it('crosses the year end in India: 12:00 am on 1 January 2027 at 18:30 UTC on 31 December 2026', () => {
+  it('crosses the year end in India: midnight on 1 January 2027 at 18:30 UTC on 31 December 2026', () => {
     draw({ kind: 'day', againMs: Date.UTC(2026, 11, 31, 18, 30) });
     expect(screen.getByText(
-      "You have reached today's limit. Your finished parts are saved. You can go on at 12:00 am on 1 January 2027.",
+      "You have reached today's limit. You can go on at midnight on 1 January 2027.",
+    )).toBeInTheDocument();
+  });
+
+  it('speaks of finished parts only where a document is open', () => {
+    const { rerender } = draw({ kind: 'document' });
+    expect(screen.getByText(DOCUMENT)).toBeInTheDocument();
+    rerender(<AllowanceBanner state={{ kind: 'document' }} request="none" onRequestMore={vi.fn()} documentOpen />);
+    expect(screen.getByText(DOCUMENT_OPEN)).toBeInTheDocument();
+    rerender(<AllowanceBanner state={{ kind: 'hour', againMs: LATE_21 }} request="none" onRequestMore={vi.fn()} documentOpen />);
+    expect(screen.getByText(
+      'You have reached the limit for one hour. Your finished parts are saved. You can go on at 11:59 pm.',
     )).toBeInTheDocument();
   });
 });
@@ -167,6 +179,22 @@ describe('AllowanceBanner: which states offer Request more', () => {
     expect(screen.getByText('0 of 200')).toBeInTheDocument();
     expect(note).toHaveAccessibleDescription(`0 of 200 ${HINT}`);
     expect(screen.getByRole('button', { name: 'Send request' })).toBeEnabled();
+  });
+
+  it('Cancel closes the note box and sends nothing, and Request more opens it again with the note kept', async () => {
+    const onRequestMore = vi.fn();
+    draw({ kind: 'ended' }, 'none', onRequestMore);
+    const note = await openNoteBox();
+    await userEvent.type(note, 'Invented note');
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel.className).not.toContain('btn-primary');
+    await userEvent.click(cancel);
+    expect(screen.queryByLabelText('Note')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send request' })).toBeNull();
+    expect(onRequestMore).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Request more' }));
+    expect(screen.getByLabelText('Note')).toHaveValue('Invented note');
+    expect(onRequestMore).not.toHaveBeenCalled();
   });
 });
 
@@ -385,15 +413,15 @@ describe('AllowanceBanner: largest and unusable values', () => {
   it('shows dashes, never NaN or an empty cell, for an unusable time', () => {
     const { rerender } = draw({ kind: 'day', againMs: Number.NaN });
     expect(screen.getByText(/You have reached today's limit/).textContent)
-      .toBe("You have reached today's limit. Your finished parts are saved. You can go on at — on —.");
+      .toBe("You have reached today's limit. You can go on at — on —.");
     expect(screen.getByText(/You have reached today's limit/).textContent).not.toMatch(/NaN|undefined|Invalid/);
     rerender(<AllowanceBanner state={{ kind: 'day', againMs: Number.MAX_SAFE_INTEGER }} request="none" onRequestMore={vi.fn()} />);
     expect(screen.getByText(/You have reached today's limit/).textContent).toBe(
-      "You have reached today's limit. Your finished parts are saved. You can go on at — on —.",
+      "You have reached today's limit. You can go on at — on —.",
     );
     rerender(<AllowanceBanner state={{ kind: 'hour', againMs: Number.POSITIVE_INFINITY }} request="none" onRequestMore={vi.fn()} />);
     expect(screen.getByText(/You have reached the limit for one hour/).textContent)
-      .toBe('You have reached the limit for one hour. Your finished parts are saved. You can go on at —.');
+      .toBe('You have reached the limit for one hour. You can go on at —.');
   });
 });
 
@@ -426,14 +454,14 @@ describe('AllowanceBanner: the Hindi interface', () => {
 
   it('shows the near, document, hour and day lines in Hindi with the India time and date', () => {
     const { rerender } = drawHi({ kind: 'near', percent: 80 });
-    expect(screen.getByText('आपने मसौदों की अपनी सीमा का 80% इस्तेमाल कर लिया है।')).toBeInTheDocument();
+    expect(screen.getByText('आपने मसौदों की सीमा का 80% इस्तेमाल कर लिया है।')).toBeInTheDocument();
     rerender(
       <UiLangProvider value="hi">
         <AllowanceBanner state={{ kind: 'document' }} request="none" onRequestMore={vi.fn()} />
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'यह दस्तावेज़ अपनी सुरक्षा सीमा तक पहुँच गया है। आपके तैयार हुए भाग सहेजे गए हैं। आगे बढ़ना हो तो और माँगें।',
+      'यह दस्तावेज़ अपनी सुरक्षा सीमा तक पहुँच गया है। आगे बढ़ना हो तो और माँगें।',
     )).toBeInTheDocument();
     rerender(
       <UiLangProvider value="hi">
@@ -441,7 +469,7 @@ describe('AllowanceBanner: the Hindi interface', () => {
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप 11:59 pm पर आगे बढ़ सकते हैं।',
+      'आप एक घंटे की सीमा तक पहुँच गए हैं। आप रात 11:59 बजे आगे बढ़ सकते हैं।',
     )).toBeInTheDocument();
     rerender(
       <UiLangProvider value="hi">
@@ -449,8 +477,29 @@ describe('AllowanceBanner: the Hindi interface', () => {
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप 21 दिसंबर 2026 को 11:59 pm पर आगे बढ़ सकते हैं।',
+      'आप आज की सीमा तक पहुँच गए हैं। आप 21 दिसंबर 2026 को रात 11:59 बजे आगे बढ़ सकते हैं।',
     )).toBeInTheDocument();
+  });
+
+  it('says midnight as आधी रात and never carries Latin am or pm in Hindi', () => {
+    const { container, rerender } = drawHi({ kind: 'day', againMs: MIDNIGHT_22 });
+    expect(screen.getByText(
+      'आप आज की सीमा तक पहुँच गए हैं। आप 22 दिसंबर 2026 को आधी रात आगे बढ़ सकते हैं।',
+    )).toBeInTheDocument();
+    for (const at of [LATE_21, MIDNIGHT_22, AFTER_UTC_DAY]) {
+      rerender(
+        <UiLangProvider value="hi">
+          <AllowanceBanner state={{ kind: 'hour', againMs: at }} request="none" onRequestMore={vi.fn()} />
+        </UiLangProvider>,
+      );
+      expect(container.textContent ?? '').not.toMatch(/\b(?:am|pm)\b/i);
+    }
+    rerender(
+      <UiLangProvider value="hi">
+        <AllowanceBanner state={{ kind: 'document' }} request="none" onRequestMore={vi.fn()} />
+      </UiLangProvider>,
+    );
+    expect(container.textContent ?? '').not.toMatch(/\b(?:am|pm)\b/i);
   });
 
   it('says the sent and failed answers in Hindi, with the count reading max out of used', () => {

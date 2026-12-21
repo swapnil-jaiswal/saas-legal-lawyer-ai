@@ -2633,6 +2633,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
         <ContinueCard
           last={continueLast}
+          plainStart={allowanceState !== null && allowanceState.kind !== 'near'}
           onContinue={continueDraft}
           onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
         />
@@ -2715,7 +2716,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         dismissLabel={t('interview.dismiss')}
         storage={safeStorage('local')}
       />
-      <AllowanceBanner state={allowanceState} request={moreRequest} onRequestMore={sendMoreRequest} />
+      <AllowanceBanner state={allowanceState} request={moreRequest} onRequestMore={sendMoreRequest}
+        documentOpen={draftShown} />
       {signInAgainBar}
       {stillOpenBar}
       {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}

@@ -339,7 +339,9 @@ test.describe('admin page: drafting allowance wiring', () => {
     await expect(page.getByRole('heading', { name: 'Requests for more (1)' })).toBeVisible();
     await page.getByRole('button', { name: `Renew for ${ASKER}` }).click();
     const dialog = page.getByRole('dialog', { name: `Confirm renew for ${ASKER}` });
-    await expect(dialog).toContainText(`Give ${ASKER} a larger allowance?`);
+    await expect(dialog).toContainText(
+      `Start a new allowance for ${ASKER} with their saved limits? The current one ends now.`,
+    );
     await dialog.getByRole('button', { name: 'Yes, renew' }).click();
 
     await expect.poll(() => fake.callsOf('renew-period').length).toBe(1);

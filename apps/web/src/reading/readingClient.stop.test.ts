@@ -65,7 +65,7 @@ const scripted = (answer: (b: ReadingRequest, index: number) =>
 }
 
 describe('runReading stopped by a limit on a part', () => {
-  it('keeps parts 1-2, marks the result not complete, and records partsDone 2 of 5', async () => {
+  it('keeps parts 1-2, does not mark the result cut off, and records partsDone 2 of 5', async () => {
     const doc = docOf(5)
     const planned = planParts(maskDocument(doc, map, []).pages, READING_PART_MAX_CHARS)
     expect(planned.ok).toBe(true)
@@ -79,7 +79,7 @@ describe('runReading stopped by a limit on a part', () => {
     expect(out.ok).toBe(true)
     if (!out.ok) return
     const result = out.result as typeof out.result & { incomplete?: boolean }
-    expect(result.incomplete).toBe(true)
+    expect(result.incomplete).toBeUndefined()
     expect(out.result.stopped).toEqual({ limit: 'day_drafts', untilMs: UNTIL, partsDone: 2, of: 5 })
     expect(out.result.points.map((p) => p.text)).toEqual(['Point of part 1.', 'Point of part 2.'])
     expect(sent.map((b) => b.task)).toEqual(['reading_summary', 'reading_summary', 'reading_summary'])

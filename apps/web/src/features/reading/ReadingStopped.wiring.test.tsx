@@ -112,12 +112,13 @@ describe('reading stop words in both languages', () => {
     expect(translate('hi', 'reading.stopped', { limit: 'सीमा', done: 1, of: 2 })).toContain('(2 में से 1 भाग)')
   })
   it('the limit notice names the limit and the time in English and Hindi', () => {
-    expect(translate('en', 'reading.limit_stopped_until', { limit: 'the drafts for one day', time: '11:59 pm' }))
-      .toBe('Stopped: you have reached the drafts for one day. You can go on at 11:59 pm India time.')
+    expect(translate('en', 'reading.limit_stopped_until',
+      { limit: translate('en', 'reading.limit.day_drafts'), time: '11:59 pm' }))
+      .toBe('Stopped: You have reached the limit for one day. You can go on at 11:59 pm India time.')
     const hindi = translate('hi', 'reading.limit_stopped_until',
-      { limit: translate('hi', 'reading.limit.day_drafts'), time: '11:59 pm' })
+      { limit: translate('hi', 'reading.limit.day_drafts'), time: 'रात 11:59 बजे' })
     expect(hindi).toContain(translate('hi', 'reading.limit.day_drafts'))
-    expect(hindi).toContain('11:59 pm')
+    expect(hindi).toContain('रात 11:59 बजे')
   })
 })
 

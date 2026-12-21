@@ -31,20 +31,22 @@ A wrong document must not use up everything. The safety limits keep one mistake,
 
 A refused step uses no money and no draft. The answer says "You have reached one of your drafting limits. Your finished work is saved. Ask your administrator if you need more.".
 
-A line on the screen names the limit that was reached. Your finished parts are saved. The parts you have finished are not lost.
+A line on the screen says which limit was reached. Where a document is open it also says that your finished parts are saved. The parts you have finished are not lost.
 
-The lines are:
+The lines on the home screen are:
 
 - When the allowance is used up: "Your drafting allowance is used up. You can still open, edit and download your drafts."
-- When one document reaches its safety limit: "This document has reached its safety limit. Your finished parts are saved. Ask for more if you need to go on."
-- When one hour is reached: "You have reached the limit for one hour. Your finished parts are saved." The line ends with the time you can go on.
-- When the day or its drafts are used: "You have reached today's limit. Your finished parts are saved." The line ends with the time and the date you can go on.
+- When one document reaches its safety limit: "This document has reached its safety limit. Ask for more if you need to go on." Where a document is open, the line adds that your finished parts are saved.
+- When one hour is reached: "You have reached the limit for one hour." The line ends with the time you can go on.
+- When the day or its drafts are used: "You have reached today's limit." The line ends with the time and the date you can go on.
+
+A reading stopped by a limit says one plain sentence with no money in it: "This document has reached its limit.", "You have reached the limit for one hour.", "You have reached the limit for one day." or "Your allowance is used up.". Then it gives the time you can go on, or says "This stays so until your administrator renews it.".
 
 ## When you can go on
 
-At the one-hour limit, the line gives the time you can go on. At the day limit, the line gives the time and the date you can go on. Both are shown on the clock in India.
+At the one-hour limit, the line gives the time you can go on. At the day limit, the line gives the time and the date you can go on. Both are shown on the clock in India. Twelve o'clock at night is said as "midnight". In Hindi the time is said as सुबह, दोपहर, शाम or रात, and आधी रात for midnight, never with Latin am or pm.
 
-When the allowance is used up, the office renews it. Until then, you can still open, edit and download your drafts.
+When the allowance is used up, the office renews it. Until then, you can still open, edit and download your drafts. While a limit is in force, "Start your first draft" is a plain button, so that "Request more" is the only filled button on the page.
 
 ## Before a long document
 
@@ -56,7 +58,7 @@ Press "Read the document" to go on. Press "Choose another" to pick a different f
 
 "Request more" is offered when the allowance is used up, when one document reaches its safety limit, and when a day limit is reached. It is not offered for the one-hour limit.
 
-Press "Request more" to ask for more. The note is optional and takes at most 200 characters. Do not enter client names or case details. The hint under the note says: "Do not enter client names or case details."
+Press "Request more" to ask for more. The note is optional and takes at most 200 characters. Do not enter client names or case details. The hint under the note says: "Do not enter client names or case details." Press "Cancel" to close the note box without sending anything.
 
 Press "Send request" to send it. Your request goes to the office. Only the office renews the allowance, unless it is set to renew by itself.
 

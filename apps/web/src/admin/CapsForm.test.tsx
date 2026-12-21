@@ -398,4 +398,39 @@ describe('CapsForm', () => {
     expect(screen.queryByRole('button', { name: 'Back to the default' })).toBeNull();
     expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('2.50');
   });
+
+  it('does not warn about the built-in defaults ($3 a document above $2 an hour) until one of those fields is changed', () => {
+    const builtIn: CapsValues = {
+      perDocumentMicroUsd: 3_000_000,
+      perHourMicroUsd: 2_000_000,
+      perDayMicroUsd: 6_000_000,
+      draftsPerDay: 10,
+      autoRenew: false,
+    };
+    renderForm({ who: 'advocate@example.com', values: builtIn, defaults: builtIn, own: [] });
+    expect(screen.queryByText(WARN_DOC_ABOVE_HOUR)).toBeNull();
+    expect(screen.queryByText(WARN_HOUR_ABOVE_DAY)).toBeNull();
+    type('perDocumentMicroUsd', '4.00');
+    expect(screen.getByText(WARN_DOC_ABOVE_HOUR)).toBeInTheDocument();
+    type('perDocumentMicroUsd', '3.00');
+    expect(screen.queryByText(WARN_DOC_ABOVE_HOUR)).toBeNull();
+    type('perHourMicroUsd', '1.00');
+    expect(screen.getByText(WARN_DOC_ABOVE_HOUR)).toBeInTheDocument();
+  });
+
+  it('says Not saved yet in a field just changed, and This is the default again once the same text is typed back', () => {
+    renderForm();
+    const docField = (): HTMLElement =>
+      screen.getByLabelText(LABELS.perDocumentMicroUsd).closest('.caps-field') as HTMLElement;
+    expect(within(docField()).getByText('This is the default.')).toBeInTheDocument();
+    type('perDocumentMicroUsd', '4.00');
+    expect(within(docField()).getByText('Not saved yet.')).toBeInTheDocument();
+    expect(within(docField()).queryByText('This is the default.')).toBeNull();
+    type('perDocumentMicroUsd', '1.00');
+    expect(within(docField()).queryByText('Not saved yet.')).toBeNull();
+    expect(within(docField()).getByText('This is the default.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(LABELS.autoRenew));
+    const tickField = screen.getByLabelText(LABELS.autoRenew).closest('.caps-field') as HTMLElement;
+    expect(within(tickField).getByText('Not saved yet.')).toBeInTheDocument();
+  });
 });

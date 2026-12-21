@@ -223,12 +223,16 @@ export const CapsForm: FC<CapsFormProps> = ({
     }
   }
 
+  const docChanged = texts.perDocumentMicroUsd !== shownTexts.perDocumentMicroUsd;
+  const hourChanged = texts.perHourMicroUsd !== shownTexts.perHourMicroUsd;
+  const dayChanged = texts.perDayMicroUsd !== shownTexts.perDayMicroUsd;
   const docMicro = typed.perDocumentMicroUsd ?? effValues.perDocumentMicroUsd;
   const hourMicro = typed.perHourMicroUsd ?? effValues.perHourMicroUsd;
   const dayMicro = typed.perDayMicroUsd ?? effValues.perDayMicroUsd;
-  // A cap of 0 is no limit, so it is never "above" another cap.
-  const docAboveHour = docMicro > 0 && hourMicro > 0 && docMicro > hourMicro;
-  const hourAboveDay = hourMicro > 0 && dayMicro > 0 && hourMicro > dayMicro;
+  // A cap of 0 is no limit, so it is never "above" another cap. A warning shows only once the admin has changed
+  // one of its two fields, never from the stored or default values alone.
+  const docAboveHour = docMicro > 0 && hourMicro > 0 && docMicro > hourMicro && (docChanged || hourChanged);
+  const hourAboveDay = hourMicro > 0 && dayMicro > 0 && hourMicro > dayMicro && (hourChanged || dayChanged);
 
   const canSave = !busy && allValid && changes.length > 0;
 
@@ -261,11 +265,16 @@ export const CapsForm: FC<CapsFormProps> = ({
     if (defaults === null) return null;
     const isOwn = own.includes(key) && !reverted.includes(key);
     const defaultText = valueText(key, defaults[key]);
+    const dirty = key === 'autoRenew'
+      ? renew !== effValues.autoRenew
+      : texts[key] !== shownTexts[key];
+    // What the admin typed is not stored yet: say that in place of where the shown value comes from.
+    const sourceLine = dirty
+      ? 'Not saved yet.'
+      : isOwn ? `Set for this advocate. The default is ${defaultText}.` : 'This is the default.';
     return (
       <div className="caps-source">
-        <p className="caps-source__text">
-          {isOwn ? `Set for this advocate. The default is ${defaultText}.` : 'This is the default.'}
-        </p>
+        <p className="caps-source__text">{sourceLine}</p>
         {isOwn ? (
           <button
             type="button"

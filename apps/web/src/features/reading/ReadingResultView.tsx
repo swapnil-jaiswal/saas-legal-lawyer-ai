@@ -13,6 +13,7 @@ import type { ReadingStopped } from '@arzi/core/limits'
 import { notAssessedHeadings, readingNoteText } from '@arzi/core/reading/readingResult'
 import type { DescribePlaces, ReadingResultViewProps } from '../../contractReading';
 import { useUiLang } from '../../i18n/language';
+import { indiaTimeText } from '../../i18n/indiaTimeText';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import { askFlow } from './askFlow';
@@ -105,17 +106,7 @@ const unreadOf = (result: ReadingResult): PlaceRef[] => {
 }
 
 // PLAN3 3b: the time a stopped reading may go on, in India time. Null when the value is not a usable instant.
-const istTimeText = (untilMs: number, lang: 'en' | 'hi'): string | null => {
-  if (!Number.isFinite(untilMs)) return null
-  const at = new Date(untilMs)
-  if (Number.isNaN(at.getTime())) return null
-  try {
-    return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN',
-      { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).format(at)
-  } catch {
-    return null
-  }
-}
+const istTimeText = (untilMs: number, lang: 'en' | 'hi'): string | null => indiaTimeText(untilMs, lang);
 
 // ---- The screen ----
 // Request more from a stopped reading asks for a note as the allowance banner does: the relay keeps one open request
@@ -421,7 +412,8 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
           {result.lookedAt !== null && result.lookedAt.length > 0 ? (
             <p className="muted" style={lineStyle}>{t('reading_result.looked_at', { places: describePlaces(t, result.lookedAt) })}</p>
           ) : null}
-          {(result as ReadingResult & { incomplete?: boolean }).incomplete === true ? (
+          {(result as ReadingResult & { incomplete?: boolean }).incomplete === true
+            && (result as ReadingResult).stopped === undefined ? (
             <p className="callout callout--warn" style={lineStyle}>{t('reading_result.incomplete')}</p>
           ) : null}
 

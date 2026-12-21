@@ -448,7 +448,8 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
   if (refOriginal !== null) checkArgs.refDoc = refOriginal
   const result = checkPoints(checkArgs)
   if (answered.stopped !== undefined) {
-    return { ok: true, result: { ...result, incomplete: true, stopped: answered.stopped } as ReadingResult, followUps }
+    // A stop is its own reason: the kept parts are shown under the stop notice, never as a cut-off answer.
+    return { ok: true, result: { ...result, stopped: answered.stopped } as ReadingResult, followUps }
   }
   if (!answered.truncated) return { ok: true, result, followUps }
   return { ok: true, result: { ...result, incomplete: true } as ReadingResult, followUps }

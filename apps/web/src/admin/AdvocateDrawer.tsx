@@ -428,11 +428,16 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (earlier !== null && earlier.key !== key) {
       // Another renewal of this advocate has no answer yet: nothing is sent on top of it. Once it is no longer on its
       // way the period is read again and shown, and the next press is a new renewal made with that in view.
+      if (earlier.inFlight) {
+        // Nothing is sent and the card never goes busy, so it must be told: false frees its buttons.
+        setRenewError(PENDING_CHANGE_TEXT);
+        return false;
+      }
       renewBusyRef.current = true;
       setRenewBusy(true);
       setRenewError(null);
       void (async () => {
-        const readAgain = !earlier.inFlight && await loadSpend(target);
+        const readAgain = await loadSpend(target);
         if (readAgain && open.get(target) === earlier) {
           open.delete(target);
           pending.settle(earlier.key);
@@ -964,12 +969,12 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           <button type="button" className="admin-drawer__close" aria-label="Close" onClick={onClose}>×</button>
         </header>
 
-        <section aria-labelledby="admin-drawer-counters">
-          <h3 id="admin-drawer-counters">Counters this period</h3>
+        <section aria-labelledby="admin-drawer-counters" className="admin-drawer__monthly">
+          <h3 id="admin-drawer-counters">Monthly counters</h3>
           <dl className="admin-drawer__counts">
             {KINDS.map((k) => (
               <div key={k} className="admin-drawer__count">
-                <dt>{kindLabel(k)}</dt>
+                <dt>{k === 'drafts' ? 'Shared monthly drafts:' : kindLabel(k)}</dt>
                 <dd>{countLine(k, row.counts[k].used, row.counts[k].limit, row.counts[k].bonus)}</dd>
               </div>
             ))}
@@ -1199,7 +1204,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               <>
                 <RefusalHistory days={later.view.days} />
                 <section aria-labelledby="admin-override-title">
-                  <h3 id="admin-override-title">Limits</h3>
+                  <h3 id="admin-override-title">Extra for this month</h3>
                   <p className="admin-quiet">
                     {translate('en', 'admin.override.limits_line', {
                       factor: later.view.overrideMaxFactor, max: later.view.overrideAccountsMax,

@@ -93,10 +93,26 @@ describe('AdminApp: requests for more', () => {
     expect(screen.getByText(ASKER)).toBeInTheDocument();
     expect(screen.getByText('Need more drafts')).toBeInTheDocument();
     expect(screen.getByText('2 drafts, $1.50')).toBeInTheDocument();
+    // The requests sit directly under the alerts: before the meters, pauses and advocates.
+    const requestsSection = screen.getByRole('heading', { name: 'Requests for more (1)' }).closest('section');
+    const metersSection = document.querySelector('section[aria-label="Meters and pauses"]');
+    expect(requestsSection).not.toBeNull();
+    expect(metersSection).not.toBeNull();
+    expect(requestsSection!.compareDocumentPosition(metersSection!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const alert = document.querySelector('.admin-banner, [class*="alert"]');
+    if (alert !== null) {
+      expect(alert.compareDocumentPosition(requestsSection!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Nothing but the requests sits between the alert line and the requests section.
+      const main = document.querySelector('.admin-main') as HTMLElement;
+      const children = Array.from(main.children);
+      const alertAt = children.findIndex((child) => child.contains(alert));
+      const requestsAt = children.findIndex((child) => child.contains(requestsSection!));
+      expect(requestsAt).toBe(alertAt + 1);
+    }
 
     await userEvent.click(screen.getByRole('button', { name: `Renew for ${ASKER}` }));
     const dialog = screen.getByRole('dialog', { name: `Confirm renew for ${ASKER}` });
-    expect(dialog).toHaveTextContent(`Give ${ASKER} a larger allowance?`);
+    expect(dialog).toHaveTextContent(`Start a new allowance for ${ASKER} with their saved limits? The current one ends now.`);
     renewPeriod.mockImplementationOnce(async () => {
       open = [];
       return { ok: true as const, value: { result: 'applied', before: null, after: PERIOD } };
@@ -201,7 +217,7 @@ describe('AdminApp: requests for more', () => {
     expect(screen.getByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
   });
 
-  it('a failed spend read shows a dash, never 0 drafts and $0.00, for the requester', async () => {
+  it('a failed spend read says No figures yet, never 0 drafts and $0.00 or dashes, for the requester', async () => {
     const later: AdminLaterClient = {
       refusals: vi.fn(), errors: vi.fn(() => ok(ERRORS)), setOverride: vi.fn(), announce: vi.fn(),
       spend: vi.fn(async (): Promise<AdminCall<AdminSpendResponse>> => ({ ok: false, kind: 'refused', status: 500, code: 'internal' })),
@@ -210,7 +226,8 @@ describe('AdminApp: requests for more', () => {
     renderApp(later);
     expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
     expect(screen.queryByText('0 drafts, $0.00')).toBeNull();
-    expect(screen.getByText('— drafts, —')).toBeInTheDocument();
+    expect(screen.queryByText('— drafts, —')).toBeNull();
+    expect(screen.getByText('No figures yet')).toBeInTheDocument();
   });
 
   it('shows the limit the advocate named and judges the days end at the clock, not the day count', async () => {

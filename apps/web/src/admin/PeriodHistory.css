@@ -1,7 +1,7 @@
 /*
- * Past allowances (PeriodHistory.tsx). Laptop first: a fixed-layout table with a screen-reader-only caption. At
- * 640 px and below every row becomes a card and each cell carries its column name, so a phone at 360 px never
- * scrolls sideways. Buttons keep a 44 px target.
+ * Past allowances (PeriodHistory.tsx). Laptop first: a fixed-layout table with a screen-reader-only caption. In a
+ * narrow container (the drawer, at most 28rem wide) every row becomes a card and each cell carries its column name,
+ * so no word or amount breaks at a laptop or phone width and nothing scrolls sideways. Buttons keep a 44 px target.
  */
 
 .ph-history {
@@ -47,7 +47,8 @@
   margin-top: 10px;
 }
 
-@media (max-width: 639.98px) {
+/* The drawer is the container: about 448 px on a laptop, so the cards always apply inside it. */
+@container (max-width: 640px) {
   .ph-history .ph-table,
   .ph-history .ph-table tbody,
   .ph-history .ph-table tr,
@@ -90,13 +91,15 @@
     gap: 4px 8px;
     padding: 4px 0;
     border-top: 0;
+    overflow-wrap: normal;
+    word-break: normal;
   }
 
   .ph-history .ph-table tbody th::before,
   .ph-history .ph-table tbody td::before {
     content: attr(data-label);
     flex: 0 0 auto;
-    min-width: 7.5rem;
+    min-width: 9.5rem;
     color: var(--ink-soft, #4a5160);
     font-weight: 600;
   }

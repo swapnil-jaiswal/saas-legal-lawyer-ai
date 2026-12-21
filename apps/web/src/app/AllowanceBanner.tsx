@@ -10,6 +10,7 @@
 import { useEffect, useId, useRef, useState, type FC } from 'react';
 import { useT, useUiLang } from '../i18n/language';
 import { indiaDateText } from '../i18n/indiaDate';
+import { indiaTimeText } from '../i18n/indiaTimeText';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../contractNext';
 import './allowance-banner.css';
@@ -28,24 +29,15 @@ export interface AllowanceBannerProps {
   state: AllowanceState | null;
   request: AllowanceRequest;
   onRequestMore(note: string): void;
+  /** True while a document is open: only then the banner speaks of finished parts being saved. */
+  documentOpen?: boolean;
 }
 
 const NOTE_MAX = 200;
 const DASH = '—';
-const INDIA = 'Asia/Kolkata';
 
-/** The time on the clock in India, for example "11:59 pm"; a dash when the value cannot be read. */
-const indiaTime = (ms: number, lang: UiLang): string => {
-  if (!Number.isFinite(ms)) return DASH;
-  const at = new Date(ms);
-  if (Number.isNaN(at.getTime())) return DASH;
-  try {
-    return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN',
-      { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: INDIA }).format(at);
-  } catch {
-    return DASH;
-  }
-};
+/** The time on the clock in India, for example "11:59 pm" or "midnight"; a dash when the value cannot be read. */
+const indiaTime = (ms: number, lang: UiLang): string => indiaTimeText(ms, lang) ?? DASH;
 
 /** The date in India, for example "22 December 2026"; a dash when the value cannot be read. */
 const indiaDate = (ms: number, lang: UiLang): string => indiaDateText(ms, lang) ?? DASH;
@@ -54,19 +46,22 @@ const indiaDate = (ms: number, lang: UiLang): string => indiaDateText(ms, lang) 
 const percentText = (percent: number): string =>
   Number.isFinite(percent) && percent >= 0 ? String(percent) : DASH;
 
-const messageFor = (t: T, state: AllowanceState, lang: UiLang): string => {
+const messageFor = (t: T, state: AllowanceState, lang: UiLang, documentOpen: boolean): string => {
+  const suffix = documentOpen ? '' : '_closed';
   switch (state.kind) {
     case 'near':
       return t('allowance.near', { percent: percentText(state.percent) });
     case 'ended':
       return t('allowance.ended');
     case 'document':
-      return t('allowance.document');
+      return t(`allowance.document${suffix}` as Parameters<T>[0]);
     case 'hour':
-      return t('allowance.hour', { time: indiaTime(state.againMs, lang) });
+      return t(`allowance.hour${suffix}` as Parameters<T>[0], { time: indiaTime(state.againMs, lang) });
     case 'day':
     case 'dayDrafts':
-      return t('allowance.day', { time: indiaTime(state.againMs, lang), date: indiaDate(state.againMs, lang) });
+      return t(`allowance.day${suffix}` as Parameters<T>[0], {
+        time: indiaTime(state.againMs, lang), date: indiaDate(state.againMs, lang),
+      });
   }
 };
 
@@ -79,11 +74,12 @@ const clampNote = (text: string): string => {
   return points.length > NOTE_MAX ? points.slice(0, NOTE_MAX).join('') : text;
 };
 
-export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRequestMore }) => {
+export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRequestMore, documentOpen = false }) => {
   const t = useT();
   const lang = useUiLang();
   const inputId = useId();
   const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const [note, setNote] = useState('');
   const sendRef = useRef(false);
   const mainRef = useRef<HTMLParagraphElement>(null);
@@ -105,6 +101,11 @@ export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRe
   // A new request prop releases the click guard; while sending the button is disabled as well.
   useEffect(() => {
     sendRef.current = false;
+  }, [request]);
+
+  // A cancelled note box stays closed while the same answer stands; a new request opens the way back.
+  useEffect(() => {
+    if (request === 'none') setDismissed(false);
   }, [request]);
 
   // Once the request is sent the note box closes and the typed note is let go: there is nothing left to send.
@@ -140,10 +141,10 @@ export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRe
 
   if (state === null) return null;
 
-  const text = messageFor(t, state, lang);
+  const text = messageFor(t, state, lang, documentOpen);
   const sent = wantsRequest && request === 'sent';
   const failed = wantsRequest && request === 'failed';
-  const boxShown = wantsRequest && !sent && (open || failed || sending);
+  const boxShown = wantsRequest && !sent && !dismissed && (open || failed || sending);
   const offerButton = wantsRequest && !sent && !boxShown;
   const count = [...note].length;
 
@@ -156,7 +157,7 @@ export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRe
         <button
           type="button"
           className="allowance-banner__request btn-primary"
-          onClick={() => { setOpen(true); }}
+          onClick={() => { setDismissed(false); setOpen(true); }}
         >
           {t('allowance.request_more')}
         </button>
@@ -183,15 +184,25 @@ export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRe
               <p>{t('allowance.failed')}</p>
             </div>
           ) : null}
-          <button
-            ref={sendBtnRef}
-            type="button"
-            className="allowance-banner__send btn-primary"
-            onClick={submit}
-            disabled={sending}
-          >
-            {t('allowance.send_request')}
-          </button>
+          <div className="allowance-banner__actions">
+            <button
+              ref={sendBtnRef}
+              type="button"
+              className="allowance-banner__send btn-primary"
+              onClick={submit}
+              disabled={sending}
+            >
+              {t('allowance.send_request')}
+            </button>
+            <button
+              type="button"
+              className="allowance-banner__cancel"
+              onClick={() => { setOpen(false); setDismissed(true); }}
+              disabled={sending}
+            >
+              {t('allowance.cancel')}
+            </button>
+          </div>
         </div>
       ) : null}
       {sent ? (

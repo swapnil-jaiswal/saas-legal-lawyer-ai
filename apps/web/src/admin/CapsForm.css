@@ -29,7 +29,7 @@
   min-width: 0;
 }
 
-.caps-field > label {
+.caps-field > label:not(.caps-tick) {
   display: block;
   margin-bottom: 4px;
   font-size: 0.9375rem;

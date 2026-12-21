@@ -438,7 +438,7 @@ describe('useReading stopped-reading and cost review cases', () => {
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     expect(h.result.current.reading.noticeKey).toBe('reading.limit_stopped_until')
     expect(h.result.current.reading.noticeKey).not.toBe('limit_reached')
-    expect(h.result.current.reading.noticeParams).toMatchObject({ limit: 'the drafts for one day' })
+    expect(h.result.current.reading.noticeParams).toMatchObject({ limit: 'You have reached the limit for one day.' })
     expect(String(h.result.current.reading.noticeParams?.time ?? '')).not.toBe('')
     expect(h.result.current.readings).toHaveLength(0)
   })
@@ -465,7 +465,7 @@ describe('useReading stopped-reading and cost review cases', () => {
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     act(() => h.result.current.reading.onAsk('What did the order say?'))
     await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.limit_stopped_admin'))
-    expect(h.result.current.reading.noticeParams).toEqual({ limit: 'the dollars of this period' })
+    expect(h.result.current.reading.noticeParams).toEqual({ limit: 'Your allowance is used up.' })
   })
 
   it('an estimate with no dollar limit shows the cost and nothing of an allowance', async () => {

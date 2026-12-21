@@ -161,9 +161,12 @@ test('a long reading asks first, stops at a limit, keeps its parts and goes on a
   await expect(again).toBeVisible();
   await again.getByRole('button', { name: 'Read the document' }).click();
 
-  const stopped = page.getByRole('region', { name: /Stopped: .*the drafts for one day.*kept \(1 of 2 parts\)/ });
+  const stopped = page.getByRole('region', { name: /Stopped: .*You have reached the limit for one day.*kept \(1 of 2 parts\)/ });
   await expect(stopped).toBeVisible();
   await expect(stopped).toContainText('What was read is kept (1 of 2 parts)');
+  await expect(stopped).toContainText('You have reached the limit for one day.');
+  await expect(stopped).not.toContainText(/cut off|\$|dollar/i);
+  await expect(page.getByText(/cut off before its end/)).toHaveCount(0);
   await expect(stopped.getByText(/You can go on at .* India time/)).toBeVisible();
   await expect(stopped.getByRole('button', { name: 'Go on' })).toHaveCount(0);
   await expect(stopped.getByRole('button', { name: 'Request more' })).toBeVisible();

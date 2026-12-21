@@ -8,7 +8,7 @@ export const allowanceWords: UiCatalogue = {
   'allowance.title': { en: 'Drafting allowance', hi: 'मसौदों की सीमा' },
   'allowance.near': {
     en: 'You have used {percent}% of your drafting allowance.',
-    hi: 'आपने मसौदों की अपनी सीमा का {percent}% इस्तेमाल कर लिया है।',
+    hi: 'आपने मसौदों की सीमा का {percent}% इस्तेमाल कर लिया है।',
   },
   'allowance.ended': {
     en: 'Your drafting allowance is used up. You can still open, edit and download your drafts.',
@@ -20,11 +20,24 @@ export const allowanceWords: UiCatalogue = {
   },
   'allowance.hour': {
     en: 'You have reached the limit for one hour. Your finished parts are saved. You can go on at {time}.',
-    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {time} पर आगे बढ़ सकते हैं।',
+    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {time} आगे बढ़ सकते हैं।',
   },
   'allowance.day': {
     en: "You have reached today's limit. Your finished parts are saved. You can go on at {time} on {date}.",
-    hi: 'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {date} को {time} पर आगे बढ़ सकते हैं।',
+    hi: 'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {date} को {time} आगे बढ़ सकते हैं।',
+  },
+  // The same three states on a page where no document is open: nothing is said about finished parts.
+  'allowance.document_closed': {
+    en: 'This document has reached its safety limit. Ask for more if you need to go on.',
+    hi: 'यह दस्तावेज़ अपनी सुरक्षा सीमा तक पहुँच गया है। आगे बढ़ना हो तो और माँगें।',
+  },
+  'allowance.hour_closed': {
+    en: 'You have reached the limit for one hour. You can go on at {time}.',
+    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आप {time} आगे बढ़ सकते हैं।',
+  },
+  'allowance.day_closed': {
+    en: "You have reached today's limit. You can go on at {time} on {date}.",
+    hi: 'आप आज की सीमा तक पहुँच गए हैं। आप {date} को {time} आगे बढ़ सकते हैं।',
   },
 
   // Request more and its note form.
@@ -36,6 +49,7 @@ export const allowanceWords: UiCatalogue = {
     hi: 'मुवक्किल के नाम या मामले का विवरण न लिखें।',
   },
   'allowance.send_request': { en: 'Send request', hi: 'अनुरोध भेजें' },
+  'allowance.cancel': { en: 'Cancel', hi: 'रद्द करें' },
   'allowance.sent': {
     en: 'Your request was sent. You will be able to go on once it is approved.',
     hi: 'आपका अनुरोध भेज दिया गया है। मंज़ूरी मिलने पर आप आगे बढ़ सकेंगे।',

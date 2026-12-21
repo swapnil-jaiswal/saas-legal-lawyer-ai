@@ -130,11 +130,24 @@ describe('PeriodCard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(
-      'Start a new allowance for advocate@example.com with their saved limits? The current one has 40 drafts, $50.00 and 30 days.',
+      'Start a new allowance for advocate@example.com with their saved limits? The current one has 40 drafts, $50.00 and 30 days. It ends now.',
     )).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onRenew).not.toHaveBeenCalled();
+  });
+
+  it('disables both buttons that opened the question while it is open, so only one Renew shows', async () => {
+    render(<PeriodCard {...baseProps()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
+    const renewButtons = screen.getAllByRole('button', { name: 'Renew' });
+    expect(renewButtons).toHaveLength(2);
+    expect(renewButtons[0]).toBeDisabled();
+    expect(renewButtons[1]).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Renew with changes' })).toBeDisabled();
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Renew' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Renew with changes' })).toBeEnabled();
   });
 
   it('sends Renew with the plan and keep false when the advocate does not renew automatically', async () => {
@@ -417,13 +430,13 @@ describe('PeriodCard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
     expect(within(screen.getByRole('dialog')).getByText(
       'Start a new allowance for advocate@example.com with their saved limits? The current one has no limit on drafts, no limit on dollars '
-      + 'and no limit on days.',
+      + 'and no limit on days. It ends now.',
     )).toBeInTheDocument();
     view.unmount();
     render(<PeriodCard {...baseProps({ plan: { microUsd: 50_000_000, drafts: 0, days: 30 } })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
     expect(within(screen.getByRole('dialog')).getByText(
-      'Start a new allowance for advocate@example.com with their saved limits? The current one has no limit on drafts, $50.00 and 30 days.',
+      'Start a new allowance for advocate@example.com with their saved limits? The current one has no limit on drafts, $50.00 and 30 days. It ends now.',
     )).toBeInTheDocument();
   });
 

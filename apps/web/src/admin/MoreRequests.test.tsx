@@ -99,13 +99,19 @@ describe('MoreRequests', () => {
     expect(screen.getByText('Reached the highest limit')).toBeInTheDocument();
   });
 
+  it('says No figures yet for a row with no spend figures, never dashes', () => {
+    renderIt({ rows: [{ ...first, drafts: '', spent: '', noFigures: true }] });
+    expect(screen.getByText('No figures yet')).toBeInTheDocument();
+    expect(screen.queryByText('— drafts, —')).toBeNull();
+  });
+
   it('asks its own question before renewing and sends nothing on cancel', async () => {
     const { onRenew, onDecline } = renderIt();
     const renew = screen.getByRole('button', { name: 'Renew for advocate@example.com' });
     expect(renew).toHaveTextContent('Renew');
     await userEvent.click(renew);
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Give advocate@example.com a larger allowance?');
+    expect(dialog).toHaveTextContent('Start a new allowance for advocate@example.com with their saved limits? The current one ends now.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(onRenew).not.toHaveBeenCalled();
     expect(onDecline).not.toHaveBeenCalled();

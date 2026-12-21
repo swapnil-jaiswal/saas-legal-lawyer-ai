@@ -16,6 +16,8 @@ export interface MoreRequestRow {
   /** The plain name of the limit the advocate named when asking, or null when none was named. */
   named: string | null;
   reached: string | null;
+  /** True when the spend read gave no period for this advocate: the row says "No figures yet", not dashes. */
+  noFigures?: boolean;
 }
 
 export interface MoreRequestsProps {
@@ -39,7 +41,9 @@ interface Asking {
   action: Action;
 }
 
-const renewQuestion = (email: string): string => `Give ${email} a larger allowance?`;
+const renewQuestion = (email: string): string =>
+  `Start a new allowance for ${email} with their saved limits? The current one ends now.`;
+const NO_FIGURES = 'No figures yet';
 const declineQuestion = (email: string): string => `Say not now to ${email}?`;
 const UNREADABLE_LINE = (email: string): string => `The request of ${email} could not be read.`;
 const NO_UNREADABLE: readonly string[] = [];
@@ -158,7 +162,9 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
               <p className="admin-more-requests__email">{row.email}</p>
               <p className="admin-more-requests__asked">{`Asked on ${formatIst(row.askedMs)}`}</p>
               {row.note !== '' ? <p className="admin-more-requests__note">{row.note}</p> : null}
-              <p className="admin-more-requests__usage">{`${row.drafts}, ${row.spent}`}</p>
+              <p className="admin-more-requests__usage">
+                {row.noFigures === true ? NO_FIGURES : `${row.drafts}, ${row.spent}`}
+              </p>
               {row.named !== null && row.named !== '' ? (
                 <p className="admin-more-requests__named">{`Limit named: ${row.named}`}</p>
               ) : null}

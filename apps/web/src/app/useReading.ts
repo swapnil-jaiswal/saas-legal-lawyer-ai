@@ -37,6 +37,7 @@ import type { AskChoice, AskDecision } from '../features/reading/askFlow'
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults'
 import type { RelayFault } from '@arzi/core/relayFaults'
 import { browserDownload } from './exportDeps'
+import { indiaTimeText as indiaTimeOf } from '../i18n/indiaTimeText'
 import { needsCostNotice } from './CostNotice'
 import type { CostNoticeProps } from './CostNotice'
 import { useUiLang } from '../i18n/language'
@@ -333,17 +334,7 @@ const stopOfOutcome = (outcome: Extract<RunReadingOutcome, { ok: false }>): Limi
 }
 
 /** A time on the clock in India, or '' when the value cannot be read. */
-const indiaTimeText = (untilMs: number, lang: 'en' | 'hi'): string => {
-  if (!Number.isFinite(untilMs)) return ''
-  const at = new Date(untilMs)
-  if (Number.isNaN(at.getTime())) return ''
-  try {
-    return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN',
-      { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).format(at)
-  } catch {
-    return ''
-  }
-}
+const indiaTimeText = (untilMs: number, lang: 'en' | 'hi'): string => indiaTimeOf(untilMs, lang) ?? '';
 
 /** What the advocate asks for in one run. */
 interface RunAsk { doc: ReadDocument; task: 'summary' | 'review'; refDoc?: ReadDocument; focus?: string }

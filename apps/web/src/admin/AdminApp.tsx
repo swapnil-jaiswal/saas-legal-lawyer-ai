@@ -123,8 +123,9 @@ const moreRowsOf = (rows: MoreRequestsResponse['rows'], spend: AdminSpendRespons
       email: row.email,
       askedMs: row.askedMs,
       note: row.note,
-      drafts: period === null ? '— drafts' : `${period.drafts} drafts`,
-      spent: period === null ? '—' : moneyText(period.spentMicroUsd),
+      drafts: period === null ? '' : `${period.drafts} drafts`,
+      spent: period === null ? '' : moneyText(period.spentMicroUsd),
+      noFigures: period === null,
       named: row.limit === null ? null : limitKindName(row.limit),
       reached: entry === null ? null : periodReached(period, nowMs),
     };
@@ -636,6 +637,10 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
 
   const openLimit = useCallback((name: SharedLimitName): void => { setLimitOpen(name); }, []);
   const closeLimit = useCallback((): void => { setLimitOpen(null); }, []);
+  // Requests for more sit directly under the alerts, and only while at least one request is open (or its read
+  // failed and needs an answer on screen).
+  const hasMoreRequests = moreGone === false
+    && ((moreRows !== null && moreRows.length > 0) || moreUnreadable.length > 0 || moreError !== null);
   // A stable handler for the open form (a new function each render could restart a form effect that lists it).
   const limitFormSave = useMemo(() => {
     if (limitOpen === null) return undefined;
@@ -684,6 +689,19 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         <AlertBanner meters={overview === null || view !== 'overview' ? QUIET_METERS : overview.meters} />
         {overview !== null && view === 'overview' ? (
           <>
+            {laterClient?.moreRequests !== undefined && hasMoreRequests ? (
+              <section className="admin-section" aria-label="Requests for more">
+                <MoreRequests
+                  rows={moreRows ?? []}
+                  unreadable={moreUnreadable}
+                  busyEmail={moreBusyEmail}
+                  error={moreError}
+                  onRenew={moreRenew}
+                  onDecline={moreDecline}
+                  onRetry={() => { setMoreError(null); void loadMore(); }}
+                />
+              </section>
+            ) : null}
             <section className="admin-section" aria-label="Meters and pauses">
               <Meters
                 meters={overview.meters}
@@ -766,19 +784,6 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                     ) : null}
                   </div>
                 ) : null}
-              </section>
-            ) : null}
-            {laterClient?.moreRequests !== undefined && !moreGone ? (
-              <section className="admin-section" aria-label="Requests for more">
-                <MoreRequests
-                  rows={moreRows ?? []}
-                  unreadable={moreUnreadable}
-                  busyEmail={moreBusyEmail}
-                  error={moreError}
-                  onRenew={moreRenew}
-                  onDecline={moreDecline}
-                  onRetry={() => { setMoreError(null); void loadMore(); }}
-                />
               </section>
             ) : null}
             {laterClient !== undefined ? (

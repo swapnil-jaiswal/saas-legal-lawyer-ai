@@ -131,6 +131,8 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const hadSent = useRef(false);
+  // Set when Cancel closes the question, so the effect focuses Renew once it is no longer disabled.
+  const cancelFocus = useRef(false);
 
   const renewRef = useRef<HTMLButtonElement>(null);
   const changesRef = useRef<HTMLButtonElement>(null);
@@ -153,7 +155,13 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   }, [busy, error]);
 
   useEffect(() => {
-    if (asking) confirmRef.current?.focus();
+    if (asking) {
+      confirmRef.current?.focus();
+      return;
+    }
+    if (!cancelFocus.current) return;
+    cancelFocus.current = false;
+    if (renewRef.current !== null && !renewRef.current.disabled) renewRef.current.focus();
   }, [asking]);
 
   useEffect(() => {
@@ -238,7 +246,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const question = period === null
     ? `Start a new allowance for ${email} with their saved limits, or the defaults if none are saved?`
     : `Start a new allowance for ${email} with their saved limits? The current one has ${questionDrafts}, `
-      + `${questionMoney} and ${questionDays}.`;
+      + `${questionMoney} and ${questionDays}. It ends now.`;
 
   return (
     <section className="period-card" aria-labelledby={titleId} aria-busy={busy || sending}>
@@ -257,7 +265,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
           ref={renewRef}
           type="button"
           className="admin-btn admin-btn--primary"
-          disabled={locked}
+          disabled={locked || asking}
           onClick={openConfirm}
         >
           Renew
@@ -266,7 +274,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
           ref={changesRef}
           type="button"
           className="admin-btn"
-          disabled={locked}
+          disabled={locked || asking}
           onClick={openChanges}
         >
           Renew with changes
@@ -286,7 +294,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               type="button"
               className="admin-btn"
               disabled={locked}
-              onClick={() => { setAsking(false); renewRef.current?.focus(); }}
+              onClick={() => { cancelFocus.current = true; setAsking(false); }}
             >
               Cancel
             </button>
