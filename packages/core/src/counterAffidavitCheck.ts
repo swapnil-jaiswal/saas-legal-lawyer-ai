@@ -17,7 +17,7 @@ const PARA_WISE_TITLE = 'Para-wise reply to the writ petition';
 
 const KEYWORD = /(?:paragraphs?|paras?\.?|पैराग्राफ|पैरा(?:-?वार)?|अनुच्छेद)(?![a-z])/gi;
 const NUMBER_AT = /^(\d{1,9})(?!\d)/;
-const RANGE_SEP = /^\s*(?:to|–|—|-)\s*/i;
+const RANGE_SEP = /^\s*(?:to|से|–|—|-)\s*/i;
 const LIST_SEP = /^\s*(?:,|;|and|&|और)\s*/i;
 const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक)?\s*/i;
 // A number of an Act, rule, order, section or annexure is not a paragraph number of this document.
@@ -25,8 +25,8 @@ const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}\b)?
 const DATE_THING = /^\s*(?:dated|on|w\.e\.f\.?|अंकित|दिनांक)\b/i;
 const PRELIMINARY_AFTER = /^\s*(?:of|in|from)\s+(?:the\s+)?(?:preliminary\s+submissions?|प्रारंभिक\s+(?:बातें|प्रस्तुतियाँ|प्रस्तुति))\b/i;
 const PARAWISE_AFTER = /^\s*(?:of|in|from)\s+(?:the\s+)?(?:para[\s-]?wise(?:\s+reply)?|parawise\s+reply|reply|पैरा[\s-]?वार\s+(?:उत्तर|जवाब))\b/i;
-const PRELIMINARY_BEFORE = /(?:preliminary\s+submissions?|प्रारंभिक\s+(?:बातें|प्रस्तुतियाँ))\s*[,:\-]?\s*$/i;
-const PARAWISE_BEFORE = /(?:para[\s-]?wise(?:\s+reply)?|पैरा[\s-]?वार\s+(?:उत्तर|जवाब))\s*[,:\-]?\s*$/i;
+const PRELIMINARY_BEFORE = /(?:preliminary\s+submissions?|प्रारंभिक\s+(?:बातें|प्रस्तुतियाँ))\s*[:,:-]?\s*$/i;
+const PARAWISE_BEFORE = /(?:para[\s-]?wise(?:\s+reply)?|पैरा[\s-]?वार\s+(?:उत्तर|जवाब))\s*[:,:-]?\s*$/i;
 
 interface Span { readonly lo: number; readonly hi: number }
 
