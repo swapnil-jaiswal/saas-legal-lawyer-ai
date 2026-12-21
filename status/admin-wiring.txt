@@ -1,1 +1,1 @@
-built df37ba7c, under review on L2, wait for done (22:45 IST, L2)
+built df37ba7c, review found faults, wiring-fix running, wait for done (23:07 IST, L2)
