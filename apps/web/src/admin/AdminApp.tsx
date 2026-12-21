@@ -85,9 +85,6 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [limitOpen, setLimitOpen] = useState<SharedLimitName | null>(null);
   const [limitBusy, setLimitBusy] = useState(false);
   const goneRef = useRef(false);
-  // The overview as each render saw it, so saveLimit stays one stable function for the form while cards reload.
-  const overviewRef = useRef<AdminOverviewResponse | null>(null);
-  overviewRef.current = overview;
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
   // keyed by the change, and are dropped only when the admin presses Refresh and that overview read succeeds. A
   // reload after some other change (a pause, a drawer change, an add) leaves every kept id in place.
@@ -256,8 +253,10 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.kind === 'network') return { ok: false, message: 'Could not reach the relay. Try again.' };
     if (answer.code === 'bonus_cap_reached') {
       // The amounts may have moved since the page was read: read them again, so the text names the ones that ruled.
-      const limit = ((await load()) ?? overviewRef.current)?.meters[name].limit;
-      if (limit === undefined) return { ok: false, message: limitRefusedText(answer.code, answer.status) };
+      const limit = (await load())?.meters[name].limit;
+      if (limit === undefined) {
+        return { ok: false, message: 'The change was refused and the newest numbers could not be read. Press Refresh and try again.' };
+      }
       const target = value === null ? limit.default : value;
       if (target < limit.min) {
         return { ok: false, message: `That is less than what is already used (${limitValueText(name, shownLowest(name, limit.min))}). Choose at least that.` };

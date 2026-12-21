@@ -212,6 +212,26 @@ describe('AdminApp: shared limits on the meter cards', () => {
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
   });
 
+  it('a refusal reads the numbers again: it names the newest used amount, says when they moved, and never guesses', async () => {
+    const refused = { ok: false as const, kind: 'refused' as const, status: 409, code: 'bonus_cap_reached' as const };
+    const more = overview({ drafting: { used: 12_004_000, ceiling: 20_000_000, limit: { ...INFO, min: 12_004_000 } } });
+    const c = makeClient(overview(), more);
+    renderApp(c, makeLater({ setLimit: vi.fn(() => Promise.resolve(refused)) }));
+    await screen.findByText('$3.00 of $20.00 this month');
+    await userEvent.click(within(screen.getByTestId('meter-drafting')).getByRole('button', { name: 'Change limit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
+    await waitFor(() => expect(captured.results).toHaveLength(1));
+    expect(captured.results[0]).toEqual({ ok: false, message: 'That is less than what is already used ($12.01). Choose at least that.' });
+    vi.mocked(c.overview).mockImplementation(() => ok(overview()));
+    await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
+    await waitFor(() => expect(captured.results).toHaveLength(2));
+    expect(captured.results[1]).toEqual({ ok: false, message: 'The amount used has just changed. Check the numbers and try again.' });
+    vi.mocked(c.overview).mockImplementation(() => Promise.resolve({ ok: false as const, kind: 'network' as const }));
+    await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
+    await waitFor(() => expect(captured.results).toHaveLength(3));
+    expect(captured.results[2]).toMatchObject({ ok: false, message: expect.stringContaining('Press Refresh') as unknown });
+  });
+
   it('a 503 keeps the id for Retry and a 409 above the highest shows the page wording, never the settings name', async () => {
     const c = makeClient();
     const setLimit = vi.fn()

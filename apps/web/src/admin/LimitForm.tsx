@@ -142,6 +142,8 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
   const send = async (value: number | null, above: boolean, retry: boolean): Promise<void> => {
     if (busyRef.current) return;
     busyRef.current = true;
+    // Retry goes away while it runs: the focus effect brings the keyboard back when the answer is in.
+    hadConfirm.current = true;
     setBusy(true);
     setConfirm(null);
     setFailure(null);
@@ -197,6 +199,8 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
         aria-describedby={factsId}
         aria-invalid={malformed || belowMin || aboveMax}
         onChange={(event) => {
+          // Typing closes an open confirmation: the keyboard stays in the field.
+          hadConfirm.current = false;
           setText(event.target.value);
           setTicked(false);
           setConfirm(null);
@@ -227,7 +231,7 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
           <input
             type="checkbox"
             checked={ticked}
-            onChange={(event) => { setTicked(event.target.checked); setConfirm(null); setFailure(null); setResult(null); }}
+            onChange={(event) => { hadConfirm.current = false; setTicked(event.target.checked); setConfirm(null); setFailure(null); setResult(null); }}
           />
           <span>{tickLabel}</span>
         </label>

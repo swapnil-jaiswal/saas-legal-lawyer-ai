@@ -344,12 +344,26 @@ describe('LimitForm', () => {
     typeInto('6');
     fireEvent.click(within(openConfirm()).getByRole('button', { name: 'Change limit' }));
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus(); });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('Limit changed.');
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Change limit' })).toHaveFocus(); });
     cleanup();
     renderForm();
     typeInto('6');
     fireEvent.click(within(openConfirm()).getByRole('button', { name: 'Change limit' }));
     await screen.findByText('Limit changed.');
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Change limit' })).toHaveFocus(); });
+  });
+
+  it('typing while the confirmation is open closes it and keeps the keyboard in the field', () => {
+    renderForm();
+    typeInto('6');
+    openConfirm();
+    const field = screen.getByLabelText(/^New limit in/);
+    field.focus();
+    typeInto('65');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(field).toHaveFocus();
   });
 
   it('renders nothing when the meter carries no limit info', () => {

@@ -70,4 +70,4 @@ Reviewed by DeepSeek and Opus only, waiting for Sol:
 ## Accepted small points, 21 Dec 2026
 
 - 1.14.12 (sign-in keys, `apps/relay/src/auth.ts`): a waiting sign-in gives up after 2 seconds while a download may run 8 seconds, so in a slow minute the advocate has to press sign in again; one comment near the top describes the older rule; a few small test gaps. Both reviewers approved with these open.
-- Shared limits on the admin page: an unknown field in the stored limits stops claims on purpose (no limit is ever lifted by a damaged value), so a later release that adds a field cannot simply be rolled back. The server cannot be rolled back to 1.14.12 or older after a limit was changed: fix forward.
+- Shared limits on the admin page: an unknown field in the stored limits stops claims on purpose (no limit is ever lifted by a damaged value), so a later release that adds a field cannot simply be rolled back. The server cannot be rolled back to 1.14.12 or older after a limit was changed: fix forward. When the used amount and the highest lie within the same cent or minute, the form shows a lowest just above the highest and only Back to the default is left.
