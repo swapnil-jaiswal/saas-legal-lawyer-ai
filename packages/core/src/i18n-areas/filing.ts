@@ -48,4 +48,8 @@ export const filingWords: UiCatalogue = {
     en: 'Court fee worked out and paid',
     hi: 'न्यायालय शुल्क निकाल कर भुगतान किया गया',
   },
+  'filing.item.ex_parte_rule_3_notice_reasons_checked': {
+    en: 'Reasons for not giving notice first checked by the advocate where an ex parte order is sought',
+    hi: 'एकपक्षीय आदेश माँगे जाने पर पहले नोटिस न देने के कारण अधिवक्ता ने जाँचे',
+  },
 }

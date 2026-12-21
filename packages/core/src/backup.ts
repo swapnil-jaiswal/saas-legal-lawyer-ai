@@ -1,4 +1,4 @@
-import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftMeta, DraftRecord } from './types'
+import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftRecord, PaperSize } from './types'
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
 import { isIsoTimestamp, validateMeta } from './drafts'
 import { isValidDefectSettings } from './defectSettings'
@@ -119,43 +119,80 @@ export const duplicateDraftRefusal = (titles: readonly string[]): BackupFailure 
 
 // The cipher proves the bytes were not changed; it does not prove they describe drafts. Everything is checked
 // before a single record is handed back, and fields this version does not know are kept, not refused.
+
+/** The paper size a draft saved before paperSize was kept prints on in the workspace: initial.meta.paperSize ?? 'A4'. */
+export const DEFAULT_RESTORE_PAPER_SIZE: PaperSize = 'A4'
+
+// Records whose missing paperSize was filled at the restore boundary, so the restore screen can name them. A WeakSet
+// keeps the record itself untouched and leaves no field in the backup payload.
+const defaultedPaperRecords = new WeakSet<object>()
+
+/**
+ * A copy of a draft with the workspace's A4 default when its meta has no paperSize key at all. A paperSize that is
+ * present but wrong is left as it is for validateMeta to refuse, as is every other field. The input is never changed.
+ */
+export function normalizeDraftForRestore(draft: DraftRecord): DraftRecord {
+  const meta = draft.meta as unknown as Record<string, unknown>
+  if (Object.prototype.hasOwnProperty.call(meta, 'paperSize')) return draft
+  const normalized = {
+    ...draft,
+    meta: { ...draft.meta, paperSize: DEFAULT_RESTORE_PAPER_SIZE },
+  } as DraftRecord
+  defaultedPaperRecords.add(normalized)
+  return normalized
+}
+
+/** True when the draft came in with no paperSize and was given the A4 default at restore. */
+export const wasRestoredWithDefaultPaper = (draft: DraftRecord): boolean => defaultedPaperRecords.has(draft)
+
 function checkPayload(payload: unknown): BackupPayload {
   const unreadable = 'backup contents are not readable'
   if (!isPlainObject(payload) || payload.schemaVersion !== 1) fail('bad_format', unreadable)
   // The export time may carry any number of fraction digits, but it must be a real date and time.
   if (!isIsoTimestamp(payload.exportedAt)) fail('bad_format', unreadable)
   if (!Array.isArray(payload.drafts)) fail('bad_format', unreadable)
+  const drafts: DraftRecord[] = []
   for (const draft of payload.drafts) {
     if (!isPlainObject(draft) || draft.schemaVersion !== 1) fail('bad_format', unreadable)
-    if (!isPlainObject(draft.meta) || validateMeta(draft.meta as unknown as DraftMeta).length > 0) {
+    if (!isPlainObject(draft.meta)) fail('bad_format', unreadable)
+    // Normalise a draft saved before paperSize was kept before validating it; validateMeta itself stays strict for
+    // saving and sync, and the parsed input objects are never changed.
+    const normalized = normalizeDraftForRestore(draft as unknown as DraftRecord)
+    if (validateMeta(normalized.meta).length > 0) {
       fail('bad_format', unreadable)
     }
     if (!isPlainObject(draft.body)) fail('bad_format', unreadable)
+    drafts.push(normalized)
   }
+  // The returned payload is a cleaned copy, never the parsed object itself.
+  const clean: Record<string, unknown> = { ...payload, drafts }
   // Each id, and the draft that first carried it. Two different drafts under one id cannot be told apart when
   // they are restored, so the file is refused before anything on the device is touched, and the refusal names
   // the drafts it is about. The same draft listed twice is not damage: the second one writes nothing.
   // Defect settings are optional so files made before them open as before. A damaged defectChecks field is dropped
   // on its own, not the whole file: the drafts and every other field are still worth restoring.
-  if (payload.defectChecks !== undefined && !isValidDefectSettings(payload.defectChecks)) {
-    delete payload.defectChecks
+  if (clean.defectChecks !== undefined && !isValidDefectSettings(clean.defectChecks)) {
+    delete clean.defectChecks
   }
-  const titles = duplicateDraftTitles(payload.drafts as unknown as DraftRecord[])
+  const titles = duplicateDraftTitles(drafts)
   if (titles !== null) throw duplicateDraftRefusal(titles)
   // Settings travel with the file, optional so older backups open as before. The report order is cleaned when it is
   // restored. Like the defect checks, a damaged optional settings block (not an object) or report order (not a list
   // of text) is dropped on its own: the drafts and every other field are still worth restoring.
-  if (payload.settings !== undefined) {
-    if (!isPlainObject(payload.settings)) {
-      delete payload.settings
+  const settings = clean.settings
+  if (settings !== undefined) {
+    if (!isPlainObject(settings)) {
+      delete clean.settings
     } else {
-      const reportOrder = payload.settings.reportOrder
+      const reportOrder = settings.reportOrder
       if (reportOrder !== undefined && (!Array.isArray(reportOrder) || reportOrder.some((entry) => typeof entry !== 'string'))) {
-        delete payload.settings.reportOrder
+        const copied = { ...settings }
+        delete copied.reportOrder
+        clean.settings = copied
       }
     }
   }
-  return payload as unknown as BackupPayload
+  return clean as unknown as BackupPayload
 }
 
 // Parses an untrusted file into a shape safe to hand to the cipher.

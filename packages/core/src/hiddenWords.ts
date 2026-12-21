@@ -54,7 +54,8 @@ const REQUEST_WORDS: ReadonlySet<string> = new Set((
   + 'delay earlier proceedings necessary urgency personal knowledge records legal advice '
   + 'cause dates misc condonation early hearing amendment substitution notice tpa subject body ni replication reply rejoinder '
   + 'evidence particulars statement documents relied closing first second questions law fafo special '
-  + 'preliminary submissions para wise counter affidavit'
+  + 'preliminary submissions para wise counter affidavit injunction application brief facts prima facie case '
+  + 'balance of convenience irreparable injury urgency and ex parte relief injunction prayer'
 ).split(' '))
 
 /** True when the phrase, read without joiners, marks and spaces, is one of those fixed words: "Ex-tract", "masked text". */

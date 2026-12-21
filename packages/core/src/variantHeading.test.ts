@@ -76,15 +76,18 @@ describe('the title variant in the heading and the index', () => {
     expect(indexOf(matter())).toEqual(indexOf(matter({ setting_aside_abatement: false })))
   })
 
-  it('a Hindi yes: the heading and the index entry carry the Hindi variant', () => {
+  it('a Hindi yes: the bracketed English screen variant stays English in the heading and the index', () => {
     const m = matter({ setting_aside_abatement: true }, 'hi')
     expect(VARIANT_HI).not.toBe('doctype.title_variant.substitution_application.setting_aside_abatement.yes')
-    expect(headingsOf(m)).toContain(VARIANT_HI)
-    expect(indexOf(m)).toContain(VARIANT_HI)
+    // The catalogue Hindi carries its English in brackets, so it is screen text and stays English on the paper.
+    expect(headingsOf(m)).toContain(VARIANT)
+    expect(headingsOf(m)).not.toContain(VARIANT_HI)
+    expect(indexOf(m)).toContain(VARIANT)
+    expect(indexOf(m)).not.toContain(VARIANT_HI)
   })
 
-  it('the document title follows the same variant in a Hindi draft', () => {
-    expect(build(matter({ setting_aside_abatement: true }, 'hi')).documentTitle).toBe(VARIANT_HI)
+  it('the document title follows the same variant in a Hindi draft and stays English', () => {
+    expect(build(matter({ setting_aside_abatement: true }, 'hi')).documentTitle).toBe(VARIANT)
     expect(build(matter({ setting_aside_abatement: true })).documentTitle).toBe(VARIANT)
   })
 })

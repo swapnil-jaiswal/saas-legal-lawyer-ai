@@ -15,33 +15,25 @@
 // 4. A missed real name is worse than an extra suggestion (the rule the Latin check states too): only the words named
 //    below are refused, and every other Devanagari word is read as part of a name.
 import { compareForm } from '@arzi/core/masking'
+import { HINDI_COMMON_WORDS, isMostlyName, isOrdinaryHindiWord, isOrdinaryWordAndName } from '@arzi/core/hindiOrdinaryWords'
 
 /** A word of the everyday language of a petition: it is never part of a name. */
-const COMMON: ReadonlySet<string> = new Set([
-  // Postpositions, pronouns, conjunctions and the little verbs a sentence is built with.
-  'का', 'की', 'के', 'को', 'में', 'से', 'पर', 'और', 'या', 'कि', 'जो', 'तो', 'भी', 'ही', 'यह', 'ये', 'वह', 'वे', 'इस',
-  'उस', 'इन', 'उन', 'है', 'हैं', 'था', 'थी', 'थे', 'गया', 'गयी', 'गए', 'किया', 'कर', 'करने', 'करता', 'करती', 'हुआ',
-  'हुई', 'हुए', 'नहीं', 'लिए', 'साथ', 'बाद', 'पहले', 'द्वारा', 'तक', 'सभी', 'कुछ', 'अपने', 'अपनी', 'अपना', 'जाता',
-  'जाती', 'रहा', 'रही', 'रहे', 'रहें', 'दिया', 'दी', 'लेकिन', 'अतः', 'तथा', 'अथवा', 'एवं', 'जब', 'तब', 'क्योंकि',
-  'अनुसार', 'ने', 'कहा', 'कही', 'उपस्थित', 'समक्ष', 'गई', 'हो', 'होता', 'होती', 'होने', 'अन्य', 'प्रति', 'विरुद्ध',
-  'संबंध', 'सम्बंध', 'मामले', 'मामला', 'द्वारा', 'अंतर्गत', 'विषय', 'संख्या', 'नाम', 'पता', 'उम्र', 'वर्ष', 'पुत्र',
-  'पुत्री', 'पत्नी', 'पति',
-  // The words of the court that stand beside a name without naming anybody.
-  'न्यायालय', 'अदालत', 'आदेश', 'याचिका', 'याची', 'वादी', 'वाद', 'प्रतिवादी', 'अधिवक्ता', 'अधिकारी', 'न्यायाधीश',
-  'न्यायिक', 'फैसला', 'सुनवाई', 'शपथ', 'गवाह', 'गवाही', 'साक्षी', 'साक्ष्य', 'प्रार्थना', 'आवेदन', 'अभिलेख', 'दस्तावेज',
-  'तारीख', 'दिन', 'माह', 'साल', 'स्थान', 'नगर', 'जिला', 'तहसील', 'थाना', 'चौकी', 'पुलिस', 'राज्य', 'सरकार', 'कानून',
-  'धारा', 'नियम', 'अधिनियम', 'विधि', 'विधान', 'मन्त्री', 'केन्द्रीय', 'वकालत', 'वकील', 'मुकदमा', 'अभियुक्त', 'आरोपी',
-  'आरोप', 'बयान', 'अनुरोध', 'निवेदन', 'प्रस्तुत', 'प्रभाव', 'तथ्य', 'पत्र', 'जवाब', 'सवाल', 'उत्तर', 'प्रश्न',
-])
+const COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm))
+
+/** The Hindi months, in both common spellings. Beside a number a month is part of a date, never of a name. */
+const MONTHS: ReadonlySet<string> = new Set(['जनवरी', 'फ़रवरी', 'फरवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त',
+  'सितंबर', 'सितम्बर', 'अक्टूबर', 'अक्तूबर', 'नवंबर', 'नवम्बर', 'दिसंबर', 'दिसम्बर'].map(compareForm))
+const HOLDS_DIGIT = /\p{Nd}/u
 
 const DEVANAGARI_WORD = /^[\p{Script=Devanagari}\p{M}]+$/u
 const ONE_WORD = /^[\p{Script=Devanagari}\p{M}]$/u
 const SPACE_BETWEEN = /^[ \t\u00A0]+$/u
 const LONGEST_RUN = 4
 
-/** True when the text of a word is Devanagari letters and their marks, and not a common word of a petition. */
+/** True when the text of a word is Devanagari letters and their marks, holds no digit (२०३१ is a year), and is not a common or ordinary word of a petition. */
 const isNameWord = (word: string): boolean =>
-  DEVANAGARI_WORD.test(word) && ONE_WORD.test(word) === false && COMMON.has(compareForm(word)) === false
+  DEVANAGARI_WORD.test(word) && HOLDS_DIGIT.test(word) === false && ONE_WORD.test(word) === false
+  && COMMON.has(compareForm(word)) === false && (isOrdinaryHindiWord(word) === false || isOrdinaryWordAndName(word))
 
 /**
  * The runs of Devanagari words that may be names, in the order they stand in the text. A run of one word is not a
@@ -59,6 +51,8 @@ export const suggestHindiNames = (text: string): string[] => {
     const words = run
     run = []
     if (words.length < 2) return
+    // Words that are ordinary as well as names (मूल रूप) name nobody without one word that is mostly or only a name.
+    if (words.every(isOrdinaryWordAndName) && !words.some(isMostlyName)) return
     const name = words.join(' ')
     const key = compareForm(name)
     if (key === '' || seen.has(key)) return
@@ -66,10 +60,13 @@ export const suggestHindiNames = (text: string): string[] => {
     suggested.push(name)
   }
 
-  for (const match of source.matchAll(/\S+/gu)) {
+  const words = [...source.matchAll(/\S+/gu)]
+  const isNumber = (at: number): boolean => HOLDS_DIGIT.test(words[at]?.[0] ?? '')
+  for (const [index, match] of words.entries()) {
     const word = match[0]
     const at = match.index ?? 0
-    if (isNameWord(word) === false) {
+    const dateMonth = MONTHS.has(compareForm(word)) && (isNumber(index - 1) || isNumber(index + 1))
+    if (isNameWord(word) === false || dateMonth) {
       flush()
       continue
     }

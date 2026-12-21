@@ -1,11 +1,13 @@
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Omission, OmissionKind } from '../../contract';
+import type { HiddenWord, Omission, OmissionKind } from '../../contract';
 import { useT } from '../../i18n/language';
 import type { MaskMap } from '@arzi/core/masking';
+import type { HideProblem } from '@arzi/core/hiddenWords';
+import { MAX_POSSIBLE_NAME_MARKS } from '@arzi/core/possibleNames';
 import { previewMask } from '@arzi/core/masking';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
-import { VisibleNameNotice, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
+import { HiddenWordsNotice, VisibleNameNotice, problemKeys, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
 import { textOfBody } from '../../drafting/bodyText';
 import { IkCreditMark } from '../authorities/IkNotice';
 import { Icon } from '../../ui/Icon';
@@ -69,6 +71,21 @@ const asksForHindi = (json: string): boolean => {
   }
 };
 
+const possibleStyles = {
+  section: { margin: '12px 0 0', maxWidth: '100%' } as const,
+  list: { margin: 0, paddingLeft: 0, listStyle: 'none', maxWidth: '100%' } as const,
+  row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 6 } as const,
+  tag: {
+    display: 'inline-block', boxSizing: 'border-box', border: '1px solid var(--brass)', borderRadius: 4,
+    padding: '2px 6px', fontSize: 14, fontWeight: 600, color: 'var(--ink)', background: 'var(--card)',
+  } as const,
+  button: {
+    boxSizing: 'border-box', minHeight: 44, minWidth: 44, padding: '8px 12px', fontSize: 15,
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  } as const,
+  alert: { boxSizing: 'border-box', maxWidth: '100%', margin: '8px 0 0', overflowWrap: 'anywhere' } as const,
+} as const;
+
 export interface SendPreviewProps extends HideNamePartProps {
   /** The masked body, as it will be sent. */
   json: string;
@@ -84,19 +101,32 @@ export interface SendPreviewProps extends HideNamePartProps {
   /** Names in the document-type answers that the register does not hold; the advocate may add each one. */
   suggestedNotInRegister?: readonly string[];
   onAddName?(name: string): void;
+  /** Single words in document answers and confirmed facts that may be names; each can be hidden for this request. */
+  possibleNames?: readonly string[];
+  /** Every possible name found, so the preview can say how many are not shown. Defaults to the names given. */
+  possibleNamesTotal?: number;
+  /** The words hidden so far and the way to hide one or show it again, on the same mask map. */
+  hiddenWords?: readonly HiddenWord[];
+  onHideWord?(text: string): HideProblem | null;
+  onShowWord?(id: string): void;
   onConfirm(): void;
   onCancel(): void;
   onRefresh(): void;
 }
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
-  onCancel, onRefresh, visibleParts, parties, onHidePart, suggestedNotInRegister = [], onAddName }: SendPreviewProps) => {
+  onCancel, onRefresh, visibleParts, parties, onHidePart, suggestedNotInRegister = [], onAddName,
+  possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord }: SendPreviewProps) => {
   const headingId = useId();
   const suggestionsId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const t = useT();
   const hindi = useMemo(() => asksForHindi(json), [json]);
   const kanoonPassage = useMemo(() => showsKanoonPassage(json), [json]);
+  const possibleId = useId();
+  const [possibleProblem, setPossibleProblem] = useState<HideProblem | null>(null);
+  const shownPossible = possibleNames.slice(0, MAX_POSSIBLE_NAME_MARKS);
+  const morePossible = Math.max(0, (possibleNamesTotal ?? possibleNames.length) - shownPossible.length);
 
   // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
   // carries hidden words, so the end of a hidden landline is reported here too, and the tick covers that warning.
@@ -147,6 +177,45 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       {hindi ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.language_hi')}</p> : null}
       {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
+      {shownPossible.length > 0 ? (
+        <section style={possibleStyles.section} aria-labelledby={possibleId}>
+          <h3 id={possibleId} className="section-title" style={{ fontSize: 15, margin: '0 0 6px' }}>
+            {t('masking.possible_names_heading')}
+          </h3>
+          <p role="status" className="visually-hidden">{t('masking.possible_names_heading')}</p>
+          <p style={{ margin: '0 0 6px' }}>{t('masking.possible_names_help')}</p>
+          <ul aria-label={t('masking.possible_names_heading')} style={possibleStyles.list}>
+            {shownPossible.map((word) => (
+              <li key={word} style={possibleStyles.row}>
+                <span>{word}</span>
+                <span style={possibleStyles.tag}>{t('masking.possible_name')}</span>
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  style={possibleStyles.button}
+                  disabled={onHideWord === undefined}
+                  aria-label={t('masking.hide_word', { word })}
+                  onClick={() => {
+                    const answer = onHideWord?.(word) ?? null;
+                    setPossibleProblem(answer);
+                  }}
+                >
+                  {t('masking.hide')}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {morePossible > 0 ? (
+            <p role="status" style={{ margin: '4px 0 0' }}>{t('masking.possible_names_more', { count: morePossible })}</p>
+          ) : null}
+          {possibleProblem === null ? null : (
+            <p role="alert" className="callout callout--danger" style={possibleStyles.alert}>
+              {t(problemKeys[possibleProblem])}
+            </p>
+          )}
+        </section>
+      ) : null}
+      <HiddenWordsNotice hiddenWords={hiddenWords} onShowWord={onShowWord} />
       {numbers.length === 0 ? null : (
         <ul aria-label={t('masking.warnings_label')} style={{ ...warnStyle, paddingLeft: 20 }}>
           {numbers.map((kind) => <li key={kind}>{t(warningKeys[kind])}</li>)}

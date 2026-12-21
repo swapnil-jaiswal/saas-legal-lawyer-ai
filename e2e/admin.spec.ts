@@ -53,6 +53,21 @@ const idToken = (): string => {
   ].join('.');
 };
 
+/** Waits for the real end of the redirect sign-in, before the first check: the return navigation has finished, the
+ *  ID token has been taken out of the address and the first overview response has arrived. The overview is fetched
+ *  only after finishAdminSignIn has stripped the fragment and mounted AdminApp, so it proves both steps ran. */
+const signInAdminAndWaitForOverview = async (page: Page): Promise<void> => {
+  const overview = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/v1/admin/overview') && response.request().method() === 'POST';
+  });
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await overview;
+  await page.waitForLoadState('load');
+  await expect.poll(() => new URL(page.url()).hash).toBe('');
+  await expect(page).not.toHaveURL(/#.*id_token=/);
+};
+
 /** Fakes the relay's admin answers and Google's redirect, then signs in. overviewStatus 404 makes the overview
  *  call answer 404 (with the same CORS headers a real relay sends, since the relay's origin differs from the page). */
 const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
@@ -92,7 +107,7 @@ const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
     return route.fulfill({ status: 302, headers: { Location: target.toString() } });
   });
   await page.goto('/admin.html');
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await signInAdminAndWaitForOverview(page);
   if (overviewStatus === 200) {
     await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
     await expect(page.getByText('$3.00 of $20.00 this month')).toBeVisible();
@@ -157,7 +172,7 @@ const openAdminAdvocates = async (page: Page): Promise<{ giveIds: string[]; over
     return route.fulfill({ status: 302, headers: { Location: target.toString() } });
   });
   await page.goto('/admin.html');
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await signInAdminAndWaitForOverview(page);
   await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
   return { giveIds, overviewCalls: () => overviewCalls };
 };

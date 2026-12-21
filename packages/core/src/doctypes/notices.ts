@@ -2,9 +2,31 @@
 // (piece N-4-doctype-notices-pleadings). Data only: nothing is filed, nothing is sworn and nothing is computed.
 // Titles name the Act and its section as plain titles and stop there; every other label is a plain description.
 import type { DocQuestion, DocTypeDefinition } from '../doctype'
+import { docAnswerOf } from '../docAnswers'
+import type { DocAnswers } from '../docAnswers'
+import { hasVisibleText } from '../visibleText'
 
 // The provision each notice is issued under, asked on every notice and printed under the opening heading.
 const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+
+// What the notice calls the side that sends it. The advocate may edit or clear it; an empty answer still means
+// Sender, and the field is optional so it never holds the download. It is a free-text answer like the other
+// document-type answers and travels with the matter in docAnswers.
+export const SENDER_LABEL_KEY = 'sender_label'
+export const SENDER_LABEL_DEFAULT = 'Sender'
+const senderLabelQuestion = (examples: string): DocQuestion => ({
+  key: SENDER_LABEL_KEY,
+  label: "The sender's label",
+  interviewKey: null,
+  defaultAnswer: SENDER_LABEL_DEFAULT,
+  guidance: `What the notice calls the sender, for example ${examples}.`,
+})
+
+/** The label a notice uses for the side that sends it: the typed answer, else the default Sender. */
+export const noticeSenderLabel = (answers: DocAnswers | undefined): string => {
+  const raw = docAnswerOf(answers, SENDER_LABEL_KEY)
+  return typeof raw === 'string' && hasVisibleText(raw) ? raw.trim() : SENDER_LABEL_DEFAULT
+}
 
 // A notice leaves the sender and reaches the addressee, so it has no court but keeps the advocate's block. The
 // sections are model written, the dates are typed by the advocate and no period is worked out from them.
@@ -28,6 +50,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     questions: [
       FILED_UNDER,
+      senderLabelQuestion('Landlord or Lessor'),
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'notice_address', label: 'The address the notice goes to', interviewKey: null },
     ],
@@ -60,6 +83,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     questions: [
       FILED_UNDER,
+      senderLabelQuestion('Payee or Holder in due course'),
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
     ],

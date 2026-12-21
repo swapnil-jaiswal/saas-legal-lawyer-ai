@@ -46,6 +46,14 @@ There are three ways and all of them end in the same place: the party's "Other s
 2. Use the list under "Possible names, please check" on the "Preview" sheet. The app offers the names it noticed and did not find in the register. Each one has a button of its own, for example "Add Rovan Selk to register". One press adds it as a party.
 3. Press "Hide" where a part of a name is still visible. This is the quickest way.
 
+## Possible names in the preview of what is sent
+
+Before a section is sent, the sheet headed "What will be sent" may mark single words in the answers to a document type's questions and in confirmed facts. The block is headed "Possible names in your text". Each word carries the label "Possible name" and a "Hide" button. Nothing is hidden until you press it.
+
+The sheet says: "These words may be names. Press Hide to hide a word everywhere in this request. This list can miss a name, so still read your text before you send it.". The marks are a help, not a check. The list can miss a name, so read the text yourself before you press "Confirm and send". A marked word does not hold the send back.
+
+At most 20 words are marked at once. When there are more, a line below the list gives the number that is not shown. A word you hide joins "Words you hid", where "Show again" puts it back.
+
 ## The "Hide" button
 
 Under "Masked text" the app lists the words of a registered name that are still readable. A word the register does not cover is offered with its own "Hide" button and the notice says which party it belongs to.

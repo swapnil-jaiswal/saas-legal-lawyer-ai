@@ -359,8 +359,12 @@ describe('MatterWorkspace: sending to the model', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(1);
-    expect(screen.getByText(/Phone number/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+    // Both numbers are hidden in the text that would go, so nothing says they are not masked.
+    const masked = screen.getByRole('region', { name: 'Masked text' }).textContent ?? '';
+    expect(masked).toMatch(/Client mobile \[\[PARTY_\d+\]\], Aadhaar \[\[PARTY_\d+\]\]\./);
+    expect(masked).not.toContain(phone);
+    expect(masked).not.toContain(aadhaar);
+    expect(screen.queryByText(/It is not masked/)).toBeNull();
   });
 
   it('hides a surname left in the facts through the register before sending', async () => {

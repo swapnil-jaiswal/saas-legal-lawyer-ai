@@ -26,7 +26,9 @@ import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, Sup
 import { s2CiteWords } from '@arzi/core/i18n-areas/s2cite';
 import type * as M from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
+import { unmaskDeep } from '@arzi/core/masking';
 import type { RunChecks } from '../contract';
+import { withRequestHidden } from '../drafting/docAnswerNames';
 import { supportHeldTicket } from '../features/authorities/heldText';
 import { envelope, permissionsOf, readEnvelope } from './docPermissions';
 import type { DocPermissions } from './docPermissions';
@@ -289,7 +291,10 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       } else {
         const request: SupportCheckRequest = { task: 'support_check', matterId: input.matterId,
           requestId: `check-${stamp}-${index}`, proposition, passage };
-        const body = deps.build('model', request, liveMap);
+        // Walk the built request for unregistered names and numbers in the drafted claim; the judgment passage is
+        // published text and stays out, as authorities do. The same map unmasks the reply.
+        const requestMap = withRequestHidden(liveMap, null, liveMatter, request);
+        const body = deps.build('model', request, requestMap);
         if (!body.ok) {
           supportReason = BODY_REFUSED;
         } else {
@@ -311,8 +316,9 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
           } else {
             const output = deps.core.parseSupportOutput(answer.data.output);
             if (output) {
-              supportOutcome = output.verdict;
-              supportReason = output.reason;
+              const named = unmaskDeep(output, requestMap);
+              supportOutcome = named.verdict;
+              supportReason = named.reason;
               support = output.verdict === 'supports' ? 'supported'
                 : output.verdict === 'does_not_support' ? 'unsupported' : NEVER_CHECKED;
             } else {

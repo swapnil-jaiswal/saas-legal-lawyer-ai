@@ -14,7 +14,8 @@ import {
 
 const PHONE = { width: 390, height: 844 };
 const PLACE_WORD = 'Kelvar';
-const FACTS = `${BARE_FACTS} The order was passed at ${PLACE_WORD} Mandi.`;
+// One word: a pair of unknown capitalised words is hidden by itself, and these tests are about a word hidden by hand.
+const FACTS = `${BARE_FACTS} The order was passed at ${PLACE_WORD}.`;
 const WAITS = 'Hide this word or clear the box before sending.';
 
 const modelCalls = (world: World): number => world.sent.filter((s) => s.path === '/v1/model').length;

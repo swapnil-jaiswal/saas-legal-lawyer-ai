@@ -58,6 +58,8 @@ Applications, appeals and notices also ask the provision they are filed under. T
 
 An answer is part of the matter. It is masked, stored and exported like the rest of the text and it is never put in the draft word for word unless it belongs there.
 
+Before a section is drafted, the app hides in these answers the unregistered names it finds, email addresses and phone numbers. A phone number written with dots between its digits, or with no spaces at all, is hidden too. Dates, amounts, case numbers and legal phrases stay in clear. A PAN is hidden only when it is written without spaces. The suit number of an injunction application is hidden like a case number.
+
 A question left open is not a fault. It is a fact the app is waiting for.
 
 Next: [the sections and revising them](06-sections-and-revising.md).

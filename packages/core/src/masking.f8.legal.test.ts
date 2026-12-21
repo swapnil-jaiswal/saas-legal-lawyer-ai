@@ -1,7 +1,7 @@
 // Legal text in a document answer (section lists, Acts, dates, amounts) keeps its numbers in clear; real phone
 // numbers and email addresses are still found and hidden. Numbers are assembled from pieces, as other mask tests do.
 import { describe, expect, it } from 'vitest';
-import { maskDeep, personalContactRuns, personalNumberRuns, unmaskDeep } from './masking';
+import { maskDeep, personalContactRuns, personalNumberRuns, suggestLowercaseNames, unmaskDeep } from './masking';
 import type { MaskMap } from './masking';
 
 const SEC_LIST = ['65', '66', '67', '72', '79'].join('/');
@@ -17,6 +17,11 @@ const DASH = ['98765', '43210'].join('-');
 const LAND_011 = ['011', '2345', '6789'].join(' ');
 const LAND_022 = ['022', '23456789'].join('-');
 const LAND_BARE = ['011', '23456789'].join('');
+const DOTTED = ['98', '76', '54', '32', '10'].join('.');
+const DOT_PAIR = ['98765', '43210'].join('.');
+const GLUED = ['paid', MOBILE].join('');
+const PAID_RANGE_RS = `Paid ${DASH} Rs`;
+const DATE_DOTTED = ['21', '12', '2026'].join('.');
 
 describe('personal number runs leave legal text alone', () => {
   const legal = [
@@ -25,6 +30,11 @@ describe('personal number runs leave legal text alone', () => {
     `The claim is INR ${AMOUNT_PAISE} in all`,
     `Order dated ${DATE_DIARY} was passed`,
     `Order dated ${DATE_PLAIN} was passed`,
+    `Order dated ${DATE_DOTTED} was passed`,
+    `The fee is Rs. ${MOBILE} in all`,
+    `The fee is ₹${MOBILE} in all`,
+    `Case No. ${DOTTED} is listed`,
+    `Diary No. ${DOT_PAIR} is listed`,
     'Section 151 CPC applies',
     'Negotiable Instruments Act is invoked',
   ];
@@ -43,12 +53,25 @@ describe('personal number runs leave legal text alone', () => {
     [`Call ${LAND_011} now`, '01123456789'],
     [`Call ${LAND_022} now`, '02223456789'],
     [`Call ${LAND_BARE} now`, '01123456789'],
+    [`Call ${DOTTED} now`, MOBILE],
+    [`Call ${DOT_PAIR} now`, MOBILE],
+    [GLUED, MOBILE],
+    [PAID_RANGE_RS, MOBILE],
   ];
   for (const [text, digits] of phones) {
     it(`still finds the phone number in "${text}"`, () => {
       expect(personalNumberRuns(text)).toContain(digits);
     });
   }
+
+  it.each([[DOTTED, DOTTED], [DOT_PAIR, DOT_PAIR], [GLUED, MOBILE], [PAID_RANGE_RS, DASH]])(
+    'hides the spelling in "%s"', (text, spelling) => {
+      expect(personalContactRuns(text)).toContain(spelling);
+      const map: MaskMap = { entries: personalContactRuns(text).map((raw, at) => ({ original: raw, token: `[[PARTY_${String(at + 1)}]]`, hidden: true })) };
+      const masked = maskDeep({ text }, map) as { text: string };
+      expect(masked.text).not.toContain(spelling);
+      expect((unmaskDeep(masked, map) as { text: string }).text).toBe(text);
+    });
 
   it('finds an email address as typed', () => {
     expect(personalContactRuns(`Write to ${EMAIL} today`)).toEqual([EMAIL]);
@@ -60,6 +83,34 @@ describe('personal number runs leave legal text alone', () => {
     const masked = maskDeep({ text: `Call ${original} now` }, map) as { text: string };
     expect(masked.text).toBe('Call [[PARTY_1]] now');
     expect((unmaskDeep(masked, map) as { text: string }).text).toBe(`Call ${original} now`);
+  });
+
+  it('offers no legal Latin phrase or amount in words as a lower-case name', () => {
+    for (const text of ['without prejudice', 'ex parte', 'prima facie', 'rupees fifty thousand']) {
+      expect(suggestLowercaseNames(text), text).toEqual([]);
+    }
+  });
+
+  it('does not take legal words, dates or case references for a PAN, and still hides a real PAN', () => {
+    for (const text of ['Order 2024 A', 'Diary 1234 A', 'dated 2024 a']) {
+      expect(personalNumberRuns(text), text).toEqual([]);
+      expect(personalContactRuns(text), text).toEqual([]);
+    }
+    const PAN = ['ABCDE', '1234', 'F'].join('');
+    const PAN_LOWER = ['abcde', '1234', 'f'].join('');
+    expect(personalContactRuns(`Code ${PAN} is recorded`)).toContain(PAN);
+    expect(personalContactRuns(`Code ${PAN_LOWER} is recorded`)).toContain(PAN_LOWER);
+  });
+
+  it('leaves a ten-digit number after a case or diary reference in clear, but still hides a phone cue', () => {
+    const TEN = ['12345', '67890'].join('');
+    for (const cue of ['Case No.', 'Diary No.', 'Suit No.', 'Petition No.', 'Appeal No.']) {
+      const text = `${cue} ${TEN} is listed`;
+      expect(personalNumberRuns(text), text).toEqual([]);
+      expect(personalContactRuns(text), text).toEqual([]);
+    }
+    expect(personalNumberRuns(`Phone No. ${TEN} is listed`)).toContain(TEN);
+    expect(personalNumberRuns(`Call ${TEN} now`)).toContain(TEN);
   });
 
   it('masks only the entries given in the map and leaves other legal text beside them alone', () => {

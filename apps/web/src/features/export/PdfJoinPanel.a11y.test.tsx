@@ -104,6 +104,10 @@ describe('PdfJoinPanel accessibility', () => {
     expect(reasons.every((node) => node !== null)).toBe(true);
     expect(reasons.map((node) => node?.textContent ?? '')).toContain(pdfJoinWords['pdf_join.blocked']!.en);
     expect(reasons.map((node) => node?.textContent ?? '')).toContain(pdfJoinWords['pdf_join.make_missing']!.en);
+    // The reason sits in a live region that is already present when the panel opens.
+    const reason = reasons.find((node) => node?.textContent === pdfJoinWords['pdf_join.make_missing']!.en);
+    expect(reason).toHaveAttribute('role', 'status');
+    expect(reason).toHaveAttribute('aria-live', 'polite');
   });
 
   it('keeps tab order natural with no positive tabIndex', async () => {
