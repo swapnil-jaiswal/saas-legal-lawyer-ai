@@ -8,6 +8,12 @@
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import './CapsForm.css';
 
+/** True when nothing else on the page holds the keyboard: focus is on the body, nowhere, or inside `own`. */
+export function focusIsFree(own: Element | null): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || (own !== null && own.contains(active));
+}
+
 export interface CapsValues {
   perDocumentMicroUsd: number;
   perHourMicroUsd: number;
@@ -154,6 +160,10 @@ export const CapsForm: FC<CapsFormProps> = ({
   const saveRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const hadDialog = useRef(false);
+  // Set when Yes asks for the save, so focus does not go back to the Save button that a save leaves disabled.
+  const savedRef = useRef(false);
+  const formRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const valuesRef = useRef(values);
   valuesRef.current = values;
 
@@ -168,18 +178,6 @@ export const CapsForm: FC<CapsFormProps> = ({
     setReverted([]);
     sendingRef.current = false;
   }, [syncKey]);
-
-  // Focus follows the question: into the confirm button when it opens, back to Save when it closes.
-  useEffect(() => {
-    if (asking !== null) {
-      hadDialog.current = true;
-      confirmRef.current?.focus();
-      return;
-    }
-    if (!hadDialog.current) return;
-    hadDialog.current = false;
-    if (saveRef.current !== null && !saveRef.current.disabled) saveRef.current.focus();
-  }, [asking]);
 
   const typed: Record<FieldText, number | null> = {
     perDocumentMicroUsd: parseDollars(texts.perDocumentMicroUsd),
@@ -244,6 +242,30 @@ export const CapsForm: FC<CapsFormProps> = ({
 
   const canSave = !busy && allValid && changes.length > 0;
 
+  // Focus follows the question: into the confirm button when it opens, and back to Save (or the next enabled
+  // button, then the heading) once it closes and the busy save has settled.
+  useEffect(() => {
+    if (asking !== null) {
+      hadDialog.current = true;
+      savedRef.current = false;
+      confirmRef.current?.focus();
+      return;
+    }
+    if (!hadDialog.current || busy) return;
+    hadDialog.current = false;
+    const afterSave = savedRef.current;
+    savedRef.current = false;
+    // The admin may have moved on while the save ran (into the note, say): never take the keyboard back from them.
+    if (!focusIsFree(formRef.current)) return;
+    if (!afterSave && saveRef.current !== null && !saveRef.current.disabled) {
+      saveRef.current.focus();
+      return;
+    }
+    const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (next !== null && next !== undefined) next.focus();
+    else titleRef.current?.focus();
+  }, [asking, busy, canSave]);
+
   const openAsk = (): void => {
     if (!canSave) return;
     sendingRef.current = false;
@@ -253,6 +275,7 @@ export const CapsForm: FC<CapsFormProps> = ({
   const confirmSave = (): void => {
     if (sendingRef.current || busyRef.current || asking === null) return;
     sendingRef.current = true;
+    savedRef.current = true;
     const toSend = changed;
     setAsking(null);
     // The parent returns false when it answered at once without sending anything and never went busy: free the form.
@@ -312,8 +335,8 @@ export const CapsForm: FC<CapsFormProps> = ({
   };
 
   return (
-    <div className="caps-form" aria-busy={busy}>
-      <h3 className="caps-title">Safety limits</h3>
+    <div className="caps-form" ref={formRef} aria-busy={busy}>
+      <h3 className="caps-title" ref={titleRef} tabIndex={-1}>Safety limits</h3>
       {error !== null && error !== '' ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{error}</p>

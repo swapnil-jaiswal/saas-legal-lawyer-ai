@@ -89,7 +89,7 @@ import { createHindiShushaStore } from '../lib/hindiShushaStore';
 import { reconcileHindiModes } from '../lib/hindiModes';
 import { HINDI_SOUND_STORAGE_KEY } from '../contractHindiSound';
 import { HINDI_SHUSHA_STORAGE_KEY } from '../contractHindiShusha';
-import { parseAllowanceView, REQUEST_MORE_PATH } from '@arzi/core/limits';
+import { parseAllowanceView, REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
 import type { AllowanceView, LimitKind, LimitStop } from '@arzi/core/limits';
 import { AllowanceBanner } from './AllowanceBanner';
 import type { AllowanceRequest, AllowanceState } from './AllowanceBanner';
@@ -1067,7 +1067,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ limit, note }),
-    }).then((response) => finish(response.ok ? 'sent' : 'failed'), () => finish('failed'));
+    }).then(async (response) => {
+      // Only the answer the contract describes counts as sent: an empty or unreadable 200 is a failure, as in the
+      // relay client, so the banner keeps the typed note and offers another try.
+      if (!response.ok) return finish('failed');
+      let body: unknown;
+      try {
+        body = JSON.parse(await response.text()) as unknown;
+      } catch {
+        return finish('failed');
+      }
+      finish(parseMoreRequestResponse(body) === null ? 'failed' : 'sent');
+    }, () => finish('failed'));
   }, [lastStop, allowance, relayWorkspace, bannerStopKey]);
 
   // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FC } from 'react';
 import { formatIst } from './adminAct';
 import './MoreRequests.css';
+import { focusIsFree } from './CapsForm';
 
 export interface MoreRequestRow {
   email: string;
@@ -59,6 +60,11 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
   askingRef.current = asking;
   const confirmRef = useRef<HTMLButtonElement>(null);
   const returnRef = useRef<HTMLElement | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // The row that asked and its place, for when that row is gone and focus must go to a neighbour.
+  const openIndexRef = useRef(-1);
+  const pendingRef = useRef<{ email: string; index: number } | null>(null);
 
   // Focus goes to the question's Yes button when it opens.
   useEffect(() => {
@@ -71,6 +77,26 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
       && !unreadable.includes(asking.email)) setAsking(null);
   }, [asking, rows, unreadable]);
 
+  // After an answer, focus returns to the row that asked if it is still there; when the row is gone, it goes to
+  // the next row's first button, else the previous row's, else the heading. Never to the page body.
+  useEffect(() => {
+    if (asking !== null) return;
+    const pending = pendingRef.current;
+    if (pending === null) return;
+    pendingRef.current = null;
+    // If the admin has moved on while the answer was sent, leave the keyboard where they put it.
+    if (!focusIsFree(sectionRef.current)) return;
+    const rowIndex = rows.findIndex((row) => row.email === pending.email);
+    const unreadableIndex = unreadable.indexOf(pending.email);
+    // Still there (kept by the relay): its own first button. Gone: the row that took its place, else the one before.
+    const asNow = rowIndex >= 0 ? rowIndex : unreadableIndex >= 0 ? rows.length + unreadableIndex : -1;
+    const rowEls = Array.from(sectionRef.current?.querySelectorAll<HTMLElement>('.admin-more-requests__row') ?? []);
+    const target = asNow >= 0 ? rowEls[asNow] : rowEls[pending.index] ?? rowEls[pending.index - 1];
+    const button = target?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (button !== null && button !== undefined) button.focus();
+    else headingRef.current?.focus();
+  }, [asking, rows, unreadable]);
+
   const shownError = error !== null && error !== '';
   if (rows.length === 0 && unreadable.length === 0 && !shownError) return null;
 
@@ -81,9 +107,21 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
     if (back !== null && back.isConnected) back.focus();
   };
 
+  // Called after an answer: the row may be gone, so the effect above chooses what to focus once the list is drawn.
+  const closeAfterAnswer = (email: string): void => {
+    returnRef.current = null;
+    pendingRef.current = { email, index: openIndexRef.current };
+    setAsking(null);
+  };
+
   const open = (email: string, action: Action): void => {
     const active = document.activeElement;
     returnRef.current = active instanceof HTMLElement ? active : null;
+    const rowIndex = rows.findIndex((row) => row.email === email);
+    const unreadableIndex = unreadable.indexOf(email);
+    openIndexRef.current = rowIndex >= 0 ? rowIndex
+      : unreadableIndex >= 0 ? rows.length + unreadableIndex : -1;
+    pendingRef.current = null;
     setAsking({ email, action });
   };
 
@@ -103,7 +141,7 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
       setSending([...sendingRef.current]);
     }
     // Only this row's own question closes: another may have been opened meanwhile.
-    if (askingRef.current?.email === email) close();
+    if (askingRef.current?.email === email) closeAfterAnswer(email);
   };
 
   const confirmBox = (email: string, busy: boolean, ask: Asking | null) => ask === null ? null : (
@@ -142,8 +180,8 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
   const total = rows.length + unreadable.length;
 
   return (
-    <section className="admin-more-requests" aria-labelledby={headingId}>
-      <h3 id={headingId} className="admin-subtitle">{`Requests for more (${total})`}</h3>
+    <section className="admin-more-requests" aria-labelledby={headingId} ref={sectionRef}>
+      <h3 id={headingId} className="admin-subtitle" ref={headingRef} tabIndex={-1}>{`Requests for more (${total})`}</h3>
       {shownError ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{error}</p>
