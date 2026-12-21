@@ -1,6 +1,8 @@
 import type { IsoDateTime } from '@arzi/core/types';
 import type * as M from '@arzi/core/matter';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
+import { docAnswerLines } from '@arzi/core/docAnswers';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { toPromptMatter } from '@arzi/core/sections';
 import { translate } from '@arzi/core/i18n';
@@ -25,7 +27,8 @@ const INVALID_OUTPUT = 'The model answer is not a section this app can read';
  * instruction for this section is the advocate's too and is added beside the view, since a first draft leaves it out
  * of the body. Nothing read here is sent anywhere: it widens only what a paragraph is judged against.
  */
-export const advocateTextsOf = (m: M.MatterBodyV1, instruction: string | null = null): string[] => {
+export const advocateTextsOf = (m: M.MatterBodyV1, instruction: string | null = null,
+  definition: DocTypeDefinition | null = null): string[] => {
   const view = toPromptMatter(m);
   return [
     ...view.facts.map((fact) => fact.text),
@@ -36,6 +39,8 @@ export const advocateTextsOf = (m: M.MatterBodyV1, instruction: string | null = 
     view.reliefSought,
     view.stay.sought ? view.stay.interimRelief : '',
     ...view.answers.map((entry) => entry.answer),
+    // The document-type answers are part of the request's answers, through the same projection the request uses.
+    ...(definition === null ? [] : docAnswerLines(definition, m.docAnswers).map((line) => line.answer)),
     ...(instruction === null ? [] : [instruction]),
   ].filter((text) => text.trim() !== '');
 };
@@ -113,7 +118,7 @@ export const runSection: RunSection = async (input, deps) => {
   // annexure descriptions, the interview answers, the impugned order, the relief and the stay sought, the answers and
   // this section's instruction. They are read through the request's own view of the matter, so a proposed entry is in
   // neither and a confirmed one is in both. Read here for this check only; the body that goes out is built as before.
-  const advocateTexts = advocateTextsOf(matter, instruction);
+  const advocateTexts = advocateTextsOf(matter, instruction, definition);
 
   // Grounding judges the masked answer against confirmed facts only; a paragraph it drops becomes a question.
   const grounded = core.enforceGrounding(parsed, {
