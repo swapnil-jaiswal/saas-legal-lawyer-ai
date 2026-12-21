@@ -303,12 +303,13 @@ export function ReadingPanel({
   // stale request it kept (the focus text included). Published on every change of the selection and cleared when
   // this panel goes away.
   useEffect(() => {
-    const selection = { doc, docHidden, task, refDoc, focus: task === 'summary' ? focus.trim() : '' }
+    const selection = { doc, docHidden, task, refDoc, refPending: refReading, refFailed: refFailure !== null,
+      focus: task === 'summary' ? focus.trim() : '' }
     readingPanelSelection.show(selection)
     return () => {
       readingPanelSelection.clear(selection)
     }
-  }, [doc, docHidden, task, refDoc, focus])
+  }, [doc, docHidden, task, refDoc, focus, refReading, refFailure])
 
   // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
   useEffect(() => {

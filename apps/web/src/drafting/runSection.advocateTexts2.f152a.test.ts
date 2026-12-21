@@ -13,6 +13,7 @@ import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../contract';
 import { buildOutgoing } from './outgoing';
 import { advocateTextsOf, runSection } from './runSection';
+import { buildDocRequest } from '../app/useDrafting';
 
 const AT = '2026-12-13T10:00:00.000Z';
 const MATTER_ID = '5b0f8a52-4c1e-4c43-9d5e-0a1b2c3d4e5f';
@@ -50,7 +51,7 @@ const matter = (over: Partial<M.MatterBodyV1> = {}): M.MatterBodyV1 => ({
 
 const usage = { model: 'drafting-model', promptVersion: 'p7', inputTokens: 100, outputTokens: 50, costMicroUsd: 9 };
 
-const run = async (o: { text: string; m?: M.MatterBodyV1; instruction?: string | null }) => {
+const run = async (o: { text: string; m?: M.MatterBodyV1; instruction?: string | null; docType?: string }) => {
   const sent: string[] = [];
   let n = 0;
   const call = vi.fn(async (body: OutgoingBody<'model'>) => {
@@ -62,8 +63,22 @@ const run = async (o: { text: string; m?: M.MatterBodyV1; instruction?: string |
   });
   const deps: DraftingDeps = { client: { call }, build: buildOutgoing, core: realCore, now: () => AT,
     newId: () => `id-${++n}` };
-  const input = { matterId: MATTER_ID, matter: o.m ?? matter(), sectionId: 'facts' as const,
+  const base = { matterId: MATTER_ID, matter: o.m ?? matter(), sectionId: 'facts' as const,
     instruction: o.instruction ?? null, template: DEFAULT_TEMPLATE, passageText: () => null };
+  // A document-type draft goes out through the request builder the drafting screen uses; pass its body in as the
+  // preview does, so the wire bytes and the grounding check are the real ones.
+  let body: OutgoingBody<'model'> | undefined;
+  if (o.docType !== undefined) {
+    const m = o.m ?? matter();
+    const request = buildDocRequest({ matter: m, matterId: MATTER_ID, docType: o.docType as never,
+      sectionId: 'facts', instruction: null, requestId: `id-${++n}`, passageText: () => null });
+    const built = buildOutgoing('model', request as unknown as ModelRequest,
+      realCore.buildMaskMapFromParties(m.parties));
+    if (!built.ok) throw new Error(built.code);
+    body = built.body;
+  }
+  const input = { ...base, ...(o.docType === undefined ? {} : { docType: o.docType as never }),
+    ...(body === undefined ? {} : { body }) };
   const result = await runSection(input, deps);
   if (!result.ok) throw new Error(result.code);
   return { result, sent };
@@ -121,6 +136,31 @@ describe('runSection: only the chronology the request carries counts', () => {
       m: matter({ chronology: [entry('proposed')] }) });
     // The request carries no proposed entry, so the check must not stand on one either.
     expect(sent[0] ?? '').not.toContain('Rs 2,50,000');
+    expect(asked(result.matter)).toBe(1);
+  });
+});
+
+describe('runSection: a figure typed in a document-type answer (Sol #7)', () => {
+  it('keeps a paragraph using the amount the advocate supplied in a document answer', async () => {
+    const { result, sent } = await run({
+      text: 'The applicant seeks a stay of the demand of Rs 8,80,000.',
+      m: matter({ docTypeId: 'second_appeal',
+        docAnswers: { questions_of_law: 'Whether the demand of Rs 8,80,000 is payable.' } }),
+      docType: 'second_appeal',
+    });
+    expect(sent[0] ?? '').toContain('Rs 8,80,000');
+    expect(asked(result.matter)).toBe(0);
+    expect(kept(result.matter)).toEqual(['The applicant seeks a stay of the demand of Rs 8,80,000.']);
+  });
+
+  it('still asks about an amount that neither the facts nor any answer carry', async () => {
+    const { result } = await run({
+      text: 'The applicant seeks a stay of the demand of Rs 9,90,000.',
+      m: matter({ docTypeId: 'second_appeal',
+        docAnswers: { questions_of_law: 'Whether the demand of Rs 8,80,000 is payable.' } }),
+      docType: 'second_appeal',
+    });
+    expect(kept(result.matter)).toEqual([]);
     expect(asked(result.matter)).toBe(1);
   });
 });
