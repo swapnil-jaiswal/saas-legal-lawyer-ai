@@ -377,12 +377,12 @@ describe('PeriodCard', () => {
       plan: { microUsd: 0, drafts: 0, days: 0 },
     })} />);
     expect(screen.getByText(
-      'Began 21 Dec 2026. 7 of No limit drafts, $12.35 of No limit, day 3 of No limit. Used on 2 days.',
+      'Began 21 Dec 2026. 7 drafts (No limit), $12.35 (No limit), day 3 (No limit). Used on 2 days.',
     )).toBeInTheDocument();
     view.unmount();
     render(<PeriodCard {...baseProps({ plan: { microUsd: 50_000_000, drafts: 0, days: 30 } })} />);
     expect(screen.getByText(
-      'Began 21 Dec 2026. 7 of No limit drafts, $12.35 of $50.00, day 3 of 30. Used on 2 days.',
+      'Began 21 Dec 2026. 7 drafts (No limit), $12.35 of $50.00, day 3 of 30. Used on 2 days.',
     )).toBeInTheDocument();
   });
 
