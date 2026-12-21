@@ -145,6 +145,8 @@ interface ScreenAudit {
   topBarBottom: number;
   controls: string[];
   lastControl: string;
+  lastClear: boolean;
+  lastMeasured: { top: number; bottom: number; barTop: number; hit: boolean } | null;
   cut: string[];
   covered: string[];
   offScreen: string[];
@@ -214,27 +216,41 @@ const auditScreen = (page: Page, width: number, height: number): Promise<ScreenA
       }
     }
 
+    const inBar = (el) => {
+      for (let p = el; p !== null && p !== document.body; p = p.parentElement) {
+        const style = getComputedStyle(p);
+        if ((style.position === 'sticky' || style.position === 'fixed') &&
+          (p.classList.contains('app-layout__nav') || p.getBoundingClientRect().width >= width * 0.5)) return true;
+      }
+      return false;
+    };
     const controls = Array.from(document.querySelectorAll(CONTROLS)).filter(shown);
     const covered = [];
     const offScreen = [];
     const underBar = [];
     const startScroll = window.scrollY;
     let lastControl = 'none';
+    let lastMeasured = null;
+    let lastClear = false;
     for (const el of controls) {
       el.scrollIntoView({ block: 'center', inline: 'nearest' });
       const box = el.getBoundingClientRect();
       const currentBars = bars();
       const name = desc(el);
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      const hitSelf = hit !== null && (el.contains(hit) || hit.contains(el));
       lastControl = name + ' at bottom ' + Math.round(box.bottom) + ' bar ' + Math.round(currentBars.bottomBarTop);
+      lastMeasured = { top: box.top, bottom: box.bottom, barTop: currentBars.bottomBarTop, hit: hitSelf };
+      lastClear = hitSelf && box.top >= -1 && box.bottom <= height + 1 && box.left >= -1 && box.right <= width + 1 &&
+        (inBar(el) || (box.bottom <= currentBars.bottomBarTop + 1 && box.top >= currentBars.topBarBottom - 1));
       if (box.left < -1 || box.right > width + 1 || box.top < -1 || box.bottom > height + 1) {
         offScreen.push(name + ' is ' + Math.round(box.left) + ',' + Math.round(box.top) + ' ' +
           Math.round(box.width) + 'x' + Math.round(box.height));
       }
-      if (box.bottom > currentBars.bottomBarTop + 1 || box.top < currentBars.topBarBottom - 1) {
+      if (!inBar(el) && (box.bottom > currentBars.bottomBarTop + 1 || box.top < currentBars.topBarBottom - 1)) {
         underBar.push(name + ' box ' + Math.round(box.top) + '-' + Math.round(box.bottom) +
           ' bars ' + Math.round(currentBars.topBarBottom) + '-' + Math.round(currentBars.bottomBarTop));
       }
-      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       if (hit === null || !(el.contains(hit) || hit.contains(el))) {
         covered.push(name + ' centre is under ' + (hit === null ? 'nothing' : desc(hit)));
       }
@@ -293,12 +309,25 @@ const auditScreen = (page: Page, width: number, height: number): Promise<ScreenA
     }
 
     const selects = [];
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
     for (const el of document.querySelectorAll('select')) {
       if (!shown(el)) continue;
       const box = el.getBoundingClientRect();
       if (box.left < -1 || box.right > width + 1 || el.scrollWidth > el.clientWidth + 1) {
         selects.push(desc(el) + ' at ' + Math.round(box.left) + '-' + Math.round(box.right) +
           ' scroll ' + el.scrollWidth + '/' + el.clientWidth);
+      }
+      if (context !== null) {
+        const style = getComputedStyle(el);
+        context.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+        for (const option of Array.from(el.options)) {
+          const textWidth = context.measureText(option.textContent || '').width;
+          if (textWidth > width - 16) {
+            selects.push(desc(el) + ' option "' + SQUEEZE(option.textContent || '') + '" is ' +
+              Math.round(textWidth) + ' px wide');
+          }
+        }
       }
     }
 
@@ -346,7 +375,7 @@ const auditScreen = (page: Page, width: number, height: number): Promise<ScreenA
       bottomBarTop: barsOnce.bottomBarTop,
       topBarBottom: barsOnce.topBarBottom,
       controls: controls.map(desc),
-      lastControl,
+      lastControl, lastClear, lastMeasured,
       cut, covered, offScreen, underBar, small, selects, wrap, focus,
     };
   })(${width}, ${height})`);
@@ -364,8 +393,11 @@ const expectScreenFits = async (page: Page, opts: ExpectScreenOptions): Promise<
   expect(audit.scrollWidth, `${opts.view}: no sideways scroll at ${opts.width}px`).toBeLessThanOrEqual(opts.width);
   expect(audit.controls.length, `${opts.view}: controls measured`).toBeGreaterThan(0);
   expect(audit.lastControl, `${opts.view}: the last control was measured`).not.toBe('none');
-  if (opts.mustContain !== undefined) {
-    expect(audit.controls.some((name) => name.includes(opts.mustContain)), `${opts.view}: ${opts.mustContain} measured`).toBe(true);
+  expect(audit.lastMeasured, `${opts.view}: the last control has a measurement`).not.toBeNull();
+  expect(audit.lastClear, `${opts.view}: the last control scrolls clear of the bars (${audit.lastControl})`).toBe(true);
+  const needle = opts.mustContain;
+  if (needle !== undefined) {
+    expect(audit.controls.some((name) => name.includes(needle)), `${opts.view}: ${needle} measured`).toBe(true);
   }
   expect(audit.cut, `${opts.view}: no text cut off by a clip box`).toEqual([]);
   expect(audit.covered, `${opts.view}: no control covered at its centre`).toEqual([]);
