@@ -121,7 +121,7 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     place: or(d.place, v.place),
     // The date the app writes itself takes the one form the draft asks for; a date the advocate typed into a sentence
     // is never rewritten.
-    date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle),
+    date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle, c.matter.draftLanguage),
     petitioners: names(r.petitioners),
     respondents: names(onTheOtherSide(r)),
     parties: all,
