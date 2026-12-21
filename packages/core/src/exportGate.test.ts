@@ -11,7 +11,7 @@ import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, Sec
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
   'filed_under_missing', 'party_role_missing',
-  'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
+  'sections_missing', 'verification_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
 // A made-up template: the gate only needs a valid one, never its values.
@@ -55,6 +55,7 @@ const requiredSections = (over: MatterBodyV1['sections'] = {}): MatterBodyV1['se
   grounds: section('grounds', [para('g-1', null)]),
   prayer: section('prayer', [para('pr-1', null)]),
   affidavit: section('affidavit', [para('a-1', 'personal_knowledge')]),
+  verification: section('verification', [para('v-1', 'personal_knowledge')]),
   ...over,
 })
 const item = (g: ReturnType<typeof exportGate>, id: ExportGateItemId) => g.items.find((i) => i.id === id)
@@ -86,7 +87,7 @@ describe('exportGate', () => {
       expect(item(g, 'sworn_basis')?.status).toBe('block')
       expect(item(g, 'sworn_basis')?.detail).toEqual([title])
       expect(item(g, 'sworn_basis')?.detail).not.toContain('sworn-9')
-      expect(g.blockedBy).toEqual(['sworn_basis'])
+      expect(g.blockedBy).toEqual(sid === 'verification' ? ['sworn_basis'] : ['sworn_basis', 'verification_missing'])
     })
   }
 
@@ -94,7 +95,8 @@ describe('exportGate', () => {
     const g = exportGate(input({ matter: matter({
       facts: section('facts', [para('f-1', 'records')]), grounds: section('grounds', [para('g-1', null)]),
       prayer: section('prayer', [para('pr-1', null)]),
-      affidavit: section('affidavit', [para('a-2', 'legal_advice')], [para('a-old', null)]) }) }))
+      affidavit: section('affidavit', [para('a-2', 'legal_advice')], [para('a-old', null)]),
+      verification: section('verification', [para('v-1', 'personal_knowledge')]) }) }))
     expect(item(g, 'sworn_basis')?.status).toBe('pass')
     expect(g.canExport).toBe(true)
   })

@@ -231,6 +231,7 @@ describe('a tick never blocks a download', () => {
       grounds: sec('grounds', [['g1', 'Invented ground.']]),
       prayer: sec('prayer', [['pr1', 'Invented prayer.']]),
       affidavit: sec('affidavit', [['a1', 'Invented affidavit.']], 'personal_knowledge'),
+      verification: sec('verification', [['v1', 'Invented verification.']], 'personal_knowledge'),
     }
     const filled = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => matter({
       sections,

@@ -166,6 +166,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   details_missing: 'entry',
   sworn_basis: 'sections',
   sections_missing: 'sections',
+  verification_missing: 'sections',
   revision_missing: 'sections',
   placeholder_left: 'sections',
   import_pending: 'entry',

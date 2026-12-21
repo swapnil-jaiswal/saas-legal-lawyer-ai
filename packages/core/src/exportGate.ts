@@ -14,7 +14,7 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
-  sectionHasText } from './buildDocument';
+  sectionHasText, verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
@@ -29,7 +29,7 @@ import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'party_role_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
@@ -342,6 +342,36 @@ function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTe
   return { blocking, covered: coveredHere };
 }
 
+// The text a verification slot swears to: its own section (or the affidavit it closes) and the sworn sections it reads. A
+// verification that reads no sworn section (a pleading verified as a whole: the counter affidavit, the replication)
+// reads the body it verifies. Unsworn context such as the facts of a petition is not an affidavit and is not read here.
+function swornScope(definition: DocTypeDefinition, verified: string, closing: boolean): string[] {
+  const context = definition.sections.find((section) => section.key === verified)?.contextFrom ?? [];
+  const sworn = context.filter((key) => definition.sections.find((section) => section.key === key)?.sworn === true);
+  return [verified, ...(closing || sworn.length > 0 ? sworn : context)];
+}
+
+// The verification slots of this layout that print nothing while the affidavit text they swear to is drafted. The
+// printing rule is the builder's own (verificationPrints), so the gate and the file cannot disagree. The detail names
+// the document only.
+function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: DocTypeDefinition | null,
+  template: CourtTemplateV1 | null): string[] {
+  if (definition === null) return [];
+  const labels = paragraphLabels(m, document, template?.numbering);
+  const labelOf = (paragraph: Paragraph): string | null => labels.get(paragraph.id) ?? null;
+  const gaps: string[] = [];
+  for (const slot of resolveSlots(definition)) {
+    if (slot.kind !== 'part' || slot.part !== 'verification_block') continue;
+    const verified = slot.sectionId ?? slot.closes;
+    if (verified === undefined || verified === null) continue;
+    if (!swornScope(definition, verified, slot.sectionId === null).some((key) => sectionHasText(m, key))) continue;
+    if (verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes }, labelOf)) continue;
+    const line = `${definition.title}: Verification is empty`;
+    if (!gaps.includes(line)) gaps.push(line);
+  }
+  return gaps;
+}
+
 // A reference that will print as a blank line: one to a paragraph of the other document, to a paragraph whose section
 // the template does not number, or to a paragraph that is gone. Said before the download, one line per section, and
 // never blocking: which paragraph is meant is the lawyer's question, not the app's.
@@ -499,6 +529,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     ...(definition === null ? [] : unclosedAffidavitTitles(input.matter, definition))])];
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
+  const verifications = verificationGaps(input.matter, document, definition, input.template);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
   // screen. The detail says where each citation stands, in the words the panel shows. A citation the advocate checked
   // personally lifts the block in a paragraph only, and the item then says where it stands.
@@ -543,6 +574,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
     // What is missing is said before the download: the file can still be written, it just says so.
     sections_missing: { status: unstored.length > 0 ? 'warn' : 'pass', detail: unstored },
+    // An affidavit or a verified text with text in it and no verification printed: the file would be signed by no one.
+    // Blocks, and the detail names the document only.
+    verification_missing: { status: verifications.length > 0 ? 'block' : 'pass', detail: verifications },
     // Rows of the list of dates the advocate has not confirmed are left out of the file, so they are named here, with
     // the count, before the download. The file is written either way.
     dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },
