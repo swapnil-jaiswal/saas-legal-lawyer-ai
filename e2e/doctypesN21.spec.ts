@@ -86,9 +86,10 @@ test('answering yes to setting aside abatement changes the substitution applicat
 
   // The questions the document type asks are on the Brief's questions step.
   await openStep(page, 'Questions about the case');
-  const question = page.getByText('Is setting aside of abatement also sought?');
+  // The question is the legend of its own fieldset (DocQuestionsPanel); the same words also appear in the check list.
+  const question = page.getByRole('group', { name: 'Is setting aside of abatement also sought?' });
   await expect(question).toBeVisible();
-  await page.getByRole('radio', { name: 'Yes', exact: true }).check();
+  await question.getByRole('radio', { name: 'Yes', exact: true }).check();
 
   // With the answer yes, the title the document type carries changes, and its Document tab shows that title.
   await openSectionCards(page);
