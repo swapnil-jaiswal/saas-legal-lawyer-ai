@@ -8,11 +8,13 @@ import type { AdminAnnouncementStored, ErrorDay } from '@arzi/core/apiAdminLater
 import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminLimits';
 import type { AdminAppLaterProps } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
+import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
 import { LimitForm } from './LimitForm';
 import { shownHighest, shownLowest } from './limitText';
 import { Meters, minutesText } from './Meters';
+import { PauseAll } from './PauseAll';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
 import { dollars } from './adminAct';
@@ -269,6 +271,47 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     return { ok: false, message: limitRefusedText(answer.code, answer.status) };
   }, [laterClient, failClosed, load, pending]);
 
+  // PR 2a: "Pause all AI" (true) and "Resume as before" (false). Like pause and saveLimit: one id per change, kept
+  // only while its answer is unknown (a network failure, a 503 or a 429), so Retry repeats the same change.
+  const pauseAll = useCallback(async (
+    value: boolean, retry = false,
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (laterClient === undefined || laterClient.pauseAll === undefined) {
+      return { ok: false, message: 'This page is not available.' };
+    }
+    const key = `pause-all|${String(value)}`;
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
+    let id = retry ? pending.get(key) : null;
+    if (id === null) {
+      const fresh = newId();
+      if (fresh === null) {
+        return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
+      }
+      id = fresh;
+      pending.keep(key, id);
+    }
+    const answer = await laterClient.pauseAll({ paused: value, idempotencyId: id });
+    if (goneRef.current) return { ok: false, message: 'This page is not available.' };
+    if (answer.ok) {
+      pending.settle(key);
+      await load();
+      return { ok: true };
+    }
+    if (answer.kind === 'gone') {
+      failClosed();
+      pending.settle(key);
+      return { ok: false, message: 'This page is not available.' };
+    }
+    const keep = answer.kind === 'network'
+      || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+    if (!keep) pending.settle(key);
+    return {
+      ok: false,
+      message: answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
+        : 'Could not reach the relay. Try again.',
+    };
+  }, [laterClient, failClosed, load, pending]);
+
   const openLimit = useCallback((name: SharedLimitName): void => { setLimitOpen(name); }, []);
   const closeLimit = useCallback((): void => { setLimitOpen(null); }, []);
   // A stable handler for the open form (a new function each render could restart a form effect that lists it).
@@ -316,6 +359,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         {overview !== null && view === 'overview' ? (
           <>
             <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
+            <AlertBanner meters={overview.meters} />
             <section className="admin-section" aria-label="Meters and pauses">
               <Meters
                 meters={overview.meters}
@@ -331,6 +375,13 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   meter={overview.meters[limitOpen]}
                   onSave={limitFormSave}
                   onClose={closeLimit}
+                />
+              ) : null}
+              {laterClient?.pauseAll !== undefined ? (
+                <PauseAll
+                  paused={overview.paused}
+                  pausedAll={overview.pausedAll === true}
+                  onPauseAll={pauseAll}
                 />
               ) : null}
               <PauseSwitches paused={overview.paused} onPause={pause} />

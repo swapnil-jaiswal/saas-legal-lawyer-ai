@@ -75,8 +75,20 @@ describe('AuditStrip', () => {
   });
 
   it('never leaves a row written by a newer relay blank', () => {
-    const future = { ...row('2026-12:1'), action: 'set-note' } as unknown as AuditRow;
+    const future = { ...row('2026-12:1'), action: 'set-spend-cap' } as unknown as AuditRow;
     render(<AuditStrip rows={[future]} />);
     expect(screen.getByRole('listitem')).toHaveTextContent('changed a setting');
+  });
+
+  it('reads a pause-all row by what was done to the switches and a note row by the advocate only', () => {
+    render(<AuditStrip rows={[
+      row('2026-12:5', { action: 'pause-all', email: null, kind: null, amount: null, paused: true }),
+      row('2026-12:4', { action: 'pause-all', email: null, kind: null, amount: null, paused: false }),
+      row('2026-12:3', { action: 'set-note', email: 'advocate@example.com', kind: null, amount: null, paused: null }),
+    ]} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('paused all AI');
+    expect(items[1]).toHaveTextContent('put the switches back as before the pause');
+    expect(items[2]).toHaveTextContent('changed the note of advocate@example.com');
   });
 });

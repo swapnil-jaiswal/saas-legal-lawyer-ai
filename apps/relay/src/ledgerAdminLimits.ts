@@ -23,14 +23,18 @@ const isName = (value: unknown): value is SharedLimitName =>
 export interface LaterAuditRow {
   atMs: number
   by: string
-  action: 'set-override' | 'announce' | 'set-limit'
+  action: 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
   outcome: 'applied'
   email: string | null
-  /** set-limit: the limit name (same three words as AdminService); set-override and announce: null. */
+  /** set-limit: the limit name (same three words as AdminService); set-override, announce, pause-all and set-note:
+   *  null. */
   service?: AdminService | null
   /** announce: the end instant (epoch ms) when an end date was set, else null; set-limit: the new effective value;
-   *  set-override: null. The announcement text is never copied into a row. */
+   *  set-override, pause-all and set-note: null. The announcement text and the note text are never copied into a
+   *  row. */
   amount?: number | null
+  /** pause-all: true when all three were paused, false when the earlier mix was put back; every other action: null. */
+  paused?: boolean | null
 }
 
 /** Appends one audit row exactly as ledgerAdminGate.appendAudit stores it (same auditSeq and audit:<month>:<seq>
@@ -51,7 +55,7 @@ export function appendLaterAudit(values: ReadonlyMap<string, unknown>, writes: M
   writes.set(AUDIT_SEQ, next)
   writes.set(key, {
     id, atMs: row.atMs, by: row.by, action: row.action, outcome: row.outcome,
-    email: row.email, service: row.service ?? null, kind: null, amount: row.amount ?? null, paused: null,
+    email: row.email, service: row.service ?? null, kind: null, amount: row.amount ?? null, paused: row.paused ?? null,
   })
 }
 

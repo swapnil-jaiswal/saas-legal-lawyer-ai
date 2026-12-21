@@ -1,0 +1,123 @@
+// T4 (PR 2a, G): the short note about an advocate (court or chamber) in the advocate drawer. One line, checked with
+// noteText (@arzi/core/adminNote) before sending; an invalid text shows the refusal and sends nothing. Save sends the
+// checked text, Remove sends '' (deletes the note). A failed call keeps the typed text and offers Retry, which
+// resends the very same text with retry true (the caller keeps the idempotency id of a retry).
+import { useEffect, useId, useRef, useState, type FC } from 'react';
+import { NOTE_MAX_CHARS, noteText } from '@arzi/core/adminNote';
+import type { NoteFieldProps } from '../contractAdminLater';
+
+const REFUSAL = 'Plain text on one line, no links, at most 120 characters.';
+const HINT = 'Court or chamber only, for example "Delhi High Court, Court 32". Do not enter client names or case details.';
+
+interface Failure {
+  /** The checked text that failed ('' for a failed remove), sent again by Retry. */
+  text: string;
+  message: string;
+}
+
+const codePoints = (text: string): number => [...text].length;
+
+export const NoteField: FC<NoteFieldProps> = ({ note, onSave }) => {
+  const inputId = useId();
+  const [text, setText] = useState(note);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [refused, setRefused] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  useEffect(() => {
+    setText(note);
+  }, [note]);
+
+  const send = async (raw: string, retry: boolean): Promise<void> => {
+    if (busyRef.current) return;
+    const checked = noteText(raw);
+    if (checked === null) {
+      setDone(null);
+      setFailure(null);
+      setRefused(true);
+      return;
+    }
+    setRefused(false);
+    busyRef.current = true;
+    setBusy(true);
+    setFailure(null);
+    setDone(null);
+    try {
+      const result = retry ? await onSave(checked, true) : await onSave(checked);
+      if (result.ok) {
+        setText(checked);
+        setDone(checked === '' ? 'Note removed.' : 'Note saved.');
+      } else {
+        // The typed text stays in the field; Retry sends the same checked text again.
+        setFailure({ text: checked, message: result.message });
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const count = codePoints(text);
+
+  return (
+    <div className="admin-note">
+      <div className="admin-note__field">
+        <label htmlFor={inputId}>Note</label>
+        <input
+          id={inputId}
+          type="text"
+          autoComplete="off"
+          value={text}
+          aria-describedby={`${inputId}-count ${inputId}-hint`}
+          onChange={(event) => {
+            setText(event.target.value);
+            setRefused(false);
+            setFailure(null);
+            setDone(null);
+          }}
+        />
+        <span id={`${inputId}-count`} className="admin-note__count">{`${count} of ${NOTE_MAX_CHARS}`}</span>
+      </div>
+      <p id={`${inputId}-hint`} className="admin-note__hint">{HINT}</p>
+      <div className="admin-drawer__actions">
+        <button
+          type="button"
+          className="admin-btn admin-btn--primary"
+          onClick={() => { void send(text, false); }}
+          disabled={busy}
+        >
+          Save note
+        </button>
+        <button
+          type="button"
+          className="admin-btn"
+          onClick={() => { void send('', false); }}
+          disabled={busy}
+        >
+          Remove note
+        </button>
+      </div>
+      {refused ? (
+        <div className="admin-failure" role="alert">
+          <p className="admin-failure__text">{REFUSAL}</p>
+        </div>
+      ) : null}
+      {failure !== null ? (
+        <div className="admin-failure" role="alert">
+          <p className="admin-failure__text">{failure.message}</p>
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() => { void send(failure.text, true); }}
+            disabled={busy}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+      {done !== null ? <p className="admin-drawer__result" role="status">{done}</p> : null}
+    </div>
+  );
+};

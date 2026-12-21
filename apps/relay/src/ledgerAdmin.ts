@@ -44,6 +44,8 @@ import {
 import { grantKey, sessionKey } from './grantOps'
 import { OVERRIDE_ACCOUNTS, applyOverride, overrideKey, readOverride, readOverrideAccounts } from './ledgerOverride'
 import { SHARED_LIMITS_KEY, readSharedLimits, sharedLimitInfo, withSharedLimits } from './ledgerShared'
+import { PAUSE_BEFORE_KEY, pausedAllOf } from './ledgerAdminPauseAll'
+import { noteKey, readNote } from './ledgerAdminNote'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
 import type {
   AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
@@ -54,7 +56,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const ALLOW_BUSY_MS = 60_000
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
-const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce', 'set-limit']
+const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce',
+  'set-limit', 'pause-all', 'set-note']
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -66,7 +69,7 @@ const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is
   typeof value === 'string' && (list as readonly string[]).includes(value)
 
 /** The acts whose done records ledgerAdminLater.ts writes; a record naming one of them is never a v1 record. */
-const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit']
+const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote']
 
 /** True when a stored `adminDone:<idempotencyId>` belongs to the later family (an act name of that family, or its
  *  string/object before/after shape). Fix round AF-3 (Opus L3 / DeepSeek LOW 2). */
@@ -411,15 +414,23 @@ function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminR
       ...(dictationLimit === null ? {} : { limit: dictationLimit }),
     },
   }
+  // pausedAll (T2): "Pause all AI" is on when a remembered value is readable AND all three switches are paused.
+  // A damaged or absent remembered value is simply false; it never fails the overview (pausedAllOf never throws).
+  const pausedAll = pausedAllOf(values, paused)
   const advocates = read.advocates.map((ref) => {
     const counts = countsFor(values, ref.account, month, day, limits, dictationLimits)
     const refusedBy: Readonly<Record<AdminService, RefusedBy>> = wouldRefuse({
       allowed: ref.allowed, paused, counts, totals, limits, dictationLimits,
     })
-    return { email: ref.email, bound: ref.bound, counts, refusedBy }
+    // The admin's own note about this advocate (adminNote.ts): a label only, shown to the admin page only, and
+    // left out entirely when none is stored or the stored value is damaged.
+    const note = readNote(values, ref.email)
+    return note === ''
+      ? { email: ref.email, bound: ref.bound, counts, refusedBy }
+      : { email: ref.email, bound: ref.bound, counts, refusedBy, note }
   })
   const audit = auditRows(values).slice(0, OVERVIEW_AUDIT_ROWS).map((entry) => entry.row)
-  return { meters, paused, audit, advocates }
+  return { meters, paused, pausedAll, audit, advocates }
 }
 
 function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead, { view: 'preview' }>,
@@ -561,6 +572,9 @@ function applyPause(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct,
   const after = act.paused
   const writes = new Map(gateWrites)
   writes.set(PAUSE_KEY, { drafting: flags.drafting, ik: flags.ik, dictation: flags.dictation, [act.service]: after })
+  // T2: a single pause switch deletes the remembered "as they stood before Pause all AI" value in its own step:
+  // the manual choice wins, so "Resume as before" can no longer put the old mix back.
+  writes.set(PAUSE_BEFORE_KEY, null)
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: 'pause', outcome: 'applied',
     email: null, service: act.service, kind: null, amount: null, paused: after,
@@ -654,6 +668,11 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
     const accounts = readOverrideAccounts(values)
     if (accounts.includes(account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== account))
     if (values.has(overrideKey(account))) writes.set(overrideKey(account), null)
+  }
+  // T2: removing an advocate deletes their note only when the remove ends ok, in the same transaction as its ok
+  // audit row; a remove that ends kv_failed leaves the note in place (the admin may retry it).
+  if (act.outcome === 'ok' && act.change === 'remove' && values.has(noteKey(act.email))) {
+    writes.set(noteKey(act.email), null)
   }
   // SG7/SG9: allowFinish (ok or kv_failed) of the lock's own request releases the email's in-flight lock.
   writes.set(adminAllowBusyKey(act.email), null)
@@ -846,8 +865,9 @@ export const adminKeys: AdminKeys = (op, first) => {
     const keys = gateKeys(op.session, op.nowMs, 'read')
     const read = op.read
     if (read.view === 'overview') {
-      keys.push(...totalsKeys(month, day), AUDIT_SEQ)
+      keys.push(...totalsKeys(month, day), AUDIT_SEQ, PAUSE_BEFORE_KEY)
       for (const advocate of read.advocates) {
+        keys.push(noteKey(advocate.email))
         if (advocate.account !== null) keys.push(...advocateKeys(advocate.account, month, day))
       }
       // A second pass, once auditSeq is known: the last rows may sit in any of the kept months.
@@ -893,6 +913,8 @@ export const adminKeys: AdminKeys = (op, first) => {
   if (act.act === 'allowStart' || act.act === 'allowFinish') {
     keys.push(adminAllowLatestKey(act.email), adminAllowBusyKey(act.email))
   }
+  // T2: a remove that ends ok deletes the advocate's note (advocateNote:<email>, keyed by the act's own email).
+  if (act.act === 'allowFinish' && act.change === 'remove') keys.push(noteKey(act.email))
   if (act.act === 'allowStart') keys.push(adminAllowSeqKey(act.email))
   // LW-1 N3: a remove's override clear runs at allowFinish ok. The account is in the done record read in the
   // first pass, so the second pass names the override keys of that account.

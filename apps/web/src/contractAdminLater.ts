@@ -1,9 +1,10 @@
 // Admin page LATER items, site side: exact props and the client (contract AL-0). Wire shapes:
 // packages/core/src/apiAdminLater.ts. Nothing here renders or calls while the admin is off: admin.html is 404 on the
 // relay and /v1/me carries no announcement.
-import type { AdminMeter } from '@arzi/core/apiAdmin';
+import type { AdminMeter, AdminMeters, PauseFlags } from '@arzi/core/apiAdmin';
 import type {
-  AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminRefusalsRequest, AdminRefusalsResponse,
+  AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminPauseAllRequest, AdminPauseAllResponse,
+  AdminRefusalsRequest, AdminRefusalsResponse, AdminSetNoteRequest, AdminSetNoteResponse,
   AdminSetOverrideRequest, AdminSetOverrideResponse, ErrorDay, LimitOverride, RefusalDay,
 } from '@arzi/core/apiAdminLater';
 import type {
@@ -23,6 +24,9 @@ export interface AdminLaterClient {
   /** POST /v1/admin/set-limit: one of the three shared limits, or back to the default (value null). Optional so a
    *  client built before this path existed still typechecks; the cards are read-only without it. */
   setLimit?(req: AdminSetLimitRequest): Promise<AdminCall<AdminSetLimitResponse>>;
+  /** POST /v1/admin/pause-all and /v1/admin/set-note. Optional as setLimit: without them the controls do not show. */
+  pauseAll?(req: AdminPauseAllRequest): Promise<AdminCall<AdminPauseAllResponse>>;
+  setNote?(req: AdminSetNoteRequest): Promise<AdminCall<AdminSetNoteResponse>>;
 }
 export type CreateAdminLaterClient = (d: AdminClientDeps) => AdminLaterClient;
 
@@ -34,6 +38,21 @@ export interface LimitFormProps {
   meter: AdminMeter;
   onSave(value: number | null, aboveOwnerAmount: boolean, retry?: boolean): Promise<{ ok: true } | { ok: false; message: string }>;
   onClose(): void;
+}
+
+/** One line per service at the highest step crossed of 90, 75 and 50 percent, or the "reached" line at 100 or more.
+ *  Pure from the meters; renders nothing below 50 percent or when a ceiling is 0. */
+export interface AlertBannerProps { meters: AdminMeters }
+/** "Pause all AI", or "Resume as before" while pausedAll. Asks to confirm; Retry calls again with retry true. */
+export interface PauseAllProps {
+  paused: PauseFlags;
+  pausedAll: boolean;
+  onPauseAll(paused: boolean, retry?: boolean): Promise<{ ok: true } | { ok: false; message: string }>;
+}
+/** The note field in the advocate drawer. onSave gets the text noteText returned ('' removes the note). */
+export interface NoteFieldProps {
+  note: string;
+  onSave(text: string, retry?: boolean): Promise<{ ok: true } | { ok: false; message: string }>;
 }
 
 // ---- admin components (AL-5) ------------------------------------------------------------------------------------

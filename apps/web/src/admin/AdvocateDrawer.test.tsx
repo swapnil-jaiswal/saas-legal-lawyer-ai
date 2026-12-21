@@ -1,13 +1,46 @@
 // W3: the advocate drawer. Preview before confirm, one request however fast Confirm is clicked, and one idempotency id
 // for the whole retry life of a change. Removal needs the email typed out.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type {
   AdminAllowResponse, AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow,
 } from '@arzi/core/apiAdmin';
 import type { AdminCall, AdminClient } from '../contractAdmin';
+import type { AdminLaterClient } from '../contractAdminLater';
+import type { AdminSetNoteRequest, AdminSetNoteResponse } from '@arzi/core/apiAdminLater';
 import { createPendingStore, giveKey, PENDING_CHANGE_TEXT, type PendingStore } from './adminPending';
 import { AdvocateDrawer, formatIst } from './AdvocateDrawer';
+
+const noteCaptured = vi.hoisted(() => ({
+  props: null as null | { note: string; onSave(text: string, retry?: boolean): Promise<unknown> },
+  results: [] as unknown[],
+  text: '',
+}));
+
+vi.mock('./NoteField', async () => {
+  const React = await import('react');
+  const button = (label: string, onClick: () => void) =>
+    React.createElement('button', { type: 'button', onClick }, label);
+  return {
+    NoteField: (props: { note: string; onSave(text: string, retry?: boolean): Promise<unknown> }) => {
+      noteCaptured.props = props;
+      const send = (retry?: boolean): void => {
+        void props.onSave(noteCaptured.text, retry).then((result) => { noteCaptured.results.push(result); });
+      };
+      return React.createElement(
+        'div',
+        { 'data-testid': 'note-field' },
+        React.createElement('input', {
+          'aria-label': 'fake note text',
+          value: noteCaptured.text,
+          onChange: (event: { target: { value: string } }) => { noteCaptured.text = event.target.value; },
+        }),
+        button('fake save note', () => { send(); }),
+        button('fake retry note', () => { send(true); }),
+      );
+    },
+  };
+});
 
 const ROW: AdvocateRow = {
   email: 'advocate@example.com',
@@ -480,5 +513,148 @@ describe('AdvocateDrawer: Remove', () => {
 describe('formatIst', () => {
   it('shows a UTC month end on the Indian clock', () => {
     expect(formatIst(ENDS_AT)).toBe('01-01-2027 05:30 IST');
+  });
+});
+
+describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
+  const NOTED: AdvocateRow = { ...ROW, note: 'Delhi High Court, Court 32' };
+  const SAVED: AdminCall<AdminSetNoteResponse> = {
+    ok: true, value: { result: 'applied', before: { text: '' }, after: { text: 'Delhi High Court, Court 32' } },
+  };
+
+  const makeLater = (setNote: (req: AdminSetNoteRequest) => Promise<AdminCall<AdminSetNoteResponse>>) => ({
+    refusals: vi.fn(() => Promise.resolve({
+      ok: true as const,
+      value: { email: ROW.email, days: [], override: {}, base: {}, overrideMaxFactor: 4, overrideAccountsMax: 25 },
+    })),
+    errors: vi.fn(),
+    setOverride: vi.fn(),
+    announce: vi.fn(),
+    setNote,
+  } as unknown as AdminLaterClient);
+
+  const renderNote = (o: { row?: AdvocateRow; later: AdminLaterClient; pending?: PendingStore }) => {
+    const onChanged = vi.fn();
+    const newId = makeIds();
+    const client = {} as unknown as AdminClient;
+    const view = render(
+      <AdvocateDrawer
+        row={o.row ?? NOTED}
+        client={client}
+        onClose={vi.fn()}
+        onChanged={onChanged}
+        newId={newId}
+        pending={o.pending}
+        laterClient={o.later}
+      />,
+    );
+    return { onChanged, newId, view };
+  };
+
+  beforeEach(() => {
+    noteCaptured.props = null;
+    noteCaptured.results.length = 0;
+    noteCaptured.text = '';
+  });
+
+  const typeNote = (value: string) =>
+    fireEvent.change(screen.getByLabelText('fake note text'), { target: { value } });
+
+  it('shows the note from the row, saves it with one id and reloads after an applied change', async () => {
+    const setNote = vi.fn((_req: AdminSetNoteRequest) => Promise.resolve(SAVED));
+    const { onChanged } = renderNote({ later: makeLater(setNote) });
+    expect(noteCaptured.props?.note).toBe('Delhi High Court, Court 32');
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(setNote).toHaveBeenCalledTimes(1));
+    const req = setNote.mock.calls[0]![0];
+    expect(req).toEqual({
+      email: 'advocate@example.com', text: 'Delhi High Court, Court 32', idempotencyId: 'id-1',
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(noteCaptured.results).toEqual([{ ok: true }]));
+  });
+
+  it('sends an empty text to remove the note', async () => {
+    const setNote = vi.fn((_req: AdminSetNoteRequest) => Promise.resolve(SAVED));
+    renderNote({ later: makeLater(setNote) });
+    typeNote('');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(setNote).toHaveBeenCalledTimes(1));
+    expect(setNote.mock.calls[0]![0]).toEqual({ email: 'advocate@example.com', text: '', idempotencyId: 'id-1' });
+  });
+
+  it('keeps one id while the answer is unknown, never puts the note text in the key, and reuses the id on Retry', async () => {
+    const kept: string[] = [];
+    const base = createPendingStore();
+    const pending: PendingStore = {
+      get: (key) => base.get(key),
+      keep: (key, id) => { kept.push(key); base.keep(key, id); },
+      settle: (key) => { base.settle(key); },
+      settleAll: () => { base.settleAll(); },
+    };
+    const setNote = vi.fn()
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const })
+      .mockResolvedValueOnce(SAVED);
+    renderNote({ later: makeLater(setNote), pending });
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(noteCaptured.results).toHaveLength(1));
+    expect(noteCaptured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.' });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).not.toContain('Court');
+    expect(kept[0]).not.toContain('Delhi');
+    expect(kept[0]).toContain('advocate@example.com');
+    // A fresh tap while the answer is unknown sends nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(noteCaptured.results).toHaveLength(2));
+    expect(noteCaptured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT });
+    expect(setNote).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'fake retry note' }));
+    await waitFor(() => expect(setNote).toHaveBeenCalledTimes(2));
+    expect(setNote.mock.calls[1]![0].idempotencyId).toBe(setNote.mock.calls[0]![0].idempotencyId);
+    await waitFor(() => expect(noteCaptured.results[2]).toEqual({ ok: true }));
+  });
+
+  it('refuses a newline, a link and a text over 120 characters without sending anything', async () => {
+    const setNote = vi.fn((_req: AdminSetNoteRequest) => Promise.resolve(SAVED));
+    renderNote({ later: makeLater(setNote) });
+    const bad = ['one line\ntwo lines', 'see https://example.com', 'x'.repeat(121)];
+    const onSave = noteCaptured.props?.onSave;
+    if (onSave === undefined) throw new Error('NoteField was not rendered');
+    for (const text of bad) {
+      expect(await onSave(text)).toEqual({
+        ok: false, message: 'Plain text on one line, no links, at most 120 characters.',
+      });
+    }
+    // A retry of a refused text is refused the same way and sends nothing.
+    const first = bad[0] ?? '';
+    expect(await onSave(first, true)).toEqual({
+      ok: false, message: 'Plain text on one line, no links, at most 120 characters.',
+    });
+    expect(setNote).not.toHaveBeenCalled();
+  });
+
+  it('a 404 shows the page is not available and does not reload the page', async () => {
+    const setNote = vi.fn(() => Promise.resolve({ ok: false as const, kind: 'gone' as const }));
+    const { onChanged } = renderNote({ later: makeLater(setNote) });
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    expect(await screen.findByText('This page is not available.')).toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('shows the field with an empty note, and not at all without set-note on the client', () => {
+    const later = makeLater(vi.fn());
+    const first = renderNote({ row: ROW, later });
+    expect(noteCaptured.props?.note).toBe('');
+    first.view.unmount();
+    const older: AdminLaterClient = {
+      refusals: later.refusals, errors: later.errors, setOverride: later.setOverride, announce: later.announce,
+    };
+    const view = render(
+      <AdvocateDrawer row={NOTED} client={{} as unknown as AdminClient} onClose={vi.fn()} onChanged={vi.fn()} newId={makeIds()} laterClient={older} />,
+    );
+    expect(view.queryByTestId('note-field')).toBeNull();
   });
 });

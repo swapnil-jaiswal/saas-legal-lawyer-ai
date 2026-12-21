@@ -23,9 +23,12 @@ describe('createAdminLaterClient', () => {
     await client.setOverride({ email: 'advocate@example.com', override: { draftsPerMonth: 3 }, idempotencyId: ID });
     await client.announce({ text: 'Office closed on Monday.', idempotencyId: ID });
     await client.setLimit?.({ limit: 'drafting', value: 20_000_000, idempotencyId: ID });
+    await client.pauseAll?.({ paused: true, idempotencyId: ID });
+    await client.setNote?.({ email: 'advocate@example.com', text: 'Delhi High Court, Court 32', idempotencyId: ID });
     const urls = fetchImpl.mock.calls.map((call) => (call as unknown[])[0]);
     expect(urls).toEqual([`${RELAY}/v1/admin/errors`, `${RELAY}/v1/admin/refusals`, `${RELAY}/v1/admin/set-override`,
-      `${RELAY}/v1/admin/announce`, `${RELAY}/v1/admin/set-limit`]);
+      `${RELAY}/v1/admin/announce`, `${RELAY}/v1/admin/set-limit`, `${RELAY}/v1/admin/pause-all`,
+      `${RELAY}/v1/admin/set-note`]);
     const init = (fetchImpl.mock.calls[0] as unknown[])[1] as RequestInit;
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('omit');

@@ -44,6 +44,11 @@ const describe = (row: AuditRow): string => {
         ? `changed the ${name} limit to ${minutesText(amount)} minutes`
         : `changed the ${name} limit to ${dollars(amount)}`;
     }
+    // PR 2a: pause all and the advocate note. The note text is never in the row, only the advocate's email.
+    case 'pause-all':
+      return row.paused === true ? 'paused all AI' : 'put the switches back as before the pause';
+    case 'set-note':
+      return `changed the note of ${who}`;
     default:
       // A row written by a newer relay with an action this build does not know: shown plainly, never left blank.
       return 'changed a setting';

@@ -11,16 +11,19 @@
 // `admin:announcement`        {text, id, until?}; missing = none                                (ledgerAdminLater.ts, AL-3)
 // `admin:sharedLimits`        StoredSharedLimits (drafting?, ik?, dictation?); missing = LIMITS_JSON rules
 //                             (ledgerShared.ts, S1; written by ledgerAdminLimits.ts, S4)
+// `admin:pauseBefore`         PauseFlags as they stood before "Pause all AI"; missing = nothing to put back
+//                             (ledgerAdminPauseAll.ts; a single pause switch deletes it, ledgerAdmin.ts)
+// `advocateNote:<email>`      string that passed noteText; missing = none  (ledgerAdminNote.ts; a remove deletes it)
 // A stored value of the wrong shape makes a claim or an admin op throw and write nothing (as ledgerBonus.ts); the
 // tally op instead overwrites an unreadable counter with a fresh one (a lost count never blocks a request).
 import type { Limits, MonthKey } from '@arzi/core/types'
 import type { ErrorCode } from '@arzi/core/api'
 import type { DictationLimits } from '@arzi/core/apiDictation'
-import type { AdminRefusalsResponse, ErrorDay, LimitOverride, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
+import type { AdminRefusalsResponse, AdvocateNote, ErrorDay, LimitOverride, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
 import type { SharedLimitName, SharedLimitState, StoredSharedLimits } from '@arzi/core/apiAdminLimits'
 import type { AccountId } from './signatures'
 import type { AdminLimits, AdminRefused, AdminSessionClaim, AdvocateRef, Bonus, KvStep } from './signaturesAdmin'
-import type { AdminActResponse } from '@arzi/core/apiAdmin'
+import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
 
 // ---- ledgerOverride.ts (AL-1) -----------------------------------------------------------------------------------
 
@@ -90,17 +93,28 @@ export type AdminLaterAct =
    *  null = back to the default. aboveOwnerAmount: only for ik, only `true`: the second confirmation. The month and
    *  day for the used amount are read from the op's nowMs, not from these AdminLimits. */
   | ({ act: 'setSharedLimit'; limit: SharedLimitName; value: number | null; aboveOwnerAmount: boolean } & AdminLimits)
+  /** pause-all (ledgerAdminPauseAll.ts): true pauses all three services, false puts them back as they stood. */
+  | { act: 'pauseAll'; paused: boolean }
+  /** set-note (ledgerAdminNote.ts): text already passed noteText; '' removes the note. */
+  | { act: 'setNote'; email: string; text: string }
 /** Audit rows for the new acts use AuditRow with action 'set-override' (email set, amount null), 'announce'
  *  (email, service, kind and paused null: the text itself is not copied into the audit; amount holds the end instant
  *  when an end date was set, else null) or 'set-limit' (email, kind and paused null; service = the limit name;
  *  amount = the new effective value). */
-export type AdminLaterAuditAction = 'set-override' | 'announce' | 'set-limit'
+export type AdminLaterAuditAction = 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
 
 /** ledgerAdminLimits.ts (S4): the value checks and the writes of the setSharedLimit act. `writes` already holds the
  *  gate's and the rate check's writes; a refusal returns an empty writes map (nothing stored, not even a rate count). */
 export type ApplySetSharedLimit = (values: ReadonlyMap<string, unknown>,
   act: Extract<AdminLaterAct, { act: 'setSharedLimit' }>, op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>,
   writes: Map<string, unknown>) => { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
+/** ledgerAdminPauseAll.ts and ledgerAdminNote.ts: same rules as ApplySetSharedLimit. */
+export type ApplyPauseAll = (values: ReadonlyMap<string, unknown>, act: Extract<AdminLaterAct, { act: 'pauseAll' }>,
+  op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>, writes: Map<string, unknown>) =>
+  { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
+export type ApplySetNote = (values: ReadonlyMap<string, unknown>, act: Extract<AdminLaterAct, { act: 'setNote' }>,
+  op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>, writes: Map<string, unknown>) =>
+  { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
 /** The keys the setSharedLimit act reads besides the gate's, the done key and auditSeq: `admin:sharedLimits` and
  *  the month's spend / ikSpend + ikAccounts / the day's dictation total. */
 export type SharedLimitActKeys = (act: Extract<AdminLaterAct, { act: 'setSharedLimit' }>, nowMs: number) => string[]
@@ -117,7 +131,7 @@ export interface AdminLaterResults {
   adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] }; pinnedNow?: boolean } | AdminRefused
   /** value: for set-limit, the SharedLimitState objects { value, stored } (never a bare number, risk R1). */
   adminLaterAct: {
-    ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState>; kvStep: KvStep; pinnedNow?: boolean
+    ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote>; kvStep: KvStep; pinnedNow?: boolean
   } | AdminRefused
   noteOutcome: null
   /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). shared:

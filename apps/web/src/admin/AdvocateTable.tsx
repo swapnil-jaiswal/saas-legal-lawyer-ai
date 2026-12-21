@@ -68,12 +68,14 @@ export const sortAdvocates = (rows: readonly AdvocateRow[]): AdvocateRow[] =>
     return 0;
   });
 
+/** Finds by email or by the admin's note, ignoring case. */
 export const filterAdvocates = (rows: readonly AdvocateRow[], query: string, blockedOnly: boolean): AdvocateRow[] => {
   const needle = query.trim().toLowerCase();
   return rows.filter((row) => {
     if (blockedOnly && !isBlocked(row)) return false;
-    if (needle !== '' && !row.email.toLowerCase().includes(needle)) return false;
-    return true;
+    if (needle === '') return true;
+    if (row.email.toLowerCase().includes(needle)) return true;
+    return row.note !== undefined && row.note.toLowerCase().includes(needle);
   });
 };
 
@@ -118,6 +120,10 @@ export const AdvocateTable: FC<AdvocateTableProps> = ({
                   <button type="button" className="admin-advocates__open" onClick={() => onSelect(row.email)}>
                     {row.email}
                   </button>
+                  {row.note !== undefined && row.note !== '' ? (
+                    // PR 2a: the admin's note under the email, one cut line; the full text is in the title.
+                    <span className="admin-advocates__note" title={row.note}>{row.note}</span>
+                  ) : null}
                 </td>
                 <td>{accessText(row)}</td>
                 <td>{limitText(nearestLimit(row.counts))}</td>

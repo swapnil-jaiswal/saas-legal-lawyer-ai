@@ -6,6 +6,7 @@ import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
 import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
+import { noteText } from '@arzi/core/adminNote';
 import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps } from '../contractAdminLater';
@@ -16,7 +17,18 @@ import {
   actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix, type ActFailure,
 } from './adminAct';
 import { OverrideForm } from './OverrideForm';
+import { NoteField } from './NoteField';
 import { RefusalHistory } from './RefusalHistory';
+
+/** A short fingerprint of the note text (FNV-1a over whole code points), so a pending key never holds the text. */
+const noteDigest = (text: string): string => {
+  let h = 0x811c9dc5;
+  for (const ch of text) {
+    h ^= ch.codePointAt(0) ?? 0;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+};
 
 export interface AdvocateDrawerProps {
   /** The advocate shown; null keeps the drawer shut. */
@@ -132,6 +144,43 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (email !== '') void loadLater(email);
     onChanged();
   }, [email, loadLater, onChanged]);
+
+  // PR 2a: the advocate's note. Like saveLimit and pause: one id per change, kept only while its answer is unknown.
+  // The note text passed noteText before it is sent; the pending key holds only a fingerprint, never the text.
+  const saveNote = useCallback(async (
+    text: string, retry = false,
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (email === '' || laterClient === undefined || laterClient.setNote === undefined) {
+      return { ok: false, message: 'This page is not available.' };
+    }
+    const clean = noteText(text);
+    if (clean === null) return { ok: false, message: 'Plain text on one line, no links, at most 120 characters.' };
+    const key = `note|${email}|${[...clean].length}|${noteDigest(clean)}`;
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
+    let id = retry ? pending.get(key) : null;
+    if (id === null) {
+      id = newId();
+      pending.keep(key, id);
+    }
+    const answer = await laterClient.setNote({ email, text: clean, idempotencyId: id });
+    if (answer.ok) {
+      pending.settle(key);
+      reloadLater();
+      return { ok: true };
+    }
+    if (answer.kind === 'gone') {
+      pending.settle(key);
+      setLaterError('This page is not available.');
+      return { ok: false, message: 'This page is not available.' };
+    }
+    const keep = answer.kind === 'network'
+      || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+    if (!keep) pending.settle(key);
+    return {
+      ok: false,
+      message: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
+    };
+  }, [email, laterClient, newId, pending, reloadLater]);
 
   const amount = useMemo(() => okayAmount(amountText), [amountText]);
   const amountOk = Number.isSafeInteger(amount) && amount > 0;
@@ -301,6 +350,13 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
             ))}
           </dl>
         </section>
+
+        {laterClient?.setNote !== undefined ? (
+          <section aria-labelledby="admin-note-title" className="admin-note-field">
+            <h3 id="admin-note-title">Advocate note</h3>
+            <NoteField key={email} note={row.note ?? ''} onSave={saveNote} />
+          </section>
+        ) : null}
 
         <section aria-labelledby="admin-give-extra">
           <h3 id="admin-give-extra">Give extra</h3>

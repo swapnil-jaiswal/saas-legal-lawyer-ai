@@ -5,13 +5,14 @@
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
 import { announcementText } from '@arzi/core/announcement'
+import { noteText } from '@arzi/core/adminNote'
 import { OVERRIDE_FIELDS } from '@arzi/core/apiAdminLater'
 import { SHARED_LIMIT_NAMES } from '@arzi/core/apiAdminLimits'
 import type { AdminSetLimitResponse, SharedLimitName } from '@arzi/core/apiAdminLimits'
-import type { AdminActResponse } from '@arzi/core/apiAdmin'
+import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
 import type {
-  AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminRefusalsResponse, AdminSetOverrideResponse,
-  LimitOverride,
+  AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminPauseAllResponse, AdminRefusalsResponse,
+  AdminSetNoteResponse, AdminSetOverrideResponse, AdvocateNote, LimitOverride,
 } from '@arzi/core/apiAdminLater'
 import type { Env } from '../env'
 import type { AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
@@ -29,13 +30,18 @@ import {
  *  idempotencyId a UUID. set-limit {limit, value, idempotencyId} (aboveOwnerAmount: true only, and only for ik):
  *  limit one of the three shared limit names, value null (back to the default) or a non-negative safe integer in
  *  the limit's own unit (micro-USD for drafting and ik, seconds for dictation). Whether the value is below what is
- *  used, above the highest or needs the second confirmation is checked by the ledger. */
+ *  used, above the highest or needs the second confirmation is checked by the ledger. pause-all {paused, idempotencyId}
+ *  with paused a boolean; whether anything is remembered for a resume is checked by the ledger. set-note {email, text,
+ *  idempotencyId} with text passing noteText (packages/core/src/adminNote.ts, which also trims it; '' removes the
+ *  note); the email must have a bound account, checked here as set-override does. */
 export type LaterBody =
   | { path: 'refusals'; email: string }
   | { path: 'errors' }
   | { path: 'set-override'; email: string; override: LimitOverride; idempotencyId: string }
   | { path: 'announce'; text: string; idempotencyId: string; until?: number }
   | { path: 'set-limit'; limit: SharedLimitName; value: number | null; idempotencyId: string; aboveOwnerAmount?: true }
+  | { path: 'pause-all'; paused: boolean; idempotencyId: string }
+  | { path: 'set-note'; email: string; text: string; idempotencyId: string }
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
 function overrideOf(value: unknown): LimitOverride | null {
@@ -104,8 +110,28 @@ export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody |
       if (body.aboveOwnerAmount !== true || limit !== 'ik') return null
       return { path: 'set-limit', limit, value, idempotencyId, aboveOwnerAmount: true }
     }
+    case 'pause-all': {
+      if (!hasExactKeys(body, ['paused', 'idempotencyId'])) return null
+      const idempotencyId = idOf(body.idempotencyId)
+      if (typeof body.paused !== 'boolean' || idempotencyId === null) return null
+      return { path: 'pause-all', paused: body.paused, idempotencyId }
+    }
+    case 'set-note': {
+      if (!hasExactKeys(body, ['email', 'text', 'idempotencyId'])) return null
+      const email = emailOf(body.email)
+      const idempotencyId = idOf(body.idempotencyId)
+      if (email === null || idempotencyId === null || typeof body.text !== 'string') return null
+      // The one check the relay and the site share: one plain line, no link or markup, at most NOTE_MAX_CHARS.
+      const text = noteText(body.text)
+      if (text === null) return null
+      return { path: 'set-note', email, text, idempotencyId }
+    }
   }
 }
+
+/** The only answer a refused resume gives (bad_request from the ledger for a pause-all false with nothing remembered).
+ *  Said for this act alone: every other bad_request keeps v1's fixed text. */
+const NOTHING_TO_RESTORE = 'Nothing to put back. Use the three switches one by one.'
 
 /** After v1's gate: refusals and errors are reads (adminLaterRead), set-override and announce are acts
  *  (adminLaterAct) with v1's body hash, idempotency and refusal mapping (no_session 404, rate_limited 429,
@@ -189,6 +215,18 @@ export async function handleAdminLater(
       act: 'setSharedLimit', limit: parsed.limit, value: parsed.value,
       aboveOwnerAmount: parsed.aboveOwnerAmount === true, ...limits,
     }
+  } else if (parsed.path === 'pause-all') {
+    act = { act: 'pauseAll', paused: parsed.paused }
+  } else if (parsed.path === 'set-note') {
+    // A note hangs on the address: anyone on the allow list, also before their first sign-in.
+    let advocate: AdvocateRef
+    try {
+      advocate = await advocateRef(deps.kv, parsed.email)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
+    act = { act: 'setNote', email: parsed.email, text: parsed.text }
   } else {
     act = parsed.until === undefined
       ? { act: 'announce', text: parsed.text }
@@ -198,11 +236,19 @@ export async function handleAdminLater(
   try {
     const hash = await bodyHashOf(deps, path, body as Record<string, unknown>)
     const answer = await ledger.act(session, nowMs, parsed.idempotencyId, act, hash)
-    if (!answer.ok) return refused(answer.reason)
+    if (!answer.ok) {
+      // A resume with nothing remembered is the ledger's bad_request; only this act says what to do instead.
+      if (answer.reason === 'bad_request' && parsed.path === 'pause-all' && !parsed.paused) {
+        return fail('bad_request', NOTHING_TO_RESTORE)
+      }
+      return refused(answer.reason)
+    }
     await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
-    const value = answer.value as AdminActResponse<LimitOverride | string>
+    const value = answer.value as AdminActResponse<LimitOverride | string | PauseFlags | AdvocateNote>
     if (parsed.path === 'set-override') return deps.respond(200, value as AdminSetOverrideResponse)
     if (parsed.path === 'set-limit') return deps.respond(200, value as unknown as AdminSetLimitResponse)
+    if (parsed.path === 'pause-all') return deps.respond(200, value as AdminPauseAllResponse)
+    if (parsed.path === 'set-note') return deps.respond(200, value as AdminSetNoteResponse)
     return deps.respond(200, value as AdminAnnounceResponse)
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)

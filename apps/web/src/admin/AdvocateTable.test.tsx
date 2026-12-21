@@ -107,6 +107,31 @@ describe('AdvocateTable: order and filters', () => {
   });
 });
 
+describe('AdvocateTable: the advocate note', () => {
+  const noted: AdvocateRow[] = [
+    { ...row(('noted' + '@' + 'example.com'), { bound: true }), note: 'Delhi High Court, Court 32' },
+    row(('plain' + '@' + 'example.com'), { bound: true }),
+  ];
+
+  it('shows the note under the email, in one cut line with the full text in the title', () => {
+    render(<AdvocateTable rows={noted} onSelect={() => undefined} />);
+    const emailCell = cell(1, 0);
+    const note = within(emailCell).getByText('Delhi High Court, Court 32');
+    expect(note).toHaveClass('admin-advocates__note');
+    expect(note).toHaveAttribute('title', 'Delhi High Court, Court 32');
+    // The plain row carries no note line at all.
+    expect(cell(2, 0).querySelector('.admin-advocates__note')).toBeNull();
+  });
+
+  it('finds an advocate by a word of the note, ignoring case', () => {
+    const { rerender } = render(<AdvocateTable rows={noted} query="cOurT 32" onSelect={() => undefined} />);
+    const shown = screen.getAllByRole('row').slice(1).map((_r, index) => cell(index + 1, 0).textContent);
+    expect(shown).toEqual([('noted' + '@' + 'example.com') + 'Delhi High Court, Court 32']);
+    rerender(<AdvocateTable rows={noted} query="chamber" onSelect={() => undefined} />);
+    expect(screen.getByText('No advocate matches.')).toBeInTheDocument();
+  });
+});
+
 describe('AdvocateTable: helpers', () => {
   it('says seconds when dictation is the nearest limit', () => {
     render(<AdvocateTable rows={[row(('amy' + '@' + 'example.com'), { dictation: [600, 1800] })]} onSelect={() => undefined} />);

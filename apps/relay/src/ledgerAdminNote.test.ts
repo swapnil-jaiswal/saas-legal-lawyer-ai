@@ -1,0 +1,235 @@
+// Admin page: the setNote act of the one ledger object, pure (applyAdminLaterOp over a Map). Made-up data only.
+// The real ledgerAdminGate.ts, ledgerAdminLater.ts, ledgerAdminNote.ts and ledgerAdminLimits.ts are tested here.
+import { describe, expect, it } from 'vitest'
+import { NOTE_MAX_CHARS } from '@arzi/core/adminNote'
+import type { AdminSessionClaim } from './signaturesAdmin'
+import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
+import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
+import { noteKey, readNote } from './ledgerAdminNote'
+import { AUDIT_SEQ, adminDoneKey, adminRateKey, sweepAdmin } from './ledgerAdminGate'
+
+const NOW = Date.UTC(2030, 0, 15, 10, 0, 0)
+const MONTH = '2030-01'
+const DAY = '2030-01-15'
+const ACC = 'sub-1001'
+const EMAIL = ['advocate', 'example.com'].join('@')
+const ADMIN_EMAIL = ('admin' + '@' + 'example.com')
+const NOTE = 'District Court, Room 4'
+const session: AdminSessionClaim = {
+  email: ADMIN_EMAIL, sub: 'sub-admin', nonceHash: 'hash-1', tokenHash: 'token-1',
+  iatSec: Math.floor(NOW / 1000), expMs: NOW + 3_600_000, issuedAtMs: NOW, pinSub: false,
+}
+const ID = (n: number) => `2f2e2d2c-2b2a-4928-8726-2524232221${String(n).padStart(2, '0')}`
+
+function store(seed: Record<string, unknown> = {}) {
+  const data = new Map<string, unknown>(Object.entries(seed))
+  const run = <O extends AdminLaterOp>(op: O): AdminLaterResults[O['op']] => {
+    const first = new Map<string, unknown>()
+    for (const key of adminLaterKeys(op)) if (data.has(key)) first.set(key, data.get(key))
+    const values = new Map(first)
+    for (const key of adminLaterKeys(op, first)) if (data.has(key)) values.set(key, data.get(key))
+    const applied = applyAdminLaterOp(values, op)
+    for (const [key, value] of applied.writes) if (value === null) data.delete(key); else data.set(key, value)
+    return applied.result
+  }
+  const snapshot = () => JSON.stringify([...data].sort(([x], [y]) => (x < y ? -1 : 1)))
+  const auditRows = () => [...data].filter(([key]) => key.startsWith('audit:')).map(([, value]) => value) as
+    Record<string, unknown>[]
+  return { data, run, snapshot, auditRows }
+}
+
+const setNote = (idempotencyId: string, email: string, text: unknown, bodyHash = 'h-' + idempotencyId) => ({
+  op: 'adminLaterAct' as const, session, nowMs: NOW, idempotencyId, bodyHash,
+  act: { act: 'setNote' as const, email, text: text as string },
+}) as const
+
+describe('setNote', () => {
+  it('stores the trimmed note; the audit row and the done record carry no note text', () => {
+    const s = store()
+    expect(s.run(setNote(ID(1), EMAIL, `  ${NOTE}  `))).toEqual({
+      ok: true, kvStep: null,
+      value: { result: 'applied', before: { text: '' }, after: { text: NOTE } },
+    })
+    expect(s.data.get(noteKey(EMAIL))).toBe(NOTE)
+    const rows = s.auditRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      action: 'set-note', by: ADMIN_EMAIL, email: EMAIL, service: null, kind: null, amount: null, paused: null,
+      outcome: 'applied',
+    })
+    expect(JSON.stringify(rows)).not.toContain(NOTE)
+    const done = s.data.get(adminDoneKey(ID(1)))
+    expect(done).toMatchObject({
+      op: 'setNote', kvStep: null, outcome: 'applied', atMs: NOW, bodyHash: 'h-' + ID(1),
+      response: { result: 'applied', before: { text: '' }, after: { text: '' } },
+    })
+    expect(JSON.stringify(done)).not.toContain(NOTE)
+    // The text sits under the one note key only: not in the rate, nonce or audit values.
+    const holders = [...s.data].filter(([, value]) => JSON.stringify(value).includes(NOTE)).map(([key]) => key)
+    expect(holders).toEqual([noteKey(EMAIL)])
+    // /v1/me's one call carries no note.
+    const me = s.run({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY })
+    expect(JSON.stringify(me)).not.toContain(NOTE)
+    expect('note' in me).toBe(false)
+  })
+
+  it('uses the lowercase key and audit email whatever case the email arrives in', () => {
+    const s = store()
+    expect(s.run(setNote(ID(1), ['ADVOCATE', 'EXAMPLE.COM'].join('@'), NOTE))).toMatchObject({ ok: true })
+    expect(s.data.get(['advocateNote:advocate', 'example.com'].join('@'))).toBe(NOTE)
+    expect(s.data.has(noteKey(['ADVOCATE', 'EXAMPLE.COM'].join('@')))).toBe(true)
+    expect(s.auditRows()[0]).toMatchObject({ action: 'set-note', email: EMAIL })
+    expect(readNote(new Map(s.data), ['ADVOCATE', 'EXAMPLE.COM'].join('@'))).toBe(NOTE)
+  })
+
+  it('a repeat answers the stored empty notes, not the text, and writes nothing; another body is bad_request', () => {
+    const s = store()
+    s.run(setNote(ID(1), EMAIL, NOTE))
+    const after = s.snapshot()
+    expect(s.data.get(adminRateKey('sub-admin', '2030-01-15T10'))).toBe(1)
+    expect(s.run(setNote(ID(1), EMAIL, NOTE))).toEqual({
+      ok: true, kvStep: null,
+      value: { result: 'repeat', before: { text: '' }, after: { text: '' } },
+    })
+    expect(s.snapshot()).toBe(after)
+    expect(s.auditRows()).toHaveLength(1)
+    expect(s.data.get(adminRateKey('sub-admin', '2030-01-15T10'))).toBe(1)
+    // Same id, other body: bad_request and nothing written.
+    expect(s.run(setNote(ID(1), EMAIL, 'Another note', 'h-other'))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(after)
+  })
+
+  it('a repeat of a removed note answers the stored empty notes too', () => {
+    const s = store({ [noteKey(EMAIL)]: NOTE })
+    expect(s.run(setNote(ID(1), EMAIL, ''))).toEqual({
+      ok: true, kvStep: null,
+      value: { result: 'applied', before: { text: NOTE }, after: { text: '' } },
+    })
+    const after = s.snapshot()
+    expect(s.run(setNote(ID(1), EMAIL, ''))).toEqual({
+      ok: true, kvStep: null,
+      value: { result: 'repeat', before: { text: '' }, after: { text: '' } },
+    })
+    expect(s.snapshot()).toBe(after)
+    expect(s.data.has(noteKey(EMAIL))).toBe(false)
+  })
+
+  it('removing with empty text deletes the key; before holds the stored note, after is empty', () => {
+    const s = store({ [noteKey(EMAIL)]: NOTE })
+    expect(s.run(setNote(ID(1), EMAIL, ''))).toMatchObject({
+      ok: true, value: { result: 'applied', before: { text: NOTE }, after: { text: '' } },
+    })
+    expect(s.data.has(noteKey(EMAIL))).toBe(false)
+    expect(s.auditRows()[0]).toMatchObject({ action: 'set-note', email: EMAIL, service: null, amount: null })
+    expect(JSON.stringify(s.auditRows())).not.toContain(NOTE)
+    expect(JSON.stringify(s.data.get(adminDoneKey(ID(1))))).not.toContain(NOTE)
+    // Whitespace only is '' after noteText: it removes too.
+    const blank = store({ [noteKey(EMAIL)]: NOTE })
+    expect(blank.run(setNote(ID(2), EMAIL, '   '))).toMatchObject({
+      ok: true, value: { result: 'applied', before: { text: NOTE }, after: { text: '' } },
+    })
+    expect(blank.data.has(noteKey(EMAIL))).toBe(false)
+    // Removing when there is none is applied with empty before and after.
+    const none = store()
+    expect(none.run(setNote(ID(3), EMAIL, ''))).toMatchObject({
+      ok: true, value: { result: 'applied', before: { text: '' }, after: { text: '' } },
+    })
+    expect(none.data.has(noteKey(EMAIL))).toBe(false)
+  })
+
+  it('a text that fails noteText is bad_request and nothing is written', () => {
+    const s = store({ [noteKey(EMAIL)]: NOTE })
+    const before = s.snapshot()
+    const bads: unknown[] = [
+      'a'.repeat(NOTE_MAX_CHARS + 1), 'https://example.com', 'www.example.com', 'one\ntwo', '<b>x</b>', 5, null,
+    ]
+    for (const [i, bad] of bads.entries()) {
+      expect(s.run(setNote(ID(10 + i), EMAIL, bad))).toEqual({ ok: false, reason: 'bad_request' })
+    }
+    expect(s.snapshot()).toBe(before)
+    expect(s.auditRows()).toHaveLength(0)
+    expect(s.data.has(adminDoneKey(ID(10)))).toBe(false)
+    expect(s.data.has(adminRateKey('sub-admin', '2030-01-15T10'))).toBe(false)
+    // The longest allowed passes.
+    expect(s.run(setNote(ID(30), EMAIL, 'a'.repeat(NOTE_MAX_CHARS)))).toMatchObject({
+      ok: true, value: { after: { text: 'a'.repeat(NOTE_MAX_CHARS) } },
+    })
+  })
+
+  it('a bad email is bad_request and nothing is written', () => {
+    const s = store()
+    const before = s.snapshot()
+    expect(s.run(setNote(ID(1), '', NOTE))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.run(setNote(ID(2), ['advocate:1', 'example.com'].join('@'), NOTE))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.run(setNote(ID(3), 42 as unknown as string, NOTE))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+  })
+
+  it('a damaged stored note reads as none and never blocks a page; the next good note replaces it', () => {
+    for (const bad of [42, { text: NOTE }, ['x'], 'https://example.com', 'one\ntwo']) {
+      const values = new Map<string, unknown>([[noteKey(EMAIL), bad]])
+      expect(readNote(values, EMAIL)).toBe('')
+    }
+    const s = store({ [noteKey(EMAIL)]: 42 })
+    expect(s.run(setNote(ID(1), EMAIL, NOTE))).toMatchObject({
+      ok: true, value: { result: 'applied', before: { text: '' }, after: { text: NOTE } },
+    })
+    expect(s.data.get(noteKey(EMAIL))).toBe(NOTE)
+  })
+
+  it('a v1 done record under the same id is bad_request and nothing is written', () => {
+    const s = store({
+      [noteKey(EMAIL)]: NOTE,
+      [adminDoneKey(ID(9))]: {
+        response: { result: 'applied', before: false, after: true }, kvStep: null, outcome: 'applied', atMs: NOW,
+        bodyHash: 'h',
+      },
+    })
+    const before = s.snapshot()
+    expect(s.run(setNote(ID(9), EMAIL, 'Another note'))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+  })
+
+  it('a done record of another later act under the same id is bad_request too', () => {
+    const s = store({
+      [adminDoneKey(ID(10))]: {
+        op: 'pauseAll', response: { result: 'applied', before: { drafting: true, ik: true, dictation: true },
+          after: { drafting: true, ik: true, dictation: true } }, kvStep: null, outcome: 'applied', atMs: NOW,
+        bodyHash: 'h',
+      },
+    })
+    const before = s.snapshot()
+    expect(s.run(setNote(ID(10), EMAIL, NOTE))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+  })
+
+  it('one atomic write set: the note, the audit row and the done record go out together', () => {
+    const applied = applyAdminLaterOp(new Map(), setNote(ID(1), EMAIL, NOTE))
+    expect(applied.result.ok).toBe(true)
+    const writes = applied.writes
+    expect(writes.get(noteKey(EMAIL))).toBe(NOTE)
+    expect(writes.get(adminDoneKey(ID(1)))).toMatchObject({ op: 'setNote' })
+    expect(writes.get(AUDIT_SEQ)).toBe(1)
+    expect(writes.get('audit:2030-01:1')).toMatchObject({
+      action: 'set-note', email: EMAIL, service: null, amount: null, paused: null,
+    })
+    expect(JSON.stringify(writes.get('audit:2030-01:1'))).not.toContain(NOTE)
+    expect(JSON.stringify(writes.get(adminDoneKey(ID(1))))).not.toContain(NOTE)
+    expect(writes.has(adminRateKey('sub-admin', '2030-01-15T10'))).toBe(true)
+  })
+
+  it('the act reads its note key', () => {
+    const keys = adminLaterKeys(setNote(ID(1), ['ADVOCATE', 'EXAMPLE.COM'].join('@'), NOTE))
+    expect(keys).toContain(['advocateNote:advocate', 'example.com'].join('@'))
+  })
+
+  it('the daily sweep recognises a setNote done record', () => {
+    const record = {
+      op: 'setNote', response: { result: 'applied', before: { text: '' }, after: { text: '' } }, kvStep: null,
+      outcome: 'applied', atMs: NOW, bodyHash: 'h',
+    }
+    const key = adminDoneKey(ID(1))
+    expect(sweepAdmin(new Map([[key, record]]), Date.UTC(2031, 0, 15)).get(key)).toBeNull()
+    expect(sweepAdmin(new Map([[key, record]]), Date.UTC(2030, 10, 15)).has(key)).toBe(false)
+  })
+})

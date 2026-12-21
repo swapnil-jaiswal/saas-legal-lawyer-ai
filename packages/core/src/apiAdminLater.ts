@@ -6,13 +6,13 @@
 // change is audited in the same transaction; no answer carries a matter id, a document id, a grant, a token or any
 // draft or client text. Refusal history and error counts hold a code and a count only.
 
-import type { AdminIdempotent, AdminActResponse } from './apiAdmin'
+import type { AdminActResponse, AdminIdempotent, PauseFlags } from './apiAdmin'
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from './apiAdminLimits'
 import type { ErrorCode } from './api'
 import { INDIA_OFFSET_MS, indiaDayOf } from './indiaTime'
 
 /** The new paths after ADMIN_PREFIX, POST JSON like v1. AL-4 adds them to the route's list. */
-export type AdminLaterPath = 'refusals' | 'errors' | 'set-override' | 'announce' | 'set-limit'
+export type AdminLaterPath = 'refusals' | 'errors' | 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
 
 // ---- (3) persistent per-account limit overrides ----------------------------------------------------------------
 
@@ -140,11 +140,25 @@ export type AdminAnnounceResponse = AdminActResponse<string>
 // is on, and the request time is before `until` (or no end date was set); id is a short hash of the text, so a
 // dismissal (kept per account in localStorage) ends when the text changes.
 
+// ---- pause all and the advocate note ----------------------------------------------------------------------------
+
+/** POST /v1/admin/pause-all. true: pauses drafting, Indian Kanoon and dictation in one step and remembers how the three
+ *  switches stood. false: puts them back as they stood; with nothing remembered it is 400 bad_request. before and after
+ *  are the three switches. */
+export interface AdminPauseAllRequest extends AdminIdempotent { paused: boolean }
+export type AdminPauseAllResponse = AdminActResponse<PauseFlags>
+/** POST /v1/admin/set-note. text: noteText (adminNote.ts), '' removes the note. The email must be on the allow list. */
+export interface AdminSetNoteRequest extends AdminIdempotent { email: string; text: string }
+export interface AdvocateNote { text: string }
+export type AdminSetNoteResponse = AdminActResponse<AdvocateNote>
+
 export interface AdminLaterRequests {
   'refusals': AdminRefusalsRequest; 'errors': AdminErrorsRequest; 'set-override': AdminSetOverrideRequest
   'announce': AdminAnnounceRequest; 'set-limit': AdminSetLimitRequest
+  'pause-all': AdminPauseAllRequest; 'set-note': AdminSetNoteRequest
 }
 export interface AdminLaterResponses {
   'refusals': AdminRefusalsResponse; 'errors': AdminErrorsResponse; 'set-override': AdminSetOverrideResponse
   'announce': AdminAnnounceResponse; 'set-limit': AdminSetLimitResponse
+  'pause-all': AdminPauseAllResponse; 'set-note': AdminSetNoteResponse
 }
