@@ -27,6 +27,7 @@ import type { SharedLimitState } from '@arzi/core/apiAdminLimits'
 import { monthKey } from '@arzi/core/quota'
 import { isAmount, unreadable } from './ledger'
 import { PAUSE_KEY, bonusKey, dictationBonusKey, readBonus } from './ledgerBonus'
+import { readSpend, spendReadKeys } from './ledgerAdminSpend'
 import {
   DONE_BODY_HASH_UNKNOWN,
   adminDoneKey,
@@ -184,6 +185,13 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
     const value: AdminErrorsResponse = {
       days: readErrorDays(values, op.nowMs), announcement: storedAnnouncement(values),
     }
+    return stampPinned(
+      { result: { ok: true, value }, writes: new Map(gate.writes) },
+      gate.writes, op.session.email,
+    )
+  }
+  if (read.view === 'spend') {
+    const value = readSpend(values, { month: read.month, advocates: read.advocates, nowMs: op.nowMs })
     return stampPinned(
       { result: { ok: true, value }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
@@ -393,7 +401,9 @@ function firstPassSeq(first: ReadonlyMap<string, unknown>): number | null {
 export const adminLaterKeys: AdminLaterKeys = (op, first) => {
   if (op.op === 'adminLaterRead') {
     const keys = gateKeys(op.session, op.nowMs, 'read')
-    if (op.read.view === 'refusals') {
+    if (op.read.view === 'spend') {
+      keys.push(...spendReadKeys({ month: op.read.month, advocates: op.read.advocates, nowMs: op.nowMs }))
+    } else if (op.read.view === 'refusals') {
       const account = op.read.advocate.account
       if (account !== null) keys.push(...refusalDayKeys(account, op.nowMs), overrideKey(account))
     } else {
