@@ -1,0 +1,59 @@
+/* Requests for more: a plain list of cards that wraps on a narrow screen without scrolling sideways. */
+.admin-more-requests {
+  margin: 16px 0;
+}
+
+.admin-more-requests__list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-more-requests__row {
+  padding: 12px;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2ddd2);
+  border-radius: var(--radius, 6px);
+  overflow-wrap: anywhere;
+}
+
+.admin-more-requests__email {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.admin-more-requests__asked,
+.admin-more-requests__usage,
+.admin-more-requests__reached {
+  margin: 4px 0;
+  color: var(--ink-soft, #4a5160);
+}
+
+.admin-more-requests__note {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+
+.admin-more-requests__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.admin-more-requests__actions .admin-btn {
+  min-height: 44px;
+}
+
+.admin-more-requests__row .admin-confirm {
+  margin-top: 10px;
+}
+
+@media (max-width: 480px) {
+  .admin-more-requests__actions .admin-btn {
+    flex: 1 1 auto;
+  }
+}
