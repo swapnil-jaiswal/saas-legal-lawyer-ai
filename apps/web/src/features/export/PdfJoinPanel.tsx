@@ -15,7 +15,7 @@ import type {
 } from '@arzi/core/pdfJoinFormat';
 import { FILING_LIMITS, MAIN_PART_KEY, NUMBER_PLACES, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat';
 import { applicationOfPlanRow, defaultFilingSettings, moveFilingPart, parseFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan';
-import { impugnedAnnexuresOf, listedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
+import { impugnedAnnexuresOf, orderedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
 import { checkFiling, finishedOverLimit, impugnedElsewhereOf, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
 import type { PdfJoinPanelProps } from '../../contractS3B';
 import { readSource } from '../../export/pdfRead';

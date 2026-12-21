@@ -48,6 +48,8 @@ Where an example fills a name or a count into a message the app builds, the page
 26. [Page margins](26-page-margins.md): the four fields, the range, the comma and the reset.
 27. [Legal (F.S.) paper](27-legal-paper.md): the default paper, A4 and the choice for a new draft.
 28. [One PDF per application](28-one-pdf-per-application.md): the switch, Filed with and choosing the files.
+29. [The injunction application for a suit](29-injunction-application.md): the questions, the four tests, the affidavit and the blocks on download.
+30. [Typing Hindi with Shusha keys](30-shusha-keys.md): the switch, the shortcut, the comma and full stop keys, pasting and the key chart.
 
 ## The open points
 
