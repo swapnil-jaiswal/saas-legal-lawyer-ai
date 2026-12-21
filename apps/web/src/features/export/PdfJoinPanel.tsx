@@ -220,6 +220,14 @@ const NumberBox = ({ id, words, value, limits, emptyMeans, disabled, onValue }: 
  * The whole panel is a region named by pdf_join.open, whose button carries aria-expanded. Nothing is read and no
  * pdf-lib or pdfjs code is loaded while the panel is closed or before a file is chosen.
  */
+/** An application's name on the screen: its own words, else the document type's title. The main part is the petition. */
+const applicationTitleOf = (t: PdfJoinPanelProps['t'], id: string): string => {
+  if (id === MAIN_PART_KEY) return t('pdf_join.main_petition');
+  const own = `pdf_join.application.${id}`;
+  const text = t(own);
+  return text === own ? t(`doctype.title.${id}`) : text;
+};
+
 interface Refusal {
   refused: string;
   kept: string;
@@ -315,12 +323,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   // draft), whichever export document is selected; AnnexureList reads the same function with the same draft type.
   const annexureApplicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
   const annexureDefaultApplication = defaultApplicationFor(docType);
-  const applicationLabel = (id: string): string => {
-    if (id === MAIN_PART_KEY) return t('pdf_join.main_petition');
-    const own = `pdf_join.application.${id}`;
-    const text = t(own);
-    return text === own ? t(`doctype.title.${id}`) : text;
-  };
+  const applicationLabel = (id: string): string => applicationTitleOf(t, id);
 
   const deviceInUse: DeviceClass = device ?? deviceFromWindow();
 
@@ -365,7 +368,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       const paperFacts = facts[principalKey(application)];
       if (paperFacts === undefined) continue;
       rows.push({
-        key: principalKey(application), kind: 'main', label: null, title: applicationLabel(application), annexureId: null,
+        key: principalKey(application), kind: 'main', label: null, title: applicationTitleOf(t, application), annexureId: null,
         application, pages: paperFacts.pages, bytes: paperFacts.bytes,
       });
     }
@@ -379,7 +382,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       });
     }
     return rows;
-  }, [facts, ordered, draftTitle, mainApplication, docType, paperApplications]);
+  }, [facts, ordered, draftTitle, mainApplication, docType, paperApplications, t]);
 
   // The plan reads the order the panel shows, so the ticked paper is first in the file as well as on the screen.
   const planSettings = useMemo(() => ({ ...current, order: ordered.map((annexure) => annexure.id) }), [current, ordered]);

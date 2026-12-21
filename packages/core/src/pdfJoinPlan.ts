@@ -276,7 +276,8 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
   for (const row of givenRows) {
     if (!isRecord(row) || !isPrincipalRow(row)) continue
     const application = applicationOf(row.application, '')
-    if (application === '' || application === mainApplication || paperOf.has(application)) continue
+    if (application === '' || application === mainApplication || GUARDED_KEYS.has(application)
+      || paperOf.has(application)) continue
     paperOf.set(application, row)
   }
 
