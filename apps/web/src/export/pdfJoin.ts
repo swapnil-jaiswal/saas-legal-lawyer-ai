@@ -7,7 +7,7 @@
 // Every refusal is a plain Error with words about the filing only: never a page, a label or a name of the advocate's
 // file. Nothing is written until the whole filing has been built in memory, so a refusal never leaves a half file.
 import type { FilingSettings, JoinOutput, JoinPart, JoinPdfsFn } from '@arzi/core/pdfJoinFormat'
-import { FILING_LIMITS, MAIN_PART_KEY } from '@arzi/core/pdfJoinFormat'
+import { FILING_LIMITS, MAIN_PART_KEY, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat'
 import type { PDFDocument, PDFFont, PDFImage, PDFObject, PDFPage, PDFRef } from 'pdf-lib'
 
 type PdfLib = typeof import('pdf-lib')
@@ -219,7 +219,8 @@ const placePart = async (pdfLib: PdfLib, target: PDFDocument, entry: FiledPart):
  * no bookmark rather than a made-up title.
  */
 const bookmarkTitleOf = (part: JoinPart, mainTitle: string): string => {
-  if (part.kind === 'main') return oneLine(mainTitle)
+  // The petition's file is named by the draft; a principal paper is named by its own title, the application's name.
+  if (part.kind === 'main' && !part.key.startsWith(PRINCIPAL_PAPER_PREFIX)) return oneLine(mainTitle)
   const label = oneLine(part.label ?? '')
   const own = oneLine(part.title ?? '')
   if (label.length > 0 && own.length > 0) return `${label} ${own}`
