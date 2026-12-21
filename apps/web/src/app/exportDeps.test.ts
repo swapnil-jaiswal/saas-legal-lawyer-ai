@@ -347,7 +347,9 @@ describe('exportDeps: createExportDeps with the real runExport', () => {
     const m = matter({ sections: { ...matter().sections, affidavit: section('affidavit', [para('af1', 'Invented oath.', null)]) } });
     const out = await runExport(exportInput(t, m, { importPending: true }), createExportDeps(fb.browser));
     expect(out.ok).toBe(false);
-    expect(out.ok ? [] : out.blockedBy).toEqual(['sworn_basis', 'import_pending']);
+    // The affidavit swears to nothing and prints no closing verification (the decided rule), and the import is
+    // pending: all three block.
+    expect(out.ok ? [] : out.blockedBy).toEqual(['sworn_basis', 'verification_missing', 'import_pending']);
     expect(fb.browser.click).not.toHaveBeenCalled();
   });
 
