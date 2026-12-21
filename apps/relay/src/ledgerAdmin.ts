@@ -43,6 +43,7 @@ import {
 } from './ledgerAdminGate'
 import { grantKey, sessionKey } from './grantOps'
 import { OVERRIDE_ACCOUNTS, applyOverride, overrideKey, readOverride, readOverrideAccounts } from './ledgerOverride'
+import { SHARED_LIMITS_KEY, readSharedLimits, sharedLimitInfo, withSharedLimits } from './ledgerShared'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
 import type {
   AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
@@ -53,7 +54,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const ALLOW_BUSY_MS = 60_000
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
-const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce']
+const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce', 'set-limit']
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -64,8 +65,8 @@ const isService = (value: unknown): value is AdminService =>
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value)
 
-/** The two acts whose done records ledgerAdminLater.ts writes; a record naming one of them is never a v1 record. */
-const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce']
+/** The acts whose done records ledgerAdminLater.ts writes; a record naming one of them is never a v1 record. */
+const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit']
 
 /** True when a stored `adminDone:<idempotencyId>` belongs to the later family (an act name of that family, or its
  *  string/object before/after shape). Fix round AF-3 (Opus L3 / DeepSeek LOW 2). */
@@ -142,9 +143,14 @@ function readAuditSeq(values: ReadonlyMap<string, unknown>): number {
   throw unreadable(AUDIT_SEQ)
 }
 
-function readAuditRow(raw: unknown, key: string): AuditRow {
+/**
+ * One audit row. null: an action this build does not know (a row a newer build wrote before a rollback, risk R2);
+ * the row is skipped and its other fields are not judged, because another build may shape them differently.
+ */
+function readAuditRow(raw: unknown, key: string): AuditRow | null {
   if (!isRecord(raw)) throw unreadable(key)
   const { id, atMs, by, action, outcome, email, service, kind, amount, paused } = raw
+  if (typeof action === 'string' && !isOneOf(ACTIONS, action)) return null
   if (typeof id !== 'string' || !isAmount(atMs) || typeof by !== 'string') throw unreadable(key)
   if (!isOneOf(ACTIONS, action) || !isOneOf(OUTCOMES, outcome)) throw unreadable(key)
   if (email !== null && typeof email !== 'string') throw unreadable(key)
@@ -155,18 +161,23 @@ function readAuditRow(raw: unknown, key: string): AuditRow {
   return { id, atMs, by, action, outcome, email, service, kind, amount, paused }
 }
 
-/** Every audit row the op was given, newest first (by seq). */
-function auditRows(values: ReadonlyMap<string, unknown>): { seq: number; row: AuditRow }[] {
-  const rows: { seq: number; row: AuditRow }[] = []
+/** Every audit row the op was given, newest first (by seq); row null is an unknown action, skipped when shown. */
+function auditEntries(values: ReadonlyMap<string, unknown>): { seq: number; row: AuditRow | null }[] {
+  const entries: { seq: number; row: AuditRow | null }[] = []
   for (const [key, raw] of values) {
     const match = /^audit:(\d{4}-\d{2}):(\d+)$/.exec(key)
     if (match === null) continue
     const seq = Number(match[2])
     if (!Number.isSafeInteger(seq)) throw unreadable(key)
-    rows.push({ seq, row: readAuditRow(raw, key) })
+    entries.push({ seq, row: readAuditRow(raw, key) })
   }
-  rows.sort((a, b) => b.seq - a.seq)
-  return rows
+  entries.sort((a, b) => b.seq - a.seq)
+  return entries
+}
+
+/** The audit rows this build knows, newest first. An unknown action is skipped, never an error. */
+function auditRows(values: ReadonlyMap<string, unknown>): { seq: number; row: AuditRow }[] {
+  return auditEntries(values).flatMap((entry) => (entry.row === null ? [] : [{ seq: entry.seq, row: entry.row }]))
 }
 
 /** The 12 UTC months the audit keeps, the current one first. */
@@ -375,18 +386,35 @@ function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminR
   month: MonthKey, day: string) {
   const totals = totalsFor(values, month, day)
   const paused = pausedFlags(values)
+  // A damaged stored limit refuses the read, as a damaged pause does. The meters show the effective ceiling (the
+  // stored value when one is set) and carry the form's details built from the LIMITS_JSON limits.
+  const stored = readSharedLimits(values)
+  const limits = withSharedLimits(read.limits, values)
+  const dictationLimits = read.dictationLimits === null ? null : withSharedLimits(read.dictationLimits, values)
+  const draftingLimit = sharedLimitInfo('drafting', stored, read.limits, read.dictationLimits, totals.modelSpendMicroUsd)
+  const ikLimit = sharedLimitInfo('ik', stored, read.limits, read.dictationLimits, totals.ikSpendMicroUsd)
+  const dictationLimit = dictationLimits === null
+    ? null
+    : sharedLimitInfo('dictation', stored, read.limits, read.dictationLimits, totals.dictationSeconds)
   const meters = {
-    drafting: { used: totals.modelSpendMicroUsd, ceiling: read.limits.modelSpendCeilingMicroUsd },
-    ik: { used: totals.ikSpendMicroUsd, ceiling: read.limits.ikSpendCapMicroUsdTotal ?? 0 },
+    drafting: {
+      used: totals.modelSpendMicroUsd, ceiling: limits.modelSpendCeilingMicroUsd,
+      ...(draftingLimit === null ? {} : { limit: draftingLimit }),
+    },
+    ik: {
+      used: totals.ikSpendMicroUsd, ceiling: limits.ikSpendCapMicroUsdTotal ?? 0,
+      ...(ikLimit === null ? {} : { limit: ikLimit }),
+    },
     dictation: {
       used: totals.dictationSeconds,
-      ceiling: read.dictationLimits === null ? 0 : read.dictationLimits.secondsPerDayTotal,
+      ceiling: dictationLimits === null ? 0 : dictationLimits.secondsPerDayTotal,
+      ...(dictationLimit === null ? {} : { limit: dictationLimit }),
     },
   }
   const advocates = read.advocates.map((ref) => {
-    const counts = countsFor(values, ref.account, month, day, read.limits, read.dictationLimits)
+    const counts = countsFor(values, ref.account, month, day, limits, dictationLimits)
     const refusedBy: Readonly<Record<AdminService, RefusedBy>> = wouldRefuse({
-      allowed: ref.allowed, paused, counts, totals, limits: read.limits, dictationLimits: read.dictationLimits,
+      allowed: ref.allowed, paused, counts, totals, limits, dictationLimits,
     })
     return { email: ref.email, bound: ref.bound, counts, refusedBy }
   })
@@ -402,10 +430,13 @@ function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRe
   // Decision (fix round AF2, DeepSeek M2 / Fable L3): a bonus hangs on the account, so an advocate who has not signed
   // in yet is refused here exactly as give-bonus refuses them, never promised a bonus that cannot be given.
   if (advocate.account === null) return { ok: false, reason: 'bad_request' }
-  // Fix round AF-3: the preview judges the base the account really has (its stored override on the plan base).
+  // Fix round AF-3: the preview judges the base the account really has (its stored override on the plan base), and
+  // the shared limits set on the admin page replace the plan's ceilings and totals first.
   const override = readOverride(values, advocate.account)
-  const overLimits = applyOverride(read.limits, override)
-  const overDictation = read.dictationLimits === null ? null : applyOverride(read.dictationLimits, override)
+  const limits = withSharedLimits(read.limits, values)
+  const dictationLimits = read.dictationLimits === null ? null : withSharedLimits(read.dictationLimits, values)
+  const overLimits = applyOverride(limits, override)
+  const overDictation = dictationLimits === null ? null : applyOverride(dictationLimits, override)
   const base = baseLimit(overLimits, overDictation, read.kind)
   // No dictation limits configured: there is no dictation limit to raise.
   if (base === null) return { ok: false, reason: 'bonus_cap_reached' }
@@ -420,7 +451,7 @@ function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRe
     }
   }
   const bonusAfter: Bonus = { ...bonus, [read.kind]: current + amount }
-  const counts = countsFor(values, advocate.account, month, day, read.limits, read.dictationLimits, bonusAfter)
+  const counts = countsFor(values, advocate.account, month, day, limits, dictationLimits, bonusAfter)
   const totals = totalsFor(values, month, day)
   const paused = pausedFlags(values)
   // Decision (fix round AF2, Fable M5 / Opus M7): the preview judges only the kind being given, because the relay's
@@ -441,10 +472,13 @@ function readAudit(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead
     if (parsed === null) return { ok: false, reason: 'bad_request' }
     from = parsed
   }
-  const rows = auditRows(values).filter((entry) => entry.seq <= from).slice(0, AUDIT_PAGE_ROWS)
-  const last = rows.length === AUDIT_PAGE_ROWS ? rows[rows.length - 1]?.seq ?? 0 : 0
+  // The page window is the AUDIT_PAGE_ROWS newest seqs, known action or not: an unknown action is skipped, but it
+  // still marks the border, so the cursor never stops early and older rows are never lost behind a short page.
+  const window = auditEntries(values).filter((entry) => entry.seq <= from).slice(0, AUDIT_PAGE_ROWS)
+  const rows = window.flatMap((entry) => (entry.row === null ? [] : [entry.row]))
+  const last = window.length === AUDIT_PAGE_ROWS ? window[window.length - 1]?.seq ?? 0 : 0
   const next = last > 1 ? String(last - 1) : null
-  return { ok: true, value: { rows: rows.map((entry) => entry.row), next } }
+  return { ok: true, value: { rows, next } }
 }
 
 // ---- acts --------------------------------------------------------------------------------------------------------
@@ -796,7 +830,7 @@ function gateKeys(session: AdminSessionClaim, nowMs: number, use: GateUse): stri
 }
 
 const totalsKeys = (month: MonthKey, day: string): string[] =>
-  [spendKey(month), ikSpendKey(month), ikAccountsKey(month), dictationTotalKey(day), PAUSE_KEY]
+  [spendKey(month), ikSpendKey(month), ikAccountsKey(month), dictationTotalKey(day), PAUSE_KEY, SHARED_LIMITS_KEY]
 
 const advocateKeys = (account: string, month: MonthKey, day: string): string[] =>
   [usageKey(account, month), bonusKey(month, account), dictationBonusKey(day, account), dictationAccountKey(day, account),

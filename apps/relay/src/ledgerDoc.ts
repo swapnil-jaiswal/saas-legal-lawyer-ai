@@ -34,6 +34,7 @@ import {
 } from './ledger'
 import { PAUSE_KEY, bonusKey, effectiveLimits, pausedFor, readMonthBonus } from './ledgerBonus'
 import { applyOverride, overrideKey, readOverride, overridesIgnored } from './ledgerOverride'
+import { SHARED_LIMITS_KEY, withSharedLimits } from './ledgerShared'
 import type { LedgerRecord } from './ledger'
 
 // The one written form of a document id: folded here, so the key every reader builds is the key every writer writes,
@@ -174,9 +175,6 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   // With the admin off a stored override is never read, so a damaged one cannot refuse a document (AG M1).
   const override = overridesIgnored(limits) ? {} : readOverride(values, account)
   const paused = pausedFor(values, 'drafting')
-  // The bonus raises the account's summaryReview allowance only; pages, follow-ups and the ceiling never change.
-  const effLimits = effectiveLimits(applyOverride(limits, override), bonus)
-
   const counted = before !== null && before.counted
   const followUps = before?.followUps ?? 0
   const reads = before?.reads ?? 0
@@ -199,8 +197,14 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
     writes: new Map(),
   })
 
-  // The pause is decided before every other refusal and writes nothing.
+  // The pause is decided before every other refusal and writes nothing. It also comes before the stored limits
+  // are read, so a damaged value cannot refuse a paused service with anything but service_paused.
   if (paused) return refuse('service_paused')
+  // The bonus raises the account's summaryReview allowance only; pages, follow-ups and the ceiling never change.
+  // Admin page shared limits (S2): the admin page's ceiling applies BEFORE applyOverride, which drops the flag
+  // that says the admin is off.
+  const effLimits = effectiveLimits(applyOverride(withSharedLimits(limits, values), override), bonus)
+
   // The quota only speaks for a document that still needs its unit: a counted one goes on.
   if (!counted && usage.summaryReview >= effLimits.summaryReviewPerMonth) return refuse('quota_exceeded')
   if (purpose === 'followup' && followUps >= limits.followUpsPerDocument) return refuse('follow_up_limit')
@@ -390,7 +394,7 @@ export const docLedgerKeys: DocLedgerKeys = (op) => {
     case 'claimDoc':
       // Admin page v1 (P1): the month's bonus and the owner's pause are read beside the usage, spend and doc records.
       return [usageKey(op.account, op.month), spendKey(op.month), docKey(op.account, op.month, op.need.docId),
-        bonusKey(op.month, op.account), PAUSE_KEY, overrideKey(op.account)]
+        bonusKey(op.month, op.account), PAUSE_KEY, overrideKey(op.account), SHARED_LIMITS_KEY]
     case 'settleDoc':
     case 'releaseDoc':
       return [

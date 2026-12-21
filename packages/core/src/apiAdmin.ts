@@ -22,6 +22,8 @@
 //
 // No answer ever carries a matter id, a document id, a grant, a token or a reservation: counts and emails only.
 
+import type { SharedLimitInfo } from './apiAdminLimits'
+
 /** Every admin path is under this prefix. */
 export const ADMIN_PREFIX = '/v1/admin' as const
 
@@ -63,8 +65,10 @@ export interface AdminNonceResponse { nonce: string; expiresAtMs: number }
 
 // ---- /overview ------------------------------------------------------------------------------------------------
 
-/** used against the ceiling of the period (UTC month for money, UTC day for dictation seconds). */
-export interface AdminMeter { used: number; ceiling: number }
+/** used against the ceiling of the period (UTC month for money, UTC day for dictation seconds). ceiling is the limit that
+ *  rules now: the one set on the admin page, else LIMITS_JSON. limit: what the "Change limit" form needs (absent for
+ *  dictation while it is off, and from a relay that is older than the form). */
+export interface AdminMeter { used: number; ceiling: number; limit?: SharedLimitInfo }
 export interface AdminMeters { drafting: AdminMeter; ik: AdminMeter; dictation: AdminMeter }
 export type PauseFlags = Readonly<Record<AdminService, boolean>>
 
@@ -77,12 +81,13 @@ export type AdvocateRefusals = Readonly<Record<AdminService, RefusedBy>>
 export interface AdvocateRow { email: string; bound: boolean; counts: AdvocateCounts; refusedBy: AdvocateRefusals }
 
 /** set-override and announce: the LATER items (apiAdminLater.ts); an announce row never copies the text. */
-export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove' | 'set-override' | 'announce'
+export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove' | 'set-override' | 'announce' | 'set-limit'
 /** applied: one step that changed the DO. started / ok / kv_failed: the three rows of an allow-list change. */
 export type AuditOutcome = 'applied' | 'started' | 'ok' | 'kv_failed'
 /** One audit row. id is `<month>:<seq>`. by is the admin's email. Only the fields of its action are non-null.
  *  amount is the bonus amount for give-bonus, and for an announce row it is epoch ms: the end instant of the
- *  announcement when one was set, else null (the text itself is never copied into a row). */
+ *  announcement when one was set, else null (the text itself is never copied into a row). set-limit: service names the
+ *  limit, amount is the limit that rules afterwards (micro-USD, or seconds for dictation) and email is null. */
 export interface AuditRow {
   id: string; atMs: number; by: string; action: AuditAction; outcome: AuditOutcome
   email: string | null; service: AdminService | null; kind: BonusKind | null; amount: number | null; paused: boolean | null

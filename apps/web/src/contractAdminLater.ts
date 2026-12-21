@@ -1,10 +1,14 @@
 // Admin page LATER items, site side: exact props and the client (contract AL-0). Wire shapes:
 // packages/core/src/apiAdminLater.ts. Nothing here renders or calls while the admin is off: admin.html is 404 on the
 // relay and /v1/me carries no announcement.
+import type { AdminMeter } from '@arzi/core/apiAdmin';
 import type {
   AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminRefusalsRequest, AdminRefusalsResponse,
   AdminSetOverrideRequest, AdminSetOverrideResponse, ErrorDay, LimitOverride, RefusalDay,
 } from '@arzi/core/apiAdminLater';
+import type {
+  AdminSetLimitRequest, AdminSetLimitResponse, SharedLimitName,
+} from '@arzi/core/apiAdminLimits';
 import type { AdminCall, AdminClientDeps } from './contractAdmin';
 
 // ---- admin/adminLaterClient.ts (AL-4) ---------------------------------------------------------------------------
@@ -16,8 +20,21 @@ export interface AdminLaterClient {
   errors(): Promise<AdminCall<AdminErrorsResponse>>;
   setOverride(req: AdminSetOverrideRequest): Promise<AdminCall<AdminSetOverrideResponse>>;
   announce(req: AdminAnnounceRequest): Promise<AdminCall<AdminAnnounceResponse>>;
+  /** POST /v1/admin/set-limit: one of the three shared limits, or back to the default (value null). Optional so a
+   *  client built before this path existed still typechecks; the cards are read-only without it. */
+  setLimit?(req: AdminSetLimitRequest): Promise<AdminCall<AdminSetLimitResponse>>;
 }
 export type CreateAdminLaterClient = (d: AdminClientDeps) => AdminLaterClient;
+
+/** S7/S8: the "Change limit" form, rendered under the meter cards while a card's button is open. onSave gets the new
+ *  value in the meter's own unit (micro-USD, or seconds for dictation) or null for the default; aboveOwnerAmount is
+ *  the Indian Kanoon second confirmation; retry true repeats the failed change with the same idempotencyId. */
+export interface LimitFormProps {
+  name: SharedLimitName;
+  meter: AdminMeter;
+  onSave(value: number | null, aboveOwnerAmount: boolean, retry?: boolean): Promise<{ ok: true } | { ok: false; message: string }>;
+  onClose(): void;
+}
 
 // ---- admin components (AL-5) ------------------------------------------------------------------------------------
 

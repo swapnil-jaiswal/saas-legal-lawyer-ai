@@ -40,6 +40,8 @@ import { callSpeech } from './upstream/speech'
 import { handleDictate, utcDayKey } from './routes/dictate'
 import { effectiveLimits } from './ledgerBonus'
 import { applyOverride, withAdminSwitch } from './ledgerOverride'
+import { applyStoredShared } from './ledgerShared'
+import type { StoredSharedLimits } from '@arzi/core/apiAdminLimits'
 import type { LimitOverride } from '@arzi/core/apiAdminLater'
 import { handleAdminRoute, adminOperation } from './routes/admin'
 import { adminConfigured } from './admin/adminAuth'
@@ -644,6 +646,7 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
       // a failing getMeAdmin leaves today's answer without a bonus and without an announcement.
       let bonus: Bonus | null = null
       let override: LimitOverride = {}
+      let shared: StoredSharedLimits = {}
       let announcement: MeResponse['announcement']
       if (state.adminOn) {
         if (state.later !== null) {
@@ -651,6 +654,8 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
             const meAdmin = await state.later.getMeAdmin(result.account, result.month, day)
             bonus = bonusOrNull(meAdmin.bonus)
             override = meAdmin.override ?? {}
+            // Shared limits (set-limit): the stored values, read in the same call; an older fake may omit them.
+            shared = meAdmin.shared ?? {}
             if (meAdmin.announcement !== null) {
               const text = announcementText(meAdmin.announcement.text)
               const until = meAdmin.announcement.until
@@ -662,6 +667,7 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
           } catch {
             bonus = null
             override = {}
+            shared = {}
             announcement = undefined
           }
         }
@@ -670,9 +676,11 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
       }
       // Fix round AF-3 (Opus M1 / DeepSeek MEDIUM 1): while the admin is on, the usage counters show the limits the
       // account really has: its stored override (clamped to factor x base) replaces the base limit, then the bonus is
-      // added. AF-1: while the admin is off the limits carry the switch (authorizeFor), so applyOverride ignores both
-      // the stored override and shows the plan base, the same limits the claims enforce.
-      const base = applyOverride(result.limits, override)
+      // added. Shared limits (set-limit) come FIRST, before applyOverride drops the admin-off flag, and the stored
+      // ik total decides ikConnected below, so /v1/me agrees with the claims. AF-1: while the admin is off the limits
+      // carry the switch (authorizeFor), so applyStoredShared and applyOverride both ignore what is stored and show
+      // the plan base, the same limits the claims enforce.
+      const base = applyOverride(applyStoredShared(result.limits, shared), override)
       const effective = bonus === null ? base : effectiveLimits(base, bonus)
       const body: MeResponse = {
         email: result.email,

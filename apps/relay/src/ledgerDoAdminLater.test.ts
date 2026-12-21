@@ -129,7 +129,7 @@ describe('createAdminLaterLedger and the later ops in UsageLedgerDO', () => {
     const later = createAdminLaterLedger(fake.ns)
     const me0 = await later.getMeAdmin(ACC, MONTH, DAY)
     expect(me0).toEqual({
-      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }, announcement: null, override: {},
+      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }, announcement: null, override: {}, shared: {},
     })
     expect(fake.alarms.at).toBeNull()
     const text = 'Relay maintenance on Sunday morning.'
@@ -145,7 +145,7 @@ describe('createAdminLaterLedger and the later ops in UsageLedgerDO', () => {
     expect(stored.text).toBe(text)
     expect(stored.id).toMatch(/^[0-9a-f]{8}$/)
     expect(await later.getMeAdmin(ACC, MONTH, DAY)).toEqual({
-      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }, announcement: stored, override: {},
+      bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 }, announcement: stored, override: {}, shared: {},
     })
     // The repeat answers the first answer and writes no second audit row; another body hash is bad_request.
     expect(await later.act(session, NOW, 'id-ann-1', act, 'hash-ann-1'))

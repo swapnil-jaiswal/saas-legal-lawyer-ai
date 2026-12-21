@@ -8,6 +8,7 @@ import type {
   AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminRefusalsRequest,
   AdminRefusalsResponse, AdminSetOverrideRequest, AdminSetOverrideResponse,
 } from '@arzi/core/apiAdminLater';
+import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
 import type { AdminCall, AdminClientDeps } from '../contractAdmin';
 import type { AdminLaterClient, CreateAdminLaterClient } from '../contractAdminLater';
 
@@ -89,5 +90,6 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     errors: () => call<AdminErrorsResponse>('errors', {}),
     setOverride: (req: AdminSetOverrideRequest) => call<AdminSetOverrideResponse>('set-override', req),
     announce: (req: AdminAnnounceRequest) => call<AdminAnnounceResponse>('announce', req),
+    setLimit: (req: AdminSetLimitRequest) => call<AdminSetLimitResponse>('set-limit', req),
   };
 };

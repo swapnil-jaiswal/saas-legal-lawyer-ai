@@ -60,4 +60,23 @@ describe('AuditStrip', () => {
     expect(items[1]).toHaveTextContent('gave 1 summary review to advocate@example.com');
     expect(items[2]).toHaveTextContent('gave $0.001 of Indian Kanoon spend to advocate@example.com');
   });
+
+  it('reads a shared-limit change in dollars for the money limits and minutes for dictation', () => {
+    render(<AuditStrip rows={[
+      row('2026-12:4', { action: 'set-limit', service: 'drafting', email: null, kind: null, amount: 20_000_000 }),
+      row('2026-12:3', { action: 'set-limit', service: 'ik', email: null, kind: null, amount: 5_000_000 }),
+      row('2026-12:2', { action: 'set-limit', service: 'dictation', email: null, kind: null, amount: 7_200 }),
+    ]} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('changed the Drafting limit to $20.00');
+    expect(items[1]).toHaveTextContent('changed the Indian Kanoon limit to $5.00');
+    expect(items[2]).toHaveTextContent('changed the Dictation limit to 120 minutes');
+    expect(items[0]).not.toHaveTextContent(/LIMITS_JSON/);
+  });
+
+  it('never leaves a row written by a newer relay blank', () => {
+    const future = { ...row('2026-12:1'), action: 'set-note' } as unknown as AuditRow;
+    render(<AuditStrip rows={[future]} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('changed a setting');
+  });
 });

@@ -217,6 +217,7 @@ describe('reads and the tally', () => {
       bonus: { drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 },
       announcement: null,
       override: { draftsPerMonth: 40 },
+      shared: {},
     })
     expect(adminLaterKeys({ op: 'getMeAdmin', account: ACC, month: MONTH, day: DAY })).toContain(overrideKey(ACC))
   })

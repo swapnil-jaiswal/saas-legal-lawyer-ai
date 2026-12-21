@@ -9,12 +9,15 @@
 // `refusals:<day>:<account>`  Partial<Record<RefusalCode, number>>, swept after REFUSAL_KEEP_DAYS (admin/tally.ts, AL-2)
 // `errors:<day>`              Partial<Record<ErrorCode, number>>, swept after ERROR_KEEP_DAYS     (admin/tally.ts, AL-2)
 // `admin:announcement`        {text, id, until?}; missing = none                                (ledgerAdminLater.ts, AL-3)
+// `admin:sharedLimits`        StoredSharedLimits (drafting?, ik?, dictation?); missing = LIMITS_JSON rules
+//                             (ledgerShared.ts, S1; written by ledgerAdminLimits.ts, S4)
 // A stored value of the wrong shape makes a claim or an admin op throw and write nothing (as ledgerBonus.ts); the
 // tally op instead overwrites an unreadable counter with a fresh one (a lost count never blocks a request).
 import type { Limits, MonthKey } from '@arzi/core/types'
 import type { ErrorCode } from '@arzi/core/api'
 import type { DictationLimits } from '@arzi/core/apiDictation'
 import type { AdminRefusalsResponse, ErrorDay, LimitOverride, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
+import type { SharedLimitName, SharedLimitState, StoredSharedLimits } from '@arzi/core/apiAdminLimits'
 import type { AccountId } from './signatures'
 import type { AdminLimits, AdminRefused, AdminSessionClaim, AdvocateRef, Bonus, KvStep } from './signaturesAdmin'
 import type { AdminActResponse } from '@arzi/core/apiAdmin'
@@ -83,10 +86,24 @@ export type AdminLaterAct =
   | ({ act: 'setOverride'; advocate: AdvocateRef & { account: AccountId }; override: LimitOverride } & AdminLimits)
   /** until: the end instant of the announcement (epoch ms, 23:59:59.999 IST of an allowed day); absent: until removed. */
   | { act: 'announce'; text: string; until?: number }
-/** Audit rows for the two new acts use AuditRow with action 'set-override' (email set, amount null) or 'announce'
+  /** set-limit (piece S4, ledgerAdminLimits.ts): value in micro-USD (drafting, ik) or seconds (dictation); value
+   *  null = back to the default. aboveOwnerAmount: only for ik, only `true`: the second confirmation. The month and
+   *  day for the used amount are read from the op's nowMs, not from these AdminLimits. */
+  | ({ act: 'setSharedLimit'; limit: SharedLimitName; value: number | null; aboveOwnerAmount: boolean } & AdminLimits)
+/** Audit rows for the new acts use AuditRow with action 'set-override' (email set, amount null), 'announce'
  *  (email, service, kind and paused null: the text itself is not copied into the audit; amount holds the end instant
- *  when an end date was set, else null). */
-export type AdminLaterAuditAction = 'set-override' | 'announce'
+ *  when an end date was set, else null) or 'set-limit' (email, kind and paused null; service = the limit name;
+ *  amount = the new effective value). */
+export type AdminLaterAuditAction = 'set-override' | 'announce' | 'set-limit'
+
+/** ledgerAdminLimits.ts (S4): the value checks and the writes of the setSharedLimit act. `writes` already holds the
+ *  gate's and the rate check's writes; a refusal returns an empty writes map (nothing stored, not even a rate count). */
+export type ApplySetSharedLimit = (values: ReadonlyMap<string, unknown>,
+  act: Extract<AdminLaterAct, { act: 'setSharedLimit' }>, op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>,
+  writes: Map<string, unknown>) => { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
+/** The keys the setSharedLimit act reads besides the gate's, the done key and auditSeq: `admin:sharedLimits` and
+ *  the month's spend / ikSpend + ikAccounts / the day's dictation total. */
+export type SharedLimitActKeys = (act: Extract<AdminLaterAct, { act: 'setSharedLimit' }>, nowMs: number) => string[]
 export type AdminLaterOp =
   | { op: 'adminLaterRead'; session: AdminSessionClaim; nowMs: number; read: AdminLaterRead }
   | { op: 'adminLaterAct'; session: AdminSessionClaim; nowMs: number; idempotencyId: string; bodyHash: string; act: AdminLaterAct }
@@ -98,14 +115,18 @@ export interface AdminLaterResults {
   /** pinnedNow (fix round AF-3, DeepSeek LOW 1): true only on the ok answer of the call where the DO itself wrote
    *  adminOwner:<email> (same rule as v1's stampPinned); absent on every other answer. */
   adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] }; pinnedNow?: boolean } | AdminRefused
+  /** value: for set-limit, the SharedLimitState objects { value, stored } (never a bare number, risk R1). */
   adminLaterAct: {
-    ok: true; value: AdminActResponse<LimitOverride | string>; kvStep: KvStep; pinnedNow?: boolean
+    ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState>; kvStep: KvStep; pinnedNow?: boolean
   } | AdminRefused
   noteOutcome: null
-  /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). Optional
-   *  on the type so a fake written before the field still typechecks; the real op always returns it. until: present
-   *  only when an end date was stored with the announcement; the router hides it from /v1/me at or after it. */
-  getMeAdmin: { bonus: Bonus; announcement: { id: string; text: string; until?: number } | null; override?: LimitOverride }
+  /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). shared:
+   *  the stored shared limits ({} for none) read in the same call (piece S4), so /v1/me sees the effective shared
+   *  limits. Both optional on the type so a fake written before the field still typechecks; the real op always
+   *  returns them. until: present only when an end date was stored with the announcement; the router hides it from
+   *  /v1/me at or after it. */
+  getMeAdmin: { bonus: Bonus; announcement: { id: string; text: string; until?: number } | null
+    override?: LimitOverride; shared?: StoredSharedLimits }
 }
 export type AdminLaterKeys = (op: AdminLaterOp, first?: ReadonlyMap<string, unknown>) => string[]
 /** Pure, like applyAdminOp: the session gate, rate check, done lookup and audit of v1 apply to adminLaterAct; reads
