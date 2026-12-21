@@ -15,7 +15,7 @@ import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../contract';
 import { buildOutgoing } from './outgoing';
 import { runSection } from './runSection';
-import { withDocAnswerHidden } from './docAnswerNames';
+import { withOutgoingHidden } from './docAnswerNames';
 import { useDrafting } from '../app/useDrafting';
 
 const AT = '2026-12-21T10:00:00.000Z';
@@ -399,7 +399,7 @@ describe('free-text document answers: the way back and accepted limits', () => {
   it('unmasks every repeated mask token and keeps every paragraph', async () => {
     const answer = `${DEV_NFD} met ${REGISTERED} on ${LAT_PHONE} with Aadhaar ${AADHAAR_LAT}.`;
     const m = matterOf(answer);
-    const map = withDocAnswerHidden(realCore.buildMaskMapFromParties(m.parties), definitionFor(DOC), m.docAnswers);
+    const map = withOutgoingHidden(realCore.buildMaskMapFromParties(m.parties), definitionFor(DOC), m);
     const tokens = map.entries.map((entry) => entry.token);
     expect(tokens).toHaveLength(4);
     const [t1, t2, t3, t4] = tokens as [string, string, string, string];

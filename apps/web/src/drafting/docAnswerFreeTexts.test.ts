@@ -18,7 +18,7 @@ import { useDrafting } from '../app/useDrafting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
-import { withDocAnswerHidden } from './docAnswerNames';
+import { withOutgoingHidden } from './docAnswerNames';
 
 const REGISTERED = 'Zorvan Quillfeather';
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: REGISTERED, aliases: [],
@@ -26,11 +26,23 @@ const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: REGIST
 const INVENTED_NAME = 'Ramesh Kumar Verma';
 const PHONE = ['98765', '43210'].join('');
 const ANSWER = `Contact ${INVENTED_NAME} on ${PHONE} about the application.`;
+const AT = '2026-12-21T10:00:00.000Z';
+const matterOf = (answers: Record<string, string | boolean>, interview: { key: string; answer: string }[] = []): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  stay: { sought: false, interimRelief: '' }, parties: PARTIES, facts: [], chronology: [], annexures: [],
+  interview: interview.map((entry) => ({ ...entry, notApplicable: false, answeredAt: AT })) as MatterBodyV1['interview'], sections: {},
+  questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [], docAnswers: answers,
+});
+
+const mapOf = (definition: DocTypeDefinition, answers: Record<string, string | boolean>,
+  interview: { key: string; answer: string }[]): ReturnType<typeof withOutgoingHidden> =>
+  withOutgoingHidden(buildMaskMapFromParties(PARTIES), definition, matterOf(answers, interview));
+
 const INJUNCTION = 'injunction_application';
 
 const maskedBy = (definition: DocTypeDefinition, answers: Record<string, string | boolean>,
-  interview: { key: string; answer: string }[]): { masked: string; map: ReturnType<typeof withDocAnswerHidden> } => {
-  const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), definition, answers, [], interview);
+  interview: { key: string; answer: string }[]): { masked: string; map: ReturnType<typeof withOutgoingHidden> } => {
+  const map = mapOf(definition, answers, interview);
   return { masked: (maskDeep({ text: ANSWER }, map) as { text: string }).text, map };
 };
 

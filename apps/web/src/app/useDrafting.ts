@@ -28,7 +28,7 @@ import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
-import { withOutgoingHidden } from '../drafting/docAnswerNames';
+import { withRequestHidden } from '../drafting/docAnswerNames';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -532,7 +532,6 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(NO_REGISTER));
       return;
     }
-    const personalMap = withOutgoingHidden(map, definition, basedOn, instruction);
     let request: ReturnType<typeof requestOf>;
     try {
       request = requestOf(basedOn, sectionId, instruction);
@@ -544,6 +543,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
+    const personalMap = withRequestHidden(map, definition, basedOn, request);
     const built = deps.build('model', request, personalMap);
     if (!built.ok) {
       setError(built.message === '' ? t(SECTION_FAILED) : built.message);
@@ -608,8 +608,6 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     const sendType = chosenDocType ?? currentMatter.docTypeId;
-    const personalMap = withOutgoingHidden(map, definitionFor(sendType ?? 'petition'),
-      currentMatter, sending.instruction);
     let request;
     try {
       request = requestOf(currentMatter, sending.sectionId, sending.instruction);
@@ -618,6 +616,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
+    const personalMap = withRequestHidden(map, definitionFor(sendType ?? 'petition'), currentMatter, request);
     const rebuilt = deps.build('model', request, personalMap);
     if (!rebuilt.ok) {
       setError(rebuilt.message === '' ? t(SECTION_FAILED) : rebuilt.message);
@@ -648,6 +647,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         // The dates the advocate entered stand behind a paragraph only for the type they were entered under.
         docType: chosenDocType ?? sending.basedOn.docTypeId,
         body: sending.body,
+        request,
       }, depsOf());
     } catch {
       if (!stopped()) setError(t(SECTION_FAILED));

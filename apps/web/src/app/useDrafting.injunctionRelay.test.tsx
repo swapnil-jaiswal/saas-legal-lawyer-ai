@@ -13,7 +13,7 @@ import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../contract';
 import { buildOutgoing } from '../drafting/outgoing';
 import { runSection } from '../drafting/runSection';
-import { docAnswerNamesNotInRegister } from '../drafting/docAnswerNames';
+import { outgoingNamesNotInRegister } from '../drafting/docAnswerNames';
 import { SendPreview } from '../features/sections/SendPreview';
 import { useDrafting } from './useDrafting';
 
@@ -79,7 +79,7 @@ describe('the injunction suit number on the wire after the preview tick', () => 
     const preview = view.result.current.preview;
     expect(preview).not.toBeNull();
     if (preview === null) return;
-    const suggested = docAnswerNamesNotInRegister(definitionFor(DOC), m.docAnswers, [REGISTERED, UNREGISTERED]);
+    const suggested = outgoingNamesNotInRegister(definitionFor(DOC), m, [REGISTERED, UNREGISTERED]);
     render(<SendPreview json={preview.json} maskMap={realCore.buildMaskMapFromParties(m.parties)}
       outOfDate={false} busy={false} busyReason={null} omitted={null}
       suggestedNotInRegister={suggested} onAddName={vi.fn()}

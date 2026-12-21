@@ -4,12 +4,21 @@ import { describe, expect, it } from 'vitest';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { docAnswerNamesNotInRegister, withDocAnswerHidden } from './docAnswerNames';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { outgoingNamesNotInRegister, withOutgoingHidden } from './docAnswerNames';
 
 const DOC = 'substitution_application' as const;
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
 const def = definitionFor(DOC);
 const answersOf = (text: string): DocAnswers => ({ legal_representatives: text });
+const AT = '2026-12-21T10:00:00.000Z';
+const matterOf = (answers: DocAnswers, interview: { key: string; answer: string }[] = []): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  stay: { sought: false, interimRelief: '' }, parties: PARTIES, facts: [], chronology: [], annexures: [],
+  interview: interview.map((entry) => ({ ...entry, notApplicable: false, answeredAt: AT })) as MatterBodyV1['interview'], sections: {},
+  questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [], docAnswers: answers,
+});
+
 
 describe('legal and institutional phrases in document-type answers', () => {
   const legal = [
@@ -25,9 +34,9 @@ describe('legal and institutional phrases in document-type answers', () => {
   for (const phrase of legal) {
     it(`leaves "${phrase}" in clear and offers it as no name`, () => {
       const answers = answersOf(`${phrase} is invoked.`);
-      const names = docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather']);
+      const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
       expect(names).not.toContain(phrase);
-      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
       const hidden = maskDeep({ text: `${phrase} is invoked.` }, map) as { text: string };
       expect(hidden.text).toBe(`${phrase} is invoked.`);
       expect(hidden.text).not.toMatch(/\[\[PARTY_\d+\]\]/);
@@ -47,8 +56,8 @@ describe('legal and institutional phrases in document-type answers', () => {
   for (const text of plainAnswers) {
     it(`leaves the whole answer "${text}" in clear`, () => {
       const answers = answersOf(text);
-      expect(docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather'])).not.toContain(text);
-      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      expect(outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather'])).not.toContain(text);
+      const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
       const hidden = maskDeep({ text }, map) as { text: string };
       expect(hidden.text).toBe(text);
     });
@@ -67,7 +76,7 @@ describe('legal and institutional phrases in document-type answers', () => {
     ] as const;
     for (const [text, needle] of hidden) {
       const answers = answersOf(text);
-      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
       const masked = (maskDeep({ text }, map) as { text: string }).text;
       expect(masked, text).not.toContain(needle);
       expect((unmaskDeep({ text: masked }, map) as { text: string }).text).toBe(text);
@@ -81,7 +90,7 @@ describe('legal and institutional phrases in document-type answers', () => {
     ];
     for (const text of clear) {
       const answers = answersOf(text);
-      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
       const masked = (maskDeep({ text }, map) as { text: string }).text;
       expect(masked, text).toBe(text);
     }
@@ -91,9 +100,9 @@ describe('legal and institutional phrases in document-type answers', () => {
     const PAN = ['ABCDE', '1234', 'F'].join('');
     const TEN = ['12345', '67890'].join('');
     const answers = answersOf(`Code ${PAN}, Phone No. ${TEN} and Ramesh Kumar Verma.`);
-    const names = docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather']);
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
     expect(names).toContain('Ramesh Kumar Verma');
-    const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
     const hidden = maskDeep({ text: `Code ${PAN}, Phone No. ${TEN} and Ramesh Kumar Verma.` }, map) as { text: string };
     expect(hidden.text).not.toContain(PAN);
     expect(hidden.text).not.toContain(TEN);
@@ -103,8 +112,8 @@ describe('legal and institutional phrases in document-type answers', () => {
 
   it('still hides a real-looking invented person name and offers it in the preview', () => {
     const answers = answersOf('Ramesh Kumar Verma signed the application.');
-    expect(docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather'])).toContain('Ramesh Kumar Verma');
-    const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+    expect(outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather'])).toContain('Ramesh Kumar Verma');
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
     const hidden = maskDeep({ text: 'Ramesh Kumar Verma signed the application.' }, map) as { text: string };
     expect(hidden.text).not.toContain('Ramesh Kumar Verma');
     expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);

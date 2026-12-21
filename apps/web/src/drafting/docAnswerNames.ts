@@ -2,7 +2,7 @@
 // offers the names of the facts: the same two suggestion functions, read over the answers that are sent.
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
-import { promptMatterFreeTexts, revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
@@ -55,55 +55,64 @@ export const outgoingFreeTexts = (definition: DocTypeDefinition | null, matter: 
   ...(instruction === null ? [] : [instruction]),
 ].filter((text) => text.trim() !== '');
 
-/**
- * The other texts a request may carry that the advocate can type in: the drafted sections, sent as context or as the
- * text to revise, the party descriptions and the authority that made the order. They are hidden like the rest but
- * are no source of suggestions, and no figure may stand on them, so they are not in promptMatterFreeTexts.
- */
-const outgoingOtherTexts = (matter: MatterBodyV1): string[] => [
-  ...Object.values(matter.sections).flatMap((section) =>
-    (revisionInForce(section)?.paragraphs ?? []).map((paragraph) => paragraph.text)),
-  ...toPromptMatter(matter).parties.map((party) => party.description),
-  matter.impugnedOrder?.authority ?? '',
-].filter((text) => text.trim() !== '');
-
-/** The names in the answers that the register does not hold, in the order found; none when the type has no definition. */
-export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined,
-  registerNames: readonly string[], interview: readonly { key: string; answer: string }[] = []): string[] => {
-  if (definition === null) return [];
-  // Each answer is read on its own: two answers side by side would read as one name ("Zorvan Quillfeather Ravi ...").
-  return namesNotKnown(docAnswerFreeTexts(definition, answers, interview), registerNames);
-};
-
 /** The names in every text the outgoing prompt body carries that the register does not hold. */
 export const outgoingNamesNotInRegister = (definition: DocTypeDefinition | null, matter: MatterBodyV1,
   registerNames: readonly string[], instruction: string | null = null): string[] =>
   namesNotKnown(outgoingFreeTexts(definition, matter, instruction), registerNames);
 
+// Fixed app-generated request fields and enum values: never free text the advocate typed.
+const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
+  'task', 'matterId', 'requestId', 'docType', 'sectionId', 'language', 'id', 'factIds', 'role', 'basis',
+  'key', 'annexure', 'status', 'kind',
+]);
+
+// The title and the passages of a cited judgment are published text, fetched and checked, not the client's: the names
+// of a reported case stay readable. A name of the register or one found elsewhere in the request is masked there too.
+const PUBLIC_TEXT_KEY = 'authorities';
+
+const collectStrings = (value: unknown, key: string | null, out: string[]): void => {
+  if (typeof value === 'string') {
+    if (key === null || !EXCLUDED_KEYS.has(key)) out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, key, out);
+    return;
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [k, item] of Object.entries(value)) if (k !== PUBLIC_TEXT_KEY) collectStrings(item, k, out);
+  }
+};
+
 /**
- * The register's map with the personal text of the document answers hidden the way the advocate's own hidden words
- * are hidden: an unregistered name and a phone-like or Aadhaar-like number stand in the outgoing body as a token,
- * never in clear text. The matter and its register are not changed; the entries live only on this request's map.
+ * Every string value in a built request that the relay receives, except cited judgments, fixed app fields and enum values
+ * (keys, ids, task/section/role/basis and the like). Walking the built object, not a hand-written list, means a field
+ * added to a request is scanned without touching this module.
  */
-const hiddenMapWith = (map: MaskMap, definition: DocTypeDefinition | null,
-  answers: DocAnswers | undefined, texts: readonly string[]): MaskMap => {
-  if (texts.length === 0) return map;
-  const held = new Set(map.entries.map((entry) => entry.original.trim().toLowerCase()));
+export const requestFreeTexts = (request: unknown): string[] => {
+  const out: string[] = [];
+  collectStrings(request, null, out);
+  return out.filter((text) => text.trim() !== '');
+};
+
+const hiddenMapWith = (map: MaskMap, texts: readonly string[], suitNumber?: string): MaskMap => {
+  const held = new Set(map.entries.map((entry) => entry.original.trim()));
   const add: string[] = [];
   const remember = (text: string): void => {
-    const key = text.trim().toLowerCase();
-    if (key === '' || held.has(key) || add.some((one) => one.toLowerCase() === key)) return;
-    add.push(text.trim());
+    const trimmed = text.trim();
+    if (trimmed === '' || held.has(trimmed) || add.includes(trimmed)) return;
+    add.push(trimmed);
   };
   for (const text of texts) {
-    for (const name of personNameRuns(text)) remember(name);
+    for (const name of personNameRuns(text)) {
+      remember(name);
+      // Every casing of the name in the same text keeps its own spelling, so unmask restores each exactly.
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+');
+      for (const match of text.matchAll(new RegExp(escaped, 'giu'))) remember(match[0]);
+    }
     for (const contact of personalContactRuns(text)) remember(contact);
   }
-  // The suit number is a case identifier: it is hidden whole, the same way the mask map hides a case number, while the
-  // court name beside it may stay in clear.
-  const suitKey = definition?.causeTitleQuestions?.suitNumber;
-  const suitNumber = suitKey === undefined ? undefined : docAnswerOf(answers, suitKey);
-  if (typeof suitNumber === 'string' && suitNumber.trim() !== '') remember(suitNumber);
+  if (suitNumber !== undefined && suitNumber.trim() !== '') remember(suitNumber);
   if (add.length === 0) return map;
   let next = 0;
   for (const entry of map.entries) {
@@ -117,28 +126,29 @@ const hiddenMapWith = (map: MaskMap, definition: DocTypeDefinition | null,
   return { entries: [...map.entries, ...extra] };
 };
 
-export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition | null,
-  answers: DocAnswers | undefined, facts: readonly { text: string; status?: string }[] = [],
-  interview: readonly { key: string; answer: string }[] = []): MaskMap => {
-  // The same hiding covers the confirmed facts sent beside the answers: they travel in the same masked body.
-  // Every free-text answer the type's own questions hold is read, including the interview answer that stands in for
-  // a question reusing a version 1 interview topic, so no question (old or new) travels unscanned.
-  const texts = [
-    ...(definition === null ? [] : docAnswerFreeTexts(definition, answers, interview)),
-    ...facts.filter((fact) => fact.status === undefined || fact.status === 'confirmed').map((fact) => fact.text),
-  ];
-  return hiddenMapWith(map, definition, answers, texts);
+const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined): string | undefined => {
+  const suitKey = definition?.causeTitleQuestions?.suitNumber;
+  if (suitKey === undefined) return undefined;
+  const suitNumber = docAnswerOf(answers, suitKey);
+  return typeof suitNumber === 'string' ? suitNumber : undefined;
 };
 
 /**
- * The register's map with every free text the outgoing prompt body carries hidden — built from the same
- * toPromptMatter view the request body is built from (outgoingFreeTexts), so any field sent is scanned: facts,
- * chronology and annexure descriptions, every interview answer, the impugned order text, relief and interim relief,
- * the typed question answers, the document-type answers and the revise instruction, plus the drafted sections, the
- * party descriptions and the authority of the order (outgoingOtherTexts). The same map is used to unmask
- * the reply, so a saved draft restores exactly.
+ * The register's map with every free text of one BUILT request hidden: every string the relay receives (walked from
+ * the request object itself, excluding app-generated keys, ids and enum values) is scanned for unregistered person
+ * names and phone-like numbers, plus the suit number. The same map is used to unmask the reply, so a saved draft
+ * restores exactly.
+ */
+export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
+  request: unknown): MaskMap =>
+  hiddenMapWith(map, requestFreeTexts(request), suitNumberOf(definition, matter.docAnswers));
+
+/**
+ * The register's map with every free text the outgoing prompt body carries hidden. When the built request is known
+ * it is walked directly (withRequestHidden), so every field sent is covered; otherwise the toPromptMatter view is read.
  */
 export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
-  instruction: string | null = null): MaskMap =>
-  hiddenMapWith(map, definition, matter.docAnswers,
-    [...outgoingFreeTexts(definition, matter, instruction), ...outgoingOtherTexts(matter)]);
+  instruction: string | null = null, request?: unknown): MaskMap =>
+  request !== undefined
+    ? withRequestHidden(map, definition, matter, request)
+    : hiddenMapWith(map, outgoingFreeTexts(definition, matter, instruction), suitNumberOf(definition, matter.docAnswers));

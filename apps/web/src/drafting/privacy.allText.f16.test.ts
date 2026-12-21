@@ -201,12 +201,29 @@ describe('the drafted text and the particulars a request carries', () => {
             instruction: null, requestId: 'r1', passageText: () => null });
         if (JSON.stringify(request).includes(INVENTED_NAME)) carried += 1;
         const built = buildOutgoing('model', request as never,
-          withOutgoingHidden(K.buildMaskMapFromParties(m.parties), definition, m));
+          withOutgoingHidden(K.buildMaskMapFromParties(m.parties), definition, m, null, request));
         if (!built.ok) throw new Error(`${definition.id} ${section.key}: ${built.code}`);
         expect(built.body.json, `${definition.id} ${section.key}`).not.toContain(INVENTED_NAME);
         expect(built.body.json, `${definition.id} ${section.key}`).not.toContain(PHONE);
       }
     }
     expect(carried).toBeGreaterThan(0);
+  });
+});
+
+describe('a cited judgment', () => {
+  it('goes out with its title and passage unchanged, apart from a name of the register', () => {
+    const passage = `In Bhola Nath Tiwari v. State the court relied on Kamla Devi Sharma. ${REGISTERED} appeared in person.`;
+    const m = matterOf({ authorities: [{ authority: { id: 'a1', title: 'Bhola Nath Tiwari v. State',
+      citation: '(2031) 4 INV 12' }, passages: [{ id: 'x1' }] }] } as unknown as Partial<MatterBodyV1>, 'petition');
+    const request = S.buildSectionRequest({ m, matterId: 'm1', sectionId: 'grounds', instruction: null, requestId: 'r1',
+      passageText: () => passage });
+    const built = buildOutgoing('model', request as never,
+      withOutgoingHidden(K.buildMaskMapFromParties(m.parties), definitionFor('petition'), m, null, request));
+    if (!built.ok) throw new Error(built.code);
+    const sent = JSON.parse(built.body.json) as { authorities: { title: string; passages: { text: string }[] }[] };
+    expect(sent.authorities[0]?.title).toBe('Bhola Nath Tiwari v. State');
+    expect(sent.authorities[0]?.passages[0]?.text).toMatch(
+      /^In Bhola Nath Tiwari v\. State the court relied on Kamla Devi Sharma\. \[\[PARTY_\d+\]\] appeared in person\.$/);
   });
 });
