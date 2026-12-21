@@ -268,3 +268,43 @@ for (const condition of necessaryConditions) {
     expect(world.escaped, 'no real network').toEqual([]);
   });
 }
+
+
+test('an injunction draft with its case details filled shows the Court and counsel step as done and never shows Bench', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+
+  await openInjunctionDraft(page, 'Invented injunction details');
+  await openTab(page, 'Brief');
+  await openStep(page, 'Court and counsel');
+
+  const details = [
+    { label: 'Advocate name', value: 'Zq Invented Advocate' },
+    { label: 'Advocate enrolment', value: 'ENR-9-9' },
+    { label: 'Counsel for', value: 'Plaintiff' },
+    { label: 'Deponent', value: 'Zq Invented Deponent' },
+    { label: 'Place', value: 'Invented Town' },
+    { label: 'Date', value: '10 February 2027' },
+  ];
+  for (const one of details) {
+    const box = page.getByRole('textbox', { name: one.label, exact: true });
+    await expect(box).toBeVisible();
+    await box.fill(one.value);
+    await expect(box).toHaveValue(one.value);
+  }
+
+  // The three cause-title fields are not asked for this type: none of them is a box or a stored line.
+  await expect(page.getByRole('textbox', { name: 'Bench', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Court', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Case number', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Bench', { exact: true })).toHaveCount(0);
+
+  // All the details this type needs are filled, so the Court and counsel step shows as done.
+  const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
+  const row = rail.getByRole('button', { name: /Court and counsel/ });
+  await expect(row).toContainText('Done');
+  expect(world.escaped, 'no real network').toEqual([]);
+});
