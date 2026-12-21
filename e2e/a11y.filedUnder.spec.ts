@@ -259,7 +259,8 @@ test('Filed under in Hindi: empty, filled and the blocking message on export (12
   await switchUiHindi(page);
   await page.getByRole('navigation', { name: /^(Main|मुख्य)$/ }).getByRole('button', { name: 'मसौदे', exact: true }).click();
   await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'सार', exact: true })).toHaveAttribute('aria-selected', 'true');
+  // A draft reopens on the stage it was left on.
+  await expect(page.getByRole('tab', { name: 'मसौदा', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   // The blocking row on the export screen, in Hindi, says the status as a word.
   await page.getByRole('tab', { name: 'जाँच और डाउनलोड', exact: true }).click();

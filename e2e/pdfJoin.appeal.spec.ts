@@ -407,7 +407,7 @@ test('appeal: after a reload the files chosen again give the same joined PDF', a
 
   await page.reload();
   await signIn(page);
-  await reopenDraft(page, title);
+  await reopenDraft(page, title, 'Check and download');
   const panel = await openPanel(page);
   // Files are not stored with the draft: Make is off until they are chosen again.
   await expect(panel.getByRole('button', { name: 'Make the PDF' })).toBeDisabled();

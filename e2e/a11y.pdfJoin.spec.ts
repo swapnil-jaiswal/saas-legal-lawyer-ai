@@ -163,10 +163,16 @@ for (const width of WIDTHS) {
     // Make is disabled and names its reason; the reason is in the page and tied to the button.
     const make = panel.getByRole('button', { name: 'Make the PDF' });
     await expect(make).toBeDisabled();
-    const reason = await describedText(page, make);
-    expect(reason, 'Make names its missing-file reason').toContain(
+    // The application without its principal paper is named first; once that paper is chosen, the missing files are.
+    expect(await describedText(page, make), 'Make names the application without a principal paper').toContain(
+      'annexures and no principal paper',
+    );
+    await principal.setInputFiles({ name: 'stay.pdf', mimeType: 'application/pdf', buffer: await buildPdf('charstay') });
+    await expect(withoutPaper).toHaveCount(0);
+    await expect.poll(() => describedText(page, make), { message: 'Make names its missing-file reason' }).toContain(
       'choose the file of every annexure and of the main paper first',
     );
+    await expect(make).toBeDisabled();
 
     if (width === 375) await expectReflowAt200(page, 'PDF join');
   });
@@ -206,6 +212,10 @@ test('joined-PDF per-application controls in Hindi (1280px)', async ({ page }) =
   await expect(panel.getByRole('alert').filter({ hasText: 'मुख्य काग़ज़ नहीं' })).toBeVisible();
   const make = panel.getByRole('button', { name: 'पीडीएफ बनाएँ' });
   await expect(make).toBeDisabled();
-  const reason = await describedText(page, make);
-  expect(reason).toContain('पहले हर अनुलग्नक');
+  expect(await describedText(page, make)).toContain('मुख्य काग़ज़');
+  await panel.getByLabel(/का मुख्य काग़ज़, पीडीएफ में सहेजा हुआ/).setInputFiles({
+    name: 'stay.pdf', mimeType: 'application/pdf', buffer: await buildPdf('charstay'),
+  });
+  await expect.poll(() => describedText(page, make)).toContain('पहले हर अनुलग्नक');
+  await expect(make).toBeDisabled();
 });
