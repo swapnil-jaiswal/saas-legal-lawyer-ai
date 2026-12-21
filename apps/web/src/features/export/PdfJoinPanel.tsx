@@ -7,7 +7,7 @@
 // The work is split where the contract puts it: the order, the page each part starts on and the settings are the pure
 // @arzi/core functions, the checks are @arzi/core/pdfJoinChecks, and reading and joining are props with a real default,
 // so this file draws and decides nothing about a PDF itself.
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, DragEvent, FC } from 'react';
 import type { Annexure } from '@arzi/core/matter';
 import type {
@@ -371,6 +371,31 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     return held.filter((application) => application !== MAIN_PART_KEY && application !== mainApplication
       && mainApplicationIds.includes(application));
   }, [current.paperApplications, mainApplication, mainApplicationIds]);
+  const removablePaperApplications: readonly string[] = useMemo(
+    () => paperApplications.filter((application) => addedPaperApplications.includes(application)
+      && !ordered.some((annexure) => effectiveApplication(annexure.application, docType) === application)),
+    [paperApplications, addedPaperApplications, ordered, docType],
+  );
+  // Removing an added paper, or a row going away while its Remove button held the focus, keeps the keyboard on the
+  // next Remove button, else the previous one, else the Add an application paper list.
+  const removeButtons = useRef(new Map<string, HTMLButtonElement>());
+  const addPaperSelect = useRef<HTMLSelectElement | null>(null);
+  const focusedRemove = useRef<string | null>(null);
+  const previousRemovable = useRef<readonly string[]>([]);
+  useLayoutEffect(() => {
+    const previous = previousRemovable.current;
+    previousRemovable.current = removablePaperApplications;
+    const held = focusedRemove.current;
+    if (held === null || removablePaperApplications.includes(held)) return;
+    const active = globalThis.document.activeElement;
+    if (active !== null && active !== globalThis.document.body && active.isConnected) return;
+    focusedRemove.current = null;
+    const at = previous.indexOf(held);
+    const after = at < 0 ? [] : [...previous.slice(at + 1), ...previous.slice(0, at).reverse()];
+    const next = after.find((application) => removablePaperApplications.includes(application));
+    const target = next === undefined ? addPaperSelect.current : removeButtons.current.get(next);
+    if (target !== null && target !== undefined) target.focus();
+  }, [removablePaperApplications]);
   const availablePaperApplications: readonly string[] = mainApplicationIds.filter((application) =>
     application !== MAIN_PART_KEY && application !== mainApplication && !paperApplications.includes(application));
 
@@ -1078,13 +1103,20 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                   <li style={rowStyle} key={principalKey(application)}>
                     <h3 className="section-title" style={rowHeadingStyle}>{applicationLabel(application)}</h3>
                     {fileBox(principalKey(application), t('pdf_join.principal_file', { application: applicationLabel(application) }))}
-                    {addedPaperApplications.includes(application)
-                      && !ordered.some((annexure) => effectiveApplication(annexure.application, docType) === application) ? (
+                    {removablePaperApplications.includes(application) ? (
                       <div style={buttonRowStyle}>
                         <button
                           type="button"
                           style={buttonStyle}
                           disabled={busy}
+                          ref={(node) => {
+                            if (node === null) removeButtons.current.delete(application);
+                            else removeButtons.current.set(application, node);
+                          }}
+                          onFocus={() => { focusedRemove.current = application; }}
+                          onBlur={(event) => {
+                            if (event.relatedTarget !== null) focusedRemove.current = null;
+                          }}
                           onClick={() => removeApplicationPaper(application)}
                         >
                           {t('pdf_join.remove_paper', { application: applicationLabel(application) })}
@@ -1159,6 +1191,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                   <label style={labelStyle} htmlFor={`${id}-add-paper`}>{t('pdf_join.add_application_paper')}</label>
                   <select
                     id={`${id}-add-paper`}
+                    ref={addPaperSelect}
                     style={controlStyle}
                     value=""
                     disabled={busy}
@@ -1299,7 +1332,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                 {t('pdf_join.download')}
               </button>
               <p role="note" style={lineStyle}>{t('pdf_join.sign_notice')}</p>
-              {makeReason === null ? null : <p id={`${id}-make-reason`} style={lineStyle}>{makeReason}</p>}
+              <p id={`${id}-make-reason`} role="status" aria-live="polite" style={lineStyle}>{makeReason ?? ''}</p>
               {report.blocked ? <p id={`${id}-blocked`} style={lineStyle}>{t('pdf_join.blocked')}</p> : null}
               {overParts || overPages ? <p id={`${id}-over-limits`} style={lineStyle}>{t('pdf_join.over_limits')}</p> : null}
               {busy ? <p style={lineStyle} role="status">{t('pdf_join.busy')}</p> : null}
