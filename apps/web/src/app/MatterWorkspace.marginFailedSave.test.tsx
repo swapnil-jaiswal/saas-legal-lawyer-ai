@@ -251,6 +251,41 @@ describe('MatterWorkspace: a failed margin save', () => {
     expect(screen.getByText(MARGIN_ERROR)).toBeTruthy();
   });
 
+  it('two quick changes, the first fails and the second works: no alert and the download uses the second', async () => {
+    const { rows } = mount({ petition: SAVED_P });
+    await openExport();
+    fireEvent.change(topField(), { target: { value: '1.6' } });
+    fireEvent.change(topField(), { target: { value: '1.8' } });
+    expect(marginWrites.writes).toHaveLength(2);
+    await settle(0, false);
+    const next: MarginOverride = { ...SAVED_P, topIn: 1.8 };
+    const recordNext = storedOverride(rows.get('d1')!, 'petition', next);
+    rows.set('d1', recordNext);
+    await settle(1, true, recordNext);
+    expect(topField().value).toBe('1.8');
+    expect(screen.queryByText(MARGIN_ERROR)).toBeNull();
+    await clickDownload();
+    const xml = await documentXml(saved[0]!.blob);
+    expect(xml).toContain(`w:top="${tw(1.8)}"`);
+  });
+
+  it('closing the draft while a save is running writes nothing more and leaves the stored record as it was', async () => {
+    const { rows, view } = mount({ petition: SAVED_P });
+    await openExport();
+    fireEvent.change(topField(), { target: { value: '2' } });
+    expect(marginWrites.writes).toHaveLength(1);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    view.unmount();
+    await act(async () => {
+      marginWrites.writes[0]!.resolve({ saved: false, record: null });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(rows.get('d1')?.meta.marginsByDoc?.petition).toEqual(SAVED_P);
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
   it('keeps petition failure and typed text apart from a stay success', async () => {
     const { rows } = mount({ petition: SAVED_P, stay: SAVED_STAY });
     await openExport();

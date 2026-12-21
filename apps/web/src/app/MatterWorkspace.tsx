@@ -1662,7 +1662,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       }
       exportWaitingRef.current = true;
       try {
-        let pending = first;
+        let pending: Promise<void> | undefined = first;
         while (pending !== undefined) {
           await pending.catch(() => undefined);
           const next = pendingMarginByDoc.current[documentId];
