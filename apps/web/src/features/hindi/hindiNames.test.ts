@@ -50,3 +50,50 @@ describe('a Hindi date is never a name', () => {
     expect(suggestHindiNames('रमेश वर्मा ३ मार्च २०३१')).toEqual(['रमेश वर्मा'])
   })
 })
+
+describe('ordinary Hindi words end a run as common words do', () => {
+  it('offers nothing for ordinary legal phrases and sentences', () => {
+    for (const text of [
+      'अस्थायी निषेधाज्ञा', 'अपूरणीय क्षति', 'विवादित भूमि', 'राजस्व अभिलेखों', 'अंतिम निर्णय', 'प्रथम दृष्टया',
+      'अस्थायी निषेधाज्ञा के अंतर्गत विवादित भूमि पर अपूरणीय क्षति की प्रार्थना की गई है',
+      'राजस्व अभिलेखों के अनुसार अंतिम निर्णय प्रथम दृष्टया सही है',
+      'अपूरणीय क्षति की भरपाई के लिए प्रार्थना की गई',
+      'विवादित भूमि का राजस्व अभिलेखों में अंतिम निर्णय दर्ज है',
+    ]) {
+      expect(suggestHindiNames(text), text).toEqual([])
+    }
+  })
+
+  it('ends a run at an ordinary word on either side', () => {
+    expect(suggestHindiNames('रमेश शर्मा अस्थायी निषेधाज्ञा')).toEqual(['रमेश शर्मा'])
+    expect(suggestHindiNames('अस्थायी निषेधाज्ञा रमेश शर्मा')).toEqual(['रमेश शर्मा'])
+    expect(suggestHindiNames('श्री रमेश शर्मा ने अस्थायी निषेधाज्ञा के आदेश पर कहा')).toEqual(['श्री रमेश शर्मा'])
+  })
+
+  it('reads a spelling with a nukta, anusvara or chandrabindu as the same word', () => {
+    expect(suggestHindiNames('कागज और काग़ज़ बरामद हुए')).toEqual([])
+    expect(suggestHindiNames('संबंध और सम्बन्ध स्पष्ट है')).toEqual([])
+    expect(suggestHindiNames('गाँव और गांव दोनों स्थान हैं')).toEqual([])
+  })
+})
+
+describe('invented full names of common Indian first names and surnames', () => {
+  const FIRST_NAMES = [
+    'रमेश', 'सुरेश', 'महेश', 'राहुल', 'अमित', 'सुनील', 'राजेश', 'दिनेश', 'मुकेश', 'अनिल', 'पवन', 'मनोज',
+    'संजय', 'अजय', 'विजय', 'प्रकाश', 'दीपक', 'कमल', 'विकास', 'सत्य', 'आनंद', 'अमर', 'विनय', 'संतोष', 'मोहन',
+    'राम', 'लक्ष्मी', 'आशा', 'ज्योति', 'शांति',
+  ]
+  const SURNAMES = ['शर्मा', 'वर्मा', 'यादव', 'सिंह', 'गुप्ता']
+  const FULL_NAMES = FIRST_NAMES.flatMap((first) => SURNAMES.map((surname) => `${first} ${surname}`))
+
+  it('has 150 invented full names', () => {
+    expect(FULL_NAMES).toHaveLength(150)
+    expect(new Set(FULL_NAMES).size).toBe(150)
+  })
+
+  it.each(FULL_NAMES)('finds %s alone, with a cue and without a cue', (name) => {
+    expect(suggestHindiNames(name)).toEqual([name])
+    expect(suggestHindiNames(`श्री ${name} ने कहा`)).toEqual([`श्री ${name}`])
+    expect(suggestHindiNames(`${name} ने न्यायालय में याचिका दायर की`)).toEqual([name])
+  })
+})

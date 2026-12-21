@@ -94,7 +94,7 @@ const WORD_LIST: ReadonlySet<string> = new Set(`
 `.split(/\s+/u).filter((word) => word !== ''));
 
 // Ordinary Hindi words, written for this detector, including the words that often stand before ने or beside a cue.
-const HINDI_WORD_LIST: ReadonlySet<string> = new Set(`
+export const HINDI_WORD_LIST: ReadonlySet<string> = new Set(`
  नहीं में के है से और का की पर फिर इस यह करें लिए या एक पहले कोई नाम हैं अभी हो को जा जो हर तथ्य पृष्ठ सूची आप
  किसी कुछ इसलिए उसे तिथि शब्द भेजा दस्तावेज़ आपके आपका जोड़ें न्यायालय खंड तैयार सहेजा वह बाद भी रहा अनुच्छेद
  जाँचें प्रश्न अनुलग्नक गए आदेश क्या गई आवेदन दर्ज कम ही चरण पक्षकार तक इसे तो पक्ष करने जाता लिखें साइन रूप बंद
@@ -191,7 +191,7 @@ const EXTRA_COMMON: ReadonlySet<string> = new Set(`
  atrocities scheduled castes tribes prevention corruption laundering unlawful activities cooperative cl cls
 `.split(/\s+/u).filter((word) => word !== ''));
 
-const HINDI_EXTRA: ReadonlySet<string> = new Set(`
+export const HINDI_EXTRA: ReadonlySet<string> = new Set(`
  न्यायालय अदालत धारा अधिनियम आवेदन अपील मामला तिथि आदेश विधि भारत दिल्ली उच्च सर्वोच्च जिला सत्र न्यायाधीश माननीय विद्वान अधिवक्ता वकील शपथ पत्र हलफनामा
  शपथकर्ता याची याचिकाकर्ता प्रार्थी वादी प्रतिवादी विपक्षी आवेदक अनावेदक अपीलार्थी प्रत्यर्थी अभियुक्त परिवादी शिकायतकर्ता पीड़ित गवाह साक्षी मृतक आरोपी न्यायमूर्ति पुलिस थाना ग्राम गाँव
  तहसील निवासी अधिकारी प्रधान सचिव निदेशक प्रबंधक मालिक किरायेदार भाई बहन पति पिता माता माँ बेटा बेटी अभियोजन मुकदमा दस्तावेज़ अनुलग्नक साक्ष्य प्रमाण सूची
