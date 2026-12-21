@@ -12,7 +12,9 @@ import type { AdvocateDrawerLaterProps } from '../contractAdminLater';
 import {
   giveKey, PENDING_CHANGE_TEXT, removeKey, usePendingStore, type PendingStore,
 } from './adminPending';
-import { actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, type ActFailure } from './adminAct';
+import {
+  actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix, type ActFailure,
+} from './adminAct';
 import { OverrideForm } from './OverrideForm';
 import { RefusalHistory } from './RefusalHistory';
 
@@ -34,8 +36,8 @@ export { formatIst };
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds'];
 
 const countLine = (kind: BonusKind, used: number, limit: number, bonus: number): string => {
-  const base = `${formatCount(kind, used)} of ${formatCount(kind, limit)}${kind === 'dictationSeconds' ? ' s' : ''}`;
-  return bonus > 0 ? `${base} (${formatCount(kind, bonus)}${kind === 'dictationSeconds' ? ' s' : ''} extra)` : base;
+  const base = `${formatCount(kind, used)} of ${formatCount(kind, limit)}${unitSuffix(kind)}`;
+  return bonus > 0 ? `${base} (${formatCount(kind, bonus)}${unitSuffix(kind)} extra)` : base;
 };
 
 const okayAmount = (text: string): number => {
@@ -265,12 +267,12 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const refusedAfter = previewCurrent === null ? null : previewCurrent.refusedByAfter;
   const previewText = previewCurrent === null
     ? ''
-    : `Limit with extra: ${formatCount(kind, previewCurrent.before)} → ${formatCount(kind, previewCurrent.after)}. `
-      + `Cap: ${formatCount(kind, previewCurrent.cap)}. Ends ${formatIst(previewCurrent.endsAt)}.`;
+    : `Limit with extra: ${formatCount(kind, previewCurrent.before)} → ${formatCount(kind, previewCurrent.after)}${unitSuffix(kind)}. `
+      + `Cap: ${formatCount(kind, previewCurrent.cap)}${unitSuffix(kind)}. Ends ${formatIst(previewCurrent.endsAt)}.`;
   const grantStatus = grantResult === null
     ? null
     : `${grantResult.result === 'repeat' ? 'Already applied' : 'Given'}: the limit with extra is now `
-      + `${formatCount(kind, grantResult.after)} (was ${formatCount(kind, grantResult.before)}).`;
+      + `${formatCount(kind, grantResult.after)}${unitSuffix(kind)} (was ${formatCount(kind, grantResult.before)}${unitSuffix(kind)}).`;
 
   return (
     <div className="admin-drawer-wrap">

@@ -100,6 +100,25 @@ describe('AdvocateDrawer: counters and closing', () => {
 });
 
 describe('AdvocateDrawer: Give extra', () => {
+  it('names the unit of the extra amount where a bare number would mislead', () => {
+    setup();
+    const amount = screen.getByLabelText('Extra amount');
+    expect(amount).not.toHaveAttribute('aria-describedby');
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'ikMicroUsd' } });
+    expect(amount).toHaveAccessibleDescription('In micro-USD: 1000000 is $1.00.');
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'dictationSeconds' } });
+    expect(amount).toHaveAccessibleDescription('In seconds: 60 is one minute.');
+  });
+
+  it('says seconds in the preview of a dictation extra', async () => {
+    const { previewBonus } = setup();
+    previewBonus.mockResolvedValue(preview({ before: 1800, after: 2400, cap: 3600 }));
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'dictationSeconds' } });
+    fireEvent.change(screen.getByLabelText('Extra amount'), { target: { value: '600' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/Limit with extra: 1800 → 2400 s\. Cap: 3600 s\./)).toBeInTheDocument();
+  });
+
   it('shows no Confirm before a preview, and a preview for changed values is needed again', async () => {
     const { previewBonus, giveBonus } = setup();
     previewBonus.mockResolvedValue(preview());
@@ -458,15 +477,5 @@ describe('AdvocateDrawer: Remove', () => {
 describe('formatIst', () => {
   it('shows a UTC month end on the Indian clock', () => {
     expect(formatIst(ENDS_AT)).toBe('01-01-2027 05:30 IST');
-  });
-
-  it('names the unit of the extra amount where a bare number would mislead', () => {
-    setup();
-    const amount = screen.getByLabelText('Extra amount');
-    expect(amount).not.toHaveAttribute('aria-describedby');
-    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'ikMicroUsd' } });
-    expect(amount).toHaveAccessibleDescription('In micro-USD: 1000000 is $1.00.');
-    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'dictationSeconds' } });
-    expect(amount).toHaveAccessibleDescription('In seconds: 60 is one minute.');
   });
 });

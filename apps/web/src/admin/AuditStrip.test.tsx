@@ -48,4 +48,16 @@ describe('AuditStrip', () => {
     expect(items[1]).toHaveTextContent('gave 600 seconds of dictation to advocate@example.com');
     expect(items[2]).toHaveTextContent('gave 4 summary reviews to advocate@example.com');
   });
+
+  it('uses the singular for one and keeps an amount under a cent readable', () => {
+    render(<AuditStrip rows={[
+      row('2026-12:4', { kind: 'drafts', amount: 1 }),
+      row('2026-12:3', { kind: 'summaryReview', amount: 1 }),
+      row('2026-12:2', { kind: 'ikMicroUsd', amount: 1_000 }),
+    ]} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('gave 1 draft to advocate@example.com');
+    expect(items[1]).toHaveTextContent('gave 1 summary review to advocate@example.com');
+    expect(items[2]).toHaveTextContent('gave $0.001 of Indian Kanoon spend to advocate@example.com');
+  });
 });
