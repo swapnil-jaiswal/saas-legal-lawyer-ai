@@ -20,7 +20,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.margin_bottom': { en: 'Bottom', hi: 'नीचे' },
   'export_panel.margin_left': { en: 'Left', hi: 'बाएँ' },
   'export_panel.margin_right': { en: 'Right', hi: 'दाएँ' },
-  'export_panel.margin_reset': { en: 'Reset to court default', hi: 'न्यायालय के डिफ़ॉल्ट पर लौटें' },
+  'export_panel.margin_reset': { en: 'Reset to court default', hi: 'न्यायालय के मानक पर लौटें' },
   'export_panel.margin_range': { en: 'Enter 0.25 to 3 inches.', hi: '0.25 से 3 इंच तक दर्ज करें।' },
   'export_panel.margin_dropped': {
     en: 'The margins you entered leave too little room for the text, so the file prints with the margins from the page settings.',
@@ -28,11 +28,11 @@ export const exportPanelWords: UiCatalogue = {
   },
   'export_panel.margin_not_saved': {
     en: 'Your margin change was not saved. The draft still prints with the last margins saved.',
-    hi: 'आपका हाशिया बदलाव सहेजा नहीं गया। मसौदा अभी भी पिछले सहेजे हाशियों से छपेगा।',
+    hi: 'हाशिए का बदलाव सहेजा नहीं गया। मसौदा अभी भी पिछले सहेजे गए हाशियों से छपेगा।',
   },
   'export_panel.margin_outside_range': {
     en: 'A saved margin of {value} in was outside 0.25 to 3 in, so the court default is used.',
-    hi: 'सहेजा गया हाशिया {value} इंच था, जो 0.25 से 3 इंच के बाहर है, इसलिए अदालत का डिफ़ॉल्ट उपयोग होता है।',
+    hi: 'सहेजा गया हाशिया {value} इंच का था, जो 0.25 से 3 इंच के बाहर है, इसलिए न्यायालय का मानक हाशिया लिया जाता है।',
   },
 
   // The checks before the file is written, and the word each check ends with.
@@ -51,7 +51,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.impugned_order_missing': { en: 'Impugned order or decree', hi: 'आक्षेपित आदेश या डिक्री' },
   'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
-  'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'दाख़िल अंतर्गत' },
+  'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
   'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
