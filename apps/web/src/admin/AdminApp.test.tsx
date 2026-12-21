@@ -144,7 +144,13 @@ describe('AdminApp', () => {
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
-    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+    // A successful reload clears the old failure box and its Retry: the old id is gone and Retry sends nothing.
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+    expect(pause).toHaveBeenCalledTimes(1);
+    // A fresh confirm after Refresh is a new change with a new id.
+    await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
     await waitFor(() => expect(pause).toHaveBeenCalledTimes(2));
     expect(pause.mock.calls[1]![0].idempotencyId).not.toBe(pause.mock.calls[0]![0].idempotencyId);
   });

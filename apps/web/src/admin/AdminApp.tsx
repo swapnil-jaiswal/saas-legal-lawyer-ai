@@ -19,8 +19,15 @@ import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
 import { dollars } from './adminAct';
 import {
-  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, type PendingStore,
+  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
+
+/** Quiet meters for the banner before the overview arrives (always mounted, so the status region is in the page). */
+const QUIET_METERS = {
+  drafting: { used: 0, ceiling: 0 },
+  ik: { used: 0, ceiling: 0 },
+  dictation: { used: 0, ceiling: 0 },
+};
 
 /** A made-up v4 UUID for the idempotency key of one admin change, or null when the browser has no secure random
  *  source (decision AF3, Fable L4: no fixed-UUID fallback; the page refuses and shows an error instead). */
@@ -86,6 +93,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // S8: which shared-limit card's "Change limit" form is open, and whether a set-limit call is in flight.
   const [limitOpen, setLimitOpen] = useState<SharedLimitName | null>(null);
   const [limitBusy, setLimitBusy] = useState(false);
+  // Bumped on every successful overview read, so a stale failure box (and its Retry) clears after a Refresh.
+  const [reloadSeq, setReloadSeq] = useState(0);
   const goneRef = useRef(false);
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
   // keyed by the change, and are dropped only when the admin presses Refresh and that overview read succeeds. A
@@ -101,7 +110,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     onSignOut();
   }, [onSignOut]);
 
-  const load = useCallback(async (clearPending = false): Promise<AdminOverviewResponse | null> => {
+  const load = useCallback(async (clearPending = false, bump = true): Promise<AdminOverviewResponse | null> => {
     setLoading(true);
     setLoadError(null);
     const answer = await client.overview();
@@ -110,6 +119,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       // Decision (SG3, SFR-opus N2): only an explicit Refresh drops kept ids, after the overview has been read.
       if (clearPending) pending.settleAll();
       setOverview(answer.value);
+      // Only a reload that is not part of a refusal's own re-read clears old failure boxes.
+      if (bump) setReloadSeq((n) => n + 1);
       setLoading(false);
       return answer.value;
     }
@@ -181,7 +192,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (!retry && pending.get(key) !== null) {
       return { ok: false, message: PENDING_CHANGE_TEXT };
     }
-    let id = retry ? pending.get(key) : null;
+    // Retry never mints a new id: with no kept id it sends nothing and asks for a Refresh.
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
@@ -223,7 +236,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     }
     const key = `limit|${name}|${value === null ? 'default' : String(value)}|${aboveOwnerAmount ? 'above' : 'no'}`;
     if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
-    let id = retry ? pending.get(key) : null;
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
@@ -281,7 +295,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     }
     const key = `pause-all|${String(value)}`;
     if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
-    let id = retry ? pending.get(key) : null;
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
@@ -305,6 +320,14 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keep) pending.settle(key);
+    if (answer.kind === 'refused') {
+      // After any refusal read the overview again, so the button shows the true state. This re-read does not bump
+      // reloadSeq: it must not wipe the refusal's own message.
+      await load(false, false);
+      if (!value && answer.code === 'bad_request') {
+        return { ok: false, message: 'Nothing to put back. Use the three switches one by one.' };
+      }
+    }
     return {
       ok: false,
       message: answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
@@ -357,9 +380,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         ) : null}
 
         {overview !== null && view === 'overview' ? (
+          <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
+        ) : null}
+        <AlertBanner meters={overview === null ? QUIET_METERS : overview.meters} />
+        {overview !== null && view === 'overview' ? (
           <>
-            <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
-            <AlertBanner meters={overview.meters} />
             <section className="admin-section" aria-label="Meters and pauses">
               <Meters
                 meters={overview.meters}
@@ -375,6 +400,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   meter={overview.meters[limitOpen]}
                   onSave={limitFormSave}
                   onClose={closeLimit}
+                  reloadKey={reloadSeq}
                 />
               ) : null}
               {laterClient?.pauseAll !== undefined ? (
@@ -382,9 +408,10 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   paused={overview.paused}
                   pausedAll={overview.pausedAll === true}
                   onPauseAll={pauseAll}
+                  reloadKey={reloadSeq}
                 />
               ) : null}
-              <PauseSwitches paused={overview.paused} onPause={pause} />
+              <PauseSwitches paused={overview.paused} onPause={pause} reloadKey={reloadSeq} />
             </section>
             {renderAdvocates !== undefined ? (
               <section className="admin-section" aria-label="Advocates">

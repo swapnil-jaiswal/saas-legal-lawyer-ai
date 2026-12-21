@@ -17,6 +17,8 @@ export interface LimitFormProps {
    *  after the second confirmation. retry true asks the caller to reuse the id it kept for this same change. */
   onSave(value: number | null, aboveOwnerAmount: boolean, retry?: boolean): Promise<LimitSaveResult>;
   onClose(): void;
+  /** Bumped on every successful overview read; clears an old failure box unless a send is in flight. */
+  reloadKey?: number;
 }
 
 const NAME: Readonly<Record<SharedLimitName, string>> = {
@@ -70,7 +72,7 @@ interface Failure {
   above: boolean;
 }
 
-export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) => {
+export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, reloadKey }) => {
   const info = meter.limit;
   const [text, setText] = useState('');
   const [ticked, setTicked] = useState(false);
@@ -88,6 +90,11 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // A successful overview read clears an old failure box (and its Retry), except the failure of a send in flight.
+  useEffect(() => {
+    if (!busyRef.current) setFailure(null);
+  }, [reloadKey]);
 
   // Focus follows the act: to the confirm button, and once the answer is in (the buttons are enabled again) to Retry
   // after a failure, else to "Change limit", or to the field when that button is disabled.

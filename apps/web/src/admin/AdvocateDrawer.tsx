@@ -11,7 +11,7 @@ import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps } from '../contractAdminLater';
 import {
-  giveKey, PENDING_CHANGE_TEXT, removeKey, usePendingStore, type PendingStore,
+  giveKey, PENDING_CHANGE_TEXT, removeKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
 } from './adminPending';
 import {
   actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix, type ActFailure,
@@ -157,7 +157,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (clean === null) return { ok: false, message: 'Plain text on one line, no links, at most 120 characters.' };
     const key = `note|${email}|${[...clean].length}|${noteDigest(clean)}`;
     if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
-    let id = retry ? pending.get(key) : null;
+    // Retry never mints a new id: with no kept id it sends nothing and asks for a Refresh.
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT };
     if (id === null) {
       id = newId();
       pending.keep(key, id);
@@ -242,6 +244,12 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (!amountOk) return;
     const storeKey = giveKey(row.email, kind, amount);
     const pendingNow = pendingGrantRef.current;
+    // Retry of a failed grant never mints a new id: with the kept id gone it sends nothing.
+    if (grantFailure !== null && grantFailure.retryable
+      && (pendingNow === null || pendingNow.key !== key || pending.get(storeKey) === null)) {
+      setGrantFailure({ text: RETRY_GONE_TEXT, retryable: false });
+      return;
+    }
     if ((pendingNow === null || pendingNow.key !== key) && pending.get(storeKey) !== null) {
       // The same values have an id whose answer was lost: ask for a Refresh instead of minting a new one. The
       // blockedGrant line below shows that message.
@@ -280,6 +288,12 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (row === null || removeBusyRef.current || !removeMatches) return;
     const storeKey = removeKey(row.email);
     const pendingNow = pendingRemoveRef.current;
+    // Retry of a failed remove never mints a new id: with the kept id gone it sends nothing.
+    if (removeFailure !== null && removeFailure.retryable
+      && (pendingNow === null || pendingNow.email !== row.email || pending.get(storeKey) === null)) {
+      setRemoveFailure({ text: RETRY_GONE_TEXT, retryable: false });
+      return;
+    }
     if ((pendingNow === null || pendingNow.email !== row.email) && pending.get(storeKey) !== null) {
       return;
     }
