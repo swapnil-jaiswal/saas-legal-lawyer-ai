@@ -471,7 +471,7 @@ export const PAGES: readonly PageSpec[] = [
     ],
   },
   {
-    file: '23-injunction-application.md',
+    file: '29-injunction-application.md',
     subject: 'the injunction application for a suit',
     mustSay: ['temporary injunction', 'Section 151', 'Plaintiff', 'Defendant', 'verification'],
     mustQuote: [
@@ -498,7 +498,7 @@ export const PAGES: readonly PageSpec[] = [
     ],
   },
   {
-    file: '24-shusha-keys.md',
+    file: '30-shusha-keys.md',
     subject: 'typing Hindi with Shusha keys',
     mustSay: ['Shusha', 'Alt and J', 'nukta', 'danda', 'pasted', 'Unicode'],
     mustQuote: [
