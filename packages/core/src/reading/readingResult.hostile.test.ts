@@ -18,11 +18,13 @@ const point = (over: Partial<ReadingPoint> = {}): ReadingPoint =>
   ({ heading: 'facts', text: 'A suit was filed.', ref: { kind: 'page', n: 1 }, quote: QUOTE, ...over })
 
 describe('parseReadingOutput, limits and hostile input', () => {
-  it('caps the text at 2000 characters and the quote at MAX_QUOTE_CHARS', () => {
+  // Decision (Sol #14): the wire quote has a generous raw cap, 5 x MAX_QUOTE_CHARS; the length rule is measured later,
+  // on the normalised unmasked original, so the raw cut no longer happens at MAX_QUOTE_CHARS.
+  it('caps the text at 2000 characters and the quote at the raw wire cap', () => {
     const [kept] = parseReadingOutput('summary', { points: [
       { heading: 'facts', text: 'x'.repeat(5000), page: 1, quote: 'q'.repeat(5000) }] }) ?? []
     expect(kept?.text).toHaveLength(2000)
-    expect(kept?.quote).toHaveLength(MAX_QUOTE_CHARS)
+    expect(kept?.quote).toHaveLength(MAX_QUOTE_CHARS * 5)
   })
 
   it('keeps the first 200 points of a longer list and no more', () => {

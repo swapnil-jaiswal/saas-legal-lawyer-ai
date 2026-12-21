@@ -911,9 +911,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // Decryption takes long enough for the account to change. No restore and no settings change for an account
       // that was left.
       if (!isOpen(store)) throw new Error('The account changed');
-      // The defect checks come back with the file when it holds them; an older file leaves this device's as they are.
-      if (payload.defectChecks !== undefined) saveDefectSettings(payload.defectChecks);
-
       const outcome = await restoreBackup(payload.drafts, {
         store,
         merge: mergeDrafts,
@@ -924,10 +921,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       });
 
       await reload();
-      // The report order in the file becomes this device's report order again, cleaned on the way in, only after
-      // every draft was restored for the account that is still open. A failed or partial restore changes no setting.
-      if (isOpen(store) && outcome.failed === 0 && payload.settings?.reportOrder !== undefined) {
-        writeReportOrder(payload.settings.reportOrder);
+      // The settings in the file become this device's again only after every draft was restored for the account that
+      // is still open; a failed or partial restore changes no setting, so an older file cannot overwrite what this
+      // device wrote later. The defect checks come back when the file holds them, the report order cleaned on the way
+      // in; an older file leaves this device's as they are.
+      if (isOpen(store) && outcome.failed === 0) {
+        if (payload.defectChecks !== undefined) saveDefectSettings(payload.defectChecks);
+        if (payload.settings?.reportOrder !== undefined) writeReportOrder(payload.settings.reportOrder);
       }
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.

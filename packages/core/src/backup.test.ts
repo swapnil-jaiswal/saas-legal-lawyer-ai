@@ -147,7 +147,9 @@ describe('backup', () => {
     expect(await decryptBackup(file, PASSWORD)).toEqual(withSettings)
   })
 
-  it('refuses a backup whose settings block or report order is damaged', async () => {
+  // Decision (Sol #13): an optional settings field that is damaged is dropped on its own; the drafts and the other
+  // fields are still restored, so one bad optional field never refuses the whole backup.
+  it('drops a damaged settings block or report order and keeps the drafts', async () => {
     const cases: unknown[] = [
       { ...payload, settings: null },
       { ...payload, settings: 'SCC' },
@@ -156,7 +158,9 @@ describe('backup', () => {
     ]
     for (const value of cases) {
       const file = await encryptBackup(value as unknown as BackupPayload, PASSWORD, { iterations: 1000 })
-      await expect(decryptBackup(file, PASSWORD)).rejects.toMatchObject({ code: 'bad_format' })
+      const read = await decryptBackup(file, PASSWORD)
+      expect(read.drafts).toEqual(payload.drafts)
+      expect(read.settings?.reportOrder).toBeUndefined()
     }
   })
 

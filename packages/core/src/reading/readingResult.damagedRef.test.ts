@@ -28,7 +28,6 @@ const checkWire = (extra: Record<string, unknown>) => checkPoints({ task: 'revie
 
 describe('parseReadingOutput and checkPoints: a damaged reference sends the whole point to notFound', () => {
   it.each([
-    ['a quote under MIN_QUOTE_CHARS', { refPara: 2, refQuote: 'served' }],
     ['a page below 1', { refPage: 0, refQuote: REF_QUOTE }],
     ['both refPage and refPara', { refPage: 1, refPara: 2, refQuote: REF_QUOTE }],
     ['refPage without refQuote', { refPage: 2 }],
@@ -40,6 +39,16 @@ describe('parseReadingOutput and checkPoints: a damaged reference sends the whol
     const result = checkWire(extra)
     expect(result.points).toEqual([])
     expect(result.notFound).toEqual([plain()])
+  })
+
+  // Decision (Sol #14): a short or long plain quote is kept by the parse and judged on the normalised original in
+  // checkPoints, where it still sends the whole point to notFound.
+  it('a reference quote under MIN_QUOTE_CHARS is kept by the parse and fails the check', () => {
+    const extra = { refPara: 2, refQuote: 'served' }
+    expect(parseReadingOutput('review', wire(extra))).toEqual([{ ...plain(), refAt: { kind: 'para', n: 2 }, refQuote: 'served' }])
+    const result = checkWire(extra)
+    expect(result.points).toEqual([])
+    expect(result.notFound).toEqual([{ ...plain(), refAt: { kind: 'para', n: 2 }, refQuote: 'served' }])
   })
 
   it('a good reference stays on its point and is checked on the second paper', () => {

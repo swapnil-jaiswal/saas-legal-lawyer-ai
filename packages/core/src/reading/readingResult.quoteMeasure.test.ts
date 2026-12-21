@@ -51,10 +51,16 @@ describe('case 1: a short name-only reference quote is judged on the original', 
     expect(result.points[0]?.refQuote).toBe(NAME)
   })
 
-  it('still drops a plain short quote with no token on the wire, and a plain one over the limit', () => {
-    expect(parseReadingOutput('review', wirePoint({ refPara: 1, refQuote: 'served' }))?.[0]?.refQuote).toBeUndefined()
-    expect(parseReadingOutput('review', wirePoint({ refPara: 1, refQuote: 'x'.repeat(MAX_QUOTE_CHARS + 1) }))?.[0]?.refQuote)
-      .toBeUndefined()
+  // Decision (Sol #14): the wire keeps only a raw cap; a short or over-long plain quote is judged on the normalised
+  // original in checkPoints and goes to notFound there.
+  it('sends a plain short quote with no token, and a plain one over the limit, to notFound at the check', () => {
+    for (const refQuote of ['served', 'x'.repeat(MAX_QUOTE_CHARS + 1)]) {
+      const parsed = parseReadingOutput('review', wirePoint({ refPara: 1, refQuote })) ?? []
+      expect(parsed[0]?.refQuote).toBe(refQuote)
+      const result = check(parsed, refDoc)
+      expect(result.points).toEqual([])
+      expect(result.notFound).toHaveLength(1)
+    }
   })
 })
 
