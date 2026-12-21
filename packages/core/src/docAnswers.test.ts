@@ -124,6 +124,31 @@ describe('the screen label of a document-type answer line', () => {
     expect(docQuestionScreenLabel(firstAppeal, unknown, 'en')).toBe('Invented question');
   });
 
+  it('falls back to the English label and Yes when a Hindi catalogue word is missing or blank, never empty', () => {
+    const substitution = definitionFor('substitution_application')!;
+    const questionKey = 'doctype.question.deceased_party';
+    const yesKey = 'doctype.answer.yes';
+    const originalQuestion = UI_CATALOGUE[questionKey];
+    const originalYes = UI_CATALOGUE[yesKey];
+    try {
+      (UI_CATALOGUE as Record<string, { en: string; hi: string }>)[questionKey] = {
+        en: 'Which party has died?', hi: '',
+      };
+      (UI_CATALOGUE as Record<string, { en: string; hi: string }>)[yesKey] = { en: 'Yes', hi: '   ' };
+      expect(docQuestionScreenLabel(substitution,
+        { key: 'deceased_party', label: 'Which party has died?', interviewKey: null }, 'hi'))
+        .toBe('Which party has died?');
+      expect(docAnswerScreenLine(substitution, {
+        question: 'Which party has died?', answer: 'Yes',
+      }, 'hi')).toEqual({ question: 'Which party has died?', answer: 'Yes' });
+    } finally {
+      if (originalQuestion === undefined) delete (UI_CATALOGUE as Record<string, unknown>)[questionKey];
+      else (UI_CATALOGUE as Record<string, { en: string; hi: string }>)[questionKey] = originalQuestion;
+      if (originalYes === undefined) delete (UI_CATALOGUE as Record<string, unknown>)[yesKey];
+      else (UI_CATALOGUE as Record<string, { en: string; hi: string }>)[yesKey] = originalYes;
+    }
+  });
+
   it('keeps an answer that looks like a label as typed and an unknown older question as stored', () => {
     const substitution = definitionFor('substitution_application')!;
     expect(docAnswerScreenLine(substitution, {

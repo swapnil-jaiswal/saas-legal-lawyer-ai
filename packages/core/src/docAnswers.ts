@@ -15,12 +15,28 @@ export const docAnswerOf = (answers: DocAnswers | undefined, key: string): DocAn
   return answers[key];
 };
 
+/** True when the catalogue holds a non-blank word for this key in the language asked. */
+const catalogueHolds = (language: ScreenLanguage, key: string): boolean => {
+  const word = translate(language, key);
+  return word !== key && word.trim() !== '';
+};
+
 /** The catalogue key of a question's screen label, or null when the catalogue holds neither language for it. */
 const docQuestionCatalogueKey = (definition: DocTypeDefinition, question: DocQuestion): string | null => {
   const typed = `doctype.question.${definition.id}.${question.key}`;
-  if (translate('en', typed) !== typed || translate('hi', typed) !== typed) return typed;
+  if (catalogueHolds('en', typed) || catalogueHolds('hi', typed)) return typed;
   const shared = `doctype.question.${question.key}`;
-  return translate('en', shared) !== shared || translate('hi', shared) !== shared ? shared : null;
+  return catalogueHolds('en', shared) || catalogueHolds('hi', shared) ? shared : null;
+};
+
+/**
+ * One screen word from the catalogue: the word in the language asked, else the English catalogue word, else the
+ * fallback. A missing or blank Hindi word never leaves the screen empty.
+ */
+const screenCatalogueWord = (key: string, language: ScreenLanguage, fallback: string): string => {
+  if (catalogueHolds(language, key)) return translate(language, key);
+  if (language !== 'en' && catalogueHolds('en', key)) return translate('en', key);
+  return fallback !== '' ? fallback : key;
 };
 
 /**
@@ -31,9 +47,8 @@ const docQuestionCatalogueKey = (definition: DocTypeDefinition, question: DocQue
 export const docQuestionScreenLabel = (definition: DocTypeDefinition, question: DocQuestion,
   language: ScreenLanguage = 'en'): string => {
   const key = docQuestionCatalogueKey(definition, question);
-  if (key === null) return question.label;
-  const word = translate(language, key);
-  return word === key ? question.label : word;
+  if (key === null) return question.label !== '' ? question.label : question.key;
+  return screenCatalogueWord(key, language, question.label);
 };
 
 /**
@@ -51,8 +66,7 @@ export const docAnswerScreenLine = (definition: DocTypeDefinition | null,
   const answerKey = line.answer === 'Yes' ? 'doctype.answer.yes'
     : line.answer === 'No' ? 'doctype.answer.no' : null;
   if (answerKey === null) return { question: label, answer: line.answer };
-  const word = translate(language, answerKey);
-  return { question: label, answer: word === answerKey ? line.answer : word };
+  return { question: label, answer: screenCatalogueWord(answerKey, language, line.answer) };
 };
 
 /** The first title variant whose yes/no question is answered with its own answer, or null when none is selected. */

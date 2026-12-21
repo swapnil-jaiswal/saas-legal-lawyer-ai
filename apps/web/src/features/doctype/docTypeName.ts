@@ -9,10 +9,12 @@ import type { T } from '../../contractNext';
 /** The word the catalogue holds for a key, else the fallback. An unknown key keeps the fallback's own language. */
 const catalogueWord = (key: string, fallback: string, t?: T): string => {
   const english = translate('en', key);
-  const hindi = translate('hi', key);
-  if (english === key && hindi === key) return fallback;
-  const word = t === undefined ? english : t(key);
-  return word === english || word === hindi ? word : fallback;
+  const englishWord = english !== key && english.trim() !== '' ? english : null;
+  if (t !== undefined) {
+    const word = t(key);
+    if (word !== key && word.trim() !== '') return word;
+  }
+  return englishWord ?? fallback;
 };
 
 export const docTypeName = (docType: string, t?: T): string => {

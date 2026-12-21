@@ -8,6 +8,7 @@ import type { MatterBodyV1, Paragraph, SectionDraft } from '@arzi/core/matter';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { buildMaskMapFromParties, maskDeep } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
+import { buildDocRequest } from '../../app/useDrafting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { translate } from '@arzi/core/i18n';
 import { docQuestionName } from '../doctype/docTypeName';
@@ -428,5 +429,35 @@ describe('SentContent', () => {
     expect(json).toContain('"question":"Which party has died?"');
     expect(json).toContain('"answer":"Yes"');
     expect(json).not.toContain(hi('doctype.question.deceased_party'));
+  });
+
+  it('keeps the outgoing body byte for byte the same on the English and Hindi screens', () => {
+    // Decision: the screen language changes only the labels read aloud; the bytes built for sending never read it.
+    const hi = (key: string): string => translate('hi', key);
+    const m = matter({
+      docTypeId: 'substitution_application',
+      docAnswers: { deceased_party: 'Ramesh Kumar', setting_aside_abatement: true },
+    });
+    const buildBody = (): string => JSON.stringify(maskDeep(buildDocRequest({
+      matter: m, matterId: 'mat-1', docType: 'substitution_application', sectionId: 'application',
+      instruction: null, requestId: 'req-1', passageText,
+    }), mapOf(m)));
+    const englishBody = buildBody();
+    const english = render(<SentContent json={englishBody} parties={partiesOf(m)} />);
+    const shownEnglish = english.getByLabelText('Body to be sent').textContent;
+    const englishScreen = english.container.textContent ?? '';
+    english.unmount();
+    const hindiBody = buildBody();
+    const hindi = renderHindi(<SentContent json={hindiBody} parties={partiesOf(m)} />);
+    const shownHindi = hindi.getByLabelText(hi('sections.preview.body')).textContent;
+    const hindiScreen = hindi.container.textContent ?? '';
+    expect(hindiBody).toBe(englishBody);
+    expect(shownHindi).toBe(shownEnglish);
+    expect(shownHindi).toBe(englishBody);
+    expect(englishScreen).toContain('Which party has died? — Ramesh Kumar');
+    expect(englishScreen).toContain('Is setting aside of abatement also sought? — Yes');
+    expect(hindiScreen).toContain(`${hi('doctype.question.deceased_party')} — Ramesh Kumar`);
+    expect(hindiScreen).toContain(`${hi('doctype.question.setting_aside_abatement')} — ${hi('doctype.answer.yes')}`);
+    expect(hindiScreen).not.toContain('Is setting aside of abatement also sought? — Yes');
   });
 });
