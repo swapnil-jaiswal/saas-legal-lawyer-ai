@@ -1,6 +1,5 @@
 // The unregistered names a document type's typed answers hold. The send preview offers them the way the masking preview
 // offers the names of the facts: the same two suggestion functions, read over the answers that are sent.
-import { PLACE_WORDS } from '@arzi/core/hiddenWords';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
@@ -33,7 +32,7 @@ const KNOWN_PLACES: ReadonlySet<string> = new Set(['andhra pradesh', 'arunachal 
 // clear only when every word of it is here: "Show Cause Notice" does, "Hotel Manager Ramesh Verma" does not.
 const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant additional address administrative
   administration affidavit agreement allotment annexure annual appeal appellate appendix applicant application
-  appointment arbitration arrears assistant attendance audit award bail basic bill block branch building card case cause
+  appointment arbitration arrears assistant attendance audit award bail basic block building card case cause
   central certificate charge charges chartered cheque chief circle circular civil claim clerk collector complaint
   compensation consumer contract copy counter criminal cyber date debt decree deed defence demand deputy designated
   director disciplinary dismissal division divisional domestic draft duty education electricity employee employees
@@ -42,20 +41,28 @@ const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant add
   inquiry inspection inspector interim investigation joint junior labour land lease leave legal letter licence loan
   magistrate maintenance manager medical meeting memo memorandum minutes motor national notice notification number
   office officer official original passport pay payment pension permanent personal petition police possession post
-  postal power present presenting primary principal private property protection provident public purchase ration
+  postal present presenting primary principal private property protection provident public purchase ration
   receipt record records recovery registered registrar registration regional rejoinder relief rent reply report return
-  revenue revision sabha salary sale sanction school second secondary secretary senior service settlement show special
+  revenue revision sabha salary sanction school second secondary secretary senior service settlement show special
   speed staff stamp standing statement station statutory stay store sub subordinate suit superintendent supply survey
   suspension tax teacher technical tender tenancy termination title traffic transfer transport treasury under urban
-  vehicle voter welfare will witness work works writ written zonal`.trim().split(/\s+/u));
+  vehicle voter welfare witness work works writ written zonal`.trim().split(/\s+/u));
 
-/** True when a run reads as an institution, a known place or a term of court papers, and so names no person. An
- *  institution word counts at the end alone: "Zentapur Vidyalaya" is a school, "School Principal Sunita Verma" is not. */
+// Words that end the name of an institution and are no surname. Nigam, Mill, Temple, Branch, Board and Trust are left
+// out on purpose: "Sunita Nigam" is a person.
+const INSTITUTION_ENDS: ReadonlySet<string> = new Set(['school', 'college', 'hospital', 'factory', 'hotel', 'vidyalaya']);
+
+/**
+ * True when a run reads as an institution, a known place or a term of court papers, and so names no person. Before an
+ * institution word exactly one word may stand that is no paper word: "Zentapur Vidyalaya" and "Zentapur Civil
+ * Hospital" are institutions, while "Sunita Verma Hospital" holds a full name and is hidden.
+ */
 export const isPlaceOrPaperRun = (run: string): boolean => {
   const words = run.trim().split(/\s+/u).map(normalWord).filter((word) => word !== '');
   if (words.length === 0) return false;
-  return PLACE_WORDS.has(words[words.length - 1] ?? '') || KNOWN_PLACES.has(words.join(' '))
-    || words.every((word) => PAPER_WORDS.has(word) || PLACE_WORDS.has(word));
+  if (KNOWN_PLACES.has(words.join(' '))) return true;
+  const own = words.filter((word) => !PAPER_WORDS.has(word) && !INSTITUTION_ENDS.has(word));
+  return own.length === 0 || (own.length === 1 && INSTITUTION_ENDS.has(words[words.length - 1] ?? ''));
 };
 /** The runs of person names, the legal and institutional phrases left in clear. A run followed by a legal word
  *  ("Negotiable Instruments" before "Act") is part of the phrase, not a name. */

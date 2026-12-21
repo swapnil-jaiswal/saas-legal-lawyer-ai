@@ -124,7 +124,7 @@ describe('institutions, places and terms of court papers stay in clear', () => {
   const REGISTER = { entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] };
   const hiddenIn = (text: string): string[] => withRequestHidden(REGISTER, null, matterOf({}),
     { task: 'extract', maskedText: text }).entries.slice(1).map((entry) => entry.original);
-  it.each(['He visited Zentapur Vidyalaya.', 'He ran Gulmohar Textile Mill.', 'She was in Zentapur Civil Hospital.',
+  it.each(['He visited Zentapur Vidyalaya.', 'He was taken to Kelvar Hospital.', 'She was in Zentapur Civil Hospital.',
     'He lived in Tamil Nadu and West Bengal.', 'The unit is in Navi Mumbai.', 'A Show Cause Notice was sent.',
     'It went by Registered Post from the Post Office.', 'The Gram Sabha met.', 'His Aadhaar Card was lost.',
     'He was a Junior Basic Teacher.'])('%s', (text) => {
@@ -132,7 +132,10 @@ describe('institutions, places and terms of court papers stay in clear', () => {
   });
   it.each([['She met School Principal Sunita Verma.', 'Sunita Verma'], ['He told Hotel Manager Ramesh Verma.', 'Ramesh Verma'],
     ['Notice to Meenakshi Tandakar.', 'Meenakshi Tandakar'], ['The Branch Manager Suresh Pillai signed.', 'Suresh Pillai'],
-    ['He met Zentapur Vidyalaya Clerk Mohan Das.', 'Mohan Das']])(
+    ['He met Zentapur Vidyalaya Clerk Mohan Das.', 'Mohan Das'], ['He met Sunita Nigam.', 'Sunita Nigam'],
+    ['He met Sunita Mill.', 'Sunita Mill'], ['He met Sunita Temple.', 'Sunita Temple'], ['He met Sunita Branch.', 'Sunita Branch'],
+    ['He went to Sunita Verma Hospital.', 'Sunita Verma'], ['It was paid to Ramesh Verma Hotel.', 'Ramesh Verma'],
+    ['He met Vijay Sale.', 'Vijay Sale']])(
     'still hides the person in: %s', (text, name) => {
       expect(hiddenIn(text).some((entry) => entry.includes(name)), hiddenIn(text).join('|')).toBe(true);
     });
