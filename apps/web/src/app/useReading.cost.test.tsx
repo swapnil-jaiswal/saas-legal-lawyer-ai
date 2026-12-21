@@ -282,6 +282,58 @@ describe('useReading stopped-reading and cost review cases', () => {
     expect(h.result.current.readings.map((r) => r.id)).toEqual([first?.id])
   })
 
+  it('a stopped reading keeps its questions on Go on, and another task never overwrites it', async () => {
+    const state = { stop: true }
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      if (!url.endsWith('/v1/reading')) return json({}, 404)
+      const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+      if (state.stop && body.part.index === 2) {
+        return json({ error: { code: 'limit_reached', message: 'A limit stopped this call.' },
+          limit: 'day_drafts', untilMs: UNTIL }, 429)
+      }
+      // The points of okBody fit a summary; a review with nothing to report is an empty list.
+      return json(body.task === 'reading_summary' ? okBody(body) : { ...okBody(body), output: { points: [] } })
+    }) as typeof fetch
+    const newUuid = uuidSeq()
+    const h = renderHook(() => {
+      const [readings, setReadings] = useState<ReadingRecord[]>([])
+      const reading = useReading({
+        relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl,
+        maskMap: buildMaskMap([NAME]), readings, onReadings: setReadings, now: () => NOW, newUuid,
+      })
+      return { reading, readings, setReadings }
+    })
+    const doc = longDoc(5)
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    const first = h.result.current.readings[0] as ReadingRecord
+    expect(first.results[0]?.stopped).toBeDefined()
+
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    // The same paper read for another purpose is a reading of its own: the stopped summary stays as it was.
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'review' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(2))
+    expect(h.result.current.readings[0]).toEqual(first)
+    expect(h.result.current.readings[1]?.id).not.toBe(first.id)
+
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    // A question asked of the stopped review stays beside the full result after Go on.
+    const review = h.result.current.readings[1] as ReadingRecord
+    const asked = { ...(review.results[0] as ReadingRecord['results'][number]), stopped: undefined, points: [] }
+    act(() => h.result.current.setReadings((all) => all.map((one) => (one.id === review.id
+      ? { ...one, results: [...one.results, asked], followUps: { used: 1, limit: 15 } } : one))))
+    state.stop = false
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'review' }))
+    await waitFor(() => expect(h.result.current.readings[1]?.results[0]?.stopped).toBeUndefined())
+    expect(h.result.current.readings).toHaveLength(2)
+    expect(h.result.current.readings[1]?.id).toBe(review.id)
+    expect(h.result.current.readings[1]?.results).toHaveLength(2)
+    expect(h.result.current.readings[1]?.results[1]).toEqual(asked)
+    expect(h.result.current.readings[1]?.followUps.used).toBe(1)
+  })
+
   it('Go on after a stop at the join keeps its docId and sends only the join', async () => {
     const sent: ReadingRequest[] = []
     const state = { phase: 'join' }

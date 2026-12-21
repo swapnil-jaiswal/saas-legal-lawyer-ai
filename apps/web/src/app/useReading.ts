@@ -319,6 +319,18 @@ const sendablePages = (doc: ReadDocument): number => {
   }).length
 }
 
+/** What the advocate asks for in one run. */
+interface RunAsk { doc: ReadDocument; task: 'summary' | 'review'; refDoc?: ReadDocument; focus?: string }
+/** `stopped`: a limit stopped this reading, so a part of it is already saved on the draft under this id. */
+interface LastRun extends RunAsk { id: string; failed: boolean; stopped: boolean }
+
+/** True when `ask` goes on with the last run under its own id. A stopped reading is saved on the draft, so only the
+ *  very same request goes on with it: another task, focus or second paper is a reading of its own. */
+const goesOnWith = (last: LastRun | null, ask: RunAsk): last is LastRun => last !== null && last.doc === ask.doc
+  && (last.stopped
+    ? last.task === ask.task && last.refDoc === ask.refDoc && (last.focus ?? '') === (ask.focus ?? '')
+    : last.failed)
+
 /** The account a sign-in token belongs to, without keeping the token: the payload's email or subject when readable. */
 const accountOf = (token: string | null): string => {
   if (token === null || token === '') return ''
@@ -413,7 +425,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const currentDoc = useRef<LiveReading | null>(null)
   // The last run of this sitting: the document it read, its id, and whether it failed. A retry of the same document
   // keeps the id, so the month is charged one unit for it.
-  const lastRun = useRef<{ doc: ReadDocument; id: string; failed: boolean; stopped?: boolean } | null>(null)
+  const lastRun = useRef<LastRun | null>(null)
   // The kept parts of stopped readings, owned by this hook: they die with it, and are dropped when the document,
   // masking, account or purpose changes (the client compares all of them before reusing anything).
   const pendingReadings = useRef(createReadingPendingStore())
@@ -684,10 +696,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     // started again on the same document, in the same sitting, with the same id: the retry of a document costs no
     // second unit, and the panel still holds the one document it read.
     const last = lastRun.current
-    const docId = last !== null && last.doc === args.doc && (last.failed || last.stopped === true)
-      ? last.id : newUuid()
+    const goingOn = goesOnWith(last, args)
+    const docId = goingOn ? last.id : newUuid()
     if (last === null || last.doc !== args.doc) pendingReadings.current.pending.clear()
-    lastRun.current = { doc: args.doc, id: docId, failed: false, stopped: false }
+    // A stopped reading stays stopped until it is read in full, also when a try to go on fails in between.
+    lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: false, stopped: goingOn && last.stopped,
+      ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
+      ...(args.focus === undefined ? {} : { focus: args.focus }) }
     const docHidden = [...args.docHidden]
     const map = maskMapRef.current
     let token: string | null
@@ -727,8 +742,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         return
       }
       readingShared.update({ failed: false, retryDoc: null })
-      if (outcome.result.stopped !== undefined && lastRun.current !== null) {
-        lastRun.current = { ...lastRun.current, failed: false, stopped: true }
+      if (lastRun.current !== null) {
+        lastRun.current = { ...lastRun.current, failed: false, stopped: outcome.result.stopped !== undefined }
       }
       // The second paper stays in memory beside the first for this sitting only; the record never holds it.
       currentDoc.current = { id: docId, doc: args.doc, docHidden, approved,
@@ -739,7 +754,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         results: [outcome.result], followUps: outcome.followUps,
       }
       onReadings((current) => current.some((entry) => entry.id === record.id)
-        ? current.map((entry) => (entry.id === record.id ? record : entry))
+        // Going on replaces the stopped result alone: the questions already asked of it, and their count, stay.
+        ? current.map((entry) => (entry.id !== record.id ? entry : { ...record,
+          results: [outcome.result, ...entry.results.slice(1)],
+          followUps: entry.followUps.used > record.followUps.used ? entry.followUps : record.followUps }))
         : [...current, record])
       setOpen(false)
       onRelayCall?.()
@@ -774,8 +792,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     pendingCost.current = null
     setCostNotice(null)
     // A document that was already counted may be tried again after a fault or a limit stop, also on the last unit.
-    const again = lastRun.current !== null && lastRun.current.doc === args.doc
-      && (lastRun.current.failed || lastRun.current.stopped === true)
+    const again = goesOnWith(lastRun.current, args)
     if (!again && monthUsedUp(readingShared.get())) {
       setFault(null)
       setNoticeKey(RUN_MONTH_USED_UP)
