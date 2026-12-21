@@ -257,8 +257,11 @@ const hindiBeforeOffice = (text: string): string[] => {
 // is never offered on its own. A word the lists know stays clear.
 const TITLE_WORD = '(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Prof|Justice|Judge|Adv|Advocate|Late'
   + '|Kumari|Km|shri|smt|sri|mr|mrs|ms|dr|prof|justice|judge|adv|advocate|late|kumari|km)';
+// A private role ("its proprietor", "the partner") stands before a single surname as a title does ("its proprietor
+// Dravell, Board"): the role word alone is not a title, so it is named here and never read as a judicial title.
+const PRIVATE_ROLE_WORD = '(?:its[ \\t]+|the[ \\t]+)?(?:proprietor|partner|director|secretary|karta|guardian|manager)';
 const SINGLE_AFTER_TITLE = new RegExp(
-  `(?<![\\p{L}\\p{M}])(${TITLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,3})`, 'gu');
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|${PRIVATE_ROLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,4})`, 'gu');
 // Only a judicial title (Judge, Justice, Principal Judge, Chief Justice...) lets a following forum phrase stay in
 // clear. Dr, Mr, Smt and the private roles (widow of, son of...) never do: "Dr Daniel Board", "son of Grace Council".
 const JUDICIAL_TITLE_WORDS: ReadonlySet<string> = new Set(['judge', 'justice']);
