@@ -1,0 +1,62 @@
+// PLAN3 piece A9: the 'spend' read on the later client. POST /v1/admin/spend with {} and the bearer token; a 404
+// answers gone WITHOUT calling onGone (an older relay without the path must not end the admin's session).
+import { describe, expect, it, vi } from 'vitest';
+import type { AdminSpendResponse } from '@arzi/core/period';
+import { createAdminLaterClient } from './adminLaterClient';
+
+const RELAY = 'https://relay.example.com';
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const SPEND: AdminSpendResponse = {
+  month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], notSplitMicroUsd: 0, days: [], periods: [],
+};
+
+const make = (response: () => Response, token: string | null = 'id-token-x') => {
+  const fetchImpl = vi.fn(async () => response());
+  const onGone = vi.fn();
+  const client = createAdminLaterClient({
+    relayUrl: RELAY, getToken: () => token, fetchImpl: fetchImpl as unknown as typeof fetch, onGone,
+  }) as ReturnType<typeof createAdminLaterClient> & { spend?: () => Promise<unknown> };
+  return { client, fetchImpl, onGone };
+};
+
+describe('createAdminLaterClient: spend', () => {
+  it('POSTs {} to /v1/admin/spend with the bearer token and returns the answer', async () => {
+    const { client, fetchImpl } = make(() => json(200, SPEND));
+    expect(typeof client.spend).toBe('function');
+    expect(await client.spend?.()).toEqual({ ok: true, value: SPEND });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${RELAY}/v1/admin/spend`);
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('omit');
+    expect(init.cache).toBe('no-store');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer id-token-x');
+    expect(JSON.parse(String(init.body))).toEqual({});
+  });
+
+  it('a 404 is gone and does NOT call onGone, unlike the older paths', async () => {
+    const { client, onGone } = make(() => json(404, { error: { code: 'not_found', message: 'x' } }));
+    expect(await client.spend?.()).toEqual({ ok: false, kind: 'gone' });
+    expect(onGone).not.toHaveBeenCalled();
+    expect(await client.errors()).toEqual({ ok: false, kind: 'gone' });
+    expect(onGone).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused answer carries its code and a throw is network', async () => {
+    const refused = make(() => json(503, { error: { code: 'internal', message: 'x' } }));
+    expect(await refused.client.spend?.()).toEqual({ ok: false, kind: 'refused', status: 503, code: 'internal' });
+    expect(refused.onGone).not.toHaveBeenCalled();
+    const down = make(() => { throw new Error('offline'); });
+    expect(await down.client.spend?.()).toEqual({ ok: false, kind: 'network' });
+  });
+
+  it('no token held: gone without a request and without onGone', async () => {
+    const { client, fetchImpl, onGone } = make(() => json(200, SPEND), null);
+    expect(await client.spend?.()).toEqual({ ok: false, kind: 'gone' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(onGone).not.toHaveBeenCalled();
+  });
+});
