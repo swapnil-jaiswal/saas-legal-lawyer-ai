@@ -368,7 +368,7 @@ for (const size of SIZES) {
 
     // The due list, with the same drafts.
     await openView(page, 'Due');
-    await expect(page.getByRole('heading', { name: 'Due' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
     await expect(page.getByText('Urgent').first()).toBeVisible();
     await expectPhoneScreen(page, size.width, `Due ${size.label}`);
     await expectNoHorizontalScroll(page, size.width, `Due ${size.label} after the meter`);
@@ -722,7 +722,7 @@ for (const size of SIZES) {
     await walk('New draft');
 
     await openView(page, 'Due');
-    await expect(page.getByRole('heading', { name: 'Due' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
     await walk('Due');
 
     await openView(page, 'Backup');
