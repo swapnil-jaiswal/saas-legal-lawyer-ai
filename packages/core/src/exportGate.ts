@@ -97,11 +97,17 @@ function brokenRevisions(m: MatterBodyV1): string[] {
   return ids;
 }
 
-// Whether a section holds at least one paragraph with a visible character. The gate's own test, so a paragraph of
-// zero-width marks or NBSP is as empty here as it looks on the page.
+// A cross-reference marker, exactly the form the export resolves.
+const PARA_REF = /\{\{para:([A-Za-z0-9_-]+)\}\}/g;
+const refIdsIn = (text: string): string[] => [...text.matchAll(PARA_REF)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+const withoutParaRefs = (text: string): string => text.replace(PARA_REF, '');
+
+// Whether a section holds at least one paragraph with a visible character of its own, once its paragraph reference
+// markers are taken out. The gate's own test, so a paragraph of zero-width marks or NBSP is as empty here as it looks
+// on the page, and a section whose only text is a reference to another paragraph still has no text of its own.
 const sectionHasVisibleText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
   const revision = revisionInForce(m.sections[sectionId]);
-  return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
+  return revision !== null && revision.paragraphs.some((p) => hasVisibleText(withoutParaRefs(p.text)));
 };
 
 // The required sections of this document that hold no text yet. A pointer that names no revision is the other item's
@@ -113,10 +119,6 @@ function sectionsWithoutText(m: MatterBodyV1, document: DocumentId): SectionId[]
     return !sectionHasVisibleText(m, sectionId);
   });
 }
-
-// A cross-reference marker, exactly the form the export resolves.
-const PARA_REF = /\{\{para:([A-Za-z0-9_-]+)\}\}/g;
-const refIdsIn = (text: string): string[] => [...text.matchAll(PARA_REF)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 
 // A citation marker, exactly the form the export resolves into a citation.
 const CITE_MARKER = new RegExp(CITE_MARKER_SOURCE);
@@ -386,8 +388,8 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
 }
 
 // A reference that will print as a blank line: one to a paragraph of the other document, to a paragraph whose section
-// the template does not number, or to a paragraph that is gone. Said before the download, one line per section, and
-// never blocking: which paragraph is meant is the lawyer's question, not the app's.
+// the template does not number, or to a paragraph that is gone or does not print. It blocks the download under this
+// row, one line per section: the file would otherwise carry a blank where a paragraph number belongs.
 function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   if (template === null) return [];
   // The same labels the screen shows and the file prints.
@@ -663,9 +665,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // detail names the type. The template item stays about the template, which is not at fault here.
     doctype_unknown: { status: unknownType ? 'block' : 'pass', detail: unknownType ? [document] : [] },
     template_invalid: { status: input.template === null ? 'block' : 'pass', detail: [] },
-    // A reference that will print as a blank line: the advocate hears about it before the file is written, and it
-    // never stops the file.
-    refs_missing: { status: refs.length > 0 ? 'warn' : 'pass', detail: refs },
+    // A reference that will print as a blank line stops the file: the page would carry a blank where a paragraph
+    // number belongs.
+    refs_missing: { status: refs.length > 0 ? 'block' : 'pass', detail: refs },
     // A party token that would print means a name is missing where it prints, so this blocks.
     token_unknown: { status: tokens.length > 0 ? 'block' : 'pass', detail: tokens },
     // A placeholder the advocate did not write would print as their own words or as a blank line, so this blocks too.
