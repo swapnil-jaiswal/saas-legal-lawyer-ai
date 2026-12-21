@@ -202,6 +202,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   required_answer_missing: 'entry',
   party_role_missing: 'entry',
   filed_under_missing: 'entry',
+  refs_missing: 'sections',
 };
 
 /**

@@ -17,9 +17,10 @@ import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFo
   verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
-import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
+import { PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
+import { neededCaseDetailsFor } from './neededCaseDetails';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
@@ -553,7 +554,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const typed = m.caseDetails ?? {};
   const real = realParties(m.parties).filter((party) => party.roleChosen !== false);
   const detail: string[] = [];
-  for (const { field, label } of DETAIL_LABELS.filter(({ field }) => definitionFor(document)?.causeTitleQuestions === undefined || !['court', 'bench', 'caseNumber'].includes(field))) {
+  for (const { field, label } of neededCaseDetailsFor(document)) {
     const value = typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) detail.push(label);

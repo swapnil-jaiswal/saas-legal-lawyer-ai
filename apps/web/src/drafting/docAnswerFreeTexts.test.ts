@@ -91,7 +91,7 @@ describe("the injunction application's Urgency answer", () => {
       parties: [{ id: 'pa', role: 'petitioner', order: 1, name: REGISTERED, aliases: [], description: '' }],
       facts: [{ id: 'f1', text: 'The defendant threatens to alienate the disputed plot.', source: 'advocate',
         status: 'confirmed', quote: null, createdAt: AT }],
-      chronology: [], annexures: [], interview: [{ key: 'urgency', answer: ANSWER }], sections: {},
+      chronology: [], annexures: [], interview: [{ key: 'urgency', answer: ANSWER, notApplicable: false, answeredAt: AT }], sections: {},
       questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [], docTypeId: INJUNCTION,
       docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
         suit_number: 'Original Suit No. 17 of 2031' },
@@ -100,7 +100,8 @@ describe("the injunction application's Urgency answer", () => {
     let echoed = '';
     const call = vi.fn(async (body: OutgoingBody<'model'>) => {
       sent.push(body.json);
-      const req = JSON.parse(body.json) as ModelRequest;
+      const req = JSON.parse(body.json) as Extract<ModelRequest, { matter: unknown }> | {
+        task: ModelRequest['task']; requestId: string; matter: { interview?: { key: string; answer: string }[] } };
       const line = (req.matter.interview ?? []).find((entry) => entry.key === 'urgency')?.answer ?? '';
       echoed = line;
       return { ok: true as const, data: { task: req.task, requestId: req.requestId,
@@ -127,9 +128,10 @@ describe("the injunction application's Urgency answer", () => {
     expect(raw).not.toContain(INVENTED_NAME);
     expect(raw).not.toContain(PHONE);
     expect(echoed).toMatch(/\[\[PARTY_\d+\]\]/);
-    expect(saved).not.toBeNull();
-    if (saved === null) return;
-    const paragraph = saved.sections['brief_facts' as never]?.revisions.at(-1)?.paragraphs[0]?.text ?? '';
+    const kept = saved as MatterBodyV1 | null;
+    expect(kept).not.toBeNull();
+    if (kept === null) return;
+    const paragraph = kept.sections['brief_facts' as never]?.revisions.at(-1)?.paragraphs[0]?.text ?? '';
     expect(paragraph).toBe(ANSWER);
   });
 });

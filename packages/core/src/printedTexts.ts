@@ -358,7 +358,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     || id === 'application_affidavit' || id === 'rejoinder_affidavit' || id === 'deponent_particulars');
   const detailPrinted = (field: (typeof DETAIL_LABELS)[number]['field']): boolean => {
     switch (field) {
-      case 'court': case 'bench': case 'caseNumber': return printsCourt;
+      // A type that asks the court and the suit number itself prints those answers, never these three details.
+      case 'court': case 'bench': case 'caseNumber': return printsCourt && causeTitleQuestions === undefined;
       case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
       case 'deponent': return printsAffidavitOpening;
       case 'place': case 'date': return printsAdvocate || printsVerification;
@@ -387,7 +388,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     ...(prayerLeadPrints ? [parts?.prayerLead] : []),
     ...(printsVerification && verificationPrintsHere() ? [parts?.verification, parts?.deponentSignature] : []),
     ...(affidavitOpeningPrints ? [parts?.affidavitOpening] : []),
-    ...(sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit') && draftedText('affidavit') ? [parts?.deponentSignature] : []),
+    ...(sectionsOf(document).some((id) => (id === 'affidavit' || id === 'stay_affidavit') && draftedText(id))
+      ? [parts?.deponentSignature] : []),
   ];
   // A part heading is printed as it stands, so a placeholder-like text in one is read by the checks too.
   printedBlocks.forEach((block, at) => {

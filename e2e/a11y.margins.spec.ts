@@ -202,7 +202,7 @@ test('a saved margin outside 0.25 to 3 inches is announced or tied to the margin
   await setStoredMargins(page, title, { topIn: 3.15, bottomIn: 1, leftIn: 1.75, rightIn: 0.5 });
   await page.reload();
   await signIn(page);
-  await reopenDraft(page, title);
+  await reopenDraft(page, title, 'Check and download');
   await openExport(page);
 
   const note = page.getByText('A saved margin of 3.15 in was outside 0.25 to 3 in, so the court default is used.');
