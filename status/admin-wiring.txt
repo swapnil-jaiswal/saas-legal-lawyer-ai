@@ -1,1 +1,1 @@
-built df37ba7c, review found faults, wiring-fix running, wait for done (23:07 IST, L2)
+done 4c6b6991 on branch l2/admin-wiring-fix (holds admin-wiring df37ba7c, period-card-zero and the review fixes) (23:24 IST, L2)
