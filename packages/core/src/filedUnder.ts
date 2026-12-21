@@ -4,6 +4,7 @@
 import type { DocTypeDefinition } from './doctype'
 import type { MatterBodyV1 } from './matter'
 import { docAnswerOf } from './docAnswers'
+import { hasVisibleText } from './visibleText'
 
 export const FILED_UNDER_KEY = 'filed_under'
 // The short plain label the gate names in its detail. Never matter text and never the answer itself.
@@ -19,8 +20,8 @@ export const FILED_UNDER_OPTIONAL_IDS: readonly string[] = ['stay']
 export const filedUnderRequired = (definition: DocTypeDefinition | null): boolean =>
   asksFiledUnder(definition) && definition !== null && !FILED_UNDER_OPTIONAL_IDS.includes(definition.id)
 
-// A stored value that is not text, or is only whitespace, is no answer: a damaged field never throws.
-const trimmedText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+// A stored value that is not text, or shows no visible character, is no answer: a damaged field never throws.
+const trimmedText = (value: unknown): string => (hasVisibleText(value) ? (value as string).trim() : '')
 
 // The answer in the advocate's own words, trimmed, or the empty string when none was given. Read from the document
 // questions answer saved on this draft, then from the older locations of a draft saved before that panel existed:
@@ -29,7 +30,7 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
   const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
   const defaultAnswer = trimmedText(question?.defaultAnswer)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
-  if (typeof saved === 'string' && saved.trim() !== '') return saved.trim()
+  if (typeof saved === 'string' && hasVisibleText(saved)) return saved.trim()
   // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing.
   if (typeof saved === 'string' && defaultAnswer !== '') return ''
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.

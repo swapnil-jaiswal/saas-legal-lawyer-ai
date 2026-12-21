@@ -13,6 +13,7 @@ import type { PartContext } from './export';
 import { deponentEntry, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { realParties } from './hiddenWords';
+import { hasVisibleText } from './visibleText';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
@@ -49,7 +50,7 @@ function fillLine(line: string, values: Readonly<Record<string, string | null>>,
       if (!missing.includes(token)) missing.push(token);
       return BLANK_DETAIL;
     }
-    return value.trim() === '' ? BLANK_DETAIL : value;
+    return hasVisibleText(value) ? value : BLANK_DETAIL;
   });
 }
 
@@ -92,14 +93,14 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
   const v = c.values;
   const d: CaseDetails = c.matter.caseDetails ?? {};
   const or = (typed: string | undefined, kept: string | null | undefined): string => {
-    if (typeof typed === 'string' && typed.trim() !== '') return typed;
-    if (typeof kept === 'string' && kept.trim() !== '') return kept;
+    if (typeof typed === 'string' && hasVisibleText(typed)) return typed;
+    if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
     return BLANK_DETAIL;
   };
   const deponent = or(d.deponent, v.deponent);
   const entry = deponentEntry(c.matter, deponent);
   const held = (value: string | undefined): string =>
-    typeof value === 'string' && value.trim() !== '' ? value : BLANK_DETAIL;
+    hasVisibleText(value) ? (value as string) : BLANK_DETAIL;
   const applicationNumber = (): string => {
     const typed = or(d.applicationNumber, null).replace(STAY_LABEL, '').trim();
     return typed === '' ? BLANK_DETAIL : typed;
@@ -216,7 +217,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align, use));
     }
     const text = fillLine(raw, values, missing);
-    return text.trim() === '' ? [] : [paragraph(text, align, use)];
+    return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
   };
 
   // The body of a block without its heading: where a choice decides which wording prints under one heading.
@@ -233,8 +234,8 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
 
   // What the matter says about one question, in the advocate's own words, printed after the template lines.
   const answers = (key: InterviewKey, align: BlockAlign, refs: readonly string[] = []): DocParagraph[] => {
-    const said = ctx.matter.interview.filter((a) => a.key === key && !a.notApplicable && a.answer.trim() !== '');
-    return [...refs.filter((ref) => ref.trim() !== ''), ...said.map((a) => a.answer)].map((text) => paragraph(text, align));
+    const said = ctx.matter.interview.filter((a) => a.key === key && !a.notApplicable && hasVisibleText(a.answer));
+    return [...refs.filter((ref) => hasVisibleText(ref)), ...said.map((a) => a.answer)].map((text) => paragraph(text, align));
   };
 
   const done = (blocks: DocBlock[]): { blocks: DocBlock[]; warnings: ExportWarning[] } => ({

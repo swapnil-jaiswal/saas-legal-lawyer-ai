@@ -27,6 +27,7 @@ import { docAnswerOf } from './docAnswers';
 import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
+import { hasVisibleText } from './visibleText';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
@@ -34,10 +35,8 @@ const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 're
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
-// shows no visible character (spaces, NBSP or zero-width marks) is blank.
-const INVISIBLE_MARKS = /\p{Cf}/gu;
-const hasVisible = (text: string): boolean => text.replace(INVISIBLE_MARKS, '').trim() !== '';
-const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && hasVisible(paragraph.text);
+// shows no visible character is blank, read through the one shared test (visibleText.ts).
+const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && hasVisibleText(paragraph.text);
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
 // definition order. A printed sworn text (a verification or any affidavit, source model, with text in force) swears
@@ -101,7 +100,7 @@ function brokenRevisions(m: MatterBodyV1): string[] {
 // zero-width marks or NBSP is as empty here as it looks on the page.
 const sectionHasVisibleText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
   const revision = revisionInForce(m.sections[sectionId]);
-  return revision !== null && revision.paragraphs.some((p) => hasVisible(p.text));
+  return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
 };
 
 // The required sections of this document that hold no text yet. A pointer that names no revision is the other item's
@@ -427,7 +426,7 @@ function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinition | n
     .filter((question) => {
       const value = docAnswerOf(m.docAnswers, question.key);
       if (question.kind === 'yes_no') return value !== true && value !== false;
-      return typeof value !== 'string' || !hasVisible(value);
+      return typeof value !== 'string' || !hasVisibleText(value);
     })
     .map((question) => question.label);
 }
@@ -534,11 +533,11 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   for (const { field, label } of DETAIL_LABELS) {
     const value = typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
-    if (typeof value !== 'string' || asRead(value).trim() === '') detail.push(label);
+    if (typeof value !== 'string' || !hasVisibleText(asRead(value))) detail.push(label);
   }
   // The stay application's own number is a blank of the stay file alone, and only where the template prints it.
   if (document === 'stay' && holdsPlaceholder(template?.parts?.stayTitle, 'application_number')
-    && asRead(typed.applicationNumber ?? '').trim() === '') detail.push('stay application number');
+    && !hasVisibleText(asRead(typed.applicationNumber ?? ''))) detail.push('stay application number');
   const named = (role: MatterBodyV1['parties'][number]['role']): boolean =>
     real.some((party) => party.role === role && party.name.trim() !== '');
   if (!named('petitioner')) detail.push('petitioner');

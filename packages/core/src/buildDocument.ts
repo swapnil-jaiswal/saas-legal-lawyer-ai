@@ -21,6 +21,7 @@ import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
+import { hasVisibleText } from './visibleText';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
@@ -147,7 +148,7 @@ export const verificationScopeLabelsOk = (m: MatterBodyV1, definition: DocTypeDe
     if (revision === null) continue;
     for (let at = 0; at < revision.paragraphs.length; at += 1) {
       const paragraph = revision.paragraphs[at]!;
-      if (paragraph.text.trim() === '') continue;
+      if (!hasVisibleText(paragraph.text)) continue;
       const label = labelOf(paragraph, at);
       if (label === null || seen.has(label)) return false;
       seen.add(label);
@@ -188,7 +189,7 @@ export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinitio
 // lives in sections.ts, so this answer and the exported file always agree.
 export const sectionHasText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
   const revision = revisionInForce(m.sections[sectionId]);
-  return revision !== null && revision.paragraphs.some((p) => p.text.trim() !== '');
+  return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
 };
 
 // Word-safe bookmark name: a letter first, then letters, digits and underscores, at most forty characters. Uniqueness
@@ -262,7 +263,7 @@ function keepSignatureTogether(blocks: DocBlock[], lastDrafted: DocParagraph | u
 // The maintainability declaration is printed only when the advocate answered the question about another remedy.
 function wantsAlternativeRemedy(m: MatterBodyV1): boolean {
   const answer = m.interview.find((a) => a.key === 'maintainability_alternative_remedy');
-  return answer !== undefined && !answer.notApplicable && answer.answer.trim() !== '';
+  return answer !== undefined && !answer.notApplicable && hasVisibleText(answer.answer);
 }
 
 // The index table without one column, its remaining widths widened in proportion so the table still fills the text
@@ -330,7 +331,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const causeTitleQuestions = definition.causeTitleQuestions;
   const typedAnswer = (key: string): string => {
     const value = docAnswerOf(m.docAnswers, key);
-    return typeof value === 'string' && value.trim() !== '' ? value.trim() : BLANK_DETAIL;
+    return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
   };
   const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
     definition.parties.find((side) => side.role === role)?.label;
@@ -486,7 +487,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const out: DocParagraph[] = [];
     for (const p of revision.paragraphs) {
       let text = referenced(p.text, p.id);
-      if (text.trim() === '') continue;
+      if (!hasVisibleText(text)) continue;
       // The opening words of a pleading are a lead-in line above paragraph 1, not part of it. An old draft whose first
       // paragraph begins with them prints right without the stored text being changed: the line is set above the
       // paragraph, unnumbered, and keeps with it.
@@ -540,7 +541,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // A section marked to print only with text stays out of the file entirely (heading included) while empty.
     // The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
     if (sectionDefs.get(sectionId)?.printOnlyWithText === true
-      && !revision.paragraphs.some((p) => p.text.trim() !== '')) return null;
+      && !revision.paragraphs.some((p) => hasVisibleText(p.text))) return null;
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
@@ -803,7 +804,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (!sectionDefs.has(key) && otherSectionKeys.has(key)) continue;   // the other document's sections are not this file's
     const revision = revisionInForce(draft);
     if (revision === null) continue;                                    // a pointer that names nothing is revision_missing
-    if (!revision.paragraphs.some((p) => p.text.trim() !== '')) continue;
+    if (!revision.paragraphs.some((p) => hasVisibleText(p.text))) continue;
     warnings.push({ code: 'section_not_printed', detail: key });
   }
   // A paper whose filing order holds no index lists no annexure anywhere, so annexures entered for it are named once.
