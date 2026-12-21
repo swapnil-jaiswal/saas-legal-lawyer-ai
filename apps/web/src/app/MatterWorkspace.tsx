@@ -1168,6 +1168,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       else if (fold === 'import') setStep('order');
       else if (fold === 'parties') setStep('parties');
       else if (fold === 'facts') setStep('facts');
+      else if (fold === 'annexures') setStep('annexures');
       else return;
       requestReveal();
     });
