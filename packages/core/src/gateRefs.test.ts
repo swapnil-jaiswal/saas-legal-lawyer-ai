@@ -13,7 +13,6 @@ import { emptyMatter } from './matterOps'
 import type { ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
-import type { DocTypeDefinition } from './doctype'
 import type { Basis, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const AT = '2099-01-01T00:00:00.000Z'
@@ -88,8 +87,8 @@ describe('a broken paragraph reference', () => {
       expect(item(g, 'refs_missing')?.detail).toEqual(['Para-wise reply to the writ petition: 1 reference'])
       const doc = build(m, 'counter_affidavit')
       const printed = doc.sections.flatMap((s) => s.blocks)
-        .filter((b): b is Extract<DocBlock, { kind: 'paragraph' }> => b.kind === 'paragraph' && b.label !== null)
-        .map((b) => `${b.label}:${b.runs.map((r) => r.text).join('')}`)
+        .flatMap((b) => (b.kind === 'paragraph' && b.label !== null
+          ? [`${b.label}:${b.runs.map((r) => r.text).join('')}`] : []))
       expect(printed).toContain('1:Invented first paragraph.')
       expect(printed).toContain('2:Invented third paragraph.')
       expect(printed).toContain('3:See __________ and 2.')

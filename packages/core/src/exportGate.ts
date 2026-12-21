@@ -387,22 +387,42 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
   return gaps;
 }
 
-// A reference that will print as a blank line: one to a paragraph of the other document, to a paragraph whose section
-// the template does not number, or to a paragraph that is gone or does not print. It blocks the download under this
-// row, one line per section: the file would otherwise carry a blank where a paragraph number belongs.
-function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
-  if (template === null) return [];
+// A reference that will print as a blank line: one to a paragraph that is gone or holds nothing visible, or one to
+// a paragraph whose section the template does not number. One line per section names where it stands. A broken
+// reference to a missing or non-printing paragraph blocks the download under this row; a reference to a paragraph that
+// prints without a number, or in another document, stays an advisory as before.
+function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null):
+  { lines: string[]; blocking: boolean } {
+  if (template === null) return { lines: [], blocking: false };
   // The same labels the screen shows and the file prints.
   const labels = paragraphLabels(m, document, template.numbering);
-  const counts = new Map<string, number>();
-  for (const printed of printedTexts(m, document, template)) {
-    for (const id of refIdsIn(asRead(printed.text))) {
-      if (labels.has(id)) continue;
-      counts.set(printed.section, (counts.get(printed.section) ?? 0) + 1);
+  // Every paragraph the matter holds in force, and which of them prints text. A reference is broken when its
+  // paragraph does not exist in force or holds nothing visible, so the page would print a blank line there.
+  const existing = new Set<string>();
+  const printing = new Set<string>();
+  for (const draft of Object.values(m.sections)) {
+    const revision = revisionInForce(draft);
+    if (revision === null) continue;
+    for (const paragraph of revision.paragraphs) {
+      existing.add(paragraph.id);
+      if (hasVisibleText(paragraph.text)) printing.add(paragraph.id);
     }
   }
-  return [...counts].map(([section, count]) =>
-    `${section}: ${String(count)} ${count === 1 ? 'reference' : 'references'}`);
+  const printed = printedTexts(m, document, template);
+  const counts = new Map<string, number>();
+  let blocking = false;
+  for (const one of printed) {
+    for (const id of refIdsIn(asRead(one.text))) {
+      if (labels.has(id)) continue;
+      counts.set(one.section, (counts.get(one.section) ?? 0) + 1);
+      if (!existing.has(id) || !printing.has(id)) blocking = true;
+    }
+  }
+  return {
+    lines: [...counts].map(([section, count]) =>
+      `${section}: ${String(count)} ${count === 1 ? 'reference' : 'references'}`),
+    blocking,
+  };
 }
 
 // Places where a party token would print as it stands. The register makes no difference: nothing in the export puts a
@@ -665,9 +685,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // detail names the type. The template item stays about the template, which is not at fault here.
     doctype_unknown: { status: unknownType ? 'block' : 'pass', detail: unknownType ? [document] : [] },
     template_invalid: { status: input.template === null ? 'block' : 'pass', detail: [] },
-    // A reference that will print as a blank line stops the file: the page would carry a blank where a paragraph
-    // number belongs.
-    refs_missing: { status: refs.length > 0 ? 'block' : 'pass', detail: refs },
+    // A broken reference stops the file and a harmless one only warns: the page would otherwise carry a blank where
+    // a paragraph number belongs.
+    refs_missing: { status: refs.blocking ? 'block' : refs.lines.length > 0 ? 'warn' : 'pass', detail: refs.lines },
     // A party token that would print means a name is missing where it prints, so this blocks.
     token_unknown: { status: tokens.length > 0 ? 'block' : 'pass', detail: tokens },
     // A placeholder the advocate did not write would print as their own words or as a blank line, so this blocks too.
