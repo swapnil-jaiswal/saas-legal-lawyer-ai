@@ -5,7 +5,6 @@
 // drawer closes the drawer and returns the focus to the row. Only the relay and Google's redirect are faked, as in
 // admin-allowance.spec.ts; the page, its controls and its words are the real ones. All names and numbers are invented.
 //
-// The tests marked `test.fail` below record real faults in the page's focus handling; each carries its source line.
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 const EMAIL = ['owner', 'example.com'].join('@');
@@ -331,7 +330,6 @@ const retype = async (page: Page, clear: number, text: string, view: string, wit
 
 test.describe('admin page with the keyboard alone', () => {
   test('opens an advocate and renews; Escape closes the renewal question first', async ({ page }) => {
-    test.fail(true, 'Fault: a plain renewal leaves the focus on the page body (PeriodCard.tsx:153 focuses Renew while sending is still true, so both buttons are disabled)');
     const fake = await openAdmin(page);
     const { drawer } = await openDrawerByKeyboard(page);
     const card = drawer.locator('.period-card');
@@ -365,7 +363,6 @@ test.describe('admin page with the keyboard alone', () => {
   });
 
   test('renews with changes and sends the new plan', async ({ page }) => {
-    test.fail(true, 'Fault: a renewal with changes leaves the focus on the page body (PeriodCard.tsx:153 focuses Renew while sending is still true, so both buttons are disabled)');
     const fake = await openAdmin(page);
     const { drawer } = await openDrawerByKeyboard(page);
     const card = drawer.locator('.period-card');
@@ -429,7 +426,6 @@ test.describe('admin page with the keyboard alone', () => {
   });
 
   test('saves a safety limit with the keyboard', async ({ page }) => {
-    test.fail(true, 'Fault: saving a safety limit leaves the focus on the page body (CapsForm.tsx:176 focuses Save only while it is enabled, and after a save it is disabled)');
     const fake = await openAdmin(page);
     const { drawer } = await openDrawerByKeyboard(page);
     const caps = drawer.locator('.caps-form');
@@ -501,7 +497,6 @@ test.describe('admin page with the keyboard alone', () => {
   });
 
   test('answers a request for more; Escape closes the question first', async ({ page }) => {
-    test.fail(true, 'Fault: answering a request for more leaves the focus on the page body (MoreRequests.tsx:81 returns focus only to a row that is still connected, and the answered row is gone)');
     const fake = await openAdmin(page);
     await expect(page.getByRole('heading', { name: 'Requests for more (1)' })).toBeVisible();
     const renewFor = page.getByRole('button', { name: `Renew for ${ASKER}` });
@@ -530,7 +525,6 @@ test.describe('admin page with the keyboard alone', () => {
   });
 
   test('Escape closes the drawer and returns the focus to the row', async ({ page }) => {
-    test.fail(true, 'Fault: Escape closing the drawer leaves the focus on the page body instead of the advocate row (main.tsx:257 closes by clearing the selection with no focus return)');
     await openAdmin(page);
     const { drawer, row } = await openDrawerByKeyboard(page);
     await page.keyboard.press('Escape');
