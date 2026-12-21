@@ -34,6 +34,40 @@ describe('legal and institutional phrases in document-type answers', () => {
     });
   }
 
+  const plainAnswers = [
+    'without prejudice',
+    'ex parte',
+    'prima facie',
+    'rupees fifty thousand',
+    'Order 2024 A',
+    'Diary 1234 A',
+    'dated 2024 a',
+    'Case No. 1234567890',
+  ];
+  for (const text of plainAnswers) {
+    it(`leaves the whole answer "${text}" in clear`, () => {
+      const answers = answersOf(text);
+      expect(docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather'])).not.toContain(text);
+      const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+      const hidden = maskDeep({ text }, map) as { text: string };
+      expect(hidden.text).toBe(text);
+    });
+  }
+
+  it('still hides a real PAN, a phone after a phone cue and a real-looking invented person name', () => {
+    const PAN = ['ABCDE', '1234', 'F'].join('');
+    const TEN = ['12345', '67890'].join('');
+    const answers = answersOf(`Code ${PAN}, Phone No. ${TEN} and Ramesh Kumar Verma.`);
+    const names = docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather']);
+    expect(names).toContain('Ramesh Kumar Verma');
+    const map = withDocAnswerHidden(buildMaskMapFromParties(PARTIES), def, answers);
+    const hidden = maskDeep({ text: `Code ${PAN}, Phone No. ${TEN} and Ramesh Kumar Verma.` }, map) as { text: string };
+    expect(hidden.text).not.toContain(PAN);
+    expect(hidden.text).not.toContain(TEN);
+    expect(hidden.text).not.toContain('Ramesh Kumar Verma');
+    expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
+  });
+
   it('still hides a real-looking invented person name and offers it in the preview', () => {
     const answers = answersOf('Ramesh Kumar Verma signed the application.');
     expect(docAnswerNamesNotInRegister(def, answers, ['Zorvan Quillfeather'])).toContain('Ramesh Kumar Verma');

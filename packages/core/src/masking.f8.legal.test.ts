@@ -1,7 +1,7 @@
 // Legal text in a document answer (section lists, Acts, dates, amounts) keeps its numbers in clear; real phone
 // numbers and email addresses are still found and hidden. Numbers are assembled from pieces, as other mask tests do.
 import { describe, expect, it } from 'vitest';
-import { maskDeep, personalContactRuns, personalNumberRuns, unmaskDeep } from './masking';
+import { maskDeep, personalContactRuns, personalNumberRuns, suggestLowercaseNames, unmaskDeep } from './masking';
 import type { MaskMap } from './masking';
 
 const SEC_LIST = ['65', '66', '67', '72', '79'].join('/');
@@ -60,6 +60,34 @@ describe('personal number runs leave legal text alone', () => {
     const masked = maskDeep({ text: `Call ${original} now` }, map) as { text: string };
     expect(masked.text).toBe('Call [[PARTY_1]] now');
     expect((unmaskDeep(masked, map) as { text: string }).text).toBe(`Call ${original} now`);
+  });
+
+  it('offers no legal Latin phrase or amount in words as a lower-case name', () => {
+    for (const text of ['without prejudice', 'ex parte', 'prima facie', 'rupees fifty thousand']) {
+      expect(suggestLowercaseNames(text), text).toEqual([]);
+    }
+  });
+
+  it('does not take legal words, dates or case references for a PAN, and still hides a real PAN', () => {
+    for (const text of ['Order 2024 A', 'Diary 1234 A', 'dated 2024 a']) {
+      expect(personalNumberRuns(text), text).toEqual([]);
+      expect(personalContactRuns(text), text).toEqual([]);
+    }
+    const PAN = ['ABCDE', '1234', 'F'].join('');
+    const PAN_LOWER = ['abcde', '1234', 'f'].join('');
+    expect(personalContactRuns(`Code ${PAN} is recorded`)).toContain(PAN);
+    expect(personalContactRuns(`Code ${PAN_LOWER} is recorded`)).toContain(PAN_LOWER);
+  });
+
+  it('leaves a ten-digit number after a case or diary reference in clear, but still hides a phone cue', () => {
+    const TEN = ['12345', '67890'].join('');
+    for (const cue of ['Case No.', 'Diary No.', 'Suit No.', 'Petition No.', 'Appeal No.']) {
+      const text = `${cue} ${TEN} is listed`;
+      expect(personalNumberRuns(text), text).toEqual([]);
+      expect(personalContactRuns(text), text).toEqual([]);
+    }
+    expect(personalNumberRuns(`Phone No. ${TEN} is listed`)).toContain(TEN);
+    expect(personalNumberRuns(`Call ${TEN} now`)).toContain(TEN);
   });
 
   it('masks only the entries given in the map and leaves other legal text beside them alone', () => {
