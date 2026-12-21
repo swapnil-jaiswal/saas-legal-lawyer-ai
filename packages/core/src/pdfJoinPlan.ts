@@ -9,7 +9,7 @@ import {
   DRAFT_FILING_KEY, FILING_KIND, FILING_LIMITS, FILING_VERSION, MAIN_PART_KEY, NUMBER_PLACES,
 } from './pdfJoinFormat'
 import type {
-  Bookmark, BookmarksOfFn, DefaultFilingSettingsFn, FilingRowInput, FilingSettings,
+  Bookmark, BookmarksOfFn, DefaultFilingSettingsFn, FilingPlan, FilingRowInput, FilingSettings,
   MissingPart, MoveFilingPartFn, NumberPlace, ParseFilingSettingsFn, PlanFilingFn, PlanRow, PrintedNumberFn,
   ReadFilingSettingsFn, WithFilingSettingsFn,
 } from './pdfJoinFormat'
@@ -309,8 +309,64 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
   }
 }
 
-// -- moving one part ---------------------------------------------------------------------------------------------
+// -- one PDF per application ------------------------------------------------------------------------------------
 
+/** The application a plan row belongs to. Absence, a blank name or a damaged one is the main petition. */
+export const applicationOfPlanRow = (row: unknown): string => {
+  if (!isRecord(row)) return MAIN_PART_KEY
+  return applicationOf(row.application, MAIN_PART_KEY)
+}
+
+/**
+ * Splits a plan into one filing per application, in the order each application first appears. Every input row lands
+ * in exactly one output, and each output counts its pages from one, so its bookmarks and page numbers start fresh.
+ * The settings are a copy per output, and nothing in the plan given is changed.
+ */
+export const planApplicationOutputs = (plan: FilingPlan): readonly FilingPlan[] => {
+  if (!isRecord(plan) || !Array.isArray(plan.rows)) return []
+  const settings = parseFilingSettings(isRecord(plan.settings)
+    ? { ...plan.settings, kind: FILING_KIND, version: FILING_VERSION }
+    : plan.settings).settings
+  const groups = new Map<string, PlanRow[]>()
+  for (const raw of plan.rows as readonly unknown[]) {
+    if (!isRecord(raw)) continue
+    const application = applicationOfPlanRow(raw)
+    const row: PlanRow = {
+      key: textOf(raw.key),
+      kind: raw.kind === 'annexure' ? 'annexure' : 'main',
+      label: typeof raw.label === 'string' ? raw.label : null,
+      title: textOf(raw.title),
+      annexureId: typeof raw.annexureId === 'string' ? raw.annexureId : null,
+      application,
+      firstPage: 1,
+      pages: wholeOrNothing(typeof raw.pages === 'number' ? raw.pages : 0),
+      bytes: wholeOrNothing(typeof raw.bytes === 'number' ? raw.bytes : 0),
+    }
+    const group = groups.get(application)
+    if (group === undefined) groups.set(application, [row])
+    else group.push(row)
+  }
+  const outputs: FilingPlan[] = []
+  for (const [application, group] of groups) {
+    let page = 1
+    const rows = group.map((row) => {
+      const placed: PlanRow = { ...row, application, firstPage: page }
+      page += row.pages
+      return placed
+    })
+    outputs.push({
+      rows,
+      missing: [],
+      unmatched: [],
+      totalPages: page - 1,
+      totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0),
+      settings: parseFilingSettings({ ...settings, kind: FILING_KIND, version: FILING_VERSION }).settings,
+    })
+  }
+  return outputs
+}
+
+// -- moving one part ---------------------------------------------------------------------------------------------
 export const moveFilingPart: MoveFilingPartFn = (settings, currentOrder, from, to) => {
   // The order the caller holds is the one moved, and it is copied: an out of range or still move returns it as it is,
   // so a part added since the last move is never lost.

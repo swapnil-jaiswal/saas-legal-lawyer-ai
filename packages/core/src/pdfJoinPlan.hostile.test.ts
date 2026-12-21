@@ -6,7 +6,7 @@ import type { Annexure, MatterBodyV1 } from '@arzi/core/matter'
 import type { FilingRowInput, FilingSettings, PlanRow } from '@arzi/core/pdfJoinFormat'
 import { DRAFT_FILING_KEY } from '@arzi/core/pdfJoinFormat'
 import {
-  bookmarksOf, moveFilingPart, parseFilingSettings, planFiling, printedNumber,
+  bookmarksOf, moveFilingPart, parseFilingSettings, planApplicationOutputs, planFiling, printedNumber,
   readFilingSettings, withFilingSettings,
 } from '@arzi/core/pdfJoinPlan'
 
@@ -395,5 +395,155 @@ describe('bookmarksOf on a plan whose parts hold no page or no words', () => {
 
   it('gives no bookmark for a plan that holds no rows at all', () => {
     expect(bookmarksOf(planOf(undefined as unknown as readonly PlanRow[]))).toEqual([])
+  })
+})
+
+describe('planApplicationOutputs on one PDF per application', () => {
+  const split = (over: Partial<FilingSettings> = {}): FilingSettings =>
+    ({ ...DEFAULTS, oneFile: false, onePerApplication: true, ...over })
+  const withApp = (row: FilingRowInput, application: unknown): FilingRowInput =>
+    ({ ...row, application } as unknown as FilingRowInput)
+  const keysAcross = (outputs: readonly { rows: readonly PlanRow[] }[]): string[] =>
+    outputs.flatMap((output) => output.rows.map((row) => row.key))
+  const expectFresh = (outputs: readonly { rows: readonly PlanRow[]; settings: FilingSettings }[]): void => {
+    for (const output of outputs) {
+      let page = 1
+      for (const row of output.rows) {
+        expect(row.firstPage).toBe(page)
+        page += row.pages
+      }
+      expect(bookmarksOf(output as never).map((mark) => mark.page))
+        .toEqual(output.rows.filter((row) => row.pages >= 1).map((row) => row.firstPage))
+      const first = output.rows.find((row) => row.pages >= 1)
+      if (first !== undefined) {
+        expect(printedNumber(first.firstPage, output.settings)).toBe(String(output.settings.numberStart))
+      }
+    }
+  }
+  const expectExactlyOnce = (outputs: readonly { rows: readonly PlanRow[] }[], rows: readonly FilingRowInput[]): void => {
+    const seen = keysAcross(outputs).sort()
+    expect(seen).toEqual(rows.map((row) => row.key).sort())
+  }
+
+  it('gives one fresh output for a filing with no annexures', () => {
+    const rows = [main(3, 30)]
+    const outputs = planApplicationOutputs(planFiling(rows, [], split()))
+    expect(outputs).toHaveLength(1)
+    expect(outputs[0]!.rows.map((row) => [row.key, row.firstPage, row.pages, row.application]))
+      .toEqual([['main', 1, 3, 'main']])
+    expect(bookmarksOf(outputs[0]!)).toEqual([{ title: 'Petition file', page: 1 }])
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+  })
+
+  it('gives outputs for a filing with only annexures and no main document', () => {
+    const annexures = [annexure('a1', 'Annexure A-1', 'First'), annexure('a2', 'Annexure A-2', 'Second')]
+    const rows = [withApp(file('a1', 2, 20), 'stay'), withApp(file('a2', 1, 10), 'main')]
+    const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    expect(outputs.map((output) => output.rows.map((row) => [row.key, row.firstPage, row.application])))
+      .toEqual([[['a1', 1, 'stay']], [['a2', 1, 'main']]])
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+  })
+
+  it('files blank or damaged application ids under the petition and keeps an unknown id in its own group', () => {
+    const annexures = [
+      annexure('a1', 'Annexure A-1', 'Stay paper'), annexure('a2', 'Annexure A-2', 'Future paper'),
+      annexure('a3', 'Annexure A-3', 'Damaged paper'),
+    ]
+    const rows = [
+      withApp(main(1, 10), '   '), withApp(file('a1', 1, 10), ' stay '),
+      withApp(file('a2', 1, 10), 'future_application'), withApp(file('a3', 1, 10), 7),
+    ]
+    const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    expect(outputs.map((output) => output.rows.map((row) => [row.key, row.application])))
+      .toEqual([[['main', 'main'], ['a3', 'main']], [['a1', 'stay']], [['a2', 'future_application']]])
+    const flattened = keysAcross(outputs)
+    expect(flattened).toHaveLength(new Set(flattened).size)
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+  })
+
+  it('keeps an application with no document of its own as its own output, fresh from page one', () => {
+    const annexures = [annexure('a1', 'Annexure A-1', 'With stay'), annexure('a2', 'Annexure A-2', 'Only paper')]
+    const rows = [withApp(main(2, 20), 'stay'), withApp(file('a1', 1, 10), 'stay'), file('a2', 3, 30)]
+    const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    expect(outputs.map((output) => output.rows.map((row) => [row.key, row.firstPage, row.pages])))
+      .toEqual([[['main', 1, 2], ['a1', 3, 1]], [['a2', 1, 3]]])
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+  })
+
+  it('plans many applications, one output each, in first appearance order', () => {
+    const many = Array.from({ length: 40 }, (_, at) =>
+      annexure(`a${at + 1}`, `Annexure ${at + 1}`, `Paper ${at + 1}`))
+    const rows = [main(1, 10), ...many.map((entry, at) => withApp(file(entry.id, 1, 10), `app${at + 1}`))]
+    const plan = planFiling(rows, many, split())
+    const outputs = planApplicationOutputs(plan)
+    expect(outputs).toHaveLength(41)
+    expect(outputs.map((output) => output.rows[0]!.application))
+      .toEqual(['main', ...many.map((_, at) => `app${at + 1}`)])
+    expect(outputs.every((output) => output.rows.length === 1 && output.rows[0]!.firstPage === 1)).toBe(true)
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+    expect(planApplicationOutputs(plan)).toEqual(outputs)
+  })
+
+  it('keeps duplicate part names as separate parts in the same output and in its bookmarks', () => {
+    const annexures = [
+      annexure('a1', 'Annexure A-1', 'Same paper'), annexure('a2', 'Annexure A-1', 'Same paper'),
+    ]
+    const rows = [
+      main(1, 10), { ...file('a1', 2, 20), title: 'Same paper' }, { ...file('a2', 1, 10), title: 'Same paper' },
+    ]
+    const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    expect(outputs).toHaveLength(1)
+    expect(outputs[0]!.rows.map((row) => [row.key, row.firstPage])).toEqual([['main', 1], ['a1', 2], ['a2', 4]])
+    expect(bookmarksOf(outputs[0]!).map((mark) => [mark.title, mark.page]))
+      .toEqual([['Petition file', 1], ['Annexure A-1 Same paper', 2], ['Annexure A-1 Same paper', 4]])
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+  })
+
+  it('keeps Hindi and emoji file names intact in their own groups and bookmarks', () => {
+    const annexures = [
+      annexure('निवेदन', 'अनुलग्नक क', '📄 निवेदन.pdf'),
+      annexure('📌', 'अनुलग्नक ख', 'हस्तक्षेप 🧾.pdf'),
+    ]
+    const rows = [
+      main(1, 10), withApp({ ...file('निवेदन', 1, 10), title: '📄 निवेदन.pdf' }, 'निवेदन'),
+      withApp({ ...file('📌', 2, 20), title: 'हस्तक्षेप 🧾.pdf' }, 'हस्तक्षेप'),
+    ]
+    const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    expect(outputs.map((output) => output.rows.map((row) => row.key))).toEqual([['main'], ['निवेदन'], ['📌']])
+    expect(bookmarksOf(outputs[1]!)).toEqual([{ title: 'अनुलग्नक क 📄 निवेदन.pdf', page: 1 }])
+    expect(bookmarksOf(outputs[2]!)).toEqual([{ title: 'अनुलग्नक ख हस्तक्षेप 🧾.pdf', page: 1 }])
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+    expect(planApplicationOutputs(planFiling(rows, annexures, split()))).toEqual(outputs)
+  })
+
+  it('files the stay export document first and keeps an unset annexure in the main petition', () => {
+    const annexures = [annexure('a1', 'Annexure A-1', 'Notice')]
+    const rows = [withApp(main(2, 20), 'stay'), file('a1', 1, 10)]
+    const plan = planFiling(rows, annexures, split({ mainApplication: 'stay', numberStart: 5 }))
+    const outputs = planApplicationOutputs(plan)
+    expect(outputs.map((output) => output.rows.map((row) => [row.key, row.application, row.firstPage])))
+      .toEqual([[['main', 'stay', 1]], [['a1', 'main', 1]]])
+    expect(outputs.map((output) => bookmarksOf(output))).toEqual([
+      [{ title: 'Petition file', page: 1 }], [{ title: 'Annexure A-1 Paper a1', page: 1 }],
+    ])
+    expect(outputs.map((output) => printedNumber(output.rows[0]!.firstPage, output.settings))).toEqual(['5', '5'])
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+  })
+
+  it('gives no output for a damaged plan and does not change the plan it was given', () => {
+    expect(planApplicationOutputs(undefined as unknown as never)).toEqual([])
+    expect(planApplicationOutputs({ rows: null } as unknown as never)).toEqual([])
+    const plan = planFiling([main(1, 10)], [], split())
+    const copy = JSON.parse(JSON.stringify(plan)) as unknown
+    planApplicationOutputs(plan)
+    expect(JSON.parse(JSON.stringify(plan))).toEqual(copy)
   })
 })
