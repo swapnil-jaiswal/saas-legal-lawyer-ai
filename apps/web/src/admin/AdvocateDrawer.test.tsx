@@ -110,13 +110,16 @@ describe('AdvocateDrawer: Give extra', () => {
     expect(amount).toHaveAccessibleDescription('In seconds: 60 is one minute.');
   });
 
-  it('says seconds in the preview of a dictation extra', async () => {
-    const { previewBonus } = setup();
+  it('says seconds in the preview and the result of a dictation extra', async () => {
+    const { previewBonus, giveBonus } = setup();
     previewBonus.mockResolvedValue(preview({ before: 1800, after: 2400, cap: 3600 }));
+    giveBonus.mockResolvedValue(acted('applied', 1800, 2400));
     fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'dictationSeconds' } });
     fireEvent.change(screen.getByLabelText('Extra amount'), { target: { value: '600' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/Limit with extra: 1800 → 2400 s\. Cap: 3600 s\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText(/the limit with extra is now 2400 s \(was 1800 s\)\./)).toBeInTheDocument();
   });
 
   it('shows no Confirm before a preview, and a preview for changed values is needed again', async () => {

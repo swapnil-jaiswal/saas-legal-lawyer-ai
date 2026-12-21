@@ -3,9 +3,10 @@
 // micro-USD (the relay sends the month's model spend, not a number of drafts), shown in dollars. Counts only.
 import type { FC } from 'react';
 import type { AdminMeter, AdminMeters, AdminService } from '@arzi/core/apiAdmin';
+import { dollars } from './adminAct';
 
 const count = (value: number): string => Math.max(0, value).toLocaleString('en-IN');
-const usd = (micro: number): string => `$${(Math.max(0, micro) / 1_000_000).toFixed(2)}`;
+const usd = (micro: number): string => dollars(Math.max(0, micro));
 
 const LABEL: Readonly<Record<AdminService, string>> = {
   drafting: 'Drafting',

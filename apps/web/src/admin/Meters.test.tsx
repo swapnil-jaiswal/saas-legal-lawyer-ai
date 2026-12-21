@@ -29,6 +29,12 @@ describe('Meters', () => {
     expect(container).not.toHaveTextContent(/drafts|29,93,314/);
   });
 
+  it('keeps a spend under one cent readable, like the rest of the page', () => {
+    render(<Meters meters={{ ...meters, drafting: { used: 4_000, ceiling: 20_000_000 }, ik: { used: 0, ceiling: 20_000_000 } }} />);
+    expect(screen.getByTestId('meter-drafting')).toHaveTextContent('$0.004 of $20.00 this month');
+    expect(screen.getByTestId('meter-ik')).toHaveTextContent('$0.00 of $20.00 this month');
+  });
+
   it('never draws a bar past full when used is above the ceiling', () => {
     const { container } = render(<Meters meters={{ drafting: { used: 25_000_000, ceiling: 20_000_000 },
       ik: { used: 0, ceiling: 0 }, dictation: { used: 0, ceiling: 12_000 } }} />);

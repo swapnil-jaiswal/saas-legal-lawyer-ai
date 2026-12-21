@@ -26,7 +26,7 @@ const KIND_LABEL: Record<BonusKind, string> = {
 export const kindLabel = (kind: BonusKind): string => KIND_LABEL[kind];
 
 /** Micro-USD as dollars. An amount under one cent keeps its small digits, so it never reads as $0.00. */
-const dollars = (micro: number): string =>
+export const dollars = (micro: number): string =>
   micro > 0 && micro < 10_000
     ? `$${(micro / 1_000_000).toFixed(6).replace(/0+$/, '')}`
     : `$${(micro / 1_000_000).toFixed(2)}`;
