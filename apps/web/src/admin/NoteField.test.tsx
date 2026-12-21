@@ -111,4 +111,19 @@ describe('NoteField', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Note saved.'));
     expect(onSave).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps unsaved typing when the note changes in the props and says where it changed', () => {
+    const { rerender } = render(<NoteField note="Old note" onSave={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Typed but unsaved' } });
+    rerender(<NoteField note="New note" onSave={vi.fn()} />);
+    expect(screen.getByLabelText('Note')).toHaveValue('Typed but unsaved');
+    expect(screen.getByText('This note was changed elsewhere: New note')).toBeInTheDocument();
+  });
+
+  it('takes over a changed note when nothing was typed', () => {
+    const { rerender } = render(<NoteField note="Old note" onSave={vi.fn()} />);
+    rerender(<NoteField note="New note" onSave={vi.fn()} />);
+    expect(screen.getByLabelText('Note')).toHaveValue('New note');
+    expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
+  });
 });

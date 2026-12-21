@@ -296,7 +296,7 @@ describe('AdminRoot', () => {
     const App = (props: AdminAppProps) => <>{props.renderAdvocates?.({ rows, reload })}</>;
     const user = userEvent.setup();
     render(<AdminRoot page={page} App={App} />);
-    const find = screen.getByLabelText('Find by email');
+    const find = screen.getByLabelText('Find by email or note');
     await user.type(find, 'nobody');
     expect(screen.queryByRole('button', { name: 'advocate@example.com' })).toBeNull();
     await user.clear(find);

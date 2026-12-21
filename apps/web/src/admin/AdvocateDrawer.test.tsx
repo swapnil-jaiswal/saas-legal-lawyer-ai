@@ -657,4 +657,19 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     );
     expect(view.queryByTestId('note-field')).toBeNull();
   });
+
+  it('Retry after a settled note refusal sends nothing and asks for a Refresh', async () => {
+    const setNote = vi.fn()
+      .mockResolvedValueOnce({ ok: false as const, kind: 'refused' as const, status: 400, code: 'bad_request' })
+      .mockResolvedValueOnce(SAVED);
+    renderNote({ later: makeLater(setNote) });
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(noteCaptured.results).toHaveLength(1));
+    expect(noteCaptured.results[0]).toEqual({ ok: false, message: 'The relay did not accept these values. Check them and try again.' });
+    fireEvent.click(screen.getByRole('button', { name: 'fake retry note' }));
+    await waitFor(() => expect(noteCaptured.results).toHaveLength(2));
+    expect(noteCaptured.results[1]).toEqual({ ok: false, message: 'Refresh before trying again.' });
+    expect(setNote).toHaveBeenCalledTimes(1);
+  });
 });

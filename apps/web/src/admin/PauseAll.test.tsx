@@ -50,12 +50,12 @@ describe('PauseAll', () => {
     await waitFor(() => expect(onPauseAll).toHaveBeenCalledWith(false));
   });
 
-  it('is disabled with no confirm when all three are paused but pausedAll is false', () => {
+  it('shows a line, not a dead button, when all three are paused but pausedAll is false', () => {
     const onPauseAll = vi.fn();
     render(<PauseAll paused={allPaused} pausedAll={false} onPauseAll={onPauseAll} />);
-    const button = screen.getByRole('button', { name: 'Pause all AI' });
-    expect(button).toBeDisabled();
-    fireEvent.click(button);
+    expect(screen.queryByRole('button', { name: 'Pause all AI' })).not.toBeInTheDocument();
+    expect(screen.getByText('All three are paused. Use the three switches to turn them on again.'))
+      .toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onPauseAll).not.toHaveBeenCalled();
   });

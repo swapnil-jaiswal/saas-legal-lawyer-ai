@@ -6,6 +6,9 @@ import type { AdminService, BonusKind } from '@arzi/core/apiAdmin';
 /** Shown instead of minting a new id when an earlier change with the same values has an unknown outcome. */
 export const PENDING_CHANGE_TEXT = 'The last change may have gone through. Refresh before trying again.';
 
+/** Shown when Retry's kept id is gone (after Refresh or a settled refusal): Retry sends nothing, never a new request. */
+export const RETRY_GONE_TEXT = 'Refresh before trying again.';
+
 export interface PendingStore {
   /** The kept id of a change whose answer was lost, or null. */
   get(key: string): string | null;

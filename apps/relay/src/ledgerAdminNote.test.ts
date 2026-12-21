@@ -4,9 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { NOTE_MAX_CHARS } from '@arzi/core/adminNote'
 import type { AdminSessionClaim } from './signaturesAdmin'
 import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
+import { adminKeys, applyAdminOp } from './ledgerAdmin'
 import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
 import { noteKey, readNote } from './ledgerAdminNote'
-import { AUDIT_SEQ, adminDoneKey, adminRateKey, sweepAdmin } from './ledgerAdminGate'
+import {
+  AUDIT_SEQ, adminAllowBusyKey, adminAllowLatestKey, adminDoneKey, adminRateKey, sweepAdmin,
+} from './ledgerAdminGate'
 
 const NOW = Date.UTC(2030, 0, 15, 10, 0, 0)
 const MONTH = '2030-01'
@@ -231,5 +234,67 @@ describe('setNote', () => {
     const key = adminDoneKey(ID(1))
     expect(sweepAdmin(new Map([[key, record]]), Date.UTC(2031, 0, 15)).get(key)).toBeNull()
     expect(sweepAdmin(new Map([[key, record]]), Date.UTC(2030, 10, 15)).has(key)).toBe(false)
+  })
+
+  it('a note is refused while an allow-list change (a removal) of the address is running', () => {
+    const lock = { idempotencyId: ID(50), seq: 2, atMs: NOW - 1000, token: 'token-1' }
+    const s = store({ [adminAllowBusyKey(EMAIL)]: lock, [noteKey(EMAIL)]: NOTE })
+    const before = s.snapshot()
+    expect(s.run(setNote(ID(1), EMAIL, 'Another note'))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+    expect(s.auditRows()).toHaveLength(0)
+    // A stale lock (60 s old) no longer refuses the note.
+    const stale = store({ [adminAllowBusyKey(EMAIL)]: { ...lock, atMs: NOW - 60_000 } })
+    expect(stale.run(setNote(ID(2), EMAIL, 'Another note'))).toMatchObject({ ok: true })
+    expect(stale.data.get(noteKey(EMAIL))).toBe('Another note')
+  })
+
+  it('a note is refused after the latest completed allow-list change was a removal', () => {
+    const latest = { idempotencyId: ID(51), change: 'remove', atMs: NOW - 2000, seq: 2 }
+    const s = store({ [adminAllowLatestKey(EMAIL)]: latest, [noteKey(EMAIL)]: NOTE })
+    const before = s.snapshot()
+    expect(s.run(setNote(ID(1), EMAIL, 'Another note'))).toEqual({ ok: false, reason: 'bad_request' })
+    expect(s.snapshot()).toBe(before)
+  })
+
+  it('removing the note with empty text goes through for an address off the list and while its removal runs', () => {
+    const lock = { idempotencyId: ID(52), seq: 3, atMs: NOW - 1000, token: 'token-2' }
+    const latest = { idempotencyId: ID(52), change: 'remove', atMs: NOW - 2000, seq: 3 }
+    const s = store({
+      [adminAllowBusyKey(EMAIL)]: lock, [adminAllowLatestKey(EMAIL)]: latest, [noteKey(EMAIL)]: NOTE,
+    })
+    expect(s.run(setNote(ID(1), EMAIL, ''))).toEqual({
+      ok: true, kvStep: null, value: { result: 'applied', before: { text: NOTE }, after: { text: '' } },
+    })
+    expect(s.data.has(noteKey(EMAIL))).toBe(false)
+  })
+
+  it('adding an advocate again deletes a left-over note only when the address was not on the list before', () => {
+    const allowStart = (id: string, change: 'add' | 'remove') => ({
+      op: 'adminAct', session, nowMs: NOW, idempotencyId: id, bodyHash: 'h-' + id,
+      act: { act: 'allowStart', change, email: EMAIL, account: ACC },
+    }) as const
+    // Last completed change was a removal: the address was not on the list before this add, so the leftover note goes.
+    const afterRemove = applyAdminOp(new Map<string, unknown>([
+      [adminAllowLatestKey(EMAIL), { idempotencyId: ID(53), change: 'remove', atMs: NOW - 2000, seq: 2 }],
+      [noteKey(EMAIL), NOTE],
+    ]), allowStart(ID(54), 'add'))
+    expect(afterRemove.writes.get(noteKey(EMAIL))).toBeNull()
+    // Last completed change was an add: the address was already on the list and keeps its note.
+    const afterAdd = applyAdminOp(new Map<string, unknown>([
+      [adminAllowLatestKey(EMAIL), { idempotencyId: ID(55), change: 'add', atMs: NOW - 2000, seq: 1 }],
+      [noteKey(EMAIL), NOTE],
+    ]), allowStart(ID(56), 'add'))
+    expect(afterAdd.writes.has(noteKey(EMAIL))).toBe(false)
+    // The add step reads the address's note key.
+    const op = allowStart(ID(57), 'add')
+    expect(adminKeys(op)).toContain(noteKey(EMAIL))
+  })
+
+  it('a note reads its address allow-list keys for a note, and not for its removal', () => {
+    expect(adminLaterKeys(setNote(ID(1), EMAIL, NOTE))).toContain(adminAllowBusyKey(EMAIL))
+    expect(adminLaterKeys(setNote(ID(1), EMAIL, NOTE))).toContain(adminAllowLatestKey(EMAIL))
+    expect(adminLaterKeys(setNote(ID(1), EMAIL, ''))).not.toContain(adminAllowBusyKey(EMAIL))
+    expect(adminLaterKeys(setNote(ID(1), EMAIL, ''))).not.toContain(adminAllowLatestKey(EMAIL))
   })
 })

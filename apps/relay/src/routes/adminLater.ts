@@ -264,14 +264,18 @@ export async function handleAdminLater(
   } else if (parsed.path === 'pause-all') {
     act = { act: 'pauseAll', paused: parsed.paused }
   } else if (parsed.path === 'set-note') {
-    // A note hangs on the address: anyone on the allow list, also before their first sign-in.
-    let advocate: AdvocateRef
-    try {
-      advocate = await advocateRef(deps.kv, parsed.email)
-    } catch {
-      return fail('upstream_unavailable', MESSAGES.upstream)
+    // A note hangs on the address: anyone on the allow list, also before their first sign-in. A removal of the
+    // note (text '') is allowed for any valid address, also one no longer on the allow list: it only deletes. The
+    // ledger step refuses a note while a removal of that address is running.
+    if (parsed.text !== '') {
+      let advocate: AdvocateRef
+      try {
+        advocate = await advocateRef(deps.kv, parsed.email)
+      } catch {
+        return fail('upstream_unavailable', MESSAGES.upstream)
+      }
+      if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
     }
-    if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
     act = { act: 'setNote', email: parsed.email, text: parsed.text }
   } else {
     act = parsed.until === undefined

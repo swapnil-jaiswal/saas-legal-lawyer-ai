@@ -166,6 +166,12 @@ describe('parseDictationLimits', () => {
     }
   })
 
+  it('carries a configured dictationSecondsPerDayTotalMax, also above one day', () => {
+    expect(parseDictationLimits(JSON.stringify({ ...VALID_LIMITS, dictationSecondsPerDayTotalMax: 200000 }))).toEqual({
+      secondsPerDayPerAccount: 1800, secondsPerDayTotal: 12000, secondsPerDayTotalMax: 200000,
+    })
+  })
+
   it('carries overrideMaxFactor when the limits JSON sets it, and keeps the default for a damaged one', () => {
     expect(parseDictationLimits(JSON.stringify({ ...VALID_LIMITS, overrideMaxFactor: 6 }))).toEqual({
       secondsPerDayPerAccount: 1800, secondsPerDayTotal: 12000, overrideMaxFactor: 6,
