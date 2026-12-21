@@ -4,7 +4,7 @@ import { useId } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import { appealParticularsView } from '@arzi/core/doctypes/appeals';
 import { useT } from '../../i18n/language';
-import { appealFieldName } from './docTypeName';
+import { docFieldName } from './docTypeName';
 
 export interface AppealParticularsPanelProps {
   definitionId: string;
@@ -61,7 +61,7 @@ export const AppealParticularsPanel = ({ definitionId, values, onChange }: Appea
         return (
           <div key={row.key} style={fieldStyle}>
             <label style={labelStyle} htmlFor={boxId}>
-              {appealFieldName(row.key, row.label, t)}
+              {docFieldName(row.key, row.label, t)}
               {row.required ? (
                 <>
                   {' '}
