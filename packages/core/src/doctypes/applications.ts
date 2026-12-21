@@ -86,7 +86,7 @@ const INTERIM_LAYOUT = [
   { kind: 'model', section: 'application' },
   { kind: 'model', section: 'interim_prayer' },
   { kind: 'model', section: 'application_affidavit' },
-  { kind: 'part', part: 'verification_block', sectionId: null },
+  { kind: 'part', part: 'verification_block', sectionId: null, closes: 'application_affidavit' },
   { kind: 'part', part: 'advocate_block', sectionId: null },
 ] as const
 
