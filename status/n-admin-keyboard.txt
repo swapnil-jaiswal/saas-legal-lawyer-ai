@@ -1,1 +1,1 @@
-started on L2 (01:36 IST, L2)
+done, l2/n-admin-keyboard-final 74cfd7f3: 7 tests, 5 focus faults kept as test.fail (02:37 IST, L2)

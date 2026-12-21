@@ -1,1 +1,1 @@
-started on L2 (02:01 IST, L2)
+done, l2/n-admin-phone-final 473491f3: Spending wider than the screen at 375/390 px (test.fail) (02:37 IST, L2)
