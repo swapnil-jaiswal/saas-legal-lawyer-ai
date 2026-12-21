@@ -3,7 +3,7 @@
 // the word the caret still touches stays as typed until a space, Enter or leaving the field ends it.
 // Pasted text, compositions, disabled fields and fields marked data-hindi-sound="off" are never touched.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { shushaCommit, shushaEdit } from '@arzi/core/hindiShusha'
+import { shushaCommit, shushaEdit, shushaTypedRun } from '@arzi/core/hindiShusha'
 import { HINDI_SOUND_OFF_ATTRIBUTE } from '../contractHindiSound'
 import { HINDI_SHUSHA_SHORTCUT_KEY } from '../contractHindiShusha'
 import type { HindiShushaStore } from '../contractHindiShusha'
@@ -145,10 +145,45 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           return
         }
         const caret = caretOf(field)
+        const run = shushaTypedRun(text, base, caret)
+        if (run.ok === false) {
+          // The base no longer matches both sides of one run ending at the caret: keep the text as is
+          // and take it as the new base.
+          baseOf.current.set(field, text)
+          return
+        }
         const step = shushaCommit(text, base, caret, { final })
-        if (step.changed === false || step.text === text) return
+        if (step.changed === false || step.text === text) {
+          if (final === true) {
+            baseOf.current.set(field, text)
+            return
+          }
+          const typedRun = text.slice(run.start, run.end)
+          if (typedRun !== '' && /[ \t\n\r]$/.test(typedRun)) {
+            baseOf.current.set(field, text)
+          } else {
+            // Keep the unfinished typed run out of the base so the next key extends the same run.
+            baseOf.current.set(field, text.slice(0, run.start) + text.slice(run.end))
+          }
+          return
+        }
         const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
-        baseOf.current.set(field, beforeCaretWord(step.text, place))
+        let newBase = step.text
+        if (final === false) {
+          const convertedRun = step.text.slice(run.start, place)
+          if (convertedRun !== '' && /[ \t\n\r]$/.test(convertedRun) === false) {
+            let lastBreak = -1
+            for (let at = convertedRun.length - 1; at >= 0; at -= 1) {
+              if (/[ \t\n\r]/.test(convertedRun.charAt(at))) {
+                lastBreak = at
+                break
+              }
+            }
+            const pendingStart = lastBreak + 1
+            newBase = step.text.slice(0, run.start + pendingStart) + step.text.slice(place)
+          }
+        }
+        baseOf.current.set(field, newBase)
         undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, afterCaret: place, baseBefore: base })
         writeField(field, step.text, place, final === false)
       } catch {
@@ -216,13 +251,8 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       if (isField(field) === false) return
       lastField.current = field
       undoOf.current.delete(field)
-      if (/paste|drop|yank|dictation|replacement/.test(inputType)) {
+      if (/paste|drop|yank|dictation|replacement|history|undo|redo/.test(inputType)) {
         baseOf.current.set(field, field.value)
-        return
-      }
-      if (/^delete/i.test(inputType)) {
-        // A Backspace inside a word must leave the edited word inside the next changed span.
-        baseOf.current.set(field, beforeCaretWord(field.value, caretOf(field)))
         return
       }
       if (baseOf.current.has(field) === false) {

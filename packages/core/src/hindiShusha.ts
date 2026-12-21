@@ -640,11 +640,73 @@ export interface ShushaCommitOptions {
 
 const isSpace = (cp: string): boolean => cp === ' ' || cp === '\t' || cp === '\n' || cp === '\r'
 
+/** Where the run typed since `base` sits in `text`, when the caret ends that run. */
+export interface ShushaRun {
+  readonly ok: boolean
+  /** Code unit offset where the typed run starts in `text`. */
+  readonly start: number
+  /** Code unit offset just after the typed run in `text` (the caret). */
+  readonly end: number
+}
+
 /**
- * One typing step over a field. Only the part typed since `base` is read, and only the words
- * the advocate has finished (followed by a space or a line break) are converted; the word the
- * caret still touches stays as typed until it ends or `final` is true. Spaces and line breaks
- * are kept exactly as typed.
+ * Finds the run typed since `base` that ends at `caret`. Returns ok false when the base no longer
+ * matches the field on both sides of one run ending at the caret, or when the whole field was
+ * replaced instead of one selection.
+ */
+export const shushaTypedRun = (text: string, base: string, caret: number): ShushaRun => {
+  const field = typeof text === 'string' ? text : ''
+  const beforeText = typeof base === 'string' ? base : ''
+  const rawCaret = typeof caret === 'number' && Number.isFinite(caret) ? Math.trunc(caret) : field.length
+  const place = rawCaret < 0 ? 0 : rawCaret > field.length ? field.length : rawCaret
+  if (field === beforeText) return { ok: false, start: place, end: place }
+  let start = 0
+  const limit = Math.min(field.length, beforeText.length)
+  while (start < limit && field.charAt(start) === beforeText.charAt(start)) start += 1
+  let suffix = 0
+  while (
+    suffix < field.length - start &&
+    suffix < beforeText.length - start &&
+    field.charAt(field.length - 1 - suffix) === beforeText.charAt(beforeText.length - 1 - suffix)
+  ) suffix += 1
+  const end = field.length - suffix
+  const typed = field.slice(start, end)
+  const removed = beforeText.slice(start, beforeText.length - suffix)
+  if (typed.length === 0) return { ok: false, start, end: start }
+  if (place !== end) return { ok: false, start, end }
+  // A whole-field replacement is the app changing the text, not keys typed over a selection.
+  if (removed.length > 0 && start === 0 && suffix === 0) return { ok: false, start, end }
+  return { ok: true, start, end }
+}
+
+// Converts the finished words inside one typed run; a trailing unfinished word stays as typed.
+const convertRun = (run: string, final: boolean, tailEnded: boolean): string => {
+  const cps = Array.from(run)
+  const out: string[] = []
+  let index = 0
+  while (index < cps.length) {
+    const cp = cps[index] ?? ''
+    if (isSpace(cp)) {
+      out.push(cp)
+      index += 1
+      continue
+    }
+    let wordEnd = index + 1
+    while (wordEnd < cps.length && isSpace(cps[wordEnd] ?? '') === false) wordEnd += 1
+    const word = cps.slice(index, wordEnd).join('')
+    const ended = wordEnd === cps.length ? final || tailEnded : true
+    out.push(ended ? shushaToUnicode(word) : word)
+    index = wordEnd
+  }
+  return out.join('')
+}
+
+/**
+ * One typing step over a field. Only the run typed since `base`, ending at the caret, is read.
+ * Everything before and after that run stays character for character. Only the words the advocate
+ * has finished (followed by a space or a line break) are converted; the word the caret still
+ * touches stays as typed until it ends or `final` is true. If the base no longer matches on both
+ * sides of the run, nothing is converted.
  */
 export const shushaCommit = (
   text: string,
@@ -653,76 +715,29 @@ export const shushaCommit = (
   options?: ShushaCommitOptions,
 ): ShushaTyped => {
   const field = typeof text === 'string' ? text : ''
-  const beforeText = typeof base === 'string' ? base : ''
-  const limit = Math.min(field.length, beforeText.length)
-  let start = 0
-  while (start < limit && field.charAt(start) === beforeText.charAt(start)) start += 1
-  let end = field.length
-  let back = beforeText.length
-  while (end > start && back > start && field.charAt(end - 1) === beforeText.charAt(back - 1)) {
-    end -= 1
-    back -= 1
-  }
-  const final = options?.final === true
   const rawCaret = typeof caret === 'number' && Number.isFinite(caret) ? Math.trunc(caret) : field.length
   const place = rawCaret < 0 ? 0 : rawCaret > field.length ? field.length : rawCaret
-
-  const fieldCps = Array.from(field)
-  // code unit offset -> code point index
-  const unitToCp: number[] = new Array(field.length + 1).fill(0)
-  {
-    let u = 0
-    for (let c = 0; c < fieldCps.length; c += 1) {
-      const len = (fieldCps[c] ?? '').length
-      for (let k = 0; k < len; k += 1) unitToCp[u + k] = c
-      u += len
+  const final = options?.final === true
+  const run = shushaTypedRun(field, base, caret)
+  if (run.ok === false) return { text: field, caret: place, changed: false }
+  const typed = field.slice(run.start, run.end)
+  const tailEnded = /[ \t\n\r]/.test(field.slice(run.end))
+  let converted = convertRun(typed, final, tailEnded)
+  // Drop a single typed matra or nasal that duplicates an existing one just beside the run.
+  const convertedCps = Array.from(converted)
+  if (convertedCps.length === 1 && VOWEL_SIGNS.has(convertedCps[0] ?? '')) {
+    const before = Array.from(field.slice(0, run.start)).pop()
+    const after = Array.from(field.slice(run.end))[0]
+    if (
+      (before !== undefined && MATRA_OR_NASAL.has(before)) ||
+      (after !== undefined && MATRA_OR_NASAL.has(after))
+    ) {
+      converted = ''
     }
-    unitToCp[field.length] = fieldCps.length
   }
-  const startCp = unitToCp[start] ?? 0
-  const endCp = unitToCp[end] ?? fieldCps.length
-  const placeCp = unitToCp[place] ?? fieldCps.length
-
-  const out: string[] = []
-  let outLen = 0
-  let mapped = -1
-  let index = 0
-  while (index < fieldCps.length) {
-    const cp = fieldCps[index] ?? ''
-    if (isSpace(cp)) {
-      if (mapped < 0 && placeCp === index) mapped = outLen
-      out.push(cp)
-      outLen += cp.length
-      index += 1
-      continue
-    }
-    let wordEnd = index + 1
-    while (wordEnd < fieldCps.length && isSpace(fieldCps[wordEnd] ?? '') === false) wordEnd += 1
-    const word = fieldCps.slice(index, wordEnd).join('')
-    const typedHere = Math.max(index, startCp) < Math.min(wordEnd, endCp)
-    const ended = wordEnd === fieldCps.length ? final : true
-    const at = index
-    const lenCp = wordEnd - index
-    if (typedHere && ended) {
-      const converted = shushaToUnicode(word)
-      if (mapped < 0 && placeCp >= at && placeCp <= at + lenCp) {
-        const inside = fieldCps.slice(at, placeCp).join('')
-        mapped = outLen + shushaToUnicode(inside).length
-      }
-      out.push(converted)
-      outLen += converted.length
-    } else {
-      if (mapped < 0 && placeCp >= at && placeCp <= at + lenCp) {
-        mapped = outLen + fieldCps.slice(at, placeCp).join('').length
-      }
-      out.push(word)
-      outLen += word.length
-    }
-    index = wordEnd
-  }
-  if (mapped < 0) mapped = outLen
-  const result = out.join('')
-  return { text: result, caret: mapped, changed: result !== field }
+  if (converted === typed) return { text: field, caret: place, changed: false }
+  const result = field.slice(0, run.start) + converted + field.slice(run.end)
+  return { text: result, caret: run.start + converted.length, changed: result !== field }
 }
 
 /** Converts the whole field and keeps the caret before the same text (the switch's convert button). */
