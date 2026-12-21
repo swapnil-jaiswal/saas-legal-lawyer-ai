@@ -75,6 +75,12 @@ export interface NavHistoryHandle {
    * browser went anywhere else or did not move in time: the caller then leaves the move undone.
    */
   goAgain(target?: ReplayTarget | null): Promise<boolean>;
+  /**
+   * Runs `run` once a move returnToShown started has landed (or its wait has lapsed), at once when none is under way.
+   * A question about a refused move opens through this, so the address and the browser's entry agree with the place
+   * shown before the advocate can answer.
+   */
+  whenSettled(run: () => void): void;
 }
 
 /**
@@ -269,13 +275,22 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     if (ignoreTimerRef.current !== null) clearTimeout(ignoreTimerRef.current);
     ignoreTimerRef.current = setTimeout(() => {
       ignoreTimerRef.current = null;
-      ignorePopRef.current = null;
       settle();
+      endExpect();
     }, IGNORE_POP_MS);
   };
   // The move returnToShown undid: how far it went and the address it reached, for goAgain.
   const undoneRef = useRef<ReplayTarget | null>(null);
   const settleRef = useRef<{ resolve: (arrived: boolean) => void; pos: number; hash: string } | null>(null);
+  // Callers waiting for a pop the hook caused itself (returnToShown) to land before it can know where the browser is:
+  // run once that move has landed or its wait has lapsed.
+  const expectWaitersRef = useRef<Array<() => void>>([]);
+  const endExpect = (): void => {
+    ignorePopRef.current = null;
+    if (ignoreTimerRef.current !== null) clearTimeout(ignoreTimerRef.current);
+    ignoreTimerRef.current = null;
+    for (const run of expectWaitersRef.current.splice(0)) run();
+  };
   const currentPos = (): number => {
     if (posRef.current === null) posRef.current = posOf(window.history.state);
     return posRef.current;
@@ -331,18 +346,34 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
         const undone = target === undefined ? undoneRef.current : target;
         undoneRef.current = null;
         if (undone === null) return Promise.resolve(true);
-        // The captured entry by its own position: a step count taken from wherever the browser is now would land
-        // elsewhere once another move has shifted it (review 25).
-        const step = undone.pos - currentPos();
-        if (step === 0) return Promise.resolve(window.location.hash === undone.hash);
-        return new Promise<boolean>((resolve) => {
-          settle();
-          settleRef.current = { resolve, pos: undone.pos, hash: undone.hash };
-          expectPop(undone.pos);
-          lastHashRef.current = undone.hash;
-          firstHashRef.current = null;
-          window.history.go(step);
-        });
+        const run = (): Promise<boolean> => {
+          // The captured entry by its own position: a step count taken from wherever the browser is now would land
+          // elsewhere once another move has shifted it (review 25).
+          const step = undone.pos - currentPos();
+          if (step === 0) return Promise.resolve(window.location.hash === undone.hash);
+          return new Promise<boolean>((resolve) => {
+            settle();
+            settleRef.current = { resolve, pos: undone.pos, hash: undone.hash };
+            expectPop(undone.pos);
+            lastHashRef.current = undone.hash;
+            firstHashRef.current = null;
+            window.history.go(step);
+          });
+        };
+        // returnToShown's move back to the entry shown may still be on its way when the answer is given: counting a
+        // step from the entry it is leaving would find no step left and write over the trail. Wait for it to land.
+        const inFlight = ignorePopRef.current;
+        if (inFlight !== null && inFlight !== currentPos()) {
+          return new Promise<boolean>((resolve) => {
+            expectWaitersRef.current.push(() => { void run().then(resolve); });
+          });
+        }
+        return run();
+      },
+      whenSettled: (run) => {
+        const inFlight = ignorePopRef.current;
+        if (inFlight === null || inFlight === currentPos()) run();
+        else expectWaitersRef.current.push(run);
       },
     };
   }
@@ -441,10 +472,8 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       posRef.current = posOf(window.history.state);
       const expected = ignorePopRef.current;
       if (expected !== null) {
-        ignorePopRef.current = null;
-        if (ignoreTimerRef.current !== null) clearTimeout(ignoreTimerRef.current);
-        ignoreTimerRef.current = null;
         settle(true);
+        endExpect();
         // The hook's own move (returnToShown or goAgain) landed where it was sent: the app already shows that place
         // or is about to. A pop anywhere else is the advocate's own and is handled below.
         if (posRef.current === expected) return;
@@ -472,6 +501,8 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     return () => {
       window.removeEventListener('popstate', onPop);
       if (ignoreTimerRef.current !== null) clearTimeout(ignoreTimerRef.current);
+      ignorePopRef.current = null;
+      expectWaitersRef.current = [];
     };
   }, []);
 
