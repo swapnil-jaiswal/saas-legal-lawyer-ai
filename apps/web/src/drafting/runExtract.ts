@@ -172,9 +172,10 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   const pasted = extractText(matter);
   if (pasted === '') return failed('bad_request', NOTHING_PASTED, false);
 
-  // Walk the request text itself for every unregistered name and number, as the section requests do. The same map
-  // masks the body and unmasks the reply, so the advocate's own words come back whole.
-  const draftRequest: ExtractRequest = { task: 'extract', matterId, requestId: deps.newId(), maskedText: pasted };
+  // Walk the request text as it will be sent (the register already masked), so only unregistered names and numbers
+  // are added. The same map masks the body and unmasks the reply, so the advocate's own words come back whole.
+  const initialMasked = core.maskDeep(pasted, registerMap);
+  const draftRequest: ExtractRequest = { task: 'extract', matterId, requestId: deps.newId(), maskedText: initialMasked };
   const map = withRequestHidden(registerMap, null, matter, draftRequest);
   const maskedText = core.maskDeep(pasted, map);
 
