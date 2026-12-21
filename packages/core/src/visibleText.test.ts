@@ -73,7 +73,7 @@ const gateOf = (m: MatterBodyV1, document: string) => exportGate({
   citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: completeAnnexures,
   importPending: false, defects: [],
 })
-const gateItem = (g: ReturnType<typeof exportGate>, id: Parameters<typeof exportGate>[0] extends never ? never : string) =>
+const gateItem = (g: ReturnType<typeof exportGate>, id: string) =>
   g.items.find((item) => item.id === id)
 const blocksOf = (doc: CaseDocument): DocBlock[] => doc.sections.flatMap((section) => section.blocks)
 const textOf = (block: DocBlock): string =>
@@ -130,13 +130,27 @@ describe('filedUnder, the gate and the built document agree on empty text', () =
 
   it.each(BLANKS)('keeps the older filled answer when a newer answer is %j', (blank) => {
     const d = def('first_appeal')
+    const older = 'Section 5 of the Invented Limitation Act'
     const m = filled(d, {
       interview: [
-        { key: 'filed_under', answer: 'Section 5 of the Invented Limitation Act', notApplicable: false, answeredAt: NOW },
+        { key: 'filed_under', answer: older, notApplicable: false, answeredAt: NOW },
         { key: 'filed_under', answer: blank, notApplicable: false, answeredAt: NOW },
       ],
     })
-    expect(filedUnderAnswer(m, d)).toBe('Section 5 of the Invented Limitation Act')
+    expect(filedUnderAnswer(m, d)).toBe(older)
+    const blankFirst = filled(d, {
+      interview: [
+        { key: 'filed_under', answer: blank, notApplicable: false, answeredAt: NOW },
+        { key: 'filed_under', answer: older, notApplicable: false, answeredAt: NOW },
+      ],
+    })
+    expect(filedUnderAnswer(blankFirst, d)).toBe(older)
+    const misc = def('misc_application')
+    const fromPanel = filled(misc, {
+      docAnswers: { filed_under: blank },
+      interview: [{ key: 'filed_under', answer: older, notApplicable: false, answeredAt: NOW }],
+    })
+    expect(filedUnderAnswer(fromPanel, misc)).toBe(older)
   })
 
   it.each(BLANKS)('keeps a visible answer with %j inside, exactly as typed, through all three', (blank) => {
