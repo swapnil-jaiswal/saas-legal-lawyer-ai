@@ -233,10 +233,19 @@ const hindiBeforeOffice = (text: string): string[] => {
   for (const match of text.matchAll(HINDI_BEFORE_OFFICE)) collect(match[1] ?? '');
   for (const match of text.matchAll(HINDI_BEFORE_EN_FORUM)) {
     const english = (match[2] ?? '').trim();
-    const englishWords = english.split(/\s+/u).map(normalWord);
-    const officeWord = englishWords.some((word) => LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word)
-      || ORGANISATION_WORDS.has(word) || PAPER_WORDS.has(word));
-    if (!officeWord || !(isLegalOrInstitutionRun(english) || isPlaceOrPaperRun(english))) continue;
+    const englishWords = english.split(/\s+/u).map(normalWord).filter((word) => word !== '');
+    // The greedy match also takes the English prose that follows the forum ("High Court today"). The forum is the
+    // longest leading token-bounded prefix that reads as a known court/institution phrase; the prose after it is
+    // not part of the test.
+    let isForum = false;
+    for (let end = englishWords.length; end >= 1; end -= 1) {
+      const prefix = englishWords.slice(0, end);
+      const officeWord = prefix.some((word) => LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word)
+        || ORGANISATION_WORDS.has(word) || PAPER_WORDS.has(word));
+      const phrase = prefix.join(' ');
+      if (officeWord && (isLegalOrInstitutionRun(phrase) || isPlaceOrPaperRun(phrase))) { isForum = true; break; }
+    }
+    if (!isForum) continue;
     collect(match[1] ?? '', HINDI_LEGAL_WORDS);
   }
   return names;
@@ -252,6 +261,21 @@ const SINGLE_AFTER_TITLE = new RegExp(
 const TITLE_BEFORE = new RegExp(
   `(?<![\\p{L}\\p{M}])(?:${TITLE_WORD}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of|daughter\\s+of|wife\\s+of`
   + '|husband\\s+of|widow\\s+of|s\\/o|w\\/o|d\\/o)\\.?[ \\t]+$', 'iu');
+// A court or forum follows a Judge/Justice title as often as a person's name does ("Principal Judge Family Court
+// Agra", "Judge Motor Accident Claims Tribunal"). A phrase with one of these head words, every word known and none
+// also a name, is the forum and no person. The head word list is the court/forum vocabulary of the lists above.
+const FORUM_HEAD_WORDS: ReadonlySet<string> = new Set([
+  'court', 'courts', 'tribunal', 'tribunals', 'forum', 'forums', 'commission', 'commissions',
+  'nyayalaya', 'nyayalayas', 'adalat', 'adalats', 'board', 'boards', 'council', 'councils',
+  'authority', 'authorities', 'cbi',
+]);
+const isForumPhraseWords = (words: readonly string[]): boolean => {
+  if (words.length === 0) return false;
+  if (!words.some((word) => FORUM_HEAD_WORDS.has(word))) return false;
+  if (words.some((word, index) => ALSO_NAMES.has(word) || !knownRunWordAt(words, index))) return false;
+  const phrase = words.join(' ');
+  return isLegalOrInstitutionRun(phrase) || isPlaceOrPaperRun(phrase);
+};
 // "the late January rains", "Late Monday": a month or a day after "late" is no name.
 const CALENDAR_WORDS: ReadonlySet<string> = new Set(`january february march april may june july august september october
   november december monday tuesday wednesday thursday friday saturday sunday`.trim().split(/\s+/u));
@@ -263,6 +287,22 @@ const titleSingleNames = (text: string): string[] => {
   for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
     let word = match[1] ?? '';
     const rest = (match[2] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
+    // A known forum phrase right after the title ("Judge Family Court Agra", "Judge Motor Accident Claims
+    // Tribunal") is the court, not a person's name.
+    const allTokens = [word, ...rest];
+    const allKeys = allTokens.map(normalWord).filter((key) => key !== '');
+    let forumEnd = isForumPhraseWords(allKeys) ? allKeys.length : 0;
+    if (forumEnd === 0) {
+      for (let end = allKeys.length - 1; end >= 1; end -= 1) {
+        if (isForumPhraseWords(allKeys.slice(0, end))) { forumEnd = end; break; }
+      }
+    }
+    if (forumEnd > 0) {
+      const leftover = allKeys.slice(forumEnd);
+      if (leftover.length === 0 || leftover.every((key, index) => PUBLIC_PLACES.has(key)
+        || publicBodyWordAt(leftover, index) || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
+        || ORGANISATION_WORDS.has(key))) continue;
+    }
     // The capitalised words after the title are the person's name, even when they equal an alias ("Nagar Nigam").
     // A legal or office word that is no alias ("High Court") ends the name.
     const parts = [word];
@@ -332,14 +372,35 @@ const personNameRuns = (text: string): string[] => {
   const titleBefore = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
-    return found.length > 0 && found.every((match) => TITLE_BEFORE.test(text.slice(0, match.index ?? 0)));
+    const runKeys = run.trim().split(/\s+/u).map(normalWord).filter((key) => key !== '');
+    return found.length > 0 && found.every((match) => {
+      if (!TITLE_BEFORE.test(text.slice(0, match.index ?? 0))) return false;
+      // The run may be the modifier of a following forum head word ("Judge Small Causes Court"): together they
+      // are the court, not a person's name.
+      const after = text.slice((match.index ?? 0) + match[0].length);
+      const next = /^[ \t]+(\p{Lu}[\p{L}\p{M}]*)/u.exec(after);
+      if (next !== null && isForumPhraseWords([...runKeys, normalWord(next[1] ?? '')])) return false;
+      return true;
+    });
   };
   for (const suggested of runs) {
     // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
     const run = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
     if (run === '') continue;
-    // Title or role evidence wins over any alias: the run is the person's name whatever word list it matches.
-    if (titleBefore(run)) { outcomes.push(run); continue; }
+    // Title or role evidence wins over any alias, except when the words after it are a known forum phrase: then
+    // the forum stays readable (and a name before the forum, as in "Justice Puri High Court", is still hidden).
+    if (titleBefore(run)) {
+      const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
+      const runKeys = runTokens.map(normalWord).filter((key) => key !== '');
+      if (isForumPhraseWords(runKeys)) continue;
+      let forumStart = -1;
+      for (let start = 1; start < runKeys.length; start += 1) {
+        if (isForumPhraseWords(runKeys.slice(start))) { forumStart = start; break; }
+      }
+      if (forumStart > 0) { outcomes.push(runTokens.slice(0, forumStart).join(' ')); continue; }
+      outcomes.push(run);
+      continue;
+    }
     if (insideReadable(run)) continue;
     if (isLegalOrInstitutionRun(run) || isPlaceOrPaperRun(run)) continue;
     const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
