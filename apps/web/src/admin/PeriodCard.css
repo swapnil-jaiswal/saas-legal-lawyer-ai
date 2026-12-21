@@ -99,6 +99,13 @@
   overflow-wrap: anywhere;
 }
 
+.period-card__hint {
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
 .period-card__tick {
   display: flex;
   align-items: center;
