@@ -9,7 +9,7 @@ import type { CSSProperties, FC } from 'react';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
 import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
-import { MARGIN_OVERRIDE_KEYS, marginRangeProblem } from '@arzi/core/margins';
+import { MARGIN_OVERRIDE_KEYS, marginRangeProblem, parseMarginText } from '@arzi/core/margins';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -524,7 +524,7 @@ export const PaperField: FC<{
 
 /**
  * The four per-document margins in inches beside the paper size, with a reset to the effective defaults (the page
- * settings laid over the court template, stored in mm). A value outside 0 to 3.15 inches is named beside its field
+ * settings laid over the court template, stored in mm). A value outside 0.25 to 3 inches (a comma may be the decimal separator) is named beside its field
  * and nothing is sent; when all four are usable the whole override leaves as one value, and values equal to the
  * defaults mean no override (null).
  */
@@ -532,16 +532,9 @@ const MARGIN_LABELS: Readonly<Record<MarginOverrideKey, string>> = {
   topIn: 'export_panel.margin_top', bottomIn: 'export_panel.margin_bottom',
   leftIn: 'export_panel.margin_left', rightIn: 'export_panel.margin_right',
 };
-const DECIMAL_TEXT = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 const marginText = (value: MarginOverride): Record<MarginOverrideKey, string> => ({
   topIn: String(value.topIn), bottomIn: String(value.bottomIn), leftIn: String(value.leftIn), rightIn: String(value.rightIn),
 });
-const parseMarginText = (text: string): number | null => {
-  const trimmed = text.trim();
-  if (!DECIMAL_TEXT.test(trimmed)) return null;
-  const n = Number(trimmed);
-  return Number.isFinite(n) ? n : null;
-};
 const textAsOverride = (text: Record<MarginOverrideKey, string>): MarginOverride | null => {
   const out: Record<string, number> = {};
   for (const key of MARGIN_OVERRIDE_KEYS) {

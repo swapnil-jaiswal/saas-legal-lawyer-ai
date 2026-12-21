@@ -37,7 +37,7 @@ describe('MarginFields accessibility', () => {
     expect(messageId).not.toBeNull()
     const message = document.getElementById(messageId as string)
     expect(message).not.toBeNull()
-    expect(message).toHaveTextContent('Enter 0 to 3.15 inches.')
+    expect(message).toHaveTextContent('Enter 0.25 to 3 inches.')
     expect(message).toHaveAttribute('role', 'alert')
     expect(message?.style.color).toBe('var(--danger)')
     // The side that is still usable is not marked wrong and names no message.

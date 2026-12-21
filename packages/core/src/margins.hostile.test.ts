@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyMarginOverride, defaultMarginInches, inchesToMm, MARGIN_MAX_IN, MARGIN_MIN_IN, marginRangeProblem,
-  marginRoomProblem, mmToInches, overrideToMm, readMarginOverride, validateMarginOverride,
+  marginRoomProblem, mmToInches, overrideToMm, parseMarginText, readMarginOverride, validateMarginOverride,
 } from './margins';
 import type { MarginOverride } from './margins';
 import { loadCatalogue } from './courtTemplate';
@@ -45,7 +45,9 @@ const HOSTILE_TEXT: readonly { name: string; text: string }[] = [
   { name: 'mixed-case In', text: '2 In' },
   { name: 'mixed-case mm', text: '2 mm' },
   { name: 'cm', text: '2cm' },
-  { name: 'comma decimal', text: '1,5' },
+  // '1,5' is a valid decimal since review n21 (comma accepted); only malformed comma texts stay hostile.
+  { name: 'comma and dot', text: '1,5.2' },
+  { name: 'thousands separator', text: '1.000,5' },
   { name: 'two dots', text: '1..5' },
   { name: 'three comma fields', text: '1,5,0' },
   { name: 'negative', text: '-1' },
@@ -59,6 +61,10 @@ const HOSTILE_TEXT: readonly { name: string; text: string }[] = [
 ];
 
 describe('hostile margin values are never accepted as numbers', () => {
+  it.each(HOSTILE_TEXT)('$name is refused by the text parser (a no-break space is only trimmed)', ({ name, text }) => {
+    expect(parseMarginText(text)).toBe(name === 'non-breaking space' ? 1.5 : null);
+  });
+
   it.each(HOSTILE_TEXT)('$name is not a number on every validator and reader', ({ text }) => {
     expect(marginRangeProblem(text)).toBe('not_a_number');
     expect(readMarginOverride({ topIn: text, bottomIn: 1, leftIn: 1, rightIn: 1 })).toBeNull();
@@ -125,30 +131,28 @@ describe('hostile margin values are never accepted as numbers', () => {
 
 describe('hostile numeric inputs and boundaries', () => {
   it('accepts the inclusive bounds and rejects tiny steps outside them, in inches', () => {
-    expect(MARGIN_MIN_IN).toBe(0);
-    expect(MARGIN_MAX_IN).toBe(3.15);
-    expect(marginRangeProblem(0)).toBeNull();
-    expect(marginRangeProblem(-0)).toBeNull();
+    expect(MARGIN_MIN_IN).toBe(0.25);
+    expect(MARGIN_MAX_IN).toBe(3);
+    expect(marginRangeProblem(0)).toBe('too_small');
+    expect(marginRangeProblem(-0)).toBe('too_small');
+    expect(marginRangeProblem(0.2499)).toBe('too_small');
     expect(marginRangeProblem(0.25)).toBeNull();
-    expect(marginRangeProblem(0.2499)).toBeNull();
     expect(marginRangeProblem(3)).toBeNull();
-    expect(marginRangeProblem(3.0001)).toBeNull();
-    expect(marginRangeProblem(3.15)).toBeNull();
+    expect(marginRangeProblem(3.0001)).toBe('too_large');
+    expect(marginRangeProblem(3.15)).toBe('too_large');
     expect(marginRangeProblem(-0.0001)).toBe('too_small');
-    expect(marginRangeProblem(-0.01)).toBe('too_small');
-    expect(marginRangeProblem(3.1501)).toBe('too_large');
     expect(marginRangeProblem(3.16)).toBe('too_large');
   });
 
   it('accepts each side at the edge and rejects any single side just outside', () => {
     const sides = ['topIn', 'bottomIn', 'leftIn', 'rightIn'] as const;
     for (const side of sides) {
-      const low = { ...VALID, [side]: 0 };
-      const high = { ...VALID, [side]: 3.15 };
+      const low = { ...VALID, [side]: 0.25 };
+      const high = { ...VALID, [side]: 3 };
       expect(readMarginOverride(low)).toEqual(low);
       expect(readMarginOverride(high)).toEqual(high);
-      expect(readMarginOverride({ ...VALID, [side]: -0.0001 })).toBeNull();
-      expect(readMarginOverride({ ...VALID, [side]: 3.1501 })).toBeNull();
+      expect(readMarginOverride({ ...VALID, [side]: 0.2499 })).toBeNull();
+      expect(readMarginOverride({ ...VALID, [side]: 3.0001 })).toBeNull();
     }
   });
 
@@ -160,7 +164,7 @@ describe('hostile numeric inputs and boundaries', () => {
     expect(mmToInches(76.2)).toBe(3);
     expect(mmToInches(80)).toBe(3.15);
     // A whole millimetre just past each metric edge still reports the right direction in inches.
-    expect(marginRangeProblem(mmToInches(0))).toBeNull();
+    expect(marginRangeProblem(mmToInches(0))).toBe('too_small');
     expect(marginRangeProblem(mmToInches(-0.1))).toBe('too_small');
     expect(marginRangeProblem(mmToInches(80.1))).toBe('too_large');
   });

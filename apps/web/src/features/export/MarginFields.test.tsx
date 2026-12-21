@@ -1,5 +1,4 @@
-// Margin fields beside the paper size: defaults in inches, validation 0 to 3.15 inches (0 to 80 mm, aligned with the
-// page-settings margin range), and reset to the court default. Made-up values only.
+// Margin fields beside the paper size: defaults in inches, validation 0.25 to 3 inches, a comma as the decimal separator, and reset to the court default. Made-up values only.
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -20,7 +19,7 @@ describe('MarginFields', () => {
     expect(screen.getByRole('button', { name: 'Reset to court default' })).toBeInTheDocument()
   })
 
-  it('sends the whole override when every field is between 0 and 3.15 inches', async () => {
+  it('sends the whole override when every field is between 0.25 and 3 inches', async () => {
     const onMargins = vi.fn()
     render(<MarginFields value={null} defaults={DEFAULTS} onMargins={onMargins} />)
     await userEvent.clear(field('Top'))
@@ -28,18 +27,38 @@ describe('MarginFields', () => {
     expect(onMargins).toHaveBeenLastCalledWith({ topIn: 2, bottomIn: 1, leftIn: 1.75, rightIn: 0.5 })
   })
 
-  it('refuses a value outside 0 to 3.15 inches and names the range', async () => {
+  it('refuses a value outside 0.25 to 3 inches and names the range', async () => {
     const onMargins = vi.fn()
     render(<MarginFields value={null} defaults={DEFAULTS} onMargins={onMargins} />)
     await userEvent.clear(field('Left'))
     await userEvent.type(field('Left'), '4')
     expect(field('Left')).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter 0 to 3.15 inches.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter 0.25 to 3 inches.')
     expect(onMargins).not.toHaveBeenCalled()
     fireEvent.change(field('Left'), { target: { value: '3.2' } })
     expect(onMargins).not.toHaveBeenCalled()
     await userEvent.clear(field('Left'))
     await userEvent.type(field('Left'), 'x')
+    expect(onMargins).not.toHaveBeenCalled()
+  })
+
+  it('accepts a comma as the decimal separator and still refuses an out-of-range comma value', () => {
+    const onMargins = vi.fn()
+    render(<MarginFields value={null} defaults={DEFAULTS} onMargins={onMargins} />)
+    fireEvent.change(field('Top'), { target: { value: '1,25' } })
+    expect(field('Top')).toHaveAttribute('aria-invalid', 'false')
+    expect(onMargins).toHaveBeenLastCalledWith({ ...DEFAULTS, topIn: 1.25 })
+    // A comma value equal to the default is no override at all, exactly as the dot spelling is.
+    fireEvent.change(field('Top'), { target: { value: '1,5' } })
+    expect(onMargins).toHaveBeenLastCalledWith(null)
+    fireEvent.change(field('Top'), { target: { value: '2,25' } })
+    expect(onMargins).toHaveBeenLastCalledWith({ ...DEFAULTS, topIn: 2.25 })
+    onMargins.mockClear()
+    for (const text of ['3,5', '0,1', '0', '3,01']) {
+      fireEvent.change(field('Left'), { target: { value: text } })
+      expect(field('Left')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Enter 0.25 to 3 inches.')
+    }
     expect(onMargins).not.toHaveBeenCalled()
   })
 
