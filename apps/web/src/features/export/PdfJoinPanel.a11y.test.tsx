@@ -99,9 +99,11 @@ describe('PdfJoinPanel accessibility', () => {
     expect(make).toBeDisabled();
     const describedBy = make.getAttribute('aria-describedby');
     expect(describedBy).toBeTruthy();
-    const reason = document.getElementById(describedBy!);
-    expect(reason).not.toBeNull();
-    expect(reason).toHaveTextContent(pdfJoinWords['pdf_join.blocked']!.en);
+    // aria-describedby is a list of ids: the blocked line is one of them, and the reason for the missing file another.
+    const reasons = describedBy!.split(' ').map((one) => document.getElementById(one));
+    expect(reasons.every((node) => node !== null)).toBe(true);
+    expect(reasons.map((node) => node?.textContent ?? '')).toContain(pdfJoinWords['pdf_join.blocked']!.en);
+    expect(reasons.map((node) => node?.textContent ?? '')).toContain(pdfJoinWords['pdf_join.make_missing']!.en);
   });
 
   it('keeps tab order natural with no positive tabIndex', async () => {

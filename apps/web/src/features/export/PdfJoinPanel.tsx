@@ -338,6 +338,8 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const askImpugned = document !== 'stay' && requiresImpugnedAnnexure(listDocument);
   const impugnedTicked = impugnedAnnexuresOf(listDocument, annexures).length > 0;
 
+  const principalKey = (application: string): string => `${PRINCIPAL_PAPER_PREFIX}${application}`;
+
   // Each application with annexures filed with it has its own principal-paper slot. An annexure with no application of
   // its own is filed with the main petition, as planFiling files it; the slots are the applications that get a packet.
   const paperApplications: readonly string[] = useMemo(() => {
@@ -401,7 +403,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     && Object.keys(refused).length === 0;
   // Why the button is off, in the words the screen already uses for the other reasons. Shown beside the button, and
   // named by it, so a disabled button is never silent.
-  const makeReason: string | null = canMake || busy || report.blocked || overParts || overPages ? null
+  const makeReason: string | null = canMake || busy || overParts || overPages ? null
     : reading > 0 ? t('pdf_join.make_reading')
       : Object.keys(refused).length > 0 ? t('pdf_join.make_refused')
         : !everyPartChosen ? t('pdf_join.make_missing') : null;
@@ -884,7 +886,6 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   };
 
   const fileId = (key: string) => `${id}-file-${elementKey(key)}`;
-  const principalKey = (application: string): string => `${PRINCIPAL_PAPER_PREFIX}${application}`;
 
   const fileBox = (key: string, words: string) => {
     const refusal = refused[key];

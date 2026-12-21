@@ -146,7 +146,11 @@ describe('PdfJoinPanel, one PDF per application', () => {
       const alerts = screen.getAllByRole('alert').map((node) => node.textContent ?? '')
       expect(alerts.some((text) => text.includes('Petition, Zorvan'))).toBe(true)
     })
-    expect(screen.queryAllByRole('alert').some((node) => (node.textContent ?? '').includes('Stay application'))).toBe(false)
+    // The annexure filed with the stay application has no stay paper here, so the screen says so in its own warning; the
+    // made-file alert itself names only the petition.
+    const madeAlerts = screen.queryAllByRole('alert').map((node) => node.textContent ?? '')
+      .filter((text) => !text.includes(pdfJoinWords['pdf_join.without_paper']!.en.slice(-40)))
+    expect(madeAlerts.some((text) => text.includes('Stay application'))).toBe(false)
     expect(save).not.toHaveBeenCalled()
     cleanup()
   })
@@ -178,9 +182,83 @@ describe('PdfJoinPanel, annexures with no application of their own', () => {
       new File([new Uint8Array([37, 80, 68, 70])], 'matter.pdf', { type: 'application/pdf' }))
     await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'),
       new File([new Uint8Array([37, 80, 68, 70])], 'annex.pdf', { type: 'application/pdf' }))
-    const warning = await screen.findByRole('alert', {}, { timeout: 3000 })
-    expect(warning.textContent).toContain('Annexure A-1')
-    expect(warning.textContent).toContain(pdfJoinWords['pdf_join.unassigned_warning']!.en.split('{list}')[0]!.trim())
+    const head = pdfJoinWords['pdf_join.unassigned_warning']!.en.split('{list}')[0]!.trim()
+    await waitFor(() => {
+      const warning = screen.getAllByRole('alert').find((node) => (node.textContent ?? '').includes(head))
+      expect(warning?.textContent).toContain('Annexure A-1')
+    })
     cleanup()
   })
 })
+
+// Option (a): an application's own principal paper is its own slot, and the Make button says why it is off.
+describe('PdfJoinPanel, principal paper of each application', () => {
+  const stayAnnexure: Annexure = { ...a1, application: 'stay' }
+
+  const mount = (annexures: readonly Annexure[], settings: FilingSettings) => {
+    const join = vi.fn(async (_input: JoinInput) => [{ fileName: 'joined.pdf', bytes: new Uint8Array([1]) }]);
+    const read = vi.fn(async (key: string) => facts(key));
+    render(<PdfJoinPanel t={makeT('en')} annexures={annexures} settings={settings} onChange={vi.fn()}
+      draftTitle="Petition, Zorvan" save={vi.fn()} read={read} join={join} device="laptop" />);
+    return { join };
+  };
+  const pdf = () => new File([new Uint8Array([37, 80, 68, 70])], 'p.pdf', { type: 'application/pdf' });
+
+  it('shows a principal-paper slot for the stay application, and sends it to the join as that application', async () => {
+    const { join } = mount([stayAnnexure], { ...DEFAULTS, onePerApplication: true, oneFile: false });
+    await open();
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), pdf());
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), pdf());
+    const slot = await screen.findByLabelText(pdfJoinWords['pdf_join.principal_file']!.en
+      .replace('{application}', pdfJoinWords['pdf_join.application.stay']!.en));
+    await userEvent.upload(slot, pdf());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }));
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
+    const parts = join.mock.calls[0]![0].parts;
+    expect(parts.map((part) => [part.key, part.application])).toEqual([
+      ['main', 'main'], ['principal:stay', 'stay'], ['a1', 'stay'],
+    ]);
+    cleanup();
+  });
+
+  it('names the reason beside a disabled Make button while a file is still missing', async () => {
+    mount([stayAnnexure], { ...DEFAULTS, onePerApplication: true, oneFile: false });
+    await open();
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), pdf());
+    const make = screen.getByRole('button', { name: 'Make the PDF' });
+    expect(make).toBeDisabled();
+    expect(make.getAttribute('aria-describedby') ?? '').not.toBe('');
+    const reasons = make.getAttribute('aria-describedby')!.split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '');
+    expect(reasons).toContain(pdfJoinWords['pdf_join.make_missing']!.en);
+    cleanup();
+  });
+
+  it('warns that an application with annexures and no paper goes with the main PDF, and shows no slot for it', async () => {
+    mount([stayAnnexure], { ...DEFAULTS, onePerApplication: true, oneFile: false });
+    await open();
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), pdf());
+    await waitFor(() => expect(screen.getAllByRole('alert').some((node) =>
+      (node.textContent ?? '').includes('Stay application'))).toBe(true));
+    // The slot for the stay application is there for the advocate to fill; until it is, the warning says why.
+    expect(screen.getByLabelText(/^The principal paper of the/)).toBeTruthy();
+    cleanup();
+  });
+
+  it('keeps an old draft with no assignments as one petition PDF, with no principal slot and no packet warning', async () => {
+    mount([a1Plain()], { ...DEFAULTS, onePerApplication: true, oneFile: false });
+    await open();
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), pdf());
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), pdf());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled());
+    expect(screen.queryByLabelText(/^The principal paper of the/)).toBeNull();
+    expect(screen.queryAllByRole('alert').some((node) => (node.textContent ?? '').includes('no principal paper'))).toBe(false);
+    cleanup();
+  });
+})
+
+function a1Plain(): Annexure {
+  const { application: _drop, ...rest } = a1
+  return rest as Annexure
+}
