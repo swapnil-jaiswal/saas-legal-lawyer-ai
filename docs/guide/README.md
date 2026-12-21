@@ -48,6 +48,7 @@ Where an example fills a name or a count into a message the app builds, the page
 26. [Page margins](26-page-margins.md): the four fields, the range, the comma and the reset.
 27. [Legal (F.S.) paper](27-legal-paper.md): the default paper, A4 and the choice for a new draft.
 28. [One PDF per application](28-one-pdf-per-application.md): the switch, Filed with and choosing the files.
+29. [The admin page](29-admin-page.md): the shared limits, the alert lines, Pause all AI and the note about an advocate.
 
 ## The open points
 
