@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildMaskMap, mask } from '../masking'
 import { normaliseForMatch } from './quoteCheck'
-import { checkPoints, parseReadingOutput, sanitizeReadings } from './readingResult'
+import { checkPoints, parseReadingOutput, readingNoteText, sanitizeReadings } from './readingResult'
 import { MAX_QUOTE_CHARS, MIN_QUOTE_CHARS } from './contract'
 import type { ReadDocument, ReadingPoint } from './contract'
 
@@ -178,5 +178,26 @@ describe('the main quote and a plain reference quote follow the same rule on the
     const failed = run({ quote }, onPage('Another page.')).notFound[0] as ReadingPoint
     expect(failed.quote.startsWith(served)).toBe(true)
     expect(sanitizeReadings(stored(failed))[0]?.results[0]?.points[0]).toEqual(failed)
+  })
+
+  it('keeps words that are on the page when a long quote is shortened at a broken word or starts with soft hyphens', () => {
+    const lead = 'b'.repeat(392)
+    const page = onPage(`${lead} respondent was served the notice.`)
+    for (const quote of [`${lead} respon-\ndent was served the notice.`,
+      `${'\u00ad'.repeat(400)}${lead} respondent was served the notice.`]) {
+      const kept = run({ quote }, page).points[0] as ReadingPoint
+      expect(kept.quote).toBe(`${lead} respond`)
+      expect(sanitizeReadings(stored(kept))[0]?.results[0]?.points[0]).toEqual(kept)
+    }
+  })
+
+  it('prints a broken word joined in the note, for a short quote and for a padded one', () => {
+    const joined = onPage('The respondent submitted the notice on the first of March.')
+    for (const gap of [' ', ' '.repeat(2001)]) {
+      const refQuote = `The respon-\ndent submitted${gap}the notice on the first of March.`
+      const note = readingNoteText('reply.pdf', run({ refPage: 1, refQuote }, onPage(PAPER_QUOTE), joined))
+      expect(note).toContain('The respondent submitted the notice on the first of March.')
+      expect(note).not.toContain('respon-')
+    }
   })
 })

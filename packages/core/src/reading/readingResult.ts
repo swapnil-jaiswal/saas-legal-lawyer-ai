@@ -9,7 +9,7 @@ import type { MaskMap } from '../masking'
 import { translate } from '../i18n'
 import type { UiLang } from '../signaturesNext'
 import { describeRefs, unreadRefs } from './pageText'
-import { passageIsOnPage, quoteIsOnPage, quoteLengthFits } from './quoteCheck'
+import { joinBrokenWords, passageIsOnPage, quoteIsOnPage, quoteLengthFits } from './quoteCheck'
 import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
 import type {
   CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
@@ -101,10 +101,8 @@ const MAX_WIRE_QUOTE_CHARS = MAX_QUOTE_CHARS * 5
 /** The raw cap on an unmasked stored quote that meets the rule; one checked live is never altered by the save. */
 const MAX_STORED_QUOTE_CHARS = MAX_WIRE_QUOTE_CHARS
 
-/** Each run of white space as one space, or as one line break when the run is a single one: the page check joins a word
- *  broken by a hyphen there, so the shorter text still reads exactly as the whole one does. */
-const collapse = (value: string): string =>
-  value.trim().replace(/\s+/g, (run) => (/^[ \t]*\r?\n[ \t]*$/.test(run) ? '\n' : ' '))
+/** Broken words joined and each run of white space as one space: the shorter text reads as the whole one does. */
+const collapse = (value: string): string => joinBrokenWords(value).trim().replace(/\s+/g, ' ')
 
 /** A quote over the raw cap, with its runs of spaces collapsed, so nothing is cut off before the check or after it
  *  (EB M2, M3). A quote inside the cap is left exactly as it is. */
@@ -282,7 +280,7 @@ export const checkPoints: CheckPointsFn = ({ task, question, points, doc, map, l
       failed.push(clean)
       continue
     }
-    if (isOnPage(doc, clean.ref, parsed.whole) && isOnSecondPaper(refDoc, clean)) good.push(clean)
+    if (isOnPage(doc, clean, parsed.whole) && isOnSecondPaper(refDoc, clean)) good.push(clean)
     else failed.push(clean)
   }
   return { task, question: asked, points: good, notFound: failed, unread, lookedAt: readRefs(lookedAt) }
@@ -329,9 +327,10 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
 }
 
 /** The quote check on the original document; a check that cannot run never passes a point. */
-const isOnPage = (doc: ReadDocument, ref: PlaceRef, whole: string): boolean => {
+const isOnPage = (doc: ReadDocument, point: ReadingPoint, whole: string): boolean => {
   try {
-    return passageIsOnPage(doc, ref, whole)
+    // Both the whole quote and the words kept from it have to be there.
+    return passageIsOnPage(doc, point.ref, whole) && quoteIsOnPage(doc, point.ref, point.quote)
   } catch {
     return false
   }
@@ -492,10 +491,10 @@ const notePlace = (ref: PlaceRef): string => describeRefs([ref])
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 const noteLine = (language: UiLang, point: ReadingPoint): string[] => {
-  const lines = [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${oneLine(point.quote)}`]
+  const lines = [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${collapse(point.quote)}`]
   if (point.refAt !== undefined && point.refQuote !== undefined) {
     const place = translate(language, 'reading_result.reference_place', { places: notePlace(point.refAt) })
-    lines.push(`  ${place}, quote: ${oneLine(point.refQuote)}`)
+    lines.push(`  ${place}, quote: ${collapse(point.refQuote)}`)
   }
   return lines
 }

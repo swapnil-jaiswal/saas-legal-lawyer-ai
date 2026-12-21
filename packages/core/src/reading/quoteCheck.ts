@@ -31,6 +31,10 @@ const WHITESPACE_RUN = /\s+/gu
 // would match a dashed rule or a decorative line on a scanned page and say the quote was found there.
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
 
+/** The words with the soft hyphens out and a word broken at a line end joined, as the page check reads them. */
+export const joinBrokenWords = (text: string): string =>
+  text.replace(SOFT_HYPHEN, '').replace(LINE_END_HYPHEN, '$1$2')
+
 export const normaliseForMatch: NormaliseForMatchFn = (text) => {
   if (typeof text !== 'string') return ''
   return text
