@@ -444,7 +444,7 @@ export const PAGES: readonly PageSpec[] = [
   },
   {
     file: '22-dictate.md',
-    subject: 'the Dictate button',
+    subject: 'the "Dictate" button',
     mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text to check', 'हिंदी में', 'Devanagari',
       'before you start', 'still uses its seconds'],
     mustQuote: [
