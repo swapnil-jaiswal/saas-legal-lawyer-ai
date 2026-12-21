@@ -485,6 +485,9 @@ export const PAGES: readonly PageSpec[] = [
       'Blocked',
       'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
     ],
+    examples: [
+      { quote: 'Fix this in Brief', why: 'a filled-in example of the repair button that names the stage the check is fixed on' },
+    ],
   },
   {
     file: '24-counter-affidavit.md',

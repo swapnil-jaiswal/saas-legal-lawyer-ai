@@ -24,11 +24,27 @@ For a Hindi draft the app asks for every section in Hindi. The sheet headed "Wha
 
 Like the draft language, it is a default for the next draft. A draft keeps the numerals it was made with.
 
+When a Hindi draft asks for Devanagari numbers, every date the app writes uses them in every form. That covers a date with dots, a date with slashes, a date in words and a date the app adds as a fact from a date field. The month name is the Hindi one. A date you typed in your own sentence is left as you typed it.
+
+## What a Hindi draft prints in Hindi
+
+A draft made in Hindi prints some words in Hindi and leaves the rest in English. An English draft does not change.
+
+A heading prints in Hindi when the English heading means exactly one word the app already has in Hindi. For example, the heading VERIFICATION prints as "सत्यापन" and the signature word DEPONENT prints as "शपथकर्ता". The same Hindi word is used in the heading, the index and the bookmark.
+
+The party labels print in Hindi when the English label matches a Hindi word exactly. "Petitioner" prints as "याचिकाकर्ता", "Respondent" as "प्रतिवादी" and "Proforma respondent" as "प्रपत्र प्रतिवादी". A plural label keeps its bracket as "(गण)".
+
+A pair of side labels never prints half in Hindi and half in English. If either side has no exact Hindi word, both sides stay in English. So "Plaintiff" and "Defendant", "Applicant" and "Opposite party", and "Appellant" and "Respondent" stay in English.
+
+A heading with no single exact Hindi word stays in English. A document title stays in English until a certified translator confirms it. The screen titles that carry English in brackets are screen words only and never print in a court paper.
+
+Other words in a Hindi draft stay in English until a certified translator confirms them. The list of those words is kept for the translator.
+
 ## What the Hindi is today
 
 The Hindi words of the screen are a first pass. Each area of the interface carries them beside the English, and the note in the source says the Hindi text waits for a check by a native speaker.
 
-Treat a Hindi label as unfinished until that check is done. Every quoted word in this guide is the English one, because that is the text the office has read.
+Treat a Hindi screen label as unfinished until that check is done. A Hindi word printed in a draft comes from the same list, so treat it as unfinished too until a translator confirms it.
 
 ## The old font
 

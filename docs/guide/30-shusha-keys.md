@@ -17,6 +17,8 @@ The choice is kept in this browser and stays after a reload. Turning Shusha on t
 
 Shusha keys use the typewriter positions, not English spelling. A word changes when you finish it with a space or Enter, or when you leave the field. The word at the caret stays as typed until then.
 
+You can type in the middle of existing text. The keys you type there turn into Devanagari in the same way. Only the word you type changes; the text before it and after it stays as it is. A word typed before an existing space waits for its own space or the end of the edit. A space typed in the middle leaves both sides as they are. A matra typed beside a matra or nasal sign already in the text is kept.
+
 A pasted text is not changed by itself. Put the text in a text box, then press "Convert the pasted text with Shusha keys" on the drafting screen. The button converts the field you last typed in. Settings shows the switch without that button.
 
 One conversion can be taken back once with Ctrl+Z. Backspace also takes it back, but only straight after the conversion and before the cursor moves.

@@ -60,6 +60,8 @@ A blocked row is marked "Blocked". These are the lines that can stand against th
 - "Some required sections have no text yet. Write them, or file without them if the court allows it."
 - "An affidavit has text but its verification is empty, so the file would be sworn without one. Write the verification in its section, then export again."
 
+A blocked "Filed under" row and a blocked "Required answers" row have a repair button. Press it and the app opens the "Brief" stage, opens the step "Questions about the case" and puts the cursor in the box or the first empty answer named in the row.
+
 The "Before filing" list adds one point for this type: "Reasons for not giving notice first checked by the advocate where an ex parte order is sought".
 
 ## हिंदी में
