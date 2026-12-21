@@ -5,7 +5,9 @@
 import type { CourtTemplateV1 } from './courtFormat';
 import type { DocSection } from './document';
 import type { MatterBodyV1 } from './matter';
+import type { NumeralScript } from './signaturesNext';
 import { dateInWords } from './dateWords';
+import { applyNumeralScript } from './devanagari';
 
 /** The three forms of a date the app writes itself. A date inside the advocate's or the model's text is never touched. */
 export type PaperDateStyle = 'dmy_dot' | 'dmy_words' | 'dmy_slash';   // 31.01.2026, 31 January 2026, 31/01/2026
@@ -157,7 +159,7 @@ const daysInMonth = (year: number, month: number): number =>
  * as it stands: a date the advocate typed into a sentence stays exactly as written.
  */
 export const formatPaperDate = (text: string, style: PaperDateStyle | undefined,
-  lang: 'en' | 'hi' = 'en'): string => {
+  lang: 'en' | 'hi' = 'en', numerals: NumeralScript = 'latin'): string => {
   if (style === undefined) return text;
   const found = ISO_DATE.exec(text.trim());
   if (found === null) return text;
@@ -175,7 +177,7 @@ export const formatPaperDate = (text: string, style: PaperDateStyle | undefined,
       // English words for every existing caller.
       if (lang === 'hi') {
         const words = dateInWords(`${String(year).padStart(4, '0')}-${mm}-${dd}`, 'hi');
-        if (words !== null) return words;
+        if (words !== null) return applyNumeralScript(words, numerals);
       }
       return `${day} ${MONTHS[month - 1] as string} ${year}`;
     }
