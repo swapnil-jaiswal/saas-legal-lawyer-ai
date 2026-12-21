@@ -235,39 +235,11 @@ export const repairOf = (id: ExportGateItemId): Repair | undefined => {
 };
 
 /**
- * The questions of a document type live on the Questions about the case step of Brief. Opening Brief shows that step
- * (or its fold on a phone), scrolls to the box `find` names and puts the keyboard there, so a repair press always
- * lands on the answer that still needs typing.
+ * The questions of a document type live on the Questions about the case step of Brief. A repair pass names the field
+ * that needs typing to the workspace (`onRepair(target, fold, fieldId)`), so EntrySteps opens the step and puts the
+ * keyboard on that field after its own reveal, on a laptop and a phone. When the pane is already shown and no
+ * workspace step is in front (a standalone checks screen), the field itself takes the focus here.
  */
-const focusQuestion = (t: T, find: (pane: HTMLElement) => HTMLElement | null): void => {
-  const tryFocus = (attempt: number): void => {
-    const pane = globalThis.document.getElementById('step-questions');
-    if (pane !== null) {
-      if (pane.closest('[hidden]') === null) {
-        const field = find(pane);
-        if (field !== null) {
-          if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
-          field.focus();
-          return;
-        }
-      }
-      const foldButton = globalThis.document.getElementById('step-questions-fold-button');
-      if (foldButton instanceof HTMLElement && foldButton.getAttribute('aria-expanded') === 'false') {
-        foldButton.click();
-      }
-      const rail = globalThis.document.querySelector('.entry-steps__rail');
-      if (rail !== null) {
-        const title = t('stagesix_brief.step.questions');
-        const row = Array.from(rail.querySelectorAll<HTMLElement>('button')).find((button) =>
-          (button.querySelector('.entry-steps__rail-name')?.textContent ?? '').trim() === title);
-        if (row !== undefined && row.getAttribute('aria-current') !== 'step') row.click();
-      }
-    }
-    if (attempt > 0) globalThis.setTimeout(() => { tryFocus(attempt - 1); }, 0);
-  };
-  globalThis.setTimeout(() => { tryFocus(10); }, 0);
-};
-
 /** The box a label of this step names, or null when the label names none. */
 const fieldOfLabel = (label: HTMLLabelElement | null | undefined): HTMLElement | null =>
   label === null || label === undefined || label.htmlFor === ''
@@ -289,14 +261,23 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[]): HTMLElem
   return null;
 };
 
-const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string) => void,
+const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string, fieldId?: string) => void,
   t: T, lang: UiLang): void => {
-  if (repair.fold === undefined) onRepair(repair.target);
-  else onRepair(repair.target, repair.fold);
-  if (item.id === 'filed_under_missing') focusQuestion(t, filedUnderField);
-  if (item.id === 'required_answer_missing') {
-    const words = item.detail.map((label) => shownLabel(lang, t, label));
-    focusQuestion(t, (pane) => firstEmptyAnswer(pane, words));
+  const find = item.id === 'filed_under_missing'
+    ? filedUnderField
+    : item.id === 'required_answer_missing'
+      ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.map((label) => shownLabel(lang, t, label)))
+      : null;
+  const pane = find === null ? null : globalThis.document.getElementById('step-questions');
+  const field = pane === null || find === null ? null : find(pane);
+  const fieldId = field !== null && field.id !== '' ? field.id : undefined;
+  if (repair.fold === undefined) {
+    if (fieldId === undefined) onRepair(repair.target);
+    else onRepair(repair.target, undefined, fieldId);
+  } else onRepair(repair.target, repair.fold);
+  if (pane !== null && pane.closest('[hidden]') === null && field !== null) {
+    if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
+    field.focus();
   }
 };
 
@@ -336,7 +317,7 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-tex
  * take, the places it stands at and, on a blocked check whose screen is known, the link to that screen, all below at
  * full width. A check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string): void }> = ({
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({
   item,
   sentence,
   note,
@@ -442,7 +423,7 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
-  onRepair?(target: string, fold?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
+  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -516,7 +497,7 @@ export const ExportChecks: FC<{
   gate: ExportGate;
   gateText(id: ExportGateItemId): string;
   selfChecked?: boolean;
-  onRepair?(target: string, fold?: string): void;
+  onRepair?(target: string, fold?: string, fieldId?: string): void;
   hideVerdict?: boolean;
   notesCount?: number;
 }> = ({

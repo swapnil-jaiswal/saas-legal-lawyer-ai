@@ -1065,6 +1065,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const pendingGlanceRef = useRef<boolean | undefined>(undefined);
   // Counts the asks to show a draft: an awaited flush answers the latest ask only.
   const switchSeq = useRef(0);
+  // The account and the open draft a queued history question belongs to (finding 5, review 2): a queued question is
+  // dropped when either changes before it runs, so it never asks for another account or draft.
+  const askSessionRef = useRef(sessionSub);
+  askSessionRef.current = sessionSub;
+  const askOpenIdRef = useRef(drafts.openId);
+  askOpenIdRef.current = drafts.openId;
   // The address handles of useNavHistory (replace the next entry, put a kept place back in the address).
   const navHandleRef = useRef<NavHistoryHandle | null>(null);
   // The "Go back" answer of that notice: the keyboard moves to it when the notice appears.
@@ -1162,7 +1168,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // change it.
       const replay = navHandleRef.current?.returnToShown() ?? null;
       if (!frontNowRef.current) setDraftInFront(true);
+      const sessionAtAsk = askSessionRef.current;
+      const draftAtAsk = askOpenIdRef.current;
       const ask = (): void => {
+        if (askSessionRef.current !== sessionAtAsk || askOpenIdRef.current !== draftAtAsk) return;
         handle.guard(() => {
           // The move runs only once the browser is back on the very entry the question held (review 25): when it went
           // anywhere else, or never moved, nothing runs and the place still shown stays, as Keep editing leaves it.

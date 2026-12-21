@@ -168,7 +168,9 @@ describe('the repair link of a blocked check', () => {
     const view = render(<ExportChecks gate={gateOf([item('required_answer_missing', 'block',
       ['Court', 'Suit number and date of filing'])])} gateText={gateText} onRepair={onRepair} />)
     await userEvent.click(within(rowOf('required_answer_missing')).getByRole('button', { name: 'Fix this in Brief' }))
-    expect(onRepair.mock.calls).toEqual([['entry']])
+    // Finding 3 (review 2): the repair hands the workspace the exact field to focus, so EntrySteps puts the
+    // keyboard there after its reveal instead of on the step heading.
+    expect(onRepair.mock.calls).toEqual([['entry', undefined, 'q-suit']])
     await waitFor(() => expect(document.getElementById('q-suit')).toHaveFocus())
     view.unmount()
     pane.remove()
