@@ -141,7 +141,8 @@ describe('DraftMeta carries the margins like paperSize', () => {
 
   // A draft saved by an earlier build with 0 to 3.15 inches must still open, never be refused as damaged. It is read
   // as no override (readMarginOverride), so the file prints with the template margins and the screen shows them.
-  it('still loads a draft stored with the earlier 0 to 3.15 inch range, and reads it as no override', () => {
+  it('reads a draft stored with the earlier 0 to 3.15 inch range as no override, and it still opens', () => {
+    // Stored values keep the old tolerance so the draft still opens; the settings name each out-of-range side.
     const old = { topIn: 0, bottomIn: 3.15, leftIn: 0.1, rightIn: 3.1 }
     expect(validateMeta({ ...baseMeta(), margins: old })).toEqual([])
     expect(readMarginOverride(old)).toBeNull()
