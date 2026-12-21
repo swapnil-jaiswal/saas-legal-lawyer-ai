@@ -42,6 +42,8 @@ Where an example fills a name or a count into a message the app builds, the page
 20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals and the old font that stays off.
 21. [Reading a document](21-reading-a-document.md): reading a file in the browser, your point, what is hidden and the monthly count.
 22. [The Dictate button](22-dictate.md): speech into a preview and what to check before you insert it.
+23. [The injunction application for a suit](23-injunction-application.md): the questions, the four tests, the affidavit and the blocks on download.
+24. [Typing Hindi with Shusha keys](24-shusha-keys.md): the switch, the shortcut, the comma and full stop keys, pasting and the key chart.
 
 ## The open points
 

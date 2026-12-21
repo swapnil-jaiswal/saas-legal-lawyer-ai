@@ -470,6 +470,55 @@ export const PAGES: readonly PageSpec[] = [
       'Your time for dictation today is used up. Come back tomorrow.',
     ],
   },
+  {
+    file: '23-injunction-application.md',
+    subject: 'the injunction application for a suit',
+    mustSay: ['temporary injunction', 'Section 151', 'Plaintiff', 'Defendant', 'verification'],
+    mustQuote: [
+      'Application for temporary injunction',
+      'Filed under (section, order or rule, and the Act)',
+      'Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908',
+      'Section 151 is optional; it asks the court to use its inherent power.',
+      'Court',
+      'Suit number and date of filing',
+      'Is an ex parte ad interim order sought?',
+      'Plaintiff',
+      'Defendant',
+      'Prima facie case',
+      'Balance of convenience',
+      'Irreparable injury',
+      'Affidavit in support',
+      'Check and download',
+      'Before the file is written',
+      'Blocked',
+      'A required answer for this document type is empty. Fill in the answers named here, then export again.',
+      'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
+      'Some required sections have no text yet. Write them, or file without them if the court allows it.',
+      'An affidavit has text but its verification is empty, so the file would be sworn without one. Write the verification in its section, then export again.',
+    ],
+  },
+  {
+    file: '24-shusha-keys.md',
+    subject: 'typing Hindi with Shusha keys',
+    mustSay: ['Shusha', 'Alt and J', 'nukta', 'danda', 'pasted', 'Unicode'],
+    mustQuote: [
+      'Type Hindi with Shusha keys',
+      'Shusha: Off',
+      'Shusha: On',
+      'Press Alt and J to turn it on or off.',
+      'Type Hindi with English letters',
+      'The Shusha typewriter key layout: the short i matra is typed before its consonant and the reph after its syllable. The draft is saved in Unicode Devanagari (Mangal).',
+      'Convert the pasted text with Shusha keys',
+      'A comma after a letter that takes a nukta (k, K, ga, ja, D, Z, f) adds the nukta; anywhere else it types a plain comma.',
+      'A second comma straight after that nukta removes the nukta and leaves the plain letter followed by a plain comma (ek,, ends with the letter and a comma).',
+      'A full stop becomes a danda; directly after a digit it stays a plain full stop (1.5 and 1.).',
+      'A second full stop straight after a freshly typed danda replaces it with a plain full stop.',
+      'Shusha key chart',
+      'You type',
+      'It gives',
+      'Close the Shusha key chart',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -479,7 +528,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(22);
+    expect(PAGES).toHaveLength(24);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
