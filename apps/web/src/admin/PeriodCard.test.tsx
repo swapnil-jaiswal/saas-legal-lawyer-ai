@@ -137,12 +137,28 @@ describe('PeriodCard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('sends Renew with keep true when the advocate renews automatically', async () => {
+  it('sends Renew with keep false even when the allowance renews by itself: nobody ticked the box', async () => {
     const onRenew = vi.fn();
     render(<PeriodCard {...baseProps({ onRenew, autoRenew: true })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Renew' }));
-    expect(onRenew).toHaveBeenCalledWith(PLAN, true);
+    expect(onRenew).toHaveBeenCalledWith(PLAN, false);
+  });
+
+  it('closes the fields after a renewal that went through and keeps them with what was typed after a failure', async () => {
+    const onRenew = vi.fn();
+    const view = render(<PeriodCard {...baseProps({ onRenew })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
+    fireEvent.change(screen.getByLabelText('Drafts'), { target: { value: '55' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
+    view.rerender(<PeriodCard {...baseProps({ onRenew, busy: true })} />);
+    view.rerender(<PeriodCard {...baseProps({ onRenew, error: 'It failed.' })} />);
+    expect(screen.getByLabelText('Drafts')).toHaveValue('55');
+    await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
+    view.rerender(<PeriodCard {...baseProps({ onRenew, busy: true })} />);
+    view.rerender(<PeriodCard {...baseProps({ onRenew })} />);
+    expect(screen.queryByLabelText('Drafts')).toBeNull();
+    expect(onRenew).toHaveBeenCalledTimes(2);
   });
 
   it('Renew with changes opens three prefilled fields and the keep box', async () => {
@@ -182,13 +198,13 @@ describe('PeriodCard', () => {
     render(<PeriodCard {...baseProps({ onRenew })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
     const dollars = screen.getByLabelText('Dollars');
-    for (const bad of ['1.005', 'abc', '-3', '']) {
+    for (const bad of ['1.005', 'abc', '-3', '0', '0.00', '']) {
       fireEvent.change(dollars, { target: { value: bad } });
       await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
       const field = dollars.closest('.period-card__field');
       expect(field).not.toBeNull();
       expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent(
-        'Enter dollars with at most two decimals, for example 12.50.',
+        'Enter dollars above 0 with at most two decimals, for example 12.50.',
       );
       expect(dollars).toHaveAttribute('aria-invalid', 'true');
       expect(onRenew).not.toHaveBeenCalled();
@@ -200,11 +216,11 @@ describe('PeriodCard', () => {
     render(<PeriodCard {...baseProps({ onRenew })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
     const drafts = screen.getByLabelText('Drafts');
-    for (const bad of ['2.5', 'abc', '-1', '']) {
+    for (const bad of ['2.5', 'abc', '-1', '0', '']) {
       fireEvent.change(drafts, { target: { value: bad } });
       await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
       const field = drafts.closest('.period-card__field');
-      expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent('Enter a whole number of drafts.');
+      expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent('Enter a whole number of drafts, 1 or more.');
       expect(drafts).toHaveAttribute('aria-invalid', 'true');
       expect(onRenew).not.toHaveBeenCalled();
     }
@@ -215,11 +231,11 @@ describe('PeriodCard', () => {
     render(<PeriodCard {...baseProps({ onRenew })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew with changes' }));
     const days = screen.getByLabelText('Days');
-    for (const bad of ['1.5', 'abc', '-2', '']) {
+    for (const bad of ['1.5', 'abc', '-2', '0', '']) {
       fireEvent.change(days, { target: { value: bad } });
       await userEvent.click(screen.getByRole('button', { name: 'Renew with these values' }));
       const field = days.closest('.period-card__field');
-      expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent('Enter a whole number of days.');
+      expect(within(field as HTMLElement).getByRole('alert')).toHaveTextContent('Enter a whole number of days, 1 or more.');
       expect(days).toHaveAttribute('aria-invalid', 'true');
       expect(onRenew).not.toHaveBeenCalled();
     }

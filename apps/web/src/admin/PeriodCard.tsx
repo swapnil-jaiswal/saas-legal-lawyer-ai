@@ -27,6 +27,7 @@ export interface PeriodCardProps {
   email: string;
   period: PeriodInfo | null;
   plan: PeriodPlan;
+  /** Whether the allowance renews by itself. Not shown here, and never read as "keep these values". */
   autoRenew: boolean;
   busy: boolean;
   error: string | null;
@@ -37,9 +38,9 @@ const TITLE = 'Drafting allowance';
 const NO_PERIOD = 'The allowance starts with the first draft.';
 const CONFIRM_LABEL = 'Confirm renewal';
 const KEEP_LABEL = 'Keep these values for this advocate';
-const BAD_DOLLARS = 'Enter dollars with at most two decimals, for example 12.50.';
-const BAD_DRAFTS = 'Enter a whole number of drafts.';
-const BAD_DAYS = 'Enter a whole number of days.';
+const BAD_DOLLARS = 'Enter dollars above 0 with at most two decimals, for example 12.50.';
+const BAD_DRAFTS = 'Enter a whole number of drafts, 1 or more.';
+const BAD_DAYS = 'Enter a whole number of days, 1 or more.';
 const DASH = '—';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
@@ -74,15 +75,15 @@ const parseDollars = (text: string): number | null => {
   const whole = found[1] ?? '0';
   const cents = (found[2] ?? '').padEnd(2, '0');
   const micro = Number(BigInt(whole) * MICRO_PER_DOLLAR + BigInt(cents) * MICRO_PER_CENT);
-  return Number.isSafeInteger(micro) ? micro : null;
+  return Number.isSafeInteger(micro) && micro > 0 ? micro : null;
 };
 
-/** Whole number text (drafts or days) to a safe non-negative integer. */
+/** Whole number text (drafts or days) to a safe integer from 1. */
 const parseCount = (text: string): number | null => {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  return Number.isSafeInteger(value) ? value : null;
+  return Number.isSafeInteger(value) && value >= 1 ? value : null;
 };
 
 /** Micro-USD as the dollars field's starting text, e.g. `50.00`, or '' for a damaged amount. */
@@ -98,7 +99,7 @@ const endedReason = (ended: PeriodEnded, days: number): string => {
 };
 
 export const PeriodCard: FC<PeriodCardProps> = ({
-  email, period, plan, autoRenew, busy, error, onRenew,
+  email, period, plan, busy, error, onRenew,
 }) => {
   const baseId = useId();
   const titleId = `${baseId}-title`;
@@ -135,6 +136,8 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     setSending((was) => (was ? false : was));
     if (!hadSent.current) return;
     hadSent.current = false;
+    // The renewal went through: the fields close. After a failure they stay, with what was typed.
+    if (error === null) setChangesOpen(false);
     if (renewRef.current !== null && !renewRef.current.disabled) renewRef.current.focus();
     else changesRef.current?.focus();
   }, [busy, error]);
@@ -256,7 +259,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               type="button"
               className="admin-btn admin-btn--primary"
               disabled={locked}
-              onClick={() => { send(plan, autoRenew); }}
+              onClick={() => { send(plan, false); }}
             >
               Renew
             </button>
