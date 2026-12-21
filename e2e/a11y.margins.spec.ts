@@ -193,7 +193,6 @@ test('page margins in Hindi: named group, linked error and reset (1280px)', asyn
 });
 
 test('a saved margin outside 0.25 to 3 inches is announced or tied to the margin fields (1280px)', async ({ page }) => {
-  test.fail(true, 'ExportChecks.tsx renders the saved-margin note as a plain paragraph, not announced or described');
   await page.setViewportSize({ width: 1280, height: 860 });
   await fakeWorld(page);
   await page.goto('/');

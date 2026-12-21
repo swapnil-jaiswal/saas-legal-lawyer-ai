@@ -618,6 +618,9 @@ export const MarginFields: FC<{
     if (disabled !== true) onMargins(null);
   };
 
+  const outside = outOfRange ?? [];
+  const outsideIds = outside.map((_, index) => `${id}-outside-${index}`);
+
   return (
     <fieldset style={{ border: 'none', padding: 0, margin: '0 0 12px', minWidth: 0 }}>
       <legend style={{ ...labelStyle, padding: 0, marginBottom: 6 }}>{t('export_panel.margins')}</legend>
@@ -626,6 +629,7 @@ export const MarginFields: FC<{
           const fieldId = `${id}-${key}`;
           const problemId = `${fieldId}-problem`;
           const bad = problems[key] !== null;
+          const describedBy = [...(bad ? [problemId] : []), ...outsideIds].join(' ') || undefined;
           return (
             <div key={key} style={{ flex: '1 1 120px', minWidth: 0 }}>
               <label style={labelStyle} htmlFor={fieldId}>{t(MARGIN_LABELS[key])}</label>
@@ -637,7 +641,7 @@ export const MarginFields: FC<{
                 value={text[key]}
                 disabled={disabled === true}
                 aria-invalid={bad}
-                aria-describedby={bad ? problemId : undefined}
+                aria-describedby={describedBy}
                 onChange={(event) => { change(key, event.target.value); }}
               />
               {bad ? <p id={problemId} role="alert" style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' }}>
@@ -649,7 +653,8 @@ export const MarginFields: FC<{
       </div>
       {allValid ? null : <p role="status" style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>{t('export_panel.margin_range')}</p>}
       {(outOfRange ?? []).map((inches, index) => (
-        <p key={`${index}-${inches}`} style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>
+        <p key={`${index}-${inches}`} id={outsideIds[index]} role="status"
+          style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>
           {t('export_panel.margin_outside_range', { value: String(inches) })}
         </p>
       ))}
