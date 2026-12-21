@@ -10,11 +10,12 @@ import type { T } from '../../contractNext';
 const catalogueWord = (key: string, fallback: string, t?: T): string => {
   const english = translate('en', key);
   const englishWord = english !== key && english.trim() !== '' ? english : null;
-  if (t !== undefined) {
-    const word = t(key);
-    if (word !== key && word.trim() !== '') return word;
-  }
-  return englishWord ?? fallback;
+  if (t === undefined) return englishWord ?? fallback;
+  const word = t(key);
+  // A missing or blank word in the interface language falls back to the English word, never to an empty label.
+  if (word === key || word.trim() === '') return englishWord ?? fallback;
+  // Only a word the catalogue itself holds is shown; anything else keeps the definition's own label.
+  return word === english || word === translate('hi', key) ? word : fallback;
 };
 
 export const docTypeName = (docType: string, t?: T): string => {
