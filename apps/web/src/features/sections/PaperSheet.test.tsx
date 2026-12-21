@@ -102,12 +102,12 @@ describe('PaperSheet', () => {
     const { props } = setup({ sections: { synopsis } });
     const groundsSection = screen.getByRole('region', { name: 'Grounds' });
     expect(within(groundsSection).getByText('Grounds: not drafted yet')).toBeInTheDocument();
-    // One row: no heading, no short rule, a 56 px row and a 44 px link.
+    // One row: no heading, no short rule, a 56 px row and a link that is 44 px on a laptop, 48 px on a phone.
     expect(groundsSection.querySelector('.paper-sheet__blank')).toBeNull();
     expect(within(groundsSection).queryByRole('heading')).not.toBeInTheDocument();
     expect(groundsSection).toHaveStyle({ minHeight: '56px' });
     expect(within(groundsSection).getAllByRole('button')).toHaveLength(1);
-    expect(within(groundsSection).getByRole('button', { name: 'Draft Grounds' })).toHaveStyle({ minHeight: '44px' });
+    expect((within(groundsSection).getByRole('button', { name: 'Draft Grounds' }) as HTMLElement).style.minHeight).toBe('var(--tap-min, 44px)');
     await userEvent.click(within(groundsSection).getByRole('button', { name: 'Draft Grounds' }));
     expect(props.onOpenSection).toHaveBeenCalledTimes(1);
     expect(props.onOpenSection).toHaveBeenCalledWith('grounds');
@@ -125,7 +125,7 @@ describe('PaperSheet', () => {
     const sheet = screen.getByRole('article', { name: 'Reading view' });
     const next = within(sheet).getByRole('button', { name: 'Draft the next section: Synopsis' });
     expect(next).toHaveClass('btn-primary');
-    expect(next).toHaveStyle({ minHeight: '44px' });
+    expect((next as HTMLElement).style.minHeight).toBe('var(--tap-min, 44px)');
     expect(sheet.querySelectorAll('.btn-primary')).toHaveLength(1);
     await userEvent.click(next);
     expect(props.onOpenSection).toHaveBeenCalledWith('synopsis');
@@ -281,7 +281,7 @@ describe('PaperSheet', () => {
     const review = within(row as HTMLElement).getByRole('button', { name: 'Review Grounds' });
     const next = within(row as HTMLElement).getByRole('button', { name: 'Draft the next section: Synopsis' });
     expect(review).toHaveStyle({ minHeight: '48px' });
-    expect(next).toHaveStyle({ minHeight: '44px' });
+    expect((next as HTMLElement).style.minHeight).toBe('var(--tap-min, 44px)');
     // The two edges sit side by side: neither carries a margin that would pull them apart.
     expect(review).toHaveStyle({ margin: '0px' });
     expect(next).toHaveStyle({ margin: '0px' });

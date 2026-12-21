@@ -134,7 +134,7 @@ const styles = {
   },
   alertTitle: { margin: 0, fontWeight: 600 },
   staleNote: { margin: '12px 0 0' },
-  section: { margin: '12px 0 0', maxWidth: '100%' },
+  section: { margin: '16px 0 0', maxWidth: '100%' },
   sectionTitle: { fontSize: 15, margin: '0 0 6px' },
   list: { margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' },
   // The Confirm row stays at the bottom of the sheet while the rest of the sheet scrolls above it.
@@ -522,7 +522,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   );
 
   return (
-    <div className="card" style={{ padding: 16 }}>
+    <div className="card" style={{ padding: 16, margin: 0 }}>
       {/* The first line names the receiving service, then what is sent and what the advocate should check. */}
       <p style={{ margin: '0 0 10px' }}>
         {t('polish_q5.sheet_intro_exact')}
@@ -539,7 +539,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
         </p>
       </section>
 
-      <section style={{ marginTop: 12 }}>
+      <section style={{ marginTop: 16 }}>
         <h3 className="section-title" style={styles.sectionTitle}>{t('polish_q5.exact_heading')}</h3>
         {/* The exact masked string, byte for byte, beside the readable view: this is what leaves the browser. */}
         <pre role="region" aria-label={t('masking.heading')} style={styles.text} onMouseUp={fillFromSelection}

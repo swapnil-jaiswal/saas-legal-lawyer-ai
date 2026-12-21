@@ -183,3 +183,58 @@ test('item 5 on a laptop (1440x900): title first and date second, no empty colum
   expect(g.bareTitle.left - g.bare.left).toBeLessThanOrEqual(24);
   await expectNoHorizontalScroll(page, 1440, 'due laptop');
 });
+
+test('Sol 2: at 720 px a long title and its date stay side by side, and an undated row fills the width', async ({ page }) => {
+  test.setTimeout(150_000);
+  const LONG = 'Application to set aside the dismissal and restore the civil appeal';
+  const NODATE = 'Invented undated writ for the 720 check';
+  await page.setViewportSize({ width: 720, height: 900 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await showDrafts(page);
+  await makeDraft(page, LONG);
+  await makeDraft(page, NODATE);
+  await goDue(page);
+  const row = page.locator('li.due-row').filter({ has: page.getByRole('button', { name: LONG, exact: true }) });
+  await row.getByRole('button', { name: 'Add date' }).click();
+  const sheet = page.getByRole('dialog', { name: `Dates: ${LONG}` });
+  await sheet.getByLabel('Due date', { exact: true }).fill(indianDay(4));
+  await expect(sheet.getByRole('status')).toHaveText('Saved');
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  const g = await page.evaluate(`((longTitle, noDateTitle) => {
+    const rows = Array.from(document.querySelectorAll('li.due-row'));
+    const rowOf = (title) => rows.find((li) => Array.from(li.querySelectorAll('button'))
+      .some((b) => b.classList.contains('title-link') && b.textContent.trim() === title));
+    const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, width: r.width }; };
+    const dated = rowOf(longTitle);
+    const bare = rowOf(noDateTitle);
+    const title = dated.querySelector('.title-link');
+    const when = dated.querySelector('.due-row__when');
+    const matter = dated.querySelector('.due-row__matter');
+    const bareMatter = bare.querySelector('.due-row__matter');
+    return {
+      dated: box(dated), title: box(title), when: box(when), matter: box(matter),
+      bare: box(bare), bareMatter: box(bareMatter),
+    };
+  })(${JSON.stringify(LONG)}, ${JSON.stringify(NODATE)})`) as unknown as {
+    dated: { left: number; right: number; top: number; width: number };
+    title: { left: number; right: number; top: number; width: number };
+    when: { left: number; right: number; top: number; width: number };
+    matter: { left: number; right: number; top: number; width: number };
+    bare: { left: number; right: number; top: number; width: number };
+    bareMatter: { left: number; right: number; top: number; width: number };
+  };
+  // Same line: the date's top sits with the title's top (not 74 px below it), and to its right.
+  expect(Math.abs(g.when.top - g.title.top)).toBeLessThanOrEqual(8);
+  expect(g.when.left).toBeGreaterThan(g.title.left + 100);
+  expect(g.title.right).toBeLessThanOrEqual(g.when.left + 1);
+  expect(g.when.width).toBeLessThanOrEqual(g.dated.width * 0.45);
+  // The date fits inside the row, and the row keeps the title to the left.
+  expect(g.when.right).toBeLessThanOrEqual(g.dated.right + 1);
+  expect(g.title.width).toBeGreaterThan(200);
+  // The undated row has no date column, so its matter takes the row's whole inner width.
+  expect(g.bareMatter.width).toBeGreaterThan(g.bare.width - 40);
+  await expectNoHorizontalScroll(page, 720, 'due 720');
+});

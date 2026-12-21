@@ -29,6 +29,8 @@ const styles = {
   // One radio row: 48 px high on a phone (--tap-row, set for phones only), so the whole labelled row is the target.
   option: { display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', minWidth: 0, minHeight: 'var(--tap-row, 0px)' },
   input: { margin: 0, flex: '0 0 auto' },
+  // One 24 px checkbox size with the two Hindi switches below it (mine G): the option box matches theirs.
+  check: { margin: 0, flex: '0 0 auto', width: 24, height: 24 },
   label: { display: 'inline-flex', alignItems: 'center', minWidth: 0, minHeight: 'var(--tap-row, 0px)', overflowWrap: 'anywhere' },
   note: { margin: '0 0 16px', maxWidth: '100%', overflowWrap: 'anywhere' },
   sound: { margin: '0 0 16px', maxWidth: '100%', minWidth: 0 },
@@ -142,7 +144,7 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
           onChange={(event) => {
             onDevanagariNumerals(event.currentTarget.checked);
           }}
-          style={styles.input}
+          style={styles.check}
         />
         <label htmlFor={numeralsId} style={styles.label}>
           {t('settings.devanagari_numerals')}

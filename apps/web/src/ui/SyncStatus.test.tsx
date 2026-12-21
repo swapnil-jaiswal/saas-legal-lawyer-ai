@@ -40,6 +40,16 @@ describe('SyncStatus', () => {
     renderStatus({ state: 'idle', lastSyncedAt: '2026-12-12T10:00:00.000Z' });
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it('keeps the padding of the card form in global.css (Settings only), not inline on the element', () => {
+    const view = render(<SyncStatus state="not_connected" lastSyncedAt={null} onSyncNow={vi.fn()} onConnect={vi.fn()} />);
+    const card = view.container.querySelector('.sync-status') as HTMLElement;
+    expect(card.style.padding).toBe('');
+    view.unmount();
+    const idle = render(<SyncStatus state="idle" lastSyncedAt={null} onSyncNow={vi.fn()} onConnect={vi.fn()} />);
+    const idleCard = idle.container.querySelector('.sync-status') as HTMLElement;
+    expect(idleCard.style.padding).toBe('');
+  });
 });
 
 describe('SyncStatus with line', () => {

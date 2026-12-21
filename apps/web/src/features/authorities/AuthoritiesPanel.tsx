@@ -536,7 +536,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       </section>
 
       {onManualConfirm === undefined ? null : (
-        <section className="card" style={{ padding: '0 16px 16px' }}
+        <section className="card" style={{ padding: 16 }}
           aria-label={manualOpen ? t('authorities.manual.open') : undefined}>
           {manualError !== null ? <p role="alert" style={alertStyle}>{manualError}</p> : null}
           {manualOpen ? (
