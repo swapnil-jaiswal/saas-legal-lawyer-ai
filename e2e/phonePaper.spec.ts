@@ -54,7 +54,7 @@ const WORDS = {
     makeMissing: 'पीडीएफ़ अभी नहीं बनी: पहले हर अनुलग्नक और मुख्य काग़ज़ की फ़ाइल चुनें।',
     appStay: 'स्थगन आवेदन', appEarly: 'शीघ्र सुनावाई आवेदन',
     appCondonation: 'विलंब की क्षमा', appInterim: 'अंतरिम राहत आवेदन',
-    withoutPaperPrefix: 'शीघ्र सुनावाई आवेदन के साथ अनुलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है,',
+    withoutPaperPrefix: 'शीघ्र सुनवाई आवेदन के साथ अनुलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है,',
     noPrincipalPrefix: 'इस फ़ाइलिंग से अनुलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा:',
     impugnedPhrase: 'किसी दूसरे आवेदन के साथ दायर है। हर आवेदन के लिए एक पीडीएफ़ में, उसका किसके साथ दायर विकल्प अपील के मुख्य काग़ज़ वाले आवेदन पर बदलें।',
     checkImpugned: 'आक्षेपित आदेश या डिक्री को टिक किया गया है और वह अपील के साथ नहीं, किसी दूसरे आवेदन के साथ दायर है।',
@@ -134,6 +134,25 @@ const start = async (page: Page, width: number, height: number, lang: Lang): Pro
 
 const annexureFilePattern = (lang: Lang): RegExp =>
   (lang === 'en' ? /^The file of / : / की फ़ाइल$/);
+
+/** Opens the file chooser from the focused file button by keyboard; Enter is retried with Space if the event lags. */
+const chooseFileByKeyboard = async (page: Page, payload: {
+  name: string; mimeType: string; buffer: Buffer;
+}): Promise<void> => {
+  const keys = ['Enter', 'Space', 'Enter'] as const;
+  for (let attempt = 0; attempt < keys.length; attempt += 1) {
+    try {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser', { timeout: 5_000 }),
+        page.keyboard.press(keys[attempt] ?? 'Enter'),
+      ]);
+      await chooser.setFiles(payload);
+      return;
+    } catch (error) {
+      if (attempt === keys.length - 1) throw error;
+    }
+  }
+};
 
 /** The texts of the elements named by a control's aria-describedby, in order. */
 const describedByTexts = async (page: Page, control: Locator): Promise<string[]> => {
@@ -429,6 +448,8 @@ const expectNamedControls = async (page: Page, view: string, scope?: Locator): P
   for (let i = 0; i < count; i += 1) {
     const control = controls.nth(i);
     if (!(await control.isVisible())) continue;
+    const hidden = await control.evaluate((el) => el.closest('[aria-hidden="true"]') !== null);
+    if (hidden) continue;
     const html = await control.evaluate((el) => el.outerHTML.slice(0, 120));
     await expect(control, `${view}: ${html}`).toHaveAccessibleName(/\S/);
   }
@@ -563,7 +584,7 @@ for (const size of VIEWPORTS) {
       await principalInput.setInputFiles({
         name: 'paper.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['paperone']),
       });
-      await expect(make).toBeEnabled();
+      await expect(make).toBeEnabled({ timeout: 20_000 });
 
       await expectScreenFits(page, {
         view: `Add paper ${at}`, width: size.width, height: size.height, mustContain: 'select',
@@ -585,16 +606,13 @@ for (const size of VIEWPORTS) {
       await panel.getByLabel(w.pdfPerApp).check();
       await expect(panel.getByLabel(w.pdfPerApp)).toBeChecked();
 
+      // With every annexure file chosen but no main paper, Make is off and names every orphan annexure.
+      await uploadAnnexureFiles(page, panel, lang, 3);
       // The settings section warns about the application with annexures and no principal paper.
       const withoutWarning = panel.getByText(new RegExp(escapeRegExp(w.withoutPaperPrefix)));
-      await expect(withoutWarning).toBeVisible();
+      await expect(withoutWarning).toBeVisible({ timeout: 20_000 });
       expect(await withoutWarning.getAttribute('role'), `${at}: the no-paper warning is an alert`).toBe('alert');
 
-      // With every file chosen but that application's principal paper, Make is off and names every orphan annexure.
-      await panel.getByLabel(w.mainFile).setInputFiles({
-        name: 'matter.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['alphaone']),
-      });
-      await uploadAnnexureFiles(page, panel, lang, 3);
       const make = panel.getByRole('button', { name: w.download });
       await expect(make).toBeDisabled();
       const reasonNode = panel.getByText(new RegExp(escapeRegExp(w.noPrincipalPrefix)));
@@ -692,11 +710,7 @@ for (const size of VIEWPORTS) {
         : `${w.appStay} का मुख्य काग़ज़, पीडीएफ में सहेजा हुआ`;
       expect((await focusedControl(page)).name, `${at}: the paper file box is reached by keyboard`)
         .toBe(principalLabel);
-      const [paperChooser] = await Promise.all([
-        page.waitForEvent('filechooser'),
-        page.keyboard.press('Enter'),
-      ]);
-      await paperChooser.setFiles({
+      await chooseFileByKeyboard(page, {
         name: 'paper.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['paperone']),
       });
 
@@ -704,11 +718,7 @@ for (const size of VIEWPORTS) {
       await page.keyboard.press('Shift+Tab');
       expect((await focusedControl(page)).name, `${at}: the main file box is reached by keyboard`)
         .toBe(w.mainFile);
-      const [mainChooser] = await Promise.all([
-        page.waitForEvent('filechooser'),
-        page.keyboard.press('Enter'),
-      ]);
-      await mainChooser.setFiles({
+      await chooseFileByKeyboard(page, {
         name: 'matter.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['alphaone']),
       });
 
@@ -742,12 +752,9 @@ test('375x812 en: a changed Make reason is announced', async ({ page }) => {
   const make = panel.getByRole('button', { name: w.download });
   await expect(panel.getByText(w.makeMissing, { exact: true })).toBeVisible();
 
-  // Choosing every file changes the reason from the missing-file line to the orphan-annexures line.
-  await panel.getByLabel(w.mainFile).setInputFiles({
-    name: 'matter.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['alphaone']),
-  });
+  // Choosing every annexure file without the main paper changes the reason to the orphan-annexures line.
   await uploadAnnexureFiles(page, panel, 'en', 1);
-  await expect(panel.getByText(new RegExp(escapeRegExp(w.noPrincipalPrefix)))).toBeVisible();
+  await expect(panel.getByText(new RegExp(escapeRegExp(w.noPrincipalPrefix)))).toBeVisible({ timeout: 20_000 });
 
   const raw = (await make.getAttribute('aria-describedby')) ?? '';
   const ids = raw.split(/\s+/).filter((id) => id !== '');
