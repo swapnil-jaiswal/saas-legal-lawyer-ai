@@ -122,6 +122,7 @@ describe('the main filing part keeps its application in the filing settings', ()
         pages: 1, bytes: 10 },
     ]
     const plan = planFiling(rows, [annexure()], defaults)
-    expect(plan.rows.map((row) => row.application)).toEqual(['stay', MAIN_PART_KEY])
+    // n21 review (Opus #9): an annexure with no application of its own inherits the main part's application, here stay.
+    expect(plan.rows.map((row) => row.application)).toEqual(['stay', 'stay'])
   })
 })

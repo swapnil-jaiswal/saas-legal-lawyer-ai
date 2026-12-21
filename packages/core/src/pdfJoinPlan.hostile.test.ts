@@ -468,8 +468,10 @@ describe('planApplicationOutputs on one PDF per application', () => {
     const annexures = [annexure('a1', 'Annexure A-1', 'With stay'), annexure('a2', 'Annexure A-2', 'Only paper')]
     const rows = [withApp(main(2, 20), 'stay'), withApp(file('a1', 1, 10), 'stay'), file('a2', 3, 30)]
     const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    // n21 review (Opus #9): an annexure with no application of its own inherits the main part's application (stay),
+    // so a2 now follows a1 in the stay output instead of its own output.
     expect(outputs.map((output) => output.rows.map((row) => [row.key, row.firstPage, row.pages])))
-      .toEqual([[['main', 1, 2], ['a1', 3, 1]], [['a2', 1, 3]]])
+      .toEqual([[['main', 1, 2], ['a1', 3, 1], ['a2', 4, 3]]])
     expectExactlyOnce(outputs, rows)
     expectFresh(outputs)
   })
@@ -528,12 +530,13 @@ describe('planApplicationOutputs on one PDF per application', () => {
     const rows = [withApp(main(2, 20), 'stay'), file('a1', 1, 10)]
     const plan = planFiling(rows, annexures, split({ mainApplication: 'stay', numberStart: 5 }))
     const outputs = planApplicationOutputs(plan)
+    // n21 review (Opus #9): an unset annexure inherits the main part's application (stay), so it joins the stay output.
     expect(outputs.map((output) => output.rows.map((row) => [row.key, row.application, row.firstPage])))
-      .toEqual([[['main', 'stay', 1]], [['a1', 'main', 1]]])
+      .toEqual([[['main', 'stay', 1], ['a1', 'stay', 3]]])
     expect(outputs.map((output) => bookmarksOf(output))).toEqual([
-      [{ title: 'Petition file', page: 1 }], [{ title: 'Annexure A-1 Paper a1', page: 1 }],
+      [{ title: 'Petition file', page: 1 }, { title: 'Annexure A-1 Paper a1', page: 3 }],
     ])
-    expect(outputs.map((output) => printedNumber(output.rows[0]!.firstPage, output.settings))).toEqual(['5', '5'])
+    expect(outputs.map((output) => printedNumber(output.rows[0]!.firstPage, output.settings))).toEqual(['5'])
     expectExactlyOnce(outputs, rows)
     expectFresh(outputs)
   })

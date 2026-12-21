@@ -364,6 +364,8 @@ export const planApplicationOutputs = (plan: FilingPlan): readonly FilingPlan[] 
       rows,
       missing: [],
       unmatched: [],
+      // Each output is one application's file; the unassigned list belongs to the whole filing plan (planFiling).
+      unassigned: [],
       totalPages: page - 1,
       totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0),
       settings: parseFilingSettings({ ...settings, kind: FILING_KIND, version: FILING_VERSION }).settings,
