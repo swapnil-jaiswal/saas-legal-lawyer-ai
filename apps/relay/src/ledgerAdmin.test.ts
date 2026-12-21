@@ -236,9 +236,21 @@ describe('ledgerAdmin: overview and counts', () => {
     expect(value.advocates[0]!.counts.ikMicroUsd).toEqual({ used: 150_000, limit: 2_000_000, bonus: 0 })
     expect(value.advocates[0]!.counts.dictationSeconds).toEqual({ used: 120, limit: 600, bonus: 0 })
     expect(value.meters).toEqual({
-      drafting: { used: 100_000, ceiling: 600_000 },
-      ik: { used: 150_000, ceiling: 10_000_000 },
-      dictation: { used: 300, ceiling: 3600 },
+      drafting: {
+        used: 100_000, ceiling: 600_000,
+        limit: { default: 600_000, stored: null, min: 100_000, max: 100_000_000, ownerAmount: null, microUsdPerRupee: null,
+          perAccount: null },
+      },
+      ik: {
+        used: 150_000, ceiling: 10_000_000,
+        limit: { default: 10_000_000, stored: null, min: 150_000, max: 40_000_000, ownerAmount: 10_000_000,
+          microUsdPerRupee: null, perAccount: 2_000_000 },
+      },
+      dictation: {
+        used: 300, ceiling: 3600,
+        limit: { default: 3600, stored: null, min: 300, max: 14_400, ownerAmount: null, microUsdPerRupee: null,
+          perAccount: 600 },
+      },
     })
     expect(value.paused).toEqual({ drafting: false, ik: false, dictation: false })
     expect(value.advocates[0]!.refusedBy).toEqual({ drafting: null, ik: null, dictation: null })

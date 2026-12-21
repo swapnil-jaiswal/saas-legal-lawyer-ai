@@ -255,7 +255,8 @@ export const rateCheck: RateCheck = (values, input) => {
 
 // ---- appendAudit ------------------------------------------------------------------------------------------------
 
-const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce']
+const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce',
+  'set-limit']
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
@@ -391,13 +392,13 @@ function readableDone(raw: unknown): StoredDoneRecord | null {
 
 /**
  * The stored time of a done record of a later admin act (ledgerAdminLater.findLaterDone): announce carries two
- * strings, setOverride two override objects. A record of any other shape returns null and is never deleted by guess;
- * a valid record with no stored time returns DONE_AT_MS_UNKNOWN (treated as fresh, as for the old shape).
+ * strings, setOverride and setSharedLimit two objects. A record of any other shape returns null and is never deleted
+ * by guess; a valid record with no stored time returns DONE_AT_MS_UNKNOWN (treated as fresh, as for the old shape).
  */
 function laterDoneAtMs(raw: unknown): number | null {
   if (!isRecord(raw)) return null
   const { op, response, kvStep, outcome, atMs, bodyHash } = raw
-  if (op !== 'setOverride' && op !== 'announce') return null
+  if (op !== 'setOverride' && op !== 'announce' && op !== 'setSharedLimit') return null
   if (atMs !== undefined && !isAmount(atMs)) return null
   if (bodyHash !== undefined && (typeof bodyHash !== 'string' || bodyHash.length === 0)) return null
   if (kvStep !== 'put' && kvStep !== 'delete' && kvStep !== null) return null

@@ -1,0 +1,4 @@
+# Cloudflare Pages redirects: the admin document is served at /admin (it drops .html). Send the two common
+# misspellings of the path there with a temporary redirect so a bookmark or typed address still lands on it.
+/Admin /admin 302
+/ADMIN /admin 302

@@ -6,13 +6,15 @@ import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
 import { announcementText } from '@arzi/core/announcement'
 import { OVERRIDE_FIELDS } from '@arzi/core/apiAdminLater'
+import { SHARED_LIMIT_NAMES } from '@arzi/core/apiAdminLimits'
+import type { AdminSetLimitResponse, SharedLimitName } from '@arzi/core/apiAdminLimits'
 import type { AdminActResponse } from '@arzi/core/apiAdmin'
 import type {
   AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminRefusalsResponse, AdminSetOverrideResponse,
   LimitOverride,
 } from '@arzi/core/apiAdminLater'
 import type { Env } from '../env'
-import type { AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
+import type { AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
 import type { AdminLaterAct, AdminLaterLedger, AdminLaterRead } from '../signaturesAdminLater'
 import {
   MESSAGES, REFUSAL, advocateRef, bodyHashOf, emailOf, hasExactKeys, idOf, isRecord, limitsAt, mirrorPinOnce,
@@ -24,12 +26,16 @@ import {
  *  {text, idempotencyId, until} with text passing announcementText (packages/core/src/announcement.ts, which also
  *  trims it) and until a positive safe integer (its allowed day is checked by the ledger, after the repeat lookup,
  *  against the request clock; a clear, text '', ignores and drops until whatever it is). email is lowercased;
- *  idempotencyId a UUID. */
+ *  idempotencyId a UUID. set-limit {limit, value, idempotencyId} (aboveOwnerAmount: true only, and only for ik):
+ *  limit one of the three shared limit names, value null (back to the default) or a non-negative safe integer in
+ *  the limit's own unit (micro-USD for drafting and ik, seconds for dictation). Whether the value is below what is
+ *  used, above the highest or needs the second confirmation is checked by the ledger. */
 export type LaterBody =
   | { path: 'refusals'; email: string }
   | { path: 'errors' }
   | { path: 'set-override'; email: string; override: LimitOverride; idempotencyId: string }
   | { path: 'announce'; text: string; idempotencyId: string; until?: number }
+  | { path: 'set-limit'; limit: SharedLimitName; value: number | null; idempotencyId: string; aboveOwnerAmount?: true }
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
 function overrideOf(value: unknown): LimitOverride | null {
@@ -42,6 +48,15 @@ function overrideOf(value: unknown): LimitOverride | null {
   }
   return override as LimitOverride
 }
+
+const sharedLimitOf = (value: unknown): SharedLimitName | null =>
+  typeof value === 'string' && (SHARED_LIMIT_NAMES as readonly string[]).includes(value)
+    ? value as SharedLimitName
+    : null
+/** null: back to the default. Otherwise a non-negative safe integer (0 allowed here; the ledger refuses a dictation 0). */
+const limitValueOf = (value: unknown): number | null | undefined =>
+  value === null ? null
+    : typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 
 export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody | null {
   if (!isRecord(body)) return null
@@ -77,6 +92,18 @@ export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody |
       if (typeof body.until !== 'number' || !Number.isSafeInteger(body.until) || body.until <= 0) return null
       return { path: 'announce', text, idempotencyId, until: body.until }
     }
+    case 'set-limit': {
+      const withConfirm = hasExactKeys(body, ['limit', 'value', 'idempotencyId', 'aboveOwnerAmount'])
+      if (!withConfirm && !hasExactKeys(body, ['limit', 'value', 'idempotencyId'])) return null
+      const limit = sharedLimitOf(body.limit)
+      const value = limitValueOf(body.value)
+      const idempotencyId = idOf(body.idempotencyId)
+      if (limit === null || value === undefined || idempotencyId === null) return null
+      if (!withConfirm) return { path: 'set-limit', limit, value, idempotencyId }
+      // The second confirmation is only `true`, and only for Indian Kanoon.
+      if (body.aboveOwnerAmount !== true || limit !== 'ik') return null
+      return { path: 'set-limit', limit, value, idempotencyId, aboveOwnerAmount: true }
+    }
   }
 }
 
@@ -90,7 +117,7 @@ export async function handleAdminLater(
   void req
   const fail = (code: ErrorCode, message: string): Response =>
     deps.respond(ERROR_STATUS[code], { error: { code, message } })
-  const refused = (reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request'): Response => {
+  const refused = (reason: AdminRefused['reason']): Response => {
     const [code, message] = REFUSAL[reason]
     return fail(code, message)
   }
@@ -155,6 +182,13 @@ export async function handleAdminLater(
     // An override hangs on the account: an address with no bound Google account has none yet (as give-bonus).
     if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
     act = { act: 'setOverride', advocate: { ...advocate, account: advocate.account }, override: parsed.override, ...limits }
+  } else if (parsed.path === 'set-limit') {
+    const limits = limitsAt(env, new Date(nowMs))
+    if (limits === null) return fail('internal', MESSAGES.internal)
+    act = {
+      act: 'setSharedLimit', limit: parsed.limit, value: parsed.value,
+      aboveOwnerAmount: parsed.aboveOwnerAmount === true, ...limits,
+    }
   } else {
     act = parsed.until === undefined
       ? { act: 'announce', text: parsed.text }
@@ -167,9 +201,9 @@ export async function handleAdminLater(
     if (!answer.ok) return refused(answer.reason)
     await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
     const value = answer.value as AdminActResponse<LimitOverride | string>
-    return deps.respond(200, parsed.path === 'set-override'
-      ? value as AdminSetOverrideResponse
-      : value as AdminAnnounceResponse)
+    if (parsed.path === 'set-override') return deps.respond(200, value as AdminSetOverrideResponse)
+    if (parsed.path === 'set-limit') return deps.respond(200, value as unknown as AdminSetLimitResponse)
+    return deps.respond(200, value as AdminAnnounceResponse)
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
   }

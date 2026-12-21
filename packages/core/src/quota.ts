@@ -54,6 +54,15 @@ function readOverrideSetting(source: Record<string, unknown>, field: 'overrideMa
   return value
 }
 
+/** An optional whole number of at least `min`. Missing leaves the field out; damaged refuses the whole limits JSON. */
+function readOptional(source: Record<string, unknown>, min: number,
+  field: 'modelSpendCeilingMaxMicroUsd' | 'ikSpendCapMaxMicroUsdTotal' | 'microUsdPerRupee'): Partial<Limits> {
+  const value = source[field]
+  if (value === undefined) return {}
+  if (!isCount(value) || !Number.isSafeInteger(value) || value < min) throw new Error(`invalid limits: ${field}`)
+  return { [field]: value }
+}
+
 /**
  * Parses the limits JSON. Every required field must be there: no defaults hide a broken config. The two dictation
  * fields are read by parseDictationLimits in dictationConfig.ts, so a limits JSON with or without them works here.
@@ -82,6 +91,9 @@ export const parseLimits: ParseLimitsFn = (raw) => {
     ikSpendCapMicroUsdTotal: readTotalLimit(source),
     overrideMaxFactor: readOverrideSetting(source, 'overrideMaxFactor', 1, 20, OVERRIDE_MAX_FACTOR),
     overrideAccountsMax: readOverrideSetting(source, 'overrideAccountsMax', 1, 500, OVERRIDE_ACCOUNTS_MAX),
+    ...readOptional(source, 0, 'modelSpendCeilingMaxMicroUsd'),
+    ...readOptional(source, 0, 'ikSpendCapMaxMicroUsdTotal'),
+    ...readOptional(source, 1, 'microUsdPerRupee'),
   }
 }
 

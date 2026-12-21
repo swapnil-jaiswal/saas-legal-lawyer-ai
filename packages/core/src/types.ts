@@ -50,6 +50,11 @@ export interface Limits {
   // to the defaults in apiAdminLater.ts; parseLimits always sets both, with the defaults when the JSON omits them.
   overrideMaxFactor?: number;
   overrideAccountsMax?: number;
+  // The highest values the admin page may set for the two shared money limits (apiAdminLimits.ts has the defaults),
+  // and how many micro-USD one rupee is worth, for showing rupees. All optional; the rate has no default.
+  modelSpendCeilingMaxMicroUsd?: number;
+  ikSpendCapMaxMicroUsdTotal?: number;
+  microUsdPerRupee?: number;
 }
 export interface UsageRecord { month: MonthKey; draftMatterIds: string[]; summaryReview: number; ikSpendMicroUsd: number }
 export interface UsageCounter { used: number; limit: number; remaining: number }

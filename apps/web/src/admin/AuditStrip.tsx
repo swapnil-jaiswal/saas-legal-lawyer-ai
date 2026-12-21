@@ -2,7 +2,8 @@
 import type { FC } from 'react';
 import type { AuditRow } from '@arzi/core/apiAdmin';
 import { toIndiaTime } from '@arzi/core/indiaTime';
-import { extraText } from './adminAct';
+import { dollars, extraText } from './adminAct';
+import { minutesText } from './Meters';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
@@ -34,6 +35,18 @@ const describe = (row: AuditRow): string => {
       return `set the limits of ${who}`;
     case 'announce':
       return 'changed the announcement';
+    // S8: a shared limit changed on the admin page. service names the limit, amount is the limit that rules after it
+    // (micro-USD for drafting and Indian Kanoon, seconds for dictation, shown here in minutes).
+    case 'set-limit': {
+      const name = row.service === 'ik' ? 'Indian Kanoon' : row.service === 'dictation' ? 'Dictation' : 'Drafting';
+      const amount = row.amount ?? 0;
+      return row.service === 'dictation'
+        ? `changed the ${name} limit to ${minutesText(amount)} minutes`
+        : `changed the ${name} limit to ${dollars(amount)}`;
+    }
+    default:
+      // A row written by a newer relay with an action this build does not know: shown plainly, never left blank.
+      return 'changed a setting';
   }
 };
 

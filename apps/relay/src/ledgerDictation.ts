@@ -27,6 +27,7 @@ import type { DictationClaim, DictationLedger, DictationLimits } from '@arzi/cor
 import { isAmount, unreadable } from './ledger'
 import { dictationBonusKey, PAUSE_KEY, effectiveLimits, pausedFor, readBonus } from './ledgerBonus'
 import { applyOverride, overrideKey, overridesIgnored, readOverride } from './ledgerOverride'
+import { SHARED_LIMITS_KEY, withSharedLimits } from './ledgerShared'
 
 export const DICTATION_KEY_PREFIX = 'dictation:'
 export const DICTATION_CLAIM_GRACE_MS = 120_000
@@ -205,8 +206,11 @@ const monthOfDay = (day: string): string => day.slice(0, 7)
  *  only, never the day total. The override replaces the base limit first, the bonus is added on top. */
 function dictationLimitsFor(values: ReadonlyMap<string, unknown>, account: string, day: string,
   limits: DictationLimits): DictationLimits {
+  // Admin page shared limits (S3): the day total set on the admin page applies BEFORE applyOverride, which drops
+  // the flag that says the admin is off. withSharedLimits leaves the limits untouched while the admin is off.
+  const shared = withSharedLimits(limits, values)
   // Admin off (AF-1): the router flags the limits, so a stored override is never read or applied while off.
-  const over = overridesIgnored(limits) ? { ...limits } : applyOverride(limits, readOverride(values, account))
+  const over = overridesIgnored(shared) ? { ...shared } : applyOverride(shared, readOverride(values, account))
   return effectiveLimits(over, readBonus(values, account, monthOfDay(day), day))
 }
 
@@ -760,7 +764,8 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
   switch (op.op) {
     case 'claimDictation': {
       const keys = [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day),
-        refundKey, dictationBonusKey(op.day, account), PAUSE_KEY, overrideKey(account), ...claimPieceKeysFor(op)]
+        refundKey, dictationBonusKey(op.day, account), PAUSE_KEY, overrideKey(account), SHARED_LIMITS_KEY,
+        ...claimPieceKeysFor(op)]
       if (op.pieceId !== undefined) {
         const prev = dictationPreviousDay(op.day)
         if (prev !== null) {
@@ -792,7 +797,7 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
       ]
     case 'dictationLeft':
       return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day), refundKey,
-        dictationBonusKey(op.day, account), PAUSE_KEY, overrideKey(account)]
+        dictationBonusKey(op.day, account), PAUSE_KEY, overrideKey(account), SHARED_LIMITS_KEY]
     case 'markDictationRefund':
       return [
         refundKey,
