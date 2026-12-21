@@ -557,7 +557,9 @@ for (const size of VIEWPORTS) {
       const options = await add.locator('option').allTextContents();
       expect(options, `${at}: Add list speaks the placeholder`).toContain(w.addPlaceholder);
       expect(options, `${at}: Add list offers the long application name in this language`).toContain(w.appInterim);
-      expect(options.length, `${at}: every application is offered once`).toBe(8);
+      // The placeholder and the eight application types, the temporary injunction application among them.
+      expect(new Set(options).size, `${at}: no application is offered twice`).toBe(options.length);
+      expect(options.length, `${at}: every application is offered once`).toBe(9);
 
       // Choosing the long application name adds its row, its own file box and its Remove button.
       await add.selectOption('interim_relief_application');

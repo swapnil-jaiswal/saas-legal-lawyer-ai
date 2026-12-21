@@ -181,7 +181,7 @@ test('page margins in Hindi: named group, linked error and reset (1280px)', asyn
   await expectNamedControls(page, 'Export margins Hindi');
   const left = group.getByLabel('बाएँ', { exact: true });
   await expect(group.getByLabel('ऊपर', { exact: true })).toBeVisible();
-  await expect(group.getByRole('button', { name: 'न्यायालय के डिफ़ॉल्ट पर लौटें' })).toBeVisible();
+  await expect(group.getByRole('button', { name: 'न्यायालय के मानक पर लौटें' })).toBeVisible();
   await left.focus();
   await left.fill('4');
   await expect(left).toHaveAttribute('aria-invalid', 'true');

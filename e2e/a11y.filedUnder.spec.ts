@@ -265,7 +265,7 @@ test('Filed under in Hindi: empty, filled and the blocking message on export (12
   await page.getByRole('tab', { name: 'जाँच और डाउनलोड', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'निर्यात', exact: true })).toBeVisible();
   const checks = page.getByRole('list', { name: 'निर्यात की जाँचें' });
-  const blockedRow = checks.locator(':scope > li').filter({ hasText: 'दाख़िल अंतर्गत' });
+  const blockedRow = checks.locator(':scope > li').filter({ hasText: 'किसके अंतर्गत दायर' });
   await expect(blockedRow).toBeVisible();
   await expect(blockedRow.locator('.export-check-status')).toHaveText('रुका हुआ');
 
