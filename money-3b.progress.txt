@@ -1,1 +1,1 @@
-money-3b WIP: branch made, reading ledgerPeriod/capCheck/ledger; writing random model test next.
+money-3b: ledgerPeriod.random.test.ts written (500 runs x 200 acts, model passes, 3 local mutations each caught and restored). Next: full relay tests, tsc, eslint, privacy, final report.
