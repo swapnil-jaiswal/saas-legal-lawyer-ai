@@ -1,0 +1,354 @@
+// Admin page: one advocate's drafting allowance card. Presentational: the period, plan, autoRenew, busy and error all
+// come in as props; nothing here fetches, stores or reads a clock. Renew asks first; Renew with changes opens three
+// fields, names bad input beside its field and sends nothing until all three are valid. Dates are India dates.
+import { useEffect, useId, useRef, useState, type FC } from 'react';
+import { toIndiaTime } from '@arzi/core/indiaTime';
+import './PeriodCard.css';
+
+export type PeriodEnded = 'dollars' | 'drafts' | 'days';
+
+export interface PeriodInfo {
+  startMs: number;
+  spentMicroUsd: number;
+  drafts: number;
+  day: number;
+  activeDays: number;
+  ended: null | PeriodEnded;
+  endedMs: number | null;
+}
+
+export interface PeriodPlan {
+  microUsd: number;
+  drafts: number;
+  days: number;
+}
+
+export interface PeriodCardProps {
+  email: string;
+  period: PeriodInfo | null;
+  plan: PeriodPlan;
+  autoRenew: boolean;
+  busy: boolean;
+  error: string | null;
+  onRenew(plan: PeriodPlan, keep: boolean): void;
+}
+
+const TITLE = 'Drafting allowance';
+const NO_PERIOD = 'The allowance starts with the first draft.';
+const CONFIRM_LABEL = 'Confirm renewal';
+const KEEP_LABEL = 'Keep these values for this advocate';
+const BAD_DOLLARS = 'Enter dollars with at most two decimals, for example 12.50.';
+const BAD_DRAFTS = 'Enter a whole number of drafts.';
+const BAD_DAYS = 'Enter a whole number of days.';
+const DASH = '—';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+const MICRO_PER_DOLLAR = 1_000_000n;
+const MICRO_PER_CENT = 10_000n;
+
+/** An instant as its Indian calendar day, `21 Dec 2026`, or a dash for a damaged time. */
+export const indiaDateText = (ms: number): string => {
+  if (!Number.isFinite(ms)) return DASH;
+  const day = toIndiaTime(ms);
+  const month = MONTHS[day.getUTCMonth()];
+  if (month === undefined) return DASH;
+  return `${day.getUTCDate()} ${month} ${day.getUTCFullYear()}`;
+};
+
+/** Whole micro-dollars with two decimals, or a dash for a damaged or negative amount. */
+export const moneyText = (micro: number): string => {
+  if (!Number.isFinite(micro) || micro < 0) return DASH;
+  return `$${(micro / 1_000_000).toFixed(2)}`;
+};
+
+/** A count as plain digits, or a dash for a damaged or negative count. */
+const countText = (value: number): string => {
+  if (!Number.isFinite(value) || value < 0) return DASH;
+  return String(Math.trunc(value));
+};
+
+/** Dollars text with at most two decimals to micro-USD, exact by digits (never 0.29 * 1e6 in floating point). */
+const parseDollars = (text: string): number | null => {
+  const found = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (found === null) return null;
+  const whole = found[1] ?? '0';
+  const cents = (found[2] ?? '').padEnd(2, '0');
+  const micro = Number(BigInt(whole) * MICRO_PER_DOLLAR + BigInt(cents) * MICRO_PER_CENT);
+  return Number.isSafeInteger(micro) ? micro : null;
+};
+
+/** Whole number text (drafts or days) to a safe non-negative integer. */
+const parseCount = (text: string): number | null => {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : null;
+};
+
+/** Micro-USD as the dollars field's starting text, e.g. `50.00`, or '' for a damaged amount. */
+const dollarsFieldText = (micro: number): string => {
+  if (!Number.isFinite(micro) || micro < 0) return '';
+  return (micro / 1_000_000).toFixed(2);
+};
+
+const endedReason = (ended: PeriodEnded, days: number): string => {
+  if (ended === 'dollars') return 'the dollar allowance is used up';
+  if (ended === 'drafts') return 'the draft allowance is used up';
+  return `${countText(days)} days have passed`;
+};
+
+export const PeriodCard: FC<PeriodCardProps> = ({
+  email, period, plan, autoRenew, busy, error, onRenew,
+}) => {
+  const baseId = useId();
+  const titleId = `${baseId}-title`;
+  const dollarsId = `${baseId}-dollars`;
+  const draftsId = `${baseId}-drafts`;
+  const daysId = `${baseId}-days`;
+  const dollarsErrId = `${baseId}-dollars-err`;
+  const draftsErrId = `${baseId}-drafts-err`;
+  const daysErrId = `${baseId}-days-err`;
+
+  const [asking, setAsking] = useState(false);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [dollarsText, setDollarsText] = useState('');
+  const [draftsText, setDraftsText] = useState('');
+  const [daysText, setDaysText] = useState('');
+  const [keep, setKeep] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  // Set at the click so a second click before the parent's busy prop arrives sends nothing.
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const hadSent = useRef(false);
+
+  const renewRef = useRef<HTMLButtonElement>(null);
+  const changesRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const dollarsRef = useRef<HTMLInputElement>(null);
+
+  const locked = busy || sending;
+
+  // The parent owns the call: once its busy flag is clear (or it reports an answer), the card may send again.
+  useEffect(() => {
+    if (busy) return;
+    sendingRef.current = false;
+    setSending((was) => (was ? false : was));
+    if (!hadSent.current) return;
+    hadSent.current = false;
+    if (renewRef.current !== null && !renewRef.current.disabled) renewRef.current.focus();
+    else changesRef.current?.focus();
+  }, [busy, error]);
+
+  useEffect(() => {
+    if (asking) confirmRef.current?.focus();
+  }, [asking]);
+
+  useEffect(() => {
+    if (changesOpen) dollarsRef.current?.focus();
+  }, [changesOpen]);
+
+  const send = (next: PeriodPlan, keepValues: boolean): void => {
+    if (busy || sendingRef.current) return;
+    sendingRef.current = true;
+    hadSent.current = true;
+    setSending(true);
+    setAsking(false);
+    onRenew(next, keepValues);
+  };
+
+  const openConfirm = (): void => {
+    if (locked) return;
+    setChangesOpen(false);
+    setAttempted(false);
+    setAsking(true);
+  };
+
+  const openChanges = (): void => {
+    if (locked) return;
+    setAsking(false);
+    setDollarsText(dollarsFieldText(plan.microUsd));
+    setDraftsText(countText(plan.drafts) === DASH ? '' : countText(plan.drafts));
+    setDaysText(countText(plan.days) === DASH ? '' : countText(plan.days));
+    setKeep(false);
+    setAttempted(false);
+    setChangesOpen(true);
+  };
+
+  const dollarsValue = parseDollars(dollarsText);
+  const draftsValue = parseCount(draftsText);
+  const daysValue = parseCount(daysText);
+  const dollarsBad = dollarsValue === null && (dollarsText.trim() !== '' || attempted);
+  const draftsBad = draftsValue === null && (draftsText.trim() !== '' || attempted);
+  const daysBad = daysValue === null && (daysText.trim() !== '' || attempted);
+
+  const submitChanges = (): void => {
+    if (locked) return;
+    setAttempted(true);
+    if (dollarsValue === null || draftsValue === null || daysValue === null) return;
+    send({ microUsd: dollarsValue, drafts: draftsValue, days: daysValue }, keep);
+  };
+
+  const facts = period === null
+    ? null
+    : `Began ${indiaDateText(period.startMs)}. ${countText(period.drafts)} of ${countText(plan.drafts)} drafts, `
+      + `${moneyText(period.spentMicroUsd)} of ${moneyText(plan.microUsd)}, day ${countText(period.day)} of `
+      + `${countText(plan.days)}. Used on ${countText(period.activeDays)} days.`;
+  const endedLine = period === null || period.ended === null
+    ? null
+    : period.endedMs === null || !Number.isFinite(period.endedMs)
+      ? `${endedReason(period.ended, plan.days)}.`
+      : `Ended on ${indiaDateText(period.endedMs)}: ${endedReason(period.ended, plan.days)}.`;
+  const question = `Start a new allowance for ${email} with ${countText(plan.drafts)} drafts, `
+    + `${moneyText(plan.microUsd)} and ${countText(plan.days)} days?`;
+
+  return (
+    <section className="period-card" aria-labelledby={titleId} aria-busy={busy || sending}>
+      <h3 id={titleId} className="period-card__title">{TITLE}</h3>
+      {period === null ? (
+        <p className="period-card__empty">{NO_PERIOD}</p>
+      ) : (
+        <>
+          <p className="period-card__facts">{facts}</p>
+          {endedLine !== null ? <p className="period-card__ended">{endedLine}</p> : null}
+        </>
+      )}
+
+      <div className="period-card__actions">
+        <button
+          ref={renewRef}
+          type="button"
+          className="admin-btn admin-btn--primary"
+          disabled={locked}
+          onClick={openConfirm}
+        >
+          Renew
+        </button>
+        <button
+          ref={changesRef}
+          type="button"
+          className="admin-btn"
+          disabled={locked}
+          onClick={openChanges}
+        >
+          Renew with changes
+        </button>
+      </div>
+
+      {asking ? (
+        <div
+          className="admin-confirm period-card__confirm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={CONFIRM_LABEL}
+        >
+          <p className="admin-confirm__text">{question}</p>
+          <div className="admin-confirm__actions">
+            <button
+              type="button"
+              className="admin-btn"
+              disabled={locked}
+              onClick={() => { setAsking(false); renewRef.current?.focus(); }}
+            >
+              Cancel
+            </button>
+            <button
+              ref={confirmRef}
+              type="button"
+              className="admin-btn admin-btn--primary"
+              disabled={locked}
+              onClick={() => { send(plan, autoRenew); }}
+            >
+              Renew
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {changesOpen ? (
+        <div className="period-card__changes" role="group" aria-label="Renew with changes">
+          <div className="period-card__field">
+            <label htmlFor={dollarsId}>Dollars</label>
+            <input
+              id={dollarsId}
+              ref={dollarsRef}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={dollarsText}
+              aria-invalid={dollarsBad}
+              aria-describedby={dollarsBad ? dollarsErrId : undefined}
+              onChange={(event) => { setDollarsText(event.target.value); }}
+            />
+            {dollarsBad ? (
+              <p id={dollarsErrId} className="period-card__field-error" role="alert">{BAD_DOLLARS}</p>
+            ) : null}
+          </div>
+          <div className="period-card__field">
+            <label htmlFor={draftsId}>Drafts</label>
+            <input
+              id={draftsId}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={draftsText}
+              aria-invalid={draftsBad}
+              aria-describedby={draftsBad ? draftsErrId : undefined}
+              onChange={(event) => { setDraftsText(event.target.value); }}
+            />
+            {draftsBad ? (
+              <p id={draftsErrId} className="period-card__field-error" role="alert">{BAD_DRAFTS}</p>
+            ) : null}
+          </div>
+          <div className="period-card__field">
+            <label htmlFor={daysId}>Days</label>
+            <input
+              id={daysId}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={daysText}
+              aria-invalid={daysBad}
+              aria-describedby={daysBad ? daysErrId : undefined}
+              onChange={(event) => { setDaysText(event.target.value); }}
+            />
+            {daysBad ? (
+              <p id={daysErrId} className="period-card__field-error" role="alert">{BAD_DAYS}</p>
+            ) : null}
+          </div>
+          <label className="period-card__tick">
+            <input
+              type="checkbox"
+              checked={keep}
+              onChange={(event) => { setKeep(event.target.checked); }}
+            />
+            <span>{KEEP_LABEL}</span>
+          </label>
+          <div className="period-card__actions">
+            <button
+              type="button"
+              className="admin-btn"
+              disabled={locked}
+              onClick={() => { setChangesOpen(false); changesRef.current?.focus(); }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="admin-btn admin-btn--primary"
+              disabled={locked}
+              onClick={submitChanges}
+            >
+              Renew with these values
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {error !== null ? (
+        <div className="admin-failure period-card__failure" role="alert">
+          <p className="admin-failure__text">{error}</p>
+        </div>
+      ) : null}
+    </section>
+  );
+};
