@@ -9,7 +9,7 @@ import {
   MAX_STAY_TITLE_LINE_LENGTH, MAX_STAY_TITLE_LINES,
   sameStayTitleLines, STAY_TITLE_PLACEHOLDERS, unknownStayTitlePlaceholders,
 } from '@arzi/core/stayTitle'
-import type { StayTitleOverride } from '@arzi/core/stayTitle'
+import type { StayTitleOverride, StayTitlePlaceholder } from '@arzi/core/stayTitle'
 import { useT } from '../../i18n/language'
 
 export interface StayTitleEditorProps {
@@ -19,6 +19,8 @@ export interface StayTitleEditorProps {
   override: StayTitleOverride | null
   /** The edited lines, or null to reset to the court default. */
   onChange(lines: readonly string[] | null): void
+  /** The placeholders the chosen court template fills (stayTitlePlaceholdersFor). Default: the whole catalogue. */
+  placeholders?: readonly StayTitlePlaceholder[]
 }
 
 const styles = {
@@ -35,7 +37,7 @@ const styles = {
   warning: { margin: '6px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' },
 } as const satisfies Record<string, CSSProperties>
 
-export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, override, onChange }) => {
+export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, override, onChange, placeholders = STAY_TITLE_PLACEHOLDERS }) => {
   const t = useT()
   const headingId = useId()
   const unknownId = `${headingId}-unknown`
@@ -125,7 +127,7 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
 
       <h4 style={styles.heading}>{t('stay_title.placeholders_heading')}</h4>
       <ul style={styles.list}>
-        {STAY_TITLE_PLACEHOLDERS.map((entry) => (
+        {placeholders.map((entry) => (
           <li key={entry.token}>
             <code>{entry.token}</code> <span>{t(entry.descriptionKey)}</span>
           </li>
