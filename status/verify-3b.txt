@@ -1,1 +1,1 @@
-started, L2 on 806b5972: review tests, whole unit suite, double renewals, money core (00:39 IST, L2)
+review tests 5/5 (l2/review-3b-tests-2), unit suite 18,584 pass and 1 load-only failure, money core sound (l2/money-3b 3b970f1e); double-renewal search still running (01:03 IST, L2)
