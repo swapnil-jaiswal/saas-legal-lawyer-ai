@@ -14,13 +14,16 @@
 // printed page by hand.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { CaseDetails as CaseDetailsValue } from '@arzi/core/matter';
+import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
+import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 
 export interface CaseDetailsProps {
   details: CaseDetailsValue;
   onChange(details: CaseDetailsValue): void;
+  /** The document type this draft is for; absent means the version 1 petition. */
+  docType?: DocumentId;
 }
 
 /** One row of the form: which field, the key of its label, and the key of the one line that explains it. */
@@ -113,7 +116,7 @@ const controlStyle: CSSProperties = {
 // keeps a blank field that was typed into in its place under its heading while the advocate is still in it.
 interface Editing { field: keyof CaseDetailsValue; inGroup: boolean }
 
-export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
+export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDetailsProps) => {
   const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
@@ -150,6 +153,13 @@ export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
 
   const rawOf = (field: keyof CaseDetailsValue): string => details[field] ?? '';
   const isBlank = (field: keyof CaseDetailsValue): boolean => rawOf(field).trim() === '';
+
+  // The details this document type needs in its file. A type whose cause-title questions ask the court, the bench
+  // and the case number does not ask them here: a blank one of the three is hidden, and one that already holds
+  // text stays visible and editable as an optional detail so that nothing the advocate typed is hidden.
+  const needed = new Set(neededCaseDetailsFor(docType).map(({ field }) => field));
+  const fields = FIELDS.filter(({ field }) =>
+    !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || !isBlank(field));
 
   // A chosen answer is stored exactly as chosen; 'Not answered yet' removes the key, so the matter carries no answer at
   // all and nothing is sworn about an earlier petition that the advocate did not say.
@@ -212,12 +222,12 @@ export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
     if (editing?.field === field) return editing.inGroup;
     return isBlank(field);
   };
-  const filledFields = FIELDS.filter(({ field }) => {
+  const filledFields = fields.filter(({ field }) => {
     if (editing?.field === field) return !editing.inGroup;
     return !isBlank(field);
   });
-  const groupFields = (needed: boolean) =>
-    FIELDS.filter(({ field }) => NEEDED.has(field) === needed && inGroup(field));
+  const groupFields = (isNeeded: boolean) =>
+    fields.filter(({ field }) => (NEEDED.has(field) && needed.has(field)) === isNeeded && inGroup(field));
   const neededFields = groupFields(true);
   const laterFields = groupFields(false);
 
