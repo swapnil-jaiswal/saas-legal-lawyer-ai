@@ -493,12 +493,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       if (required && !broken) warnings.push({ code: 'section_missing', detail: sectionId });
       return null;
     }
-    const drafted = draftedParagraphs(sectionId, revision);
     // A section marked to print only with text stays out of the file entirely (heading included) while empty.
-    if (sectionDefs.get(sectionId)?.printOnlyWithText === true && drafted.length === 0) return null
+    // The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
+    if (sectionDefs.get(sectionId)?.printOnlyWithText === true
+      && !revision.paragraphs.some((p) => p.text.trim() !== '')) return null;
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
+    const drafted = draftedParagraphs(sectionId, revision);
     // The template's own lines are set around the advocate's text, and only where there is text: a section with no
     // paragraph prints nothing, so an opening line under an empty heading never appears.
     const lines = SECTION_LINES[sectionId];
