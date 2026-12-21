@@ -16,7 +16,7 @@ const standard = loadCatalogue(COURT_TEMPLATE_DATA).templates[0] as CourtTemplat
 const hi = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('hi', key, params);
 
 // What may stay on a Hindi screen: the names the test itself put there, and fixed signs such as A4 or mm.
-const DATA = ['Invented set', 'A4', 'Legal', 'mm', 'pt', ...SAFE_FONTS] as const;
+const DATA = ['Invented set', 'A4', 'Legal (F.S.)', 'mm', 'pt', ...SAFE_FONTS] as const;
 
 const base = { t: hi, legend: 'Invented set', standard, paperSize: 'A4' as const,
   onChange: () => undefined, onReset: () => undefined };

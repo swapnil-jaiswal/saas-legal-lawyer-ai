@@ -51,7 +51,7 @@ describe('PageSetsSettings in Hindi', () => {
     const card = screen.getByRole('region', { name: BENCH });
     fireEvent.click(within(card).getByRole('button', { name: translate('hi', 'pages_sets.edit') }));
     expect(within(card).getByRole('button', { name: translate('hi', 'pages_sets.edit') })).toBeInTheDocument();
-    expect(englishLeft(container, [...DATA, 'A4', 'Legal', 'mm', 'pt', ...SAFE_FONTS])).toEqual([]);
+    expect(englishLeft(container, [...DATA, 'A4', 'Legal (F.S.)', 'mm', 'pt', ...SAFE_FONTS])).toEqual([]);
   });
 
   it('says a refused name in Hindi', () => {
