@@ -53,6 +53,20 @@ describe('withDateFacts', () => {
     expect(withDateFacts(confirmed, notice())).toBe(confirmed)
   })
 
+  it('lets a newer typed date win over an older confirmed row with the same id', () => {
+    const older = { id: 'date:cheque_date', text: 'Date on the cheque: 13 October 2026.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: '2026-12-01T10:00:00.000Z' }
+    const m = matter({ dateValues: { cheque_date: '2026-10-14' }, facts: [older] })
+    const out = withDateFacts(m, notice())
+    expect(out.facts.filter((f) => f.id === 'date:cheque_date')).toEqual([{
+      id: 'date:cheque_date', text: 'Date on the cheque: 14 October 2026.', source: 'advocate', status: 'confirmed',
+      quote: null, createdAt: '',
+    }])
+    const facts = new Map(out.facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]))
+    expect(facts.get('date:cheque_date')).toBe('Date on the cheque: 14 October 2026.')
+    expect(m.facts).toEqual([older])
+  })
+
   it('adds nothing, and gives the same matter back, when no date is entered or a value is not a date', () => {
     const none = matter({ dateValues: {} })
     expect(withDateFacts(none, notice())).toBe(none)

@@ -51,9 +51,10 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
   const hindi = matter.draftLanguage === 'hi'
   const numerals = draftNumerals(matter)
   // Only a confirmed row stands in for the typed date: a proposed one with the same words is not yet a fact, and the
-  // date the advocate typed counts beside it.
+  // date the advocate typed counts beside it. A confirmed row stands in only when it says the same date: the matter
+  // keeps no time for a typed edit, so an older confirmed row with the same id that names another date is stale.
   const confirmed = matter.facts.filter((fact) => fact.status === 'confirmed')
-  const held = new Set(confirmed.map((fact) => fact.id))
+  const stale = new Set<string>()
   const added: Fact[] = []
   for (const field of definition.dateFields) {
     const written = (values[field.key] ?? '').trim()
@@ -65,7 +66,13 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       : englishText
     // A draft that already holds this date fact, by its id or by the English sentence an older draft stored,
     // keeps it as stored: a second one is never added.
-    if (held.has(id) || confirmed.some((fact) => fact.text === text || fact.text === englishText)) continue
+    const sameId = confirmed.filter((fact) => fact.id === id)
+    const sameIdMatches = sameId.some((fact) => fact.text === text || fact.text === englishText)
+    const standsIn = sameIdMatches || confirmed.some((fact) => fact.text === text || fact.text === englishText)
+    // A later typed date wins over an older confirmed row with the same id, so the typed date is confirmed afresh and
+    // the stale row does not stand behind a paragraph.
+    if (!sameIdMatches) for (const fact of sameId) stale.add(fact.id)
+    if (standsIn) continue
     added.push({
       id,
       text,
@@ -76,5 +83,6 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       createdAt: '',
     })
   }
-  return added.length === 0 ? matter : { ...matter, facts: [...matter.facts, ...added] }
+  if (added.length === 0 && stale.size === 0) return matter
+  return { ...matter, facts: [...matter.facts.filter((fact) => !stale.has(fact.id)), ...added] }
 }
