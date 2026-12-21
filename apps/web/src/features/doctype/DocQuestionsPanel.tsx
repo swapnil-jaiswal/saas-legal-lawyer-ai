@@ -66,12 +66,20 @@ const radioLabelStyle: CSSProperties = {
 const radioStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
 
 const isYesNo = (question: DocQuestion): boolean => question.kind === 'yes_no';
+const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
 
 export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestionsPanelProps) => {
   const t = useT();
   const prefix = useId();
   const questions = definition.questions.filter((question) => question.interviewKey === null);
   if (questions.length === 0) return null;
+
+  const guidanceText = (_docTypeId: string, question: DocQuestion): string | null => {
+    if (question.guidance === undefined || question.guidance.trim() === '') return null
+    const key = `doctype.guidance.${definition.id}.${question.key}`
+    const word = t(key)
+    return word === key ? question.guidance : word
+  }
 
   return (
     <section className="card" style={panelStyle} aria-labelledby={`${prefix}-heading`}>
@@ -108,6 +116,9 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
                   {t('doctype.answer.no')}
                 </label>
               </div>
+              {guidanceText(definition.id, question) === null ? null : (
+                <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
+              )}
             </fieldset>
           );
         }
@@ -121,9 +132,12 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
               id={boxId}
               style={controlStyle}
               rows={3}
-              value={typeof held === 'string' ? held : ''}
+              value={typeof held === 'string' ? held : (question.defaultAnswer ?? '')}
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(question.key, event.target.value)}
             />
+            {guidanceText(definition.id, question) === null ? null : (
+              <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
+            )}
           </div>
         );
       })}
