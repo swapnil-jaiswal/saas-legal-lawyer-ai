@@ -129,6 +129,24 @@ describe('Shusha fix: typing, undo and the convert button', () => {
     expect(el.value).toBe('iktaba')
   })
 
+  it('leaves IME composition Devanagari alone after compositionend and a space', () => {
+    const { el } = setup('')
+    act(() => {
+      el.dispatchEvent(new Event('compositionstart', { bubbles: true }))
+    })
+    act(() => {
+      el.value = 'राम-सीता'
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => {
+      el.dispatchEvent(new Event('compositionend', { bubbles: true }))
+    })
+    act(() => {
+      type(el, 'राम-सीता क, ')
+    })
+    expect(el.value).toBe('राम-सीता क, ')
+  })
+
   it('never rewrites existing Devanagari through the convert button or an input event', () => {
     const { hook, el } = setup('')
     act(() => {
