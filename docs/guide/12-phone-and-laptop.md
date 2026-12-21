@@ -38,7 +38,7 @@ Close a draft on one device before you open it on the other. That is enough to k
 
 Use one account. A second account has its own drafts and its own Drive folder, and the two never meet.
 
-If a device is signed in to the wrong account, Drive says "Google Drive is signed in with a different account.". Sign out and sign in with the right one.
+If a device is signed in to the wrong account, Drive says "Google Drive is signed in with a different account.". "Sign out" and sign in with the right one.
 
 Two other Drive messages are worth knowing: "Google Drive could not be checked for this account. Try connecting again." and "Google Drive could not be reached. Nothing on this device was changed.".
 

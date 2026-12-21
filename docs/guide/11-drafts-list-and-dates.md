@@ -2,7 +2,7 @@
 
 The app keeps every draft in two views: "Due" for what is coming, "Drafts" for all of them.
 
-## The Due view
+## The "Due" view
 
 "Due" lists every draft in four groups, by the day it is read: "Overdue", "Today", "This week" and "Later", with the soonest due date first in each group. The next seven days from today are "This week". A draft with no due date goes last, under "Later".
 
@@ -16,7 +16,7 @@ Each row is a title you press to open the draft, with its type and court, when i
 
 An empty list says "Nothing due". The app opens on this view, so it is also the one you see after signing in.
 
-## The Drafts view
+## The "Drafts" view
 
 "Drafts" carries the form for a new draft and then every draft, newest first.
 

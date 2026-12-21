@@ -4,7 +4,7 @@ This page is about the register of parties, and about what the app hides before 
 
 ## The register
 
-The register sits on the Brief step "Parties". It carries one line of its own: "Every name and alias here is always masked in anything sent out.".
+The register sits on the "Brief" step "Parties". It carries one line of its own: "Every name and alias here is always masked in anything sent out.".
 
 Each party has seven fields.
 
@@ -34,7 +34,7 @@ Three things are not hidden, and the app says so at the time.
 
 The two numbers are listed under "Check before sending" as "Phone number" and "Aadhaar-like number". The line beside each one is "It is not masked. Remove it from the text before sending.".
 
-While a part of a registered name or one of these numbers is still visible, "Confirm and send" stays off. Hide it or read it and tick "I have checked this". The tick counts only for the text on the screen: when the text changes, the app asks again. The preview of a section and the panel that reads a document ask in the same way.
+While a part of a registered name or one of these numbers is still visible, "Confirm and send" stays off. "Hide it" or read it and tick "I have checked this". The tick counts only for the text on the screen: when the text changes, the app asks again. The preview of a section and the panel that reads a document ask in the same way.
 
 An address, an amount or a case number is also sent as you typed it, unless you hide it. The app does not warn about those, so read the masked text yourself. Take out what should not travel.
 
@@ -46,7 +46,7 @@ There are three ways, and all of them end in the same place: the party's "Other 
 2. Use the list under "Possible names, please check" on the "Preview" sheet. The app offers the names it noticed and did not find in the register. Each one has a button of its own, for example "Add Rovan Selk to register". One press adds it as a party.
 3. Press "Hide" where a part of a name is still visible. This is the quickest way.
 
-## The Hide button
+## The "Hide" button
 
 Under "Masked text" the app lists the words of a registered name that are still readable. A word the register does not cover is offered with its own "Hide" button, and the notice says which party it belongs to.
 

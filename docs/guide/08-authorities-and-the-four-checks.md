@@ -6,7 +6,7 @@ The "Authorities" stage holds the judgments the draft relies on, and it checks e
 
 There are two ways in, and both end in the list headed "Authorities".
 
-1. Search. The heading is "Search Indian Kanoon". Type in the box with the label "Case name, section or words" and press "Search". Under "Search results" each hit has an "Add" button. "Next page" moves on, and an empty page says "No results on this page.".
+1. "Search". The heading is "Search Indian Kanoon". Type in the box with the label "Case name, section or words" and press "Search". Under "Search results" each hit has an "Add" button. "Next page" moves on, and an empty page says "No results on this page.".
 2. A link. Paste a judgment's Indian Kanoon link under "Add from a link", in the box "Indian Kanoon link", then press "Add link".
 
 Two lines under the search box say what the search is: "Text may not be sent to the model" and "Results are not kept after this session".
@@ -49,9 +49,9 @@ Then it asks you to "Confirm" a citation you have read against its passage. Once
 
 Some judgments cannot be fetched from Indian Kanoon. For those the "Authorities" stage has a form to confirm the judgment by hand. Press the button for a judgment that is not on Indian Kanoon.
 
-The form asks for the citation, the supporting passage, the paragraph number and a source link. Tick the box to say that you have read the passage in the judgment and that it states the point as the court's own view. The passage may be at most 4000 characters. The source link must be a secure web address. Press the button to save the confirmation.
+The form asks for the citation, the supporting passage, the paragraph number and a source link. Tick the box to say that you have read the passage in the judgment and that it states the point as the court's own view. "The passage may be at most 4000 characters." The source link must be a secure web address. Press the button to save the confirmation.
 
-Only a digest of the passage is kept in the draft. The passage itself stays in your browser and is never sent to the server or to a model. The entry then carries the badge Confirmed by advocate. The row says that the advocate confirmed this judgment and that the app did not check it.
+Only a digest of the passage is kept in the draft. The passage itself stays in your browser and is never sent to the server or to a model. The entry then carries the badge "Confirmed by advocate". The row says that the advocate confirmed this judgment and that the app did not check it.
 
 The download gate accepts that confirmation for the citation, as it does a passage you marked. A judgment that is already on your Indian Kanoon list is used from that entry instead.
 

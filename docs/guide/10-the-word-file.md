@@ -23,19 +23,19 @@ These come from the court format and they print as they are. They are a to-do fo
 ## The two choices
 
 - "Document": "Petition" or "Stay application".
-- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft for the Lucknow Bench starts on Legal and "A4" stays in the list for a draft you want on A4.
+- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft for the Lucknow Bench starts on "Legal" and "A4" stays in the list for a draft you want on A4.
 
 Changing either one changes only the file in your hand. The matter is untouched.
 
 ## Margins
 
-Below the paper size you can set the four margins for this file only. The panel is headed Margins (inches), with fields for Top, Bottom, Left and Right. Each field starts on the value the court format uses. Type a value between 0.25 and 3 inches; a comma works as the decimal separator, so 1,5 means 1.5. A value outside that range is named beside its field and nothing is saved with it.
+Below the paper size you can set the four margins for this file only. The panel is headed "Margins (inches)", with fields for "Top", "Bottom", "Left" and "Right". Each field starts on the value the court format uses. Type a value between 0.25 and 3 inches; a comma works as the decimal separator, so 1,5 means 1.5. A value outside that range is named beside its field and nothing is saved with it.
 
-A margin you change is kept with the draft. To go back to the court format, press Reset to court default. If your margins leave too little room for the text, the file prints with the margins from the page settings and the stage says so. If a change cannot be saved, a line says the draft still prints with the last margins saved.
+A margin you change is kept with the draft. To go back to the court format, press "Reset to court default". If your margins leave too little room for the text, the file prints with the margins from the page settings and the stage says so. If a change cannot be saved, a line says the draft still prints with the last margins saved.
 
-## Download
+## "Download"
 
-The stage opens with a verdict line, then the list of checks under "Before the file is written", and a receipt after the file is written. The Download panel carries two buttons and one line.
+The stage opens with a verdict line, then the list of checks under "Before the file is written", and a receipt after the file is written. The "Download" panel carries two buttons and one line.
 
 - "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
 - "Download Word file" writes the file. While it is off, the line under it says why. The line above it reads "File name:" and then the name the file will get.
@@ -50,9 +50,9 @@ The document you chose, laid out as the court format asks. The index comes first
 
 In a petition the list of dates, the memo of parties, the petition itself, the affidavit and the verification each start on a new page. The parties are numbered on each side, with the word versus between the two sides. The app prints the opening line of the prayer and of the affidavit, and the word "DEPONENT" for the signature.
 
-The stay application has a title of its own, with its number and the number of the writ. Type its number in "Stay application number" in the Brief step "Court and counsel", or leave it empty for a line to fill in by hand.
+The stay application has a title of its own, with its number and the number of the writ. Type its number in "Stay application number" in the "Brief" step "Court and counsel", or leave it empty for a line to fill in by hand.
 
-## One PDF for e-filing
+## "One PDF for e-filing"
 
 Under the download is a button for "One PDF for e-filing". Press it to open a panel that joins the papers into a PDF. Choose the finished Word file saved as PDF and the file for each annexure. The panel names every paper and keeps them in order.
 

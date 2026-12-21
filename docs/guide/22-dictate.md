@@ -1,4 +1,4 @@
-# The Dictate button
+# The "Dictate" button
 
 Arzi can turn speech into text. The button appears only when the office has switched dictation on. Until then there is no "Dictate" button on the screen.
 

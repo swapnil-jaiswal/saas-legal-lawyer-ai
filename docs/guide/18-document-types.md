@@ -8,7 +8,7 @@ The new-draft form asks for "Title", then a "Document type" as three radio choic
 
 Choosing "Other document types" opens the full list under "Document type", where each choice prints the name of a type, and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the list for the type you have chosen.
 
-For a writ petition the form also offers the court. It starts on Lucknow Bench (provisional) and offers Delhi High Court as the other choice. A stay application and every other type keep no court choice.
+For a writ petition the form also offers the court. It starts on "Lucknow Bench (provisional)" and offers "Delhi High Court" as the other choice. A stay application and every other type keep no court choice.
 
 The type is fixed for the life of the draft. No screen changes it afterwards, so choose it with care before you press "Create and open draft".
 
@@ -26,7 +26,7 @@ Applications. None of these six is confirmed.
 - "Early hearing application"
 - "Amendment application"
 - "Substitution application"
-- Interim relief application
+- "Interim relief application"
 
 Notices. Neither is confirmed.
 
@@ -38,7 +38,7 @@ Pleadings and an affidavit. None of these four is confirmed.
 - "Replication to a written statement"
 - "Rejoinder to a replication"
 - "Evidence affidavit"
-- Counter affidavit
+- "Counter affidavit"
 
 Appeals. None of these four is confirmed.
 
@@ -53,7 +53,7 @@ A counter affidavit is the reply of a respondent to a writ petition. It opens wi
 
 An interim relief application asks for relief in a pending case. It carries an application, a prayer and an affidavit in support. It asks no question of its own and takes no date.
 
-A substitution application asks one more question: whether setting aside of abatement is also sought. A yes answer changes the title to Application for substitution and for setting aside abatement. The new title prints on the draft and in the Word file.
+A substitution application asks one more question: whether setting aside of abatement is also sought. A yes answer changes the title to "Application for substitution and for setting aside abatement". The new title prints on the draft and in the Word file.
 
 ## What the badge means
 
@@ -71,9 +71,9 @@ The "Check and download" stage carries a note of its own when the layout your co
 
 That note is not the badge. The badge is about the arrangement of the document type. The note is about values inside the format.
 
-## Filed under
+## "Filed under"
 
-An application, an appeal and a notice ask one question more than a petition. They ask for the provision they are filed under: the section, order or rule and the Act. The question sits in the Brief step "Questions about the case".
+An application, an appeal and a notice ask one question more than a petition. They ask for the provision they are filed under: the section, order or rule and the Act. The question sits in the "Brief" step "Questions about the case".
 
 The answer prints as a centred line under the case number in the cause title. In a notice it prints under the opening heading. The line carries the word UNDER and then your answer and the app never supplies a provision itself.
 
@@ -89,13 +89,13 @@ An appeal also asks whether it is filed after the limitation period. A yes answe
 
 ## Legal size by default
 
-A new draft for the Lucknow Bench starts on legal paper. Under "More choices" the "Paper size" choice shows "Legal" first and "A4" stays there for a draft you want on A4. The paper is fixed for the draft once the draft is made. A draft made before this change keeps the paper it had.
+A new draft for the "Lucknow Bench" starts on legal paper. Under "More choices" the "Paper size" choice shows "Legal" first and "A4" stays there for a draft you want on A4. The paper is fixed for the draft once the draft is made. A draft made before this change keeps the paper it had.
 
-## Delhi High Court
+## "Delhi High Court"
 
-A new writ petition can be made for the Lucknow Bench or for the Delhi High Court. The form shows the court choice only for a writ petition. It starts on Lucknow Bench (provisional).
+A new writ petition can be made for the "Lucknow Bench" or for the "Delhi High Court". The form shows the court choice only for a writ petition. It starts on "Lucknow Bench (provisional)".
 
-Choose Delhi High Court to make the draft with the Delhi High Court format. That format carries its own court heading and its own lines for the stay application. Its paper starts on A4. The format is a placeholder like the other unconfirmed layouts, so the badge "Not yet confirmed" stays on the draft. A saved Lucknow page set is not applied to a Delhi draft.
+Choose "Delhi High Court" to make the draft with the Delhi High Court format. That format carries its own court heading and its own lines for the stay application. Its paper starts on A4. The format is a placeholder like the other unconfirmed layouts, so the badge "Not yet confirmed" stays on the draft. A saved Lucknow page set is not applied to a Delhi draft.
 
 ## The dates a type asks for
 

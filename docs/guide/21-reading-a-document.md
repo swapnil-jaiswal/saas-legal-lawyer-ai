@@ -20,9 +20,9 @@ Each point comes with a place and a short quote: a page for a PDF, a paragraph f
 
 ## A summary with your point
 
-Under "Summary" there is an optional box that asks what your case is about: the nature of your suit or the point you need. It takes up to 300 characters. When you fill it, the summary starts with the heading Ratio for your point before Facts, Issues, Findings and Order. Without it the summary is laid out as before.
+Under "Summary" there is an optional box that asks what your case is about: the nature of your suit or the point you need. It takes up to 300 characters. When you fill it, the summary starts with the heading "Ratio for your point" before "Facts", "Issues", "Findings" and "Order". Without it the summary is laid out as before.
 
-The words in the box are masked with the rest of the document. The preview shows them under Your case (masked). If a word could be a name, or part of a name is still visible, the panel warns you as it does for the pages. Tick that you have checked it before you send. A change to the box drops the preview, so open it again before you send. If the text is too long after masking, the panel asks you to shorten it.
+The words in the box are masked with the rest of the document. The preview shows them under "Your case (masked)". If a word could be a name, or part of a name is still visible, the panel warns you as it does for the pages. Tick that you have checked it before you send. A change to the box drops the preview, so open it again before you send. If the text is too long after masking, the panel asks you to shorten it.
 
 ## What is hidden and what is not
 
@@ -38,7 +38,7 @@ A summary or a review uses one unit of the month. The allowance is 15 a month, s
 
 After a reading, you may ask follow-up questions on the same document while it is still open in the panel. The follow-ups do not use another unit of the month. They have their own count for the document, shown with the answer.
 
-When all 15 units of the month are used, Confirm stays off. A line says "All summaries and reviews for this month are used. The count starts again on the first day of next month, at half past five in the morning." Nothing is sent for a new reading. A follow-up on a document already counted stays possible as the relay allows.
+When all 15 units of the month are used, "Confirm" stays off. A line says "All summaries and reviews for this month are used. The count starts again on the first day of next month, at half past five in the morning." Nothing is sent for a new reading. A follow-up on a document already counted stays possible as the relay allows.
 
 ## What was asked and what failed
 

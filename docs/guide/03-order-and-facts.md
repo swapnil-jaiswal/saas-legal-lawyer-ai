@@ -1,6 +1,6 @@
 # Pasting the order and the facts
 
-This page is about the boxes on the Brief step "The order and the facts" (the first step after "Overview"). They hold the matter as you have it: the impugned order and the bare facts.
+This page is about the boxes on the "Brief" step "The order and the facts" (the first step after "Overview"). They hold the matter as you have it: the impugned order and the bare facts.
 
 ## The order box
 

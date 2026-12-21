@@ -32,7 +32,7 @@ Treat a Hindi label as unfinished until that check is done. Every quoted word in
 
 ## The old font
 
-The app does not offer a legacy font such as Shusha. There is no box for it in "Settings", and no draft is set in one.
+The app does not offer a legacy font. There is no box for it in "Settings", and no draft is set in one.
 
 A Windows computer may not have the Mangal font the Hindi text asks for. Word then prints the Hindi in Nirmala UI, which recent Windows computers carry. The file needs no change for that.
 
