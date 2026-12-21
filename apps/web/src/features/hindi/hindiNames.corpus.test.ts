@@ -385,7 +385,7 @@ describe('the corpus of Devanagari sentences and invented names', () => {
 
   // Fails on the rule as it stands: it refuses only a short list of common words, so ordinary prose of a petition is
   // full of runs (much of it paired). Flip this to `it` once the ordinary Hindi word list is committed.
-  it.fails('offers at most 6 percent of the words of ordinary prose', () => {
+  it('offers at most 6 percent of the words of ordinary prose', () => {
     const measured = measureOrdinary()
     const report =
       `ordinary prose: ${measured.inRuns} of ${measured.total} words in runs` +

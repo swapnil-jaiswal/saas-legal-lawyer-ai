@@ -15,7 +15,7 @@
 // 4. A missed real name is worse than an extra suggestion (the rule the Latin check states too): only the words named
 //    below are refused, and every other Devanagari word is read as part of a name.
 import { compareForm } from '@arzi/core/masking'
-import { HINDI_COMMON_WORDS, isOrdinaryHindiWord } from '@arzi/core/hindiOrdinaryWords'
+import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName } from '@arzi/core/hindiOrdinaryWords'
 
 /** A word of the everyday language of a petition: it is never part of a name. */
 const COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm))
@@ -33,7 +33,7 @@ const LONGEST_RUN = 4
 /** True when the text of a word is Devanagari letters and their marks, holds no digit (२०३१ is a year), and is not a common or ordinary word of a petition. */
 const isNameWord = (word: string): boolean =>
   DEVANAGARI_WORD.test(word) && HOLDS_DIGIT.test(word) === false && ONE_WORD.test(word) === false
-  && COMMON.has(compareForm(word)) === false && isOrdinaryHindiWord(word) === false
+  && COMMON.has(compareForm(word)) === false && (isOrdinaryHindiWord(word) === false || isOrdinaryWordAndName(word))
 
 /**
  * The runs of Devanagari words that may be names, in the order they stand in the text. A run of one word is not a
@@ -51,6 +51,8 @@ export const suggestHindiNames = (text: string): string[] => {
     const words = run
     run = []
     if (words.length < 2) return
+    // Words that are ordinary as well as names (मूल रूप) name nobody without one word that is only a name.
+    if (words.every(isOrdinaryWordAndName)) return
     const name = words.join(' ')
     const key = compareForm(name)
     if (key === '' || seen.has(key)) return

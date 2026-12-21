@@ -427,3 +427,15 @@ export const isOrdinaryHindiWord = (word: string): boolean => {
   if (typeof word !== 'string' || word === '') return false;
   return HINDI_ORDINARY_WORDS.has(foldKey(word));
 };
+
+// Ordinary words that are a first name or a surname as well (फूल चंद, मूल चंद, कुलदीप मान, शबनम जहाँ, राशि). Beside a word
+// that is not ordinary such a word is read as part of a name; a run of such words alone (मूल रूप) names nobody.
+const ALSO_A_NAME: ReadonlySet<string> = new Set(`
+मान जहाँ जहां गुप्त दर्शन मुंशी मालिक गिरी बल भारत भक्ति छोटे समुद्र सोम समीक्षा शिक्षा
+शेष शाम आकाश इच्छा क्षमा गुरु तेज देश निष्ठा नील पद्म पन्ना पूर्ण प्रतिज्ञा फूल बच्चा
+बाल बुध मंगल मित्र मुनीम मूल राशि रूप पटवारी चौकीदार माने लाभ सफलता सुविधा सुरक्षा
+`.trim().split(/\s+/u).map(foldKey));
+
+/** True when an ordinary word is a person's name too, so it may stand in a name beside another name word. */
+export const isOrdinaryWordAndName = (word: string): boolean =>
+  typeof word === 'string' && word !== '' && ALSO_A_NAME.has(foldKey(word));
