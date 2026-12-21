@@ -81,9 +81,12 @@ describe('application definitions', () => {
     }
   })
 
-  it('sides are applicant and opposite party', () => {
+  it('sides are applicant and opposite party, except the injunction application in a suit', () => {
     for (const d of APPLICATION_DEFINITIONS) {
-      expect(d.parties).toEqual([{ role: 'petitioner', label: 'Applicant' }, { role: 'respondent', label: 'Opposite party' }])
+      // Decision (injunction-app-2): an injunction is sought in a suit, so it names plaintiff and defendant.
+      expect(d.parties, d.id).toEqual(d.id === 'injunction_application'
+        ? [{ role: 'petitioner', label: 'Plaintiff' }, { role: 'respondent', label: 'Defendant' }]
+        : [{ role: 'petitioner', label: 'Applicant' }, { role: 'respondent', label: 'Opposite party' }])
     }
   })
 

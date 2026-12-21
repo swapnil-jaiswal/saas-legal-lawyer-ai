@@ -47,17 +47,22 @@ const matter = (): MatterBodyV1 => ({
   caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',
     advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
     deponent: 'Zorvan Quillfeather', place: 'Lucknow', date: '05-04-2031' },
+  docAnswers: {
+    court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
+    suit_number: 'Original Suit No. 17 of 2031',
+  },
 } as MatterBodyV1)
 
 const labels = new Map(texts.map(([key]) => [`${key}-p1`, '1']))
 
-const documentXml = async (): Promise<string> => {
+const documentXml = async (templateOverride?: CourtTemplateV1): Promise<string> => {
   let n = 0
+  const t = templateOverride ?? template()
   const doc = buildCaseDocument({
-    matter: matter(), document: ID, template: template(), usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    matter: matter(), document: ID, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
     title: 'Invented filing', labels, values: VALUES, now: NOW, newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
-  const parts = buildDocxParts(doc, template())
+  const parts = buildDocxParts(doc, t)
   const bytes = writeDocx(parts, { zip: writeZipStore })
   const raw = await readZipEntry(bytes, 'word/document.xml', async () => null)
   expect(raw).not.toBeNull()
@@ -93,5 +98,24 @@ describe('the injunction application Word file', () => {
     expect(text).toContain('Invented supporting affidavit paragraph.')
     expect(text).toContain('I, the deponent above named, do hereby verify')
     expect(text).toContain('DEPONENT')
+  })
+
+  it('prints the typed court line, no High Court heading, the suit number and the parties with their roles', async () => {
+    const t = template()
+    t.causeTitle.courtLines = ['IN THE HIGH COURT OF DELHI AT NEW DELHI']
+    t.causeTitle.caseNumberLine = 'Writ Petition No. {{case_number}}'
+    const xml = await documentXml(t)
+    const text = plain(xml)
+    const court = 'In the Court of the Civil Judge (Senior Division), Lucknow'
+    const suit = 'Original Suit No. 17 of 2031'
+    expect(text).toContain(court)
+    expect(text).toContain(suit)
+    expect(text).not.toMatch(/HIGH COURT/i)
+    expect(text).not.toContain('Writ Petition No.')
+    expect(text.indexOf(court)).toBeLessThan(text.indexOf(suit))
+    expect(text.indexOf(suit)).toBeLessThan(text.indexOf('Zorvan Quillfeather'))
+    expect(text).toContain('Plaintiff')
+    expect(text).toContain('Defendant')
+    expect(xml.split(INJUNCTION_FILED_UNDER_DEFAULT).length - 1).toBe(1)
   })
 })

@@ -15,6 +15,7 @@ import { buildPart, BLANK_DETAIL } from '../parts'
 import { resolveExportRefs } from '../exportRefs'
 import { filingChecklistFor } from '../filingChecklist'
 import { translate } from '../i18n'
+import { messageIn } from '../messages'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import type { DocTypeDefinition, DocTypeDefinition as Def } from '../doctype'
 import type { CourtTemplateV1 } from '../courtFormat'
@@ -59,6 +60,8 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',
     advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
     deponent: 'Zorvan Quillfeather', place: 'Lucknow', date: '05-04-2031' },
+  docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
+    suit_number: 'Original Suit No. 17 of 2031' },
   ...over,
 } as MatterBodyV1)
 
@@ -97,10 +100,20 @@ describe('the injunction application definition', () => {
     expect(d.dateFields).toEqual([])
   })
 
-  it('asks the pending suit, property, act restrained, ex parte order and urgency', () => {
+  it('asks the court, suit number, property, act restrained, ex parte order and urgency', () => {
     const d = def(ID)
-    expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'pending_suit', 'subject_matter',
+    // Decision (injunction-app-2): the pending-suit question is split into a typed court line and suit number,
+    // both required, because a suit is filed in a district or civil court.
+    expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'court', 'suit_number', 'subject_matter',
       'act_restrained', 'ex_parte_ad_interim', 'urgency'])
+    const court = d.questions.find((q) => q.key === 'court')
+    expect(court?.label).toBe('Court')
+    expect(court?.required).toBe(true)
+    // The neutral-placeholder test forbids the word "year", so the label says "date of filing" instead.
+    const suit = d.questions.find((q) => q.key === 'suit_number')
+    expect(suit?.label).toBe('Suit number and date of filing')
+    expect(suit?.required).toBe(true)
+    expect(d.causeTitleQuestions).toEqual({ court: 'court', suitNumber: 'suit_number' })
     expect(d.questions.find((q) => q.key === 'ex_parte_ad_interim')?.kind).toBe('yes_no')
     expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBe('urgency')
     // Only the injunction application carries a defaultAnswer.
@@ -109,6 +122,25 @@ describe('the injunction application definition', () => {
         if (definition.id !== ID) expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBeUndefined()
       }
     }
+  })
+
+  it('shows the confirmed Section 151 hint on the Filed under question in both languages', () => {
+    const q = def(ID).questions.find((one) => one.key === 'filed_under')
+    const hint = 'Section 151 is optional; it asks the court to use its inherent power.'
+    expect(q?.guidance).toBe(hint)
+    const key = `doctype.guidance.${ID}.filed_under`
+    expect(translate('en', key)).toBe(hint)
+    expect(translate('hi', key)).toMatch(/[\u0900-\u097F]/)
+    expect(translate('hi', key)).not.toBe(hint)
+  })
+
+  it('passes the gate and prints the provision without Section 151', () => {
+    const alone = 'Order XXXIX Rules 1 and 2 of the Code of Civil Procedure, 1908'
+    const m = matter({ docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
+      suit_number: 'Original Suit No. 17 of 2031', filed_under: alone } })
+    expect(filedUnderAnswer(m, def(ID))).toBe(alone)
+    expect(gateItem(gateOf(m), 'filed_under_missing')?.status).toBe('pass')
+    expect(texts(build(m))).toContain(`UNDER ${alone}`)
   })
 
   it('pre-fills Filed under from one named constant and prints the same text', () => {
@@ -123,6 +155,10 @@ describe('the injunction application definition', () => {
     expect(d.sections.map((s) => s.title)).toEqual(['Brief facts', 'Prima facie case', 'Balance of convenience',
       'Irreparable injury', 'Urgency and ex parte relief', 'Prayer', 'Affidavit in support'])
     expect(d.sections.map((s) => s.key)).toEqual(fullSectionsKeys())
+    for (const key of ['prima_facie_case', 'balance_of_convenience', 'irreparable_injury']) {
+      expect(d.sections.find((s) => s.key === key)?.blocksWhenEmpty, key).toBe(true)
+    }
+    expect(d.sections.find((s) => s.key === 'brief_facts')?.blocksWhenEmpty).toBeUndefined()
     const urgency = d.sections.find((s) => s.key === 'urgency_and_ex_parte_relief')!
     expect(urgency.required).toBe(false)
     expect(urgency.printOnlyWithText).toBe(true)
@@ -193,6 +229,21 @@ describe('defaultAnswer and the registry', () => {
       sections: sample.sections.map((s) => (s.key === 'brief_facts' ? { ...s, printOnlyWithText: 'yes' } : s)) })
     expect(badSection.ok).toBe(false)
     if (!badSection.ok) expect(badSection.errors).toContain('invalid doctype: sections.0.printOnlyWithText (not a boolean)')
+  })
+
+  it('validates blocksWhenEmpty, required questions and causeTitleQuestions as optional fields', () => {
+    const sample = def(ID)
+    const badBlocks = validateDefinition({ ...sample,
+      sections: sample.sections.map((s) => (s.key === 'prima_facie_case' ? { ...s, blocksWhenEmpty: 'yes' } : s)) })
+    expect(badBlocks.ok).toBe(false)
+    if (!badBlocks.ok) expect(badBlocks.errors).toContain('invalid doctype: sections.1.blocksWhenEmpty (not a boolean)')
+    const badRequired = validateDefinition({ ...sample,
+      questions: sample.questions.map((q) => (q.key === 'court' ? { ...q, required: 'yes' } : q)) })
+    expect(badRequired.ok).toBe(false)
+    if (!badRequired.ok) expect(badRequired.errors).toContain('invalid doctype: questions.1.required (not a boolean)')
+    const badCause = validateDefinition({ ...sample, causeTitleQuestions: { court: 'court', suitNumber: '' } })
+    expect(badCause.ok).toBe(false)
+    if (!badCause.ok) expect(badCause.errors).toContain('invalid doctype: causeTitleQuestions.suitNumber (empty)')
   })
 })
 
@@ -322,6 +373,96 @@ describe('the supporting affidavit, verification and the download gate', () => {
       application_affidavit: sec('application_affidavit', [para('aa1', 'Invented affidavit paragraph.')]),
     }, interview: [{ key: 'filed_under', answer: 'Invented provision', notApplicable: false, answeredAt: NOW }] })
     expect(headings(build(interimMatter, 'interim_relief_application'))).not.toContain('Application for temporary injunction')
+  })
+})
+
+describe('the three necessary conditions and the court heading', () => {
+  const conditions = [
+    ['prima_facie_case', 'Prima facie case'],
+    ['balance_of_convenience', 'Balance of convenience'],
+    ['irreparable_injury', 'Irreparable injury'],
+  ] as const
+
+  it.each(conditions)('blocks the download when %s is empty, spaces or blank paragraphs only', (key, title) => {
+    for (const paragraphs of [[], [para('empty', '')], [para('spaces', '   ')], [para('one', ' \t '), para('two', '')]] as Paragraph[][]) {
+      const m = matter({ sections: fullSections({ [key]: sec(key, paragraphs) }) })
+      const g = gateOf(m)
+      expect(g.canExport).toBe(false)
+      expect(gateItem(g, 'sections_missing')?.status).toBe('block')
+      expect(gateItem(g, 'sections_missing')?.detail).toContain(title)
+      expect(g.blockedBy).toContain('sections_missing')
+    }
+    expect(messageIn('en', 'sections_missing').length).toBeGreaterThan(20)
+    expect(messageIn('hi', 'sections_missing')).toMatch(/[\u0900-\u097F]/)
+  })
+
+  it('blocks when two are missing and names both headings, then passes when all three have text', () => {
+    const two = matter({ sections: fullSections({
+      prima_facie_case: sec('prima_facie_case', [para('p1', '  ')]),
+      balance_of_convenience: sec('balance_of_convenience', []),
+    }) })
+    const g = gateOf(two)
+    expect(g.canExport).toBe(false)
+    expect(gateItem(g, 'sections_missing')?.status).toBe('block')
+    expect(gateItem(g, 'sections_missing')?.detail).toEqual(['Prima facie case', 'Balance of convenience'])
+    const all = gateOf(matter())
+    expect(gateItem(all, 'sections_missing')?.status).toBe('pass')
+    expect(gateItem(all, 'sections_missing')?.detail).toEqual([])
+    expect(all.canExport).toBe(true)
+  })
+
+  it('no other document type gains a blocking condition', () => {
+    for (const definition of ALL_DEFINITIONS) {
+      if (definition.id === ID) continue
+      for (const section of definition.sections) {
+        expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()
+      }
+    }
+    // A petition with every section empty still only warns on sections_missing, exactly as before.
+    const petition = gateOf({ ...emptyMatter(), docTypeId: 'petition' } as MatterBodyV1, 'petition')
+    expect(gateItem(petition, 'sections_missing')?.status).toBe('warn')
+  })
+
+  it('prints the typed court line in place of the template court heading, then the suit number and parties', () => {
+    const court = 'In the Court of the Civil Judge (Senior Division), Lucknow'
+    const suit = 'Original Suit No. 17 of 2031'
+    const doc = build(matter({ docAnswers: { court, suit_number: suit } }))
+    const lines = texts(doc)
+    const at = (text: string): number => lines.indexOf(text)
+    const after = (name: string): number => lines.findIndex((line) => line.includes(name))
+    expect(at(court)).toBeGreaterThanOrEqual(0)
+    expect(at(suit)).toBeGreaterThan(at(court))
+    expect(after('Zorvan Quillfeather')).toBeGreaterThan(at(suit))
+    expect(after('Mirel Tandakar')).toBeGreaterThan(at(suit))
+    expect(lines).toContain('Plaintiff')
+    expect(lines).toContain('Defendant')
+    expect(lines.some((text) => /HIGH COURT/i.test(text))).toBe(false)
+    expect(lines.some((text) => text === 'Invented Court')).toBe(false)
+  })
+
+  it('blocks the download with a clear message when the court or suit number is empty or only spaces', () => {
+    const court = 'In the Court of the Civil Judge (Senior Division), Lucknow'
+    const suit = 'Original Suit No. 17 of 2031'
+    for (const [answers, missing] of [
+      [{ court: '   ', suit_number: suit }, 'Court'],
+      [{ court, suit_number: '' }, 'Suit number and date of filing'],
+      [{ court: '', suit_number: '   ' }, ['Court', 'Suit number and date of filing']],
+    ] as const) {
+      const g = gateOf(matter({ docAnswers: answers }))
+      expect(g.canExport).toBe(false)
+      expect(gateItem(g, 'required_answer_missing')?.status).toBe('block')
+      expect(gateItem(g, 'required_answer_missing')?.detail).toEqual(Array.isArray(missing) ? missing : [missing])
+      expect(g.blockedBy).toContain('required_answer_missing')
+    }
+    expect(messageIn('en', 'required_answer_missing').length).toBeGreaterThan(20)
+    expect(messageIn('hi', 'required_answer_missing')).toMatch(/[\u0900-\u097F]/)
+  })
+
+  it('offers plaintiff and defendant as the party roles of this document type', () => {
+    expect(def(ID).parties).toEqual([
+      { role: 'petitioner', label: 'Plaintiff' },
+      { role: 'respondent', label: 'Defendant' },
+    ])
   })
 })
 

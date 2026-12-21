@@ -23,13 +23,14 @@ import type { PrintedText } from './printedTexts';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
+import { docAnswerOf } from './docAnswers';
 import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
@@ -404,6 +405,19 @@ function tokenPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTempl
   return places;
 }
 
+// A text question the document type marks required that holds no answer yet. The detail names the question's own
+// label, never matter text.
+function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinition | null): string[] {
+  if (definition === null) return [];
+  return definition.questions
+    .filter((question) => question.required === true)
+    .filter((question) => {
+      const value = docAnswerOf(m.docAnswers, question.key);
+      return value === undefined || (typeof value === 'string' && value.trim() === '');
+    })
+    .map((question) => question.label);
+}
+
 // What each placeholder prints as, and what the advocate can do about it. The words are fixed phrases: never a value
 // from the matter and never a name.
 const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
@@ -529,6 +543,17 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     ...(definition === null ? [] : unclosedAffidavitTitles(input.matter, definition))])];
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
+  const requiredAnswers = requiredQuestionGaps(input.matter, definition);
+  const sectionDefs = definition === null ? [] : definition.sections;
+  const sectionById = new Map(sectionDefs.map((section) => [section.key, section]));
+  // A section marked blocksWhenEmpty stops the download while it holds no text; its heading is named in the detail,
+  // never its key. Every other required section keeps the advisory warning and the key it always reported.
+  const blockingSections = sectionDefs.filter((section) =>
+    section.blocksWhenEmpty === true && unstored.includes(section.key));
+  const sectionsDetail = unstored.map((key) => {
+    const section = sectionById.get(key);
+    return section?.blocksWhenEmpty === true ? section.title : key;
+  });
   const verifications = verificationGaps(input.matter, document, definition, input.template);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
   // screen. The detail says where each citation stands, in the words the panel shows. A citation the advocate checked
@@ -569,11 +594,16 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',
       detail: filedUnderMissing ? [FILED_UNDER_DETAIL] : [] },
+    // A required answer of this document type is empty: the file would carry a blank where the advocate must state
+    // it. The detail names the questions by their own labels, never matter text.
+    required_answer_missing: { status: requiredAnswers.length > 0 ? 'block' : 'pass', detail: requiredAnswers },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
-    // What is missing is said before the download: the file can still be written, it just says so.
-    sections_missing: { status: unstored.length > 0 ? 'warn' : 'pass', detail: unstored },
+    // What is missing is said before the download: the file can still be written, it just says so. A section marked
+    // blocksWhenEmpty stops the download instead, and its heading is named in the detail.
+    sections_missing: { status: blockingSections.length > 0 ? 'block' : unstored.length > 0 ? 'warn' : 'pass',
+      detail: sectionsDetail },
     // An affidavit or a verified text with text in it and no verification printed: the file would be signed by no one.
     // Blocks, and the detail names the document only.
     verification_missing: { status: verifications.length > 0 ? 'block' : 'pass', detail: verifications },

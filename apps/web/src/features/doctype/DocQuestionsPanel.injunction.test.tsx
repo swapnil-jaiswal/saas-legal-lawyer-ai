@@ -36,12 +36,34 @@ describe('the injunction application questions', () => {
     expect(screen.getByText('Is an ex parte ad interim order sought?')).toBeTruthy()
     expect(screen.getByRole('radio', { name: 'Yes' })).toBeTruthy()
     expect(screen.getByRole('radio', { name: 'No' })).toBeTruthy()
-    expect(screen.getByRole('note').textContent).toContain('proviso to Rule 3')
+    // The Filed under hint and the Rule 3 reminder are both shown as notes beside their questions.
+    expect(screen.getAllByRole('note').some((note) => note.textContent?.includes('proviso to Rule 3'))).toBe(true)
+  })
+
+  it('shows the Section 151 hint under the Filed under box in English and Hindi', () => {
+    const hint = 'Section 151 is optional; it asks the court to use its inherent power.'
+    const { unmount } = render(<DocQuestionsPanel definition={definition} answers={{}} onChange={noop} />)
+    const box = screen.getByLabelText(LABEL)
+    const field = box.closest('div') as HTMLElement
+    expect(field.textContent).toContain(hint)
+    unmount()
+    render(<UiLangProvider value="hi"><DocQuestionsPanel definition={definition} answers={{}} onChange={noop} /></UiLangProvider>)
+    const hindi = translate('hi', 'doctype.guidance.injunction_application.filed_under')
+    expect(hindi).toMatch(/[\u0900-\u097F]/)
+    const hindiBox = screen.getByLabelText(translate('hi', 'doctype.question.filed_under'))
+    expect((hindiBox.closest('div') as HTMLElement).textContent).toContain(hindi)
   })
 
   it('shows the reminder in Hindi on a Hindi screen', () => {
     render(<UiLangProvider value="hi"><DocQuestionsPanel definition={definition} answers={{}} onChange={noop} /></UiLangProvider>)
-    expect(screen.getByRole('note').textContent).toBe(
-      translate('hi', 'doctype.guidance.injunction_application.ex_parte_ad_interim'))
+    expect(screen.getAllByRole('note').some((note) =>
+      note.textContent === translate('hi', 'doctype.guidance.injunction_application.ex_parte_ad_interim'))).toBe(true)
+  })
+
+  it('asks for the court and suit number as two required questions', () => {
+    render(<DocQuestionsPanel definition={definition} answers={{}} onChange={noop} />)
+    expect(screen.getByLabelText('Court')).toBeTruthy()
+    expect(screen.getByLabelText('Suit number and date of filing')).toBeTruthy()
+    expect(screen.queryByLabelText('Which suit is pending? (court, suit number and the date it was filed)')).toBeNull()
   })
 })

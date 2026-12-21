@@ -32,6 +32,8 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   placeholder_left: 'export_panel.places.placeholder_left',
   dates_not_printed: 'export_panel.places.dates_not_printed',
   sworn_basis: 'export_panel.places.sworn_basis',
+  sections_missing: 'export_panel.places.sections_missing',
+  required_answer_missing: 'export_panel.places.required_answer_missing',
 };
 
 /** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
@@ -77,6 +79,16 @@ const DATE_WORD_KEY: ReadonlyMap<string, string> = new Map(
     definition.dateFields.map((field) => [field.label, `doctype.date.${field.key}`] as const)),
 );
 
+/** The catalogue key of each document-type question, by its definition label, so a Hindi check reads it in Hindi. */
+const QUESTION_WORD_KEY: ReadonlyMap<string, string> = new Map(
+  ALL_DEFINITIONS.flatMap((definition) =>
+    definition.questions.flatMap((question) => {
+      const typed = `doctype.question.${definition.id}.${question.key}`;
+      const key = Object.hasOwn(UI_CATALOGUE, typed) ? typed : `doctype.question.${question.key}`;
+      return Object.hasOwn(UI_CATALOGUE, key) ? [[question.label, key] as const] : [];
+    })),
+);
+
 /** A party whose role is not printed on the file: the gate reports the count, the screen counts it in its own words. */
 const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whose role is not printed)$/;
 
@@ -101,6 +113,8 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   if (key !== undefined) return t(key);
   const dateKey = DATE_WORD_KEY.get(label);
   if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
+  const questionKey = QUESTION_WORD_KEY.get(label);
+  if (questionKey !== undefined) return t(questionKey);
   // A sworn_basis detail names a section by its title: the heading reads in the reader's words, as on the card.
   const titleKey = sectionTitleKey(label);
   return Object.hasOwn(UI_CATALOGUE, titleKey) ? t(titleKey) : label;
@@ -174,6 +188,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   dates_unconfirmed: 'entry',
   annexures: 'export',
   impugned_order_missing: 'entry',
+  required_answer_missing: 'sections',
   party_role_missing: 'entry',
 };
 

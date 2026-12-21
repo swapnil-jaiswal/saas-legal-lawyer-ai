@@ -21,7 +21,7 @@ import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
-import { documentTitleFor, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -281,6 +281,28 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
     ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
 
+  // A document type whose answers print as a district or civil court line and suit number: the template's court
+  // heading and case-number line are not printed for it. Every other type leaves these absent and prints as before.
+  const causeTitleQuestions = definition.causeTitleQuestions;
+  const typedAnswer = (key: string): string => {
+    const value = docAnswerOf(m.docAnswers, key);
+    return typeof value === 'string' && value.trim() !== '' ? value.trim() : BLANK_DETAIL;
+  };
+  const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
+    definition.parties.find((side) => side.role === role)?.label;
+  const causeTitleContext = causeTitleQuestions === undefined ? {} : {
+    causeTitleLines: {
+      court: typedAnswer(causeTitleQuestions.court),
+      suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
+    },
+    partyLabels: {
+      petitioner: labelForRole('petitioner') ?? '',
+      respondent: labelForRole('respondent') ?? '',
+      ...(labelForRole('proforma_respondent') === undefined
+        ? {} : { proforma: labelForRole('proforma_respondent') as string }),
+    },
+  };
+
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
   // prints its paragraph numbers in Devanagari, an English draft and every version 1 matter keep the digits the labels
   // already hold. The language alone never decides, and a change of the settings never reaches a draft already made.
@@ -374,7 +396,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text, with every warning the part raised kept. One route for every part, so the lines set inside a drafted section
   // cannot be printed by a looser rule than the parts that stand alone.
   const partBlocks = (part: StandardPartId): DocBlock[] => {
-    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine }, i.newId);
+    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine,
+      ...causeTitleContext }, i.newId);
     warnings.push(...out.warnings);
     return out.blocks.map(blockReferenced);
   };

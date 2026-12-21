@@ -198,9 +198,17 @@ export const doctypeWords: UiCatalogue = {
     en: 'What interim relief is sought?',
     hi: 'क्या अंतरिम राहत माँगी गई है? (What interim relief is sought?)',
   },
-  'doctype.question.pending_suit': {
-    en: 'Which suit is pending? (court, suit number and the date it was filed)',
-    hi: 'कौन सा वाद लंबित है? (न्यायालय, वाद संख्या और दायर करने की तिथि) (Which suit is pending? (court, suit number and the date it was filed))',
+  'doctype.question.injunction_application.court': {
+    en: 'Court',
+    hi: 'न्यायालय (Court)',
+  },
+  'doctype.question.injunction_application.suit_number': {
+    en: 'Suit number and date of filing',
+    hi: 'वाद संख्या और दाख़िला तिथि (Suit number and date of filing)',
+  },
+  'doctype.guidance.injunction_application.filed_under': {
+    en: 'Section 151 is optional; it asks the court to use its inherent power.',
+    hi: 'धारा 151 वैकल्पिक है; यह न्यायालय से उसकी अंतर्निहित शक्ति का प्रयोग करने को कहती है। (Section 151 is optional; it asks the court to use its inherent power.)',
   },
   'doctype.question.subject_matter': {
     en: 'What is the property or subject matter?',
