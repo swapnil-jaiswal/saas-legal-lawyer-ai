@@ -191,4 +191,39 @@ describe('MoreRequests', () => {
     expect(screen.queryByText('advocate@example.com')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
   });
+
+  it('lets a second row be answered while the first is on its way, and leaves its question open', async () => {
+    let finish: () => void = () => {};
+    const onRenew = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const { onDecline } = renderIt({ rows: [first, second], onRenew });
+    await userEvent.click(screen.getByRole('button', { name: `Renew for ${first.email}` }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, renew' }));
+    await userEvent.click(screen.getByRole('button', { name: `Not now for ${second.email}` }));
+    finish();
+    await waitFor(() => { expect(screen.getByRole('button', { name: `Renew for ${first.email}` })).toBeEnabled(); });
+    expect(screen.getByRole('dialog', { name: `Confirm not now for ${second.email}` })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, not now' }));
+    expect(onDecline).toHaveBeenCalledWith(second.email);
+  });
+
+  it('sends for the second row while the first is still on its way', async () => {
+    const onRenew = vi.fn(() => new Promise<void>(() => {}));
+    renderIt({ rows: [first, second], onRenew });
+    for (const row of [first, second]) {
+      await userEvent.click(screen.getByRole('button', { name: `Renew for ${row.email}` }));
+      await userEvent.click(screen.getByRole('button', { name: 'Yes, renew' }));
+    }
+    expect(onRenew.mock.calls).toEqual([[first.email], [second.email]]);
+  });
+
+  it('keeps the question open after a failed answer so that it can be given again', async () => {
+    const onRenew = vi.fn().mockRejectedValueOnce(new Error('no')).mockResolvedValue(undefined);
+    renderIt({ onRenew });
+    await userEvent.click(screen.getByRole('button', { name: `Renew for ${first.email}` }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, renew' }));
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Yes, renew' })).toBeEnabled(); });
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, renew' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    expect(onRenew).toHaveBeenCalledTimes(2);
+  });
 });

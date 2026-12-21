@@ -38,8 +38,11 @@ const declineQuestion = (email: string): string => `Say not now to ${email}?`;
 
 export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, onRenew, onDecline }) => {
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [sending, setSending] = useState<string | null>(null);
-  const sendingRef = useRef<string | null>(null);
+  // The rows whose answer is on its way: each row is locked for itself, never the others.
+  const [sending, setSending] = useState<readonly string[]>([]);
+  const sendingRef = useRef(new Set<string>());
+  const askingRef = useRef<Asking | null>(null);
+  askingRef.current = asking;
   const confirmRef = useRef<HTMLButtonElement>(null);
   const returnRef = useRef<HTMLElement | null>(null);
 
@@ -69,18 +72,22 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
   };
 
   const send = async (email: string, action: Action): Promise<void> => {
-    if (sendingRef.current !== null) return;
+    if (sendingRef.current.has(email)) return;
     if (busyEmail !== null && busyEmail === email) return;
-    sendingRef.current = email;
-    setSending(email);
+    sendingRef.current.add(email);
+    setSending([...sendingRef.current]);
     try {
       if (action === 'renew') await onRenew(email);
       else await onDecline(email);
+    } catch {
+      // The parent says why in `error`; the question stays open so the answer can be given again.
+      return;
     } finally {
-      sendingRef.current = null;
-      setSending(null);
+      sendingRef.current.delete(email);
+      setSending([...sendingRef.current]);
     }
-    close();
+    // Only this row's own question closes: another may have been opened meanwhile.
+    if (askingRef.current?.email === email) close();
   };
 
   const headingId = 'admin-more-requests-title';
@@ -96,7 +103,7 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
       ) : null}
       <ul className="admin-more-requests__list">
         {rows.map((row) => {
-          const busy = sending !== null && sending === row.email
+          const busy = sending.includes(row.email)
             || busyEmail !== null && busyEmail === row.email;
           const ask = asking !== null && asking.email === row.email ? asking : null;
           return (
