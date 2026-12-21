@@ -79,9 +79,10 @@ export interface NavHistoryHandle {
 
 /**
  * A move returnToShown undid: how far it went, the address it reached and the position of that entry in the trail.
- * goAgain goes back to `pos`; `delta` says only how far the undone move went.
+ * goAgain goes back to `pos`; `delta` says only how far the undone move went. `sheet` is set when that entry was a
+ * closed sheet's own entry, which shares its page's address and position one step after it.
  */
-export interface ReplayTarget { readonly delta: number; readonly hash: string; readonly pos: number }
+export interface ReplayTarget { readonly delta: number; readonly hash: string; readonly pos: number; readonly sheet?: true }
 
 // Each entry this hook pushes carries its position in the history state; the page's first entry (no state) is 0. A
 // refused move can then go back exactly as many entries as it came, instead of overwriting the one it reached.
@@ -226,12 +227,16 @@ export const pushSheetEntry = (onBack: () => void): (() => void) => {
 /**
  * Keeps the address in step with the place shown: a new place pushes one history entry (the first one replaces), and
  * Back or Forward calls onPlace with the place of that entry. Same place twice pushes nothing.
+ * `holding` answers whether a question holds the place shown (review 27): Forward onto the entry a closed sheet left,
+ * which names the place still shown, is then handed to onPlace too, so the app's guard sees it and refuses it, instead
+ * of the hook dropping it as no move.
  */
 export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => void,
-  views: readonly string[], tabs: readonly string[]): NavHistoryHandle => {
+  views: readonly string[], tabs: readonly string[], holding?: () => boolean): NavHistoryHandle => {
   // The caller may make onPlace, views or tabs anew on every render; keep the latest in refs so that the listener is
   // attached once and no effect re-runs on their identity.
   const onPlaceRef = useRef(onPlace);
+  const holdingRef = useRef(holding);
   const viewsRef = useRef(views);
   const tabsRef = useRef(tabs);
   const lastHashRef = useRef<string | null>(null);
@@ -262,7 +267,8 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     const waiting = settleRef.current;
     settleRef.current = null;
     if (waiting === null) return;
-    waiting.resolve(popped && posRef.current === waiting.pos && window.location.hash === waiting.hash);
+    waiting.resolve(popped && posRef.current === waiting.pos && window.location.hash === waiting.hash
+      && isSheetEntry(window.history.state) === waiting.sheet);
   };
   const expectPop = (at: number): void => {
     ignorePopRef.current = at;
@@ -275,11 +281,17 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   };
   // The move returnToShown undid: how far it went and the address it reached, for goAgain.
   const undoneRef = useRef<ReplayTarget | null>(null);
-  const settleRef = useRef<{ resolve: (arrived: boolean) => void; pos: number; hash: string } | null>(null);
+  const settleRef = useRef<{ resolve: (arrived: boolean) => void; pos: number; hash: string; sheet: boolean } | null>(null);
   const currentPos = (): number => {
     if (posRef.current === null) posRef.current = posOf(window.history.state);
     return posRef.current;
   };
+  // A sheet's entry shares the position of the page it stands on and sits one step after it (a new place written over
+  // it takes the next position), so on a sheet's entry the browser stands one step further than its position says.
+  // Every step the hook asks of the browser is counted this way, so the entry a closed sheet left can never make a
+  // replay stop one entry short (review 27).
+  const stepsTo = (pos: number, sheet: boolean): number =>
+    pos + (sheet ? 1 : 0) - (currentPos() + (isSheetEntry(window.history.state) ? 1 : 0));
   const placeRef = useRef(place);
   placeRef.current = place;
   const handleRef = useRef<NavHistoryHandle | null>(null);
@@ -319,12 +331,16 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
         } catch {
           return null;
         }
-        const undone: ReplayTarget = { delta: here - shown, hash: window.location.hash, pos: here };
+        // The browser may stand on a closed sheet's entry (one step after its page): that entry is the one undone.
+        const onSheet = isSheetEntry(window.history.state);
+        const undone: ReplayTarget = onSheet
+          ? { delta: here - shown, hash: window.location.hash, pos: here, sheet: true }
+          : { delta: here - shown, hash: window.location.hash, pos: here };
         if (!keepReplay) undoneRef.current = undone;
         expectPop(shown);
         lastHashRef.current = hash;
         firstHashRef.current = null;
-        window.history.go(shown - here);
+        window.history.go(stepsTo(shown, false));
         return undone;
       },
       goAgain: (target) => {
@@ -333,11 +349,15 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
         if (undone === null) return Promise.resolve(true);
         // The captured entry by its own position: a step count taken from wherever the browser is now would land
         // elsewhere once another move has shifted it (review 25).
-        const step = undone.pos - currentPos();
-        if (step === 0) return Promise.resolve(window.location.hash === undone.hash);
+        // A closed sheet's entry counts as one step of its own, on either side (review 27).
+        const sheet = undone.sheet === true;
+        const step = stepsTo(undone.pos, sheet);
+        if (step === 0) {
+          return Promise.resolve(window.location.hash === undone.hash && isSheetEntry(window.history.state) === sheet);
+        }
         return new Promise<boolean>((resolve) => {
           settle();
-          settleRef.current = { resolve, pos: undone.pos, hash: undone.hash };
+          settleRef.current = { resolve, pos: undone.pos, hash: undone.hash, sheet };
           expectPop(undone.pos);
           lastHashRef.current = undone.hash;
           firstHashRef.current = null;
@@ -349,6 +369,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
 
   useEffect(() => {
     onPlaceRef.current = onPlace;
+    holdingRef.current = holding;
     viewsRef.current = views;
     tabsRef.current = tabs;
   });
@@ -461,8 +482,13 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       } catch {
         return;
       }
-      // Forward onto the entry a closed sheet left, at the place still shown: nothing moves.
-      if (isSheetEntry(window.history.state) && hash === lastHashRef.current) return;
+      // Forward onto the entry a closed sheet left, at the place still shown: nothing moves. While a question holds the
+      // place, the app is told all the same (review 27): its guard refuses the move, and the question's own replay
+      // then counts from this entry.
+      if (isSheetEntry(window.history.state) && hash === lastHashRef.current) {
+        if (holdingRef.current?.() === true) onPlaceRef.current(parsed);
+        return;
+      }
       // Remember the entry we are now on so the effect above does not push it again.
       firstHashRef.current = null;
       lastHashRef.current = hash;

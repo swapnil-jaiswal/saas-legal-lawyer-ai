@@ -9,4 +9,10 @@ describe('design_p words', () => {
       hi: 'यह कैसे काम करता है',
     })
   })
+
+  it('names the Reading | Edit switch group "Draft view" in English and Hindi, apart from its buttons', () => {
+    expect(designPWords['design_p.draft_view']).toEqual({ en: 'Draft view', hi: 'ड्राफ़्ट का रूप' })
+    expect(designPWords['design_p.reading']).toEqual({ en: 'Reading', hi: 'पढ़ना' })
+    expect(designPWords['design_p.edit']).toEqual({ en: 'Edit', hi: 'संपादन' })
+  })
 })

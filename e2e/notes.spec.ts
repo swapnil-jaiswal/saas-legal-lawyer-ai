@@ -76,7 +76,8 @@ test('a note before the download is read, left, remembered and linked to its pla
   await page.waitForTimeout(1000)
   await page.reload()
   await signIn(page)
-  await reopenDraft(page, title)
+  // The Drafts row resumes the stage the draft was left on.
+  await reopenDraft(page, title, 'Check and download')
   await openTab(page, 'Export')
   const folded = page.getByRole('button', { name: 'Show the notes you left (1)' })
   await expect(folded).toBeVisible()

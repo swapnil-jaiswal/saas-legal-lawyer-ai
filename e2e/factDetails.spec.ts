@@ -117,7 +117,8 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
   await expect.poll(() => setDraftedFacts(page, title, `${BARE_FACTS} The land is in village ${OTHER_VILLAGE}.`),
     { timeout: 20_000 }).toBe(true);
   await reloadSignedIn(page);
-  await reopenDraft(page, title);
+  // The Drafts row resumes the stage the draft was left on.
+  await reopenDraft(page, title, 'Draft');
   await openTab(page, 'Sections');
   await openCards(page);
 
@@ -142,7 +143,8 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
 
   // The choice is the draft's own: it survives a reload, and "Show them again" undoes it.
   await reloadSignedIn(page);
-  await reopenDraft(page, title);
+  // The Drafts row resumes the stage the draft was left on.
+  await reopenDraft(page, title, 'Draft');
   await openTab(page, 'Sections');
   await openCards(page);
   const again = page.getByRole('region', { name: HEADING });

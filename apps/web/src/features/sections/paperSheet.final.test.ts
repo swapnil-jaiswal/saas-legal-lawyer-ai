@@ -29,8 +29,11 @@ describe('the reading view on a laptop (item 11)', () => {
   it('widens the laptop sheet to 828 px so both edges meet the header, and keeps the phone/narrow sheet at 760', () => {
     expect(ruleOf(css, '.paper-sheet')).toMatch(/max-width: 760px;/);
     expect(ruleOf(css, ".paper-sheet-layout[data-wide='true'] .paper-sheet")).toMatch(/max-width: 828px;/);
-    // 220 + 24 + 828 = the header's column (1120 less 24 px a side).
-    expect(220 + 24 + 828).toBe(1120 - 2 * 24);
+    // 220 + 24 + 828 = the header's column, read from the layout's own rule (1120 less 24 px a side).
+    const main = /\.app-layout__main\s*\{[^}]*max-width:\s*(\d+)px/.exec(read('ui/layout.css'));
+    expect(main, '.app-layout__main declares its max-width').not.toBeNull();
+    expect(Number(main?.[1])).toBeGreaterThan(0);
+    expect(220 + 24 + 828).toBe(Number(main?.[1]) - 2 * 24);
   });
 
   it('gives the laptop outline the white card ground', () => {
@@ -83,6 +86,10 @@ describe('the reading view on a phone (item 4)', () => {
     const area = designPWords as Record<string, { en: string; hi: string }>;
     expect(area['design_p.reading']).toEqual({ en: 'Reading', hi: 'पढ़ना' });
     expect(area['design_p.edit']).toEqual({ en: 'Edit', hi: 'संपादन' });
+    // The switch's group name (review 28): its own words, not the first button's name again.
+    expect(area['design_p.draft_view']).toEqual({ en: 'Draft view', hi: 'ड्राफ़्ट का रूप' });
+    // Never the reading button's own words.
+    expect(area['design_p.draft_view']?.hi).not.toBe('पढ़ने का रूप');
   });
 });
 

@@ -51,8 +51,14 @@ export function useDueDatesPending(scope: string, send: Send | undefined): DueDa
   const [failure, setFailure] = useState<{ id: string; count: number } | null>(null);
   const failures = useRef(0);
   // One write at a time, in the order typed, so a slower earlier write never lands over a later one. Each carries
-  // everything typed in that draft's sheet so far, so a later write that is stored also stores one that failed.
+  // the fields of that draft's sheet that are not yet known to be stored, so a later write that is stored also
+  // stores one that failed, and a field whose save was acknowledged is never sent again by a later change of another
+  // field (which would write its old value back over a newer one saved from another tab).
   const writes = useRef<{ busy: boolean; queue: string[]; current: string | null }>({ busy: false, queue: [], current: null });
+  // The fields on their way or waiting their turn, per draft, each with the number of the change that set it: a
+  // value set again while the earlier write is on its way is not cleared when that write comes back stored.
+  const outgoing = useRef<Record<string, { patch: DraftDatesPatch; seqs: Record<string, number> }>>({});
+  const nextSeq = useRef(0);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const sendRef = useRef(send);
@@ -83,14 +89,33 @@ export function useDueDatesPending(scope: string, send: Send | undefined): DueDa
     delete rest[key];
     setTypedNow(rest);
   }, [setTypedNow]);
+  // A write came back stored: the fields it carried are acknowledged and leave the outgoing queue, unless they were
+  // typed again while it was on its way. The values typed stay on screen (typedRef) until the sheet closes.
+  const acknowledge = useCallback((key: string, sent: DraftDatesPatch, sentSeqs: Record<string, number>): void => {
+    const queued = outgoing.current[key];
+    if (queued === undefined) return;
+    const patch: Record<string, unknown> = { ...queued.patch };
+    const seqs: Record<string, number> = { ...queued.seqs };
+    for (const field of Object.keys(sent)) {
+      if (seqs[field] !== sentSeqs[field]) continue;
+      delete patch[field];
+      delete seqs[field];
+    }
+    const rest = { ...outgoing.current };
+    if (Object.keys(patch).length === 0) delete rest[key];
+    else rest[key] = { patch: patch as DraftDatesPatch, seqs };
+    outgoing.current = rest;
+  }, []);
 
   const drain = useCallback(async (): Promise<void> => {
     const line = writes.current;
     line.busy = true;
     for (let key = line.queue.shift(); key !== undefined; key = line.queue.shift()) {
-      const patch = typedRef.current[key];
+      const queued = outgoing.current[key];
+      const patch = queued?.patch;
       const writer = sendRef.current;
-      if (patch === undefined || writer === undefined) continue;
+      if (queued === undefined || patch === undefined || Object.keys(patch).length === 0 || writer === undefined) continue;
+      const sentSeqs = { ...queued.seqs };
       const [keyScope = '', id = ''] = key.split('\u0000');
       let stored: boolean;
       line.current = key;
@@ -115,6 +140,7 @@ export function useDueDatesPending(scope: string, send: Send | undefined): DueDa
         if (keyScope === scopeRef.current) setFailure({ id, count: failures.current });
         continue;
       }
+      acknowledge(key, patch, sentSeqs);
       if (line.queue.includes(key)) continue;
       setFailedNow(failedRef.current.filter((one) => one !== key));
       if (openRef.current === key) setSaved(id);
@@ -122,11 +148,22 @@ export function useDueDatesPending(scope: string, send: Send | undefined): DueDa
     }
     line.busy = false;
     if (alive.current) showWriting();
-  }, [forget, setFailedNow, showWriting]);
+  }, [acknowledge, forget, setFailedNow, showWriting]);
 
   const write = useCallback((id: string, patch: DraftDatesPatch): void => {
     const key = keyOf(scopeRef.current, id);
     setTypedNow({ ...typedRef.current, [key]: { ...typedRef.current[key], ...patch } });
+    // Only the fields passed now join the fields still unacknowledged; a field already stored is left out, so this
+    // write never sends an old date again.
+    const queued = outgoing.current[key] ?? { patch: {}, seqs: {} };
+    const nextPatch: Record<string, unknown> = { ...queued.patch };
+    const nextSeqs: Record<string, number> = { ...queued.seqs };
+    for (const field of Object.keys(patch)) {
+      nextSeq.current += 1;
+      nextPatch[field] = (patch as Record<string, unknown>)[field];
+      nextSeqs[field] = nextSeq.current;
+    }
+    outgoing.current = { ...outgoing.current, [key]: { patch: nextPatch as DraftDatesPatch, seqs: nextSeqs } };
     setSaved(null);
     const line = writes.current;
     if (!line.queue.includes(key)) line.queue.push(key);
@@ -154,6 +191,9 @@ export function useDueDatesPending(scope: string, send: Send | undefined): DueDa
     // or bring the failure back with nothing typed behind it. Wait until it comes back.
     if (line.current === key) return false;
     line.queue = line.queue.filter((one) => one !== key);
+    const rest = { ...outgoing.current };
+    delete rest[key];
+    outgoing.current = rest;
     showWriting();
     forget(key);
     setFailedNow(failedRef.current.filter((one) => one !== key));

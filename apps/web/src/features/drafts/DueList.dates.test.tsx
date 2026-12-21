@@ -410,3 +410,50 @@ describe('Due Dates: Discard waits for a Try again still on its way', () => {
     expect(noteBox(screen.getByRole('dialog'))).toHaveValue(NOTE);
   });
 });
+
+// With the Dates sheet open, save 24 December, another tab saves 25 December, then toggle Urgent in the first sheet.
+// The toggle sends Urgent alone: the stored 25 December stays, and nothing else in the list changes.
+describe('Due Dates: a stored date is not written back over a newer one saved from another tab', () => {
+  const elsewhere: { change: (id: string, patch: Partial<DraftMeta>) => void } = { change: () => undefined };
+  const TwoTabs = ({ write }: { write: Write }) => {
+    const [rows, setRows] = useState<readonly DraftMeta[]>(START);
+    elsewhere.change = (id, patch) => setRows((before) => before.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+    const update = async (id: string, patch: DraftDatesPatch): Promise<boolean> => {
+      const stored = await write(id, patch);
+      if (stored) setRows((before) => before.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+      return stored;
+    };
+    return (
+      <>
+        <DueList items={[...rows]} today={TODAY} onOpen={noOpen} onUpdateMeta={update} statuses={STATUSES} />
+        <output data-testid="stored">
+          {rows.map((row) => `${row.id}:${row.dueDate ?? ''}:${row.urgent ? 'urgent' : 'plain'}`).join('|')}
+        </output>
+      </>
+    );
+  };
+
+  it('keeps 25 December and sends only Urgent when Urgent is toggled', async () => {
+    const write = vi.fn<Write>(async () => true);
+    render(<TwoTabs write={write} />);
+    const row = screen.getByRole('button', { name: 'Invented dated plea' }).closest('li')!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Change dates' }));
+    const sheet = screen.getByRole('dialog', { name: 'Dates: Invented dated plea' });
+    fireEvent.change(within(sheet).getByLabelText(/^Due date/), { target: { value: '2026-12-24' } });
+    await waitFor(() => expect(write).toHaveBeenCalledWith('d1', { dueDate: '2026-12-24' }));
+    await waitFor(() => expect(within(sheet).getByRole('status')).toHaveTextContent('Saved'));
+    expect(screen.getByTestId('stored')).toHaveTextContent('d1:2026-12-24:plain');
+
+    // Another tab stores 25 December while this sheet is still open.
+    act(() => { elsewhere.change('d1', { dueDate: '2026-12-25' }); });
+    expect(screen.getByTestId('stored')).toHaveTextContent('d1:2026-12-25:plain');
+
+    await userEvent.click(within(sheet).getByLabelText(/^Urgent/));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    expect(write).toHaveBeenLastCalledWith('d1', { urgent: true });
+    // The date saved elsewhere is untouched, and no other row changed.
+    expect(screen.getByTestId('stored')).toHaveTextContent('d1:2026-12-25:urgent');
+    expect(screen.getByTestId('stored')).toHaveTextContent('|d2::plain|d3::plain');
+    expect(within(sheet).getByRole('status')).toHaveTextContent('Saved');
+  }, 20000);
+});

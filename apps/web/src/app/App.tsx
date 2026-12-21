@@ -980,6 +980,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const pendingGhostRef = useRef<(() => void) | null>(null);
   // Whether the pending question was asked by Back or Forward ('place') or by a press in a list ('list').
   const pendingOpenByRef = useRef<'list' | 'place'>('list');
+  // Whether the list press that waits on that question opens its draft as a glance (see openDraft), once it opens.
+  const pendingGlanceRef = useRef<boolean | undefined>(undefined);
   // Counts the asks to show a draft: an awaited flush answers the latest ask only.
   const switchSeq = useRef(0);
   // The address handles of useNavHistory (replace the next entry, put a kept place back in the address).
@@ -1105,10 +1107,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // before the switch leaves.
   // `origin` is the list a press in a list was made from (Due or Drafts): the switch's own, held in this closure, so a
   // refused press while a question is open cannot change where the accepted switch returns (review 23). `accepted`
-  // is the caller's own state change, made only once the press is taken.
+  // is the caller's own state change, made only once the press is taken. `glance` (a list press only) says whether
+  // the draft opens as a glance; it is set only once the switch has really happened (review 27), so a press the
+  // question or a refused write kept from opening leaves no glance behind.
   const switchToDraft = useCallback(
     (id: string, stage: Stage, opener: HTMLElement | null, by: 'list' | 'place', replaceAddress = false,
-      origin: 'due' | 'drafts' = 'drafts', accepted?: () => void): void => {
+      origin: 'due' | 'drafts' = 'drafts', accepted?: () => void, glance?: boolean): void => {
       const from = drafts.openId;
       const run = (): void => {
         const seq = ++switchSeq.current;
@@ -1129,6 +1133,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           }
           returnFocusToOpener.current = false;
           if (id !== from) openById(id);
+          if (glance !== undefined) glanceRef.current = glance && id !== from ? id : null;
           // The Drafts view is set only once the switch succeeds, so a refused switch keeps the view it was on. An old
           // tab id in the address is replaced by the stage's own name in the same write.
           if (by === 'place') setView('drafts');
@@ -1149,6 +1154,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           pendingOpenerRef.current = opener;
           pendingOpenStageRef.current = stage;
           pendingOpenByRef.current = by;
+          pendingGlanceRef.current = glance;
           pendingGhostRef.current = null;
           pendingReplaceRef.current = replaceAddress;
           setPendingOpenId(id);
@@ -1177,6 +1183,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pendingOpenerRef.current = opener;
             pendingOpenStageRef.current = stage;
             pendingOpenByRef.current = by;
+            pendingGlanceRef.current = glance;
             pendingGhostRef.current = null;
             pendingReplaceRef.current = replaceAddress;
             setPendingOpenId(id);
@@ -1206,9 +1213,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [sessionSub, stageStore]);
 
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. The Due
-  // list hands the stage the draft was last on (follow-up after the phone round); any other list starts on Brief.
-  // That Brief is a glance, not a choice (review 25): the stage kept for the draft stays until the advocate picks a
-  // stage, so Continue and Due still resume where the draft was left.
+  // list and the Drafts list hand the stage the draft was last on (follow-up after the phone round, review 27); any
+  // other list starts on Brief. That Brief is a glance, not a choice (review 25): the stage kept for the draft stays
+  // until the advocate picks a stage, so Continue and Due still resume where the draft was left. The glance is set
+  // only once the switch has really happened (review 27).
   const openDraft = useCallback(
     (id: string, clicked?: HTMLElement | null, resume?: Stage): void => {
       // A pointer click does not move focus to a button in every browser (Safari leaves the keyboard on the
@@ -1218,13 +1226,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // A question asked about one draft is never left open on another; a press refused while the unsaved-words
       // question is open closes nothing.
       switchToDraft(id, resume ?? 'brief', opener, 'list', false, view === 'due' ? 'due' : 'drafts',
-        () => {
-          setDeleteAsking(false);
-          // Another draft opened on Brief without a kept stage handed in: its kept stage is left as it is.
-          glanceRef.current = resume === undefined && id !== drafts.openId ? id : null;
-        });
+        () => { setDeleteAsking(false); }, resume === undefined);
     },
-    [switchToDraft, view, drafts.openId],
+    [switchToDraft, view],
+  );
+  // A Drafts row resumes its draft where it was left, as Continue and Due do (review 27): the stage the open draft is
+  // on when its own row is pressed again (unless it was only glanced at, when the stage kept for it stays the one),
+  // else the stage it was last on.
+  const openDraftRow = useCallback(
+    (id: string, clicked?: HTMLElement | null): void => {
+      const stage = id === drafts.openId && glanceRef.current !== id ? workspaceStage : resumeStageOf(id);
+      openDraft(id, clicked, stage);
+    },
+    [openDraft, drafts.openId, workspaceStage, resumeStageOf],
   );
 
   // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go. It starts on the tab
@@ -1237,6 +1251,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const by = pendingOpenByRef.current;
     const opener = pendingOpenerRef.current;
     const replace = pendingReplaceRef.current;
+    const glance = by === 'list' ? pendingGlanceRef.current : undefined;
+    pendingGlanceRef.current = undefined;
     const seq = ++switchSeq.current;
     setPendingOpenId(null);
     pendingGhostRef.current = null;
@@ -1263,6 +1279,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // An old tab id in the address the question held is replaced by the stage's own name, as an unasked move does.
       if (replace) navHandleRef.current?.replaceNext();
       openById(id);
+      // A glance is set only now that the draft has opened (review 27).
+      if (glance !== undefined) glanceRef.current = glance ? id : null;
       setWorkspaceStage(stage);
       if (by === 'list') setOpenNonce((nonce) => nonce + 1);
       setBackTo(by === 'list' ? openFromRef.current : 'drafts');
@@ -1803,7 +1821,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     else sameDraft();
   }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
     endHold]);
-  const navHandle = useNavHistory(place, applyPlace, VIEW_IDS, ADDRESS_TABS);
+  // Whether the unsaved-words question holds the place shown: Forward onto a closed sheet's entry is then the app's to
+  // refuse, as any other second move is (review 27).
+  const questionHolds = useCallback((): boolean => unsavedGuard.current?.isAsking() === true, []);
+  const navHandle = useNavHistory(place, applyPlace, VIEW_IDS, ADDRESS_TABS, questionHolds);
   navHandleRef.current = navHandle;
 
   // A draft place read from the address on first load: once the list is in, the draft is opened on its tab through the
@@ -1999,7 +2020,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         drafts={rows}
         today={day}
         store={account === null ? null : account.store}
-        onOpen={openDraft}
+        onOpen={openDraftRow}
         onUpdateMeta={drafts.updateMeta}
         statuses={STATUSES}
         t={t}

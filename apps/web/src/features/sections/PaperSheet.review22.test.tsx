@@ -67,6 +67,23 @@ describe('the phone Outline sheet when the screen becomes wide', () => {
     view.rerender(<><button type="button">Elsewhere</button><Sheet wide /></>);
     expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
   });
+
+  // Review 28, n2: narrowing with the focus on a row only the laptop draws puts it on the phone row's Outline
+  // button (the same outline one tap away), never on BODY; a focus still on the page is left alone.
+  it('narrowing with the focus on an outline rail row moves it to the phone Outline button', async () => {
+    const view = render(<><button type="button">Elsewhere</button><Sheet wide /></>);
+    const row = view.container.querySelector<HTMLButtonElement>('[data-outline="grounds"]');
+    expect(row).not.toBeNull();
+    row?.focus();
+    expect(row).toHaveFocus();
+    view.rerender(<><button type="button">Elsewhere</button><Sheet wide={false} /></>);
+    expect(screen.getByRole('button', { name: 'Outline' })).toHaveFocus();
+    // And an advocate elsewhere on the page keeps the focus on narrowing again.
+    screen.getByRole('button', { name: 'Elsewhere' }).focus();
+    view.rerender(<><button type="button">Elsewhere</button><Sheet wide /></>);
+    view.rerender(<><button type="button">Elsewhere</button><Sheet wide={false} /></>);
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
+  });
 });
 
 describe('the Reading | Edit switch keeps the keyboard', () => {
@@ -100,8 +117,11 @@ describe('the Reading | Edit switch keeps the keyboard', () => {
     render(<OnePlace />);
     await userEvent.click(screen.getByRole('button', { name: 'Reading view' }));
     expect(screen.getByRole('button', { name: 'Reading view' })).toHaveFocus();
-    expect(within(screen.getByRole('group', { name: 'Reading view' })).getByRole('button', { name: 'Reading view' }))
+    expect(within(screen.getByRole('group', { name: 'Draft view' })).getByRole('button', { name: 'Reading view' }))
       .toHaveAttribute('aria-pressed', 'true');
+    // Review 28, n1: the group has its own name, not the first button's spoken twice in a row.
+    expect(screen.queryByRole('group', { name: 'Reading view' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Draft view' })).toBeNull();
   });
 });
 

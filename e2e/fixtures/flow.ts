@@ -209,11 +209,17 @@ export const openNewDraft = async (page: Page, title: string): Promise<void> => 
   await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
 };
 
-export const reopenDraft = async (page: Page, title: string): Promise<void> => {
+/**
+ * Opens a draft from its Drafts row. The row resumes the draft on the stage it was left on (review 27), so the caller
+ * names that stage; a draft left on Brief (or never moved) opens on Brief with its Overview.
+ */
+export const reopenDraft = async (page: Page, title: string, stage = 'Brief'): Promise<void> => {
   await showDrafts(page);
   await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('tab', { name: stage, exact: true })).toHaveAttribute('aria-selected', 'true');
+  if (stage === 'Brief') {
+    await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+  }
 };
 
 /** Opens one step of the Brief: the rail row on a laptop, the fold on a phone (only if it is closed). */

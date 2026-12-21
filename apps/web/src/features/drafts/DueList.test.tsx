@@ -359,8 +359,10 @@ describe('DueList', () => {
       expect(onUpdateMeta).toHaveBeenLastCalledWith('d2', { dueDate: '2026-12-20' });
       await userEvent.click(within(sheet).getByLabelText(/^Urgent/));
       await waitFor(() => expect(onUpdateMeta).toHaveBeenCalledTimes(2));
-      // Each write carries everything typed in this sheet so far, so a later write that is stored stores it all.
-      expect(onUpdateMeta).toHaveBeenLastCalledWith('d2', { dueDate: '2026-12-20', urgent: true });
+      // Changed on purpose (due dates fix): only fields whose save is not yet acknowledged travel again. The stored
+      // date already came back stored, so toggling Urgent sends Urgent alone and cannot write an older date back
+      // over a newer one saved from another tab.
+      expect(onUpdateMeta).toHaveBeenLastCalledWith('d2', { urgent: true });
       expect(screen.getByRole('dialog')).toBe(sheet);
       await waitFor(() => expect(within(sheet).getByRole('status')).toHaveTextContent('Saved'));
     });
