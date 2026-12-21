@@ -390,7 +390,7 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
     new RegExp(`\\b${escapeRe(label)}\\b`, 'i').test(text));
 
   expect(world.escaped, 'no real network').toEqual([]);
-  // HIGH bug (packages/core/src/buildDocument.ts:525,842; packages/core/src/parts.ts:268): a Hindi draft prints English headings/labels.
+  // HIGH bug (packages/core/src/buildDocument.ts:523,842; packages/core/src/parts.ts:192; packages/core/src/templateData/court-default.v1.json:169,252): Hindi draft prints English headings and labels.
   test.fail(true, 'Known bug: a Hindi draft Word file prints English headings, party labels and deponent labels');
   expect({ missingHindi, englishLeftInFile }, 'Hindi headings and labels in word/document.xml')
     .toEqual({ missingHindi: [], englishLeftInFile: [] });
