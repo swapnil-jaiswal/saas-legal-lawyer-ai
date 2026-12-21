@@ -464,10 +464,12 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       if (required && !broken) warnings.push({ code: 'section_missing', detail: sectionId });
       return null;
     }
+    const drafted = draftedParagraphs(sectionId, revision);
+    // A section marked to print only with text stays out of the file entirely (heading included) while empty.
+    if (sectionDefs.get(sectionId)?.printOnlyWithText === true && drafted.length === 0) return null
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
-    const drafted = draftedParagraphs(sectionId, revision);
     // The template's own lines are set around the advocate's text, and only where there is text: a section with no
     // paragraph prints nothing, so an opening line under an empty heading never appears.
     const lines = SECTION_LINES[sectionId];
@@ -762,6 +764,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       const particulars = appealParticularsSection();
       if (particulars !== null) body.push(particulars);
     }
+  }
+  // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
+  if (definition.titleHeading === true && definition.title.trim() !== '') {
+    const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
+      blocks: [heading(definition.title, null, 'document_title_heading')] };
+    const causeAt = body.findIndex((section) => section.part === 'cause_title');
+    body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
   }
 
   // A cause-title type prints its UNDER line inside the cause title (parts.ts, after the built court and case-number

@@ -19,8 +19,12 @@ const trimmedText = (value: unknown): string => (typeof value === 'string' ? val
 // questions answer saved on this draft, then from the older locations of a draft saved before that panel existed:
 // the interview answer, the case-details extension, or an answered question carrying the key or label.
 export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition): string => {
+  const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
+  const defaultAnswer = trimmedText(question?.defaultAnswer)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
   if (typeof saved === 'string' && saved.trim() !== '') return saved.trim()
+  // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing.
+  if (typeof saved === 'string' && defaultAnswer !== '') return ''
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
@@ -44,5 +48,5 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
     const answered = trimmedText(question.answer)
     if (answered !== '') return answered
   }
-  return ''
+  return defaultAnswer
 }

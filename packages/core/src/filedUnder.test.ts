@@ -20,6 +20,7 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
 import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 import type { DocTypeDefinition, DocQuestion } from './doctype'
+import { INJUNCTION_FILED_UNDER_DEFAULT } from './doctypes/applications'
 import type { AnnexureReport, ExportGateItemId, PartValues } from './export'
 
 const NOW = '2031-04-05T09:00:00.000Z'
@@ -68,7 +69,10 @@ describe('the filed_under question and its UNDER line', () => {
   it('is asked with the same key and label on every application, appeal and notice', () => {
     for (const d of [...APPLICATION_DEFINITIONS, ...APPEAL_DEFINITIONS, ...NOTICE_DEFINITIONS]) {
       const question = d.questions.find((q) => q.key === 'filed_under')
-      expect(question, d.id).toEqual({ key: 'filed_under', label: LABEL, interviewKey: null })
+      // Only the injunction application pre-fills its provision; every other type asks a blank box.
+      expect(question, d.id).toEqual(d.id === 'injunction_application'
+        ? { key: 'filed_under', label: LABEL, interviewKey: null, defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT }
+        : { key: 'filed_under', label: LABEL, interviewKey: null })
     }
   })
 

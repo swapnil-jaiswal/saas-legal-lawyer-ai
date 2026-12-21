@@ -1,6 +1,6 @@
 # The document types and their layout
 
-Version 1 of the app made two kinds of document. It now offers eighteen and the type is chosen when the draft is made.
+Version 1 of the app made two kinds of document. It now offers nineteen and the type is chosen when the draft is made.
 
 ## Where the type is chosen
 
@@ -12,14 +12,14 @@ For a writ petition the form also offers the court. It starts on "Lucknow Bench 
 
 The type is fixed for the life of the draft. No screen changes it afterwards, so choose it with care before you press "Create and open draft".
 
-## The eighteen types
+## The nineteen types
 
 Two are the version 1 documents and both are confirmed.
 
 - "Writ petition"
 - "Stay application"
 
-Applications. None of these six is confirmed.
+Applications. None of these seven is confirmed.
 
 - "Miscellaneous application"
 - "Condonation of delay"
@@ -27,6 +27,7 @@ Applications. None of these six is confirmed.
 - "Amendment application"
 - "Substitution application"
 - "Interim relief application"
+- "Application for temporary injunction"
 
 Notices. Neither is confirmed.
 
@@ -53,13 +54,15 @@ A counter affidavit is the reply of a respondent to a writ petition. It opens wi
 
 An interim relief application asks for relief in a pending case. It carries an application, a prayer and an affidavit in support. It asks no question of its own and takes no date.
 
+An application for temporary injunction is an application in a pending civil suit under Order XXXIX Rules 1 and 2 of the Code of Civil Procedure, 1908. It asks for the pending suit, the property or subject matter, the act to be restrained, whether an ex parte ad interim order is sought and why it is urgent. Its "Filed under" box starts with a provisional provision that the advocate may edit or clear; clearing it holds the download back like any other empty provision. It carries brief facts, prima facie case, balance of convenience, irreparable injury, urgency and ex parte relief, a prayer and an affidavit in support, with a verification that prints only when the affidavit has text and a basis for its paragraphs. The urgency and ex parte relief section prints only when it has text. If an ex parte order is sought, the app reminds the advocate to state the reasons for not giving notice first, as the proviso to Rule 3 provides, and the pre-filing checklist adds a point to check those reasons.
+
 A substitution application asks one more question: whether setting aside of abatement is also sought. A yes answer changes the title to "Application for substitution and for setting aside abatement". The new title prints on the draft and in the Word file.
 
 ## What the badge means
 
 A confirmed type has a layout that an advocate has read and accepted. Every other type has a layout the app holds as a neutral placeholder: the order of the parts and their headings are a first arrangement and no lawyer has checked them.
 
-So the layout of sixteen types is a placeholder and the app says so rather than letting you assume the arrangement is right.
+So the layout of seventeen types is a placeholder and the app says so rather than letting you assume the arrangement is right.
 
 The badge stays on every screen of that draft. It is also on the "Check and download" stage, beside the document type name and above the "Download Word file" button. The screen you download from therefore carries the words "Not yet confirmed" as well.
 

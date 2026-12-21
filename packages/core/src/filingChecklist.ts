@@ -36,6 +36,11 @@ const FAMILY_IDS: Readonly<Partial<Record<DocFamily, readonly string[]>>> = {
 }
 
 // The e-filing points added last, after every point that came before them, so the earlier order never changes.
+// One extra point a document type asks for, after the family points. Keyed by the type's own id.
+const TYPE_IDS: Readonly<Record<string, readonly string[]>> = {
+  injunction_application: ['ex_parte_rule_3_notice_reasons_checked'],
+}
+
 const EFILING_IDS = [
   'pdf_signed_digital_signature',
   'court_fee_paid',
@@ -52,6 +57,7 @@ const idsFor = (definition: DocTypeDefinition): string[] => {
     ...(isSworn(definition) ? ['affidavit_sworn'] : []),
     ...rest,
     ...(FAMILY_IDS[definition.family] ?? []),
+    ...(TYPE_IDS[definition.id] ?? []),
     ...EFILING_IDS,
   ]
 }

@@ -51,10 +51,10 @@ const byId = (id: string): DocTypeDefinition => {
 }
 
 describe('application definitions', () => {
-  it('are the six applications, in this order', () => {
+  it('are the seven applications, in this order', () => {
     expect(APPLICATION_DEFINITIONS.map((d) => d.id)).toEqual(['misc_application', 'condonation_application',
       'early_hearing_application', 'amendment_application', 'substitution_application',
-      'interim_relief_application'])
+      'interim_relief_application', 'injunction_application'])
   })
 
   it('are well formed, unconfirmed neutral placeholders in a court', () => {
