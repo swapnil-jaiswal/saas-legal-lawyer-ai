@@ -1,7 +1,9 @@
 // The appeal particulars panel: every typed particular of an appeal, with its label in the interface language and
 // required fields marked. A type that is not an appeal shows no panel.
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { APPEAL_DEFINITIONS } from '@arzi/core/doctypes/appeals'
 import { translate } from '@arzi/core/i18n'
 import { UiLangProvider } from '../../i18n/language'
@@ -42,6 +44,23 @@ describe('AppealParticularsPanel', () => {
     expect(screen.getByLabelText(/Court fee paid on the memo of appeal/)).toHaveValue('Rs 5,000')
     expect(screen.getByLabelText(/Maintainability of the appeal/)).toHaveValue('Invented ground stated')
     expect(screen.getByLabelText(/Valuation of the appeal/)).toHaveValue('')
+  })
+
+  it('keeps the spaces the advocate types into the court fee box, keystroke by keystroke', async () => {
+    const user = userEvent.setup()
+    const Controlled = () => {
+      const [values, setValues] = useState<Record<string, string>>({})
+      return (
+        <AppealParticularsPanel definitionId="first_appeal" values={values}
+          onChange={(key, value) => setValues((prev) => ({ ...prev, [key]: value }))} />
+      )
+    }
+    render(<Controlled />)
+    const fee = screen.getByLabelText(/Court fee paid on the memo of appeal/)
+    await user.type(fee, 'Rs 500 paid')
+    expect(fee).toHaveValue('Rs 500 paid')
+    await user.type(fee, ' ')
+    expect(fee).toHaveValue('Rs 500 paid ')
   })
 
   it('shows no panel for a document type that is not an appeal', () => {

@@ -468,6 +468,20 @@ const parseDateValues = (value: unknown): Record<string, string> | null => {
   return out
 }
 
+// The typed particulars of an appeal (fieldValues) are read entry by entry: a malformed entry is skipped on its own,
+// so one bad value never drops the others. A record whose every entry is malformed writes nothing, as before. A value
+// is kept exactly as typed, spaces included; trimming happens where the value is checked or printed, never here.
+const parseFieldValues = (value: unknown): Record<string, string> | null => {
+  if (!isRecord(value)) return null
+  const out: Record<string, string> = {}
+  const entries = Object.entries(value)
+  for (const [key, held] of entries) {
+    if (typeof held !== 'string' || GUARDED_KEYS.has(key)) continue
+    out[key] = held
+  }
+  return entries.length > 0 && Object.keys(out).length === 0 ? null : out
+}
+
 // Answers to a document type's questions (DocQuestion, doctype.ts). A value is text or true or false; a malformed
 // key or value is dropped on its own and never refuses the matter, so a draft saved in a later build still opens.
 // An absent field writes nothing, so a draft saved before it saves back exactly as it was.
@@ -573,7 +587,7 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   }
   const dateValues = parseDateValues(body.dateValues)
   if (dateValues !== null) matter.dateValues = dateValues
-  const fieldValues = parseDateValues(body.fieldValues)
+  const fieldValues = parseFieldValues(body.fieldValues)
   if (fieldValues !== null) matter.fieldValues = fieldValues
   const docAnswers = parseDocAnswers(body.docAnswers)
   if (docAnswers !== null) matter.docAnswers = docAnswers
