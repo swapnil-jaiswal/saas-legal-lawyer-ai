@@ -84,11 +84,18 @@ describe('the export gate for an appeal', () => {
     expect(item(g, 'annexures')?.status).toBe('pass')
   })
 
-  it('warns, not blocks, when the ticked annexure has no file attached', () => {
+  it('blocks when the ticked annexure has no file attached, while the annexures row warns', () => {
     const g = gate('fafo', [annex('1', 'Order', { impugned: true, attached: false })],
       { items: [{ annexureId: '1', label: 'A-1', status: 'not_attached', referencedIn: [], query: null }], complete: true })
-    expect(item(g, 'impugned_order_missing')?.status).toBe('pass')
+    expect(item(g, 'impugned_order_missing')?.status).toBe('block')
     expect(item(g, 'annexures')?.status).toBe('warn')
+    expect(g.canExport).toBe(false)
+  })
+
+  it('blocks when the report says the ticked annexure is not attached, even if the draft still flags it', () => {
+    const g = gate('fafo', [annex('1', 'Order', { impugned: true, attached: true })],
+      { items: [{ annexureId: '1', label: 'A-1', status: 'not_attached', referencedIn: [], query: null }], complete: true })
+    expect(item(g, 'impugned_order_missing')?.status).toBe('block')
   })
 
   it('asks nothing of a petition, a stay or an application', () => {
