@@ -8,6 +8,7 @@ import type { DocAnswers } from '@arzi/core/docAnswers';
 import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
 // Words that name a statute, a forum or an institution, never a person. A capitalised run holding one of these stays
 // in clear: "Hindu Succession Act", "Negotiable Instruments Act", "Motor Accident Claims Tribunal", "State Bank of
@@ -149,42 +150,89 @@ export const requestFreeTexts = (request: unknown): string[] => {
   return out.filter((text) => text.trim() !== '');
 };
 
-// The app's own random codes, which a drafted text carries inside its citation markers. The digits of one can look
-// like a phone or an identity number; hiding them would change the code everywhere in the request, and the citation
-// the model writes back would then point at nothing and be removed. Only ids the app itself put in this request are
-// skipped: a code-shaped string the advocate typed is scanned like any other text.
+// The app's own random codes, which a drafted text carries inside its citation and paragraph markers. The digits of
+// one can look like a phone or an identity number; hiding them would change the code everywhere in the request, and
+// the citation the model writes back would then point at nothing and be removed. Only ids the app itself put in this
+// request (structured fields, authority/passage ids, and the markers) are skipped: a code-shaped string the advocate
+// typed is scanned like any other text.
 const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const APP_CODE = new RegExp(`(?<![0-9a-z])${UUID_SOURCE}(?![0-9a-z])`, 'giu');
-const CITE_MARKER = /\{\{\s*cite\s*:([^}]*)\}\}/giu;
+const PARA_REF = /\{\{\s*para\s*:([^}]*)\}\}/giu;
+// A misspelled citation keyword the guard's debris pattern knows ("{{cte:au#p1}}"): any word in place of "cite",
+// with the pair still written as authority#passage.
+const LOOSE_MARKER = /\{\{\s*[A-Za-z]+\s*:([^}]*#[^}]*)\}\}/giu;
 
-const ownCodeIds = (texts: readonly string[], request: unknown): Set<string> => {
+const ownCodeIds = (texts: readonly string[], request: unknown, matter: unknown): Set<string> => {
   const ids = new Set<string>();
-  const addCodes = (value: string): void => {
-    for (const match of value.matchAll(new RegExp(UUID_SOURCE, 'giu'))) ids.add(match[0].toLowerCase());
+  const structured = new Set<string>();
+  const authorityIds = new Set<string>();
+  const passageIds = new Set<string>();
+  const addCodes = (value: string, into: Set<string>): void => {
+    for (const match of value.matchAll(new RegExp(UUID_SOURCE, 'giu'))) into.add(match[0].toLowerCase());
   };
-  for (const text of texts) {
-    for (const marker of text.matchAll(CITE_MARKER)) addCodes(marker[1] ?? '');
-  }
-  const walkAuthorities = (value: unknown): void => {
+  const collectAuthorityList = (list: unknown): void => {
+    if (!Array.isArray(list)) return;
+    for (const entry of list) {
+      if (entry === null || typeof entry !== 'object') continue;
+      const record = entry as Record<string, unknown>;
+      // The matter stores { authority: { id }, passages: [{ id }] }; a request carries the authority itself.
+      const authority = record.authority !== null && typeof record.authority === 'object'
+        ? record.authority as Record<string, unknown> : record;
+      if (typeof authority.id === 'string') addCodes(authority.id, authorityIds);
+      const passages = Array.isArray(record.passages) ? record.passages
+        : Array.isArray(authority.passages) ? authority.passages : [];
+      for (const passage of passages) {
+        if (passage !== null && typeof passage === 'object'
+          && typeof (passage as Record<string, unknown>).id === 'string') {
+          addCodes((passage as Record<string, unknown>).id as string, passageIds);
+        }
+      }
+    }
+  };
+  const walkStructured = (value: unknown): void => {
     if (Array.isArray(value)) {
-      for (const item of value) walkAuthorities(item);
+      for (const item of value) walkStructured(item);
       return;
     }
     if (value === null || typeof value !== 'object') return;
     for (const [key, item] of Object.entries(value)) {
       if (key === 'authorities') {
-        const collect = (entry: unknown): void => {
-          if (typeof entry === 'string') addCodes(entry);
-          else if (Array.isArray(entry)) entry.forEach(collect);
-          else if (entry !== null && typeof entry === 'object') Object.values(entry).forEach(collect);
-        };
-        collect(item);
+        collectAuthorityList(item);
+      } else if (key === 'factIds' && Array.isArray(item)) {
+        for (const factId of item) if (typeof factId === 'string') addCodes(factId, structured);
+      } else if ((key === 'id' || key === 'sectionId') && typeof item === 'string') {
+        addCodes(item, structured);
       } else {
-        walkAuthorities(item);
+        walkStructured(item);
       }
     }
   };
-  walkAuthorities(request);
+  walkStructured(request);
+  walkStructured(matter);
+  for (const set of [structured, authorityIds, passageIds]) for (const id of set) ids.add(id);
+
+  const addMarker = (marker: string): void => {
+    const codes: string[] = [];
+    for (const match of marker.matchAll(new RegExp(UUID_SOURCE, 'giu'))) codes.push(match[0].toLowerCase());
+    if (codes.length === 0) return;
+    const hasPair = marker.includes('#');
+    for (const code of codes) {
+      if (authorityIds.size > 0 || passageIds.size > 0) {
+        // An authority list is known: only its own ids are trusted inside a marker.
+        if (authorityIds.has(code) || passageIds.has(code)) ids.add(code);
+      } else if (hasPair || structured.has(code)) {
+        ids.add(code);
+      }
+    }
+  };
+  for (const text of texts) {
+    for (const para of text.matchAll(PARA_REF)) addCodes(para[1] ?? '', ids);
+    // The same marker recognition the section editor's guard uses, so a misspelling it knows ({{cte:...}}) and a
+    // damaged marker keep their ids too.
+    for (const { mark } of citeMarks(text)) addMarker(mark);
+    for (const span of malformedMarks(text)) addMarker(span.text);
+    for (const loose of text.matchAll(LOOSE_MARKER)) addMarker(loose[0]);
+  }
   return ids;
 };
 
@@ -209,7 +257,8 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     for (const contact of personalContactRuns(text)) remember(contact);
   }
   if (suitNumber !== undefined && suitNumber.trim() !== '') remember(suitNumber);
-  if (add.length === 0) return map;
+  const keep = [...new Set([...(map.keepIds ?? []), ...ownIds])];
+  if (add.length === 0) return keep.length === 0 ? map : { ...map, keepIds: keep };
   let next = 0;
   for (const entry of map.entries) {
     const match = /^\[\[PARTY_(\d+)\]\]$/.exec(entry.token);
@@ -219,7 +268,7 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     next += 1;
     return { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
   });
-  return { entries: [...map.entries, ...extra] };
+  return { entries: [...map.entries, ...extra], ...(keep.length === 0 ? {} : { keepIds: keep }) };
 };
 
 const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined): string | undefined => {
@@ -238,7 +287,7 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
-  return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request));
+  return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
 };
 
 /**
@@ -251,5 +300,5 @@ export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition |
     ? withRequestHidden(map, definition, matter, request)
     : (() => {
       const texts = outgoingFreeTexts(definition, matter, instruction);
-      return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined));
+      return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
     })();

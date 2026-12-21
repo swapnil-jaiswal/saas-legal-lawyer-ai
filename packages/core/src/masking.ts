@@ -1,7 +1,11 @@
 import type { Party } from './matter';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
-export interface MaskMap { entries: MaskEntry[] }
+export interface MaskMap {
+  entries: MaskEntry[];
+  // The app's own codes (citations, paragraph references). Masking never rewrites a span inside one of them.
+  keepIds?: string[];
+}
 
 const TOKEN_PREFIX = '[[PARTY_';
 const TOKEN_SUFFIX = ']]';
@@ -215,6 +219,7 @@ const shadowOf = (text: string): Shadow => {
 interface HiddenPattern { regex: RegExp; token: string }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
+  keep: string[];
   regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
@@ -391,7 +396,8 @@ const buildMatcher = (map: MaskMap): Matcher => {
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
-  return { regex, byKey, hidden, hiddenKeys, alt, exact };
+  const keep = (Array.isArray(map.keepIds) ? map.keepIds : []).filter((id) => typeof id === 'string' && id !== '');
+  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -585,6 +591,18 @@ const replaceNames = (text: string, matcher: Matcher,
     for (const match of shadow.text.matchAll(TOKEN_REFERENCE)) tokens.fill(1, match.index ?? 0, (match.index ?? 0) + match[0].length);
   }
   const insideToken = (from: number, to: number): boolean => tokens !== null && (tokens[from] === 1 || tokens[to - 1] === 1);
+  const haystackLower = matcher.keep.length === 0 ? '' : shadow.text.toLowerCase();
+  const keepRanges: [number, number][] = [];
+  for (const id of matcher.keep) {
+    const needle = id.toLowerCase();
+    let at = haystackLower.indexOf(needle);
+    while (at !== -1) {
+      keepRanges.push([at, at + needle.length]);
+      at = haystackLower.indexOf(needle, at + 1);
+    }
+  }
+  const insideKeep = (from: number, to: number): boolean =>
+    keepRanges.some(([start, end]) => start < to && end > from);
   let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
   if (matcher.regex !== null) {
     for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
@@ -592,7 +610,7 @@ const replaceNames = (text: string, matcher: Matcher,
       const found = resolveMatch(match[0], matcher);
       if (found === null) continue;
       const to = at + found.body.length;
-      if (insideToken(at, to)) continue;
+      if (insideToken(at, to) || insideKeep(at, to)) continue;
       const alternative = matcher.alt.get(found.key);
       const token = alternative !== undefined
         && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
@@ -619,7 +637,7 @@ const replaceNames = (text: string, matcher: Matcher,
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
-        if (to === from || insideToken(from, to) || meets(from, to)) continue;
+        if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
