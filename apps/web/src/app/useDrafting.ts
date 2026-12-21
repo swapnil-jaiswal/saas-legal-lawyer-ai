@@ -28,6 +28,7 @@ import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
+import { withDocAnswerHidden } from '../drafting/docAnswerNames';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -531,6 +532,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(NO_REGISTER));
       return;
     }
+    const mapForType = chosenDocType ?? basedOn.docTypeId;
+    const personalMap = mapForType !== undefined && !V1_DOC_TYPES.includes(mapForType)
+      ? withDocAnswerHidden(map, definition, basedOn.docAnswers) : map;
     let request: ReturnType<typeof requestOf>;
     try {
       request = requestOf(basedOn, sectionId, instruction);
@@ -542,7 +546,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
-    const built = deps.build('model', request, map);
+    const built = deps.build('model', request, personalMap);
     if (!built.ok) {
       setError(built.message === '' ? t(SECTION_FAILED) : built.message);
       return;
@@ -605,6 +609,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(NO_REGISTER));
       return;
     }
+    const sendType = chosenDocType ?? currentMatter.docTypeId;
+    const personalMap = sendType !== undefined && !V1_DOC_TYPES.includes(sendType)
+      ? withDocAnswerHidden(map, definitionFor(sendType), currentMatter.docAnswers) : map;
     let request;
     try {
       request = requestOf(currentMatter, sending.sectionId, sending.instruction);
@@ -613,7 +620,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
-    const rebuilt = deps.build('model', request, map);
+    const rebuilt = deps.build('model', request, personalMap);
     if (!rebuilt.ok) {
       setError(rebuilt.message === '' ? t(SECTION_FAILED) : rebuilt.message);
       return;
