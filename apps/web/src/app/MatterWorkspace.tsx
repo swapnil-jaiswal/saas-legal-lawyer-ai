@@ -178,7 +178,9 @@ import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
 import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
-import { docAnswerNamesNotInRegister } from '../drafting/docAnswerNames';
+import { docAnswerNamesNotInRegister, withDocAnswerHidden } from '../drafting/docAnswerNames';
+import { docAnswerLines } from '@arzi/core/docAnswers';
+import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import type { HindiSoundTyping } from './useHindiSound';
 import type { HindiShushaTyping } from './useHindiShusha';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
@@ -1465,6 +1467,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // makes for the facts, read over the answers that are sent with the body.
   const suggestedInSend = useMemo(() => docAnswerNamesNotInRegister(definition, matter.docAnswers, registerNames),
     [definition, matter.docAnswers, registerNames]);
+  // Possible names left in clear in document answers and confirmed facts: single names and words the word list does
+  // not hold. Read over those texts alone, and never over a word the register or the request's own map already hides.
+  const possibleNamesInSend = useMemo(() => {
+    const texts = [
+      ...(definition === null ? [] : docAnswerLines(definition, matter.docAnswers).map((line) => line.answer)),
+      ...matter.facts.filter((fact) => fact.status === 'confirmed').map((fact) => fact.text),
+    ];
+    if (texts.length === 0) return { names: [] as string[], total: 0, more: 0 };
+    const registerMap = buildMaskMapFromParties(matter.parties);
+    const requestMap = definition === null ? registerMap : withDocAnswerHidden(registerMap, definition, matter.docAnswers, matter.facts);
+    return findPossibleNamesIn(texts, {
+      exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
+    });
+  }, [definition, matter.docAnswers, matter.facts, matter.parties, registerNames]);
 
   // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
   // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.
@@ -2790,6 +2806,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               visibleParts={visibleInSend}
               suggestedNotInRegister={suggestedInSend}
               onAddName={onAddName}
+              possibleNames={possibleNamesInSend.names}
+              possibleNamesTotal={possibleNamesInSend.total}
+              hiddenWords={hiddenWords}
+              onHideWord={onHideWord}
+              onShowWord={onShowWord}
               maskMap={maskMap}
               parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}

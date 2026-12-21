@@ -75,6 +75,16 @@ export const maskingWords: UiCatalogue = {
     hi: '{word} अब छिपा दिया गया है। नीचे पूर्वावलोकन फिर से बनाया जाएगा।',
   },
 
+  // Possible names left in the text of document answers and confirmed facts. Each word is labelled in words, never by
+  // colour alone, and its Hide button puts it into the mask map for this request.
+  'masking.possible_names_heading': { en: 'Possible names in your text', hi: 'आपके पाठ में संभावित नाम' },
+  'masking.possible_names_help': {
+    en: 'These words may be names. Press Hide to hide a word everywhere in this request.',
+    hi: 'ये शब्द नाम हो सकते हैं। इस अनुरोध में हर जगह शब्द छिपाने के लिए छिपाएँ दबाएँ।',
+  },
+  'masking.possible_name': { en: 'Possible name', hi: 'संभावित नाम' },
+  'masking.possible_names_more': { en: 'and {count} more', hi: 'और {count} अन्य' },
+
   // A word or short phrase the advocate hides that is not a party: a school, an office, a village. It is masked like a
   // name, so it never reaches the model, and it is never drawn as a party.
   'masking.hide_another_heading': { en: 'Hide another word', hi: 'एक और शब्द छिपाएँ' },
