@@ -1,0 +1,382 @@
+// Hindi drafts print a Hindi word only when the English label they replace means exactly a catalogue word; a pair
+// never splits languages. Headings stay English when no single exact Hindi candidate exists, or when the catalogue
+// word carries its English in brackets (screen text). DEPONENT and VERIFICATION stay Hindi in the heading, index and
+// bookmark. The translator table is checked against every document type built in a Hindi draft.
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { buildCaseDocument } from './buildDocument'
+import { buildPart } from './parts'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import { translate } from './i18n'
+import { ALL_DEFINITIONS } from './doctypes'
+import { APPEAL_DEFINITIONS } from './doctypes/appeals'
+import { paragraphLabels } from './paragraphLabels'
+import {
+  catalogueHindi, hindiDocumentTitle, hindiHeading, hindiPartyLabel, printLanguageOf, sameEnglishLabel,
+} from './hindiPrint'
+import { PAPER_CHOICES_KEY } from './paperChoices'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { CaseDocument, DocBlock } from './document'
+import type { MatterBodyV1, Party, SectionDraft, SectionId } from './matter'
+import type { PartContext, PartValues, StandardPartId } from './export'
+
+const NOW = '2030-01-10T10:00:00.000Z'
+const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const party = (id: string, role: Party['role'], order: number, name: string): Party =>
+  ({ id, role, order, name, aliases: [], description: '' })
+const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  stay: { sought: false, interimRelief: '' },
+  parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Mirel Tandakar')],
+  facts: [], chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [],
+  authorities: [], confirmations: [], ...over,
+})
+const sec = (sectionId: SectionId, text: string): SectionDraft => ({
+  sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: `${sectionId}-1`, text, factIds: [], basis: 'records' }] }],
+})
+const VALUES: PartValues = { advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-0-0', place: 'Invented Town',
+  date: '2030-01-10', caseNumber: 'Invented Case 1', deponent: 'Zorvan Quillfeather' }
+const HINDI_VALUES: PartValues = { advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', place: 'काल्पनिक नगर',
+  date: '2030-01-10', caseNumber: 'काल्पनिक वाद १', deponent: 'ज़ोरवन क्विलफ़ेदर' }
+const texts = (blocks: readonly DocBlock[]): string[] => blocks.flatMap((b) => {
+  if (b.kind === 'pageBreak') return []
+  if (b.kind === 'table') return b.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')))
+  return [b.runs.map((r) => r.text).join('')]
+})
+const build = (m: MatterBodyV1, document = 'petition', labels = new Map<string, string>()): CaseDocument => {
+  let n = 0
+  return buildCaseDocument({
+    matter: m, document, template: tpl(), usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented',
+    labels, values: VALUES, now: NOW, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+}
+const part = (id: StandardPartId, m: MatterBodyV1) => {
+  let n = 0
+  const ctx: PartContext = { matter: m, template: tpl(), labels: new Map(), values: VALUES }
+  return buildPart(id, ctx, () => `id-${++n}`)
+}
+
+// The full Hindi matter for one shipped document type: every model section has text, both parties and any
+// proforma or deponent role the type defines, a chronology row, an annexure, the filed-under provision and the
+// appeal particulars. Values are Devanagari so every Latin word left in the built paper is a label or template line.
+const matterFor = (id: string, lang: 'en' | 'hi'): MatterBodyV1 => {
+  const def = ALL_DEFINITIONS.find((d) => d.id === id)
+  if (def === undefined) throw new Error(`no definition ${id}`)
+  const parties: Party[] = [
+    { ...party('p1', 'petitioner', 1, 'ज़ोरवन क्विलफ़ेदर'), description: 'काल्पनिक' },
+    party('p2', 'petitioner', 2, 'मिरेल टंडकर'),
+    { ...party('r1', 'respondent', 1, 'तविश कॉर्डल'), description: 'काल्पनिक' },
+    ...(def.parties.some((p) => p.role === 'proforma_respondent') ? [party('pr1', 'proforma_respondent', 1, 'सेलिन वोर्न')] : []),
+    ...(def.parties.some((p) => p.role === 'deponent')
+      ? [{ ...party('d1', 'deponent', 3, 'ज़ोरवन क्विलफ़ेदर'), description: 'काल्पनिक' }] : []),
+  ]
+  const sections: Record<string, SectionDraft> = {}
+  for (const s of def.sections) if (s.source === 'model') sections[s.key] = sec(s.key, 'काल्पनिक पाठ।')
+  const fields = APPEAL_DEFINITIONS.find((d) => d.id === id)?.fields
+  const fieldValues: Record<string, string> = {}
+  for (const f of fields ?? []) fieldValues[f.key] = '१००'
+  const docAnswers: Record<string, string | boolean> = id === 'injunction_application'
+    ? { court: 'मेरिडियनपुर सिविल न्यायालय', suit_number: 'मूल वाद संख्या १७', filed_under: 'आदेश ३९ नियम १ और २' }
+    : id === 'substitution_application'
+      ? { filed_under: 'आदेश २२ नियम ४', deceased_party: 'काल्पनिक', legal_representatives: 'काल्पनिक', setting_aside_abatement: true }
+      : def.questions.some((q) => q.key === 'filed_under') ? { filed_under: 'धारा १५१' } : {}
+  return {
+    kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: 'काल्पनिक तथ्य।',
+    reliefSought: 'काल्पनिक राहत।', stay: { sought: false, interimRelief: '' }, parties,
+    facts: [], chronology: [{ id: 'c1', dateText: '१ मार्च २०३१', event: 'काल्पनिक घटना', annexureId: 'a1' }],
+    annexures: [{ id: 'a1', label: 'अनुलग्नक क', description: 'काल्पनिक दस्तावेज़', date: '१ मार्च २०३१',
+      attached: true, scanned: false }],
+    interview: [{ key: 'maintainability_alternative_remedy', answer: 'काल्पनिक उत्तर।', notApplicable: false }],
+    sections, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+    caseDetails: { court: 'काल्पनिक न्यायालय', bench: 'काल्पनिक पीठ', caseNumber: 'काल्पनिक वाद 1',
+      advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', counselFor: 'काल्पनिक',
+      deponent: 'ज़ोरवन क्विलफ़ेदर', applicationNumber: 'काल्पनिक 1', place: 'काल्पनिक नगर', date: '2030-01-10',
+      earlierPetition: 'none_filed' },
+    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', fieldValues, docAnswers,
+  } as unknown as MatterBodyV1
+}
+const buildType = (id: string, lang: 'en' | 'hi'): CaseDocument => {
+  const m = matterFor(id, lang)
+  const t = tpl()
+  let n = 0
+  return buildCaseDocument({
+    matter: m, document: id as never, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    title: 'काल्पनिक', labels: paragraphLabels(m, id as never, t.numbering), values: HINDI_VALUES, now: NOW,
+    newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+}
+const headingsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks.flatMap((b) =>
+  (b.kind === 'heading' ? [b.runs.map((r) => r.text).join('')] : [])))
+const allTextsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => texts(s.blocks))
+
+describe('Hindi print words', () => {
+  it('chooses Hindi only from the draft language, never from the screen', () => {
+    expect(printLanguageOf({ draftLanguage: 'hi' })).toBe('hi')
+    expect(printLanguageOf({ draftLanguage: 'en' })).toBe('en')
+    expect(printLanguageOf({})).toBe('en')
+  })
+
+  it('matches a party word to the catalogue only when the English word is exactly the key word', () => {
+    const petitioner = translate('hi', 'parties.role.petitioner')
+    const respondent = translate('hi', 'parties.role.respondent')
+    const proforma = translate('hi', 'parties.role.proforma_respondent')
+    // Bracketed, plural and court-format side forms all mean the same catalogue word.
+    expect(hindiPartyLabel('Petitioner')).toBe(petitioner)
+    expect(hindiPartyLabel('Petitioner(s)')).toBe(`${petitioner}(गण)`)
+    expect(hindiPartyLabel('…Petitioner(s)')).toBe(`…${petitioner}(गण)`)
+    expect(hindiPartyLabel('Petitioners')).toBe(petitioner)
+    expect(hindiPartyLabel('Respondent')).toBe(respondent)
+    expect(hindiPartyLabel('…Respondent(s)')).toBe(`…${respondent}(गण)`)
+    expect(hindiPartyLabel('Proforma respondent')).toBe(proforma)
+    expect(hindiPartyLabel('…Proforma Respondent(s)')).toBe(`…${proforma}(गण)`)
+    // Words with no exact catalogue key stay English.
+    for (const word of ['Plaintiff', 'Defendant', 'Applicant', 'Opposite party', 'Appellant', 'Sender',
+      'Addressee', 'Witness']) {
+      expect(hindiPartyLabel(word), word).toBeNull()
+    }
+    expect(sameEnglishLabel('Petitioner', '…Petitioner(s)')).toBe(true)
+    expect(sameEnglishLabel('Applicant', '…Petitioner(s)')).toBe(false)
+  })
+
+  it('finds a heading only from its own title or section id, never from the definition screen title', () => {
+    expect(hindiHeading('FACTS', 'facts')).toBe(translate('hi', 'sections.title.facts'))
+    expect(hindiHeading('VERIFICATION', 'verification')).toBe(translate('hi', 'sections.title.verification'))
+    // The template heading means interim relief, not stay: the screen title Application for stay is not used.
+    expect(hindiHeading('APPLICATION FOR INTERIM RELIEF', 'stay_application')).toBeNull()
+    expect(hindiHeading('APPLICATION FOR INTERIM RELIEF', 'stay_application', 'Application for stay')).toBeNull()
+    expect(hindiHeading('Brief facts', 'brief_facts')).toBe(translate('hi', 'sections.title.brief_facts'))
+    // Two catalogue keys hold the same heading: no choice is made here, so the English stays.
+    expect(hindiHeading('Para-wise reply to the writ petition', 'para_wise_reply')).toBeNull()
+    expect(hindiHeading('MEMO OF PARTIES')).toBeNull()
+  })
+
+  it('refuses a catalogue word that carries its English in brackets for a court paper', () => {
+    expect(catalogueHindi('doctype.title.injunction_application')).toBeNull()
+    expect(hindiDocumentTitle('injunction_application')).toBeNull()
+    expect(hindiDocumentTitle('counter_affidavit')).toBeNull()
+    expect(catalogueHindi('doctype.title_variant.substitution_application.setting_aside_abatement.yes')).toBeNull()
+    // A plain court word without brackets still prints.
+    expect(catalogueHindi('sections.title.verification')).toBe(translate('hi', 'sections.title.verification'))
+  })
+})
+
+describe('Hindi parts', () => {
+  it('prints the party labels with their plural bracket, verification heading and deponent label in Hindi', () => {
+    const m = matter({ draftLanguage: 'hi' })
+    const cause = texts(part('cause_title', m).blocks)
+    expect(cause).toContain('…याचिकाकर्ता(गण)')
+    expect(cause).toContain('…प्रतिवादी(गण)')
+    expect(cause).not.toContain('…याचिकाकर्ता')
+    expect(texts(part('verification_block', m).blocks)[0]).toBe(translate('hi', 'sections.title.verification'))
+    expect(texts(part('deponent_signature', m).blocks)).toEqual([translate('hi', 'parties.role.deponent')])
+  })
+
+  it('keeps the label-by-count choice and the brackets working in Hindi and in English', () => {
+    const one = matter({ draftLanguage: 'hi', [PAPER_CHOICES_KEY]: { partyLabelsByCount: true } } as Partial<MatterBodyV1>)
+    const two = matter({
+      draftLanguage: 'hi', [PAPER_CHOICES_KEY]: { partyLabelsByCount: true },
+      parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('p2', 'petitioner', 2, 'Mirel Tandakar'), party('r1', 'respondent', 1, 'Invented Respondent')],
+    } as Partial<MatterBodyV1>)
+    expect(texts(part('cause_title', one).blocks)).toEqual(expect.arrayContaining(['…याचिकाकर्ता', '…प्रतिवादी']))
+    expect(texts(part('cause_title', one).blocks)).not.toContain('…याचिकाकर्तागण')
+    expect(texts(part('cause_title', two).blocks)).toEqual(expect.arrayContaining(['…याचिकाकर्तागण', '…प्रतिवादी']))
+    const en = matter({ draftLanguage: 'en', [PAPER_CHOICES_KEY]: { partyLabelsByCount: true } } as Partial<MatterBodyV1>)
+    expect(texts(part('cause_title', en).blocks)).toEqual(expect.arrayContaining(['…Petitioner', '…Respondent']))
+  })
+
+  it('never prints one side in Hindi and the other in English', () => {
+    const t = tpl()
+    t.causeTitle.partyLayout = {
+      ...(t.causeTitle.partyLayout as NonNullable<CourtTemplateV1['causeTitle']['partyLayout']>),
+      respondentSide: '…Applicant(s)',
+    }
+    const m = matter({ draftLanguage: 'hi' })
+    let n = 0
+    const ctx: PartContext = { matter: m, template: t, labels: new Map(), values: VALUES }
+    const cause = texts(buildPart('cause_title', ctx, () => `id-${++n}`).blocks)
+    expect(cause).toContain('…Petitioner(s)')
+    expect(cause).toContain('…Applicant(s)')
+    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी/)
+  })
+
+  it('keeps the English draft exactly as before', () => {
+    const m = matter({ draftLanguage: 'en' })
+    expect(texts(part('cause_title', m).blocks)).toContain('…Petitioner(s)')
+    expect(texts(part('cause_title', m).blocks)).toContain('…Respondent(s)')
+    expect(texts(part('verification_block', m).blocks)[0]).toBe('VERIFICATION')
+    expect(texts(part('deponent_signature', m).blocks)).toEqual(['DEPONENT'])
+  })
+})
+
+describe('Hindi buildDocument', () => {
+  it('prints the same Hindi word for DEPONENT and VERIFICATION in the heading, index and every place it prints', () => {
+    const sections = { facts: sec('facts', 'Invented fact.'), verification: sec('verification', 'Invented verification.') }
+    const doc = build(matter({ draftLanguage: 'hi', sections }))
+    const headingOfSection = (s: CaseDocument['sections'][number]): string => {
+      const block = s.blocks.find((b) => b.kind === 'heading')
+      return block !== undefined && block.kind === 'heading' ? block.runs.map((r) => r.text).join('') : ''
+    }
+    const verification = doc.sections.find((s) => headingOfSection(s) === 'सत्यापन')
+    expect(verification).toBeDefined()
+    const heading = verification?.blocks.find((b) => b.kind === 'heading')
+    const headingText = heading !== undefined && heading.kind === 'heading'
+      ? heading.runs.map((r) => r.text).join('') : ''
+    expect(headingText).toBe(translate('hi', 'sections.title.verification'))
+    expect(headingText).toBe('सत्यापन')
+    // The index row takes the printed heading word, and the bookmark names it through that heading block.
+    const indexRow = buildIndexPlan(doc.sections, matter({ draftLanguage: 'hi', sections }), tpl(), 'petition')
+      .rows.find((row) => row.description === headingText)
+    expect(indexRow).toBeDefined()
+    expect(verification?.blocks.some((b) => b.kind === 'heading' && b.bookmark !== null)).toBe(true)
+    // The deponent signature word is the same Hindi word in the signature line.
+    const allTexts = allTextsOf(doc)
+    expect(allTexts).toContain(translate('hi', 'parties.role.deponent'))
+    expect(allTexts).toContain('सत्यापन')
+    // The download check reads the same printed heading word.
+    const en = build(matter({ draftLanguage: 'en', sections }))
+    expect(allTextsOf(en)).toContain('VERIFICATION')
+    expect(allTextsOf(en)).toContain('DEPONENT')
+  })
+
+  it('keeps the APPLICATION FOR INTERIM RELIEF heading English and the document title without its screen bracket', () => {
+    const stay = buildType('stay', 'hi')
+    expect(headingsOf(stay)).toContain('APPLICATION FOR INTERIM RELIEF')
+    expect(headingsOf(stay)).not.toContain(translate('hi', 'sections.title.application_for_stay'))
+    const injunction = buildType('injunction_application', 'hi')
+    expect(headingsOf(injunction)).toContain('Application for temporary injunction')
+    expect(headingsOf(injunction)).not.toContain(translate('hi', 'doctype.title.injunction_application'))
+    expect(allTextsOf(injunction).join('\n')).not.toContain('(Application for temporary injunction)')
+  })
+
+  const EXPECTED_HEADINGS: Readonly<Record<string, readonly string[]>> = {
+    petition: ['INDEX', 'तारीखों की सूची', 'संक्षेप', 'MEMO OF PARTIES', 'तथ्य', 'आधार', 'प्रार्थना', 'शपथपत्र', 'सत्यापन'],
+    stay: ['INDEX', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
+    misc_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    condonation_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    early_hearing_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    amendment_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    substitution_application: ['Application for substitution and for setting aside abatement', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    interim_relief_application: ['आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    injunction_application: ['Application for temporary injunction', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
+      'सुविधा का संतुलन', 'अपूरणीय क्षति', 'तात्कालिकता और एकपक्षीय राहत', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    notice_tpa_106: ['नोटिस का विषय', 'नोटिस का मुख्य भाग'],
+    notice_ni_138: ['नोटिस का विषय', 'नोटिस का मुख्य भाग'],
+    replication: ['लिखित कथन का उत्तर', 'सत्यापन'],
+    rejoinder: ['प्रत्युत्तर का उत्तर', 'पुनः उत्तर के समर्थन में शपथपत्र', 'सत्यापन'],
+    evidence_affidavit: ['शपथकर्ता और उसका विवरण', 'शपथकर्ता का कथन', 'जिन दस्तावेज़ों पर भरोसा है',
+      'शपथपत्र का समापन', 'सत्यापन'],
+    first_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    second_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
+    fafo: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    special_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    counter_affidavit: ['प्रारंभिक प्रस्तुतियाँ', 'Para-wise reply to the writ petition', 'सत्यापन'],
+  }
+
+  const EXPECTED_PARTY_LABELS: Readonly<Record<string, readonly string[]>> = {
+    petition: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
+    stay: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
+    misc_application: ['Applicant', 'Opposite party'],
+    condonation_application: ['Applicant', 'Opposite party'],
+    early_hearing_application: ['Applicant', 'Opposite party'],
+    amendment_application: ['Applicant', 'Opposite party'],
+    substitution_application: ['Applicant', 'Opposite party'],
+    interim_relief_application: ['Applicant', 'Opposite party'],
+    injunction_application: ['Plaintiff', 'Defendant'],
+    notice_tpa_106: [],
+    notice_ni_138: [],
+    replication: ['Plaintiff', 'Defendant'],
+    rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    evidence_affidavit: ['Plaintiff', 'Defendant'],
+    first_appeal: ['Appellant', 'Respondent'],
+    second_appeal: ['Appellant', 'Respondent'],
+    fafo: ['Appellant', 'Respondent'],
+    special_appeal: ['Appellant', 'Respondent'],
+    counter_affidavit: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+  }
+
+  it('prints the exact Hindi headings and party labels for every document type', () => {
+    expect(Object.keys(EXPECTED_HEADINGS).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
+    expect(Object.keys(EXPECTED_PARTY_LABELS).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
+    const wrongSideWords = ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)']
+    for (const def of ALL_DEFINITIONS) {
+      const doc = buildType(def.id, 'hi')
+      expect(headingsOf(doc), def.id).toEqual([...EXPECTED_HEADINGS[def.id]!])
+      const body = allTextsOf(doc)
+      for (const label of EXPECTED_PARTY_LABELS[def.id]!) {
+        expect(body, `${def.id} party label ${label}`).toContain(label)
+      }
+      const expectedHindiSides = EXPECTED_PARTY_LABELS[def.id]!.some((label) => /[\u0900-\u097F]/.test(label))
+      if (!expectedHindiSides) {
+        for (const wrong of wrongSideWords) expect(body, `${def.id} has no ${wrong}`).not.toContain(wrong)
+      }
+    }
+  })
+
+  it('keeps every English draft byte for byte as before for every document type', () => {
+    const EXPECTED: Readonly<Record<string, string>> = {
+      petition: '8469a32e9ad6fb72de4184035ee1e46a4817f898410d5924bfe8efb6d1763605',
+      stay: '044f316bdaba3844193366e77d7fda52e1f2f5fc5f3ef34f2f4f3c286318b0b1',
+      misc_application: '2d04f65db12073d1c26cbcc7c8abb0e3a1290030000e71f20efd31f8d7068b0b',
+      condonation_application: '8bfaaf2326694d590194fd339c91ccd8bcff5a9725ee70579063d1ff624c7efd',
+      early_hearing_application: '8fab995add71b1191acb9ff10f4afdb78fc3d878569e3978e98d5a660e283924',
+      amendment_application: '461177952a423211cbafa38a27b0389063a84c79b28db85af4d0787adf879dca',
+      substitution_application: 'e3ec2c391de72de5ebccbd90dfc7158550fb32721223aff98c3a286ac85a5c30',
+      interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
+      injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
+      notice_tpa_106: '8d29d1c3bade50df30ca0c07e6de7e0006c5a1804e2c7d39c53da6bb4c6ab6d1',
+      notice_ni_138: '124b9ba64f92559b6e985ecddfe665759e5ccb9d22e1817256b07989691b34f8',
+      replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
+      rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
+      evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
+      first_appeal: '18072e519b6353b35ff052f77bd8f90545dd31c6389e69391270f18abae8dd64',
+      second_appeal: 'fff6b202d35d6a91bf9f1528ea344653afe84eca0f1cca8d78ac157969c9092f',
+      fafo: 'fb35524a1fb9ab48f60f4b0bd43b5bcccbcb085b787e34903db3a57d517fe382',
+      special_appeal: '5c05b0113d06ff0adf15454f99c93ea58d57387c0fa0d8e20419227013b6104d',
+      counter_affidavit: 'f35292b8bb257764c53d98a7809c7c1c6b13fea72ed43d3d4958a3eb83273a04',
+    }
+    expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
+    for (const def of ALL_DEFINITIONS) {
+      const hash = createHash('sha256').update(JSON.stringify(buildType(def.id, 'en'))).digest('hex')
+      expect(hash, def.id).toBe(EXPECTED[def.id])
+    }
+  })
+
+  it('lists every English label still printed in a Hindi draft of every document type in the translator table', () => {
+    const doc = readFileSync(new URL('../../../docs/hindi-translator-questions.md', import.meta.url), 'utf8')
+    const tableLines = doc.split('\n')
+    const start = tableLines.findIndex((line) => line.startsWith('| English term |'))
+    expect(start).toBeGreaterThan(-1)
+    const terms: string[] = []
+    for (const line of tableLines.slice(start + 2)) {
+      if (!line.startsWith('|')) break
+      const cells = line.split('|').slice(1, -1).map((c) => c.trim())
+      if (cells[0] !== undefined && cells[0] !== '') terms.push(cells[0])
+    }
+    // The three questions already asked, and the headings that stay English, are in the table.
+    for (const term of ['Counter affidavit', 'Interim relief application', 'Para-wise reply to the writ petition',
+      'APPLICATION FOR INTERIM RELIEF', 'Application for temporary injunction', 'Plaintiff', 'Defendant', 'Applicant',
+      'Opposite party', 'Appellant', 'Sender', 'Addressee']) {
+      expect(terms, term).toContain(term)
+    }
+    // No file path or code word in the translator table itself.
+    const tableText = tableLines.slice(start).join('\n').split('\n\n')[0] ?? ''
+    expect(tableText).not.toMatch(/packages\/|\/src\/|\.ts\b|\.json\b|doctype\.|sections\.title|parts\.|\{\{|`/)
+    for (const def of ALL_DEFINITIONS) {
+      const body = allTextsOf(buildType(def.id, 'hi'))
+      for (const raw of body) {
+        if (!/[A-Za-z]/.test(raw)) continue
+        const line = raw.replace(/[\u0900-\u097F]+(?:\s+[\u0900-\u097F]+)*/g, '…')
+          .replace(/_+/g, '…').replace(/\s+/g, ' ').trim()
+        const covered = terms.some((term) => line.includes(term))
+        expect(covered, `${def.id}: ${raw}`).toBe(true)
+      }
+    }
+    expect(doc).not.toContain('## No Hindi word, or two candidates')
+  })
+})
