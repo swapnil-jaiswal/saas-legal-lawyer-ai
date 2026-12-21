@@ -58,20 +58,29 @@ function periodViewOf(record: PeriodRecord): PeriodView {
 }
 
 /** The month's spending by advocate, by paper and by IST day, with each advocate's current period line. Missing
- *  records read as zero (an advocate never signed in, a month before the counters). A damaged stored value throws
- *  unreadable(key) (claim rule), and the route answers 503. */
+ *  records read as zero (an advocate never signed in, a month before the counters). A damaged counter of this feature
+ *  hides only itself and is named in `unreadable`; a damaged month total still throws and the route answers 503. */
 export function readSpend(values: ReadonlyMap<string, unknown>, read: SpendRead): AdminSpendResponse {
   const month = read.month
   const monthStart = utcMonthStart(month)
   const monthSpend = readMonthSpend(values, month)
-  const split = readSpendSplit(values, month)
+  const unreadable: AdminSpendResponse['unreadable'] = { emails: [], split: false }
+  let split: ReturnType<typeof readSpendSplit> = null
+  try { split = readSpendSplit(values, month) } catch { unreadable.split = true }
   const ikAccounts = readIkAccounts(values, month)
 
   const byAdvocate: AdminSpendResponse['byAdvocate'] = []
   const periods: AdvocatePeriod[] = []
   for (const advocate of read.advocates) {
     const account = advocate.account
-    const spendBy = account === null ? null : readSpendBy(values, month, account)
+    let spendBy: ReturnType<typeof readSpendBy> | null = null
+    let record: PeriodRecord | null = null
+    if (account !== null) {
+      try { spendBy = readSpendBy(values, month, account) } catch { unreadable.emails.push(advocate.email) }
+      try { record = readPeriod(values, account) } catch {
+        if (!unreadable.emails.includes(advocate.email)) unreadable.emails.push(advocate.email)
+      }
+    }
     const microUsd = spendBy === null ? 0 : spendBy.microUsd
     byAdvocate.push({
       email: advocate.email,
@@ -79,7 +88,6 @@ export function readSpend(values: ReadonlyMap<string, unknown>, read: SpendRead)
       microUsd,
       ikMicroUsd: account === null ? 0 : ikAccounts[account] ?? 0,
     })
-    const record = account === null ? null : readPeriod(values, account)
     let outsideMicroUsd = microUsd
     if (record !== null) {
       // This month's money the current period does not hold: all of it when the period began before this month
@@ -121,5 +129,6 @@ export function readSpend(values: ReadonlyMap<string, unknown>, read: SpendRead)
     notSplitMicroUsd: Math.max(0, monthSpend - splitTotal),
     days,
     periods,
+    unreadable,
   }
 }

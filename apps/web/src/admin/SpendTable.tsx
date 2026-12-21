@@ -13,6 +13,9 @@ export interface SpendRow {
   daysSince: number | null;
   daysUsed: number;
   reached: string | null;
+  /** Settled money of the current allowance, the same stretch of time that `drafts` counts. The average and the
+   *  projection divide THIS by the drafts, never the month's money. Missing = the month's money. */
+  allowanceSpentMicroUsd?: number;
 }
 
 export interface PaperSpend {
@@ -20,7 +23,13 @@ export interface PaperSpend {
   calls: number;
   spentMicroUsd: number;
   drafts: number;
+  /** As in SpendRow: the money that belongs to `drafts`. */
+  allowanceSpentMicroUsd?: number;
 }
+
+/** The money that belongs to the counted drafts. */
+const basis = (row: { spentMicroUsd: number; allowanceSpentMicroUsd?: number }): number =>
+  row.allowanceSpentMicroUsd ?? row.spentMicroUsd;
 
 export interface SpendSort {
   key: SpendSortKey;
@@ -103,15 +112,15 @@ const sortValue = (row: SpendRow, key: SpendSortKey, allowanceMicro: number): So
     case 'drafts':
       return Number.isFinite(row.drafts) && row.drafts >= 0 ? row.drafts : null;
     case 'average':
-      return Number.isFinite(row.spentMicroUsd) && row.spentMicroUsd >= 0
+      return Number.isFinite(basis(row)) && basis(row) >= 0
         && Number.isFinite(row.drafts) && row.drafts > 0
-        ? row.spentMicroUsd / row.drafts
+        ? basis(row) / row.drafts
         : null;
     case 'projection':
       return Number.isFinite(row.drafts) && row.drafts >= DRAFTS_BEFORE_PROJECTION
-        && Number.isFinite(row.spentMicroUsd) && row.spentMicroUsd > 0
+        && Number.isFinite(basis(row)) && basis(row) > 0
         && Number.isFinite(allowanceMicro) && allowanceMicro > 0
-        ? (row.drafts * allowanceMicro) / row.spentMicroUsd
+        ? (row.drafts * allowanceMicro) / basis(row)
         : null;
     case 'days':
       return row.daysSince !== null && Number.isFinite(row.daysSince) && row.daysSince >= 0 ? row.daysSince : null;
@@ -185,12 +194,14 @@ export const SpendTable: FC<SpendTableProps> = ({ rows, allowanceMicroUsd, paper
     let spent = 0;
     let calls = 0;
     let drafts = 0;
+    let forDrafts = 0;
     for (const row of rows) {
       spent += row.spentMicroUsd;
+      forDrafts += basis(row);
       calls += row.calls;
       drafts += row.drafts;
     }
-    return { spent, calls, drafts };
+    return { spent, calls, drafts, forDrafts };
   }, [rows]);
 
   const toggle = (key: SpendSortKey): void => {
@@ -241,8 +252,8 @@ export const SpendTable: FC<SpendTableProps> = ({ rows, allowanceMicroUsd, paper
                 <td data-label="Spent this month">{money(row.spentMicroUsd)}</td>
                 <td data-label="Calls">{countText(row.calls)}</td>
                 <td data-label="Drafts">{countText(row.drafts)}</td>
-                <td data-label="Average per draft">{average(row.spentMicroUsd, row.drafts)}</td>
-                <td data-label={allowanceLabel}>{draftsPer(row.spentMicroUsd, row.drafts, allowanceMicroUsd)}</td>
+                <td data-label="Average per draft">{average(basis(row), row.drafts)}</td>
+                <td data-label={allowanceLabel}>{draftsPer(basis(row), row.drafts, allowanceMicroUsd)}</td>
                 <td data-label="Days">{daysText(row.daysSince, row.daysUsed)}</td>
                 <td data-label="Limit reached">{reachedText(row.reached)}</td>
               </tr>
@@ -254,13 +265,19 @@ export const SpendTable: FC<SpendTableProps> = ({ rows, allowanceMicroUsd, paper
               <td data-label="Spent this month">{money(totals.spent)}</td>
               <td data-label="Calls">{countText(totals.calls)}</td>
               <td data-label="Drafts">{countText(totals.drafts)}</td>
-              <td data-label="Average per draft">{average(totals.spent, totals.drafts)}</td>
-              <td data-label={allowanceLabel}>{draftsPer(totals.spent, totals.drafts, allowanceMicroUsd)}</td>
+              <td data-label="Average per draft">{average(totals.forDrafts, totals.drafts)}</td>
+              <td data-label={allowanceLabel}>{draftsPer(totals.forDrafts, totals.drafts, allowanceMicroUsd)}</td>
               <td data-label="Days">{DASH}</td>
               <td data-label="Limit reached">{DASH}</td>
             </tr>
           </tfoot>
         </table>
+      ) : null}
+      {rows.length > 0 ? (
+        <p className="admin-spend__note">
+          Drafts, averages and days belong to the current allowance of each advocate. The average counts everything an
+          advocate used in it: sections, corrections, summaries, reviews and questions.
+        </p>
       ) : null}
 
       {papers.length > 0 ? (
@@ -280,7 +297,7 @@ export const SpendTable: FC<SpendTableProps> = ({ rows, allowanceMicroUsd, paper
                 <th scope="row">{paper.name}</th>
                 <td data-label="Calls">{countText(paper.calls)}</td>
                 <td data-label="Spent">{money(paper.spentMicroUsd)}</td>
-                <td data-label="Per draft">{average(paper.spentMicroUsd, paper.drafts)}</td>
+                <td data-label="Per draft">{average(basis(paper), paper.drafts)}</td>
               </tr>
             ))}
           </tbody>

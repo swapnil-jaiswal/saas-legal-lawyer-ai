@@ -25,7 +25,7 @@ const SPEND: AdminSpendResponse = {
     { email: ADVOCATE, calls: 2, microUsd: 600, ikMicroUsd: 0 },
     { email: UNBOUND, calls: 0, microUsd: 0, ikMicroUsd: 0 },
   ],
-  byPaper: [], notSplitMicroUsd: 600, days: [],
+  byPaper: [], unreadable: { emails: [], split: false }, notSplitMicroUsd: 600, days: [],
   periods: [
     { email: ADVOCATE, period: null, outsideMicroUsd: 600, averagePerDraftMicroUsd: null,
       draftsPer25: { tooEarly: true, drafts: 0 }, daysSince: 14, papers: [] },

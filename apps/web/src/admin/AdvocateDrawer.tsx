@@ -6,7 +6,7 @@ import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
 import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
-import type { AdminSpendResponse, AdvocatePeriod } from '@arzi/core/period';
+import type { AdvocatePeriod } from '@arzi/core/period';
 import { noteText } from '@arzi/core/adminNote';
 import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
@@ -23,12 +23,10 @@ import { RefusalHistory } from './RefusalHistory';
 import { advocatePeriodOf } from './spendRows';
 import { outsideText, periodDaysText, windowText } from './spendText';
 
-/** The 'spend' read (PLAN3 piece A9) is an optional method of the later client; typed here until its contract does. */
-type SpendRead = () => Promise<AdminCall<AdminSpendResponse>>;
+type SpendRead = NonNullable<AdminLaterClient['spend']>;
 const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | undefined => {
-  if (laterClient === undefined) return undefined;
-  const spend = (laterClient as AdminLaterClient & { spend?: SpendRead }).spend;
-  return typeof spend === 'function' ? () => spend.call(laterClient) : undefined;
+  const spend = laterClient?.spend;
+  return spend === undefined ? undefined : () => spend.call(laterClient);
 };
 
 /** A short fingerprint of the note text (FNV-1a over whole code points), so a pending key never holds the text. */

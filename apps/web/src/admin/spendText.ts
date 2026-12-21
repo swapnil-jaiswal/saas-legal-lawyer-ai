@@ -46,6 +46,17 @@ export const daysText = (since: number, used: number): string => {
   return `${days} ${days === 1 ? 'day' : 'days'} since the period began, used on ${usedDays}.`;
 };
 
+/** The days line of one advocate's current allowance. */
+export const periodDaysText = daysText;
+
+/** While allowances are only counted: when the current one began and what would end it. */
+export const windowText = (startMs: number, endsMs: number, microUsd: number, drafts: number): string =>
+  `Counting since ${indiaDate(startMs)}. This allowance would end on ${indiaDate(endsMs)}, `
+  + `at ${moneyText(microUsd)} or at ${drafts} drafts, whichever comes first.`;
+
+/** Money of this month that no current allowance holds. */
+export const outsideText = (microUsd: number): string => `Outside the current allowance: ${moneyText(microUsd)}.`;
+
 /** "Over by $1.00." when spend is above the allowance; null when it is not, or a value is not finite. */
 export const overText = (spent: number, allowance: number): string | null => {
   if (!real(spent) || !real(allowance)) return null;

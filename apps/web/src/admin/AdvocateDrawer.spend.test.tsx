@@ -58,7 +58,7 @@ const entry = (over: Partial<AdvocatePeriod> = {}): AdvocatePeriod => ({
 });
 
 const answerOf = (period: AdvocatePeriod | null): AdminSpendResponse => ({
-  month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], notSplitMicroUsd: 0, days: [],
+  month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], unreadable: { emails: [], split: false }, notSplitMicroUsd: 0, days: [],
   periods: period === null ? [] : [period],
 });
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
 import { PERIOD_DEFAULTS } from '@arzi/core/period';
 import {
-  advocatePeriodOf, paperName, periodReached, spendChartData, spendIsEmpty, spendTableData,
+  advocatePeriodOf, unreadableText, paperName, periodReached, spendChartData, spendIsEmpty, spendTableData,
 } from './spendRows';
 
 const EMAIL = 'advocate@example.com';
@@ -23,6 +23,9 @@ const periodOf = (over: Partial<PeriodView> = {}): PeriodView => ({
   spentMicroUsd: 1_000_000, settledMicroUsd: 900_000, calls: 4, drafts: 2, usedDays: 2,
   endedMs: null, endedBy: null, ...over,
 });
+
+/** The settled money of the sample period. */
+const SETTLED = periodOf().settledMicroUsd;
 
 const periodEntry = (over: Partial<AdvocatePeriod> = {}): AdvocatePeriod => ({
   email: EMAIL, period: periodOf(), outsideMicroUsd: 0, averagePerDraftMicroUsd: 450_000,
@@ -45,7 +48,7 @@ const answerOf = (over: Partial<AdminSpendResponse> = {}): AdminSpendResponse =>
     { paper: 'petition', calls: 4, microUsd: 1_200_000 },
     { paper: 'summary', calls: 1, microUsd: 300_000 },
   ],
-  notSplitMicroUsd: 100_000,
+  unreadable: { emails: [], split: false }, notSplitMicroUsd: 100_000,
   days: [
     { day: '2030-01-02', microUsd: 1_200_000 },
     { day: '2030-01-03', microUsd: 300_000 },
@@ -78,11 +81,11 @@ describe('spendTableData', () => {
     expect(data.rows).toEqual([
       {
         email: EMAIL, spentMicroUsd: 1_500_000, calls: 5, drafts: 2,
-        daysSince: 7, daysUsed: 2, reached: false,
+        daysSince: 7, daysUsed: 2, reached: null, allowanceSpentMicroUsd: SETTLED,
       },
       {
         email: OTHER, spentMicroUsd: 200_000, calls: 1, drafts: 0,
-        daysSince: 0, daysUsed: 0, reached: false,
+        daysSince: 0, daysUsed: 0, reached: null, allowanceSpentMicroUsd: 0,
       },
     ]);
   });
@@ -93,20 +96,21 @@ describe('spendTableData', () => {
     expect(data.rows.map((row) => row.email)).toEqual([EMAIL, OTHER, THIRD]);
     expect(data.rows[2]).toEqual({
       email: THIRD, spentMicroUsd: 3_000_000, calls: 4, drafts: 2,
-      daysSince: 7, daysUsed: 2, reached: false,
+      daysSince: 7, daysUsed: 2, reached: null, allowanceSpentMicroUsd: SETTLED,
     });
   });
 
-  it('marks reached when the period ended or reached its money, drafts or days end', () => {
-    expect(periodReached(null, 99)).toBe(false);
-    expect(periodReached(periodOf(), 7)).toBe(false);
-    expect(periodReached(periodOf({ spentMicroUsd: 25_000_000 }), 7)).toBe(true);
-    expect(periodReached(periodOf({ drafts: 100 }), 7)).toBe(true);
-    expect(periodReached(periodOf(), 30)).toBe(true);
-    expect(periodReached(periodOf({ endedMs: Date.UTC(2030, 0, 10), endedBy: 'renewed' }), 7)).toBe(true);
+  it('names the end the period reached: money, drafts or days', () => {
+    expect(periodReached(null, 99)).toBeNull();
+    expect(periodReached(periodOf(), 7)).toBeNull();
+    expect(periodReached(periodOf({ spentMicroUsd: 25_000_000 }), 7)).toBe('Dollars');
+    expect(periodReached(periodOf({ drafts: 100 }), 7)).toBe('Drafts');
+    expect(periodReached(periodOf(), 30)).toBe('Days');
+    // Renewed before any end was reached: no limit was hit.
+    expect(periodReached(periodOf({ endedMs: Date.UTC(2030, 0, 10), endedBy: 'renewed' }), 7)).toBeNull();
     // A zero end is no limit and can never be reached.
     const open = periodOf({ spentMicroUsd: 99_000_000, drafts: 500, plan: { ...PLAN, microUsd: 0, drafts: 0, days: 0 } });
-    expect(periodReached(open, 999)).toBe(false);
+    expect(periodReached(open, 999)).toBeNull();
   });
 
   it('takes the allowance from the first live period, else the default', () => {
@@ -121,8 +125,8 @@ describe('spendTableData', () => {
   it('maps paper rows: calls and money from byPaper, drafts summed over the periods, plain names', () => {
     const data = spendTableData(answerOf());
     expect(data.papers).toEqual([
-      { name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 1 },
-      { name: 'Summary', calls: 1, spentMicroUsd: 300_000, drafts: 1 },
+      { name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 1, allowanceSpentMicroUsd: 800_000 },
+      { name: 'Summary', calls: 1, spentMicroUsd: 300_000, drafts: 1, allowanceSpentMicroUsd: 200_000 },
     ]);
   });
 
@@ -137,9 +141,9 @@ describe('spendTableData', () => {
     });
     const data = spendTableData(answerOf({ periods: [periodEntry(), second] }));
     expect(data.papers).toEqual([
-      { name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 3 },
-      { name: 'Summary', calls: 1, spentMicroUsd: 300_000, drafts: 1 },
-      { name: 'Follow-up', calls: 1, spentMicroUsd: 150_000, drafts: 1 },
+      { name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 3, allowanceSpentMicroUsd: 1_200_000 },
+      { name: 'Summary', calls: 1, spentMicroUsd: 300_000, drafts: 1, allowanceSpentMicroUsd: 200_000 },
+      { name: 'Follow-up', calls: 1, spentMicroUsd: 150_000, drafts: 1, allowanceSpentMicroUsd: 150_000 },
     ]);
   });
 });
@@ -159,10 +163,10 @@ describe('spendChartData', () => {
 describe('spendIsEmpty', () => {
   it('is true only when the answer holds no advocate, paper, period, day or unsplit money', () => {
     expect(spendIsEmpty({
-      month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], notSplitMicroUsd: 0, days: [], periods: [],
+      month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], unreadable: { emails: [], split: false }, notSplitMicroUsd: 0, days: [], periods: [],
     })).toBe(true);
     expect(spendIsEmpty(answerOf())).toBe(false);
-    expect(spendIsEmpty(answerOf({ byAdvocate: [], byPaper: [], periods: [], days: [], notSplitMicroUsd: 1 }))).toBe(false);
+    expect(spendIsEmpty(answerOf({ byAdvocate: [], byPaper: [], periods: [], days: [], unreadable: { emails: [], split: false }, notSplitMicroUsd: 1 }))).toBe(false);
   });
 });
 
@@ -171,5 +175,13 @@ describe('advocatePeriodOf', () => {
     const answer = answerOf();
     expect(advocatePeriodOf(answer, EMAIL)).toEqual(periodEntry());
     expect(advocatePeriodOf(answer, OTHER)).toBeNull();
+  });
+});
+
+describe('unreadableText', () => {
+  it('names each counter that could not be read, and says nothing when all could', () => {
+    expect(unreadableText(answerOf())).toBeNull();
+    expect(unreadableText(answerOf({ unreadable: { emails: [EMAIL], split: true } })))
+      .toBe(`Could not be read and shown as zero: ${EMAIL}, the split by paper and day.`);
   });
 });

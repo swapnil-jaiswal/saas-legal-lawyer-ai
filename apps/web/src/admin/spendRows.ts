@@ -4,6 +4,8 @@
 import type { AdminSpendResponse, AdvocatePeriod, PaperKey, PeriodView } from '@arzi/core/period';
 import { PERIOD_DEFAULTS } from '@arzi/core/period';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import type { SpendChartProps } from './SpendChart';
+import type { PaperSpend, SpendRow, SpendTableProps } from './SpendTable';
 
 /** The names of the registry's document types, as the app's own list gives them (definition.title). */
 const REGISTRY_NAMES: ReadonlyMap<string, string> = new Map(
@@ -24,57 +26,16 @@ const FIXED_NAMES: Readonly<Record<string, string>> = {
  *  the key itself (nothing is hidden). Pure. */
 export const paperName = (key: PaperKey): string => REGISTRY_NAMES.get(key) ?? FIXED_NAMES[key] ?? key;
 
-/** One advocate's row of SpendTable, as agreed for piece A8. */
-export interface AdvocateSpendRow {
-  email: string;
-  /** Money of this UTC month (reserved + settled), from byAdvocate. */
-  spentMicroUsd: number;
-  calls: number;
-  drafts: number;
-  /** IST days since the current period began (or since the 1st when there is no period). */
-  daysSince: number;
-  daysUsed: number;
-  /** True when the current period has ended or one of its three ends (money, drafts, days) is met. */
-  reached: boolean;
-}
-
-/** One paper kind's row of SpendTable, as agreed for piece A8. */
-export interface PaperSpendRow {
-  name: string;
-  calls: number;
-  spentMicroUsd: number;
-  drafts: number;
-}
-
-/** The exact props of SpendTable (piece A8). */
-export interface SpendTableProps {
-  rows: AdvocateSpendRow[];
-  allowanceMicroUsd: number;
-  papers: PaperSpendRow[];
-}
-
-/** One day's bar of SpendChart (piece A8). */
-export interface ChartDay {
-  day: string;
-  spentMicroUsd: number;
-}
-
-/** The exact props of SpendChart (piece A8). */
-export interface SpendChartProps {
-  days: ChartDay[];
-  notByDayMicroUsd: number;
-}
-
 /** An allowance of 0 or below is no limit and can never be reached. */
 const reachedAmount = (spent: number, allowance: number): boolean => allowance > 0 && spent >= allowance;
 
-/** The period has ended, or has reached its dollar, draft or day end (PLAN3 M3, counting window). */
-export const periodReached = (period: PeriodView | null, daysSince: number): boolean => {
-  if (period === null) return false;
-  if (period.endedMs !== null || period.endedBy !== null) return true;
-  if (reachedAmount(period.spentMicroUsd, period.plan.microUsd)) return true;
-  if (reachedAmount(period.drafts, period.plan.drafts)) return true;
-  return period.plan.days > 0 && daysSince >= period.plan.days;
+/** Which end of the current allowance is reached, in plain words, or null. */
+export const periodReached = (period: PeriodView | null, nowSinceDays: number): string | null => {
+  if (period === null) return null;
+  if (period.endedBy === 'dollars' || reachedAmount(period.spentMicroUsd, period.plan.microUsd)) return 'Dollars';
+  if (period.endedBy === 'drafts' || reachedAmount(period.drafts, period.plan.drafts)) return 'Drafts';
+  if (period.endedBy === 'days' || (period.plan.days > 0 && nowSinceDays >= period.plan.days)) return 'Days';
+  return null;
 };
 
 /** The Spending table's props from the server's answer: one row per advocate (by spend, then any advocate that
@@ -85,7 +46,7 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
   const periodByEmail = new Map<string, AdvocatePeriod>();
   for (const entry of answer.periods) periodByEmail.set(entry.email, entry);
 
-  const rows: AdvocateSpendRow[] = [];
+  const rows: SpendRow[] = [];
   const seen = new Set<string>();
   for (const by of answer.byAdvocate) {
     seen.add(by.email);
@@ -100,6 +61,7 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
       daysSince,
       daysUsed: period?.usedDays ?? 0,
       reached: periodReached(period, daysSince),
+      allowanceSpentMicroUsd: period?.settledMicroUsd ?? 0,
     });
   }
   for (const entry of answer.periods) {
@@ -113,6 +75,7 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
       daysSince: entry.daysSince,
       daysUsed: entry.period?.usedDays ?? 0,
       reached: periodReached(entry.period, entry.daysSince),
+      allowanceSpentMicroUsd: entry.period?.settledMicroUsd ?? 0,
     });
   }
 
@@ -128,7 +91,7 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
       });
     }
   }
-  const papers: PaperSpendRow[] = [];
+  const papers: PaperSpend[] = [];
   const paperSeen = new Set<string>();
   for (const by of answer.byPaper) {
     paperSeen.add(by.paper);
@@ -138,6 +101,7 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
       calls: by.calls,
       spentMicroUsd: by.microUsd,
       drafts: total?.drafts ?? 0,
+      allowanceSpentMicroUsd: total?.microUsd ?? 0,
     });
   }
   for (const [paper, total] of summed) {
@@ -148,6 +112,7 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
       calls: total.calls,
       spentMicroUsd: total.microUsd,
       drafts: total.drafts,
+      allowanceSpentMicroUsd: total.microUsd,
     });
   }
 
@@ -170,3 +135,9 @@ export const spendIsEmpty = (answer: AdminSpendResponse): boolean =>
 /** One advocate's period entry from the answer, or null when the answer has none. Pure. */
 export const advocatePeriodOf = (answer: AdminSpendResponse, email: string): AdvocatePeriod | null =>
   answer.periods.find((entry) => entry.email === email) ?? null;
+
+/** The line naming the counters that could not be read, or null when all could. Drafting is never stopped by one. */
+export const unreadableText = (answer: AdminSpendResponse): string | null => {
+  const parts = [...answer.unreadable.emails, ...(answer.unreadable.split ? ['the split by paper and day'] : [])];
+  return parts.length === 0 ? null : `Could not be read and shown as zero: ${parts.join(', ')}.`;
+};

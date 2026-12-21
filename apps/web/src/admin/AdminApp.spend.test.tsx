@@ -61,7 +61,7 @@ const SPEND: AdminSpendResponse = {
   fromMs: Date.UTC(2030, 0, 2, 5, 30),
   byAdvocate: [{ email: EMAIL, calls: 5, microUsd: 1_500_000, ikMicroUsd: 0 }],
   byPaper: [{ paper: 'petition', calls: 4, microUsd: 1_200_000 }],
-  notSplitMicroUsd: 100_000,
+  unreadable: { emails: [], split: false }, notSplitMicroUsd: 100_000,
   days: [{ day: '2030-01-02', microUsd: 1_200_000 }],
   periods: [{
     email: EMAIL, period: PERIOD, outsideMicroUsd: 0, averagePerDraftMicroUsd: 450_000,
@@ -71,7 +71,7 @@ const SPEND: AdminSpendResponse = {
 };
 
 const EMPTY_SPEND: AdminSpendResponse = {
-  month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], notSplitMicroUsd: 0, days: [], periods: [],
+  month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], unreadable: { emails: [], split: false }, notSplitMicroUsd: 0, days: [], periods: [],
 };
 
 type SpendFn = () => Promise<AdminCall<AdminSpendResponse>>;
@@ -125,10 +125,10 @@ describe('AdminApp: Spending section', () => {
     expect(JSON.parse(table.textContent ?? '')).toEqual({
       rows: [{
         email: EMAIL, spentMicroUsd: 1_500_000, calls: 5, drafts: 2,
-        daysSince: 7, daysUsed: 2, reached: false,
+        daysSince: 7, daysUsed: 2, reached: null, allowanceSpentMicroUsd: 900_000,
       }],
       allowanceMicroUsd: 25_000_000,
-      papers: [{ name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 2 }],
+      papers: [{ name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 2, allowanceSpentMicroUsd: 1_200_000 }],
     });
     const chart = screen.getByTestId('spend-chart');
     expect(JSON.parse(chart.textContent ?? '')).toEqual({

@@ -260,3 +260,8 @@
     font-weight: 400;
   }
 }
+
+.admin-spend__note {
+  margin: 8px 0 16px;
+  font-size: 14px;
+}

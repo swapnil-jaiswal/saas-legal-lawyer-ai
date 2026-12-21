@@ -8,7 +8,7 @@ import type { AdminAnnouncementStored, ErrorDay } from '@arzi/core/apiAdminLater
 import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminLimits';
 import type { AdminSpendResponse } from '@arzi/core/period';
 import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
-import type { AdminAppProps, AdminCall } from '../contractAdmin';
+import type { AdminAppProps } from '../contractAdmin';
 import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
@@ -22,7 +22,7 @@ import { dollars } from './adminAct';
 import { SpendChart } from './SpendChart';
 import { SpendTable } from './SpendTable';
 import {
-  spendChartData, spendIsEmpty, spendTableData, type SpendChartProps, type SpendTableProps,
+  spendChartData, spendIsEmpty, spendTableData, unreadableText
 } from './spendRows';
 import {
   AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, type PendingStore,
@@ -77,18 +77,11 @@ const limitRefusedText = (code: string, status: number): string => {
 
 type View = 'overview' | 'audit';
 
-/** The 'spend' read (PLAN3 piece A9) is an optional method of the later client; typed here until its contract does. */
-type SpendRead = () => Promise<AdminCall<AdminSpendResponse>>;
+type SpendRead = NonNullable<AdminLaterClient['spend']>;
 const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | undefined => {
-  if (laterClient === undefined) return undefined;
-  const spend = (laterClient as AdminLaterClient & { spend?: SpendRead }).spend;
-  return typeof spend === 'function' ? () => spend.call(laterClient) : undefined;
+  const spend = laterClient?.spend;
+  return spend === undefined ? undefined : () => spend.call(laterClient);
 };
-
-// SpendTable and SpendChart (piece A8) are built with the props agreed in the brief; the placeholder stubs in this
-// branch still carry an older signature, so the page calls them through the agreed prop types.
-const SpendTableView = SpendTable as unknown as FC<SpendTableProps>;
-const SpendChartView = SpendChart as unknown as FC<SpendChartProps>;
 
 /** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
 export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
@@ -492,16 +485,19 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                       </div>
                     ) : null}
                     {spendLoading && spend === null ? <p className="admin-quiet" role="status">Loading…</p> : null}
+                    {spend !== null && unreadableText(spend) !== null ? (
+                      <p className="admin-failure__text" role="status">{unreadableText(spend)}</p>
+                    ) : null}
                     {spend !== null ? (
                       spendIsEmpty(spend) ? (
                         <p className="admin-quiet">No spending recorded this month.</p>
                       ) : (
                         <>
                           <div className="admin-spend__table">
-                            <SpendTableView {...spendTableData(spend)} />
+                            <SpendTable {...spendTableData(spend)} />
                           </div>
                           <div className="admin-spend__chart">
-                            <SpendChartView {...spendChartData(spend)} />
+                            <SpendChart {...spendChartData(spend)} />
                           </div>
                         </>
                       )
