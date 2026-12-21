@@ -54,6 +54,14 @@ The clause is built from the paragraphs you drafted and from the basis you chose
 
 The clause never guesses a basis that is still "Not set". When no paragraph has a basis, no verification clause is printed. The affidavit that closes an application or a rejoinder also prints its opening line, which names the deponent and the signature block for the deponent.
 
+## Verification on every affidavit
+
+Every document with an affidavit prints its own verification clause. That covers the stay application, the applications, the rejoinder and the evidence affidavit, as well as the petition.
+
+The clause is built from the paragraphs you drafted and from the basis you chose for each one. It names the paragraphs by the numbers the file prints. A paragraph on "Personal knowledge" is described as true to personal knowledge. A paragraph on "Records" is described as true as per records. A paragraph on "Legal advice" is described as based on legal advice.
+
+The clause never guesses a basis that is still "Not set". When no paragraph has a basis, no verification clause is printed. The affidavit that closes an application or a rejoinder also prints its opening line, which names the deponent and the signature block for the deponent.
+
 ## An open point
 
 The court format decides how a basis is shown in the file. Where the format does not print it, the basis stays in the matter and in the checks and it is your word on the affidavit that carries it.
