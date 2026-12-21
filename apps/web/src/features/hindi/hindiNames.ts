@@ -15,7 +15,7 @@
 // 4. A missed real name is worse than an extra suggestion (the rule the Latin check states too): only the words named
 //    below are refused, and every other Devanagari word is read as part of a name.
 import { compareForm } from '@arzi/core/masking'
-import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName } from '@arzi/core/hindiOrdinaryWords'
+import { HINDI_COMMON_WORDS, isMostlyName, isOrdinaryHindiWord, isOrdinaryWordAndName } from '@arzi/core/hindiOrdinaryWords'
 
 /** A word of the everyday language of a petition: it is never part of a name. */
 const COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm))
@@ -51,8 +51,8 @@ export const suggestHindiNames = (text: string): string[] => {
     const words = run
     run = []
     if (words.length < 2) return
-    // Words that are ordinary as well as names (मूल रूप) name nobody without one word that is only a name.
-    if (words.every(isOrdinaryWordAndName)) return
+    // Words that are ordinary as well as names (मूल रूप) name nobody without one word that is mostly or only a name.
+    if (words.every(isOrdinaryWordAndName) && !words.some(isMostlyName)) return
     const name = words.join(' ')
     const key = compareForm(name)
     if (key === '' || seen.has(key)) return

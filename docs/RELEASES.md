@@ -226,7 +226,7 @@ an issue for the cause.
 
   Privacy
   - In the answers to a document type's questions, the unregistered names the app finds, email addresses and phone numbers are hidden before drafting. A phone number is hidden even when it is written with dots between the digits or with no spaces.
-  - The same hiding now covers every text a request sends: all interview answers, the answers typed in the Questions tab, the relief sought, the chronology, the annexure labels and descriptions, the impugned order, the party descriptions and the drafted sections. The text of cited judgments stays readable, except for the names in the parties list.
+  - The same hiding now covers every text a request sends: all interview answers, the answers typed in the Questions tab, the relief sought, the chronology, the annexure labels and descriptions, the impugned order, the party descriptions and the drafted sections. The text of cited judgments stays readable, except for names in the parties list and names or numbers hidden elsewhere in the same request.
   - In Hindi text, dates and ordinary legal words such as अस्थायी निषेधाज्ञा are no longer hidden as if they were names.
   - The words typed for a redraft are read for names too: a full name asks for a look before the send, and a single name is marked with a Hide button.
   - A date typed in a date box counts as a confirmed fact even when the same date is still waiting to be confirmed in the facts list.

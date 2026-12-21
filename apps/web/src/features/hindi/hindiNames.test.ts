@@ -162,14 +162,17 @@ const NAME_WORDS = [...new Set(`
 अनवर अंजुम अफजल अशरफ असलम अता गफूर गनी गुलज़ार बशीर बिलाल कासिम कमर कय्यूम ख़ुर्शीद खुर्शीद खलील ख़ालिद
 खातून खुशी खुशबू खेम खेमचंद मंसूर मकसूद मजीद महमूद महबूब मोहम्मद मुहम्मद मुस्तफ़ा मुस्तफा मुश्ताक मुबारक मुनीर मतीन
 मेहनाज़ दिलशाद दिलावर फ़ैसल फैसल फैज फज़ल फजल फ़ारूक फारूक
+विशेष अंचल आस्था अक्षत मंजूर मंज़ूर लेखा वारिस मक्खन इंदराज इंदिराज प्रथम पंचम समय राहत दोषी घाटे बैठा भाई बहन
+माता दान सेवा सेवक निवास उत्सव पर्व भविष्य स्मरण संसार हवा मोटे मोटा बड़े बड़ा बड़ी छोटी छोटा सूखा मीठा मीठे पहाड़ जंगल सिपाही
+दरोगा अरब शुक्र शनि जान साथी दादा मामा चाचा उचित नवम नवमी पंचमी एकादशी पूर्णमासी चरण भूमिका संकेत अंश वाणी ध्वनि सार स्वर
+विराम किसान सिद्ध समाधान सदा नायब अपेक्षा संहिता स्वीकृति स्वेच्छा गंभीर दुनिया महँगा माँगे योग्य वसीयत संपत्ति
 `.trim().split(/\s+/u))]
 // Words the short list of common words has always held: today's behaviour, unchanged.
 const ALWAYS_COMMON = new Set(['प्रार्थना', 'आदेश', 'विधि', 'विधान', 'अधिकारी', 'सरकार', 'नगर', 'वकील', 'साक्षी'])
 
 describe('a name word is found beside another name word', () => {
   it('as a first name and as a surname, for every word of the list', () => {
-    const missed = NAME_WORDS.filter((word) => !ALWAYS_COMMON.has(word) && word !== 'सोमवार' && word !== 'संपत्ति'
-      && word !== 'छोटा' && word !== 'वसीयत' && word !== 'कानूनगो').filter((word) =>
+    const missed = NAME_WORDS.filter((word) => !ALWAYS_COMMON.has(word) && word !== 'सोमवार' && word !== 'कानूनगो').filter((word) =>
       !suggestHindiNames(`${word} शर्मा ने कहा`).includes(`${word} शर्मा`)
       || !suggestHindiNames(`यह भूमि रमेश ${word} की है`).includes(`रमेश ${word}`))
     expect(missed).toEqual([])
@@ -177,6 +180,12 @@ describe('a name word is found beside another name word', () => {
   it('and ordinary phrases of such words name nobody', () => {
     for (const text of ['मूल रूप से', 'पूर्ण रूप से', 'शेष राशि का', 'मूल राशि पर', 'पूर्ण सुरक्षा में', 'जहाँ मालिक']) {
       expect(suggestHindiNames(text), text).toEqual([])
+    }
+  })
+  it('and a full name made only of words that are ordinary too is still found', () => {
+    for (const name of ['आकाश गुप्त', 'राशि गुप्त', 'राशि मान', 'तेज गुप्त', 'विशेष दोषी', 'आस्था गुप्त', 'दान बड़े शर्मा', 'माता प्रसाद',
+      'रमेश भाई पटेल', 'मक्खन लाल', 'हवा सिंह', 'विशेष शर्मा', 'अंचल शर्मा', 'राम चरण', 'आकाश दर्शन']) {
+      expect(suggestHindiNames(`${name} ने कहा कि`), name).toContain(name)
     }
   })
 })

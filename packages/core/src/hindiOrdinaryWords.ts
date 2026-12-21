@@ -2,9 +2,8 @@
 //
 // Why this module exists: suggestHindiNames offers every run of two to four Devanagari words that are not known. A
 // short list of common words left ordinary legal Hindi such as अस्थायी निषेधाज्ञा or अपूरणीय क्षति in a run, so those
-// words were hidden from the model. A word here ends a run exactly as a common word does, while a person's name is
-// never here: a word that is also a first name, surname, caste or community title or honorific in India is left out,
-// even when it is ordinary, so a name is still found.
+// words were hidden from the model. A word here ends a run exactly as a common word does, unless ALSO_A_NAME below holds
+// it: a word that is also a first name, surname or title in India still stands in a name beside another name word.
 import { compareForm } from './masking';
 import { HINDI_EXTRA, HINDI_WORD_LIST } from './possibleNames';
 
@@ -434,8 +433,23 @@ const ALSO_A_NAME: ReadonlySet<string> = new Set(`
 मान जहाँ जहां गुप्त दर्शन मुंशी मालिक गिरी बल भारत भक्ति छोटे समुद्र सोम समीक्षा शिक्षा
 शेष शाम आकाश इच्छा क्षमा गुरु तेज देश निष्ठा नील पद्म पन्ना पूर्ण प्रतिज्ञा फूल बच्चा
 बाल बुध मंगल मित्र मुनीम मूल राशि रूप पटवारी चौकीदार माने लाभ सफलता सुविधा सुरक्षा
+विशेष अंचल आस्था अक्षत मंजूर मंज़ूर लेखा वारिस मक्खन इंदराज इंदिराज प्रथम पंचम समय राहत दोषी घाटे बैठा भाई बहन
+माता दान सेवा सेवक निवास उत्सव पर्व भविष्य स्मरण संसार हवा मोटे मोटा बड़े बड़ा बड़ी छोटी छोटा सूखा मीठा मीठे पहाड़ जंगल सिपाही
+दरोगा अरब शुक्र शनि जान साथी दादा मामा चाचा उचित नवम नवमी पंचमी एकादशी पूर्णमासी चरण भूमिका संकेत अंश वाणी ध्वनि सार स्वर
+विराम किसान सिद्ध समाधान सदा नायब अपेक्षा संहिता स्वीकृति स्वेच्छा गंभीर दुनिया महँगा माँगे योग्य वसीयत संपत्ति
 `.trim().split(/\s+/u).map(foldKey));
 
 /** True when an ordinary word is a person's name too, so it may stand in a name beside another name word. */
 export const isOrdinaryWordAndName = (word: string): boolean =>
   typeof word === 'string' && word !== '' && ALSO_A_NAME.has(foldKey(word));
+
+// The words of that list that are mostly a first name or a surname (गुप्त, आकाश, दोषी). One of them makes a run of such
+// words a name: आकाश गुप्त is a person, while मूल रूप is not. A phrase hidden for nothing comes back in the reply.
+const MOSTLY_A_NAME: ReadonlySet<string> = new Set(`
+गुप्त मान आकाश दर्शन नील पद्म पन्ना गिरी सोम भक्ति निष्ठा आस्था अक्षत मंजूर मंज़ूर लेखा मक्खन इंदराज इंदिराज दोषी
+घाटे संकेत वाणी ध्वनि पंचम उत्सव समाधान नायब मुंशी अरब
+`.trim().split(/\s+/u).map(foldKey));
+
+/** True when a word that is ordinary as well as a name is mostly met as a name. */
+export const isMostlyName = (word: string): boolean =>
+  typeof word === 'string' && word !== '' && MOSTLY_A_NAME.has(foldKey(word));
