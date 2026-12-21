@@ -53,7 +53,7 @@ const DATA: readonly (string | RegExp)[] = [
   // case details still to fill in by the name of the field. Both are the format's and the matter's own names, which
   // identify a value and are never translated; the words around them are the app's.
   /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/,
-  'Legal', 'bench', 'case number', 'advocate name', 'advocate enrolment', 'counsel for', 'deponent', 'date',
+  'Legal (F.S.)', 'bench', 'case number', 'advocate name', 'advocate enrolment', 'counsel for', 'deponent', 'date',
   'header', 'footer',
   // The name of the format the draft was written with is the format's own, and this one is made up.
   'Lucknow Bench (provisional)',

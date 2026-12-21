@@ -96,9 +96,9 @@ describe('the new draft form and the paper of the default set', () => {
     await goToDrafts();
 
     // What the screen says is the paper the draft is made on: closed, the summary names it; opened, the radio is ticked.
-    expect(screen.getByText('Legal · English')).toBeInTheDocument();
+    expect(screen.getByText('Legal (F.S.) · English')).toBeInTheDocument();
     await openMore();
-    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
 
     await create('Invented legal writ');
@@ -142,9 +142,9 @@ describe('the new draft form and the paper of the default set', () => {
     renderApp(store);
     await goToDrafts();
 
-    expect(screen.getByText('Legal · English')).toBeInTheDocument();
+    expect(screen.getByText('Legal (F.S.) · English')).toBeInTheDocument();
     await openMore();
-    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
     // The stay application is one of the named rows of the new-draft form.
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
@@ -219,7 +219,7 @@ describe('the new draft form and the paper of the default set', () => {
     renderApp(store);
     await goToDrafts();
     await openMore();
-    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
 
     await create('Invented petition');

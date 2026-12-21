@@ -1264,12 +1264,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     ...(initial.meta.marginsByDoc === undefined ? {} : { marginsByDoc: initial.meta.marginsByDoc }),
   }));
   const marginOverride = useMemo(() => marginsForDocument(marginStore, document), [marginStore, document]);
+  // The local margin edits, serialized: each write takes a number, and a pending count says a write is in flight.
+  // A reload raced by a margin write (the write flushes the body first, and that save moves storedVersions) must not
+  // put the older stored margins back over the optimizer value the advocate just typed.
+  const marginWriteSeq = useRef(0);
+  const marginPending = useRef(0);
   // A margin stored by another device (a sync) is taken up here, the same way the calendar reads the stored meta again.
   useEffect(() => {
     if (p.storedVersions === undefined) return undefined;
     let cancelled = false;
+    const seqAtStart = marginWriteSeq.current;
     void store.get(initial.meta.id).then((record) => {
       if (cancelled || record === null || record.meta.deleted) return;
+      // A margin write started or is still running after this read began: that edit is newer than this record, so
+      // the write itself republishes the stored margins when it lands.
+      if (marginPending.current > 0 || marginWriteSeq.current !== seqAtStart) return;
       setMarginStore({
         ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
         ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
@@ -1552,9 +1561,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const writeMargins = useCallback((next: MarginOverride | null): void => {
     // The document is read when the margins are typed, so a later switch of paper cannot move the write.
     const target = document;
+    marginWriteSeq.current += 1;
+    const seq = marginWriteSeq.current;
+    marginPending.current += 1;
     setMarginStore((current) => withDocumentMargins(current, target, next));
     setMarginError(false);
-    void marginWriter.write(target, next).then((saved) => { if (!saved) setMarginError(true); });
+    void marginWriter.write(target, next).then(({ saved, record }) => {
+      marginPending.current -= 1;
+      if (!saved) {
+        setMarginError(true);
+        return;
+      }
+      if (record === null) return;
+      // The latest edit wins: only the write that is still the newest one republishes what the store holds, and the
+      // drafts list is told, so its versions follow the stored record.
+      if (seq === marginWriteSeq.current) {
+        setMarginStore({
+          ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
+          ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
+        });
+      }
+      onStoredRef.current?.();
+    });
   }, [marginWriter, document]);
 
   // With page settings, the paper select and the draft's own paper are kept in step (decision 8): a choice here is
@@ -2932,6 +2960,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               marginDefaults={exporter.marginDefaults}
               onMargins={exporter.onMargins}
               marginError={marginError}
+              marginNotes={marginNotes}
               gate={exporter.gate}
               gateText={exporter.gateText}
               unconfirmed={exporter.unconfirmed}

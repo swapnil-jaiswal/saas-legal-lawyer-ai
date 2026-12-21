@@ -20,7 +20,7 @@ const lib: PageSetLibrary = { kind: 'arzi-page-sets', version: 1, defaults: {}, 
 ] }
 const fromA: DraftPageSettings = { kind: 'arzi-draft-page', version: 1, setId: 'set-a', setName: 'Invented Bench',
   fromSet: { topMm: 30 }, own: {} }
-const data = ['Invented Bench', 'Invented Authority', 'A4', 'Legal', 'mm', 'pt', ...SAFE_FONTS]
+const data = ['Invented Bench', 'Invented Authority', 'A4', 'Legal (F.S.)', 'mm', 'pt', ...SAFE_FONTS]
 const base = { t: hi, settings: null, library: lib, standard, paperSize: 'A4' as const, onChange: () => undefined }
 
 const panel = (props: Partial<Parameters<typeof DraftPagePanel>[0]>) =>

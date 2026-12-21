@@ -113,6 +113,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   marginDefaults?: MarginOverride | null
   onMargins?(next: MarginOverride | null): void
   marginError?: boolean
+  /** Stored sides outside 0.25 to 3 inches for this document: named beside the margin fields, as DocTypeExport does. */
+  marginNotes?: readonly number[]
 }> = ({
   documentId,
   onDocument,
@@ -144,6 +146,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   marginDefaults,
   onMargins,
   marginError,
+  marginNotes,
 }: ExportPanelProps & {
   selfChecked?: boolean
   checklist?: ReactNode
@@ -160,6 +163,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   marginDefaults?: MarginOverride | null
   onMargins?(next: MarginOverride | null): void
   marginError?: boolean
+  marginNotes?: readonly number[]
 }) => {
   const ids = {
     document: useId(),
@@ -285,6 +289,7 @@ export const ExportPanel: FC<ExportPanelProps & {
             <MarginFields
               value={margins ?? null}
               defaults={marginDefaults}
+              outOfRange={marginNotes}
               disabled={busy}
               onMargins={onMargins}
             />
