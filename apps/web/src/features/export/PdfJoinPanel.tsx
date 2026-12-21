@@ -15,7 +15,7 @@ import type {
 } from '@arzi/core/pdfJoinFormat';
 import { FILING_LIMITS, MAIN_PART_KEY, NUMBER_PLACES } from '@arzi/core/pdfJoinFormat';
 import { defaultFilingSettings, moveFilingPart, parseFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan';
-import { impugnedAnnexuresOf, listedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
+import { impugnedAnnexuresOf, orderedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
 import { checkFiling, finishedOverLimit, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
 import type { PdfJoinPanelProps } from '../../contractS3B';
 import { readSource } from '../../export/pdfRead';
@@ -325,16 +325,13 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const deviceInUse: DeviceClass = device ?? deviceFromWindow();
 
   // The annexures in the filing order: the stored order first, then any annexure it does not name yet, in list order.
-  // An appeal's ticked impugned order or decree comes first, from the same function the index reads (listedAnnexures),
+  // An appeal's ticked impugned order or decree comes first, from the same function the index reads (orderedAnnexures),
   // so the PDF and the index never disagree and no annexure is dropped. The stay paper lists none of them.
   const listDocument = document === 'stay' ? 'stay' : (docType ?? 'petition');
-  const ordered: readonly Annexure[] = useMemo(() => {
-    const byId = new Map(annexures.map((annexure) => [annexure.id, annexure]));
-    const named = Array.from(new Set(current.order)).filter((key) => byId.has(key));
-    const namedSet = new Set(named);
-    const rest = annexures.filter((annexure) => !namedSet.has(annexure.id)).map((annexure) => annexure.id);
-    return [...listedAnnexures(listDocument, [...named, ...rest].map((key) => byId.get(key)!))];
-  }, [annexures, current.order, listDocument]);
+  const ordered: readonly Annexure[] = useMemo(
+    () => orderedAnnexures(listDocument, annexures, current.order),
+    [annexures, current.order, listDocument],
+  );
   const askImpugned = document !== 'stay' && requiresImpugnedAnnexure(listDocument);
   const impugnedTicked = impugnedAnnexuresOf(listDocument, annexures).length > 0;
 
