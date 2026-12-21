@@ -201,7 +201,8 @@ an issue for the cause.
   - An application for a temporary injunction in a suit can be drafted. The advocate types the court and the suit number. The provision is prefilled as Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908. The advocate can edit it. Section 151 is optional. The three conditions are prima facie case, balance of convenience and irreparable injury. Each needs text before the application can be downloaded.
 
   Drafting and printing
-  - The counter affidavit's paragraph numbers run on from the preliminary submissions into the para-wise reply. Note: a verification already typed is not changed by the app, so an advocate whose verification says "paragraph 1 of the para-wise reply" must correct the number by hand.
+  - A counter affidavit whose typed verification names paragraph numbers that no longer match shows a warning before download. The app does not change the typed text.
+  - A placeholder with spaces inside its brackets is filled or reported like any other.
 
   Hindi
   - Hindi can be typed with Shusha keys. Typed keys turn into Devanagari letters when a word is finished.
@@ -212,6 +213,7 @@ an issue for the cause.
 
   Fixes
   - A backup that holds an old draft with no paper size is restored with a note instead of being refused. The restored draft is set to A4.
+  - An answer or section that holds only blank or invisible characters counts as empty.
 
 - 0.1.0, 21 December 2026. The advocate's answers of December 2026 are built in. New documents, drafting, citations, filing and Hindi all change as set out below.
 

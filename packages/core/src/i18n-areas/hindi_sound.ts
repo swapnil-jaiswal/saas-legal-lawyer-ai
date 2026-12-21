@@ -94,8 +94,8 @@ export const hindiSoundWords: UiCatalogue = {
     hi: 'उस नुक़्ते के तुरंत बाद दूसरा कॉमा दबाने पर नुक़्ता हट जाता है और साधारण अक्षर के बाद साधारण कॉमा लिखा जाता है (ek,, से एक, बनता है)।',
   },
   'hindi.shusha.help.rule.fullstop': {
-    en: 'A full stop becomes a danda; directly after a digit it stays a plain full stop (1.5 and 1.).',
-    hi: 'पूर्ण विराम दंड । बन जाता है; किसी अंक के ठीक बाद वह साधारण फुल स्टॉप (.) ही रहता है (1.5 और 1.)।',
+    en: 'A full stop after a letter becomes a danda; after a digit or anywhere else it stays a plain full stop (1.5 and 1.).',
+    hi: 'किसी अक्षर के बाद फुल स्टॉप दंड । बन जाता है; किसी अंक के बाद या कहीं और वह साधारण फुल स्टॉप (.) ही रहता है (1.5 और 1.)।',
   },
   'hindi.shusha.help.rule.fullstop_again': {
     en: 'A second full stop straight after a freshly typed danda replaces it with a plain full stop.',

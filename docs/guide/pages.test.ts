@@ -655,7 +655,7 @@ export const PAGES: readonly PageSpec[] = [
       'Convert the pasted text with Shusha keys',
       'A comma after a letter that takes a nukta (k, K, ga, ja, D, Z, f) adds the nukta; anywhere else it types a plain comma.',
       'A second comma straight after that nukta removes the nukta and leaves the plain letter followed by a plain comma (ek,, ends with the letter and a comma).',
-      'A full stop becomes a danda; directly after a digit it stays a plain full stop (1.5 and 1.).',
+      'A full stop after a letter becomes a danda; after a digit or anywhere else it stays a plain full stop (1.5 and 1.).',
       'A second full stop straight after a freshly typed danda replaces it with a plain full stop.',
       'Shusha key chart',
       'You type',

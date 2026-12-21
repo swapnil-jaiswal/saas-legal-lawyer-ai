@@ -19,7 +19,7 @@ Shusha keys use the typewriter positions, not English spelling. A word changes w
 
 A pasted text is not changed by itself. Put the text in a text box, then press "Convert the pasted text with Shusha keys" on the drafting screen. The button converts the field you last typed in. Settings shows the switch without that button.
 
-One conversion can be taken back once with Ctrl+Z or Backspace.
+One conversion can be taken back once with Ctrl+Z. Backspace also takes it back, but only straight after the conversion and before the cursor moves.
 
 ## The comma key
 
@@ -33,11 +33,11 @@ It states the second rule: "A second comma straight after that nukta removes the
 
 ## The full stop key
 
-- A full stop becomes a danda "।" after anything other than a digit.
-- Directly after a digit it stays a plain full stop. For example, 1.5 and 1. stay as typed.
+- A full stop after a letter becomes a danda "।".
+- After a digit or anywhere else it stays a plain full stop. For example, 1.5 and 1. stay as typed.
 - A second full stop straight after a freshly typed danda replaces it with a plain full stop. For example, k.. gives क.
 
-The chart states the rule: "A full stop becomes a danda; directly after a digit it stays a plain full stop (1.5 and 1.).".
+The chart states the rule: "A full stop after a letter becomes a danda; after a digit or anywhere else it stays a plain full stop (1.5 and 1.).".
 
 It adds: "A second full stop straight after a freshly typed danda replaces it with a plain full stop.". 
 
