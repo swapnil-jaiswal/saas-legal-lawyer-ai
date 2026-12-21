@@ -11,13 +11,50 @@ import { KNOWN_PUBLIC_PLACE_PHRASES, publicBodyWordAt } from '@arzi/core/publicB
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
-// Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear: "Hindu
-// Succession Act", "Negotiable Instruments Act", "Motor Accident Claims Tribunal", "Delhi High Court".
+// Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
+// other word of the run is a known statute, forum, place or court-paper word.
 const LEGAL_WORDS: ReadonlySet<string> = new Set([
   'act', 'acts', 'code', 'codes', 'rule', 'rules', 'order', 'orders', 'section', 'sections', 'regulation',
   'regulations', 'schedule', 'article', 'tribunal', 'tribunals', 'court', 'courts', 'bench', 'judge', 'justice',
-  'high', 'supreme', 'district', 'sessions',
+  'high', 'supreme', 'district', 'sessions', 'sanhita', 'adhiniyam', 'sahita',
 ]);
+// Subject words that belong to a statute or a forum's name ("Negotiable Instruments", "Hindu Succession",
+// "Bharatiya Nyaya Sanhita"). None of them is a common Indian first name or surname: "Sale", "Wills", "Raj",
+// "Bharat" and "Christian" are left out on purpose.
+const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
+  negotiable instruments instrument succession hindu marriage marriages evidence contract contracts transfer
+  property properties arbitration conciliation reconciliation mediation arbitral appellate
+  consumer protection redressal motor accident accidents claims debts debt recovery limitation specific relief
+  registration stamp stamps land acquisition rent control tenancy eviction letting lease leases
+  industrial disputes dispute family labour revenue consolidation holdings ceiling surplus
+  fragmentation boundaries bharatiya nyaya nagarik suraksha sanhita sakshya adhiniyam
+  penal criminal procedure procedures civil goods partnership partnerships
+  insolvency bankruptcy companies corporate trusts societies religious charitable endowments
+  wakf waqf worship temples mosques endowment guardians guardianship adoption minority
+  maintenance dowry prohibition prevention suppression corruption money laundering unlawful activities
+  arms narcotic drugs psychotropic substances electricity regulatory
+  securities securitisation banking financial commercial maritime shipping admiralty
+  telegraph telecom telecommunications intermediaries digital data cyber
+  income tax taxes customs excise service services value added direct indirect
+  lok adalat nyayalaya green vigilance competition disaster management
+  unique identification tribunal tribunals forum forums commission commissions
+  board boards council councils authority authorities statute statutes enactment enactments ordinance ordinances
+  bill bills constitution constitutional writ writs petition petitions appeal appeals revision revisions
+  review reviews jurisdiction jurisdictions decree decrees execution injunction injunctions suit suits
+  plaint plaints affidavit affidavits witness witnesses oath oaths summons warrant warrants
+  bail bailable anticipatory compensation damages restitution interest costs fee fees
+  litigation litigants practitioner practitioners advocate advocates legal
+  statutory mandatory discretionary zamindari abolition reforms imposition essential commodities
+  establishments shops planning housing public subordinate selection cooperative societies urban buildings
+  employment wage wages bonus gratuity maternity pension provident workmen unions trade
+  mines mining minerals environment forest wildlife pollution water safety factories
+  children child juvenile welfare women domestic violence trafficking
+  transport vehicle vehicles road roads highways highway motor accident claims
+  telegraph wireless broadcasting cable
+  company law corporate affairs shareholders share shares capital prospectus
+  possession forfeiture partition inheritance probate testamentary
+  valuation armed forces agency organisation resource victim scheme right rights atrocities emergency
+`.trim().split(/\s+/u));
 // Words that name a public body or an office. A run holding one of these stays in clear only when every word of the
 // run is itself a public-body, office, place or court-paper word: "State Bank of India", "Board of Revenue" and
 // "Central Board of Secondary Education" do, while "Ramesh Kelvar Trust" and "Sunita Dorawat Company" hold a
@@ -32,17 +69,23 @@ export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([...LEGAL
 // The states, cities, office words, bank and insurer names a public body's name may hold live in one shared list
 // (@arzi/core/publicBodies), the same one the register mask reads, so the two paths cannot drift apart.
 const normalWord = (word: string): string => word.toLowerCase().match(/[\p{L}\p{M}]+/gu)?.join('') ?? '';
-/** True when every word of the run belongs to a public body's name and at least one is an office word. */
+// A word known to belong to a statute, a forum, a public body, a place or a court paper.
+const knownRunWordAt = (words: readonly string[], index: number): boolean => {
+  const word = words[index] ?? '';
+  return word === '' || LEGAL_WORDS.has(word) || PAPER_WORDS.has(word) || ORGANISATION_WORDS.has(word)
+    || STATUTE_FORUM_WORDS.has(word) || publicBodyWordAt(words, index);
+};
+const allKnownRunWords = (words: readonly string[]): boolean =>
+  words.length > 0 && words.every((_word, index) => knownRunWordAt(words, index));
+/** True when every word of the run belongs to a public body's name and at least one is an organisation word. */
 const publicOrganisationWords = (words: readonly string[]): boolean =>
-  words.some((word) => ORGANISATION_WORDS.has(word))
-  && words.every((word, index) => LEGAL_WORDS.has(word) || PAPER_WORDS.has(word) || publicBodyWordAt(words, index));
+  words.some((word) => ORGANISATION_WORDS.has(word)) && allKnownRunWords(words);
 /** True when a run names or contains a statute, forum or public body rather than a person. */
 export const isLegalOrInstitutionRun = (run: string): boolean => {
   const words = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
-  // An office word in the run sends the whole run to the every-word check, so a neighbouring legal word ("court")
-  // never lets a person's name in an office phrase through ("Ramesh Kelvar Trust Court").
-  if (words.some((word) => ORGANISATION_WORDS.has(word))) return publicOrganisationWords(words);
-  return words.some((word) => LEGAL_WORDS.has(word));
+  if (words.length === 0) return false;
+  if (KNOWN_PLACES.has(words.join(' '))) return true;
+  return allKnownRunWords(words);
 };
 // States and cities written in two words, which the name check reads as a first name and a surname.
 const KNOWN_PLACES: ReadonlySet<string> = KNOWN_PUBLIC_PLACE_PHRASES;
@@ -89,27 +132,78 @@ const HINDI_BEFORE_OFFICE = new RegExp(
   + `\\s+(?:${[...ORGANISATION_WORDS].sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}])`, 'giu');
 const hindiBeforeOffice = (text: string): string[] =>
   [...text.matchAll(HINDI_BEFORE_OFFICE)].map((match) => match[1] ?? '').filter((name) => name !== '');
-/** The runs of person names, the legal and institutional phrases left in clear. A run followed by a legal word
- *  ("Negotiable Instruments" before "Act") is part of the phrase, not a name. */
+// A single surname after a title or a post ("Justice Kelvar", "Dr Dorawat") is a name too, though a one-word run
+// is never offered on its own. A word the lists know stays clear.
+const TITLE_WORD = '(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Prof|Justice|Judge|Adv|Advocate|Late'
+  + '|Kumari|Km|shri|smt|sri|mr|mrs|ms|dr|prof|justice|judge|adv|advocate|late|kumari|km)';
+const SINGLE_AFTER_TITLE = new RegExp(
+  `(?<![\\p{L}\\p{M}])${TITLE_WORD}\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)(?![\\p{L}\\p{M}])`, 'gu');
+const titleSingleNames = (text: string): string[] => {
+  const found: string[] = [];
+  for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
+    const word = match[1] ?? '';
+    const after = text.slice((match.index ?? 0) + match[0].length);
+    // A longer run of capitalised words is offered by suggestNames and judged there.
+    if (/^\s+\p{Lu}/u.test(after)) continue;
+    const key = normalWord(word);
+    if (key === '' || isLegalOrInstitutionRun(word) || isPlaceOrPaperRun(word)
+      || publicBodyWordAt([key], 0)) continue;
+    found.push(word);
+  }
+  return found;
+};
+// The runs of person names, the legal and institutional phrases left in clear. A run with a legal word stays clear
+// only when every word is known; when only the unknown words stand together at one end, just those are hidden
+// ("Justice" stays, "Ramesh Kelvar" is hidden). A following legal word clears only the run that belongs to the
+// same phrase, on the same line, written with a capital letter, and only when every word of the run is known.
 const personNameRuns = (text: string): string[] => {
   const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
-    ...hindiBeforeOffice(text)];
+    ...hindiBeforeOffice(text), ...titleSingleNames(text)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-    const pattern = new RegExp(`${escaped}\\s+(\\p{L}+)`, 'gu');
-    const runWords = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
-    const hasOffice = runWords.some((word) => ORGANISATION_WORDS.has(word));
-    for (const match of text.matchAll(pattern)) {
-      const next = normalWord(match[1] ?? '');
-      // A legal word after an office phrase does not exempt it: "Ramesh Kelvar Trust" before "Court" is still a
-      // person's name, while "Negotiable Instruments" before "Act" stays part of the statute.
-      if (next !== '' && ((LEGAL_WORDS.has(next) && !hasOffice)
-        || (ORGANISATION_WORDS.has(next) && publicOrganisationWords(runWords)))) return true;
-    }
-    return false;
+    const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
+    const runWords = runTokens.map(normalWord);
+    const phraseRun = runWords.length > 0 && runWords.every((word) =>
+      word !== '' && (LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word) || PAPER_WORDS.has(word)));
+    const hasOrganisation = runWords.some((word) => ORGANISATION_WORDS.has(word));
+    const occurrences = [...text.matchAll(new RegExp(
+      `(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+    if (occurrences.length === 0) return false;
+    return occurrences.every((match) => {
+      const after = text.slice((match.index ?? 0) + match[0].length);
+      const next = /^( +)(\p{L}[\p{L}\p{M}]*)/u.exec(after);
+      if (next === null) return false;
+      const rawNext = next[2] ?? '';
+      const nextWord = normalWord(rawNext);
+      if (nextWord === '' || !/^\p{Lu}/u.test(rawNext)) return false;
+      if (LEGAL_WORDS.has(nextWord) && phraseRun && !hasOrganisation) return true;
+      return ORGANISATION_WORDS.has(nextWord) && publicOrganisationWords(runWords);
+    });
   };
-  return runs.filter((run) => !isLegalOrInstitutionRun(run) && !isPlaceOrPaperRun(run)
-    && !followedByLegal(run));
+  const outcomes: string[] = [];
+  for (const suggested of runs) {
+    // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
+    const run = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
+    if (run === '') continue;
+    if (isLegalOrInstitutionRun(run) || isPlaceOrPaperRun(run)) continue;
+    const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
+    const runWords = runTokens.map(normalWord);
+    if (runWords.some((word) => LEGAL_WORDS.has(word))) {
+      const unknown = runTokens.map((_token, index) => index)
+        .filter((index) => !knownRunWordAt(runWords, index));
+      const first = unknown[0] ?? -1;
+      const last = unknown[unknown.length - 1] ?? -1;
+      const oneEnd = unknown.length > 0 && unknown.length === last - first + 1
+        && (first === 0 || last === runTokens.length - 1);
+      // A leading or trailing block of unknown words is the name; an unknown word or block in the middle hides
+      // the whole run.
+      outcomes.push(oneEnd ? runTokens.slice(first, last + 1).join(' ') : run);
+      continue;
+    }
+    if (followedByLegal(run)) continue;
+    outcomes.push(run);
+  }
+  return [...new Set(outcomes)];
 };
 
 const namesNotKnown = (texts: readonly string[], registerNames: readonly string[]): string[] => {
