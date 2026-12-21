@@ -14,7 +14,7 @@ import type {
   DeviceClass, FilingRowInput, FilingSettings, JoinPart, NumberPlace, PlanRow, SourceFacts,
 } from '@arzi/core/pdfJoinFormat';
 import { FILING_LIMITS, MAIN_PART_KEY, NUMBER_PLACES, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat';
-import { defaultFilingSettings, moveFilingPart, parseFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan';
+import { applicationOfPlanRow, defaultFilingSettings, moveFilingPart, parseFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan';
 import { impugnedAnnexuresOf, listedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
 import { checkFiling, finishedOverLimit, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
 import type { PdfJoinPanelProps } from '../../contractS3B';
@@ -405,6 +405,20 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     [plan, facts, deviceInUse],
   );
 
+  // One PDF per application: a packet with annexures and no principal paper would be a PDF of annexures alone.
+  // Single-PDF mode has no such packet, so the panel names none and the check is not asked.
+  const orphanAnnexures: readonly PlanRow[] = useMemo(() => {
+    if (!current.onePerApplication) return [];
+    const withMain = new Set<string>();
+    for (const row of plan.rows) if (row.kind === 'main') withMain.add(applicationOfPlanRow(row));
+    return plan.rows.filter((row) => row.kind === 'annexure' && !withMain.has(applicationOfPlanRow(row)));
+  }, [plan, current.onePerApplication]);
+  const orphanList = orphanAnnexures.map((row) => {
+    const label = (row.label ?? '').trim();
+    const own = (row.title ?? '').trim();
+    return label !== '' && own !== '' ? `${label} ${own}` : label || own;
+  }).filter((name) => name !== '').join(', ');
+
   const everyPartChosen = facts[MAIN_PART_KEY] !== undefined
     && ordered.every((annexure) => facts[annexure.id] !== undefined)
     && plan.missing.length === 0
@@ -419,7 +433,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     .some((annexure) => effectiveApplication(annexure.application, docType) !== mainApplication);
   const impugnedElsewhereReason = 'The impugned order must be filed with the appeal';
   const canMake = !report.blocked && !overParts && !overPages && !busy && reading === 0 && everyPartChosen
-    && !impugnedNeeded && !impugnedElsewhere && Object.keys(refused).length === 0;
+    && !impugnedNeeded && !impugnedElsewhere && orphanAnnexures.length === 0 && Object.keys(refused).length === 0;
   // Why the button is off, in the words the screen already uses for the other reasons. Shown beside the button, and
   // named by it, so a disabled button is never silent.
   const makeReason: string | null = canMake || busy || overParts || overPages ? null
@@ -427,6 +441,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       : Object.keys(refused).length > 0 ? t('pdf_join.make_refused')
         : impugnedNeeded ? t('pdf_join.impugned_missing')
           : impugnedElsewhere ? impugnedElsewhereReason
+          : orphanAnnexures.length > 0 ? t('pdf_join.no_principal_paper', { list: orphanList })
           : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
   // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) has no page in the
@@ -842,6 +857,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     // The button is off without the tick; the writer refuses too, so no path can build an appeal PDF unticked.
     if (askImpugned && !impugnedTicked) return;
     if (impugnedElsewhere) return;
+    if (orphanAnnexures.length > 0) return;
     making.current = true;
     const usedStamp = latestSignature.current;
     const usedSettings = current;

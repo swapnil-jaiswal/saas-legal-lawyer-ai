@@ -341,10 +341,10 @@ export const planFiling = (
     addToPacket(wanted === MAIN_PART_KEY ? MAIN_PART_KEY : mainApplication, id, row)
   }
 
-  // The flat order: the main document first, then each packet as a whole (its principal paper, then its annexures),
-  // packets in the order their first annexure is filed. The annexure sequence in the file is therefore exactly the
-  // index order (the ticked impugned order first for an appeal), and an output per application is contiguous. A
-  // principal paper with no annexures keeps its own packet after the packets that have annexures.
+  // The flat order: the main document first, then each packet as a whole (its principal paper, then its annexures in
+  // the shared order), packets in the order their first annexure is filed. Packets are therefore contiguous and an
+  // output per application is contiguous. A principal paper with no annexures keeps its own packet after the packets
+  // that have annexures.
   const place = (row: FilingRowInput, label: string | null, annexureId: string | null, application: string): void => {
     const pages = wholeOrNothing(row.pages)
     planned.push({
@@ -358,22 +358,14 @@ export const planFiling = (
     return annexure !== undefined && typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
   }
   if (mainRow !== undefined) place(mainRow, null, null, mainApplication)
-  const placedApplications = new Set<string>()
-  for (const id of order) {
-    const application = packetOf.get(id)
-    const row = fileOf.get(id)
-    if (application === undefined || row === undefined) continue
-    if (!placedApplications.has(application)) {
-      placedApplications.add(application)
-      const paper = paperOf.get(application)
-      if (paper !== undefined) place(paper, null, null, application)
-    }
-    place(row, labelOf(id, row), id, application)
-  }
-  for (const application of paperOf.keys()) {
-    if (placedApplications.has(application)) continue
+  for (const [application, rows] of packetRows) {
     const paper = paperOf.get(application)
     if (paper !== undefined) place(paper, null, null, application)
+    for (const { id, row } of rows) place(row, labelOf(id, row), id, application)
+  }
+  for (const [application, paper] of paperOf) {
+    if (packetRows.has(application)) continue
+    place(paper, null, null, application)
   }
 
   const missing: MissingPart[] = []

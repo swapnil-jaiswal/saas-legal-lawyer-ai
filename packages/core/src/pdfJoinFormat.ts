@@ -223,7 +223,7 @@ export interface Bookmark { title: string; page: number }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The checks (pdfJoinChecks.ts). One entry per question asked, with the pages it is about, in joined page numbers.
-export type FilingCheckId = 'no_files' | 'missing_file' | 'unmatched_file' | 'encrypted' | 'damaged'
+export type FilingCheckId = 'no_files' | 'missing_file' | 'unmatched_file' | 'no_principal_paper' | 'encrypted' | 'damaged'
   | 'over_limit' | 'too_large_for_device' | 'paper_unchecked' | 'paper_differs' | 'no_text' | 'text_unknown'
   | 'rotated' | 'signature_lost' | 'form_fields_lost'
 export type CheckStatus = 'pass' | 'warn' | 'block'

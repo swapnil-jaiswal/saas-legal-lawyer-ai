@@ -92,6 +92,10 @@ export const pdfJoinWords: UiCatalogue = {
     en: 'These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application: {list}',
     hi: 'इन अनुलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
   },
+  'pdf_join.no_principal_paper': {
+    en: 'This filing would make a PDF with annexures and no principal paper: {list}. Assign each one to an application that has a paper, or open the petition and make its PDF there, or turn off One PDF per application.',
+    hi: 'इस फ़ाइलिंग से अनुलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा: {list}। हर एक को ऐसे आवेदन को सौंपें जिसका काग़ज़ मौजूद है, या याचिका खोलें और वहाँ उसकी पीडीएफ़ बनाएँ, या हर आवेदन के लिए एक पीडीएफ़ बंद करें।',
+  },
   'pdf_join.bookmarks': { en: 'Add a bookmark for each paper', hi: 'हर काग़ज़ के लिए बुकमार्क जोड़ें' },
   'pdf_join.page_numbers': { en: 'Print a page number on every page', hi: 'हर पृष्ठ पर पृष्ठ संख्या छापें' },
   'pdf_join.number_place': { en: 'Place of the page number', hi: 'पृष्ठ संख्या का स्थान' },
@@ -188,6 +192,10 @@ export const pdfJoinWords: UiCatalogue = {
     en: 'A file names an annexure this draft does not have.',
     hi: 'एक फ़ाइल ऐसे अनुलग्नक का नाम लेती है जो इस मसौदे में नहीं है।',
   },
+  'pdf_join.check.no_principal_paper': {
+    en: 'An application has annexures but no principal paper, so its PDF would hold annexures alone.',
+    hi: 'एक आवेदन के साथ अनुलग्नक हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए उसकी पीडीएफ़ में अकेले अनुलग्नक होंगे।',
+  },
   'pdf_join.check.encrypted': {
     en: 'A file needs a password, so it cannot be read.',
     hi: 'एक फ़ाइल के लिए पासवर्ड चाहिए, इसलिए उसे पढ़ा नहीं जा सकता।',
@@ -233,6 +241,10 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.check_ok.unmatched_file': {
     en: 'Every file names an annexure of this draft.',
     hi: 'हर फ़ाइल इस मसौदे के किसी अनुलग्नक का नाम लेती है।',
+  },
+  'pdf_join.check_ok.no_principal_paper': {
+    en: 'Every application PDF has its principal paper.',
+    hi: 'हर आवेदन की पीडीएफ़ में उसका मुख्य काग़ज़ है।',
   },
   'pdf_join.check_ok.encrypted': { en: 'No file needs a password.', hi: 'किसी फ़ाइल को पासवर्ड नहीं चाहिए।' },
   'pdf_join.check_ok.damaged': { en: 'No file is damaged.', hi: 'कोई फ़ाइल ख़राब नहीं है।' },
