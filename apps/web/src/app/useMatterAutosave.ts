@@ -670,16 +670,18 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const dismissNotice = useCallback((): void => setNotice(null), []);
 
   // The party-label choice of the cause title and memo of parties: the control reads the matter's choice, and a
-  // choice made on the screen goes into this draft's body through the same editWith as every other edit.
+  // choice made on the screen goes into this draft's body through the same editWith as every other edit. The writer
+  // answers whether editWith accepted the write. Both are keyed by the draft id and cleared on unmount.
   useEffect(() => {
-    syncPartyLabelsChoice(paperChoicesOf(matter).partyLabels ?? 'automatic');
-  }, [matter]);
+    syncPartyLabelsChoice(draftId, paperChoicesOf(matter).partyLabels ?? 'automatic');
+  }, [draftId, matter]);
+  const editWithRef = useRef(editWith);
+  editWithRef.current = editWith;
   useEffect(() => {
-    registerPartyLabelsWriter((choice) => {
-      editWith((currentBody) => withPartyLabelsChoice(currentBody, choice));
-    });
-    return () => registerPartyLabelsWriter(null);
-  }, [editWith]);
+    registerPartyLabelsWriter(draftId, (choice) =>
+      editWithRef.current((currentBody) => withPartyLabelsChoice(currentBody, choice)));
+    return () => registerPartyLabelsWriter(draftId, null);
+  }, [draftId]);
 
   const currentLine = useCallback((): string => lineRef.current, []);
   const recordId = useCallback((): string => baseRef.current.meta.id, []);

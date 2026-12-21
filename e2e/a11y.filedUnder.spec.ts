@@ -296,21 +296,27 @@ test('Filed under in Hindi: empty, filled and the blocking message on export (12
   void download;
 });
 
-test('the blocked Filed under row offers a keyboard route to its field (1280px)', async ({ page }) => {
-  test.setTimeout(180_000);
-  await page.setViewportSize({ width: 1280, height: 860 });
-  const world = await fakeWorld(page);
-  await page.goto('/');
-  await signIn(page);
-  await openDraftOfType(page, 'Invented a11y filed under repair', 'interim_relief_application');
-  await reachBlockedExport(page, world);
-  const screen = await exportScreen(page);
-  const blockedRow = screen.checks.locator(':scope > li').filter({ hasText: 'Filed under' });
-  await expect(blockedRow).toBeVisible();
-  const repair = blockedRow.getByRole('button', { name: 'Fix this in Brief' });
-  await expect(repair).toBeVisible();
-  await repair.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByLabel('Filed under (section, order or rule, and the Act)')).toBeFocused();
-});
+for (const width of [1280, 375] as const) {
+  test(`the blocked Filed under row offers a keyboard route to its field (${width}px)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width, height: 860 });
+    const world = await fakeWorld(page);
+    await page.goto('/');
+    await signIn(page);
+    await openDraftOfType(page, `Invented a11y filed under repair ${width}`, 'interim_relief_application');
+    await reachBlockedExport(page, world);
+    const screen = await exportScreen(page);
+    const blockedRow = screen.checks.locator(':scope > li').filter({ hasText: 'Filed under' });
+    await expect(blockedRow).toBeVisible();
+    const repair = blockedRow.getByRole('button', { name: 'Fix this in Brief' });
+    await expect(repair).toBeVisible();
+    await repair.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    // Finding 3 (review 2): the repair lands the keyboard in the answer box, not on the step heading, on a
+    // laptop and a phone (the phone fold opens with the box focused too).
+    const field = page.getByLabel('Filed under (section, order or rule, and the Act)');
+    await expect(field).toBeFocused();
+    await expect(field).toBeVisible();
+  });
+}

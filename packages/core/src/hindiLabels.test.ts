@@ -100,8 +100,7 @@ const matterFor = (id: string, lang: 'en' | 'hi'): MatterBodyV1 => {
     docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', fieldValues, docAnswers,
   } as unknown as MatterBodyV1
 }
-const buildType = (id: string, lang: 'en' | 'hi'): CaseDocument => {
-  const m = matterFor(id, lang)
+const buildMatter = (id: string, m: MatterBodyV1): CaseDocument => {
   const t = tpl()
   let n = 0
   return buildCaseDocument({
@@ -110,6 +109,7 @@ const buildType = (id: string, lang: 'en' | 'hi'): CaseDocument => {
     newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
+const buildType = (id: string, lang: 'en' | 'hi'): CaseDocument => buildMatter(id, matterFor(id, lang))
 const headingsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks.flatMap((b) =>
   (b.kind === 'heading' ? [b.runs.map((r) => r.text).join('')] : [])))
 const allTextsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => texts(s.blocks))
@@ -289,8 +289,9 @@ describe('Hindi buildDocument', () => {
     amendment_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     substitution_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    // Decision (cause-labels): Plaintiff and Defendant have no exact Hindi catalogue word, so they stay English.
-    injunction_application: ['…Plaintiff(s)', '…Defendant(s)'],
+    // Decision (cause-labels-2): with Automatic the injunction application keeps its old definition labels in
+    // English (Plaintiff, Defendant, …Proforma Respondent(s)), without dots or a bracket.
+    injunction_application: ['Plaintiff', 'Defendant'],
     notice_tpa_106: [],
     notice_ni_138: [],
     replication: ['…Plaintiff(s)', '…Defendant(s)'],
@@ -321,10 +322,43 @@ describe('Hindi buildDocument', () => {
     }
   })
 
-  it('keeps every unchanged document type byte for byte and pins the new labels of the changed types', () => {
-    // Decision (cause-labels): the petition, stay, rejoinder, counter affidavit, notices and the High Court
-    // applications keep every byte; the injunction application, replication, evidence affidavit and four appeals
-    // print the side pair of their main case with the template's dots and bracket.
+  it('decides the language of every side label from the document type, not from which party has a name', () => {
+    const variants: Readonly<Record<string, Party[]>> = {
+      'both sides': [party('p1', 'petitioner', 1, 'ज़ोरवन क्विलफ़ेदर'),
+        party('r1', 'respondent', 2, 'तविश कॉर्डल')],
+      'only petitioner': [party('p1', 'petitioner', 1, 'ज़ोरवन क्विलफ़ेदर')],
+      'only respondent': [party('r1', 'respondent', 1, 'तविश कॉर्डल')],
+      'only proforma': [party('pr1', 'proforma_respondent', 1, 'सेलिन वोर्न')],
+      'no party': [],
+    }
+    const englishSideLabels = new Set([
+      'Petitioner', 'Respondent', 'Proforma respondent', '…Petitioner', '…Respondent', '…Proforma Respondent',
+      '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', '…Plaintiff(s)', '…Defendant(s)',
+      '…Appellant(s)', '…Proforma Defendant(s)', 'Applicant', 'Opposite party',
+      'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
+    ])
+    const hindiSideLine = /…?(?:याचिकाकर्ता|प्रतिवादी|प्रपत्र प्रतिवादी)/
+    for (const def of ALL_DEFINITIONS) {
+      const expected = EXPECTED_PARTY_LABELS[def.id]!
+      const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
+      for (const [variant, parties] of Object.entries(variants)) {
+        const doc = buildMatter(def.id, { ...matterFor(def.id, 'hi'), parties })
+        const lines = allTextsOf(doc)
+        const where = `${def.id} / ${variant}`
+        if (expectedHindi) {
+          for (const line of lines) expect(englishSideLabels.has(line.trim()), `${where}: ${line}`).toBe(false)
+          if (parties.length > 0) expect(lines.some((line) => hindiSideLine.test(line)), where).toBe(true)
+        } else {
+          for (const line of lines) expect(hindiSideLine.test(line), `${where}: ${line}`).toBe(false)
+          if (parties.length > 0 && expected.length > 0) {
+            expect(lines.some((line) => englishSideLabels.has(line.trim())), where).toBe(true)
+          }
+        }
+      }
+    }
+  })
+
+  it('keeps every English draft byte for byte and pins the changed types as before', () => {
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: '8469a32e9ad6fb72de4184035ee1e46a4817f898410d5924bfe8efb6d1763605',
       stay: '044f316bdaba3844193366e77d7fda52e1f2f5fc5f3ef34f2f4f3c286318b0b1',
@@ -334,7 +368,7 @@ describe('Hindi buildDocument', () => {
       amendment_application: '461177952a423211cbafa38a27b0389063a84c79b28db85af4d0787adf879dca',
       substitution_application: 'e3ec2c391de72de5ebccbd90dfc7158550fb32721223aff98c3a286ac85a5c30',
       interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
-      injunction_application: 'dda77088a9f1d611374e66bac026dd2c3520746209b6046ad096d26030cb122c',
+      injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
       notice_tpa_106: '8d29d1c3bade50df30ca0c07e6de7e0006c5a1804e2c7d39c53da6bb4c6ab6d1',
       notice_ni_138: '124b9ba64f92559b6e985ecddfe665759e5ccb9d22e1817256b07989691b34f8',
       replication: '9b25eab532239e7d227035ee73b1d082af90c0056b5549f59be4c0693a731449',

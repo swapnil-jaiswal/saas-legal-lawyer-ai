@@ -39,7 +39,8 @@ const VALUES: PartValues = { advocateName: 'Invented Advocate', advocateEnrolmen
 const APP_IDS = ['misc_application', 'condonation_application', 'early_hearing_application',
   'amendment_application', 'substitution_application', 'interim_relief_application'] as const
 const APPEAL_IDS = ['first_appeal', 'second_appeal', 'fafo', 'special_appeal'] as const
-const CHANGED_IDS = [...APPEAL_IDS, ...APP_IDS, 'injunction_application', 'replication', 'evidence_affidavit'] as const
+const CHANGED_IDS = [...APPEAL_IDS, ...APP_IDS, 'replication', 'evidence_affidavit'] as const
+const CHOICE_IDS = [...CHANGED_IDS, 'injunction_application'] as const
 const UNCHANGED_IDS = ['petition', 'stay', 'rejoinder', 'counter_affidavit', 'notice_tpa_106',
   'notice_ni_138'] as const
 
@@ -99,10 +100,13 @@ describe('cause labels: automatic pair for each document type', () => {
     const byId = new Map(ALL_DEFINITIONS.map((d) => [d.id, d]))
     for (const id of CHANGED_IDS) expect(followsMainCase(byId.get(id)!), id).toBe(true)
     for (const id of UNCHANGED_IDS) expect(followsMainCase(byId.get(id)!), id).toBe(false)
-    // Appeals are appeals, the injunction application stays in a suit, the other applications read High Court as a
-    // writ, the replication and evidence affidavit read the district court as a suit.
+    // Decision (cause-labels-2): the injunction application still shows the control, because a chosen pair overrides
+    // Automatic, but Automatic keeps its old definition labels (Plaintiff, Defendant, …Proforma Respondent(s)).
+    expect(followsMainCase(byId.get('injunction_application')!)).toBe(true)
+    expect(automaticPartyPair(byId.get('injunction_application')!)).toBeNull()
+    // Appeals are appeals, the other applications read High Court as a writ, the replication and evidence affidavit
+    // read the district court as a suit.
     for (const id of APPEAL_IDS) expect(automaticPartyPair(byId.get(id)!), id).toBe('appellant_respondent')
-    expect(automaticPartyPair(byId.get('injunction_application')!)).toBe('plaintiff_defendant')
     for (const id of APP_IDS) expect(automaticPartyPair(byId.get(id)!), id).toBe('petitioner_respondent')
     expect(automaticPartyPair(byId.get('replication')!)).toBe('plaintiff_defendant')
     expect(automaticPartyPair(byId.get('evidence_affidavit')!)).toBe('plaintiff_defendant')
@@ -141,7 +145,7 @@ describe('cause labels: automatic pair for each document type', () => {
       expect(cause, id).toContain('…Respondent(s)')
       expect(cause, id).not.toContain('…Applicant(s)')
     }
-    for (const id of ['injunction_application', 'replication', 'evidence_affidavit']) {
+    for (const id of ['replication', 'evidence_affidavit']) {
       const cause = causeTexts(matterFor(id, 'en'), id)
       expect(cause, id).toContain('…Plaintiff(s)')
       expect(cause, id).toContain('…Defendant(s)')
@@ -149,9 +153,37 @@ describe('cause labels: automatic pair for each document type', () => {
     }
   })
 
+  it('prints the injunction application as before with Automatic in both templates and languages', () => {
+    // Decision (cause-labels-2): the injunction application prints the definition's own labels without the template
+    // dots or bracketed plural (Plaintiff, Defendant, …Proforma Respondent(s)), in both languages and both templates.
+    for (const raw of COURT_TEMPLATE_DATA) {
+      const template = structuredClone(raw) as CourtTemplateV1
+      for (const lang of ['en', 'hi'] as const) {
+        const m = matterFor('injunction_application', lang)
+        const doc = buildOf(m, 'injunction_application', template)
+        const cause = doc.sections.filter((s) => s.sectionId === 'cause_title' || s.part === 'cause_title')
+          .flatMap((s) => s.blocks.flatMap((b) => (b.kind === 'paragraph' || b.kind === 'heading'
+            ? [b.runs.map((r) => r.text).join('')] : [])))
+        expect(cause, `${template.id}/${lang}`).toContain('Plaintiff')
+        expect(cause, `${template.id}/${lang}`).toContain('Defendant')
+        expect(cause, `${template.id}/${lang}`).toContain('…Proforma Respondent(s)')
+        expect(cause.join('\n'), `${template.id}/${lang}`).not.toContain('…Plaintiff(s)')
+        expect(cause.join('\n'), `${template.id}/${lang}`).not.toContain('…Defendant(s)')
+        expect(cause.join('\n'), `${template.id}/${lang}`).not.toContain('…Proforma Defendant(s)')
+        const memo = doc.sections.filter((s) => s.part === 'memo_of_parties')
+          .flatMap((s) => s.blocks.flatMap((b) => (b.kind === 'paragraph' ? [b.runs.map((r) => r.text).join('')] : [])))
+        if (memo.length > 0) {
+          expect(memo, `${template.id}/${lang}`).toContain('Plaintiff')
+          expect(memo, `${template.id}/${lang}`).toContain('Defendant')
+          expect(memo, `${template.id}/${lang}`).toContain('…Proforma Respondent(s)')
+        }
+      }
+    }
+  })
+
   it('prints proforma respondents under the pair of the main case', () => {
     const injunction = causeTexts(matterFor('injunction_application', 'en'), 'injunction_application')
-    expect(injunction).toContain('…Proforma Defendant(s)')
+    expect(injunction).toContain('…Proforma Respondent(s)')
     for (const id of ['first_appeal', 'misc_application']) {
       const cause = causeTexts(matterFor(id, 'en'), id)
       expect(cause, id).toContain('…Proforma Respondent(s)')
@@ -166,12 +198,18 @@ describe('cause labels: automatic pair for each document type', () => {
     expect(app).toContain('…प्रतिवादी(गण)')
     expect(app).not.toContain('Applicant')
     // Plaintiff, Defendant and Appellant have no exact Hindi word, so the whole pair stays English.
-    for (const id of ['injunction_application', 'replication', 'evidence_affidavit']) {
+    for (const id of ['replication', 'evidence_affidavit']) {
       const cause = causeTexts(matterFor(id, 'hi'), id)
       expect(cause, id).toContain('…Plaintiff(s)')
       expect(cause, id).toContain('…Defendant(s)')
       expect(cause.join('\n'), id).not.toMatch(/वादी|प्रतिवादी/)
     }
+    // Decision (cause-labels-2): the injunction application keeps its old English labels in a Hindi draft too.
+    const injunctionHi = causeTexts(matterFor('injunction_application', 'hi'), 'injunction_application')
+    expect(injunctionHi).toContain('Plaintiff')
+    expect(injunctionHi).toContain('Defendant')
+    expect(injunctionHi).toContain('…Proforma Respondent(s)')
+    expect(injunctionHi).not.toContain('…Plaintiff(s)')
     for (const id of APPEAL_IDS) {
       const cause = causeTexts(matterFor(id, 'hi'), id)
       expect(cause, id).toContain('…Appellant(s)')
@@ -228,7 +266,7 @@ describe('cause labels: the matter choice overrides automatic and saves with the
 
   it('lets the matter override the pair of every changed type, in English and Hindi', () => {
     const override = { [PAPER_CHOICES_KEY]: { partyLabels: 'plaintiff_defendant' } } as Partial<MatterBodyV1>
-    for (const id of CHANGED_IDS) {
+    for (const id of CHOICE_IDS) {
       const cause = causeTexts(matterFor(id, 'en', override), id)
       expect(cause, id).toContain('…Plaintiff(s)')
       expect(cause, id).toContain('…Defendant(s)')

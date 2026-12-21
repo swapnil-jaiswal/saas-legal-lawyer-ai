@@ -26,6 +26,16 @@ describe('document type labels on a Hindi screen', () => {
     expect(screen.queryByText('Court fee paid on the memo of appeal')).toBeNull();
   });
 
+  it('labels the party-label control as what the sides are called, not the names of parties', () => {
+    render(
+      <UiLangProvider value="hi">
+        <DocTypeLabels definition={FIRST_APPEAL} />
+      </UiLangProvider>,
+    );
+    expect(screen.getByLabelText('पक्षकारों को क्या कहा जाए')).toBeInTheDocument();
+    expect(screen.queryByText('पक्षकारों के नाम')).toBeNull();
+  });
+
   it('keeps the English screen and falls back to the definition label when no key exists', () => {
     render(
       <UiLangProvider value="en">

@@ -54,6 +54,20 @@ describe('every free-text answer field of every document type is masked', () => 
   }
 });
 
+describe('an interview answer no question of the type asks for', () => {
+  it('is hidden all the same, since the request carries the whole interview', () => {
+    // An older draft kept its Filed under answer in the interview; the question now has no interview topic.
+    for (const id of ['stay', 'petition', INJUNCTION, 'misc_application']) {
+      const definition = definitionFor(id);
+      if (definition === null) throw new Error(id);
+      const { masked, map } = maskedBy(definition, {}, [{ key: 'filed_under', answer: ANSWER }]);
+      expect(masked, id).not.toContain(INVENTED_NAME);
+      expect(masked, id).not.toContain(PHONE);
+      expect((unmaskDeep({ text: masked }, map) as { text: string }).text, id).toBe(ANSWER);
+    }
+  });
+});
+
 describe("the injunction application's Urgency answer", () => {
   it('is hidden through the interview answer that stands in for the urgency question', () => {
     const definition = definitionFor(INJUNCTION);

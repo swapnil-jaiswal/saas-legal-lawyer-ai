@@ -166,16 +166,25 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     namedParties(register.respondents) ? 'respondent' : null,
     namedParties(register.proforma) ? 'proforma' : null,
   ].filter((role) => role !== null)) as ('petitioner' | 'respondent' | 'proforma')[];
-  // A pair never prints half in Hindi and half in English: every present side must have its exact Hindi word, else
-  // all sides print their English label.
+  // The language of every side label of one document type is decided by the type's own side labels when the type
+  // supplies them, not by which party happens to have a name now.
+  const allRoles = ['petitioner', 'respondent', 'proforma'] as const;
+  const typeRoles = allRoles.filter((role) => ctx.partyLabels?.[role] !== undefined);
+  const languageRoles = ctx.partyLabels !== undefined ? typeRoles : presentRoles;
+  // A pair never prints half in Hindi and half in English: every side of the type must have its exact Hindi word,
+  // else all sides print their English label.
   const hindiSides = new Map<string, string | null>();
   if (hindiDraft) {
-    for (const role of presentRoles) hindiSides.set(role, hindiPartyLabel(englishSide(role)));
+    for (const role of languageRoles) hindiSides.set(role, hindiPartyLabel(englishSide(role)));
   }
-  const sidesHindi = hindiDraft && presentRoles.length > 0
-    && presentRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
+  const sidesHindi = hindiDraft && languageRoles.length > 0
+    && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
   const sideLabel = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
-    if (sidesHindi) return hindiSides.get(role) as string;
+    if (sidesHindi) {
+      const held = hindiSides.get(role);
+      if (held !== undefined) return held as string;
+      return hindiPartyLabel(englishSide(role)) ?? englishSide(role);
+    }
     // A pair with no Hindi word stays wholly in the document type's own English side labels.
     if (hindiDraft && ctx.partyLabels?.[role] !== undefined) return ctx.partyLabels[role] as string;
     return englishSide(role);

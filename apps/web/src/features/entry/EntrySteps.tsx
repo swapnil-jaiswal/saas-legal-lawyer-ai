@@ -39,6 +39,11 @@ export interface EntryStepsProps {
    * names its own target (the register's Add button, a repair field), so the target keeps the focus. Default: 'target'.
    */
   revealFocus?: 'head' | 'target';
+  /**
+   * The id of the field a reveal asked for by the nonce puts the keyboard on, on a wide screen and a phone alike
+   * (a repair to an empty answer). When absent the reveal focuses the heading or the step's first control as before.
+   */
+  revealField?: string | null;
 }
 
 // The facts step reads as the task it is: "Check facts and dates" (final polish, rail).
@@ -142,7 +147,7 @@ function firstVisibleControl(body: HTMLElement | null): HTMLElement | null {
 }
 
 export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, revealNonce = 0,
-  revealFocus = 'target' }: EntryStepsProps) {
+  revealFocus = 'target', revealField = null }: EntryStepsProps) {
   const t = useT();
   // The phone rules apply below 640 px only: a tablet or a laptop keeps every fold open and its own foot bar.
   const phoneWidth = usePhone();
@@ -171,7 +176,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
   };
   // The first step shown is drawn without moving focus; every later change moves it to the new pane's heading.
   const shown = useRef<{ step: EntryStep; nonce: number; press: number } | null>(null);
-  const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean } | null>(null);
+  const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
   const revealKey = useRef(0);
   const focused = useRef<number | null>(null);
   useEffect(() => {
@@ -183,14 +188,25 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     if (previous.step === step && previous.nonce === revealNonce && previous.press === nextPress) return;
     // Only a nonce asked for with focus: 'head' (Overview's Continue), or a phone's Next button, puts the focus on
     // the fold head button and leaves the keyboard down; any other reveal puts it on the step's own target.
-    const focusHead = !wide && (byNext || (previous.nonce !== revealNonce && revealFocus === 'head'));
+    const byNonce = previous.nonce !== revealNonce;
+    const field = byNonce ? revealField : null;
+    const focusHead = !wide && field === null
+      && (byNext || (byNonce && revealFocus === 'head'));
     revealKey.current += 1;
-    setReveal({ id: step, key: revealKey.current, focusHead });
+    setReveal({ id: step, key: revealKey.current, focusHead, field });
     if (!wide) setOpen((current) => (current[step] === true ? current : { ...current, [step]: true }));
-  }, [step, revealNonce, nextPress, wide, revealFocus]);
+  }, [step, revealNonce, nextPress, wide, revealFocus, revealField]);
   useEffect(() => {
     if (reveal === null || focused.current === reveal.key) return;
     if (wide) {
+      // An explicit field target wins over the heading: a repair to an empty answer lands in that box.
+      const named = reveal.field === null ? null : document.getElementById(reveal.field);
+      if (named !== null && named.closest('[hidden]') === null) {
+        focused.current = reveal.key;
+        if (typeof named.scrollIntoView === 'function') named.scrollIntoView({ block: 'center' });
+        named.focus();
+        return;
+      }
       const heading = document.getElementById(`step-${reveal.id}-heading`);
       if (heading === null) return;
       focused.current = reveal.key;
@@ -202,6 +218,15 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     if (parts === null) return;
     // A closed fold hides its body: wait until the fold is drawn open.
     if (parts.button !== null && parts.button.getAttribute('aria-expanded') !== 'true') return;
+    if (reveal.field !== null) {
+      const named = document.getElementById(reveal.field);
+      if (named !== null && named.closest('[hidden]') === null) {
+        focused.current = reveal.key;
+        if (typeof named.scrollIntoView === 'function') named.scrollIntoView({ block: 'center' });
+        named.focus();
+        return;
+      }
+    }
     const field = firstVisibleControl(parts.body);
     const target = reveal.focusHead ? parts.button ?? field : field ?? parts.button;
     if (target === null) return;

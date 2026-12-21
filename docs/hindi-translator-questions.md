@@ -31,6 +31,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | |
 | Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | |
 | Sender | Notice: party label of the side that sends the notice | none | |
+| Party labels | Screen label above the side-label choice on the Check and download screen | पक्षकारों को क्या कहा जाए (what the parties are called) — the control changes the side words printed in the cause title, not party names | |
 | Addressee | Notice: party label of the side that receives the notice | none | |
 | Witness | Evidence affidavit: party label defined for the deponent's side | none | |
 | Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |

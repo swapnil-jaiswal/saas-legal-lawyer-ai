@@ -39,21 +39,17 @@ export const docAnswerLines = (definition: DocTypeDefinition,
 };
 
 /**
- * Every free-text answer of this document type that a drafting request carries: the typed text of each text question
- * (the default kind) and, for a question reusing a version 1 interview topic (interviewKey), the interview answer
- * that stands in for it. Yes/no answers are not free text and are left out. Read from the definition's own
- * questions, so a question added to a definition is covered without a list of its own.
+ * Every free-text answer a drafting request carries: each interview answer, whatever its key, since the request sends
+ * the whole interview (an older draft may hold there the answer of a question that now has a box of its own, such as
+ * Filed under), and the typed text of each text question (the default kind). Yes/no answers are not free text and are
+ * left out. The questions are read from the definition, so a question added to one is covered without a list of its
+ * own. A question's own pre-filled wording is the app's, not the advocate's, and holds nothing personal.
  */
 export const docAnswerFreeTexts = (definition: DocTypeDefinition, answers: DocAnswers | undefined,
   interview: readonly { key: string; answer: string }[] = []): string[] => {
-  const out: string[] = [];
+  const out = interview.map((entry) => entry.answer).filter((answer) => answer.trim() !== '');
   for (const question of definition.questions ?? []) {
     if ((question.kind ?? 'text') !== 'text') continue;
-    if (question.interviewKey !== null) {
-      for (const entry of interview) {
-        if (entry.key === question.interviewKey && entry.answer.trim() !== '') out.push(entry.answer);
-      }
-    }
     const value = docAnswerOf(answers, question.key);
     if (typeof value === 'string' && value.trim() !== '') out.push(value);
   }

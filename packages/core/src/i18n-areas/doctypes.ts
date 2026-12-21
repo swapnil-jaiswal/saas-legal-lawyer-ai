@@ -118,7 +118,7 @@ export const doctypeWords: UiCatalogue = {
   },
 
   // The side labels of this document's cause title and memo of parties. One choice per matter, saved with it.
-  'doctype.party_labels.label': { en: 'Party labels', hi: 'पक्षकारों के नाम' },
+  'doctype.party_labels.label': { en: 'Party labels', hi: 'पक्षकारों को क्या कहा जाए' },
   'doctype.party_labels.automatic': { en: 'Automatic', hi: 'स्वतः' },
   'doctype.party_labels.petitioner_respondent': {
     en: 'Petitioner and Respondent',

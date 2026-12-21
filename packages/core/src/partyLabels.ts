@@ -50,14 +50,16 @@ export const followsMainCase = (definition: DocTypeDefinition): boolean => {
 
 /**
  * The pair automatic uses, from the document type's own structure and court, or null when the main case is not
- * known. An appeal prints Appellant and Respondent because it is an appeal. The injunction application is filed in
- * a suit and keeps Plaintiff and Defendant. Every other main-case document reads its own forum: district court is a
- * suit, High Court a writ, appellate court an appeal. A forum the rule does not name stays unknown.
+ * known. An appeal prints Appellant and Respondent because it is an appeal. The injunction application keeps its
+ * own old definition labels in Automatic (Plaintiff, Defendant, …Proforma Respondent(s)), so it returns null. Every
+ * other main-case document reads its own forum: district court is a suit, High Court a writ, appellate court an
+ * appeal. A forum the rule does not name stays unknown.
  */
 export const automaticPartyPair = (definition: DocTypeDefinition): PartyLabelPair | null => {
   if (!followsMainCase(definition)) return null;
   if (definition.family === 'appeal') return 'appellant_respondent';
-  if (definition.id === 'injunction_application') return 'plaintiff_defendant';
+  // Decision (cause-labels-2): Automatic prints the injunction application's old labels with no dots or bracket.
+  if (definition.id === 'injunction_application') return null;
   switch (definition.forum) {
     case 'district_court': return 'plaintiff_defendant';
     case 'high_court': return 'petitioner_respondent';
