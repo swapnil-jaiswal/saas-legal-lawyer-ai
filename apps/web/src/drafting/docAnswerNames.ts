@@ -56,9 +56,12 @@ export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null
  * never in clear text. The matter and its register are not changed; the entries live only on this request's map.
  */
 export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition | null,
-  answers: DocAnswers | undefined): MaskMap => {
-  if (definition === null) return map;
-  const texts = docAnswerLines(definition, answers).map((line) => line.answer);
+  answers: DocAnswers | undefined, facts: readonly { text: string; status?: string }[] = []): MaskMap => {
+  // The same hiding covers the confirmed facts sent beside the answers: they travel in the same masked body.
+  const texts = [
+    ...(definition === null ? [] : docAnswerLines(definition, answers).map((line) => line.answer)),
+    ...facts.filter((fact) => fact.status === undefined || fact.status === 'confirmed').map((fact) => fact.text),
+  ];
   if (texts.length === 0) return map;
   const held = new Set(map.entries.map((entry) => entry.original.trim().toLowerCase()));
   const add: string[] = [];

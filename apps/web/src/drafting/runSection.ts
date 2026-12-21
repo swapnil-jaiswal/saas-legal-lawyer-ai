@@ -77,7 +77,7 @@ export const runSection: RunSection = async (input, deps) => {
   // One mask map for the request and the reply: the register's entries plus the hidden document-answer names and
   // numbers the body builder masks on the wire, so every token sent can be read back and unmasked here.
   const map = !V1_DOC_TYPES.includes(draftType)
-    ? withDocAnswerHidden(registerMap, definition, matter.docAnswers) : registerMap;
+    ? withDocAnswerHidden(registerMap, definition, matter.docAnswers, matter.facts) : registerMap;
   // A section its definition marks as needing a fact is refused before anything is sent when the matter holds no
   // confirmed fact (a date the advocate typed in this type's date fields stands as one). A section that needs none
   // is still drafted.
