@@ -118,7 +118,11 @@ export const quoteLengthFits = (quote: unknown): boolean => {
   return lengthFits(normaliseForMatch(quote))
 }
 
-export const quoteIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
+export const quoteIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) =>
+  quoteLengthFits(quote) && passageIsOnPage(doc, ref, quote)
+
+/** The same check without the upper limit, for a long quote that is shortened only after all of it was found. */
+export const passageIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
   const document = asRecord(doc)
   const at = asRecord(ref)
   if (document === null || at === null) return false
@@ -132,7 +136,7 @@ export const quoteIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
   const found = pageAtRef(pages, kind, n)
   if (found === null) return false
   const wanted = normaliseForMatch(quote)
-  if (!lengthFits(wanted)) return false
+  if (wanted.length < MIN_QUOTE_CHARS) return false
   if (!HAS_LETTER_OR_DIGIT.test(wanted)) return false
   if (normalisedPageText(found.page, found.text).includes(wanted)) return true
   // A name cut by the end of a page is hidden as its whole token on both pages, so a right quotation of it comes

@@ -144,4 +144,39 @@ describe('the main quote and a plain reference quote follow the same rule on the
     expect(live.refQuote).toBe(`${NAME} received the notice.`)
     expect(sanitizeReadings(stored(live))[0]?.results[0]?.points[0]?.refQuote).toBe(live.refQuote)
   })
+
+  const onPage = (text: string): ReadDocument => ({ name: 'statement.pdf', source: 'pdf', pages: [
+    { ref: { kind: 'page', n: 1 }, status: 'read', text }] })
+  const run = (extra: Record<string, unknown>, paper: ReadDocument, second = plaint) => checkPoints({ task: 'review',
+    question: null, points: parseReadingOutput('review', wirePoint(extra)) ?? [], doc: paper, map, lookedAt: null,
+    refDoc: second })
+
+  it('checks all of a long main quote, so an invented ending fails it, padded or not, masked or not', () => {
+    const passage = `${NAME} ${served} `.repeat(7).trim()
+    const paper = onPage(passage)
+    for (const start of [passage, mask(passage, map)]) for (const pad of ['', ' '.repeat(50), ' '.repeat(2100)]) {
+      const invented = run({ quote: `${pad}${start} It was signed by the registrar.` }, paper)
+      expect(invented.points).toEqual([])
+      expect(invented.notFound).toHaveLength(1)
+      const genuine = run({ quote: `${pad}${start}` }, paper).points[0]
+      expect(genuine?.quote.length).toBeLessThanOrEqual(MAX_QUOTE_CHARS)
+      expect(passage.startsWith(genuine?.quote ?? 'none')).toBe(true)
+    }
+  })
+
+  it('reads a word broken at a line end the same way in a padded reference quote', () => {
+    const quote = `The respon-\ndent submitted${' '.repeat(2001)}the notice on the first of March.`
+    const joined = onPage('The respondent submitted the notice on the first of March.')
+    const broken = onPage('The respon- dent submitted the notice on the first of March.')
+    const main = onPage(`${NAME} ${PAPER_QUOTE} in March.`)
+    expect(run({ refPage: 1, refQuote: quote }, main, joined).points).toHaveLength(1)
+    expect(run({ refPage: 1, refQuote: quote }, main, broken).points).toEqual([])
+  })
+
+  it('keeps a failed point through a save and reopen when its quote starts with many spaces', () => {
+    const quote = `${' '.repeat(401)}${served}${'x'.repeat(401)}`
+    const failed = run({ quote }, onPage('Another page.')).notFound[0] as ReadingPoint
+    expect(failed.quote.startsWith(served)).toBe(true)
+    expect(sanitizeReadings(stored(failed))[0]?.results[0]?.points[0]).toEqual(failed)
+  })
 })
