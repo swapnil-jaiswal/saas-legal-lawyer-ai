@@ -65,7 +65,7 @@ const scripted = (answer: (b: ReadingRequest, index: number) =>
 }
 
 describe('runReading stopped by a limit on a part', () => {
-  it('keeps parts 1-2, does not mark the result cut off, and records partsDone 2 of 5', async () => {
+  it('keeps parts 1-2, and records partsDone 2 of 5', async () => {
     const doc = docOf(5)
     const planned = planParts(maskDocument(doc, map, []).pages, READING_PART_MAX_CHARS)
     expect(planned.ok).toBe(true)

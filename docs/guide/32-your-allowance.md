@@ -38,7 +38,7 @@ The lines on the home screen are:
 - When the allowance is used up: "Your drafting allowance is used up. You can still open, edit and download your drafts."
 - When one document reaches its safety limit: "This document has reached its safety limit. Ask for more if you need to go on." Where a document is open, the line adds that your finished parts are saved.
 - When one hour is reached: "You have reached the limit for one hour." The line ends with the time you can go on.
-- When the day or its drafts are used: "You have reached today's limit." The line ends with the time and the date you can go on.
+- When the day or its drafts are used: "You have reached today's limit." The line ends with the date from which you can go on.
 
 A reading stopped by a limit says one plain sentence with no money in it: "This document has reached its limit.", "You have reached the limit for one hour.", "You have reached the limit for one day." or "Your allowance is used up.". Then it gives the time you can go on, or says "This stays so until your administrator renews it.".
 
