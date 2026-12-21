@@ -8,14 +8,16 @@ import type { IsoDate } from './types';
 import { revisionInForce } from './sections';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { definitionFor, printsIndex } from './buildDocument';
+import { definitionFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted } from './filingChoices';
 import { listsAnnexures, listedAnnexures } from './indexPlan';
 import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
-import { docAnswerOf } from './docAnswers';
+import { docAnswerOf, variantHeadingFor } from './docAnswers';
 import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
+import { hasVisibleText } from './visibleText';
+import { paragraphLabels } from './paragraphLabels';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -105,7 +107,7 @@ export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
 /** The rows the list leaves out: proposed rows that hold something to print. A row still being typed is no loss. */
 export const unconfirmedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
   (m.chronology ?? []).filter((entry) => !chronologyPrints(entry)
-    && (entry.dateText.trim() !== '' || entry.event.trim() !== ''));
+    && (hasVisibleText(entry.dateText) || hasVisibleText(entry.event)));
 
 // ---- the written forms of one date -------------------------------------------------------------------------------
 // The reader behind one export check: does a printed text hold this date in a form an advocate writes it in? It reads
@@ -182,7 +184,7 @@ const PRINTED_ANSWERS: readonly { key: InterviewKey; slot: ResolvedSlot['kind'];
 // True when the matter holds no deponent detail, so the verification prints the deponent party's name instead. An empty
 // detail counts as none, exactly as the part that prints it reads it.
 const deponentFromRegister = (typed: CaseDetails): boolean =>
-  typeof typed.deponent !== 'string' || typed.deponent.trim() === '';
+  !hasVisibleText(typed.deponent);
 
 // True when one of the template's own block lines holds a placeholder. The block is read as data, never as wording.
 export const holdsPlaceholder = (block: BlockSpec | undefined, name: string): boolean =>
@@ -253,27 +255,58 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     const lines = readStayTitleOverride(m)?.lines ?? template?.parts?.stayTitle.lines ?? [];
     lines.forEach((line, at) => {
       const text = line.replace(knownPlaceholder, ' ').trim();
-      if (text === '') return;
+      if (!hasVisibleText(text)) return;
       out.push({ place: `Stay title, line ${String(at + 1)}`, section: 'Stay title', text,
         sectionId: 'stay_title', itemId: `stay_title_line_${String(at + 1)}`, checked: false });
     });
   }
 
   // A heading is printed as it stands by the builder: template placeholders are not filled in a heading, so every
-  // heading the file prints is matter text the checks read, and a placeholder-like text in one is reported.
+  // heading the file prints is matter text the checks read, and a placeholder-like text in one is reported. A section
+  // the builder leaves out (no revision in force, or a printOnlyWithText section with nothing to print) contributes no
+  // heading, so a placeholder in that heading is not a printed text. The title is the one the builder chooses: a
+  // variant answer first, then the template title (empty for no heading), then the definition title.
+  const headingTitleOf = (sectionId: SectionId): string | null => {
+    if (definition === null) return null;
+    const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
+    if (fromVariant !== null) return fromVariant;
+    const fromTemplate = template?.sectionTitles?.[sectionId];
+    if (fromTemplate !== undefined) return fromTemplate.trim() === '' ? null : fromTemplate;
+    const fromDefinition = definition.sections.find((section) => section.key === sectionId)?.title;
+    return fromDefinition === undefined || fromDefinition.trim() === '' ? null : fromDefinition;
+  };
+  const draftedText = (sectionId: SectionId): boolean => {
+    const revision = revisionInForce(m.sections[sectionId]);
+    return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
+  };
   if (definition !== null) {
+    const sectionSlots = slots.filter((slot) => slot.kind === 'model').map((slot) => slot.section);
+    const partSections = slots.flatMap((slot) => slot.kind === 'part' && slot.part === 'verification_block'
+      && slot.sectionId !== null ? [slot.sectionId] : []);
+    const templateVerificationHeading = template?.parts?.verification?.heading;
+    const templateHasVerificationHeading = typeof templateVerificationHeading === 'string'
+      && templateVerificationHeading.trim() !== '';
     for (const sectionId of sectionsOf(document)) {
-      const fromTemplate = template?.sectionTitles?.[sectionId];
-      const fromDefinition = definition.sections.find((section) => section.key === sectionId)?.title;
-      const title = fromTemplate !== undefined ? fromTemplate : fromDefinition;
-      if (typeof title === 'string' && title.trim() !== '') {
+      const section = definition.sections.find((one) => one.key === sectionId);
+      if (section === undefined) continue;
+      const revision = revisionInForce(m.sections[sectionId]);
+      let printed = false;
+      if (sectionSlots.includes(sectionId)) {
+        printed = revision !== null && (section.printOnlyWithText !== true
+          || revision.paragraphs.some((p) => hasVisibleText(p.text)));
+      } else if (partSections.includes(sectionId)) {
+        printed = section.source === 'model' && draftedText(sectionId) && !templateHasVerificationHeading;
+      }
+      if (!printed) continue;
+      const title = headingTitleOf(sectionId);
+      if (typeof title === 'string' && hasVisibleText(title)) {
         out.push({ place: `Section heading, ${sectionId}`, section: 'Headings', text: title,
           sectionId, itemId: `${sectionId}_heading`, checked: false });
       }
     }
-    if (holds('list_of_dates')) {
+    if (printsListOfDates(definition, template) && printedChronology(m).length > 0) {
       const title = template?.sectionTitles?.list_of_dates ?? template?.listOfDates?.title;
-      if (typeof title === 'string' && title.trim() !== '') {
+      if (typeof title === 'string' && hasVisibleText(title)) {
         out.push({ place: 'Section heading, list_of_dates', section: 'Headings', text: title,
           sectionId: 'list_of_dates', itemId: 'list_of_dates_heading', checked: false });
       }
@@ -286,7 +319,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   if (causeTitleQuestions !== undefined && holdsPart('cause_title')) {
     for (const [key, label] of [[causeTitleQuestions.court, 'court line'], [causeTitleQuestions.suitNumber, 'suit number']] as const) {
       const value = docAnswerOf(m.docAnswers, key);
-      if (typeof value === 'string' && value.trim() !== '') {
+      if (typeof value === 'string' && hasVisibleText(value)) {
         out.push({ place: `Cause title, ${label}`, section: 'Cause title', text: value,
           sectionId: 'cause_title', itemId: key, checked: false });
       }
@@ -305,7 +338,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
         // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.
         const text = field === 'label' ? annexure.label : field === 'description' ? annexure.description
           : field === 'date' ? annexure.date : '';
-        if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'Annexure list', text, sectionId: 'index', itemId: annexure.id, checked: false });
+        if (typeof text === 'string' && hasVisibleText(text)) out.push({ place, section: 'Annexure list', text, sectionId: 'index', itemId: annexure.id, checked: false });
       }
     });
   }
@@ -336,19 +369,30 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // A template's own lines may name a detail anywhere (a case number in the advocate's block), so each block this
   // document prints is asked as well.
   const parts = template?.parts;
+  const labelsForVerification = definition === null ? new Map<string, string>()
+    : paragraphLabels(m, document, template?.numbering);
+  const verificationPrintsHere = (): boolean => definition !== null && slots.some((slot) => slot.kind === 'part'
+    && slot.part === 'verification_block'
+    && verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes },
+      (paragraph) => labelsForVerification.get(paragraph.id) ?? null));
+  const affidavitOpeningPrints = sectionsOf(document).some((id) => (id === 'affidavit' || id === 'stay_affidavit'
+    || id === 'application_affidavit' || id === 'rejoinder_affidavit' || id === 'deponent_particulars')
+    && draftedText(id));
+  const prayerLeadPrints = sectionsOf(document).some((id) => id === 'prayer') && draftedText('prayer');
+  // Only a block the builder really prints contributes its heading.
   const printedBlocks = [
-    ...(holdsPart('memo_of_parties') ? [parts?.memoOfParties] : []),
+    ...(holdsPart('memo_of_parties') && template?.components?.memoOfParties === true ? [parts?.memoOfParties] : []),
     ...(holdsPart('stay_title') ? [parts?.stayTitle] : []),
     ...(printsAdvocate ? [parts?.advocateBlock] : []),
-    ...(sectionsOf(document).some((id) => id === 'prayer') ? [parts?.prayerLead] : []),
-    ...(printsVerification ? [parts?.verification, parts?.deponentSignature] : []),
-    ...(printsAffidavitOpening ? [parts?.affidavitOpening] : []),
-    ...(sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit') ? [parts?.deponentSignature] : []),
+    ...(prayerLeadPrints ? [parts?.prayerLead] : []),
+    ...(printsVerification && verificationPrintsHere() ? [parts?.verification, parts?.deponentSignature] : []),
+    ...(affidavitOpeningPrints ? [parts?.affidavitOpening] : []),
+    ...(sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit') && draftedText('affidavit') ? [parts?.deponentSignature] : []),
   ];
   // A part heading is printed as it stands, so a placeholder-like text in one is read by the checks too.
   printedBlocks.forEach((block, at) => {
     const heading = block?.heading;
-    if (typeof heading === 'string' && heading.trim() !== '') {
+    if (typeof heading === 'string' && hasVisibleText(heading)) {
       out.push({ place: `Template heading, line ${String(at + 1)}`, section: 'Headings', text: heading,
         sectionId: 'headings', itemId: `template_heading_${String(at + 1)}`, checked: false });
     }
@@ -361,7 +405,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   for (const { field, label } of DETAIL_LABELS) {
     if (!detailPrinted(field) && !namedInPrintedBlock(field)) continue;
     const value = typed[field];
-    if (typeof value === 'string' && value.trim() !== '') {
+    if (typeof value === 'string' && hasVisibleText(value)) {
       out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field, checked: false });
     }
   }
@@ -371,7 +415,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   if (holdsPart('stay_title')) {
     const at = lineOfPlaceholder(template?.parts?.stayTitle, 'application_number');
     const number = typed.applicationNumber;
-    if (at !== null && typeof number === 'string' && number.trim() !== '') {
+    if (at !== null && typeof number === 'string' && hasVisibleText(number)) {
       out.push({ place: `Stay title, line ${String(at)}, application number`, section: 'Stay title', text: number,
         sectionId: 'stay_title', itemId: 'application_number', checked: false });
     }
@@ -384,7 +428,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   register.forEach((party, at) => {
     const here = ((holdsPart('cause_title', 'memo_of_parties') || stayTitleNamesParties(template)) && PRINTED_ROLES.includes(party.role))
       || (party.role === 'deponent' && deponentFromRegister(typed));
-    if (here && party.name.trim() !== '') {
+    if (here && hasVisibleText(party.name)) {
       out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id, checked: false });
     }
   });
@@ -398,7 +442,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     for (const { placeholder, field, label } of DEPONENT_PARTICULARS) {
       const at = lineOfPlaceholder(template?.parts?.affidavitOpening, placeholder);
       const text = deponent[field];
-      if (at === null || typeof text !== 'string' || text.trim() === '') continue;
+      if (at === null || typeof text !== 'string' || !hasVisibleText(text)) continue;
       out.push({ place: `Affidavit opening, line ${String(at)}, ${label}`, section: 'Affidavit', text,
         sectionId: 'affidavit', itemId: placeholder, checked: false });
     }
@@ -416,7 +460,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
         // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.
         const text = field === 'dateText' ? entry.dateText : field === 'event' ? entry.event
           : field === 'annexure' ? label : '';
-        if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'List of dates', text, sectionId: 'list_of_dates', itemId: entry.id, checked: false });
+        if (typeof text === 'string' && hasVisibleText(text)) out.push({ place, section: 'List of dates', text, sectionId: 'list_of_dates', itemId: entry.id, checked: false });
       }
     });
   }
@@ -426,7 +470,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) continue;
     revision.paragraphs.forEach((paragraph, at) => {
-      if (paragraph.text.trim() === '') return;
+      if (!hasVisibleText(paragraph.text)) return;
       out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(document, sectionId), text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });
@@ -449,7 +493,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     if (holds(answer.slot)) {
       if (answer.key === 'earlier_proceedings' && !declaresEarlier) continue;
       for (const given of m.interview) {
-        if (given.key === answer.key && !given.notApplicable && given.answer.trim() !== '') {
+        if (given.key === answer.key && !given.notApplicable && hasVisibleText(given.answer)) {
           out.push({ place: answer.place, section: answer.section, text: given.answer,
             sectionId: answer.key === 'earlier_proceedings' ? 'earlier_proceedings' : 'alternative_remedy', itemId: given.key, checked: false });
         }

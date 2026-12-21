@@ -97,6 +97,8 @@ describe('counter affidavit verification paragraph numbers', () => {
   })
 
   it('counts only paragraphs that print, so an invisible paragraph takes no number', () => {
+    // Decision (gate-refs): the invisible paragraph takes no label or number, so the only printed paragraph of the
+    // preliminary submissions is number 1 and the verification naming paragraph 1 is correct.
     const m = matter('I verify paragraph 1 of the preliminary submissions is true.', {
       sections: {
         preliminary_submissions: sec('preliminary_submissions', ['\u200D', 'Invented preliminary two.']),
@@ -104,7 +106,8 @@ describe('counter affidavit verification paragraph numbers', () => {
         verification: sec('verification', ['I verify paragraph 1 of the preliminary submissions is true.']),
       },
     });
-    expect(item(gate(m), 'verification_numbers')?.status).toBe('warn');
+    expect(item(gate(m), 'verification_numbers')?.status).toBe('pass');
+    expect(item(gate(m), 'verification_numbers')?.detail).toEqual([]);
   });
 
   it('reads an Oxford-comma list and its Hindi equivalent, naming the stale number', () => {

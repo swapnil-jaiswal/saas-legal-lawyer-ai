@@ -50,10 +50,11 @@ describe.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as
     expect(status(gate(id, { annexures }), 'citations')?.status).toBe(index && listsAnnexures(id) ? 'block' : 'pass')
   })
 
-  it('blocks a party token nobody explains and names a reference that prints as a blank', () => {
+  it('blocks a party token nobody explains and blocks a reference that prints as a blank', () => {
     const key = drafted[0] ?? ''
     const g = gate(id, { sections: { [key]: draft(key, '[[PARTY_987]] wrote, see paragraph {{para:gone}}.') } })
     expect(status(g, 'token_unknown')?.status).toBe('block')
-    expect(status(g, 'refs_missing')?.status).toBe('warn')
+    // Decision (gate-refs): a broken paragraph reference prints a blank line, so refs_missing blocks the file.
+    expect(status(g, 'refs_missing')?.status).toBe('block')
   })
 })

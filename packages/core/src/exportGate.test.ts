@@ -473,7 +473,7 @@ describe('exportGate: the texts the file prints', () => {
     expect(item(g, 'citations')?.detail).toEqual(['Grounds, paragraph 1'])
   })
 
-  // ---- a reference that will print as a blank line is said before the download, and never blocks ------------------
+  // ---- a reference that will print as a blank line is said before the download; a broken one blocks under refs_missing ----
   it('warns when a reference names a paragraph of the other document', () => {
     const stay = section('stay_application', [{ id: 's-1', text: 'As stated in {{para:g-1}} above.',
       factIds: [], basis: null }])
@@ -493,11 +493,13 @@ describe('exportGate: the texts the file prints', () => {
     expect(g.canExport).toBe(true)
   })
 
-  it('warns when a reference names a paragraph that is gone', () => {
+  it('blocks when a reference names a paragraph that is gone', () => {
     const grounds = section('grounds', [para('g-1', null), { id: 'g-ref',
       text: 'As stated in {{para:gone-9}} above.', factIds: [], basis: null }])
     const g = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'refs_missing')?.status).toBe('block')
     expect(item(g, 'refs_missing')?.detail).toEqual(['Grounds: 1 reference'])
+    expect(g.canExport).toBe(false)
   })
 
   it('counts the references of each section, and passes when every one resolves', () => {
@@ -592,9 +594,10 @@ describe('exportGate: the texts the file prints', () => {
     expect(item(g, 'refs_missing')?.status).toBe('pass')
   })
 
-  it('warns for a reference in an annexure description, which the index prints', () => {
+  it('blocks for a reference in an annexure description, which the index prints', () => {
     const g = exportGate(input({ template: numbered, matter: printedMatter({ annexures: [
       { id: 'an-1', label: 'Made-up 1', description: 'As in {{para:gone-4}}.', date: null, attached: true, scanned: false }] }) }))
+    expect(item(g, 'refs_missing')?.status).toBe('block')
     expect(item(g, 'refs_missing')?.detail).toEqual(['Annexure list: 1 reference'])
   })
 
@@ -1147,7 +1150,7 @@ describe('exportGate: a reference in the index', () => {
       annexures: [{ id: 'an-1', label: 'Made-up 1', description: 'Copy of the order described in {{para:gone-9}}',
         date: null, attached: true, scanned: false }] }
     const g = exportGate(input({ matter: m, annexures: completeReport }))
-    expect(item(g, 'refs_missing')).toEqual({ id: 'refs_missing', status: 'warn', detail: ['Annexure list: 1 reference'] })
-    expect(g.blockedBy).toEqual([])
+    expect(item(g, 'refs_missing')).toEqual({ id: 'refs_missing', status: 'block', detail: ['Annexure list: 1 reference'] })
+    expect(g.blockedBy).toEqual(['refs_missing'])
   })
 })
