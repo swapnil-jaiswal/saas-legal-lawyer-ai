@@ -1,0 +1,53 @@
+# Filed under and the document types that ask
+
+An application, an appeal and a notice ask for the provision they are filed under. The advocate decides the provision and the app never supplies one itself.
+
+## Where the box is
+
+1. Open the draft and choose the "Brief" stage.
+2. Open the step "Questions about the case".
+3. Find the panel headed "Questions this document type asks".
+4. Type the provision in the box labelled "Filed under (section, order or rule, and the Act)".
+
+The answer is kept with the draft. It is masked and exported like the rest of the matter.
+
+## The types that ask
+
+Six applications ask for it:
+
+- "Miscellaneous application".
+- "Condonation of delay".
+- "Early hearing application".
+- "Amendment application".
+- "Substitution application".
+- "Interim relief application".
+
+The two notices ask for it:
+
+- "Notice under section 106 of the Transfer of Property Act".
+- "Notice under section 138 of the Negotiable Instruments Act".
+
+Four appeals ask for it:
+
+- "First appeal".
+- "Second appeal".
+- "First appeal from order".
+- "Special appeal".
+
+The "Stay application" asks for it too. Its box can stay empty. An empty box prints no line under the case number and does not hold the download back.
+
+The "Writ petition", the "Counter affidavit", the "Replication to a written statement", the "Rejoinder to a replication" and the "Evidence affidavit" do not ask for it.
+
+## What the answer prints
+
+The answer prints as a centred line under the case number in the cause title. In a notice it prints under the opening heading. The line carries the word "UNDER" and then your answer.
+
+The app does not check the provision you name. It does not fill in a section, an order, a rule or an Act for you.
+
+## If the box is empty
+
+For an application, an appeal and a notice other than the stay application, an empty box holds the file back. On the "Check and download" stage the row "Filed under" is marked "Blocked". The screen says "The provision this document is filed under is not filled in. Enter it in Filed under, then export again.".
+
+Fill the box in the "Brief" stage and then export again.
+
+Next: [the counter affidavit](24-counter-affidavit.md).

@@ -23,7 +23,7 @@ These come from the court format and they print as they are. They are a to-do fo
 ## The two choices
 
 - "Document": "Petition" or "Stay application".
-- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft for the Lucknow Bench starts on "Legal" and "A4" stays in the list for a draft you want on A4.
+- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft for the Lucknow Bench starts on "Legal (F.S.)" and "A4" stays in the list for a draft you want on A4.
 
 Changing either one changes only the file in your hand. The matter is untouched.
 
