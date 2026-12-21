@@ -68,6 +68,26 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.settings': { en: 'Settings for this filing', hi: 'इस फाइलिंग की सेटिंग' },
   'pdf_join.one_file': { en: 'One file for the whole filing', hi: 'पूरी फाइलिंग के लिए एक ही फ़ाइल' },
   'pdf_join.one_per_application': { en: 'One PDF per application', hi: 'हर आवेदन के लिए एक पीडीएफ' },
+  'pdf_join.principal_file': {
+    en: 'The principal paper of the {application}, saved as PDF',
+    hi: '{application} का मुख्य काग़ज़, पीडीएफ में सहेजा हुआ',
+  },
+  'pdf_join.without_paper': {
+    en: 'The {list} has annexures filed with it but no principal paper, so those annexures go with the main petition PDF. Add its principal paper to make its own PDF.',
+    hi: '{list} के साथ अनुलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए वे अनुलग्नक मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। उसकी अपनी पीडीएफ़ के लिए उसका मुख्य काग़ज़ जोड़ें।',
+  },
+  'pdf_join.make_missing': {
+    en: 'The PDF is not made yet: choose the file of every annexure and of the main paper first.',
+    hi: 'पीडीएफ़ अभी नहीं बनी: पहले हर अनुलग्नक और मुख्य काग़ज़ की फ़ाइल चुनें।',
+  },
+  'pdf_join.make_reading': {
+    en: 'The PDF is not made yet: a file is still being read.',
+    hi: 'पीडीएफ़ अभी नहीं बनी: एक फ़ाइल अभी पढ़ी जा रही है।',
+  },
+  'pdf_join.make_refused': {
+    en: 'The PDF is not made yet: a file was refused. Keep the old file or choose another.',
+    hi: 'पीडीएफ़ अभी नहीं बनी: एक फ़ाइल अस्वीकार हुई। पुरानी फ़ाइल रखें या दूसरी चुनें।',
+  },
   'pdf_join.unassigned_warning': {
     en: 'These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application: {list}',
     hi: 'इन अनुलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',

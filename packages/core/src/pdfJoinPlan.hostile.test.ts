@@ -371,7 +371,7 @@ describe('bookmarksOf on a plan whose parts hold no page or no words', () => {
     bytes: 10, ...over,
   })
   const planOf = (rows: readonly PlanRow[], settings = DEFAULTS) => ({
-    rows, missing: [], unmatched: [], unassigned: [], totalPages: 1, totalBytes: 10, settings,
+    rows, missing: [], unmatched: [], unassigned: [], withoutPaper: [], totalPages: 1, totalBytes: 10, settings,
   })
 
   it('is empty when the setting turns bookmarks off', () => {
@@ -565,5 +565,36 @@ describe('planApplicationOutputs on one PDF per application', () => {
     const copy = JSON.parse(JSON.stringify(plan)) as unknown
     planApplicationOutputs(plan)
     expect(JSON.parse(JSON.stringify(plan))).toEqual(copy)
+  })
+})
+
+describe('planFiling, principal papers under damage', () => {
+  const annexures: Annexure[] = [{
+    id: 'a1', label: 'Annexure A-1', description: 'Notice', date: null, attached: true, scanned: false, application: 'stay',
+  } as Annexure]
+  const file = (id: string, pages: number, application?: unknown): FilingRowInput =>
+    ({ key: id, kind: 'annexure', label: 'Annexure A-1', title: 'Notice', annexureId: id, pages, bytes: 10,
+      ...(application === undefined ? {} : { application }) }) as unknown as FilingRowInput
+  const paper = (application: unknown, pages: number): FilingRowInput =>
+    ({ key: `principal:${String(application)}`, kind: 'main', label: null, title: 'Paper', annexureId: null, pages, bytes: 10,
+      application }) as unknown as FilingRowInput
+  const main: FilingRowInput = { key: 'main', kind: 'main', label: null, title: 'Petition', annexureId: null, pages: 2, bytes: 10 }
+
+  it('ignores a principal paper with a damaged, blank or guarded application, and files its annexures with the petition', () => {
+    for (const bad of [7, '   ', '__proto__', undefined, null]) {
+      const plan = planFiling([main, paper(bad, 1), file('a1', 1, 'stay')], annexures, DEFAULTS)
+      expect(plan.rows.map((row) => row.key)).toEqual(['main', 'a1'])
+      expect(plan.withoutPaper).toEqual(['stay'])
+      expect(planApplicationOutputs(plan)).toHaveLength(1)
+    }
+  })
+
+  it('keeps the first paper given for an application and never reads a paper with no pages as a packet of annexures', () => {
+    const plan = planFiling([main, paper('stay', 0), paper('stay', 3), file('a1', 1, 'stay')], annexures, DEFAULTS)
+    expect(plan.rows.map((row) => [row.key, row.pages, row.firstPage])).toEqual([
+      ['main', 2, 1], ['principal:stay', 0, 3], ['a1', 1, 3],
+    ])
+    expect(plan.withoutPaper).toEqual([])
+    expect(planApplicationOutputs(plan).map((output) => output.rows.map((row) => row.key))).toEqual([['main'], ['principal:stay', 'a1']])
   })
 })

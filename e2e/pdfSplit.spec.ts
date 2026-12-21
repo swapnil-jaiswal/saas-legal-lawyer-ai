@@ -56,6 +56,10 @@ test('One PDF per application makes separate files and the digital-signature not
   await expect(boxes).toHaveCount(2);
   await boxes.nth(0).setInputFiles({ name: 'one.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['bravone']) });
   await boxes.nth(1).setInputFiles({ name: 'two.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['chartwo']) });
+  // The stay application's own principal paper: its packet is this paper plus the annexure filed with it.
+  await panel.getByLabel(/^The principal paper of the Stay application/).setInputFiles({
+    name: 'stay.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['chartone']),
+  });
 
   const make = panel.getByRole('button', { name: 'Make the PDF' });
   await expect(make).toBeEnabled();
@@ -71,12 +75,12 @@ test('One PDF per application makes separate files and the digital-signature not
     });
   });
   await make.click();
-  // n21 review (Opus #9 / Sol #12): the panel holds one principal paper, so an application with no document of its
-  // own never becomes a packet of annexures alone. The stay annexure goes with the main petition (4 pages) and the
-  // panel names the annexure that has no application document.
-  await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(1);
-  await expect.poll(() => downloads.map((item) => item.pages), { timeout: 30_000 }).toEqual([4]);
-  expect(downloads.map((item) => item.name)).toEqual(['invented-split-filing-1.pdf']);
+  // Option (a): each application packet is its own principal paper plus the annexures filed with it. The petition
+  // packet is the paper (2 pages) and the unassigned annexure (1 page), 3 pages; the stay packet is the stay paper
+  // (1 page) and the annexure filed with the stay application (1 page), 2 pages. An annexure-only packet never exists.
+  await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(2);
+  await expect.poll(() => downloads.map((item) => item.pages), { timeout: 30_000 }).toEqual([3, 2]);
+  expect(downloads.map((item) => item.name)).toEqual(['invented-split-filing-1.pdf', 'invented-split-filing-2.pdf']);
   await expect(panel.getByText(NOTICE)).toBeVisible();
   await expect(panel.getByRole('alert').filter({ hasText: 'have no application of their own' })).toBeVisible();
   expect(world.sent).toEqual([]);

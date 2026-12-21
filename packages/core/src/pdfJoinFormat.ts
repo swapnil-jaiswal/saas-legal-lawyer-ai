@@ -84,6 +84,12 @@ export const FILING_VERSION = 1
 /** The main part's key. An annexure is keyed by its own id, so an order entry is an annexure id. */
 export const MAIN_PART_KEY = 'main'
 
+/**
+ * The key of an application's principal paper: `principal:<application id>`, kind 'main'. Each application packet is
+ * that paper plus the annexures filed with it; an application with no paper gets no packet of its own.
+ */
+export const PRINCIPAL_PAPER_PREFIX = 'principal:'
+
 export type FilingPartKind = 'main' | 'annexure'
 export type NumberPlace = 'bottom_centre' | 'bottom_right' | 'bottom_left' | 'top_centre' | 'top_right'
 export const NUMBER_PLACES: readonly NumberPlace[] = ['bottom_centre', 'bottom_right', 'bottom_left', 'top_centre',
@@ -203,6 +209,11 @@ export interface FilingPlan {
    * application, or one that is not the main document's. Never a packet of annexures alone (pdfJoinPlan.ts).
    */
   unassigned: readonly string[]
+  /**
+   * Applications that have annexures filed with them but no principal paper. Their annexures are in the main PDF (and
+   * are in unassigned), and the screen says why.
+   */
+  withoutPaper: readonly string[]
   totalPages: number
   totalBytes: number
   settings: FilingSettings
