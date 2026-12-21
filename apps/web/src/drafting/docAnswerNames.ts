@@ -3,7 +3,7 @@
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { personalNumberRuns, suggestNames } from '@arzi/core/masking';
+import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 
@@ -25,7 +25,7 @@ export const isLegalOrInstitutionRun = (run: string): boolean =>
 /** The runs of person names, the legal and institutional phrases left in clear. A run followed by a legal word
  *  ("Negotiable Instruments" before "Act") is part of the phrase, not a name. */
 const personNameRuns = (text: string): string[] => {
-  const runs = [...suggestNames(text), ...suggestHindiNames(text)];
+  const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const pattern = new RegExp(`${escaped}\\s+(\\p{L}+)`, 'gu');
@@ -56,9 +56,12 @@ export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null
  * never in clear text. The matter and its register are not changed; the entries live only on this request's map.
  */
 export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition | null,
-  answers: DocAnswers | undefined): MaskMap => {
-  if (definition === null) return map;
-  const texts = docAnswerLines(definition, answers).map((line) => line.answer);
+  answers: DocAnswers | undefined, facts: readonly { text: string; status?: string }[] = []): MaskMap => {
+  // The same hiding covers the confirmed facts sent beside the answers: they travel in the same masked body.
+  const texts = [
+    ...(definition === null ? [] : docAnswerLines(definition, answers).map((line) => line.answer)),
+    ...facts.filter((fact) => fact.status === undefined || fact.status === 'confirmed').map((fact) => fact.text),
+  ];
   if (texts.length === 0) return map;
   const held = new Set(map.entries.map((entry) => entry.original.trim().toLowerCase()));
   const add: string[] = [];
@@ -69,7 +72,7 @@ export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition 
   };
   for (const text of texts) {
     for (const name of personNameRuns(text)) remember(name);
-    for (const digits of personalNumberRuns(text)) remember(digits);
+    for (const contact of personalContactRuns(text)) remember(contact);
   }
   if (add.length === 0) return map;
   let next = 0;

@@ -1280,33 +1280,101 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
   return { masked, spans, unmaskedHits: findUnmasked(masked, map), warnings: numberWarnings(masked, map) };
 }
 
+// A number a statute, a section list, a date or an amount names is no telephone. Only the words just before the
+// number are read, and a phone word ("phone", "call", "mobile") wins over a legal one, so a real number beside prose
+// is still hidden while a section list, an amount in rupees, a paise sum or a date-plus-diary-number stay in clear.
+const PHONE_CUE = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|call|dial|number|no\.?|ph\.?)\s*[:#=.-]?\s*(?:at\s+|on\s+|is\s+)?$/iu;
+const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
+const AMOUNT_CUE = /(?:₹|\b(?:inr|rs\.?|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|paid|payable|drawn|cheque|check)\s*(?:of\s+|for\s+|is\s+)?)$/iu;
+const DATE_TEXT = /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/u;
+const legalNumberAt = (text: string, at: number, match: string): boolean => {
+  const before = text.slice(Math.max(0, at - 40), at);
+  if (PHONE_CUE.test(before)) return false;
+  if (AMOUNT_CUE.test(before) || LEGAL_NUMBER_CUE.test(before)) return true;
+  if (DATE_TEXT.test(match)) return true;
+  // A sum written with paise: "60000000.00" is ten digits across a decimal point, never a telephone.
+  if (/\.\d{2}$/u.test(match)) return true;
+  // A list of sections or dates joined by slashes: every group is one or two digits ("65/66/67/72/79").
+  if (match.includes('/')) {
+    const groups = match.split('/').map((part) => part.replace(/\D/gu, '')).filter((part) => part !== '');
+    if (groups.every((part) => part.length <= 2)) return true;
+  }
+  return false;
+};
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gu;
+// A ten-digit mobile number whose digits may be split by brackets, spaces, dots or dashes anywhere, with or without
+// a +91/0091/0 prefix: "(987) 654 3210", "98765 (43210)", "(9876) 543 210", "98765.43210".
+const MIXED_PHONE = new RegExp(
+  '(?<![\\d\\p{L}+])(?:(?:\\+|00)?91[ .()[\\]-]{0,3}(?:\\(?0\\)?[ .()[\\]-]{0,3})?|\\(?0\\)?[ .()[\\]-]{0,3})?'
+  + '\\d(?:[ .()[\\]-]{0,3}\\d){9}(?![\\d\\p{L}])', 'gu');
+// An Indian PAN: five letters, four digits and one letter, any case, with optional spaces or dashes between groups.
+const PAN_LIKE = /(?<![\p{L}\d])[A-Za-z]{5}[ .-]?\d{4}[ .-]?[A-Za-z](?![\p{L}\d])/gu;
+const plainNumbers = (text: string): string => plainSeparators(text).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
+
+interface PersonalRun { raw: string; digits: string | null; start: number }
+// The phone-like, Aadhaar-like, bracketed phone and PAN runs that are not a legal number, as typed and as digits. A
+// slash-grouped run needs a group of three digits or more: a section list of two-digit numbers is not a telephone.
+const personalRunsOf = (text: string): PersonalRun[] => {
+  const plain = plainNumbers(text);
+  const spans: { start: number; end: number }[] = [];
+  const found: PersonalRun[] = [];
+  const add = (raw: string, at: number, legal: boolean = true): void => {
+    const text = raw.trim();
+    const digits = text.replace(/\D/gu, '');
+    if (text === '' || digits.length < 10 || found.some((run) => run.raw === text && run.start === at)) return;
+    if (legal && legalNumberAt(plain, at, text)) return;
+    found.push({ raw: text, digits, start: at });
+  };
+  for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
+    const at = match.index ?? 0;
+    spans.push({ start: at, end: at + match[0].length });
+    add(match[0] ?? '', at);
+  }
+  for (const match of plain.matchAll(new RegExp(PHONE_LIKE.source, 'g'))) {
+    const at = match.index ?? 0;
+    if (insideSpan(spans, at, at + match[0].length)) continue;
+    add(match[0] ?? '', at);
+  }
+  for (const match of plain.matchAll(new RegExp(MIXED_PHONE.source, 'gu'))) {
+    const at = match.index ?? 0;
+    const raw = (match[0] ?? '').replace(/[ .()[\]-]+$/u, '');
+    if (insideSpan(spans, at, at + raw.length)) continue;
+    add(raw, at);
+  }
+  for (const match of plain.matchAll(new RegExp(SLASH_MOBILE.source, 'g'))) {
+    const at = match.index ?? 0;
+    if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, at + match[0].length)) continue;
+    add(match[0] ?? '', at);
+  }
+  for (const match of plain.matchAll(new RegExp(PAN_LIKE.source, 'gu'))) {
+    const at = match.index ?? 0;
+    const raw = (match[0] ?? '').trim();
+    if (raw === '' || found.some((run) => run.raw === raw)) continue;
+    found.push({ raw, digits: raw.replace(/\D/gu, ''), start: at });
+  }
+  return found;
+};
+
 /**
  * The phone-like, Aadhaar-like and slash-grouped mobile runs in a free text, as bare digits: what a hidden-number
  * entry needs to mask them through the ordinary mask map. The same shapes previewMask reports, nothing else.
  */
 export function personalNumberRuns(text: string): string[] {
-  const plain = plainSeparators(text).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
-  const spans: { start: number; end: number }[] = [];
+  return [...new Set(personalRunsOf(text).map((run) => run.digits ?? '').filter((digits) => digits !== ''))];
+}
+
+/**
+ * The email addresses and the phone-like personal numbers in a free text as they are typed there: what a document
+ * answer hides through the ordinary mask map so the spelling the advocate wrote is hidden whole and restored whole.
+ */
+export function personalContactRuns(text: string): string[] {
+  const plain = plainNumbers(text);
   const found: string[] = [];
-  const add = (match: RegExpMatchArray): void => {
-    const digits = (match[0] ?? '').replace(/\D/gu, '');
-    if (digits.length >= 10) found.push(digits);
-  };
-  for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
-    const at = match.index ?? 0;
-    spans.push({ start: at, end: at + match[0].length });
-    add(match);
+  for (const match of plain.matchAll(new RegExp(EMAIL.source, 'gu'))) {
+    const raw = (match[0] ?? '').replace(/[.,;:]+$/u, '');
+    if (raw !== '') found.push(raw);
   }
-  for (const match of plain.matchAll(new RegExp(PHONE_LIKE.source, 'g'))) {
-    const at = match.index ?? 0;
-    if (insideSpan(spans, at, at + match[0].length)) continue;
-    add(match);
-  }
-  for (const match of plain.matchAll(new RegExp(SLASH_MOBILE.source, 'g'))) {
-    const at = match.index ?? 0;
-    if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, at + match[0].length)) continue;
-    add(match);
-  }
+  for (const run of personalRunsOf(text)) found.push(run.raw);
   return [...new Set(found)];
 }
 
@@ -1364,6 +1432,71 @@ export const isCommonWord = (word: string): boolean => {
   const key = keyOf(word);
   return NOT_A_NAME.has(key) || MONTHS.has(key) || JOB_TITLES.has(key);
 };
+
+// A name typed wholly in lower case: a run of two to four lower-case words that no ordinary sentence uses, standing
+// either as the whole text or after a word that introduces a person ("name is", "s/o", "signed by", an honorific).
+// Ordinary prose ("the application is allowed", "signed by the petitioner") holds a common word, so it is never
+// taken for a name.
+const NAME_CUE = /\b(?:name(?:d)?(?:\s+is)?|namely|signed(?:\s+by)?|executed(?:\s+by)?|verified(?:\s+by)?|deposed(?:\s+by)?|affirmed(?:\s+by)?|through|s\/o|w\/o|d\/o|r\/o|c\/o|son\s+of|daughter\s+of|wife\s+of|husband\s+of|widow\s+of|shri|smt|sri|mr|mrs|ms|dr|prof|late)\b\.?[ \t]+/giu;
+const LOWER_COMMON: ReadonlySet<string> = new Set([
+  ...NOT_A_NAME, ...HONORIFICS, ...JOB_TITLES, ...MONTHS,
+  'applicant', 'applicants', 'petitioner', 'petitioners', 'respondent', 'respondents', 'plaintiff', 'defendant',
+  'deceased', 'deponent', 'complainant', 'accused', 'witness', 'advocate', 'counsel', 'court', 'application',
+  'affidavit', 'petition', 'appeal', 'matter', 'case', 'suit', 'order', 'notice', 'party', 'parties', 'undersigned',
+  'above', 'below', 'herein', 'hereby', 'thereof', 'same', 'said', 'both', 'each', 'other', 'any', 'one', 'two',
+  'three', 'first', 'second', 'third', 'father', 'mother', 'brother', 'sister', 'son', 'daughter', 'wife', 'husband',
+  'widow', 'signed', 'executed', 'verified', 'deposed', 'affirmed', 'through', 'name', 'named', 'namely', 'born',
+  'aged', 'resident', 'residing', 'address', 'road', 'street', 'nagar', 'village', 'district', 'state', 'city',
+  'india', 'delhi', 'mumbai', 'kolkata', 'chennai', 'pune', 'jaipur', 'lucknow', 'kanpur', 'noida', 'my', 'our',
+  'his', 'her', 'their', 'its', 'please', 'contact', 'phone', 'mobile', 'email', 'whatsapp', 'details', 'today',
+  'tomorrow', 'yesterday', 'amount', 'paid', 'payable', 'claim', 'prayer', 'relief', 'dated', 'present', 'placed',
+  'made', 'given', 'taken', 'filed', 'pending', 'allowed', 'dismissed', 'rejected', 'submitted', 'recorded',
+  'stated', 'hereinafter', 'aforesaid', 'aforementioned', 'com', 'org', 'net', 'in', 'www', 'http', 'https',
+]);
+const NAME_START_ACTION = /^(signed|executed|verified|deposed|affirmed|aged|holder|owner|driver|deceased|widow|resident|residing)\b/u;
+const leadingName = (text: string): string => {
+  const out: string[] = [];
+  for (const token of text.trim().split(/\s+/u).slice(0, 4)) {
+    const word = /^([a-z]+)(?:[^A-Za-z].*)?$/u.exec(token)?.[1];
+    if (word === undefined || LOWER_COMMON.has(word)) break;
+    out.push(word);
+    if (word.length !== token.length) break;
+  }
+  return out.length >= 2 ? out.join(' ') : '';
+};
+const lowerNameRuns = (text: string): string[] => {
+  const found: string[] = [];
+  const add = (candidate: string): void => {
+    const words = candidate.split(' ');
+    if (words.length < 2 || words.length > 4) return;
+    if (words.some((word) => word.length < 2 || LOWER_COMMON.has(word))) return;
+    if (words.reduce((sum, word) => sum + word.length, 0) < 6) return;
+    if (!found.includes(candidate)) found.push(candidate);
+  };
+  const wholeText = text.trim().replace(/^[^A-Za-z]+|[^A-Za-z]+$/gu, '');
+  if (/^[a-z]+(?: [a-z]+){1,3}$/u.test(wholeText)) add(wholeText);
+  for (const sentence of text.split(/[.!?;\n]+/u)) {
+    let cueAt = -1;
+    let cueEnd = 0;
+    for (const match of sentence.matchAll(new RegExp(NAME_CUE.source, 'giu'))) {
+      cueAt = match.index ?? 0;
+      cueEnd = cueAt + match[0].length;
+    }
+    if (cueAt >= 0) add(leadingName(sentence.slice(cueEnd)));
+    // A name that opens a sentence and is followed by what a person does in a paper ("... signed the application").
+    const opening = leadingName(sentence);
+    if (opening !== '') {
+      const next = (sentence.trim().split(/\s+/u)[opening.split(' ').length] ?? '').replace(/[^a-z].*$/u, '');
+      if (NAME_START_ACTION.test(next)) add(opening);
+    }
+  }
+  return found;
+};
+
+/** Lower-case names introduced by a cue, for the send preview and the hidden map of document answers. */
+export function suggestLowercaseNames(text: string): string[] {
+  return lowerNameRuns(text);
+}
 
 // A word with a full stop that ends a sentence rather than abbreviation or initials: the name stops there and the stop
 // is no part of it. "M/s.", "Co.", "Pvt.", "Ltd." and initials such as "K." or "U.P." stay whole.
