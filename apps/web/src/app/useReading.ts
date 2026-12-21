@@ -911,7 +911,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
         ...(args.focus === undefined ? {} : { focus: args.focus }) }
       setCostNotice({ pages, estimateMicroUsd: estimate.aboutMicroUsd, leftMicroUsd: estimate.leftMicroUsd,
-        allowanceMicroUsd: null, fileName: args.doc.name })
+        fileName: args.doc.name })
     }).catch(() => {
       if (costSeq.current !== seq) return
       estimateInFlight.current = false

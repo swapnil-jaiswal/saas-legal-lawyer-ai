@@ -343,6 +343,28 @@ describe('bounds of the record', () => {
     expect(r.papers).toEqual({})
   })
 
+  it('H1: a new matter above the 50 open map is counted by its id at the claim, once, and leaves no place behind', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const key = periodKey(A)
+    const read = (writes: Map<string, unknown>): PeriodRecord => writes.get(key) as PeriodRecord
+    let values = store({ [key]: record({ open, docs: {}, drafts: 0, draftIds: [], reservedMicroUsd: 0 }) })
+    const first = periodOnClaim(values, A, draft(M(999), 300), baseLimits, T0)
+    expect(read(first.writes)).toMatchObject({ drafts: 1, draftIds: [M(999)] })
+    values = step(values, key, first.writes)
+    // A second call on the same matter while the first runs is no new draft.
+    const second = periodOnClaim(values, A, draft(M(999), 300), baseLimits, T0)
+    expect(read(second.writes)).toMatchObject({ drafts: 1, draftIds: [M(999)] })
+    values = step(values, key, second.writes)
+    // One answers and one is released: still one draft, every listed place untouched.
+    values = step(values, key, periodOnSettle(values, res({ microUsd: 300, matterId: M(999) }), 100, false, T0 + 1))
+    const last = periodOnRelease(values, res({ microUsd: 300, matterId: M(999) }), T0 + 2)
+    expect(read(last)).toMatchObject({ drafts: 1, draftIds: [M(999)], reservedMicroUsd: 0 })
+    expect(Object.keys(read(last).open)).toHaveLength(PERIOD_OPEN_MAX)
+    // Only fields the version before this one reads as well.
+    expect(Object.keys(read(last)).sort()).toEqual(Object.keys(record({})).sort())
+  })
+
   it('above 1000 stored ids no draft is counted: neither a new matter nor a later call on it', () => {
     // Finding 6: what is counted above PERIOD_DRAFT_IDS_MAX is nothing: drafts and the paper's drafts stop at
     // the 1000 stored ids, so a matter whose id was not stored is never counted again on every later settle.

@@ -1,8 +1,9 @@
 // PLAN3 3c: POST /v1/reading/estimate through the real router and the real Durable Object queue.
 // It signs in like the reading route, makes no claim, calls no model and writes no key; left is the smallest room
-// of the allowance, the India day and a new document's whole cap, null when no dollar limit applies or the rule is
-// off and no period runs. Invented rates, pages and numbers only.
+// of the allowance, the India day and a new document's whole cap, null when the rule is off or no dollar limit
+// applies (rule off answers null whatever is stored). Invented rates, pages and numbers only.
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { parseLimits } from '@arzi/core/quota'
 import { indiaDay } from '@arzi/core/indiaTime'
 import { estimateReading } from '@arzi/core/readingEstimate'
@@ -257,6 +258,14 @@ describe('POST /v1/reading/estimate through the router', () => {
     const r = await s.call(BODY)
     expect(r.status).toBe(200)
     expect(r.json?.leftMicroUsd).toBeNull()
+  })
+
+  it('the route header comment states the rule-off answer the code gives (null with or without a period)', () => {
+    const source = readFileSync(new URL('./readingEstimate.ts', import.meta.url), 'utf8')
+    const header = source.split('\n').filter((line) => line.startsWith('//'))
+      .map((line) => line.slice(2)).join(' ').replace(/\s+/g, ' ')
+    expect(header).not.toContain('rule is off and no period runs')
+    expect(header).toContain('null when the rule is off or no dollar limit applies')
   })
 
   it('a damaged period key refuses with 503 when the rule is on, never lifting a limit', async () => {

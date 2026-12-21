@@ -3,8 +3,8 @@
 // Same sign-in and request rules as POST /v1/reading: method, bytes (MAX_MODEL_BODY_BYTES), shape, sign-in without a
 // need. It makes NO claim, calls NO model and writes NO key: it reads the model, prompt and prices only to run the
 // pure estimateReading, and reads the allowance, the India day and the document cap through the read-only ledger op.
-// The answer carries the estimate and the smallest room left (leftMicroUsd), or null when no dollar limit applies
-// or the rule is off and no period runs.
+// The answer carries the estimate and the smallest room left (leftMicroUsd), or null when the rule is off or no
+// dollar limit applies (rule off answers null whatever is stored, period or none).
 import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import type { ErrorBody, ErrorCode } from '@arzi/core/api'
 import { NO_READING_PROMPT_MESSAGE } from '@arzi/core/apiReading'

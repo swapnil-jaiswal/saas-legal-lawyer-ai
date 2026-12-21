@@ -11,7 +11,6 @@ export interface CostNoticeProps {
   pages: number;
   estimateMicroUsd: number | null;
   leftMicroUsd: number | null;
-  allowanceMicroUsd: number | null;
   fileName: string;
   onGoOn(): void;
   onCancel(): void;

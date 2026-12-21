@@ -449,10 +449,19 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   const reservation = claimed.reservation
 
   // A call that failed carries the one word that gives its draft's place back; a call that answered carries nothing.
-  const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> =>
-    awaitable(() => failed === undefined
+  const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> => {
+    // M3: a settle above the reservation is the one signal the owner gets that a cap was passed by a provider
+    // billing above its limits. Fixed word, kind of call, reserved and actual amounts only: no email, account,
+    // matter or text. No answer changes.
+    if (actualMicroUsd > reservation.microUsd) {
+      const over = { event: 'over_reserve', task: request.task, reservedMicroUsd: reservation.microUsd, actualMicroUsd }
+      // eslint-disable-next-line no-console -- the one line the owner can read on a settle above the reserve
+      console.error(JSON.stringify(over))
+    }
+    return awaitable(() => failed === undefined
       ? ledger.settle(reservation, actualMicroUsd)
       : ledger.settle(reservation, actualMicroUsd, failed))
+  }
   const release = (): Promise<void> => awaitable(() => ledger.release(reservation))
 
   // If the actual cost cannot be worked out, the reservation is settled in full: never less than was billed.

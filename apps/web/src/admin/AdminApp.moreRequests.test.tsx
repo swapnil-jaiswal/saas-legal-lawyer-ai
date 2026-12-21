@@ -9,6 +9,7 @@ import type { AdminErrorsResponse } from '@arzi/core/apiAdminLater';
 import type { AdminSpendResponse, PeriodPlan, PeriodView } from '@arzi/core/period';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdminLaterClient } from '../contractAdminLater';
+import type { MoreRequestsResponse } from '@arzi/core/limits';
 import { AdminApp } from './AdminApp';
 
 const NOW = Date.UTC(2030, 0, 15, 10, 0);
@@ -256,6 +257,43 @@ describe('AdminApp: requests for more', () => {
     await screen.findByRole('heading', { name: 'Errors' });
     await waitFor(() => expect(moreRequests).toHaveBeenCalledTimes(1));
     expect(later.spend).not.toHaveBeenCalled();
+  });
+
+  it('reads the requests list once, even when the clock prop is a new function on a later render', async () => {
+    const { later, moreRequests } = makeLater([]);
+    const client = makeClient();
+    const view = render(<AdminApp client={client} now={() => NOW} onSignOut={vi.fn()} laterClient={later} />);
+    await waitFor(() => expect(moreRequests).toHaveBeenCalledTimes(1));
+    // A parent that passes an inline clock makes a new function on every render; the list must not be read again.
+    view.rerender(<AdminApp client={client} now={() => NOW + 1} onSignOut={vi.fn()} laterClient={later} />);
+    expect(moreRequests).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows each unreadable request as one line, and Not now sends close-request like a normal row', async () => {
+    let unreadable: string[] = [ASKER];
+    const closeRequest = vi.fn(async () => {
+      unreadable = [];
+      return { ok: true as const, value: { result: 'applied' as const, before: 'open' as const, after: 'done' as const } };
+    });
+    const later: AdminLaterClient = {
+      refusals: vi.fn(), errors: vi.fn(() => ok(ERRORS)), setOverride: vi.fn(), announce: vi.fn(),
+      spend: vi.fn(() => ok(SPEND)),
+      moreRequests: vi.fn(() => ok({ rows: [], unreadable } as unknown as MoreRequestsResponse)),
+      closeRequest: closeRequest as never,
+    };
+    renderApp(later);
+    expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+    expect(screen.getByText(`The request of ${ASKER} could not be read.`)).toBeInTheDocument();
+    // Nothing is asked of the figures for a request that could not be read.
+    expect(screen.queryByRole('button', { name: `Renew for ${ASKER}` })).toBeNull();
+    expect(later.spend).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: `Not now for ${ASKER}` }));
+    const dialog = screen.getByRole('dialog', { name: `Confirm not now for ${ASKER}` });
+    expect(dialog).toHaveTextContent(`Say not now to ${ASKER}?`);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, not now' }));
+    expect(closeRequest).toHaveBeenCalledWith({ email: ASKER, idempotencyId: expect.stringMatching(UUID) });
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Requests for more/ })).toBeNull());
   });
 
   it('reads the spend figures only after the requests came, and only when one is open', async () => {

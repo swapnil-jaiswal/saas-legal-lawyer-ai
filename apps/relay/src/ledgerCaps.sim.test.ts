@@ -202,11 +202,13 @@ const dayDrafts = (m: MState, account: Account, nowMs: number): number => {
 function modelCapEval(m: MState, account: Account, caps: MCaps | null, plan: PeriodPlan, paperId: string,
   matterId: string | null, max: number, nowMs: number): { stops: LimitStop[]; first: LimitStop | null } {
   const stops: LimitStop[] = []
-  // The same cutoff as capCheck: a window freeing the call at or after the period's days end never frees it.
-  const daysEndMs = plan.days !== 0 && caps !== null ? caps.startMs + plan.days * DAY_MS : null
+  // The same cutoff as capCheck: a window freeing the call at or after the period's days end never frees it
+  // (M2: with autoRenew ON the period renews there, so the window's own time stands).
+  const daysEndMs = !plan.autoRenew && plan.days !== 0 && caps !== null ? caps.startMs + plan.days * DAY_MS : null
   const freedUntil = (t: number | null): number | null =>
     t !== null && daysEndMs !== null && t >= daysEndMs ? null : t
-  if (plan.microUsd !== 0) {
+  // L3: a document call (matterId null) with no period is outside every period and never refused by its dollars.
+  if (plan.microUsd !== 0 && !(caps === null && matterId === null)) {
     const used = caps === null ? 0 : caps.reservedMicroUsd + caps.settledMicroUsd
     if (used + max > plan.microUsd) stops.push({ limit: 'period_dollars', untilMs: null })
   }

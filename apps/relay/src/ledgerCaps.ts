@@ -105,6 +105,8 @@ export function readThrottle(values: ReadonlyMap<string, unknown>, account: Acco
   if (hasMarks) {
     const marks = raw.dayMarks
     if (!isRecord(marks)) throw unreadable(key)
+    // L2: marks are bounded like dayDraftIds (one per matter counted today, first 1000 kept).
+    if (Object.keys(marks).length > DAY_DRAFT_IDS_MAX) throw unreadable(key)
     dayMarks = {}
     for (const [matterId, mark] of Object.entries(marks)) {
       if (!isRecord(mark) || !hasExactFields(mark, MARK_FIELDS)) throw unreadable(key)
@@ -168,7 +170,9 @@ function settleDayPlace(t: Throttle, matterId: string, failed: boolean): boolean
   const mark = marks[matterId]
   if (mark === undefined) {
     if (failed) return false
-    // The call settled on a matter not marked yet (an older record): it counts as a draft now.
+    // The call settled on a matter not marked yet (an older record): it counts as a draft now. L2: no mark is
+    // added once the map is full (dayDrafts keeps the count); the record stays bounded.
+    if (Object.keys(marks).length >= DAY_DRAFT_IDS_MAX) return false
     marks[matterId] = { running: 0, settled: true }
     t.dayDrafts += 1
     if (t.dayDraftIds.length < DAY_DRAFT_IDS_MAX && !t.dayDraftIds.includes(matterId)) t.dayDraftIds.push(matterId)
@@ -262,10 +266,13 @@ export function capsOnClaim(values: ReadonlyMap<string, unknown>, account: Accou
     afterThrottle.dayMarks = marks
     const mark = marks[need.matterId]
     if (mark === undefined) {
-      // A new matter takes a place today, kept while it has a call running or one that settled.
-      marks[need.matterId] = { running: 1, settled: false }
+      // A new matter takes a place today, kept while it has a call running or one that settled. L2: the marks map
+      // stops at DAY_DRAFT_IDS_MAX entries like dayDraftIds (the count dayDrafts still rises).
+      if (Object.keys(marks).length < DAY_DRAFT_IDS_MAX) {
+        marks[need.matterId] = { running: 1, settled: false }
+        if (afterThrottle.dayDraftIds.length < DAY_DRAFT_IDS_MAX) afterThrottle.dayDraftIds.push(need.matterId)
+      }
       afterThrottle.dayDrafts += 1
-      if (afterThrottle.dayDraftIds.length < DAY_DRAFT_IDS_MAX) afterThrottle.dayDraftIds.push(need.matterId)
     } else {
       mark.running += 1
     }
@@ -405,8 +412,8 @@ export function resetCounterWrites(values: ReadonlyMap<string, unknown>, account
     writes.set(throttleKey(account), after)
     return { before, after: 0, writes }
   }
-  // day_drafts
-  const before = after.day === today ? (after.dayMarks === undefined ? after.dayDraftIds.length : Object.keys(after.dayMarks).length) : 0
+  // day_drafts: dayDrafts is the true count (dayMarks stops at 1000 entries, L2).
+  const before = after.day === today ? after.dayDrafts : 0
   after.dayDraftIds = []
   after.dayDrafts = 0
   after.dayMarks = {}

@@ -777,7 +777,7 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '32-your-allowance.md',
     subject: 'the drafting allowance',
-    mustSay: ['drafting allowance', 'first draft', 'safety limits', 'India time', 'Request more'],
+    mustSay: ['drafting allowance', 'first draft', 'safety limits', 'India time', 'Request more', 'five requests'],
     mustQuote: [
       'You have reached one of your drafting limits. Your finished work is saved. Ask your administrator if you need more.',
       'Your drafting allowance is used up. You can still open, edit and download your drafts.',

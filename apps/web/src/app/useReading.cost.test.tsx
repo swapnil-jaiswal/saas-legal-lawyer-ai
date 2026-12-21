@@ -109,6 +109,7 @@ describe('useReading cost notice', () => {
     expect(h.result.current.reading.costNotice).toMatchObject({
       pages: 51, estimateMicroUsd: 2_500_000, leftMicroUsd: 9_000_000, fileName: 'long-document.pdf',
     })
+    expect(h.result.current.reading.costNotice).not.toHaveProperty('allowanceMicroUsd')
 
     act(() => h.result.current.reading.costNotice?.onGoOn())
     await waitFor(() => expect(relay.readingCalls()).toHaveLength(1))

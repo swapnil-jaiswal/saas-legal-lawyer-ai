@@ -385,15 +385,12 @@ describe('resetCounterWrites', () => {
     expect(() => resetCounterWrites(damaged, A, 'paper_dollars', T0)).toThrow(/unreadable/)
   })
 
-  it('day_drafts clears the marks too, and counts a matter above the id limit', () => {
+  it('day_drafts clears the marks too, and counts the matter above the id and mark limit', () => {
     const ids = Array.from({ length: 1000 }, (_, i) => `m-${i + 1}`)
     const values = store({
       [throttleKey(A)]: throttle({
         dayDrafts: 1002, dayDraftIds: ids,
-        dayMarks: {
-          ...Object.fromEntries(ids.map((id) => [id, { running: 0, settled: true }])),
-          'm-1001': { running: 0, settled: true }, 'm-1002': { running: 0, settled: true },
-        },
+        dayMarks: Object.fromEntries(ids.map((id) => [id, { running: 0, settled: true }])),
       }),
     })
     const out = resetCounterWrites(values, A, 'day_drafts', T0)
@@ -551,44 +548,67 @@ describe('finding 3: day-draft ids up to 1000 and the count above it', () => {
     expect([...refused.writes.keys()]).toEqual([limitHitsKey(A)])
   })
 
-  it('above 1000 counted matters: the count keeps rising and repeats are not counted twice', () => {
+  it('L2: above 1000 counted matters dayMarks stops at 1000 like dayDraftIds (the count still rises)', () => {
     const ids = Array.from({ length: 1000 }, (_, i) => `m-${i + 1}`)
     let values = store({ [throttleKey(A)]: day(ids, allSettled(ids), 1000) })
-    // No day limit: matter 1001 is allowed, counted (1001) but not stored as an id (already 1000).
+    // No day limit: matter 1001 is allowed and counted (1001) but neither its id nor its mark is stored.
     let out = capsOnClaim(values, A, need({ matterId: 'm-1001', paperId: 'p-1001', maxMicroUsd: 10 }), plan(), 'on',
       null, T0 + MIN)
     expect(out.stop).toBeNull()
     const t = out.writes.get(throttleKey(A)) as Throttle
     expect(t.dayDrafts).toBe(1001)
     expect(t.dayDraftIds).toHaveLength(1000)
-    expect(t.dayMarks?.['m-1001']).toEqual({ running: 1, settled: false })
+    expect(Object.keys(t.dayMarks ?? {})).toHaveLength(1000)
+    expect(t.dayMarks?.['m-1001']).toBeUndefined()
     values = apply(values, out.writes)
     values = apply(values, capsOnSettle(values, res({ matterId: 'm-1001', paperId: 'p-1001', microUsd: 10, atMs: T0 + MIN }),
       10, false, T0 + 2 * MIN))
-    // A repeat call on 1001 is a repeat: it does not raise the count.
+    expect((readThrottle(values, A) as Throttle).dayDrafts).toBe(1001)
+    // Above the bound there is no mark to know the matter again: a repeat counts as new, and a failed settle
+    // does not give a place back.
     out = capsOnClaim(values, A, need({ matterId: 'm-1001', paperId: 'p-1001', maxMicroUsd: 10 }), plan(), 'on',
       null, T0 + 3 * MIN)
     expect(out.stop).toBeNull()
-    expect((out.writes.get(throttleKey(A)) as Throttle).dayDrafts).toBe(1001)
+    expect((out.writes.get(throttleKey(A)) as Throttle).dayDrafts).toBe(1002)
     values = apply(values, out.writes)
     values = apply(values, capsOnSettle(values, res({ matterId: 'm-1001', paperId: 'p-1001', microUsd: 10, atMs: T0 + 3 * MIN }),
       10, true, T0 + 4 * MIN))
-    expect((readThrottle(values, A) as Throttle).dayDrafts).toBe(1001)
-    // Matter 1002 raises the count to 1002.
+    expect((readThrottle(values, A) as Throttle).dayDrafts).toBe(1002)
+    // Matter 1002 raises the count to 1003.
     out = capsOnClaim(values, A, need({ matterId: 'm-1002', paperId: 'p-1002', maxMicroUsd: 10 }), plan(), 'on',
       null, T0 + 5 * MIN)
     expect(out.stop).toBeNull()
-    expect((out.writes.get(throttleKey(A)) as Throttle).dayDrafts).toBe(1002)
+    expect((out.writes.get(throttleKey(A)) as Throttle).dayDrafts).toBe(1003)
     values = apply(values, out.writes)
-    // With draftsPerDay 1000 the true count (1002) refuses a new matter, yet a repeat on 1001 is still allowed.
+    // With draftsPerDay 1000 both 1003 and 1002 are new to the kept list, so both are refused.
     const p = plan({ draftsPerDay: 1000 })
     const fresh = capsOnClaim(values, A, need({ matterId: 'm-1003', paperId: 'p-1003', maxMicroUsd: 10 }), p, 'on',
       null, T0 + 6 * MIN)
     expect(fresh.stop?.limit).toBe('day_drafts')
     const repeat = capsOnClaim(values, A, need({ matterId: 'm-1001', paperId: 'p-1001', maxMicroUsd: 10 }), p, 'on',
       null, T0 + 7 * MIN)
-    expect(repeat.stop).toBeNull()
-    expect((repeat.writes.get(throttleKey(A)) as Throttle).dayDrafts).toBe(1002)
+    expect(repeat.stop?.limit).toBe('day_drafts')
+  })
+
+  it('L2: readThrottle refuses a throttle holding more than 1000 dayMarks', () => {
+    const ids = Array.from({ length: 1001 }, (_, i) => `m-${i + 1}`)
+    const marks = Object.fromEntries(ids.map((id) => [id, { running: 0, settled: true }]))
+    const bad = store({ [throttleKey(A)]: throttle({ dayDrafts: 1001, dayDraftIds: ids.slice(0, 1000), dayMarks: marks }) })
+    expect(() => readThrottle(bad, A)).toThrow(/unreadable/)
+  })
+
+  it('L2: 1500 new matters in one IST day keep dayMarks at 1000 and the stored value under 128 KiB', () => {
+    let values = store()
+    for (let n = 1; n <= 1500; n++) {
+      const out = capsOnClaim(values, A, need({ matterId: `m-${n}`, paperId: `p-${n}`, maxMicroUsd: 1 }), plan(), 'off',
+        null, T0 + n)
+      values = apply(values, out.writes)
+    }
+    const t = readThrottle(values, A) as Throttle
+    expect(t.dayDrafts).toBe(1500)
+    expect(Object.keys(t.dayMarks ?? {})).toHaveLength(1000)
+    expect(t.dayDraftIds).toHaveLength(1000)
+    expect(JSON.stringify(t).length).toBeLessThan(128 * 1024)
   })
 })
 

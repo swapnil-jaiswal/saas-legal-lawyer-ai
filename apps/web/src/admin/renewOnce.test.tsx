@@ -10,7 +10,7 @@ import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdminLaterClient } from '../contractAdminLater';
 import { AdvocateDrawer } from './AdvocateDrawer';
 import { AdminApp } from './AdminApp';
-import { createPendingStore, PENDING_CHANGE_TEXT, RENEWAL_CHECK_TEXT } from './adminPending';
+import { createPendingStore, RENEWAL_CHECK_TEXT } from './adminPending';
 
 const A = 'advocate@example.com';
 const B = ['second', 'advocate'].join('-') + '@' + 'example.com';
@@ -201,7 +201,7 @@ describe('one renewal, asked for in two places', () => {
     expect(idOf(renewPeriod.mock.calls[1])).toBe(idOf(renewPeriod.mock.calls[0]));
   });
 
-  it('a lost Renew with changes in the drawer blocks the requests list until Refresh, and not after it', async () => {
+  it('a lost Renew with changes in the drawer makes the requests list say to check the period, and the next press renews', async () => {
     const { later, renewPeriod } = makeLater({
       moreRequests: () => ok({ rows: [{ email: A, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts' }] }),
       renewPeriod: lostThenOk(),
@@ -215,17 +215,17 @@ describe('one renewal, asked for in two places', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Renew with changes' }));
     await userEvent.click(within(card).getByRole('button', { name: 'Renew with these values' }));
     expect(await within(card).findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    // The list's Renew finds the open renewal under another key: nothing is sent; the list and the figures are
+    // read again and the page says to check the period.
     await userEvent.click(await screen.findByRole('button', { name: `Renew for ${A}` }));
     const dialog = screen.getByRole('dialog', { name: `Confirm renew for ${A}` });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
-    expect(await screen.findByText(PENDING_CHANGE_TEXT)).toBeInTheDocument();
+    expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
     expect(renewPeriod).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
-    const again = screen.queryByRole('dialog', { name: `Confirm renew for ${A}` });
-    if (again === null) await userEvent.click(screen.getByRole('button', { name: `Renew for ${A}` }));
+    // With that in view, the next press is a renewal of its own under a new id.
     await userEvent.click(within(screen.getByRole('dialog', { name: `Confirm renew for ${A}` }))
       .getByRole('button', { name: 'Yes, renew' }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
+    expect(idOf(renewPeriod.mock.calls[1])).not.toBe(idOf(renewPeriod.mock.calls[0]));
   });
 });

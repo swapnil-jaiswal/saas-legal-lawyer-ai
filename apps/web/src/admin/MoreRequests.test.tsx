@@ -221,6 +221,18 @@ describe('MoreRequests', () => {
     expect(onRenew.mock.calls).toEqual([[first.email], [second.email]]);
   });
 
+  it('shows a request that could not be read as one line with Not now, and no Renew', async () => {
+    const { onDecline } = renderIt({ rows: [], unreadable: ['advocate@example.com'] });
+    expect(screen.getByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+    expect(screen.getByText('The request of advocate@example.com could not be read.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Renew for advocate@example.com' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Not now for advocate@example.com' }));
+    expect(screen.getByRole('dialog', { name: 'Confirm not now for advocate@example.com' }))
+      .toHaveTextContent('Say not now to advocate@example.com?');
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, not now' }));
+    expect(onDecline).toHaveBeenCalledWith('advocate@example.com');
+  });
+
   it('keeps the question open after a failed answer so that it can be given again', async () => {
     const onRenew = vi.fn().mockRejectedValueOnce(new Error('no')).mockResolvedValue(undefined);
     renderIt({ onRenew });

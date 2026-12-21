@@ -171,9 +171,13 @@ function allowanceViewOf(values: ReadonlyMap<string, unknown>, account: AccountI
   const dayDrafts = state.day === null ? 0 : state.day.draftIds.length
 
   const shares: { used: number; limit: number }[] = []
-  if (checkPlan.microUsd > 0) shares.push({ used: spent, limit: checkPlan.microUsd })
-  if (checkPlan.drafts > 0) shares.push({ used: period === null ? 0 : period.drafts, limit: checkPlan.drafts })
-  if (checkPlan.days > 0 && period !== null) {
+  // The period_* shares are left out while autoRenew is on, exactly as the period_* stops are: a limit that renews
+  // by itself must not raise the share used (no warning for it).
+  if (!checkPlan.autoRenew && checkPlan.microUsd > 0) shares.push({ used: spent, limit: checkPlan.microUsd })
+  if (!checkPlan.autoRenew && checkPlan.drafts > 0) {
+    shares.push({ used: period === null ? 0 : period.drafts, limit: checkPlan.drafts })
+  }
+  if (!checkPlan.autoRenew && checkPlan.days > 0 && period !== null) {
     shares.push({ used: Math.max(0, nowMs - period.startMs), limit: checkPlan.days * DAY_MS })
   }
   if (checkPlan.perHourMicroUsd > 0) shares.push({ used: hourUsed, limit: checkPlan.perHourMicroUsd })

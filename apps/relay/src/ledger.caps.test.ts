@@ -296,4 +296,78 @@ describe('UsageLedgerDO with the caps', () => {
     await object.alarm()
     expect([...data.keys()].filter((k) => k.startsWith('paperCost:'))).toHaveLength(0)
   })
+
+  it('H1: a burst of 60 new-matter claims with drafts 51 lets 51 pass; 120 with drafts 100 lets 100 pass', async () => {
+    for (const [drafts, calls] of [[51, 60], [100, 120]] as const) {
+      const data = new Map<string, unknown>()
+      const { ledger } = ledgerOver(data)
+      const limits = withRule('on', { drafts, draftsPerDay: 0, microUsd: 0, perDocumentMicroUsd: 0, perHourMicroUsd: 0,
+        perDayMicroUsd: 0 })
+      const needs = Array.from({ length: calls }, (_, i) => ({ kind: 'draft' as const,
+        matterId: `3f2b8c1e-5d4a-4c7b-9e1f-${String(i).padStart(12, '0')}`, maxCostMicroUsd: 1_000 }))
+      const results = await Promise.all(needs.map((n) => ledger.claim(A, JAN, n, limits)))
+      const ok = results.filter((r) => r.ok).length
+      const stopped = results.filter((r) => !r.ok && r.reason === 'limit_reached' && r.stop.limit === 'period_drafts').length
+      expect(ok, `drafts ${drafts}`).toBe(drafts)
+      expect(stopped, `drafts ${drafts}`).toBe(calls - drafts)
+      const stored = data.get(`period:${A}`) as { open: Record<string, number>; draftIds: string[]; drafts: number }
+      expect(Object.keys(stored.open).length).toBe(50)
+      expect(stored.draftIds).toHaveLength(drafts - 50)
+      expect(stored.drafts).toBe(drafts - 50)
+    }
+  })
+
+  it('M1: an auto-renewal through the real DO deletes the 121st history row in the same step as the write', async () => {
+    const now = Date.now()
+    const plan = { microUsd: 0, drafts: 0, days: 1, perDocumentMicroUsd: 0, perHourMicroUsd: 0, perDayMicroUsd: 0,
+      draftsPerDay: 0, autoRenew: true }
+    const record = { v: 1, n: 121, startMs: now - 5 * DAY, enforced: true, plan, reservedMicroUsd: 0,
+      settledMicroUsd: 0, calls: 0, drafts: 0, draftIds: [], open: {}, docs: {}, hour: { startMs: now - 5 * DAY, microUsd: 0 },
+      day: { day: '2030-01-15', microUsd: 0, drafts: 0 }, papers: {}, usedDays: 0, lastUsedDay: null, endedMs: null,
+      endedBy: null }
+    const data = new Map<string, unknown>([
+      [`period:${A}`, record],
+      [`advPlan:${A}`, { v: 1, autoRenew: true }],
+      [`periodHist:${A}:1`, { ...record, n: 1 }],
+    ])
+    const { ledger } = ledgerOver(data)
+    const limits: Limits = { ...base, draftPeriod: { rule: 'on', microUsd: 0, drafts: 0, days: 1, autoRenew: true,
+      perDocumentMicroUsd: 0, perHourMicroUsd: 0, perDayMicroUsd: 0, draftsPerDay: 0 } }
+    const answer = await ledger.claim(A, JAN, { kind: 'draft', matterId: M1, maxCostMicroUsd: 1_000 }, limits)
+    expect(answer).toMatchObject({ ok: true })
+    expect(data.has(`periodHist:${A}:1`)).toBe(false)
+    expect(data.get(`periodHist:${A}:121`)).toMatchObject({ n: 121, endedBy: 'days', renewedBy: 'auto' })
+    expect(data.get(`period:${A}`)).toMatchObject({ n: 122, endedMs: null })
+  })
+
+  it('M1: settle and release through the real DO never delete a stored key', async () => {
+    const data = new Map<string, unknown>([[`periodHist:${A}:1`, { sentinel: true }]])
+    const { ledger } = ledgerOver(data)
+    const limits = withRule('on', { microUsd: 0, perDocumentMicroUsd: 0, perHourMicroUsd: 0, perDayMicroUsd: 0,
+      draftsPerDay: 0 })
+    const need = (m: string) => ({ kind: 'draft' as const, matterId: m, maxCostMicroUsd: 1_000 })
+    const first = await ledger.claim(A, JAN, need(M1), limits)
+    expect(first.ok).toBe(true)
+    const res1 = (first as { reservation: Reservation }).reservation
+    const beforeSettle = [...data.keys()]
+    await ledger.settle(res1, 50)
+    expect(beforeSettle.every((k) => data.has(k))).toBe(true)
+    const second = await ledger.claim(A, JAN, need(M2), limits)
+    const res2 = (second as { reservation: Reservation }).reservation
+    const beforeRelease = [...data.keys()]
+    await ledger.release(res2)
+    expect(beforeRelease.every((k) => data.has(k))).toBe(true)
+    expect(data.has(`periodHist:${A}:1`)).toBe(true)
+  })
+
+  it('L3: a document call with no period is not refused by the allowance dollars', () => {
+    const s = store()
+    const op: DocLedgerOp = { op: 'claimDoc', account: A, month: JAN,
+      need: { docId: DOC, purpose: 'read', maxCostMicroUsd: 2_000 },
+      limits: withRule('on', { microUsd: 1_000, perDocumentMicroUsd: 0, perHourMicroUsd: 0, perDayMicroUsd: 0 }), reservationId: 'd1', nowMs: NOW }
+    const out = s.runDoc(op)
+    expect(out.result).toMatchObject({ ok: true })
+    expect(s.data.has(`period:${A}`)).toBe(false)
+    expect(out.writes.has(`limitHits:${A}`)).toBe(false)
+  })
 })

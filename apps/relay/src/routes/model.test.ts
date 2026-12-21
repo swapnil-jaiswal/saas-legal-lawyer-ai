@@ -218,6 +218,32 @@ describe('handleModel: settlement', () => {
     expect(s.deps.waitUntil).toHaveBeenCalledTimes(1); expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
+  it('M3: a settle above the reservation writes one over_reserve line with fixed fields only', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const s = setup({ deps: { cost: vi.fn(() => 9000) } })
+      const r = await run(s)
+      expect(r.status).toBe(200)
+      expect(r.json.output).toEqual({ paragraphs: [] })
+      expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 9000)
+      const lines = spy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('over_reserve'))
+      expect(lines).toHaveLength(1)
+      expect(JSON.parse(lines[0] ?? '{}')).toEqual({ event: 'over_reserve', task: 'draft_section',
+        reservedMicroUsd: 5000, actualMicroUsd: 9000 })
+      expect(lines[0]).not.toContain('advocate@example.com')
+      expect(lines[0]).not.toContain(ACCOUNT)
+      expect(lines[0]).not.toContain(MATTER)
+      expect(lines[0]).not.toContain(INPUT)
+      // A settle at or below the reservation logs nothing.
+      spy.mockClear()
+      const normal = setup()
+      await run(normal)
+      expect(spy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('over_reserve'))).toHaveLength(0)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('a rejected settle still returns the text, and the waitUntil promise is caught', async () => {
     const s = setup({ settle: async () => { throw new Error('do down') } })
     const r = await run(s); expect(r.status).toBe(200); expect(r.json.output).toEqual({ paragraphs: [] })

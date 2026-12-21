@@ -548,13 +548,19 @@ export class UsageLedgerDO {
       }
     }
     const { result, writes } = doc ? applyDocLedgerOp(values, op) : applyLedgerOp(values, op)
-    // Writes are stored before the answer goes out, so a new instance over the same storage sees them. The ledger
-    // never deletes a key, so every write of one op goes out in a single storage call.
+    // Writes are stored before the answer goes out, so a new instance over the same storage sees them. M1: a claim
+    // step may name a key with value null (an auto-renewal's 121st history row): null deletes, as in applyWrites,
+    // in the same step (one transaction/batch) as the writes beside it. No other op writes a null.
+    let deletes = false
     const entries: Record<string, unknown> = {}
-    for (const [key, value] of writes) if (value !== null) entries[key] = value
+    for (const [key, value] of writes) {
+      if (value === null) deletes = true
+      else entries[key] = value
+    }
     // No storage put names over STORAGE_CALL_KEYS_MAX keys (a ledger step writes at most about 15; more is a bug).
     if (Object.keys(entries).length > STORAGE_CALL_KEYS_MAX) throw new Error('usage ledger step writes too many keys')
-    if (Object.keys(entries).length > 0) await this.storage.put(entries)
+    if (deletes) await this.applyWrites(writes)
+    else if (Object.keys(entries).length > 0) await this.storage.put(entries)
     return result
   }
 }

@@ -31,8 +31,9 @@ export interface PeriodCardProps {
   autoRenew: boolean;
   busy: boolean;
   error: string | null;
-  /** null = plain Renew: the relay applies the stored own values, settings and defaults without an explicit plan. */
-  onRenew(plan: PeriodPlan | null, keep: boolean): void;
+  /** null = plain Renew: the relay applies the stored own values, settings and defaults without an explicit plan.
+   *  Returns false when the parent answered at once without sending anything (it did not go busy). */
+  onRenew(plan: PeriodPlan | null, keep: boolean): boolean | void;
 }
 
 const TITLE = 'Drafting allowance';
@@ -165,7 +166,13 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     hadSent.current = true;
     setSending(true);
     setAsking(false);
-    onRenew(next, keepValues);
+    // The parent returns false when it answered at once without sending anything and never went busy: free the card
+    // here, or nothing would change and both Renew buttons would stay off for good.
+    if (onRenew(next, keepValues) === false) {
+      sendingRef.current = false;
+      hadSent.current = false;
+      setSending(false);
+    }
   };
 
   const openConfirm = (): void => {

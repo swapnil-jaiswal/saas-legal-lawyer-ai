@@ -45,14 +45,17 @@ const PERIOD: PeriodView = {
   endedMs: null, endedBy: null, own: ['perDayMicroUsd'],
 };
 
+// What the relay's `defaults` says without any own value: settings over built-in (here perDay is the built-in $6.00).
+const DEFAULTS: PeriodPlan = { ...PLAN, perDayMicroUsd: 6_000_000 };
+
 const ENTRY: AdvocatePeriod = {
   email: EMAIL, period: PERIOD, outsideMicroUsd: 0, averagePerDraftMicroUsd: 450_000,
-  draftsPer25: { tooEarly: true, drafts: 2 }, daysSince: 7, papers: [],
+  draftsPer25: { tooEarly: true, drafts: 2 }, daysSince: 7, papers: [], ownPlan: { perDayMicroUsd: 9_000_000 },
 };
 
 const SPEND: AdminSpendResponse = {
   month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], unreadable: { emails: [], split: false },
-  notSplitMicroUsd: 0, days: [], periods: [ENTRY],
+  notSplitMicroUsd: 0, days: [], periods: [ENTRY], defaults: DEFAULTS,
 };
 
 const HISTORY = { email: EMAIL, periods: [{ ...PERIOD, n: 1, endedMs: Date.UTC(2030, 0, 31), endedBy: 'renewed' as const }] };
@@ -378,10 +381,12 @@ describe('AdvocateDrawer: allowance wiring', () => {
     expect(resetCounter).not.toHaveBeenCalled();
   });
 
-  it('marks only the fields the period view names as the advocate own', async () => {
+  it('marks only the fields of the spend answer ownPlan as the advocate own', async () => {
     const plan: PeriodPlan = { ...PLAN, perDayMicroUsd: 9_000_000, draftsPerDay: 7 };
     const period: PeriodView = { ...PERIOD, plan, own: ['draftsPerDay'] };
-    const spend: AdminSpendResponse = { ...SPEND, periods: [{ ...ENTRY, period }] };
+    const spend: AdminSpendResponse = {
+      ...SPEND, periods: [{ ...ENTRY, period, ownPlan: { draftsPerDay: 7 } }],
+    };
     const { later } = makeLater({ spend: () => ok(spend) });
     renderDrawer(later);
     const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
@@ -392,18 +397,18 @@ describe('AdvocateDrawer: allowance wiring', () => {
     expect(within(form).getAllByRole('button', { name: 'Back to the default' })).toHaveLength(1);
   });
 
-  it('shows no Set for this advocate mark when the period view has no own field', async () => {
-    const plan: PeriodPlan = { ...PLAN, perDayMicroUsd: 9_000_000, draftsPerDay: 7 };
-    const { own: _own, ...base } = PERIOD;
-    const period: PeriodView = { ...base, plan };
-    const spend: AdminSpendResponse = { ...SPEND, periods: [{ ...ENTRY, period }] };
+  it('without defaults or ownPlan in the answer claims nothing about defaults', async () => {
+    const { defaults: _defaults, ...noDefaults } = SPEND;
+    const { ownPlan: _ownPlan, ...plainEntry } = ENTRY;
+    const spend: AdminSpendResponse = { ...noDefaults, periods: [plainEntry] };
     const { later } = makeLater({ spend: () => ok(spend) });
     renderDrawer(later);
     const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
     expect(within(form).queryByText(/Set for this advocate\./)).toBeNull();
+    expect(within(form).queryByText('This is the default.')).toBeNull();
+    expect(within(form).queryByText(/The default is/)).toBeNull();
     expect(within(form).queryByRole('button', { name: 'Back to the default' })).toBeNull();
-    expect(within(form).getAllByText('This is the default.')).toHaveLength(5);
-    expect(within(form).getByLabelText('Drafts in one day (India time)')).toHaveValue('7');
+    expect(within(form).getByLabelText('Drafts in one day (India time)')).toHaveValue('10');
   });
 
   it('uses the PLAN3 limit name "Dollars on one document"', async () => {

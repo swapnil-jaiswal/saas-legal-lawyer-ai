@@ -136,7 +136,7 @@ const RENEWED_BY: ReadonlySet<unknown> = new Set([null, 'admin', 'auto'])
 
 function readRecord(raw: unknown, key: string): StoredPeriodRecord {
   if (!isRecord(raw)) throw unreadable(key)
-  // renewedBy (3b) is the one optional field: a record written before 3b has none.
+  // renewedBy (3b) is the only optional field: a record written before it has none.
   const hasRenewedBy = Object.hasOwn(raw, 'renewedBy')
   if (hasRenewedBy && !RENEWED_BY.has(raw.renewedBy)) throw unreadable(key)
   const { renewedBy, ...fields } = raw
@@ -349,7 +349,8 @@ function switchPlan(plan: PeriodPlan, month: PeriodMonth | undefined): PeriodPla
   if (month === undefined || plan.drafts === 0) return plan
   const allowed = requireAmount(month.draftsPerMonth, 'month.draftsPerMonth')
   const left = Math.max(0, allowed - requireAmount(month.drafted, 'month.drafted'))
-  return { ...plan, drafts: Math.max(plan.drafts, left) }
+  // A drafts limit is never above the ids a period can store (PERIOD_BOUNDS).
+  return { ...plan, drafts: Math.min(PERIOD_DRAFT_IDS_MAX, Math.max(plan.drafts, left)) }
 }
 
 /** r after this call's reserve: money, hour and day buckets, the paper and (a draft) its open place and docs. */
@@ -371,6 +372,13 @@ function reserveIn(r: StoredPeriodRecord, need: PeriodNeed, nowMs: number): Stor
     if (held !== undefined && held > 0) after.open[matterId] = held + 1
     else if (held !== undefined) after.open[matterId] = 1
     else if (Object.keys(after.open).length < PERIOD_OPEN_MAX) after.open[matterId] = 1
+    // H1: the open map is full (50 matters at once). A new matter is counted as a draft now, by its id, instead of at
+    // its settle: it counts once however many calls run on it, and no place is left behind. Should its only call
+    // fail, it stays counted. Its settle finds it counted and its release finds no open place.
+    else if (!after.draftIds.includes(matterId) && after.draftIds.length < PERIOD_DRAFT_IDS_MAX) {
+      after.drafts += 1
+      after.draftIds.push(matterId)
+    }
     if (Object.hasOwn(after.docs, matterId) || Object.keys(after.docs).length < PERIOD_DOCS_MAX) {
       after.docs[matterId] = (after.docs[matterId] ?? 0) + need.max
     }

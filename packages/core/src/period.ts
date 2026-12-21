@@ -189,6 +189,10 @@ export interface AdvocatePeriod {
   draftsPer25: DraftsPer;
   daysSince: number;
   papers: { paper: PaperKey; calls: number; microUsd: number; drafts: number }[];
+  /** Optional (3b admin answers): the values the advocate's own `advPlan:<account>` record sets, as stored (never the
+   *  running period's snapshot and never a guess from values that differ from the defaults). Absent on an older relay,
+   *  and absent when `advPlan` was damaged (the advocate is named in `unreadable`). */
+  ownPlan?: Partial<PeriodPlan>;
 }
 
 /** One limit reached by one advocate, from `limitHits:<account>` (K10; PLAN3 3b). `dry`: counted under rule 'off',
@@ -216,6 +220,10 @@ export interface AdminSpendResponse {
   /** PLAN3 3b: `draftPeriod.rule` of the request's LIMITS_JSON (true = limits enforced, false = trial count only).
    *  Optional: absent from an older relay (read as false). */
   ruleOn?: boolean;
+  /** PLAN3 3b: the plan in force without any advocate's own value (LIMITS_JSON `draftPeriod` over the built-in
+   *  defaults; `planOf(limits.draftPeriod, undefined)`). Optional: absent from an older relay, and then the screen
+   *  claims nothing about defaults. */
+  defaults?: PeriodPlan;
   /** Counters that could not be read: the advocates concerned, and whether the split by paper and day is one. They
    *  read as zero in the rest of the answer. */
   unreadable: { emails: string[]; split: boolean };

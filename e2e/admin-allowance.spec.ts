@@ -84,6 +84,7 @@ const idToken = (): string => {
 interface FakeState {
   plan: PeriodPlan;
   period: PeriodView;
+  ownPlan: Partial<PeriodPlan>;
   requests: Array<{ email: string; askedMs: number; limit: null; note: string }>;
 }
 
@@ -97,6 +98,7 @@ const openAdmin = async (page: Page): Promise<Fake> => {
   const state: FakeState = {
     plan: { ...PLAN },
     period: { ...PERIOD },
+    ownPlan: {},
     requests: [{ email: ASKER, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts this month' }],
   };
   const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
@@ -138,10 +140,10 @@ const openAdmin = async (page: Page): Promise<Fake> => {
     if (path === 'spend') {
       return answer(200, {
         month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [],
-        unreadable: { emails: [], split: false }, notSplitMicroUsd: 0, days: [],
+        unreadable: { emails: [], split: false }, notSplitMicroUsd: 0, days: [], defaults: PLAN,
         periods: [{
           email: ADVOCATE, period: state.period, outsideMicroUsd: 0, averagePerDraftMicroUsd: 450_000,
-          draftsPer25: { tooEarly: true, drafts: 2 }, daysSince: 7, papers: [],
+          draftsPer25: { tooEarly: true, drafts: 2 }, daysSince: 7, papers: [], ownPlan: { ...state.ownPlan },
         }],
       });
     }
@@ -160,10 +162,13 @@ const openAdmin = async (page: Page): Promise<Fake> => {
       const change = (body['change'] ?? {}) as Record<string, unknown>;
       const before = { ...state.plan };
       for (const [key, value] of Object.entries(change)) {
-        if (key in state.plan) (state.plan as unknown as Record<string, unknown>)[key] = value;
+        if (!(key in state.plan)) continue;
+        if (value === null) delete (state.ownPlan as Record<string, unknown>)[key];
+        else (state.ownPlan as Record<string, unknown>)[key] = value;
+        (state.plan as unknown as Record<string, unknown>)[key] = value;
       }
       state.period = { ...state.period, plan: { ...state.plan } };
-      return answer(200, { result: 'applied', before, after: change });
+      return answer(200, { result: 'applied', before, after: { ...state.ownPlan } });
     }
     if (path === 'reset-counter') {
       return answer(200, { result: 'applied', before: 3, after: 0 });
@@ -295,9 +300,38 @@ test.describe('admin page: drafting allowance wiring', () => {
     expect(body).toEqual({
       email: ADVOCATE,
       idempotencyId: expect.stringMatching(UUID),
+      seenN: 1,
     });
     expect(body).not.toHaveProperty('plan');
     expect(body).not.toHaveProperty('save');
+  });
+
+  test('Escape closes an open question but not the drawer, and a 404 renewal says nothing was changed', async ({ page }) => {
+    await openAdmin(page);
+    await openDrawer(page);
+    const reset = page.locator('.reset-counter');
+    await reset.getByRole('radio', { name: /^Drafts in one day/ }).check();
+    const ask = reset.getByRole('button', { name: 'Reset counter' });
+    await ask.click();
+    const resetDialog = page.getByRole('dialog', { name: 'Confirm reset counter' });
+    await expect(resetDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(resetDialog).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: `Advocate ${ADVOCATE}` })).toBeVisible();
+    await expect(ask).toBeFocused();
+
+    await page.route('**/v1/admin/renew-period', (route: Route) => route.fulfill({
+      status: 404,
+      headers: { ...cors(new URL(page.url()).origin), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ error: { code: 'not_found', message: 'generic' } }),
+    }));
+    const card = page.locator('.period-card');
+    await card.getByRole('button', { name: 'Renew', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Confirm renewal' })
+      .getByRole('button', { name: 'Renew', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'This page is not available. Nothing was changed.' }))
+      .toBeVisible();
+    await expect(card).toBeVisible();
   });
 
   test('renews from the requests list and the row is gone', async ({ page }) => {
@@ -310,7 +344,7 @@ test.describe('admin page: drafting allowance wiring', () => {
 
     await expect.poll(() => fake.callsOf('renew-period').length).toBe(1);
     expect(fake.callsOf('renew-period')[0]).toEqual({
-      email: ASKER, idempotencyId: expect.stringMatching(UUID),
+      email: ASKER, idempotencyId: expect.stringMatching(UUID), seenN: 0,
     });
     await expect(page.getByRole('heading', { name: /Requests for more/ })).toHaveCount(0);
   });

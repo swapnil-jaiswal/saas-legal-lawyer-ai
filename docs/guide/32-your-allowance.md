@@ -64,4 +64,6 @@ After you send it, the screen says "Your request was sent. You will be able to g
 
 You can have one request open at a time. A new request while one is open replaces the note.
 
+You can send at most five requests in one day. The day is counted in India time. A sixth request is refused.
+
 Next: [the monthly limits](14-monthly-limits.md).

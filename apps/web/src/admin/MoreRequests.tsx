@@ -20,6 +20,8 @@ export interface MoreRequestRow {
 
 export interface MoreRequestsProps {
   rows: MoreRequestRow[];
+  /** Emails whose stored request could not be read: one line each, with Not now to close it, as a normal row. */
+  unreadable?: readonly string[];
   /** The address whose buttons are busy now, or null. Only that row is locked. */
   busyEmail: string | null;
   /** The parent's failed answer for the last action, or null. */
@@ -39,8 +41,12 @@ interface Asking {
 
 const renewQuestion = (email: string): string => `Give ${email} a larger allowance?`;
 const declineQuestion = (email: string): string => `Say not now to ${email}?`;
+const UNREADABLE_LINE = (email: string): string => `The request of ${email} could not be read.`;
+const NO_UNREADABLE: readonly string[] = [];
 
-export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, onRenew, onDecline, onRetry }) => {
+export const MoreRequests: FC<MoreRequestsProps> = ({
+  rows, unreadable = NO_UNREADABLE, busyEmail, error, onRenew, onDecline, onRetry,
+}) => {
   const [asking, setAsking] = useState<Asking | null>(null);
   // The rows whose answer is on its way: each row is locked for itself, never the others.
   const [sending, setSending] = useState<readonly string[]>([]);
@@ -57,11 +63,12 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
 
   // A row that disappears while its question is open takes the question with it.
   useEffect(() => {
-    if (asking !== null && !rows.some((row) => row.email === asking.email)) setAsking(null);
-  }, [asking, rows]);
+    if (asking !== null && !rows.some((row) => row.email === asking.email)
+      && !unreadable.includes(asking.email)) setAsking(null);
+  }, [asking, rows, unreadable]);
 
   const shownError = error !== null && error !== '';
-  if (rows.length === 0 && !shownError) return null;
+  if (rows.length === 0 && unreadable.length === 0 && !shownError) return null;
 
   const close = (): void => {
     setAsking(null);
@@ -95,11 +102,44 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
     if (askingRef.current?.email === email) close();
   };
 
+  const confirmBox = (email: string, busy: boolean, ask: Asking | null) => ask === null ? null : (
+    <div
+      className="admin-confirm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={ask.action === 'renew' ? `Confirm renew for ${email}` : `Confirm not now for ${email}`}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        if (!busy) close();
+      }}
+    >
+      <p className="admin-confirm__text">
+        {ask.action === 'renew' ? renewQuestion(email) : declineQuestion(email)}
+      </p>
+      <div className="admin-confirm__actions">
+        <button type="button" className="admin-btn" onClick={close} disabled={busy}>
+          Cancel
+        </button>
+        <button
+          ref={confirmRef}
+          type="button"
+          className="admin-btn admin-btn--primary"
+          disabled={busy}
+          onClick={() => { void send(email, ask.action); }}
+        >
+          {ask.action === 'renew' ? 'Yes, renew' : 'Yes, not now'}
+        </button>
+      </div>
+    </div>
+  );
+
   const headingId = 'admin-more-requests-title';
+  const total = rows.length + unreadable.length;
 
   return (
     <section className="admin-more-requests" aria-labelledby={headingId}>
-      <h3 id={headingId} className="admin-subtitle">{`Requests for more (${rows.length})`}</h3>
+      <h3 id={headingId} className="admin-subtitle">{`Requests for more (${total})`}</h3>
       {shownError ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{error}</p>
@@ -145,32 +185,29 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
                   Not now
                 </button>
               </div>
-              {ask !== null ? (
-                <div
-                  className="admin-confirm"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={ask.action === 'renew' ? `Confirm renew for ${row.email}` : `Confirm not now for ${row.email}`}
+              {confirmBox(row.email, busy, ask)}
+            </li>
+          );
+        })}
+        {unreadable.map((email) => {
+          const busy = sending.includes(email)
+            || busyEmail !== null && busyEmail === email;
+          const ask = asking !== null && asking.email === email ? asking : null;
+          return (
+            <li key={`unreadable-${email}`} className="admin-more-requests__row" aria-busy={busy}>
+              <p className="admin-more-requests__unreadable">{UNREADABLE_LINE(email)}</p>
+              <div className="admin-more-requests__actions">
+                <button
+                  type="button"
+                  className="admin-btn"
+                  aria-label={`Not now for ${email}`}
+                  disabled={busy}
+                  onClick={() => { open(email, 'decline'); }}
                 >
-                  <p className="admin-confirm__text">
-                    {ask.action === 'renew' ? renewQuestion(row.email) : declineQuestion(row.email)}
-                  </p>
-                  <div className="admin-confirm__actions">
-                    <button type="button" className="admin-btn" onClick={close} disabled={busy}>
-                      Cancel
-                    </button>
-                    <button
-                      ref={confirmRef}
-                      type="button"
-                      className="admin-btn admin-btn--primary"
-                      disabled={busy}
-                      onClick={() => { void send(row.email, ask.action); }}
-                    >
-                      {ask.action === 'renew' ? 'Yes, renew' : 'Yes, not now'}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
+                  Not now
+                </button>
+              </div>
+              {confirmBox(email, busy, ask)}
             </li>
           );
         })}

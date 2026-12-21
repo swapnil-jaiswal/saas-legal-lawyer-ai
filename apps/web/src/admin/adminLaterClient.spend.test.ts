@@ -59,4 +59,22 @@ describe('createAdminLaterClient: spend', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(onGone).not.toHaveBeenCalled();
   });
+
+  it('accepts defaults and ownPlan, and refuses a damaged answer as unreadable', async () => {
+    const plan = {
+      microUsd: 25_000_000, drafts: 100, days: 30, perDocumentMicroUsd: 3_000_000, perHourMicroUsd: 2_000_000,
+      perDayMicroUsd: 6_000_000, draftsPerDay: 10, autoRenew: false,
+    };
+    const newer: AdminSpendResponse = {
+      ...SPEND, defaults: plan,
+      periods: [{
+        email: 'advocate@example.com', period: null, outsideMicroUsd: 0, averagePerDraftMicroUsd: null,
+        draftsPer25: { tooEarly: true, drafts: 0 }, daysSince: 1, papers: [], ownPlan: { draftsPerDay: 7 },
+      }],
+    };
+    const good = make(() => json(200, newer));
+    expect(await good.client.spend?.()).toEqual({ ok: true, value: newer });
+    const bad = make(() => json(200, { ...SPEND, defaults: { ...plan, zq: 1 } }));
+    expect(await bad.client.spend?.()).toEqual({ ok: false, kind: 'refused', status: 503, code: 'upstream_error' });
+  });
 });

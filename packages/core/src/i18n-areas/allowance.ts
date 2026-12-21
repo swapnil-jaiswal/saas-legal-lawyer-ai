@@ -5,31 +5,31 @@ import type { UiCatalogue } from '../signaturesNext'
 
 export const allowanceWords: UiCatalogue = {
   // The banner, one line per state.
-  'allowance.title': { en: 'Drafting allowance', hi: 'मसौदा भत्ता' },
+  'allowance.title': { en: 'Drafting allowance', hi: 'मसौदों की सीमा' },
   'allowance.near': {
     en: 'You have used {percent}% of your drafting allowance.',
-    hi: 'आपने अपने मसौदा भत्ते का {percent}% इस्तेमाल कर लिया है।',
+    hi: 'आपने मसौदों की अपनी सीमा का {percent}% इस्तेमाल कर लिया है।',
   },
   'allowance.ended': {
     en: 'Your drafting allowance is used up. You can still open, edit and download your drafts.',
-    hi: 'आपका मसौदा भत्ता पूरा इस्तेमाल हो गया है। आप अपने मसौदे अब भी खोल सकते हैं, बदल सकते हैं और डाउनलोड कर सकते हैं।',
+    hi: 'मसौदों की आपकी सीमा पूरी हो गई है। आप अपने मसौदे अब भी खोल सकते हैं, संपादित कर सकते हैं और डाउनलोड कर सकते हैं।',
   },
   'allowance.document': {
     en: 'This document has reached its safety limit. Your finished parts are saved. Ask for more if you need to go on.',
-    hi: 'यह दस्तावेज़ अपनी सुरक्षा सीमा तक पहुँच गया है। आपके तैयार हुए भाग सुरक्षित हैं। आगे बढ़ना हो तो और माँगें।',
+    hi: 'यह दस्तावेज़ अपनी सुरक्षा सीमा तक पहुँच गया है। आपके तैयार हुए भाग सहेजे गए हैं। आगे बढ़ना हो तो और माँगें।',
   },
   'allowance.hour': {
     en: 'You have reached the limit for one hour. Your finished parts are saved. You can go on at {time}.',
-    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सुरक्षित हैं। आप {time} पर आगे बढ़ सकते हैं।',
+    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {time} पर आगे बढ़ सकते हैं।',
   },
   'allowance.day': {
     en: "You have reached today's limit. Your finished parts are saved. You can go on at {time} on {date}.",
-    hi: 'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सुरक्षित हैं। आप {date} को {time} पर आगे बढ़ सकते हैं।',
+    hi: 'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {date} को {time} पर आगे बढ़ सकते हैं।',
   },
 
   // Request more and its note form.
   'allowance.request_more': { en: 'Request more', hi: 'और माँगें' },
-  'allowance.note_label': { en: 'Note', hi: 'नोट' },
+  'allowance.note_label': { en: 'Note', hi: 'टिप्पणी' },
   'allowance.note_count': { en: '{count} of {max}', hi: '{max} में से {count}' },
   'allowance.note_hint': {
     en: 'Do not enter client names or case details.',
@@ -54,16 +54,16 @@ export const allowanceWords: UiCatalogue = {
   // No dollar limit applies, so nothing is said about an allowance.
   'allowance.cost_no_limit': {
     en: 'This reading will cost about {estimate}.',
-    hi: 'इस पढ़ाई में लगभग {estimate} का ख़र्च आएगा।',
+    hi: 'इसे पढ़ने में लगभग {estimate} खर्च होंगे।',
   },
   // The estimate is unknown: true with and without a limit, and no figure is shown.
   'allowance.cost_unknown': {
     en: 'The cost of this reading could not be worked out in advance.',
-    hi: 'इस पढ़ाई की लागत पहले से नहीं निकाली जा सकी।',
+    hi: 'इसे पढ़ने का खर्च पहले से नहीं आँका जा सका।',
   },
   'allowance.cost_too_much': {
     en: 'This is more than you have left. Only a part may be read.',
-    hi: 'यह आपके बचे हुए से ज़्यादा है। शायद इसका एक हिस्सा ही पढ़ा जा सकेगा।',
+    hi: 'यह आपकी बची हुई राशि से ज़्यादा है। शायद इसका एक भाग ही पढ़ा जा सकेगा।',
   },
   'allowance.cost_check': {
     en: 'Please check that this is the right document.',

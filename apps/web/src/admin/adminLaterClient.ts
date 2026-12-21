@@ -10,10 +10,9 @@ import type {
   AdminSetOverrideRequest, AdminSetOverrideResponse,
 } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
-import type { AdminSpendResponse } from '@arzi/core/period';
 import {
-  isPeriodViewOrNull, isPlanPart, isRequestState, parseActResponse, parseMoreRequestsResponse,
-  parsePeriodHistoryResponse,
+  isPeriodViewOrNull, isPlanPart, isRequestState, parseActResponse, parseAdminSpendResponse,
+  parseMoreRequestsResponse, parsePeriodHistoryResponse,
 } from '@arzi/core/limits';
 import type {
   AdminCapsPath, AdminCapsRequests, AdminCapsResponses,
@@ -121,7 +120,13 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     setLimit: (req: AdminSetLimitRequest) => call<AdminSetLimitResponse>('set-limit', req),
     pauseAll: (req: AdminPauseAllRequest) => call<AdminPauseAllResponse>('pause-all', req),
     setNote: (req: AdminSetNoteRequest) => call<AdminSetNoteResponse>('set-note', req),
-    spend: () => call<AdminSpendResponse>('spend', {}, false),
+    spend: async () => {
+      const answer = await call<unknown>('spend', {}, false);
+      if (!answer.ok) return answer;
+      const value = parseAdminSpendResponse(answer.value);
+      if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
+      return { ok: true, value };
+    },
     renewPeriod: (req) => callCaps('renew-period', req, (raw) => parseActResponse(raw, isPeriodViewOrNull)),
     setAdvocatePlan: (req) => callCaps('set-advocate-plan', req, (raw) => parseActResponse(raw, isPlanPart)),
     periodHistory: (req) => callCaps('period-history', req, parsePeriodHistoryResponse),

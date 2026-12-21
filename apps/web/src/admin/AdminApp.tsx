@@ -30,7 +30,8 @@ import {
 } from './spendRows';
 import type { MoreRequestsResponse } from '@arzi/core/limits';
 import {
-  AdminPendingContext, createPendingStore, openRenewals, pauseKey, PENDING_CHANGE_TEXT, renewKey, RETRY_GONE_TEXT, type PendingStore,
+  AdminPendingContext, createPendingStore, openRenewals, pauseKey, PENDING_CHANGE_TEXT, RENEWAL_CHECK_TEXT, renewKey,
+  RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
 
 /** Quiet meters for the banner before the overview arrives (always mounted, so the status region is in the page). */
@@ -129,7 +130,18 @@ const moreRowsOf = (rows: MoreRequestsResponse['rows'], spend: AdminSpendRespons
     };
   });
 
+/** The emails the more-requests answer says could not be read (an optional field; older relays carry none). Read
+ *  defensively: anything that is not an array of non-empty strings counts as none. */
+const unreadableEmailsOf = (answer: unknown): string[] => {
+  const raw = (answer as { unreadable?: unknown }).unreadable;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === 'string' && item !== '');
+};
+
 const MORE_UNAVAILABLE = 'This page is not available.';
+const GONE_ACT_TEXT = 'This page is not available. Nothing was changed.';
+/** A renewal with no number read: the figures must be read before a renewal can be sent. */
+const FIGURES_FIRST_TEXT = 'The spending figures must be read first. Refresh and try again.';
 
 export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.now, renderAdvocates, laterClient }) => {
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
@@ -263,46 +275,58 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // PLAN3 3a: requests for more. Read with the spend figures when the later client has the path; a 404 hides the
   // part and never ends the admin's session. Every act re-reads the list.
   const [moreRows, setMoreRows] = useState<MoreRow[] | null>(null);
+  // The emails whose stored request the relay could not read: one line each with Not now.
+  const [moreUnreadable, setMoreUnreadable] = useState<string[]>([]);
   const [moreError, setMoreError] = useState<string | null>(null);
+  // The clock is read through a ref, so a parent that passes a new inline clock on every render does not make the
+  // requests list read again (loadMore is the same function for the life of the page).
+  const nowRef = useRef(now);
+  nowRef.current = now;
   // The number n of the allowance the list showed for each advocate (0 when none): sent as seenN so one renewal
   // never happens twice even when the page sends two different ids.
   const moreSeenNRef = useRef(new Map<string, number>());
+  // True only when the last spend read answered: a renewal with no number known waits for the figures to be read.
+  const moreSpendKnownRef = useRef(false);
   const [moreBusyEmail, setMoreBusyEmail] = useState<string | null>(null);
   const [moreGone, setMoreGone] = useState(false);
   const moreSeq = useRef(0);
 
   // The spend figures are read only when at least one request is open, and only after the requests came: with none
-  // open this list sends no spend request (the Spending section's Show sends its own).
-  const loadMore = useCallback(async (): Promise<void> => {
-    if (laterClient?.moreRequests === undefined) return;
+  // open this list sends no spend request (the Spending section's Show sends its own). True only when the spend read
+  // answered; a shown message is kept (the caller says what comes next).
+  const loadMore = useCallback(async (): Promise<boolean> => {
+    if (laterClient?.moreRequests === undefined) return false;
     moreSeq.current += 1;
     const seq = moreSeq.current;
-    setMoreError(null);
     const reqAnswer = await laterClient.moreRequests();
-    if (seq !== moreSeq.current || goneRef.current) return;
+    if (seq !== moreSeq.current || goneRef.current) return false;
     if (!reqAnswer.ok) {
       if (reqAnswer.kind === 'gone') {
         setMoreGone(true);
-        return;
+        return false;
       }
       setMoreError(reqAnswer.kind === 'refused' ? codeMessage(reqAnswer.code, reqAnswer.status)
         : 'Could not reach the relay. Try again.');
-      return;
+      return false;
     }
     setMoreGone(false);
+    setMoreUnreadable(unreadableEmailsOf(reqAnswer.value));
     if (reqAnswer.value.rows.length === 0) {
       setMoreRows([]);
-      return;
+      moreSpendKnownRef.current = false;
+      return false;
     }
     const readSpend = spendReadOf(laterClient);
     const spendAnswer = readSpend === undefined ? null : await readSpend();
-    if (seq !== moreSeq.current || goneRef.current) return;
+    if (seq !== moreSeq.current || goneRef.current) return false;
     const spendValue = spendAnswer !== null && spendAnswer.ok ? spendAnswer.value : null;
+    moreSpendKnownRef.current = spendValue !== null;
     const seenN = new Map<string, number>();
     for (const entry of spendValue?.periods ?? []) seenN.set(entry.email, entry.period?.n ?? 0);
     moreSeenNRef.current = seenN;
-    setMoreRows(moreRowsOf(reqAnswer.value.rows, spendValue, now()));
-  }, [laterClient, now]);
+    setMoreRows(moreRowsOf(reqAnswer.value.rows, spendValue, nowRef.current()));
+    return spendValue !== null;
+  }, [laterClient]);
 
   useEffect(() => {
     void loadMore();
@@ -320,12 +344,35 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     const open = openRenewals(pending);
     const earlier = isRenew ? open.get(email) ?? null : null;
     if (earlier !== null && earlier.key !== key) {
-      // Another renewal of this advocate has no answer yet. Refresh reads the list and the figures again first.
-      if (earlier.inFlight || pending.get(earlier.key) !== null) {
+      // Another renewal of this advocate has another key: nothing is sent on top of it (the same as the drawer's
+      // card). Still on its way: ask for a Refresh. Once it is no longer on its way, the list and the figures are
+      // read again and shown; only when the spend read answered is the old one let go and the check text shown.
+      // The next press is then a new renewal made with that in view.
+      if (earlier.inFlight) {
         setMoreError(PENDING_CHANGE_TEXT);
         throw new Error(PENDING_CHANGE_TEXT);
       }
-      open.delete(email);
+      const readAgain = await loadMore();
+      if (readAgain && open.get(email) === earlier) {
+        open.delete(email);
+        pending.settle(earlier.key);
+      }
+      const msg = readAgain ? RENEWAL_CHECK_TEXT : PENDING_CHANGE_TEXT;
+      setMoreError(msg);
+      throw new Error(msg);
+    }
+    // The number of the allowance shown: a repeat keeps the number of its first try. With no number known (the
+    // figures could not be read) nothing is sent and the page says the figures must be read first.
+    let seenN = 0;
+    if (isRenew) {
+      if (earlier !== null && earlier.key === key) {
+        seenN = earlier.seenN;
+      } else if (moreSpendKnownRef.current) {
+        seenN = moreSeenNRef.current.get(email) ?? 0;
+      } else {
+        setMoreError(FIGURES_FIRST_TEXT);
+        throw new Error(FIGURES_FIRST_TEXT);
+      }
     }
     // An id is kept only while its answer is unknown: trying again then sends the same id, so the relay applies the
     // change once. After a plain refusal there is no kept id, and a new try is a new change.
@@ -341,7 +388,6 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     }
     const sentId = id;
     pending.keep(key, sentId);
-    const seenN = earlier !== null && earlier.key === key ? earlier.seenN : moreSeenNRef.current.get(email) ?? 0;
     if (isRenew) open.set(email, { key, id: sentId, seenN, inFlight: true });
     const settled = (): void => {
       pending.settle(key);
@@ -365,9 +411,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     }
     if (answer.kind === 'gone') {
       settled();
-      setMoreGone(true);
-      setMoreError(MORE_UNAVAILABLE);
-      throw new Error(MORE_UNAVAILABLE);
+      // The part stays for this opening with the true words; a later read of the list hides it.
+      setMoreError(GONE_ACT_TEXT);
+      throw new Error(GONE_ACT_TEXT);
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
@@ -726,11 +772,12 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
               <section className="admin-section" aria-label="Requests for more">
                 <MoreRequests
                   rows={moreRows ?? []}
+                  unreadable={moreUnreadable}
                   busyEmail={moreBusyEmail}
                   error={moreError}
                   onRenew={moreRenew}
                   onDecline={moreDecline}
-                  onRetry={() => { void loadMore(); }}
+                  onRetry={() => { setMoreError(null); void loadMore(); }}
                 />
               </section>
             ) : null}

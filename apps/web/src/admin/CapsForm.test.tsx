@@ -42,7 +42,7 @@ const base: CapsValues = {
 interface RenderOptions {
   who?: string | null;
   values?: CapsValues;
-  defaults?: CapsValues;
+  defaults?: CapsValues | null;
   own?: CapsKey[];
   busy?: boolean;
   error?: string | null;
@@ -54,7 +54,7 @@ const renderForm = (options: RenderOptions = {}) => {
   const props: CapsFormProps = {
     who: options.who === undefined ? null : options.who,
     values: options.values ?? defaults,
-    defaults: options.defaults ?? defaults,
+    defaults: options.defaults === undefined ? defaults : options.defaults,
     own: options.own ?? [],
     busy: options.busy ?? false,
     error: options.error ?? null,
@@ -102,14 +102,13 @@ describe('CapsForm', () => {
     expect(screen.getAllByText('Set for this advocate. The default is 10.')).toHaveLength(1);
     expect(screen.getAllByText('Set for this advocate. The default is On.')).toHaveLength(1);
     expect(screen.getAllByText('This is the default.')).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'Back to the default' })).toHaveLength(3);
-    expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('2.50');
-    expect(screen.getByLabelText(LABELS.draftsPerDay)).toHaveValue('20');
-    expect(screen.getByLabelText(LABELS.autoRenew)).not.toBeChecked();
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Back to the default' })[0]!);
+    const backs = screen.getAllByRole('button', { name: 'Back to the default' });
+    expect(backs).toHaveLength(3);
+    fireEvent.click(backs[0]!);
     expect(onBack).toHaveBeenCalledWith(['perDocumentMicroUsd']);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Back to the default' })[2]!);
+    // Once the real default shows, that field no longer offers Back to the default.
+    const renewField = screen.getByLabelText(LABELS.autoRenew).closest('.caps-field') as HTMLElement;
+    fireEvent.click(within(renewField).getByRole('button', { name: 'Back to the default' }));
     expect(onBack).toHaveBeenCalledWith(['autoRenew']);
   });
 
@@ -371,5 +370,32 @@ describe('CapsForm', () => {
     openQuestion();
     confirmQuestion();
     expect(onSave).toHaveBeenCalledWith({ draftsPerDay: 21 });
+  });
+
+  it('Back to the default shows the real default at once, before any answer comes back', () => {
+    const { onBack } = renderForm({
+      who: 'advocate@example.com',
+      values: base,
+      own: ['perDocumentMicroUsd', 'draftsPerDay'],
+    });
+    expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('2.50');
+    expect(screen.getByLabelText(LABELS.draftsPerDay)).toHaveValue('20');
+    const docField = screen.getByLabelText(LABELS.perDocumentMicroUsd).closest('.caps-field') as HTMLElement;
+    fireEvent.click(within(docField).getByRole('button', { name: 'Back to the default' }));
+    expect(onBack).toHaveBeenCalledWith(['perDocumentMicroUsd']);
+    expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('1.00');
+    // The field now reads as the default and Save has nothing new to send.
+    const field = screen.getByLabelText(LABELS.perDocumentMicroUsd).closest('.caps-field') as HTMLElement;
+    expect(within(field).getByText('This is the default.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('without the relay defaults claims nothing about defaults', () => {
+    renderForm({ who: 'advocate@example.com', values: base, defaults: null, own: [] });
+    expect(screen.queryByText('This is the default.')).toBeNull();
+    expect(screen.queryByText(/The default is/)).toBeNull();
+    expect(screen.queryByText(/Set for this advocate\./)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to the default' })).toBeNull();
+    expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('2.50');
   });
 });

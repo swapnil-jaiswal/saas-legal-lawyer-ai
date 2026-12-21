@@ -23,6 +23,7 @@
 // choices "Try again" and "Close without saving the last change".
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
+import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -1486,13 +1487,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         setReadingMore({ id: recordId, state: 'failed', date: '' });
         return;
       }
-      let date: string;
-      try {
-        date = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
-          .format(new Date(parsed.askedMs));
-      } catch {
-        date = '';
-      }
+      // The day on the clock in India in the interface language: the shared helper the allowance banner uses, so
+      // Hindi writes the date with hi-IN.
+      const date = indiaDateText(parsed.askedMs, langRef.current) ?? '';
       setReadingMore({ id: recordId, state: 'sent', date });
     }).catch(() => {
       if (readingMoreSeq.current === seq) setReadingMore({ id: recordId, state: 'failed', date: '' });

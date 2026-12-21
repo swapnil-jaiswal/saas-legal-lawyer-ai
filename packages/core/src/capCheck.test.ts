@@ -34,8 +34,14 @@ describe('period dollars', () => {
       .toEqual({ stops: [{ limit: 'period_dollars', untilMs: null }], first: { limit: 'period_dollars', untilMs: null } })
   })
   it('with no period yet counts 0 used', () => {
-    expect(capCheck(state(), call(1000), p, NOW).stops).toEqual([])
-    expect(capCheck(state(), call(1001), p, NOW).stops).toEqual([{ limit: 'period_dollars', untilMs: null }])
+    expect(capCheck(state(), call(1000, 'm-new'), p, NOW).stops).toEqual([])
+    expect(capCheck(state(), call(1001, 'm-new'), p, NOW).stops).toEqual([{ limit: 'period_dollars', untilMs: null }])
+  })
+  it('L3: a document call with no period is never refused by the allowance dollars', () => {
+    expect(capCheck(state(), call(9_000_000, null), p, NOW).stops).toEqual([])
+    // A document call inside a running period is still held to its dollars.
+    const inPeriod = state({ period: period({ reservedMicroUsd: 300, settledMicroUsd: 200 }) })
+    expect(capCheck(inPeriod, call(501, null), p, NOW).stops).toEqual([{ limit: 'period_dollars', untilMs: null }])
   })
   it('a limit of 0 is skipped', () => {
     expect(capCheck(s, call(9_000_000), plan(), NOW)).toEqual({ stops: [], first: null })
@@ -280,6 +286,22 @@ describe('stops and first', () => {
       { limit: 'day_drafts', untilMs: null },
     ])
     expect(result.first).toEqual({ limit: 'period_dollars', untilMs: null }) // null beats every time
+  })
+  it('M2: with autoRenew ON a day, hour or day-draft stop keeps its time although the days end first', () => {
+    const p = plan({ days: 3, autoRenew: true, perHourMicroUsd: 1000, perDayMicroUsd: 1000, draftsPerDay: 2 })
+    const s = state({
+      period: period({ startMs: NOW - 3 * 86_400_000 + 30 * 60_000 }),
+      slots: [{ atMs: NOW - 20 * 60_000, microUsd: 700 }],
+      day: { day: '2026-03-10', microUsd: 700, draftIds: ['m-1', 'm-2'] },
+    })
+    expect(capCheck(s, call(500, 'm-new'), p, NOW).stops).toEqual([
+      { limit: 'hour_dollars', untilMs: NOW + 40 * 60_000 },
+      { limit: 'day_dollars', untilMs: IST_MIDNIGHT_10 },
+      { limit: 'day_drafts', untilMs: IST_MIDNIGHT_10 },
+    ])
+    // With autoRenew OFF the same windows still lose their time at the days end.
+    expect(capCheck(s, call(500, 'm-new'), { ...p, autoRenew: false }, NOW).stops.map((x) => x.untilMs))
+      .toEqual([null, null, null])
   })
   it('a window that would free the call at or after the period days end has no time', () => {
     // The period ends by its days 30 minutes from now; the hour slot frees 40 minutes from now.

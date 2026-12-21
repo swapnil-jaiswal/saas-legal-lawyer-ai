@@ -506,6 +506,14 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   let settledFailed = false
   const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> => {
     if (failed !== undefined) settledFailed = true
+    // M3: a settle above the reservation is the one signal the owner gets that a cap was passed by a provider
+    // billing above its limits. Fixed word, kind of call, reserved and actual amounts only: no email, account,
+    // matter or text. No answer changes.
+    if (actualMicroUsd > reservation.microUsd) {
+      const over = { event: 'over_reserve', task: request.task, reservedMicroUsd: reservation.microUsd, actualMicroUsd }
+      // eslint-disable-next-line no-console -- the one line the owner can read on a settle above the reserve
+      console.error(JSON.stringify(over))
+    }
     return awaitable(() => failed === undefined
       ? docLedger.settleDoc(reservation, actualMicroUsd)
       : docLedger.settleDoc(reservation, actualMicroUsd, failed))

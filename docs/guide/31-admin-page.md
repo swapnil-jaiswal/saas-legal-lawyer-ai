@@ -144,7 +144,7 @@ A form headed "Safety limits" sets the safety limits for the advocate. The field
 - "Drafts in one day (India time)".
 - "Renew the allowance by itself when it ends".
 
-Under each field the form says "This is the default." or "Set for this advocate." followed by the default. "Back to the default" removes the advocate's own value for that field.
+Under each field the form says "This is the default." or "Set for this advocate." followed by the default. "Back to the default" removes the advocate's own value for that field and shows the real default at once. The values shown are the limits in force for a new call. They are the advocate's own values where there are any, and the relay's defaults for the rest. The defaults come from the server setting `draftPeriod`. A saved limit still shows as the advocate's own after the side panel is closed and opened again. When the relay does not send those fields, the form makes no statement about defaults.
 
 A value of 0 means no limit of that kind in the stored plan. The relay skips that check. The form takes 0 or an amount with at most two decimals for money and a whole number of drafts, including 0. A stored 0 is shown as 0 with "No limit" beside it. A bad value shows "Enter dollars with at most two decimals, for example 12.50." or "Enter a whole number of drafts." beside the field. When a change sets a limit to 0, the box before saving says so in plain words that name the limit, for example "Dollars in one hour will have no limit.".
 

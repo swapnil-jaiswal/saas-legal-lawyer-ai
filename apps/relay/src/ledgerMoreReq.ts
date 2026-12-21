@@ -91,9 +91,10 @@ export function noteOf(raw: unknown): string | null {
 /**
  * One stored value read strictly, or null when it is damaged: not a plain object, a missing or extra field, v other
  * than 1, an askedMs that is not a whole ms >= 0, a limit that is neither a string nor null, a note that is not a
- * string or not already as noteOf returns it, or a state other than 'open' and 'done'.
+ * string or not already as noteOf returns it, or a state other than 'open' and 'done'. Exported for the admin
+ * page's more-requests read, which names such a record's email as unreadable (the key close-request deletes).
  */
-function parseRecord(raw: unknown): MoreReqRecord | null {
+export function parseMoreReqRecord(raw: unknown): MoreReqRecord | null {
   if (!isRecord(raw)) return null
   const keys = Object.keys(raw)
   if (keys.length !== RECORD_FIELDS.size || !keys.every((field) => RECORD_FIELDS.has(field))) return null
@@ -109,7 +110,7 @@ function parseRecord(raw: unknown): MoreReqRecord | null {
  *  reads as none, so the pages that show it still open. Returns a fresh copy. */
 export function readMoreReq(values: ReadonlyMap<string, unknown>, account: string): MoreReqRecord | null {
   if (!isAccount(account)) return null
-  return parseRecord(values.get(moreReqKey(account)))
+  return parseMoreReqRecord(values.get(moreReqKey(account)))
 }
 
 /** Every readable open request among stored entries, oldest first (askedMs, then account), damaged ones and entries
@@ -120,7 +121,7 @@ export function openRequests(entries: [string, unknown][]): MoreReqOpen[] {
     if (typeof key !== 'string' || !key.startsWith(MORE_REQ_PREFIX)) continue
     const account = key.slice(MORE_REQ_PREFIX.length)
     if (!isAccount(account)) continue
-    const record = parseRecord(raw)
+    const record = parseMoreReqRecord(raw)
     if (record === null || record.state !== 'open') continue
     open.push({ account, askedMs: record.askedMs, limit: record.limit, note: record.note })
   }
@@ -154,7 +155,7 @@ export function askForMore(values: ReadonlyMap<string, unknown>, account: string
   const raw = values.get(key)
   let stored: MoreReqRecord | null = null
   if (raw !== undefined) {
-    stored = parseRecord(raw)
+    stored = parseMoreReqRecord(raw)
     if (stored === null) throw unreadable(key)
   }
   const writes = new Map<string, unknown>()
@@ -185,7 +186,7 @@ export function closeRequest(values: ReadonlyMap<string, unknown>,
   const raw = values.get(key)
   const writes = new Map<string, unknown>()
   if (raw === undefined) return { ok: true, value: null, writes }
-  const stored = parseRecord(raw)
+  const stored = parseMoreReqRecord(raw)
   if (stored === null) throw unreadable(key)
   if (stored.state === 'done') return { ok: true, value: stored, writes }
   const next: MoreReqRecord = { v: 1, askedMs: stored.askedMs, limit: stored.limit, note: stored.note, state: 'done' }

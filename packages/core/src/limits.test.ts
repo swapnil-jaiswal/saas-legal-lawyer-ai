@@ -4,7 +4,7 @@ import {
   ADMIN_CAPS_PATHS, LIMIT_KINDS, RESET_COUNTERS, isPeriodViewOrNull, isPlanPart, isRequestState, parseActResponse,
   parseAllowanceView, parseCloseRequest, parseLimitReached, parseLimitStop, parseMoreRequest, parseMoreRequestResponse,
   parseMoreRequestsResponse, parsePeriodHistoryRequest, parsePeriodHistoryResponse, parsePeriodView, parsePlanChange,
-  parseReadingStopped, parseRenewRequest, parseResetCounterRequest, parseSetPlanRequest,
+  parseReadingStopped, parseRenewRequest, parseResetCounterRequest, parseSetPlanRequest, parseAdminSpendResponse,
 } from './limits'
 import { PERIOD_DEFAULTS } from './period'
 
@@ -127,6 +127,14 @@ describe('Request more', () => {
     expect(parseMoreRequestsResponse({ rows: [row] })).toEqual({ rows: [row] })
     expect(parseMoreRequestsResponse({ rows: [] })).toEqual({ rows: [] })
     expect(parseMoreRequestsResponse({ rows: [{ ...row, askedMs: 'x' }] })).toBeNull()
+    // unreadable: the emails of damaged stored requests, optional (sent only when there are any).
+    expect(parseMoreRequestsResponse({ rows: [row], unreadable: [EMAIL] }))
+      .toEqual({ rows: [row], unreadable: [EMAIL] })
+    expect(parseMoreRequestsResponse({ rows: [], unreadable: 'not a list' })).toBeNull()
+    expect(parseMoreRequestsResponse({ rows: [], unreadable: ['not-an-email'] })).toBeNull()
+    const holey: unknown[] = []
+    holey.length = 1
+    expect(parseMoreRequestsResponse({ rows: [], unreadable: holey })).toBeNull()
   })
 })
 
@@ -170,5 +178,32 @@ describe('period views, history, allowance, act answers', () => {
   it('the default plan reads as a plan part', () => {
     const { rule: _rule, ...plan } = PERIOD_DEFAULTS
     expect(isPlanPart(plan)).toBe(true)
+  })
+  it('the spend answer parser accepts answers with and without defaults and ownPlan', () => {
+    const entry = {
+      email: EMAIL, period: VIEW, outsideMicroUsd: 0, averagePerDraftMicroUsd: null,
+      draftsPer25: { tooEarly: true, drafts: 0 }, daysSince: 3, papers: [],
+    }
+    const old = {
+      month: '2026-12', fromMs: null, byAdvocate: [], byPaper: [], notSplitMicroUsd: 0, days: [], periods: [entry],
+      unreadable: { emails: [], split: false },
+    }
+    expect(parseAdminSpendResponse(old)).toEqual(old)
+    const withFields = {
+      ...old, ruleOn: true, defaults: PLAN,
+      periods: [{ ...entry, ownPlan: { draftsPerDay: 7, autoRenew: true } }],
+      limitHits: [{ email: EMAIL, limit: 'day_drafts', count: 2, lastMs: AT, dry: true }],
+    }
+    expect(parseAdminSpendResponse(withFields)).toEqual(withFields)
+    // Damaged new fields or unknown keys are refused, never read as zero.
+    expect(parseAdminSpendResponse({ ...old, defaults: { ...PLAN, zq: 1 } })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, defaults: { ...PLAN, drafts: -1 } })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, periods: [{ ...entry, ownPlan: { nope: 1 } }] })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, extra: 1 })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, unreadable: { emails: [], split: true } })).not.toBeNull()
+    // Optional fields stay absent when the relay did not send them.
+    const parsed = parseAdminSpendResponse(old)
+    expect(parsed !== null && 'defaults' in parsed).toBe(false)
+    expect(parsed?.periods[0] !== undefined && 'ownPlan' in parsed.periods[0]).toBe(false)
   })
 })

@@ -9,6 +9,7 @@
 // role="alert"; the banner and the sent answer are role="status", so a screen reader is not interrupted while typing.
 import { useEffect, useId, useRef, useState, type FC } from 'react';
 import { useT, useUiLang } from '../i18n/language';
+import { indiaDateText } from '../i18n/indiaDate';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../contractNext';
 import './allowance-banner.css';
@@ -47,17 +48,7 @@ const indiaTime = (ms: number, lang: UiLang): string => {
 };
 
 /** The date in India, for example "22 December 2026"; a dash when the value cannot be read. */
-const indiaDate = (ms: number, lang: UiLang): string => {
-  if (!Number.isFinite(ms)) return DASH;
-  const at = new Date(ms);
-  if (Number.isNaN(at.getTime())) return DASH;
-  try {
-    return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN',
-      { day: 'numeric', month: 'long', year: 'numeric', timeZone: INDIA }).format(at);
-  } catch {
-    return DASH;
-  }
-};
+const indiaDate = (ms: number, lang: UiLang): string => indiaDateText(ms, lang) ?? DASH;
 
 /** A whole percent as given; a dash for a value that is not a number or is below zero (never "NaN" or a minus). */
 const percentText = (percent: number): string =>

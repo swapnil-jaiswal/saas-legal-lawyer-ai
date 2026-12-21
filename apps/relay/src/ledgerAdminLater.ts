@@ -56,6 +56,7 @@ import {
   applyRenew, applySetAdvocatePlan, closeMoreRequest, moreReqKey, readPeriodHistory, renewKeys,
 } from './ledgerAdminPeriod'
 import { OVERRIDE_ACCOUNTS, checkOverride, overrideKey, readOverride, readOverrideAccounts } from './ledgerOverride'
+import { parseMoreReqRecord } from './ledgerMoreReq'
 import { SHARED_LIMITS_KEY, readSharedLimits } from './ledgerShared'
 import { applyTally, errorDayKeys, readErrorDays, readRefusalDays, refusalDayKeys, tallyKeys } from './admin/tally'
 import type { AdminRefused, AdminSessionClaim, Bonus, KvStep } from './signaturesAdmin'
@@ -217,7 +218,7 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
   if (read.view === 'spend') {
     const value = readSpend(values, {
       month: read.month, advocates: read.advocates, nowMs: op.nowMs,
-      ruleOn: (read.setting?.rule ?? 'off') === 'on',
+      ruleOn: (read.setting?.rule ?? 'off') === 'on', setting: read.setting,
     })
     return stampPinned(
       { result: { ok: true, value }, writes: new Map(gate.writes) },
@@ -235,17 +236,25 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
   }
   if (read.view === 'moreRequests') {
     const rows: MoreRequestRow[] = []
+    // A damaged record is never a row and cannot be closed through the list, so its email is named apart: the
+    // close-request act deletes such a key.
+    const unreadable: string[] = []
     for (const advocate of read.advocates) {
       if (advocate.account === null) continue
       const raw = values.get(moreReqKey(advocate.account))
-      if (!isRecord(raw) || raw.v !== 1 || raw.state !== 'open') continue
-      if (!isAmount(raw.askedMs)) continue
-      if (raw.limit !== null && !isLimitKind(raw.limit)) continue
-      if (typeof raw.note !== 'string') continue
-      rows.push({ email: advocate.email, askedMs: raw.askedMs, limit: raw.limit, note: raw.note })
+      if (raw === undefined) continue
+      const record = parseMoreReqRecord(raw)
+      if (record === null) {
+        unreadable.push(advocate.email)
+        continue
+      }
+      if (record.state !== 'open') continue
+      if (record.limit !== null && !isLimitKind(record.limit)) continue
+      rows.push({ email: advocate.email, askedMs: record.askedMs, limit: record.limit, note: record.note })
     }
     rows.sort((a, b) => a.askedMs - b.askedMs || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0))
-    const value: MoreRequestsResponse = { rows }
+    unreadable.sort()
+    const value: MoreRequestsResponse = unreadable.length === 0 ? { rows } : { rows, unreadable }
     return stampPinned(
       { result: { ok: true, value }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,

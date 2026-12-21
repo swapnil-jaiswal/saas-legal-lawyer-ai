@@ -229,6 +229,31 @@ describe('readSpend', () => {
     expect(bad.periods[0]!.period).toMatchObject({ n: 1, own: [] })
   })
 
+  it('the spend answer carries the relay defaults and each advocate ownPlan, none when advPlan is damaged', () => {
+    const values = seed()
+    values.set('advPlan:sub-1', { v: 1, perDayMicroUsd: 9_000_000, autoRenew: true })
+    const out = readSpend(values, {
+      month: MONTH, advocates: ADVOCATES, nowMs: NOW, setting: { perDayMicroUsd: 9_000_000 },
+    })
+    // defaults = LIMITS_JSON draftPeriod over the built-in defaults (settings over built-in).
+    expect(out.defaults).toMatchObject({ perDayMicroUsd: 9_000_000, draftsPerDay: 10, perDocumentMicroUsd: 3_000_000 })
+    expect(out.periods[0]!.ownPlan).toEqual({ perDayMicroUsd: 9_000_000, autoRenew: true })
+    expect(out.periods[1]!.ownPlan).toEqual({})
+    // An unbound advocate has no advPlan record: no ownPlan.
+    expect(out.periods[2]!.ownPlan).toBeUndefined()
+    // Without a setting the defaults are the built-in ones.
+    expect(readSpend(seed(), { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW }).defaults)
+      .toMatchObject({ perDayMicroUsd: 6_000_000, draftsPerDay: 10 })
+
+    const damaged = seed()
+    damaged.set('advPlan:sub-1', { v: 1, zqExtra: 1 })
+    const bad = readSpend(damaged, { month: MONTH, advocates: [ADVOCATES[0]!], nowMs: NOW })
+    expect(bad.unreadable.emails).toEqual([A1])
+    expect(bad.periods[0]!.ownPlan).toBeUndefined()
+    expect('ownPlan' in bad.periods[0]!).toBe(false)
+    expect(bad.defaults).toBeDefined()
+  })
+
   it('holds no matter id, document id or title', () => {
     const values = seed()
     const matterId = 'matter-7f3a-title-secret'

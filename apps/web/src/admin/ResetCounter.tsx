@@ -24,7 +24,10 @@ export interface ResetCounterProps {
   error: string | null;
   /** The success line from the parent (for example `Drafts is back to zero.`), or null. It clears the choice. */
   done: string | null;
-  onReset(id: string): void;
+  /** Offers Try again with the same idempotency id after a lost answer; absent when no id is kept. */
+  onRetry?: () => void;
+  /** Returns false when the parent answered at once without sending anything (it did not go busy). */
+  onReset(id: string): boolean | void;
 }
 
 const DASH = '—';
@@ -39,7 +42,7 @@ const usedText = (used: string | undefined): string | null => {
   return trimmed;
 };
 
-export const ResetCounter: FC<ResetCounterProps> = ({ email, counters, busy, error, done, onReset }) => {
+export const ResetCounter: FC<ResetCounterProps> = ({ email, counters, busy, error, done, onReset, onRetry }) => {
   const groupName = useId();
   const [chosen, setChosen] = useState<string | null>(null);
   const [question, setQuestion] = useState<ResetCounterItem | null>(null);
@@ -146,7 +149,13 @@ export const ResetCounter: FC<ResetCounterProps> = ({ email, counters, busy, err
     sawBusyRef.current = false;
     sentFromRef.current = { error, done };
     setQuestion(null);
-    onReset(question.id);
+    // The parent returns false when it answered at once without sending anything and never went busy: free every
+    // lock here, so Reset counter asks again (even when the error text did not change).
+    if (onReset(question.id) === false) {
+      busyRef.current = false;
+      waitingRef.current = false;
+      sawBusyRef.current = false;
+    }
   };
 
   return (
@@ -219,6 +228,11 @@ export const ResetCounter: FC<ResetCounterProps> = ({ email, counters, busy, err
       {error !== null ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{error}</p>
+          {onRetry !== undefined ? (
+            <button type="button" className="admin-btn" disabled={busy} onClick={onRetry}>
+              Try again
+            </button>
+          ) : null}
         </div>
       ) : null}
       {done !== null ? <p className="admin-drawer__result" role="status">{done}</p> : null}

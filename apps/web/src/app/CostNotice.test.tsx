@@ -18,7 +18,6 @@ const props = (over: Partial<CostNoticeProps> = {}): CostNoticeProps => ({
   pages: 51,
   estimateMicroUsd: 1_250_000,
   leftMicroUsd: 12_340_000,
-  allowanceMicroUsd: 20_000_000,
   fileName: 'invented-writ-petition.pdf',
   onGoOn,
   onCancel,
@@ -44,6 +43,19 @@ describe('needsCostNotice', () => {
 });
 
 describe('CostNotice', () => {
+  it('takes no allowance amount: the notice shows the estimate and what is left only', () => {
+    // Type-level: the unused prop is gone from the props type, and a props object without it compiles.
+    type HasAllowance = 'allowanceMicroUsd' extends keyof CostNoticeProps ? true : false;
+    const hasAllowance: HasAllowance = false;
+    expect(hasAllowance).toBe(false);
+    const bare: CostNoticeProps = {
+      pages: 51, estimateMicroUsd: 1_250_000, leftMicroUsd: 12_340_000, fileName: 'invented-writ-petition.pdf',
+      onGoOn, onCancel,
+    };
+    render(<CostNotice {...bare} />);
+    expect(screen.getByText('Reading it will use about $1.30 of your $12.34 left.')).toBeInTheDocument();
+  });
+
   it('renders nothing for 50 pages', () => {
     const { container } = render(<CostNotice {...props({ pages: 50 })} />);
     expect(container.firstChild).toBeNull();
@@ -84,7 +96,7 @@ describe('CostNotice', () => {
   });
 
   it('with a known estimate and no dollar limit says what the reading will cost and nothing of an allowance', () => {
-    renderNotice({ estimateMicroUsd: 2_500_000, leftMicroUsd: null, allowanceMicroUsd: null });
+    renderNotice({ estimateMicroUsd: 2_500_000, leftMicroUsd: null });
     const line = screen.getByText('This reading will cost about $2.50.');
     expect(line).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/allowance/i);
@@ -93,7 +105,7 @@ describe('CostNotice', () => {
   });
 
   it('shows a dash for a negative or unusable amount', () => {
-    renderNotice({ leftMicroUsd: -5_000_000, allowanceMicroUsd: null });
+    renderNotice({ leftMicroUsd: -5_000_000 });
     expect(screen.getByText('Reading it will use about $1.30 of your — left.')).toBeInTheDocument();
     expect(screen.getByText(/^Reading it will use about/).textContent).not.toMatch(/-\d/);
   });
@@ -105,7 +117,7 @@ describe('CostNotice', () => {
 
   it('rounds an estimate up to the next 10 cents and never shows 0', () => {
     const shown = (estimateMicroUsd: number): string => {
-      const view = renderNotice({ estimateMicroUsd, leftMicroUsd: 1_000_000_000, allowanceMicroUsd: 1_000_000_000 });
+      const view = renderNotice({ estimateMicroUsd, leftMicroUsd: 1_000_000_000 });
       const line = screen.getByText(/^Reading it will use about/).textContent ?? '';
       view.unmount();
       return line;
@@ -118,7 +130,7 @@ describe('CostNotice', () => {
   });
 
   it('shows large values with two decimals', () => {
-    renderNotice({ estimateMicroUsd: 123_456_789_000, leftMicroUsd: 987_654_321_000, allowanceMicroUsd: 987_654_321_000 });
+    renderNotice({ estimateMicroUsd: 123_456_789_000, leftMicroUsd: 987_654_321_000 });
     expect(screen.getByText('Reading it will use about $123456.80 of your $987654.32 left.')).toBeInTheDocument();
   });
 
@@ -227,17 +239,17 @@ describe('CostNotice', () => {
   it('shows the no-limit and unknown-estimate lines in Hindi too', () => {
     const view = render(
       <UiLangProvider value="hi">
-        <CostNotice {...props({ estimateMicroUsd: 2_500_000, leftMicroUsd: null, allowanceMicroUsd: null })} />
+        <CostNotice {...props({ estimateMicroUsd: 2_500_000, leftMicroUsd: null })} />
       </UiLangProvider>,
     );
-    expect(screen.getByText('इस पढ़ाई में लगभग $2.50 का ख़र्च आएगा।')).toBeInTheDocument();
-    expect(screen.getByRole('dialog').textContent).not.toMatch(/allowance|भत्ता/);
+    expect(screen.getByText('इसे पढ़ने में लगभग $2.50 खर्च होंगे।')).toBeInTheDocument();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/allowance|सीमा/);
     view.unmount();
     render(
       <UiLangProvider value="hi">
         <CostNotice {...props({ estimateMicroUsd: null })} />
       </UiLangProvider>,
     );
-    expect(screen.getByText('इस पढ़ाई की लागत पहले से नहीं निकाली जा सकी।')).toBeInTheDocument();
+    expect(screen.getByText('इसे पढ़ने का खर्च पहले से नहीं आँका जा सका।')).toBeInTheDocument();
   });
 });

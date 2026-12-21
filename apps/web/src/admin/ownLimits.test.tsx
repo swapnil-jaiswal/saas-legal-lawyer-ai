@@ -1,7 +1,5 @@
-// EXPECTED TO FAIL until the relay says which limits are the advocate's own and what its present defaults are. The page
-// has only the running period's plan and the built-in defaults, so it guesses. `it.fails` keeps the run green while the
-// fault is there and turns red once it is fixed: then change `it.fails` to `it`, and give the fakes the new field.
-// Invented names and numbers only.
+// The page takes the defaults and the advocate's own values from the relay's spend answer (`defaults`, `ownPlan`),
+// never guessing them from PERIOD_DEFAULTS or the running allowance's plan. Invented names and numbers only.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -44,14 +42,15 @@ const periodOf = (plan: PeriodPlan, n = 1): PeriodView => ({
   endedMs: null, endedBy: null,
 });
 
-const entryOf = (email: string, plan: PeriodPlan | null, n = 1): AdvocatePeriod => ({
+const entryOf = (email: string, plan: PeriodPlan | null, n = 1, ownPlan: Partial<PeriodPlan> = {}): AdvocatePeriod => ({
   email, period: plan === null ? null : periodOf(plan, n), outsideMicroUsd: 0,
   averagePerDraftMicroUsd: 450_000, draftsPer25: { tooEarly: true, drafts: 2 }, daysSince: 7, papers: [],
+  ownPlan,
 });
 
 const SPEND: AdminSpendResponse = {
   month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], unreadable: { emails: [], split: false },
-  notSplitMicroUsd: 0, days: [], periods: [entryOf(A, PLAN), entryOf(B, PLAN)],
+  notSplitMicroUsd: 0, days: [], periods: [entryOf(A, PLAN), entryOf(B, PLAN)], defaults: PLAN,
 };
 
 const HISTORY_OF = (email: string) => ({
@@ -90,22 +89,34 @@ const v1Client = (): AdminClient => ({
 });
 
 describe('own limits: the default is the one the relay uses, not the built-in one', () => {
-  it.fails('an advocate on the relay default of $9.00 a day is not shown as having their own $6.00 limit', async () => {
-    // LIMITS_JSON draftPeriod.perDayMicroUsd = 9: the spend answer carries the resolved plan, never the setting.
+  it('an advocate on the relay default of $9.00 a day is not shown as having their own $6.00 limit', async () => {
+    // LIMITS_JSON draftPeriod.perDayMicroUsd = 9: the spend answer carries the resolved default and an empty ownPlan.
     const plan9: PeriodPlan = { ...PLAN, perDayMicroUsd: 9_000_000 };
-    const { later } = makeLater({ spend: () => ok({ ...SPEND, periods: [entryOf(A, plan9), entryOf(B, PLAN)] }) });
+    const { later } = makeLater({
+      spend: () => ok({ ...SPEND, defaults: plan9, periods: [entryOf(A, plan9, 1, {}), entryOf(B, PLAN)] }),
+    });
     render(<AdvocateDrawer row={rowOf(A)} client={v1Client()} onClose={vi.fn()} onChanged={vi.fn()} laterClient={later} />);
     const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
     const field = within(form).getByLabelText('Dollars in one day (India time)').closest('.caps-field') as HTMLElement;
     // 9 is the relay's default here, so the form must say so and must not offer Back to the default.
     expect(within(field).getByText('This is the default.')).toBeInTheDocument();
+    expect(within(field).queryByRole('button', { name: 'Back to the default' })).toBeNull();
+    expect(within(field).getByLabelText('Dollars in one day (India time)')).toHaveValue('9.00');
   });
 });
 
 describe('own limits: a saved limit after the drawer closes and opens again', () => {
-  it.fails('keeps showing the saved cap as this advocate\'s own after a close and reopen', async () => {
+  it('keeps showing the saved cap as this advocate\'s own after a close and reopen', async () => {
+    let ownPlan: Partial<PeriodPlan> = {};
+    const spendAnswer = (): AdminSpendResponse => ({
+      ...SPEND, periods: [entryOf(A, PLAN, 1, ownPlan), entryOf(B, PLAN)],
+    });
     const { later, spend, setAdvocatePlan } = makeLater({
-      setAdvocatePlan: () => ok({ result: 'applied', before: {}, after: { draftsPerDay: 7 } }),
+      spend: () => ok(spendAnswer()),
+      setAdvocatePlan: () => {
+        ownPlan = { draftsPerDay: 7 };
+        return ok({ result: 'applied', before: {}, after: ownPlan });
+      },
     });
     const view = render(
       <AdvocateDrawer row={rowOf(A)} client={v1Client()} onClose={vi.fn()} onChanged={vi.fn()} laterClient={later} />,

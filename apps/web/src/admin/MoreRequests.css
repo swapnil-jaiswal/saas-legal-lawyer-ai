@@ -37,6 +37,10 @@
   white-space: pre-wrap;
 }
 
+.admin-more-requests__unreadable {
+  margin: 0 0 4px;
+}
+
 .admin-more-requests__actions {
   display: flex;
   flex-wrap: wrap;

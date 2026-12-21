@@ -262,6 +262,27 @@ describe('allowance read op', () => {
     expect(autoView.stops.map((s) => s.limit)).toEqual(['day_dollars', 'hour_dollars'])
   })
 
+  it('autoRenew on: the share used leaves the period_* shares out, exactly as the stops do', () => {
+    // Period complete on all three ends (dollars, drafts, days); day at a quarter, hour empty. Only the non-period
+    // shares count toward the share used: nothing warns of a period limit that renews by itself.
+    const values = new Map<string, unknown>([
+      [`period:${ACC}`, period({
+        startMs: NOW - 10 * DAY_MS, settledMicroUsd: 10_000_000, drafts: 10, draftIds: ['m1'],
+      })],
+      [`throttle:${ACC}`, {
+        day: indiaDay(NOW), dayMicroUsd: 1_000_000, dayDrafts: 1, dayDraftIds: ['a'], slots: [],
+      }],
+    ])
+    const autoLimits: Limits = { ...limitsOf('on'), draftPeriod: { rule: 'on', ...SETTING, autoRenew: true } }
+    const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: autoLimits, nowMs: NOW })
+    const view = out.result as { pct: number; stops: { limit: string }[] }
+    expect(view.stops).toEqual([])
+    expect(view.pct).toBe(25) // day dollars 1M of 4M only: the full period shares are left out
+    // Without autoRenew the very same stored values raise the share to 100.
+    const off = applyMoreOp(values, { op: 'allowance', account: ACC, limits: limitsOf('on'), nowMs: NOW })
+    expect((off.result as { pct: number }).pct).toBe(100)
+  })
+
   it('the advocate own plan (advPlan) sets the plan in force; a damaged period throws only under rule on', () => {
     const own = new Map<string, unknown>([
       [`advPlan:${ACC}`, { v: 1, draftsPerDay: 2 }],

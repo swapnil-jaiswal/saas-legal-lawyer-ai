@@ -410,14 +410,14 @@ describe('AllowanceBanner: the Hindi interface', () => {
 
   it('shows the ended words, the region name and the whole note form in Hindi', async () => {
     drawHi({ kind: 'ended' });
-    const region = screen.getByRole('region', { name: 'मसौदा भत्ता' });
+    const region = screen.getByRole('region', { name: 'मसौदों की सीमा' });
     expect(region).toBeInTheDocument();
     expect(screen.getByText(
-      'आपका मसौदा भत्ता पूरा इस्तेमाल हो गया है। आप अपने मसौदे अब भी खोल सकते हैं, बदल सकते हैं और डाउनलोड कर सकते हैं।',
+      'मसौदों की आपकी सीमा पूरी हो गई है। आप अपने मसौदे अब भी खोल सकते हैं, संपादित कर सकते हैं और डाउनलोड कर सकते हैं।',
     )).toBeInTheDocument();
     expect(screen.queryByText(/drafting allowance/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'और माँगें' }));
-    expect(screen.getByLabelText('नोट')).toBeInTheDocument();
+    expect(screen.getByLabelText('टिप्पणी')).toBeInTheDocument();
     expect(screen.getByText('200 में से 0')).toBeInTheDocument();
     expect(screen.getByText('मुवक्किल के नाम या मामले का विवरण न लिखें।')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'अनुरोध भेजें' })).toBeInTheDocument();
@@ -426,14 +426,14 @@ describe('AllowanceBanner: the Hindi interface', () => {
 
   it('shows the near, document, hour and day lines in Hindi with the India time and date', () => {
     const { rerender } = drawHi({ kind: 'near', percent: 80 });
-    expect(screen.getByText('आपने अपने मसौदा भत्ते का 80% इस्तेमाल कर लिया है।')).toBeInTheDocument();
+    expect(screen.getByText('आपने मसौदों की अपनी सीमा का 80% इस्तेमाल कर लिया है।')).toBeInTheDocument();
     rerender(
       <UiLangProvider value="hi">
         <AllowanceBanner state={{ kind: 'document' }} request="none" onRequestMore={vi.fn()} />
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'यह दस्तावेज़ अपनी सुरक्षा सीमा तक पहुँच गया है। आपके तैयार हुए भाग सुरक्षित हैं। आगे बढ़ना हो तो और माँगें।',
+      'यह दस्तावेज़ अपनी सुरक्षा सीमा तक पहुँच गया है। आपके तैयार हुए भाग सहेजे गए हैं। आगे बढ़ना हो तो और माँगें।',
     )).toBeInTheDocument();
     rerender(
       <UiLangProvider value="hi">
@@ -441,7 +441,7 @@ describe('AllowanceBanner: the Hindi interface', () => {
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सुरक्षित हैं। आप 11:59 pm पर आगे बढ़ सकते हैं।',
+      'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप 11:59 pm पर आगे बढ़ सकते हैं।',
     )).toBeInTheDocument();
     rerender(
       <UiLangProvider value="hi">
@@ -449,7 +449,7 @@ describe('AllowanceBanner: the Hindi interface', () => {
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सुरक्षित हैं। आप 21 दिसंबर 2026 को 11:59 pm पर आगे बढ़ सकते हैं।',
+      'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप 21 दिसंबर 2026 को 11:59 pm पर आगे बढ़ सकते हैं।',
     )).toBeInTheDocument();
   });
 

@@ -21,13 +21,16 @@ export interface CapsFormProps {
   /** null = the defaults for all advocates; otherwise the advocate whose limits these are. */
   who: string | null;
   values: CapsValues;
-  defaults: CapsValues;
+  /** The relay's defaults (settings over built-in), or null when the relay did not send them (older relay): then the
+   *  form claims nothing about defaults. */
+  defaults: CapsValues | null;
   /** Which limits are set for this advocate (not the default). */
   own: CapsKey[];
   busy: boolean;
   error: string | null;
-  onSave(changed: Partial<CapsValues>): void;
-  onBackToDefault(keys: CapsKey[]): void;
+  /** Returns false when the parent answered at once without sending anything (it did not go busy). */
+  onSave(changed: Partial<CapsValues>): boolean | void;
+  onBackToDefault(keys: CapsKey[]): boolean | void;
 }
 
 const MICRO_PER_DOLLAR = 1_000_000n;
@@ -138,6 +141,8 @@ export const CapsForm: FC<CapsFormProps> = ({
   const [texts, setTexts] = useState<Record<FieldText, string>>(() => textsFrom(values));
   const [renew, setRenew] = useState<boolean>(values.autoRenew);
   const [asking, setAsking] = useState<Change[] | null>(null);
+  // Keys just set back to the default: their real default shows at once, before the relay's answer comes back.
+  const [reverted, setReverted] = useState<CapsKey[]>([]);
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const sendingRef = useRef(false);
@@ -155,6 +160,7 @@ export const CapsForm: FC<CapsFormProps> = ({
     setTexts(textsFrom(fresh));
     setRenew(fresh.autoRenew);
     setAsking(null);
+    setReverted([]);
     sendingRef.current = false;
   }, [syncKey]);
 
@@ -178,15 +184,23 @@ export const CapsForm: FC<CapsFormProps> = ({
   };
 
   // A field nobody touched is never a change, even when its stored amount holds a part of a cent.
-  const shownTexts = textsFrom(values);
+  // A key just set back to the default reads as the real default at once.
+  const effValues: CapsValues = defaults === null ? values : {
+    perDocumentMicroUsd: reverted.includes('perDocumentMicroUsd') ? defaults.perDocumentMicroUsd : values.perDocumentMicroUsd,
+    perHourMicroUsd: reverted.includes('perHourMicroUsd') ? defaults.perHourMicroUsd : values.perHourMicroUsd,
+    perDayMicroUsd: reverted.includes('perDayMicroUsd') ? defaults.perDayMicroUsd : values.perDayMicroUsd,
+    draftsPerDay: reverted.includes('draftsPerDay') ? defaults.draftsPerDay : values.draftsPerDay,
+    autoRenew: reverted.includes('autoRenew') ? defaults.autoRenew : values.autoRenew,
+  };
+  const shownTexts = textsFrom(effValues);
   const changes: Change[] = [];
   const changed: Partial<CapsValues> = {};
   let allValid = true;
   for (const field of FIELDS) {
     if (field.kind === 'tick') {
-      if (renew !== values.autoRenew) {
+      if (renew !== effValues.autoRenew) {
         changes.push({
-          line: `${field.label}: from ${valueText(field.name, values.autoRenew)} to ${valueText(field.name, renew)}`,
+          line: `${field.label}: from ${valueText(field.name, effValues.autoRenew)} to ${valueText(field.name, renew)}`,
         });
         changed.autoRenew = renew;
       }
@@ -197,9 +211,9 @@ export const CapsForm: FC<CapsFormProps> = ({
       allValid = false;
       continue;
     }
-    if (value !== values[field.name] && texts[field.name as FieldText] !== shownTexts[field.name as FieldText]) {
+    if (value !== effValues[field.name] && texts[field.name as FieldText] !== shownTexts[field.name as FieldText]) {
       changes.push({
-        line: `${field.label}: from ${valueText(field.name, values[field.name])} to ${valueText(field.name, value)}`,
+        line: `${field.label}: from ${valueText(field.name, effValues[field.name])} to ${valueText(field.name, value)}`,
         ...(value === 0 ? { zero: ZERO_ASKS[field.name as FieldText] } : {}),
       });
       if (field.name === 'draftsPerDay') changed.draftsPerDay = value;
@@ -209,9 +223,9 @@ export const CapsForm: FC<CapsFormProps> = ({
     }
   }
 
-  const docMicro = typed.perDocumentMicroUsd ?? values.perDocumentMicroUsd;
-  const hourMicro = typed.perHourMicroUsd ?? values.perHourMicroUsd;
-  const dayMicro = typed.perDayMicroUsd ?? values.perDayMicroUsd;
+  const docMicro = typed.perDocumentMicroUsd ?? effValues.perDocumentMicroUsd;
+  const hourMicro = typed.perHourMicroUsd ?? effValues.perHourMicroUsd;
+  const dayMicro = typed.perDayMicroUsd ?? effValues.perDayMicroUsd;
   // A cap of 0 is no limit, so it is never "above" another cap.
   const docAboveHour = docMicro > 0 && hourMicro > 0 && docMicro > hourMicro;
   const hourAboveDay = hourMicro > 0 && dayMicro > 0 && hourMicro > dayMicro;
@@ -229,7 +243,8 @@ export const CapsForm: FC<CapsFormProps> = ({
     sendingRef.current = true;
     const toSend = changed;
     setAsking(null);
-    onSave(toSend);
+    // The parent returns false when it answered at once without sending anything and never went busy: free the form.
+    if (onSave(toSend) === false) sendingRef.current = false;
   };
 
   const question = who === null ? 'Save these changes for all advocates?' : `Save these changes for ${who}?`;
@@ -242,7 +257,9 @@ export const CapsForm: FC<CapsFormProps> = ({
   };
 
   const sourceBlock = (key: CapsKey): ReactNode => {
-    const isOwn = own.includes(key);
+    // Without the relay's defaults the form claims nothing about defaults.
+    if (defaults === null) return null;
+    const isOwn = own.includes(key) && !reverted.includes(key);
     const defaultText = valueText(key, defaults[key]);
     return (
       <div className="caps-source">
@@ -256,6 +273,17 @@ export const CapsForm: FC<CapsFormProps> = ({
             disabled={busy}
             onClick={() => {
               if (busyRef.current) return;
+              if (defaults !== null) {
+                const nextTexts: Partial<Record<FieldText, string>> = {};
+                for (const back of [key]) {
+                  if (back === 'autoRenew') setRenew(defaults.autoRenew);
+                  else if (back === 'draftsPerDay') nextTexts.draftsPerDay = String(defaults.draftsPerDay);
+                  else nextTexts[back] = moneyInput(defaults[back]);
+                }
+                if (Object.keys(nextTexts).length > 0) setTexts((prev) => ({ ...prev, ...nextTexts }));
+                setReverted((prev) => (prev.includes(key) ? prev : [...prev, key]));
+                setAsking(null);
+              }
               onBackToDefault([key]);
             }}
           >

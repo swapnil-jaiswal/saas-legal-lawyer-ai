@@ -11,7 +11,10 @@
 // An account reads its own keys only; the 100-advocate case is 3 + 4 x 100 keys, which the Durable Object reads in
 // groups of at most 100 (ledgerDo.ts STORAGE_BATCH_KEYS).
 import type { MonthKey } from '@arzi/core/types'
-import type { AdminSpendResponse, AdvocateLimitHit, AdvocatePeriod, PaperKey, PeriodPlan, PeriodRecord } from '@arzi/core/period'
+import type {
+  AdminSpendResponse, AdvocateLimitHit, AdvocatePeriod, DraftPeriodSetting, PaperKey, PeriodPlan, PeriodRecord,
+} from '@arzi/core/period'
+import { planOf } from '@arzi/core/period'
 import type { LimitKind } from '@arzi/core/limits'
 import { averageCostPerDraft, daysSince, draftsPer } from '@arzi/core/periodFigures'
 import type { AdvocateRef } from './signaturesAdmin'
@@ -32,6 +35,9 @@ export interface SpendRead {
   month: MonthKey; advocates: AdvocateRef[]; nowMs: number
   /** `draftPeriod.rule` of the request's LIMITS_JSON: true = limits enforced, false (or absent) = trial count only. */
   ruleOn?: boolean
+  /** The request's LIMITS_JSON `draftPeriod` setting: with the built-in defaults it is the plan in force without any
+   *  advocate's own value (the answer's `defaults`). Absent: the built-in defaults alone. */
+  setting?: DraftPeriodSetting
 }
 
 /** The keys readSpend needs: the month's own three keys and, for every advocate with a bound account, its spendBy,
@@ -89,10 +95,11 @@ export function readSpend(values: ReadonlyMap<string, unknown>, read: SpendRead)
     let spendBy: ReturnType<typeof readSpendBy> | null = null
     let record: PeriodRecord | null = null
     let own: Partial<PeriodPlan> = {}
+    let ownPlan: Partial<PeriodPlan> | null = null
     if (account !== null) {
       try { spendBy = readSpendBy(values, month, account) } catch { unreadable.emails.push(advocate.email) }
       try { record = readPeriod(values, account) } catch { noteUnreadable(advocate.email) }
-      try { own = readAdvPlan(values, account) } catch { noteUnreadable(advocate.email) }
+      try { own = readAdvPlan(values, account); ownPlan = own } catch { noteUnreadable(advocate.email) }
       try {
         const hits = readLimitHits(values, account)
         if (damagedLimitHits(values.get(limitHitsKey(account)), hits)) noteUnreadable(advocate.email)
@@ -125,6 +132,7 @@ export function readSpend(values: ReadonlyMap<string, unknown>, read: SpendRead)
         : Object.entries(record.papers)
           .map(([paper, tally]) => ({ paper, calls: tally.calls, microUsd: tally.microUsd, drafts: tally.drafts }))
           .sort(byMoneyThenName((entry) => entry.paper)),
+      ...(ownPlan === null ? {} : { ownPlan }),
     })
   }
 
@@ -150,6 +158,7 @@ export function readSpend(values: ReadonlyMap<string, unknown>, read: SpendRead)
     periods,
     limitHits: limitHits.sort(limitHitsCompare),
     ruleOn: read.ruleOn === true,
+    defaults: planOf(read.setting, undefined),
     unreadable,
   }
 }

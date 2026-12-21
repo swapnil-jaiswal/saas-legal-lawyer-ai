@@ -416,9 +416,9 @@ test('the banner and its note form follow the Hindi interface at 360 px, with 44
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
   await expect(page.getByRole('navigation', { name: 'मुख्य' })).toBeVisible();
 
-  const hiBanner = page.getByRole('region', { name: 'मसौदा भत्ता' });
+  const hiBanner = page.getByRole('region', { name: 'मसौदों की सीमा' });
   await expect(hiBanner).toContainText(
-    'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सुरक्षित हैं। आप 16 मई 2030 को 12:00 am पर आगे बढ़ सकते हैं।',
+    'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप 16 मई 2030 को 12:00 am पर आगे बढ़ सकते हैं।',
   );
   await expect(page.getByText(/reached today's limit/)).toHaveCount(0);
   const request = page.getByRole('button', { name: 'और माँगें' });
@@ -427,7 +427,7 @@ test('the banner and its note form follow the Hindi interface at 360 px, with 44
   await expectNoHorizontalScroll(page, 360, 'Hindi allowance stop at 360 px');
 
   await request.click();
-  const box = page.getByLabel('नोट');
+  const box = page.getByLabel('टिप्पणी');
   await expect(box).toBeVisible();
   await expect(page.getByText('200 में से 0')).toBeVisible();
   await expect(page.getByText('मुवक्किल के नाम या मामले का विवरण न लिखें।')).toBeVisible();
