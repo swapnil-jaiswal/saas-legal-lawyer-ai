@@ -62,6 +62,7 @@ describe('Hindi prose before an English office word is not a name', () => {
     'उत्तरदाता संख्या 2 Delhi Jal Board',
     'प्रथम चरण में Board ने सुनवाई की',
     'भारत सरकार Ministry of Finance',
+    'सुनवाई पहले हुई। फिर Trust ने जवाब दिया। फिर जिरह हुई।',
   ])('leaves %s in clear', (text) => {
     expect(outgoingNamesNotInRegister(def, matterOf(answersOf(text)), ['Zorvan Quillfeather'])).toEqual([]);
     const map = withRequestHidden({ entries: [] }, null, matterOf(answersOf(text)), { task: 'extract', maskedText: text });
