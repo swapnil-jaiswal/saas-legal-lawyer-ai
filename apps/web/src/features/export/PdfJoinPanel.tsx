@@ -23,7 +23,7 @@ import { joinPdfs } from '../../export/pdfJoin';
 import { Icon } from '../../ui/Icon';
 import { FileButton } from '../../ui/FileButton';
 import {
-  applicationIdsFor, defaultApplicationFor, effectiveApplication, withAnnexureApplication,
+  applicationIdsFor, defaultApplicationFor, effectiveApplication, storedApplicationFor, withAnnexureApplication,
 } from '@arzi/core/filingApplications';
 
 /** The kinds a part may be. Anything else is named as not accepted, never guessed at. */
@@ -353,7 +353,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       if (fileFacts === undefined) continue;
       rows.push({
         key: annexure.id, kind: 'annexure', label: annexure.label, title: annexure.description,
-        annexureId: annexure.id, application: effectiveApplication(annexure.application, docType),
+        annexureId: annexure.id, application: storedApplicationFor(annexure.application, docType),
         pages: fileFacts.pages, bytes: fileFacts.bytes,
       });
     }
@@ -1021,6 +1021,13 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                 (next) => send(next ? { oneFile: true, onePerApplication: false } : { oneFile: false }))}
               {checkBox('one-per-application', t('pdf_join.one_per_application'), current.onePerApplication,
                 (next) => send(next ? { onePerApplication: true, oneFile: false } : { onePerApplication: false }))}
+              {current.onePerApplication && plan.unassigned.length > 0 ? (
+                <p style={lineStyle} role="alert">
+                  {t('pdf_join.unassigned_warning', {
+                    list: plan.unassigned.map((id) => annexures.find((a) => a.id === id)?.label ?? id).join(', '),
+                  })}
+                </p>
+              ) : null}
               {checkBox('bookmarks', t('pdf_join.bookmarks'), current.bookmarks, (next) => send({ bookmarks: next }))}
               {checkBox('page-numbers', t('pdf_join.page_numbers'), current.pageNumbers,
                 (next) => send({ pageNumbers: next }))}

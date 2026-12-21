@@ -265,6 +265,10 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
   let page = 1
   const planned: PlanRow[] = []
   const mainApplication = mainRow === undefined ? MAIN_PART_KEY : applicationOf(mainRow.application, MAIN_PART_KEY)
+  // An application packet needs its application document. The main document is the only one a filing holds, so every
+  // annexure is filed with it: one with no stored application of its own, and one named for an application other
+  // than the main document's. Each of those is listed, so the screen can say which ones the advocate must assign.
+  const unassigned: string[] = []
   if (mainRow !== undefined) {
     const pages = wholeOrNothing(mainRow.pages)
     planned.push({
@@ -279,9 +283,10 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     if (row === undefined || annexure === undefined) continue
     const pages = wholeOrNothing(row.pages)
     const label = typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
+    if (applicationOf(row.application, '') !== mainApplication) unassigned.push(id)
     planned.push({
       key: textOf(row.key), kind: 'annexure', label, title: textOf(row.title), annexureId: id,
-      application: applicationOf(row.application, MAIN_PART_KEY),
+      application: mainApplication,
       firstPage: page, pages, bytes: wholeOrNothing(row.bytes),
     })
     page += pages
@@ -303,6 +308,7 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     rows: planned,
     missing,
     unmatched,
+    unassigned,
     totalPages: page - 1,
     totalBytes: planned.reduce((sum, row) => sum + row.bytes, 0),
     settings: planSettings,

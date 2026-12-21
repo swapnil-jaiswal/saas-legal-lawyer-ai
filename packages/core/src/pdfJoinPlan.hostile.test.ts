@@ -371,7 +371,7 @@ describe('bookmarksOf on a plan whose parts hold no page or no words', () => {
     bytes: 10, ...over,
   })
   const planOf = (rows: readonly PlanRow[], settings = DEFAULTS) => ({
-    rows, missing: [], unmatched: [], totalPages: 1, totalBytes: 10, settings,
+    rows, missing: [], unmatched: [], unassigned: [], totalPages: 1, totalBytes: 10, settings,
   })
 
   it('is empty when the setting turns bookmarks off', () => {

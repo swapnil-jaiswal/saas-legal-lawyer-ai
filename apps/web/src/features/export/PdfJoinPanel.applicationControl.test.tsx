@@ -98,7 +98,8 @@ describe('PdfJoinPanel, filed with', () => {
     cleanup()
   })
 
-  it('keeps an annexure without a field on the draft default when the main part is filed elsewhere', async () => {
+  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
+  it('shows an annexure without a field on the draft default, and files it with the main part when the main part is filed elsewhere', async () => {
     const { join } = setup({
       annexures: [a1],
       docType: 'petition',
@@ -115,7 +116,7 @@ describe('PdfJoinPanel, filed with', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     const input = join.mock.calls[0]![0] as JoinInput
-    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'main']])
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'stay']])
     cleanup()
   })
 
@@ -153,8 +154,9 @@ describe('PdfJoinPanel, filed with', () => {
   })
 
   it('defaults the main document to stay but an unset annexure to the main petition when switched to the stay document', async () => {
-    // Decision: the stay document is the stay application's own document; an annexure with no application stays in
-    // the main petition, the same default AnnexureList uses for a petition draft in either export mode.
+  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
+    // Decision: the stay document is the stay application's own document; an annexure with no application goes with it
+    // (the main document). The select still shows the draft default, the same default AnnexureList uses.
     const { join } = setup({
       annexures: [a1],
       docType: 'petition',
@@ -174,12 +176,14 @@ describe('PdfJoinPanel, filed with', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     const input = join.mock.calls[0]![0] as JoinInput
-    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'main']])
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'stay']])
     cleanup()
   })
 
-  it('keeps a stored miscellaneous application on an annexure in the stay export document', async () => {
+  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
+  it('shows a stored miscellaneous application on an annexure in the stay export document, and files it with the main part', async () => {
     // Decision: the annexure select offers the draft's applications in either export mode, so both screens agree.
+    // An application with no document in this filing (misc here) is no packet of its own, so the annexure goes with the main document.
     const { join } = setup({
       annexures: [{ ...a1, application: 'misc_application' }],
       docType: 'petition',
@@ -196,7 +200,7 @@ describe('PdfJoinPanel, filed with', () => {
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     const input = join.mock.calls[0]![0] as JoinInput
     expect(input.parts.map((part) => [part.key, part.application]))
-      .toEqual([['main', 'stay'], ['a1', 'misc_application']])
+      .toEqual([['main', 'stay'], ['a1', 'stay']])
     cleanup()
   })
 

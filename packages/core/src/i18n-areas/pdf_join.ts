@@ -68,6 +68,10 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.settings': { en: 'Settings for this filing', hi: 'इस फाइलिंग की सेटिंग' },
   'pdf_join.one_file': { en: 'One file for the whole filing', hi: 'पूरी फाइलिंग के लिए एक ही फ़ाइल' },
   'pdf_join.one_per_application': { en: 'One PDF per application', hi: 'हर आवेदन के लिए एक पीडीएफ' },
+  'pdf_join.unassigned_warning': {
+    en: 'These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application: {list}',
+    hi: 'इन अनुलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
+  },
   'pdf_join.bookmarks': { en: 'Add a bookmark for each paper', hi: 'हर काग़ज़ के लिए बुकमार्क जोड़ें' },
   'pdf_join.page_numbers': { en: 'Print a page number on every page', hi: 'हर पृष्ठ पर पृष्ठ संख्या छापें' },
   'pdf_join.number_place': { en: 'Place of the page number', hi: 'पृष्ठ संख्या का स्थान' },

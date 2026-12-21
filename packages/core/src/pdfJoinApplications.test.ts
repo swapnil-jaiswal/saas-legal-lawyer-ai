@@ -59,14 +59,15 @@ describe('planFiling, the application of each part', () => {
     expect(plan.rows.map((row) => row.application)).toEqual([MAIN_PART_KEY, MAIN_PART_KEY, MAIN_PART_KEY])
   })
 
-  it('keeps the application a row names, and files an annexure without one in the main petition', () => {
+  it('keeps the application a row names, and files an annexure without one with the main document', () => {
     const plan = planFiling([
       main(2, 10, 'stay'),
       file('a1', 1, 10, 'stay'),
       file('a2', 1, 10),
     ], annexures, DEFAULTS)
     expect(plan.rows.map((row) => [row.key, row.application]))
-      .toEqual([['main', 'stay'], ['a1', 'stay'], ['a2', MAIN_PART_KEY]])
+      .toEqual([['main', 'stay'], ['a1', 'stay'], ['a2', 'stay']])
+    expect(plan.unassigned).toEqual(['a2'])
     // The page each part starts on is still the page in the one joined filing the plan counts.
     expect(plan.rows.map((row) => row.firstPage)).toEqual([1, 3, 4])
   })
@@ -84,5 +85,26 @@ describe('planFiling, the application of each part', () => {
   it('keeps the bookmarks of the plan in filing order whichever application a part is in', () => {
     const plan = planFiling([main(2, 10), file('a1', 1, 10, 'stay'), file('a2', 1, 10)], annexures, DEFAULTS)
     expect(bookmarksOf(plan).map((mark) => mark.page)).toEqual([1, 3, 4])
+  })
+})
+
+describe('planFiling, annexures with no application of their own', () => {
+  const annexures = [annexure('a1', 'Annexure A-1', 'Notice'), annexure('a2', 'Annexure A-2', 'Reply')]
+
+  it('lists an annexure with no stored application as unassigned, and files it with the main document', () => {
+    const plan = planFiling([main(2, 10, 'stay'), file('a1', 1, 10), file('a2', 1, 10, 'stay')], annexures, DEFAULTS)
+    expect(plan.rows.map((row) => row.application)).toEqual(['stay', 'stay', 'stay'])
+    expect(plan.unassigned).toEqual(['a1'])
+  })
+
+  it('never makes a packet of annexures alone: an annexure filed in an application with no document goes to the main PDF', () => {
+    const plan = planFiling([main(2, 10), file('a1', 1, 10, 'stay'), file('a2', 1, 10)], annexures, DEFAULTS)
+    expect(plan.rows.map((row) => row.application)).toEqual([MAIN_PART_KEY, MAIN_PART_KEY, MAIN_PART_KEY])
+    expect(plan.unassigned).toEqual(['a1', 'a2'])
+  })
+
+  it('does not list an annexure whose application is the main document\'s own', () => {
+    const plan = planFiling([main(2, 10, 'stay'), file('a1', 1, 10, 'stay'), file('a2', 1, 10, 'stay')], annexures, DEFAULTS)
+    expect(plan.unassigned).toEqual([])
   })
 })
