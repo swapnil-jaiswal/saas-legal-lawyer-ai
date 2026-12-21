@@ -33,6 +33,8 @@ describe('possible names in the send preview', () => {
     const list = screen.getByRole('list', { name: 'Possible names in your text' });
     expect(within(list).getByText('Ramesh')).toBeInTheDocument();
     expect(within(list).getByText('Possible name')).toBeInTheDocument();
+    // The wording beside the list says the list can miss a name and the advocate must still read the text.
+    expect(screen.getByText(/can miss a name, so still read your text/)).toBeInTheDocument();
     const hide = screen.getByRole('button', { name: 'Hide Ramesh' });
     expect(hide).toHaveStyle({ minHeight: '44px', minWidth: '44px' });
     expect(props.onHideWord).not.toHaveBeenCalled();
@@ -88,6 +90,7 @@ describe('possible names in the send preview', () => {
     const props = setup({ possibleNamesTotal: 6, hiddenWords: [{ id: 'hw1', name: 'Ramesh' }] }, true);
     expect(screen.getByRole('heading', { name: 'आपके पाठ में संभावित नाम' })).toBeInTheDocument();
     expect(screen.getByText('संभावित नाम')).toBeInTheDocument();
+    expect(screen.getByText(/इस सूची में कोई नाम छूट सकता है/)).toBeInTheDocument();
     expect(screen.getByText('और 5 अन्य')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Ramesh छिपाएँ' }));
     expect(props.onHideWord).toHaveBeenCalledWith('Ramesh');

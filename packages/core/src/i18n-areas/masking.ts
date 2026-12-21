@@ -79,8 +79,8 @@ export const maskingWords: UiCatalogue = {
   // colour alone, and its Hide button puts it into the mask map for this request.
   'masking.possible_names_heading': { en: 'Possible names in your text', hi: 'आपके पाठ में संभावित नाम' },
   'masking.possible_names_help': {
-    en: 'These words may be names. Press Hide to hide a word everywhere in this request.',
-    hi: 'ये शब्द नाम हो सकते हैं। इस अनुरोध में हर जगह शब्द छिपाने के लिए छिपाएँ दबाएँ।',
+    en: 'These words may be names. Press Hide to hide a word everywhere in this request. This list can miss a name, so still read your text before you send it.',
+    hi: 'ये शब्द नाम हो सकते हैं। इस अनुरोध में हर जगह शब्द छिपाने के लिए छिपाएँ दबाएँ। इस सूची में कोई नाम छूट सकता है, इसलिए भेजने से पहले अपना पाठ पढ़ें।',
   },
   'masking.possible_name': { en: 'Possible name', hi: 'संभावित नाम' },
   'masking.possible_names_more': { en: 'and {count} more', hi: 'और {count} अन्य' },

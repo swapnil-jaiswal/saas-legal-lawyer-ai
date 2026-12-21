@@ -17,8 +17,13 @@ describe('possible names in the advocate text', () => {
     expect(names('the heir is zorvax quillby today.')).toEqual(['zorvax', 'quillby']);
   });
 
-  it('marks a Hindi single name and leaves the Hindi words around it', () => {
-    expect(names('रमेश आज आदेश')).toEqual(['रमेश']);
+  it('marks a Hindi single name beside a cue and leaves the Hindi words around it', () => {
+    // Rule (d): a Devanagari name is marked only beside a cue or before ने (or another postposition the text names).
+    expect(names('श्री रमेश आज आदेश')).toEqual(['रमेश']);
+  });
+
+  it('marks a Hindi name before ने and leaves the ordinary words alone', () => {
+    expect(names('रमेश ने दीवार तोड़ दी')).toEqual(['रमेश']);
   });
 
   it('marks the same word once, whatever its case and however often it appears', () => {
@@ -61,10 +66,27 @@ describe('possible names in the advocate text', () => {
   });
 
   it('reads several texts in order, each word once', () => {
-    const found = findPossibleNamesIn(['The heir is Ramesh today.', 'zorvax signed for Ramesh.']);
+    // Rule (c): a lower-case Latin name is marked only after a cue such as "heir is".
+    const found = findPossibleNamesIn(['The heir is Ramesh today.', 'The heir is zorvax today.']);
     expect(found.names).toEqual(['Ramesh', 'zorvax']);
     expect(found.total).toBe(2);
     expect(found.more).toBe(0);
+  });
+
+  it('marks a sentence-start name only when the next word fits a name', () => {
+    expect(names('Ramesh is the heir.')).toEqual(['Ramesh']);
+    expect(names('Sunita and her brother Anil live in the house.')).toEqual(['Sunita', 'Anil']);
+    expect(names('Meena went home and locked the door.')).toEqual([]);
+  });
+
+  it('marks a lower-case Latin word only after a cue, and stops at the word list', () => {
+    expect(names('the heir is zorvax quillby today.')).toEqual(['zorvax', 'quillby']);
+    expect(names('ramesh purchased the plot and signed the deed.')).toEqual([]);
+  });
+
+  it('marks Devanagari only beside a cue or before ने', () => {
+    expect(names('उसने दीवार को तोड़ा और घर छोड़ दिया')).toEqual([]);
+    expect(names('गवाह सुनील ने कहा कि उसने घर छोड़ दिया')).toEqual(['सुनील']);
   });
 
   it('never throws on hostile text and stays quick on 20,000 words', () => {
