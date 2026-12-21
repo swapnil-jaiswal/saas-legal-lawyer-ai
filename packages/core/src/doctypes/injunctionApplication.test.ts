@@ -523,3 +523,62 @@ describe('continuous numbering through all headings, and the verification refere
   })
 })
 
+describe('the export gate blocks empty prayer, affidavit and ex parte reasons, and invisible fields', () => {
+  const INVISIBLE = ['\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u00a0', ' \u200b '] as const
+
+  it('blocks when an ex parte order is sought and the urgency section has no visible text', () => {
+    const drafts = [null,
+      sec('urgency_and_ex_parte_relief', []),
+      sec('urgency_and_ex_parte_relief', [para('u1', '   ', 'records')]),
+      sec('urgency_and_ex_parte_relief', [para('u1', '\u200b\u200c', 'records')]),
+    ]
+    for (const draft of drafts) {
+      const m = matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
+        suit_number: 'Original Suit No. 17 of 2031', ex_parte_ad_interim: true },
+      sections: fullSections({ urgency_and_ex_parte_relief: draft }) })
+      const g = gateOf(m)
+      expect(g.canExport).toBe(false)
+      expect(gateItem(g, 'sections_missing')?.status).toBe('block')
+      expect(gateItem(g, 'sections_missing')?.detail).toContain('Urgency and ex parte relief')
+      if (draft === null || draft.revisions[0]!.paragraphs.every((p) => p.text.trim() === '')) {
+        expect(headings(build(m))).not.toContain('Urgency and ex parte relief')
+      }
+    }
+    // No ex parte order: the same empty section is fine and prints nothing.
+    const no = matter({ sections: fullSections({ urgency_and_ex_parte_relief: null }) })
+    expect(gateOf(no).canExport).toBe(true)
+    expect(headings(build(no))).not.toContain('Urgency and ex parte relief')
+  })
+
+  it.each([['injunction_prayer', 'Prayer'], ['application_affidavit', 'Affidavit in support']] as const)(
+    'blocks when %s is absent, blank, invisible or in force but empty', (key, title) => {
+      for (const draft of [null, sec(key, []), sec(key, [para('x1', '   ', 'records')]),
+        sec(key, [para('x1', '\u200b\ufeff', 'records')])]) {
+        const g = gateOf(matter({ sections: fullSections({ [key]: draft }) }))
+        expect(g.canExport).toBe(false)
+        expect(gateItem(g, 'sections_missing')?.status).toBe('block')
+        expect(gateItem(g, 'sections_missing')?.detail).toContain(title)
+      }
+    })
+
+  it('blocks when court, suit number or a condition holds only invisible characters', () => {
+    for (const bad of INVISIBLE) {
+      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031' } }))
+      expect(forCourt.canExport).toBe(false)
+      expect(gateItem(forCourt, 'required_answer_missing')?.status).toBe('block')
+      expect(gateItem(forCourt, 'required_answer_missing')?.detail).toEqual(['Court'])
+      const forSuit = gateOf(matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
+        suit_number: bad } }))
+      expect(forSuit.canExport).toBe(false)
+      expect(gateItem(forSuit, 'required_answer_missing')?.detail).toEqual(['Suit number and date of filing'])
+    }
+    for (const key of ['prima_facie_case', 'balance_of_convenience', 'irreparable_injury'] as const) {
+      for (const text of INVISIBLE) {
+        const g = gateOf(matter({ sections: fullSections({ [key]: sec(key, [para('p1', text)]) }) }))
+        expect(g.canExport).toBe(false)
+        expect(gateItem(g, 'sections_missing')?.status).toBe('block')
+      }
+    }
+  })
+})
+

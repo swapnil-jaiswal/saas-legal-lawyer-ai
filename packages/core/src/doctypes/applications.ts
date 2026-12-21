@@ -117,8 +117,8 @@ const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
   { key: 'urgency', label: 'Why is the injunction urgent?', interviewKey: 'urgency' },
 ]
 
-// The injunction application follows the four tests of Order XXXIX and ends with a supporting affidavit. The urgency
-// and ex parte relief section is optional and prints only when it holds text.
+// The injunction application follows the four tests of Order XXXIX and ends with a supporting affidavit. The prayer
+// and the supporting affidavit block the export while empty; the urgency section prints only with text.
 const INJUNCTION_SECTIONS = [
   { key: 'brief_facts', title: 'Brief facts', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [] },
   { key: 'prima_facie_case', title: 'Prima facie case', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [], blocksWhenEmpty: true },
@@ -129,9 +129,9 @@ const INJUNCTION_SECTIONS = [
   { key: 'urgency_and_ex_parte_relief', title: 'Urgency and ex parte relief', source: 'model', sworn: false, required: false,
     requiresFacts: true, contextFrom: [], printOnlyWithText: true },
   { key: 'injunction_prayer', title: 'Prayer', source: 'model', sworn: false, required: true, requiresFacts: true,
-    contextFrom: [] },
+    contextFrom: [], blocksWhenEmpty: true },
   { key: 'application_affidavit', title: 'Affidavit in support', source: 'model', sworn: true, required: true,
-    requiresFacts: true,
+    requiresFacts: true, blocksWhenEmpty: true,
     contextFrom: ['brief_facts', 'prima_facie_case', 'balance_of_convenience', 'irreparable_injury',
       'urgency_and_ex_parte_relief'] },
 ] as const
