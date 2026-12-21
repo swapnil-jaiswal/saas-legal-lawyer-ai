@@ -1,0 +1,130 @@
+/* The safety limits form follows the shared limits form's look: card background, the same fields and buttons,
+   a tick box beside its words, warnings in the same box. Fits a 360 px screen with no sideways scroll. */
+.caps-form {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius-card, 10px);
+  box-shadow: var(--shadow-card, 0 1px 2px rgb(27 31 42 / 5%));
+}
+
+.caps-title {
+  margin: 0 0 12px;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.caps-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.caps-field {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.caps-field > label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.9375rem;
+}
+
+.caps-field input[type='text'] {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+}
+
+.caps-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-bottom: 4px;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.caps-tick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.caps-source {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
+.caps-source__text {
+  margin: 0 0 6px;
+}
+
+.caps-source .caps-default-btn {
+  min-height: 44px;
+}
+
+.caps-error,
+.caps-warn {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  font-size: 0.9375rem;
+  background: var(--warn-bg, #fff4e0);
+  border: 1px solid var(--warn-line, #e6cb9a);
+  border-radius: var(--radius, 6px);
+  color: var(--warn, #8a4b00);
+  overflow-wrap: anywhere;
+}
+
+.caps-warn {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+}
+
+.caps-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.caps-actions .admin-btn {
+  min-height: 44px;
+}
+
+.caps-form .admin-confirm {
+  margin-top: 12px;
+}
+
+.caps-form .admin-failure {
+  margin: 0 0 12px;
+}
+
+@media (max-width: 639.98px) {
+  .caps-form {
+    padding: 10px;
+  }
+
+  .caps-actions .admin-btn {
+    flex: 1 1 auto;
+  }
+}
