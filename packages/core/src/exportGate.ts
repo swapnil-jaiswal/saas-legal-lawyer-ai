@@ -67,7 +67,9 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
 // Sol #2: the sworn affidavits this layout lays out that hold text in force while the layout has no closing verification
 // at all, so the file would swear to them unsigned. A verification that closes a section (`closes`) or a petition-style
 // verification (`sectionId`) counts as a closing. The scope of a closing (which sworn sections its clause swears to) is
-// not read here: an evidence affidavit's facts and documents scope is a separate open item. The title is the one the file prints.
+// read by verificationGaps below, whose rule is the builder's own (verificationPrints): an evidence affidavit's whole
+// sworn statement is covered, and a scope whose paragraph labels are missing or repeated blocks the file. The title is
+// the one the file prints.
 export function unclosedAffidavitTitles(m: MatterBodyV1, definition: DocTypeDefinition): string[] {
   const slots = resolveSlots(definition);
   if (slots.some((slot) => slot.kind === 'part' && slot.part === 'verification_block')) return [];

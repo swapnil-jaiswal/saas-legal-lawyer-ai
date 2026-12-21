@@ -16,7 +16,8 @@ const matter = (sections: Record<string, SectionDraft>): MatterBodyV1 => ({ kind
   impugnedOrder: null, bareFacts: '', reliefSought: '', stay: { sought: false, interimRelief: '' }, parties: [], facts: [],
   chronology: [], annexures: [], interview: [], sections, questions: [], earlierProceedingRefs: [], authorities: [],
   confirmations: [] }) as MatterBodyV1
-const gate = (documentId: string, sections: Record<string, SectionDraft>) => exportGate({ matter: matter(sections), template,
+const gate = (documentId: string, sections: Record<string, SectionDraft>, tmpl: CourtTemplateV1 = template) => exportGate({
+  matter: matter(sections), template: tmpl,
   unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
   importPending: false, defects: [], documentId } as ExportGateInput)
 const item = (g: ReturnType<typeof gate>) => g.items.find((one) => one.id === 'verification_missing')
@@ -50,6 +51,26 @@ describe('an affidavit with text and an empty verification blocks the download',
 
   it.each(cases.slice(0, 4))('$id: an empty document is not blocked by this check', ({ id }) => {
     expect(item(gate(id, {}))?.status).toBe('pass')
+  })
+
+  it('blocks the evidence affidavit when its sections restart numbering and the clause cannot name them', () => {
+    // A template that numbers each sworn section in its own group labels every section's first paragraph 1. The
+    // verification then says "paragraph 1" for distinct paragraphs, so the gate must stop the file.
+    const split = { ...template, numbering: {
+      deponent_particulars: { group: 'dp', style: 'arabic', prefix: '', suffix: '' },
+      statement_of_facts: { group: 'sf', style: 'arabic', prefix: '', suffix: '' },
+      affidavit_closing: { group: 'ac', style: 'arabic', prefix: '', suffix: '' },
+    } } as CourtTemplateV1
+    const sections: Record<string, SectionDraft> = {
+      deponent_particulars: draft('deponent_particulars', 'The deponent states who he is.'),
+      statement_of_facts: draft('statement_of_facts', 'The deponent states the facts.'),
+      affidavit_closing: draft('affidavit_closing', 'The deponent closes his affidavit.'),
+    }
+    const g = gate('evidence_affidavit', sections, split)
+    expect(item(g)).toMatchObject({ status: 'block',
+      detail: [`${title('evidence_affidavit')}: Verification is empty`] })
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toContain('verification_missing')
   })
 })
 
