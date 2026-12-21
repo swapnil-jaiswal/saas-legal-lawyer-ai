@@ -108,6 +108,8 @@ const JUDGE_TITLES: ReadonlySet<string> = new Set(['justice', 'judge']);
 const nameWordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? '';
   if (!knownRunWordAt(words, index)) return true;
+  // "Nagar" and "Date" after a word that may be a name are its surname ("Ramesh Nagar", "Sunita Date").
+  if ((word === 'nagar' || word === 'date') && index > 0) return nameWordAt(words, index - 1);
   if (!ALSO_NAMES.has(word)) return false;
   if (STATUTE_NAME_WORDS.has(word)) {
     // "Christian" is a surname too: only the bounded statute title "Christian Marriage Act" (with or without
@@ -316,8 +318,9 @@ const titleSingleNames = (text: string): string[] => {
     if (key === '' || CALENDAR_WORDS.has(key)) continue;
     const partsKeys = parts.map(normalWord);
     // A title word that names an office or a paper word ("Justice Board" in "Juvenile Justice Board", "Judge CBI")
-    // is no person; an alias word ("Dehat", "Nagar Nigam") or a wholly unlisted name still is.
-    const aliasWord = partsKeys.some((partKey) => ALSO_NAMES.has(partKey)
+    // is no person; an alias word ("Dehat", "Nagar Nigam"), the surname Nagar ("Justice Nagar") or a wholly unlisted
+    // name still is.
+    const aliasWord = partsKeys.some((partKey) => ALSO_NAMES.has(partKey) || partKey === 'nagar'
       || (STATUTE_FORUM_WORDS.has(partKey) && !LEGAL_WORDS.has(partKey) && !PAPER_WORDS.has(partKey)
         && !ORGANISATION_WORDS.has(partKey)));
     const allNew = partsKeys.every((partKey, index) => !knownRunWordAt(partsKeys, index));
