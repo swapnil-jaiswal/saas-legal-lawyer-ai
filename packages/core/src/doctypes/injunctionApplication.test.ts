@@ -582,3 +582,24 @@ describe('the export gate blocks empty prayer, affidavit and ex parte reasons, a
   })
 })
 
+describe('boolean answers never satisfy a text question, and a heading prints only with content', () => {
+  it('blocks a boolean answer to the required court and suit number questions', () => {
+    for (const bad of [true, false]) {
+      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031' } }))
+      expect(forCourt.canExport).toBe(false)
+      expect(gateItem(forCourt, 'required_answer_missing')?.detail).toEqual(['Court'])
+      const forSuit = gateOf(matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
+        suit_number: bad } }))
+      expect(forSuit.canExport).toBe(false)
+      expect(gateItem(forSuit, 'required_answer_missing')?.detail).toEqual(['Suit number and date of filing'])
+    }
+  })
+
+  it('prints a heading only when its section has visible content', () => {
+    for (const key of fullSectionsKeys()) {
+      const doc = build(matter({ sections: fullSections({ [key]: null }) }))
+      const title = def(ID).sections.find((s) => s.key === key)!.title
+      expect(headings(doc), key).not.toContain(title)
+    }
+  })
+})

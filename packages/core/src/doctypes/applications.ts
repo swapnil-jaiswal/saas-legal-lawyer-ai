@@ -117,21 +117,21 @@ const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
   { key: 'urgency', label: 'Why is the injunction urgent?', interviewKey: 'urgency' },
 ]
 
-// The injunction application follows the four tests of Order XXXIX and ends with a supporting affidavit. The prayer
-// and the supporting affidavit block the export while empty; the urgency section prints only with text.
+// The injunction application follows the four tests of Order XXXIX and ends with a supporting affidavit. A heading
+// prints only when its section holds text; the prayer and the supporting affidavit block the export while empty.
 const INJUNCTION_SECTIONS = [
-  { key: 'brief_facts', title: 'Brief facts', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [] },
-  { key: 'prima_facie_case', title: 'Prima facie case', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [], blocksWhenEmpty: true },
+  { key: 'brief_facts', title: 'Brief facts', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [], printOnlyWithText: true },
+  { key: 'prima_facie_case', title: 'Prima facie case', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [], blocksWhenEmpty: true, printOnlyWithText: true },
   { key: 'balance_of_convenience', title: 'Balance of convenience', source: 'model', sworn: false, required: true,
-    requiresFacts: true, contextFrom: [], blocksWhenEmpty: true },
+    requiresFacts: true, contextFrom: [], blocksWhenEmpty: true, printOnlyWithText: true },
   { key: 'irreparable_injury', title: 'Irreparable injury', source: 'model', sworn: false, required: true,
-    requiresFacts: true, contextFrom: [], blocksWhenEmpty: true },
+    requiresFacts: true, contextFrom: [], blocksWhenEmpty: true, printOnlyWithText: true },
   { key: 'urgency_and_ex_parte_relief', title: 'Urgency and ex parte relief', source: 'model', sworn: false, required: false,
     requiresFacts: true, contextFrom: [], printOnlyWithText: true },
   { key: 'injunction_prayer', title: 'Prayer', source: 'model', sworn: false, required: true, requiresFacts: true,
-    contextFrom: [], blocksWhenEmpty: true },
+    contextFrom: [], blocksWhenEmpty: true, printOnlyWithText: true },
   { key: 'application_affidavit', title: 'Affidavit in support', source: 'model', sworn: true, required: true,
-    requiresFacts: true, blocksWhenEmpty: true,
+    requiresFacts: true, blocksWhenEmpty: true, printOnlyWithText: true,
     contextFrom: ['brief_facts', 'prima_facie_case', 'balance_of_convenience', 'irreparable_injury',
       'urgency_and_ex_parte_relief'] },
 ] as const
