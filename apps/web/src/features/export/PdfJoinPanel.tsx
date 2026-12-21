@@ -564,6 +564,9 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const annexureKeys = annexures.map((annexure) => annexure.id).join('\u0000');
   useEffect(() => {
     const live = new Set(annexures.map((annexure) => annexure.id));
+    // A principal paper kept for an application (including one whose annexures have all left or moved) is a live
+    // place: adding, removing or reordering annexures must never wipe an uploaded application paper.
+    for (const application of paperApplications) live.add(principalKey(application));
     const dead = (key: string) => key !== MAIN_PART_KEY && !live.has(key);
     const gone = Object.keys(choiceOf.current).filter(dead);
     const heldFiles = Object.keys(bytesOf.current).filter(dead);

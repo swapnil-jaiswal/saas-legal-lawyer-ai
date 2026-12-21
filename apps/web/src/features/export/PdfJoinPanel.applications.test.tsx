@@ -256,7 +256,47 @@ describe('PdfJoinPanel, principal paper of each application', () => {
     expect(screen.queryAllByRole('alert').some((node) => (node.textContent ?? '').includes('no principal paper'))).toBe(false);
     cleanup();
   });
-})
+
+  // DeepSeek H2: an uploaded principal paper must survive any change to the annexure list, and an application with
+  // its paper and no annexures still gets its own packet (Sol #6).
+  it('keeps the stay principal paper when annexures are added, removed or reordered, and gives a paper-only packet', async () => {
+    const join = vi.fn(async (_input: JoinInput) => [{ fileName: 'joined.pdf', bytes: new Uint8Array([1]) }]);
+    const read = vi.fn(async (key: string) => facts(key));
+    const onAnnexureChange = vi.fn<(next: Annexure[]) => void>();
+    const panel = (annexures: readonly Annexure[]) => (
+      <PdfJoinPanel t={makeT('en')} annexures={annexures} settings={{ ...DEFAULTS, onePerApplication: true, oneFile: false }}
+        onChange={vi.fn()} onAnnexureChange={onAnnexureChange} draftTitle="Petition, Zorvan" save={vi.fn()}
+        read={read} join={join} device="laptop" />
+    );
+    const { rerender } = render(panel([stayAnnexure]));
+    await open();
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), pdf());
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), pdf());
+    const slotLabel = pdfJoinWords['pdf_join.principal_file']!.en
+      .replace('{application}', pdfJoinWords['pdf_join.application.stay']!.en);
+    await userEvent.upload(screen.getByLabelText(slotLabel), pdf());
+    // Adding an annexure changes the annexure id list: the stay paper must not be wiped.
+    rerender(panel([stayAnnexure, { ...a1Plain(), id: 'a2', label: 'Annexure A-2', description: 'Reply' }]));
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-2'), pdf());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }));
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
+    expect(join.mock.calls[0]![0].parts.map((part) => [part.key, part.application])).toEqual([
+      ['main', 'main'], ['principal:stay', 'stay'], ['a1', 'stay'], ['a2', 'main'],
+    ]);
+    join.mockClear();
+    // Removing every annexure: the stay paper still makes its own packet with no annexures at all.
+    rerender(panel([]));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled());
+    expect(screen.getByLabelText(slotLabel)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }));
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
+    expect(join.mock.calls[0]![0].parts.map((part) => [part.key, part.application])).toEqual([
+      ['main', 'main'], ['principal:stay', 'stay'],
+    ]);
+    cleanup();
+  });
+});
 
 function a1Plain(): Annexure {
   const { application: _drop, ...rest } = a1
