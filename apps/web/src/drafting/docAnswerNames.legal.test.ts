@@ -20,6 +20,26 @@ const matterOf = (answers: DocAnswers, interview: { key: string; answer: string 
 });
 
 
+describe('Hindi public bodies and ordinary phrases in document-type answers', () => {
+  const sentence = 'भारत संघ बनाम मंगल चरण के विरुद्ध याचिका दायर है।';
+  const answers = answersOf(sentence);
+  it('leaves भारत संघ बनाम in clear while hiding and offering the invented name मंगल चरण', () => {
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
+    expect(names).toContain('मंगल चरण');
+    expect(names.join(' ')).not.toMatch(/भारत|संघ|बनाम/u);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
+    const hidden = maskDeep({ text: sentence }, map) as { text: string };
+    expect(hidden.text).toContain('भारत संघ बनाम');
+    expect(hidden.text).not.toContain('मंगल चरण');
+  });
+  it('leaves प्रथम चरण, भारत माता and भारत देश in clear', () => {
+    const text = 'प्रथम चरण में भारत माता और भारत देश का उल्लेख है।';
+    expect(outgoingNamesNotInRegister(def, matterOf(answersOf(text)), ['Zorvan Quillfeather'])).toEqual([]);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answersOf(text)));
+    expect(maskDeep({ text }, map)).toEqual({ text });
+  });
+});
+
 describe('legal and institutional phrases in document-type answers', () => {
   const legal = [
     'Hindu Succession Act',
@@ -29,6 +49,8 @@ describe('legal and institutional phrases in document-type answers', () => {
     'Delhi High Court',
     'Punjab National Bank',
     'Life Insurance Corporation',
+    'Board of Revenue',
+    'Central Board of Secondary Education',
   ];
 
   for (const phrase of legal) {
@@ -110,6 +132,59 @@ describe('legal and institutional phrases in document-type answers', () => {
     expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
   });
 
+  it.each([
+    ['Ramesh Kelvar Trust', 'Ramesh Kelvar'],
+    ['Sunita Dorawat Company', 'Sunita Dorawat'],
+    ['Ramesh Kelvar Bank', 'Ramesh Kelvar'],
+    ['Sunita Dorawat Board', 'Sunita Dorawat'],
+    ['Kelvar Trust', 'Kelvar'],
+  ])('hides the person in an organisation phrase "%s" and offers it as a possible name', (phrase, name) => {
+    const text = `${phrase} is invoked.`;
+    const answers = answersOf(text);
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
+    expect(names.some((found) => found.includes(name)), names.join('|')).toBe(true);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
+    const hidden = maskDeep({ text }, map) as { text: string };
+    expect(hidden.text).not.toContain(name.split(' ')[0] ?? '');
+    expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
+    expect((unmaskDeep({ text: hidden.text }, map) as { text: string }).text).toBe(text);
+  });
+
+  it.each([
+    'Uttar Pradesh Power Corporation', 'Lucknow Development Authority', 'Delhi Jal Board',
+    'Delhi Development Authority', 'Rajasthan State Road Transport Corporation', 'Bank of Baroda',
+    'Canara Bank', 'New India Assurance', 'Oriental Insurance', 'Bar Council of India',
+    'State Bank of India', 'Allahabad Bank', 'Board of Revenue', 'Life Insurance Corporation of India',
+    'Punjab National Bank', 'Central Board of Secondary Education',
+    'New India Assurance Company Limited', 'Oriental Insurance Company Limited',
+    'Greater Noida Industrial Development Authority', 'Nainital Bank', 'HDFC Bank', 'ICICI Bank Limited',
+    'Central Bureau of Investigation', 'Food Corporation of India', 'Indian Oil Corporation',
+    'Directorate of Enforcement', 'Power Grid Corporation', 'Bharat Petroleum Corporation',
+    'Oriental Bank of Commerce',
+  ])('leaves the real public body "%s" in clear and offers it as no name', (phrase) => {
+    const text = `${phrase} is invoked.`;
+    const answers = answersOf(text);
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
+    expect(names.join('|')).not.toContain(phrase);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
+    const hidden = maskDeep({ text }, map) as { text: string };
+    expect(hidden.text).toBe(text);
+    expect(hidden.text).not.toMatch(/\[\[PARTY_\d+\]\]/);
+  });
+
+  it.each(['Ramesh Kelvar Trust', 'Sunita Dorawat Company', 'Kelvar Trust', 'Ramesh Kelvar Trust Court',
+    'सरिता Trust', 'सरिता देवी Trust'])('still hides the person in "%s"', (phrase) => {
+    const text = `${phrase} is invoked.`;
+    const answers = answersOf(text);
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
+    expect(names.some((found) => found.includes(phrase.split(' ')[0] ?? ''))).toBe(true);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
+    const hidden = maskDeep({ text }, map) as { text: string };
+    expect(hidden.text).not.toContain(phrase.split(' ')[0] ?? '');
+    expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
+    expect((unmaskDeep({ text: hidden.text }, map) as { text: string }).text).toBe(text);
+  });
+
   it('still hides a real-looking invented person name and offers it in the preview', () => {
     const answers = answersOf('Ramesh Kumar Verma signed the application.');
     expect(outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather'])).toContain('Ramesh Kumar Verma');
@@ -135,6 +210,8 @@ describe('institutions, places and terms of court papers stay in clear', () => {
     ['He met Zentapur Vidyalaya Clerk Mohan Das.', 'Mohan Das'], ['He met Sunita Nigam.', 'Sunita Nigam'],
     ['He met Sunita Mill.', 'Sunita Mill'], ['He met Sunita Temple.', 'Sunita Temple'], ['He met Sunita Branch.', 'Sunita Branch'],
     ['He went to Sunita Verma Hospital.', 'Sunita Verma'], ['It was paid to Ramesh Verma Hotel.', 'Ramesh Verma'],
+    ['He worked at Ramesh Kelvar Trust.', 'Ramesh Kelvar'], ['He worked at Sunita Dorawat Company.', 'Sunita Dorawat'],
+    ['He worked at Ramesh Kelvar Bank.', 'Ramesh Kelvar'], ['He worked at Sunita Dorawat Board.', 'Sunita Dorawat'],
     ['He met Vijay Sale.', 'Vijay Sale']])(
     'still hides the person in: %s', (text, name) => {
       expect(hiddenIn(text).some((entry) => entry.includes(name)), hiddenIn(text).join('|')).toBe(true);

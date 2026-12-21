@@ -30,6 +30,9 @@ const ONE_WORD = /^[\p{Script=Devanagari}\p{M}]$/u
 const SPACE_BETWEEN = /^[ \t\u00A0]+$/u
 const LONGEST_RUN = 4
 
+/** Bounded phrases of ordinary prose that read as two name words: a run holding one names nobody. */
+const PHRASES: ReadonlySet<string> = new Set(['गुरु पूर्णिमा'].map(compareForm))
+
 /** True when the text of a word is Devanagari letters and their marks, holds no digit (२०३१ is a year), and is not a common or ordinary word of a petition. */
 const isNameWord = (word: string): boolean =>
   DEVANAGARI_WORD.test(word) && HOLDS_DIGIT.test(word) === false && ONE_WORD.test(word) === false
@@ -53,6 +56,8 @@ export const suggestHindiNames = (text: string): string[] => {
     if (words.length < 2) return
     // Words that are ordinary as well as names (मूल रूप) name nobody without one word that is mostly or only a name.
     if (words.every(isOrdinaryWordAndName) && !words.some(isMostlyName)) return
+    const folded = words.map(compareForm)
+    if (folded.some((_, i) => i + 1 < folded.length && PHRASES.has(`${folded[i]} ${folded[i + 1]}`))) return
     const name = words.join(' ')
     const key = compareForm(name)
     if (key === '' || seen.has(key)) return

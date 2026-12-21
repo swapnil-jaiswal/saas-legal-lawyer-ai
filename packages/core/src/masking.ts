@@ -1,7 +1,12 @@
 import type { Party } from './matter';
+import { PUBLIC_PLACES, allPublicBodyWords } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
-export interface MaskMap { entries: MaskEntry[] }
+export interface MaskMap {
+  entries: MaskEntry[];
+  // The app's own codes (citations, paragraph references). Masking never rewrites a span inside one of them.
+  keepIds?: string[];
+}
 
 const TOKEN_PREFIX = '[[PARTY_';
 const TOKEN_SUFFIX = ']]';
@@ -215,6 +220,7 @@ const shadowOf = (text: string): Shadow => {
 interface HiddenPattern { regex: RegExp; token: string }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
+  keep: string[];
   regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
@@ -391,7 +397,8 @@ const buildMatcher = (map: MaskMap): Matcher => {
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
-  return { regex, byKey, hidden, hiddenKeys, alt, exact };
+  const keep = (Array.isArray(map.keepIds) ? map.keepIds : []).filter((id) => typeof id === 'string' && id !== '');
+  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -585,6 +592,18 @@ const replaceNames = (text: string, matcher: Matcher,
     for (const match of shadow.text.matchAll(TOKEN_REFERENCE)) tokens.fill(1, match.index ?? 0, (match.index ?? 0) + match[0].length);
   }
   const insideToken = (from: number, to: number): boolean => tokens !== null && (tokens[from] === 1 || tokens[to - 1] === 1);
+  const haystackLower = matcher.keep.length === 0 ? '' : shadow.text.toLowerCase();
+  const keepRanges: [number, number][] = [];
+  for (const id of matcher.keep) {
+    const needle = id.toLowerCase();
+    let at = haystackLower.indexOf(needle);
+    while (at !== -1) {
+      keepRanges.push([at, at + needle.length]);
+      at = haystackLower.indexOf(needle, at + 1);
+    }
+  }
+  const insideKeep = (from: number, to: number): boolean =>
+    keepRanges.some(([start, end]) => start < to && end > from);
   let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
   if (matcher.regex !== null) {
     for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
@@ -592,7 +611,7 @@ const replaceNames = (text: string, matcher: Matcher,
       const found = resolveMatch(match[0], matcher);
       if (found === null) continue;
       const to = at + found.body.length;
-      if (insideToken(at, to)) continue;
+      if (insideToken(at, to) || insideKeep(at, to)) continue;
       const alternative = matcher.alt.get(found.key);
       const token = alternative !== undefined
         && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
@@ -619,7 +638,7 @@ const replaceNames = (text: string, matcher: Matcher,
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
-        if (to === from || insideToken(from, to) || meets(from, to)) continue;
+        if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -956,8 +975,19 @@ const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natur
   limited ltd pvt private bank society trust`.split(/\s+/u));
 /** A role that is also a given name: "through its Pradhan, X" but "through his father Pradhan Kumar". */
 const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'driver']);
-/** Words that only an institution has in its name. "Nigam" is not one of them: it is a common surname. */
-const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal|railways?|force|sabha|samiti)(?!\p{L})/iu;
+/** Words that only a public body or an office has in its name. "Nigam" is not one of them: it is a common surname. */
+const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|bureau|bureaus|office|board|boards|corporation|corporations|university|college|committee|committees|commission|commissions|commissioner|parishad|municipal|municipality|railways?|force|sabha|samiti|bank|banks|insurance|assurance|insurer|insurers|trust|trusts|company|companies|limited|ltd|society|societies|institute|institution|council|authority|panchayat)(?!\p{L})/iu;
+/**
+ * True when the name is a public body: an office word, and every word (Unicode letters, so a Hindi word is never
+ * dropped) one the shared public-body list allows. "Nagar Nigam" is a body; "Power Nigam" and "सरिता Trust" are not.
+ */
+const isPublicBody = (name: string): boolean => {
+  const words = name.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  if (words.length === 0 || !allPublicBodyWords(words)) return false;
+  return words.some((word, index) => INSTITUTION.test(word)
+    || (word === 'nigam' && index > 0
+      && ((words[index - 1] ?? '') === 'nagar' || PUBLIC_PLACES.has(words[index - 1] ?? ''))));
+};
 /** Roles of a private person: a single word behind one of them is a name, not a place. */
 const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;
 const TITLE_INSIDE = new RegExp(`(?<![\\p{L}\\p{M}.])(?!the\\s)${TITLE}(?:\\.\\s*|\\s+)(?=\\p{L})`, 'iu');
@@ -1004,13 +1034,16 @@ const throughIn = (typed: string): string[] =>
       const isRole = (word: string): boolean =>
         word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
       const all = [...words];
+      const whole = plainName(all.join(' ')).replace(AND_OTHERS, '');
       while (titled === null && words.length > 0 && isRole(words[0] ?? '')) words.shift();
       const before = all[all.length - words.length - 1];
       if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
       // One bare word after a comma is a place or a department ("through Collector, Unnao").
       const place = index > 0 && titled === null && !isPrivate && !/\s/u.test(name);
-      return longEnough(name) && !place && (titled !== null || !INSTITUTION.test(name)) ? [name] : [];
+      // The whole piece is checked too: role stripping takes "Bank of Baroda" down to "Baroda", which alone names no
+      // office.
+      return longEnough(name) && !place && (titled !== null || (!isPublicBody(name) && !isPublicBody(whole))) ? [name] : [];
     });
   });
 
