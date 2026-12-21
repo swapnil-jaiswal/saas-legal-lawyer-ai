@@ -1299,7 +1299,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                 {t('pdf_join.download')}
               </button>
               <p role="note" style={lineStyle}>{t('pdf_join.sign_notice')}</p>
-              {makeReason === null ? null : <p id={`${id}-make-reason`} style={lineStyle}>{makeReason}</p>}
+              <p id={`${id}-make-reason`} role="status" aria-live="polite" style={lineStyle}>{makeReason ?? ''}</p>
               {report.blocked ? <p id={`${id}-blocked`} style={lineStyle}>{t('pdf_join.blocked')}</p> : null}
               {overParts || overPages ? <p id={`${id}-over-limits`} style={lineStyle}>{t('pdf_join.over_limits')}</p> : null}
               {busy ? <p style={lineStyle} role="status">{t('pdf_join.busy')}</p> : null}

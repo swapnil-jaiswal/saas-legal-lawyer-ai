@@ -738,8 +738,6 @@ for (const size of VIEWPORTS) {
 // ---- real problems, one expected failure each ----------------------------------------------------------------
 
 test('375x812 en: a changed Make reason is announced', async ({ page }) => {
-  // BUG (PdfJoinPanel.tsx:1297): the changed reason paragraph has no role or aria-live, so it is not announced.
-  test.fail();
   test.setTimeout(120_000);
   const w = WORDS.en;
   await start(page, 375, 812, 'en');
