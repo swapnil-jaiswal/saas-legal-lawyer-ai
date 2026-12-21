@@ -448,6 +448,7 @@ export const isOrdinaryWordAndName = (word: string): boolean =>
 const MOSTLY_A_NAME: ReadonlySet<string> = new Set(`
 गुप्त मान आकाश दर्शन नील पद्म पन्ना गिरी सोम भक्ति निष्ठा आस्था अक्षत मंजूर मंज़ूर लेखा मक्खन इंदराज इंदिराज दोषी
 घाटे संकेत वाणी ध्वनि पंचम उत्सव समाधान नायब मुंशी अरब
+गुरु मंगल भारत चरण
 `.trim().split(/\s+/u).map(foldKey));
 
 /** True when a word that is ordinary as well as a name is mostly met as a name. */

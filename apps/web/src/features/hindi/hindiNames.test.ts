@@ -182,6 +182,18 @@ describe('a name word is found beside another name word', () => {
       expect(suggestHindiNames(text), text).toEqual([])
     }
   })
+  it('finds an invented name made only of the double-meaning words गुरु, मंगल, भारत and चरण', () => {
+    for (const name of ['मंगल चरण', 'भारत गुरु', 'गुरु मंगल', 'चरण भारत']) {
+      expect(suggestHindiNames(`${name} ने कहा कि`), name).toEqual([name])
+      expect(suggestHindiNames(`श्री ${name}`), name).toEqual([`श्री ${name}`])
+    }
+  })
+  it('offers nothing for one of those words alone in ordinary prose', () => {
+    for (const text of ['मंगल को सुनवाई की तारीख दी गई', 'गुरु ने कहा कि',
+      'भारत में यह प्रचलित है', 'इस चरण में साक्ष्य प्रस्तुत है']) {
+      expect(suggestHindiNames(text), text).toEqual([])
+    }
+  })
   it('and a full name made only of words that are ordinary too is still found', () => {
     for (const name of ['आकाश गुप्त', 'राशि गुप्त', 'राशि मान', 'तेज गुप्त', 'विशेष दोषी', 'आस्था गुप्त', 'दान बड़े शर्मा', 'माता प्रसाद',
       'रमेश भाई पटेल', 'मक्खन लाल', 'हवा सिंह', 'विशेष शर्मा', 'अंचल शर्मा', 'राम चरण', 'आकाश दर्शन']) {
