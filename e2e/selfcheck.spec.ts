@@ -309,9 +309,11 @@ for (const width of [375, 1280]) {
     // The search that cannot run is not offered, and neither is a paid check of all citations.
     await expect(page.getByLabel('Search Indian Kanoon')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Search', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /all/i }).filter({ hasText: /confirm|check/i })).toHaveCount(0);
-    // The checks that are free and local stay.
+    await expect(page.getByRole('button', { name: /\ball\b/i }).filter({ hasText: /confirm|check/i })).toHaveCount(0);
+    // The checks that are free and local stay. Confirming a judgment manually stores only a passage digest in the
+    // draft, with no network call, so it works without Indian Kanoon; "manually" must not read as "all".
     await expect(page.getByRole('button', { name: 'Check citations' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm a judgment manually' })).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Authorities not connected');
 
     // The export screen is still there, with its own checks and its one Download.
