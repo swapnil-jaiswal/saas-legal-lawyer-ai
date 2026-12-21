@@ -260,9 +260,11 @@ const SINGLE_AFTER_TITLE = new RegExp(
 // name itself is also a public-body, statute or forum alias ("Mr Rera", "Judge Dehat", "Justice Nagar Nigam").
 // A role word governs the person named after it ("through its proprietor, Rera", "Its proprietor Rera testified."):
 // the name is a person even when it is one word or a public body's alias, and a comma may stand between them.
-const ROLE_WORDS: readonly string[] = ['proprietor', 'proprietress', 'partner', 'director', 'manager', 'secretary',
-  'guardian', 'karta', 'attorney', 'signatory', 'holder', 'trustee', 'executor', 'administrator', 'receiver',
-  'assignee', 'nominee', 'agent', 'representative'];
+const ROLE_WORDS: readonly string[] = ['proprietor', 'proprietors', 'proprietress', 'partner', 'partners', 'director',
+  'directors', 'manager', 'managers', 'secretary', 'secretaries', 'guardian', 'guardians', 'karta', 'kartas',
+  'attorney', 'attorneys', 'signatory', 'signatories', 'holder', 'holders', 'trustee', 'trustees', 'executor',
+  'executors', 'administrator', 'administrators', 'receiver', 'receivers', 'assignee', 'assignees', 'nominee',
+  'nominees', 'agent', 'agents', 'representative', 'representatives'];
 const ROLE_WORD_SET: ReadonlySet<string> = new Set(ROLE_WORDS);
 const ROLE_TITLE = ROLE_WORDS.map((word) => `${word[0]!.toUpperCase()}${word.slice(1)}|${word}`).join('|');
 const TITLE_BEFORE = new RegExp(
