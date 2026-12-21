@@ -70,7 +70,7 @@ const titlesOf = (err: unknown): string[] => {
 /** The titles in the sentence, quoted as the advocate's own words, or named as a draft that has no name. */
 const namedTitles = (titles: readonly string[], t: T): string => {
   const named = titles.map((title) => (title.trim() === '' ? t('backup.draft_without_title') : `"${title.trim()}"`));
-  return (named.length === 0 ? [t('backup.draft_without_title')] : named).join(' and ');
+  return (named.length === 0 ? [t('backup.draft_without_title')] : named).join(t('backup.titles_and'));
 };
 
 const importErrorMessage = (err: unknown, t: T): Words => {
@@ -103,7 +103,19 @@ const releaseUrl = (url: string): void => {
   }
 };
 
-/** Two complete sentences: how many drafts came in, and the copy kept because both places differ. */
+/** One plain note when restored drafts had no saved paper size, naming each of them. */
+const defaultPaperNote = (
+  result: { defaultPaperTitles?: readonly string[] },
+  t: T,
+): string | null => {
+  const titles = result.defaultPaperTitles;
+  if (titles === undefined || titles.length === 0) return null;
+  return t('backup.default_paper_note', { titles: namedTitles(titles, t) });
+};
+
+/**
+ * Two complete sentences: how many drafts came in, and the copy kept because both places differ.
+ */
 const describeImport = (result: { imported: number; conflictCopies: number }, t: T): string => {
   const imported = say(oneOrMany(result.imported, 'backup.imported_one', 'backup.imported_many'), t);
   if (result.conflictCopies <= 0) return imported;
@@ -151,7 +163,9 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   const [file, setFile] = useState<File | null>(null);
   const [importPassword, setImportPassword] = useState('');
   const [importError, setImportError] = useState<Words | null>(null);
-  const [importNotice, setImportNotice] = useState<{ imported: number; conflictCopies: number } | null>(null);
+  const [importNotice, setImportNotice] = useState<{
+    imported: number; conflictCopies: number; defaultPaperTitles?: string[];
+  } | null>(null);
   const [importing, setImporting] = useState(false);
   // True while the panel asks whether to add the chosen file's drafts. Nothing is read or written until the answer.
   const [asking, setAsking] = useState(false);
@@ -345,6 +359,10 @@ export const BackupPanel: FC<BackupPanelProps> = ({
         {importNotice ? (
           <p role="status" className="callout callout--ok">
             {describeImport(importNotice, t)}
+            {(() => {
+              const note = defaultPaperNote(importNotice, t);
+              return note === null ? null : ` ${note}`;
+            })()}
           </p>
         ) : null}
       </section>

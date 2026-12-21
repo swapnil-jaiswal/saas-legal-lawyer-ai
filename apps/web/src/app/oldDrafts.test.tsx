@@ -8,7 +8,9 @@ import type { CaseDocument, DocBlock } from '@arzi/core/document';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { ExportGateInput } from '@arzi/core/export';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
-import { bumpVersion, validateMeta } from '@arzi/core/drafts';
+import { bumpVersion, mergeDrafts, validateMeta } from '@arzi/core/drafts';
+import { decryptBackup, encryptBackup } from '@arzi/core/backup';
+import { restoreBackup } from './restoreBackup';
 import { causeTitle, labelAnnexures, listOfDates, parseMatterBody } from '@arzi/core/matterOps';
 import { buildCaseDocument, definitionFor } from '@arzi/core/buildDocument';
 import { exportGate } from '@arzi/core/exportGate';
@@ -505,11 +507,140 @@ describe('workspace opens old drafts: paper size, margins and no unreadable stat
   );
 });
 
-describe('who can read an old draft record', () => {
-  it.fails('validates an old draft that has no paper size (known problem: validateMeta refuses it)', () => {
-    // packages/core/src/drafts.ts:142 refuses a draft saved before paperSize was kept, so a backup holding it is refused whole.
+describe('restoring an old draft record with no paper size', () => {
+  const PASSWORD = 'correct ' + 'horse 1';
+  const backupFile = (drafts: DraftRecord[]) =>
+    encryptBackup({ schemaVersion: 1, exportedAt: NOW, drafts }, PASSWORD, { iterations: 1000 });
+  const restoreFrom = async (
+    drafts: DraftRecord[],
+    store: Awaited<ReturnType<typeof openDraftStore>>,
+    file?: Awaited<ReturnType<typeof backupFile>>,
+  ) => {
+    let n = 0;
+    const payload = await decryptBackup(file ?? await backupFile(drafts), PASSWORD);
+    const outcome = await restoreBackup(payload.drafts, {
+      store,
+      merge: mergeDrafts,
+      now: () => NOW,
+      newId: () => `copy-${(n += 1)}`,
+      deviceId: 'device-restore',
+      isCurrent: () => true,
+    });
+    return { payload, outcome };
+  };
+
+  it('restores the old petition with A4, leaves validateMeta strict and does not mutate the input', async () => {
     const record = byId('old-petition');
     expect(record.meta).not.toHaveProperty('paperSize');
-    expect(validateMeta(record.meta)).toEqual([]);
+    // Saving and sync still refuse a bare meta with no paper size; only the restore boundary fills it in.
+    expect(validateMeta(record.meta)).toEqual(['paperSize is not a known size']);
+    const original = structuredClone(record);
+    const store = await openDraftStore(freshKey());
+
+    const { payload, outcome } = await restoreFrom([record], store);
+
+    expect(payload.drafts[0]?.meta.paperSize).toBe('A4');
+    expect(outcome).toMatchObject({ imported: 1, conflictCopies: 0, failed: 0 });
+    expect(outcome.defaultPaperTitles).toEqual(['Invented old petition']);
+    const stored = await store.get('old-petition');
+    expect(stored?.meta.paperSize).toBe('A4');
+    expect(validateMeta(stored!.meta)).toEqual([]);
+    expect(stored?.meta.title).toBe(original.meta.title);
+    expect(stored?.body).toEqual(original.body);
+    // The record handed in is untouched, and still has no paperSize.
+    expect(record).toEqual(original);
+    expect(record.meta).not.toHaveProperty('paperSize');
+  });
+
+  it('restores a mixed file: the paperless draft gets A4 and every other draft is unchanged', async () => {
+    const petition = byId('old-petition');
+    const stay = byId('old-stay');
+    const notice = byId('old-notice');
+    const store = await openDraftStore(freshKey());
+
+    await restoreFrom([petition, stay, notice], store);
+
+    const oldPetition = await store.get('old-petition');
+    const oldStay = await store.get('old-stay');
+    const oldNotice = await store.get('old-notice');
+    expect(oldPetition?.meta.paperSize).toBe('A4');
+    expect(oldStay?.meta).toEqual(stay.meta);
+    expect(oldStay?.meta.paperSize).toBe('legal');
+    expect(oldNotice?.meta).toEqual(notice.meta);
+    expect(oldPetition?.body).toEqual(petition.body);
+    expect(oldStay?.body).toEqual(stay.body);
+    expect(oldNotice?.body).toEqual(notice.body);
+  });
+
+  it('restores two paperless drafts in one file, both on A4', async () => {
+    const first = byId('old-petition');
+    const second = structuredClone(first);
+    second.meta = { ...second.meta, id: 'old-petition-2', title: 'Invented second old petition' };
+    const store = await openDraftStore(freshKey());
+
+    const { payload, outcome } = await restoreFrom([first, second], store);
+
+    expect(payload.drafts.map((d) => d.meta.paperSize)).toEqual(['A4', 'A4']);
+    expect(outcome.imported).toBe(2);
+    expect(outcome.defaultPaperTitles).toEqual([
+      'Invented old petition', 'Invented second old petition',
+    ]);
+    expect((await store.get('old-petition'))?.meta.paperSize).toBe('A4');
+    expect((await store.get('old-petition-2'))?.meta.paperSize).toBe('A4');
+  });
+
+  it('restores a deleted draft with no paper size on A4 and keeps its tombstone', async () => {
+    const gone = byId('old-petition');
+    gone.meta = { ...gone.meta, deleted: true };
+    const store = await openDraftStore(freshKey());
+
+    const { outcome } = await restoreFrom([gone], store);
+
+    expect(outcome.imported).toBe(1);
+    const stored = await store.get('old-petition');
+    expect(stored?.meta.paperSize).toBe('A4');
+    expect(stored?.meta.deleted).toBe(true);
+  });
+
+  it('restores the same file twice without a second write or a copy', async () => {
+    const record = byId('old-petition');
+    const store = await openDraftStore(freshKey());
+    const file = await backupFile([record]);
+
+    const first = await restoreFrom([record], store, file);
+    const second = await restoreFrom([record], store, file);
+
+    expect(first.outcome).toMatchObject({ imported: 1, conflictCopies: 0, failed: 0 });
+    expect(second.outcome).toMatchObject({ imported: 0, conflictCopies: 0, failed: 0 });
+    expect(second.outcome.defaultPaperTitles ?? []).toEqual([]);
+    expect(await store.all()).toHaveLength(1);
+    expect((await store.get('old-petition'))?.meta.paperSize).toBe('A4');
+  });
+
+  it('leaves an existing newer draft alone when an older paperless backup is restored over it', async () => {
+    const backup = byId('old-petition');
+    const newer: DraftRecord = structuredClone(backup);
+    newer.meta = {
+      ...newer.meta,
+      title: 'Invented newer local petition',
+      paperSize: 'legal',
+      versions: { 'dev-old': 2 },
+      revision: 2,
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    };
+    newer.body = { ...newer.body, note: 'invented newer local text' };
+    const store = await openDraftStore(freshKey());
+    await store.put(newer);
+
+    const { outcome } = await restoreFrom([backup], store);
+
+    expect(outcome).toMatchObject({ imported: 0, conflictCopies: 0, failed: 0 });
+    expect(outcome.defaultPaperTitles ?? []).toEqual([]);
+    const stored = await store.get('old-petition');
+    expect(stored?.meta.title).toBe('Invented newer local petition');
+    expect(stored?.meta.paperSize).toBe('legal');
+    expect(stored?.meta.versions).toEqual({ 'dev-old': 2 });
+    expect(stored?.body).toEqual(newer.body);
+    expect(await store.all()).toHaveLength(1);
   });
 });
