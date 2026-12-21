@@ -555,9 +555,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     // The verification's own lines end the block: the signature follows the paragraphs, as it does in the affidavit.
     // A block that prints no paragraph keeps nothing but what the template holds.
-    // A pleading is verified by the party and holds no affidavit, so nobody signs it as a deponent.
-    const close = sectionId === null || (sectionId === 'verification' && !sectionDefs.has('affidavit')) ? undefined
-      : SECTION_LINES[sectionId]?.close;
+    // Any document type whose verification is sworn closes it with the deponent's signature line; an unsworn
+    // verification is the party's own and nobody signs it as a deponent.
+    const close = sectionId === null || (sectionId === 'verification' && sectionDefs.get(sectionId)?.sworn !== true)
+      ? undefined : SECTION_LINES[sectionId]?.close;
     if (draftedCount > 0 && close !== undefined) {
       blocks.push(...partBlocks(close));
       keepSignatureTogether(blocks, lastDrafted);

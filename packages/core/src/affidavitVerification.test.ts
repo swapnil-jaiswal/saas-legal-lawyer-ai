@@ -167,6 +167,18 @@ describe('affidavit verification clauses', () => {
     expect(order.indexOf('verification_block')).toBeLessThan(order.indexOf('advocate_block'))
   })
 
+  it('prints the DEPONENT signature line after the sworn verification of a counter affidavit', () => {
+    const doc = build('counter_affidavit', matter({
+      preliminary_submissions: sec('preliminary_submissions', [['ps1', 'Invented preliminary submission.', null]]),
+      para_wise_reply: sec('para_wise_reply', [['pr1', 'Invented para-wise reply.', null]]),
+      verification: sec('verification', [['v1', 'Invented verification paragraph.', 'personal_knowledge']]),
+    }), { ps1: '1', pr1: '1', v1: '1' })
+    const texts = verificationTexts(doc)
+    expect(texts[0]).toContain('VERIFICATION')
+    expect(texts).toContain('Invented verification paragraph.')
+    expect(texts[texts.length - 1]).toBe('DEPONENT')
+  })
+
   it('prints the deponent opening and signature for application and rejoinder affidavits', () => {
     const app = build('misc_application', matter({
       application: sec('application', [['ap1', 'Invented application paragraph.', null]]),
