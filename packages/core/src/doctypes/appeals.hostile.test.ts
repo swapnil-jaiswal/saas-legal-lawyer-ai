@@ -479,8 +479,7 @@ describe('the court fee gate and the printed particulars', () => {
       expect(read.matter.fieldValues).toEqual({ court_fee: fee })
       expect(gateItem(gateOf(read.matter), 'appeal_particulars')?.status).toBe('pass')
     }
-    for (const bad of ['x', 7, [], { court_fee: 5 },
-      JSON.parse('{"__proto__":"x","court_fee":"Rs 5,000"}')]) {
+    for (const bad of ['x', 7, [], { court_fee: 5 }]) {
       const body = { ...stored, fieldValues: bad } as Record<string, unknown>
       const parsed = parseMatterBody(body)
       expect(parsed.ok, JSON.stringify(bad)).toBe(true)
@@ -488,6 +487,13 @@ describe('the court fee gate and the printed particulars', () => {
       expect(parsed.matter, JSON.stringify(bad)).not.toHaveProperty('fieldValues')
       expect(Object.getPrototypeOf(parsed.matter)).toBe(Object.prototype)
       expect(gateOf(parsed.matter).blockedBy).toContain('appeal_particulars')
+    }
+    // A guarded key is skipped on its own: the valid court fee beside it is kept.
+    const guarded = parseMatterBody({ ...stored, fieldValues: JSON.parse('{"__proto__":"x","court_fee":"Rs 5,000"}') })
+    expect(guarded.ok).toBe(true)
+    if (guarded.ok) {
+      expect(guarded.matter.fieldValues).toEqual({ court_fee: 'Rs 5,000' })
+      expect(Object.getPrototypeOf(guarded.matter)).toBe(Object.prototype)
     }
   })
 })
