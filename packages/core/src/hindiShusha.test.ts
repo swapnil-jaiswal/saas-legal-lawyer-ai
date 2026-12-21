@@ -122,7 +122,8 @@ describe('Shusha keys: letters, shift keys and matras', () => {
       ['$', 'रू'],
       ['+', 'ट्ट'],
       ['\\', '्'],
-      ['.', '।'],
+      // Changed by the Shusha review fix: a leading full stop has no preceding letter, so it stays '.'.
+      ['.', '.'],
       ['?', 'ऋ'],
       [':', 'ः'],
       ['!', 'ॐ'],

@@ -61,7 +61,9 @@ describe('Shusha full stop rule', () => {
   })
 
   it('replaces a freshly typed danda with a plain full stop on a second full stop', () => {
-    expect(shushaToUnicode('..')).toBe('.')
+    // Changed by the Shusha review fix: a leading full stop with no preceding letter stays plain,
+    // so '..' at the start of the field gives '..' while a second stop after a typed danda still gives '.'.
+    expect(shushaToUnicode('..')).toBe('..')
     expect(shushaToUnicode('k..')).toBe('क.')
     expect(shushaToUnicode('क..')).toBe('क.')
   })

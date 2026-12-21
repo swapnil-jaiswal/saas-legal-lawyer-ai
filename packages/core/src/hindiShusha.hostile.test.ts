@@ -53,11 +53,11 @@ describe('Shusha hostile inputs', () => {
     expect(shushaToUnicode('2026')).toBe('2026')
     expect(shushaToUnicode('0123456789')).toBe('0123456789')
     // Single punctuation keys the existing tests confirm.
-    // Changed for the shusha-keys piece: the second full stop right after a freshly typed danda
-    // replaces that danda with a plain full stop, so '..' gives '.' and not '।।'.
-    expect(shushaToUnicode('..')).toBe('.')
+    // Changed by the Shusha review fix: a leading full stop has no preceding letter, so it stays plain;
+    // the second full stop after a freshly typed danda still replaces that danda with a plain full stop.
+    expect(shushaToUnicode('..')).toBe('..')
     expect(shushaToUnicode('!!')).toBe('ॐॐ')
-    expect(shushaToUnicode('.:')).toBe('।ः')
+    expect(shushaToUnicode('.:')).toBe('.ः')
   })
 
   it('leaves already-Devanagari text as it is', () => {
@@ -99,10 +99,11 @@ describe('Shusha hostile inputs', () => {
       expect(typeof out).toBe('string')
       expect(out.length).toBeGreaterThan(0)
     }
-    // Every '-' becomes र् (existing tests confirm reph is र्), so the output keeps one र per marker.
+    // Every '-' in a pair/consonant word still returns; unchanged '-'.
     const rephOut = shushaToUnicode('kma-')
     expect(rephOut).toBe('कर्म')
-    expect(shushaToUnicode('-'.repeat(5))).toBe('र्'.repeat(5))
+    // Changed by the Shusha review fix: a '-' that never moved as a reph stays a plain hyphen.
+    expect(shushaToUnicode('-'.repeat(5))).toBe('-----')
   })
 
   it('keeps a trailing halant and an unpaired short i without losing them', () => {
