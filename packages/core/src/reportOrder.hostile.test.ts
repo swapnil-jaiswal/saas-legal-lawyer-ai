@@ -35,13 +35,13 @@ describe('orderCitationText under hostile input', () => {
     expect(orderCitationText(text)).toBe(text)
   })
 
-  it('keeps prose, brackets and punctuation between parallel citations exactly', () => {
+  // Decision (review Sol #11): only a field that is one run of parallel citations of different reports, separated by ";" "," or "=", is reordered; anything else stays exactly as typed.
+  it('leaves a field with prose, brackets and punctuation between citations exactly as typed', () => {
     const airOne = airCit()
     const sccOne = sccCit()
     const liveOne = liveCit()
     const text = `  (See ${airOne}, decided with ${sccOne}; noted in ${liveOne} at ¶ 7.)  `
-    const expected = `  (See ${sccOne}, decided with ${liveOne}; noted in ${airOne} at ¶ 7.)  `
-    expect(orderCitationText(text)).toBe(expected)
+    expect(orderCitationText(text)).toBe(text)
   })
 
   it('reorders many parallel citations and keeps every gap of punctuation', () => {
@@ -49,7 +49,7 @@ describe('orderCitationText under hostile input', () => {
       neutral(2036, 'AHC', 224293), arc(2032, 1, 678), rd(2030, 108, 345), acj(2033, 1234),
       adj(2038, 3, 210), airCit(), liveCit(), online(2031, 'SC', 456), sccCit(),
     ]
-    const separators = ['; ', ' / ', ', then ', ' — ', '; ', ' and ', ' :: ', ' | ']
+    const separators = ['; ', ', ', ' = ', ';', ' , ', ' ; ', '\n; ', ';\t']
     let text = ''
     parts.forEach((part, index) => {
       text += part
@@ -68,11 +68,13 @@ describe('orderCitationText under hostile input', () => {
     expect(orderCitationText(text)).toBe(expected)
   })
 
-  it('keeps duplicates of one report in their written order', () => {
+  it('leaves a field that repeats one report as typed, because the citations may be of different judgments', () => {
     const first = scc(2030, 1, 11)
     const second = scc(2031, 2, 22)
     const text = `${airCit()} || ${second} || ${liveCit()} || ${first}`
-    expect(orderCitationText(text)).toBe(`${second} || ${first} || ${liveCit()} || ${airCit()}`)
+    expect(orderCitationText(text)).toBe(text)
+    const semi = `${airCit()}; ${second}; ${first}`
+    expect(orderCitationText(semi)).toBe(semi)
   })
 
   it('leaves unknown reporters in place while ordering known reports around them', () => {
@@ -84,41 +86,37 @@ describe('orderCitationText under hostile input', () => {
       .toBe(`Only ${unknown} and ${unknownReporter(2030, 1, 2)}.`)
   })
 
+  // Decision (review Sol #11): only a field that is one run of parallel citations of different reports, separated by ";" "," or "=", is reordered; anything else stays exactly as typed.
   it('keeps Hindi prose and emoji around citations whole and advances over every code point', () => {
     const text = `🙏🏻 न्यायालय ने ${airCit()} और ⚖️👩‍⚖️ ${sccCit()} पर भरोसा किया 😀।`
-    expect(orderCitationText(text)).toBe(`🙏🏻 न्यायालय ने ${sccCit()} और ⚖️👩‍⚖️ ${airCit()} पर भरोसा किया 😀।`)
+    expect(orderCitationText(text)).toBe(text)   // Hindi and emoji prose between citations: nothing moves
   })
 
-  it('orders a citation written in Hindi letters and keeps emoji and a cite marker untouched', () => {
+  it('orders a run that holds a Hindi-letter citation, and leaves emoji and a cite marker untouched', () => {
     const hindiScc = join(`(2031)`, 5, 'एस.सी.सी.', 123)
     const text = `😀 {{cite:a#p}} ने ${airCit()} और ${hindiScc} पर भरोसा किया ⚖️`
-    expect(orderCitationText(text)).toBe(`😀 {{cite:a#p}} ने ${hindiScc} और ${airCit()} पर भरोसा किया ⚖️`)
+    expect(orderCitationText(text)).toBe(text)
+    expect(orderCitationText(`${airCit()}; ${hindiScc}`)).toBe(`${hindiScc}; ${airCit()}`)
+    expect(orderCitationText(`${airCit()} = ${hindiScc} 😀`)).toBe(`${airCit()} = ${hindiScc} 😀`)
     const inMarker = `{{cite:a#p 😀}} ${airCit()} ; ${sccCit()}`
-    expect(orderCitationText(inMarker)).toBe(`{{cite:a#p 😀}} ${sccCit()} ; ${airCit()}`)
+    expect(orderCitationText(inMarker)).toBe(inMarker)
   })
 
-  it('handles a very long text with many citations without losing text around them', () => {
+  it('leaves a very long text with prose and many citations exactly as typed', () => {
     const filler = 'काल्पनिक वाक्य 😀 '.repeat(400)
     const citations: string[] = []
-    const sccList: string[] = []
-    const airList: string[] = []
     for (let n = 0; n < 60; n += 1) {
       if (n % 2 === 0) {
         const cit = air(2032, 'SC', 597 + n)
         citations.push(cit)
-        airList.push(cit)
       } else {
         const cit = scc(2031, 5, 123 + n)
         citations.push(cit)
-        sccList.push(cit)
       }
     }
     const body = citations.map((cit) => `«${cit}»`).join(' ')
-    const expectedBody = [...sccList, ...airList].map((cit) => `«${cit}»`).join(' ')
-    const out = orderCitationText(`${filler}${body}${filler}`)
-    expect(out).toBe(`${filler}${expectedBody}${filler}`)
-    expect(out.startsWith(filler)).toBe(true)
-    expect(out.endsWith(filler)).toBe(true)
+    const source = `${filler}${body}${filler}`
+    expect(orderCitationText(source)).toBe(source)
   })
 
   it('follows a malformed saved order the same way as the default order', () => {
@@ -130,9 +128,53 @@ describe('orderCitationText under hostile input', () => {
   })
 
   it('follows a saved order that misses reports or repeats names', () => {
-    const text = `${airCit()} — ${liveCit()} — ${sccCit()}`
+    const text = `${airCit()} ; ${liveCit()} ; ${sccCit()}`
     const partial: CitationReport[] = ['LiveLaw', 'LiveLaw', 'ZZ' as unknown as CitationReport]
-    expect(orderCitationText(text, partial)).toBe(`${liveCit()} — ${sccCit()} — ${airCit()}`)
+    expect(orderCitationText(text, partial)).toBe(`${liveCit()} ; ${sccCit()} ; ${airCit()}`)
+  })
+})
+
+describe('orderCitationText never moves a citation onto other prose (review Sol #11)', () => {
+  const air2 = (): string => air(2040, 'SC', 11)
+  it('leaves "Follow ... distinguish ..." annotations on their own cases', () => {
+    const text = `Follow ${airCit()}; distinguish ${sccCit()}`
+    expect(orderCitationText(text)).toBe(text)
+    const names = `A v B, ${airCit()}; C v D, ${sccCit()}`
+    expect(orderCitationText(names)).toBe(names)
+  })
+  it('leaves qualifications and parentheticals as typed', () => {
+    for (const text of [
+      `${airCit()} (followed); ${sccCit()} (distinguished)`,
+      `${airCit()}; ${sccCit()} (overruled on another point)`,
+      `(per curiam) ${airCit()}; ${sccCit()}`,
+      `${airCit()}; ${sccCit()}, para 12`,
+      `${airCit()} / ${sccCit()}`,
+      `${airCit()} - ${sccCit()}`,
+      `${airCit()} and ${sccCit()}`,
+      `${airCit()} ${sccCit()}`,
+      `${airCit()};; ${sccCit()}`,
+    ]) expect(orderCitationText(text)).toBe(text)
+  })
+  it('does not touch a run that stands beside prose, and keeps every other character', () => {
+    for (const text of [
+      `सुनवाई: ${airCit()}; ${sccCit()}`,
+      `${airCit()}; ${sccCit()} 😀 पर भरोसा`,
+      `😀 ${airCit()} = ${sccCit()}`,
+      `${airCit()}; ${sccCit()}; और ${liveCit()}`,
+      `${airCit()}\n\nदूसरा मामला ${sccCit()}`,
+    ]) expect(orderCitationText(text)).toBe(text)
+  })
+  it('reorders a clean run, keeps its separators and edge spaces, and is stable on a second pass', () => {
+    const text = ` ${airCit()} = ${liveCit()}, ${sccCit()}; `
+    const once = orderCitationText(text)
+    expect(once).toBe(` ${sccCit()} = ${liveCit()}, ${airCit()}; `)
+    expect(orderCitationText(once)).toBe(once)
+    expect([...once].length).toBe([...text].length)
+    expect(orderCitationText(`${airCit()}; ${sccCit()}.`)).toBe(`${sccCit()}; ${airCit()}.`)
+  })
+  it('leaves two citations of one report alone even when other reports stand in the run', () => {
+    const text = `${airCit()}; ${air2()}; ${sccCit()}`
+    expect(orderCitationText(text)).toBe(text)
   })
 })
 

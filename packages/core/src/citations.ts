@@ -418,12 +418,29 @@ export const resolveAuthorities = (matches: CitationMatch[], list: Authority[]):
     const key = citationKey(authority.citation)
     if (key !== '' && !byCitation.has(key)) byCitation.set(key, authority.id)
   }
+  // A field may carry parallel citations of one judgment ("X; Y"): each one the field names stands for that
+  // authority too, so a citation of any one of them resolves to it. A whole-field key always comes first.
+  let byParallel: Map<string, string> | null = null   // built only when a citation is not a whole field
+  const parallelIndex = (): Map<string, string> => {
+    if (byParallel !== null) return byParallel
+    const index = new Map<string, string>()
+    for (const authority of authorityList(list)) {
+      for (const span of findCitations(authority.citation)) {
+        const spanKey = citationKey(span.text)
+        if (spanKey !== '' && !byCitation.has(spanKey) && !index.has(spanKey)) index.set(spanKey, authority.id)
+      }
+    }
+    byParallel = index
+    return index
+  }
   return matches.map((match) => {
     if (!isSpan(match)) return { match, authorityId: null }
     const key = citationKey(match.text)
     if (key === '') return { match, authorityId: null }
     const exact = byCitation.get(key)
     if (exact !== undefined) return { match, authorityId: exact }
+    const parallel = parallelIndex().get(key)
+    if (parallel !== undefined) return { match, authorityId: parallel }
     // A draft may cite the short form of an entry that carries a longer reported citation.
     for (const [listed, id] of byCitation) {
       if (listed.length > key.length && wholeWordAt(listed, key)) return { match, authorityId: id }
@@ -503,8 +520,9 @@ export interface DownloadGate { allowed: boolean; blocking: { key: string; reaso
 
 const REMOVED = '[citation removed]'
 
-// One canonical spelling, so that a citation written in two ways compares equal.
-export const normalizeCitation = (c: string): string => {
+// One canonical spelling, so that a citation written in two ways compares equal. `rewriteReports` is off only for the
+// older rule (legacyNormalizeCitation), kept so that a self-check saved under it still reads as current.
+const normalizeWith = (c: string, rewriteReports: boolean): string => {
   if (typeof c !== 'string') return ''
   let text = c.normalize('NFC')
   text = foldHindiReporters(text)
@@ -512,8 +530,8 @@ export const normalizeCitation = (c: string): string => {
   text = text.replace(/[\u2010-\u2015\u2212\u2043]/g, '-')
   text = text.replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D]/g, '"')
   text = text.replace(/\s+/g, ' ').trim()
-  text = text.replace(/\blivelaw\b/gi, 'LiveLaw')
-  text = text.replace(NEUTRAL_CANONICAL, (_all, year: string, court: string, _sep1: string | undefined,
+  if (rewriteReports) text = text.replace(/\blivelaw\b/gi, 'LiveLaw')
+  if (rewriteReports) text = text.replace(NEUTRAL_CANONICAL, (_all, year: string, court: string, _sep1: string | undefined,
     bench1: string | undefined, number: string, _sep2: string | undefined, bench2: string | undefined) =>
     `${year}:${court.toUpperCase()}${bench1 === undefined ? '' : `-${bench1.toUpperCase()}`}:${number}`
     + `${bench2 === undefined ? '' : `-${bench2.toUpperCase()}`}`)
@@ -529,6 +547,11 @@ export const normalizeCitation = (c: string): string => {
   text = text.replace(/(^|[\s(])([a-z]{2,6})(?=$|[\s),;:])/g, (_all, before: string, word: string) => `${before}${word.toUpperCase()}`)
   return text
 }
+
+export const normalizeCitation = (c: string): string => normalizeWith(c, true)
+
+/** The spelling rule before lower-case LiveLaw and spaced or lower-case neutral citations were rewritten. */
+export const legacyNormalizeCitation = (c: string): string => normalizeWith(c, false)
 
 // For comparing only: neither capitals nor the dots of an abbreviation make another citation, so SCC OnLine and SCC
 // ONLINE are one reporter and so are A.I.R., A. I. R. and AIR, or All. and All. Letters are joined across a space only
