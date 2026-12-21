@@ -108,6 +108,11 @@ describe('AdvocateTable: order and filters', () => {
 });
 
 describe('AdvocateTable: helpers', () => {
+  it('says seconds when dictation is the nearest limit', () => {
+    render(<AdvocateTable rows={[row(('amy' + '@' + 'example.com'), { dictation: [600, 1800] })]} onSelect={() => undefined} />);
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('Dictation 600 of 1800 s');
+  });
+
   it('picks the limit closest to its ceiling, and a zero limit is at the limit', () => {
     expect(nearestLimit(row(('a' + '@' + 'example.com'), { drafts: [1, 5], dictation: [1800, 1800] }).counts)).toEqual({
       kind: 'dictationSeconds',

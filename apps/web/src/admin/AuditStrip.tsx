@@ -2,6 +2,7 @@
 import type { FC } from 'react';
 import type { AuditRow } from '@arzi/core/apiAdmin';
 import { toIndiaTime } from '@arzi/core/indiaTime';
+import { extraText } from './adminAct';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
@@ -21,7 +22,7 @@ const describe = (row: AuditRow): string => {
   const who = row.email ?? '';
   switch (row.action) {
     case 'give-bonus':
-      return `gave ${row.amount ?? 0} ${row.kind ?? 'bonus'} to ${who}`;
+      return `gave ${row.kind === null ? `${row.amount ?? 0} bonus` : extraText(row.kind, row.amount ?? 0)} to ${who}`;
     case 'pause':
       return `${row.paused === true ? 'paused' : 'resumed'} ${row.service ?? ''}`;
     case 'allow-add':

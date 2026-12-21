@@ -4,7 +4,7 @@ import { useMemo, type FC } from 'react';
 import type {
   AdminService, AdvocateCounts, AdvocateRefusals, AdvocateRow, BonusKind, RefusedBy,
 } from '@arzi/core/apiAdmin';
-import { formatCount, kindLabel, refusalLabel } from './adminAct';
+import { formatCount, kindLabel, refusalLabel, unitSuffix } from './adminAct';
 
 export interface AdvocateTableProps {
   rows: readonly AdvocateRow[];
@@ -78,7 +78,7 @@ export const filterAdvocates = (rows: readonly AdvocateRow[], query: string, blo
 };
 
 const limitText = (near: NearestLimit): string =>
-  `${kindLabel(near.kind)} ${formatCount(near.kind, near.used)} of ${formatCount(near.kind, near.limit)}`;
+  `${kindLabel(near.kind)} ${formatCount(near.kind, near.used)} of ${formatCount(near.kind, near.limit)}${unitSuffix(near.kind)}`;
 
 export const AdvocateTable: FC<AdvocateTableProps> = ({
   rows,

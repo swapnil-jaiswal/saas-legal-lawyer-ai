@@ -15,7 +15,7 @@ const NOW = Date.UTC(2026, 11, 19, 10, 15);
 const overview = {
   refreshedAtMs: NOW,
   meters: {
-    drafting: { used: 3, ceiling: 20 },
+    drafting: { used: 3_000_000, ceiling: 20_000_000 },
     ik: { used: 1_500_000, ceiling: 20_000_000 },
     dictation: { used: 300, ceiling: 12_000 },
   },
@@ -110,7 +110,7 @@ const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
   await signInAdminAndWaitForOverview(page);
   if (overviewStatus === 200) {
     await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
-    await expect(page.getByText('3 of 20 drafts this month')).toBeVisible();
+    await expect(page.getByText('$3.00 of $20.00 this month')).toBeVisible();
   }
 };
 
