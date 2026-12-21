@@ -85,4 +85,22 @@ describe('docxXml margin override', () => {
     expect([...plain.keys()]).toEqual([...explicit.keys()]);
     for (const [name, xml] of plain) expect(explicit.get(name)).toBe(xml);
   });
+  // Review n21 finding 5 (Sol): the writer is the last gate. Margins that leave less than the minimum text room on
+  // the paper never reach pgMar; the template's own margins are written instead and the grid follows them.
+  it('ignores a document margin that leaves too little text width and writes the template margins', () => {
+    const t = template();
+    // 76.2 mm on both sides of a 203 mm page leaves 50.6 mm, below the 60 mm minimum.
+    const parts = buildDocxParts(doc({ topMm: 31, bottomMm: 22, leftMm: 76.2, rightMm: 76.2 }), t);
+    expect(pgMar(parts)).toBe(`<w:pgMar w:top="${tw(31)}" w:right="${tw(19)}" w:bottom="${tw(22)}" w:left="${tw(37.5)}"`
+      + ` w:header="${tw(11)}" w:footer="${tw(9)}" w:gutter="0"/>`);
+    expect(gridTotal(parts)).toBe(tw(203) - tw(37.5) - tw(19));
+  });
+
+  it('ignores a document margin that leaves too little text height or is not a usable number', () => {
+    const t = template();
+    const plain = pgMar(buildDocxParts(doc(), t));
+    expect(pgMar(buildDocxParts(doc({ topMm: 100, bottomMm: 100, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
+    expect(pgMar(buildDocxParts(doc({ topMm: Number.NaN, bottomMm: 22, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
+    expect(pgMar(buildDocxParts(doc({ topMm: -5, bottomMm: 22, leftMm: 37.5, rightMm: 19 }), t))).toBe(plain);
+  });
 });

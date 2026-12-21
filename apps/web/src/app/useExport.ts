@@ -15,7 +15,7 @@ import { checkAnnexures } from '@arzi/core/annexures';
 import { definitionFor, printsIndex } from '@arzi/core/buildDocument';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { applyPageValues } from '@arzi/core/pageSettings';
-import { applyMarginOverride, defaultMarginInches, marginRoomProblem, overrideToMm, readMarginOverride } from '@arzi/core/margins';
+import { applyMarginOverride, defaultMarginInches, marginRoomProblem, readMarginOverride } from '@arzi/core/margins';
 import type { MarginOverride } from '@arzi/core/margins';
 import { paperChoicesOf, paperTemplate } from '@arzi/core/paperChoices';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
@@ -201,6 +201,13 @@ export const useExport = (o: ExportOptions): ExportState => {
     return { ...laid, overrideDropped, template: applyStayTitleOverride(withPaper, readStayTitleOverride(matter)) };
   }, [laid, matter, marginOverride, marginDefaults]);
   const printed = applied?.template ?? null;
+  // The margins of the template the file prints with, in mm, for the build; null when there is no accepted override.
+  // Read from the effective template, so the sides that kept their exact millimetres are not re-converted from inches.
+  const effectiveMargins = useMemo(() => {
+    if (applied === null || marginOverride === null || applied.overrideDropped) return null;
+    const m = applied.template.margins;
+    return { topMm: m.topMm, bottomMm: m.bottomMm, leftMm: m.leftMm, rightMm: m.rightMm };
+  }, [applied, marginOverride]);
   const printedPaper = applied?.paperSize ?? paperSize;
   const dropped = applied?.dropped ?? [];
   const ownPaper = pageValues.paper;
@@ -305,8 +312,10 @@ export const useExport = (o: ExportOptions): ExportState => {
         },
         now: at,
         newId,
-        // Present only when the advocate set a margin override, so a file without one builds exactly as before.
-        ...(marginOverride === null ? {} : { margins: overrideToMm(marginOverride) }),
+        // Present only when the advocate's override was accepted (not dropped for lack of room), and then exactly the
+        // margins of the effective template: the gate, the preview and the writer all read one accepted result. A file
+        // without an accepted override builds exactly as before.
+        ...(effectiveMargins === null ? {} : { margins: effectiveMargins }),
       },
       fileName: exportFileName(title, documentId, indiaDay(at)),
     };
@@ -328,7 +337,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       setBusy(false);
     });
   }, [steps, printed, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback,
-    printedPaper, title, labels, now, newId, message, buildFailed, selfCheckedCitations, marginOverride]);
+    printedPaper, title, labels, now, newId, message, buildFailed, selfCheckedCitations, effectiveMargins]);
 
   return {
     documentId,
