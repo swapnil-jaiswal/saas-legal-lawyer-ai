@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FC } from 'react';
 import { formatIst } from './adminAct';
 import './MoreRequests.css';
+import { focusIsFree } from './CapsForm';
 
 export interface MoreRequestRow {
   email: string;
@@ -83,6 +84,8 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
     const pending = pendingRef.current;
     if (pending === null) return;
     pendingRef.current = null;
+    // If the admin has moved on while the answer was sent, leave the keyboard where they put it.
+    if (!focusIsFree(sectionRef.current)) return;
     const rowIndex = rows.findIndex((row) => row.email === pending.email);
     const unreadableIndex = unreadable.indexOf(pending.email);
     // Still there (kept by the relay): its own first button. Gone: the row that took its place, else the one before.

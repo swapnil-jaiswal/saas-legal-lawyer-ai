@@ -8,6 +8,12 @@
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import './CapsForm.css';
 
+/** True when nothing else on the page holds the keyboard: focus is on the body, nowhere, or inside `own`. */
+export function focusIsFree(own: Element | null): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || (own !== null && own.contains(active));
+}
+
 export interface CapsValues {
   perDocumentMicroUsd: number;
   perHourMicroUsd: number;
@@ -249,6 +255,8 @@ export const CapsForm: FC<CapsFormProps> = ({
     hadDialog.current = false;
     const afterSave = savedRef.current;
     savedRef.current = false;
+    // The admin may have moved on while the save ran (into the note, say): never take the keyboard back from them.
+    if (!focusIsFree(formRef.current)) return;
     if (!afterSave && saveRef.current !== null && !saveRef.current.disabled) {
       saveRef.current.focus();
       return;
