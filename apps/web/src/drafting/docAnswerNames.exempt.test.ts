@@ -12,7 +12,6 @@ const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorva
 const REGISTER_NAMES = ['Zorvan Quillfeather'];
 const REGISTER = { entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] };
 const def = definitionFor(DOC);
-const AT = '2026-12-21T10:00:00.000Z';
 const answersOf = (text: string): DocAnswers => ({ legal_representatives: text });
 const matterOf = (answers: DocAnswers): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
@@ -32,10 +31,6 @@ const expectHidden = (text: string, pattern: RegExp): void => {
   expect(sentText(text), text).not.toMatch(pattern);
   expect(restored(text), text).toBe(text);
   expect(sentText(text), text).toMatch(/\[\[PARTY_\d+\]\]/);
-};
-const expectClear = (text: string): void => {
-  expect(sentText(text), text).toBe(text);
-  expect(namesIn(text).join('|'), text).not.toMatch(/\[\[PARTY_/);
 };
 
 describe('a legal word beside or near a person name does not exempt the name', () => {

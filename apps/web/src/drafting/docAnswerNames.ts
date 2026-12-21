@@ -33,12 +33,13 @@ const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
   wakf waqf worship temples mosques endowment guardians guardianship adoption minority
   maintenance dowry prohibition prevention suppression corruption money laundering unlawful activities
   arms narcotic drugs psychotropic substances electricity regulatory
-  securities securitisation banking financial commercial maritime shipping admiralty
+  securities exchange securitisation banking financial commercial maritime shipping admiralty
   telegraph telecom telecommunications intermediaries digital data cyber
   income tax taxes customs excise service services value added direct indirect
   lok adalat nyayalaya green vigilance competition disaster management
   unique identification tribunal tribunals forum forums commission commissions
   board boards council councils authority authorities statute statutes enactment enactments ordinance ordinances
+  judicial judiciary
   bill bills constitution constitutional writ writs petition petitions appeal appeals revision revisions
   review reviews jurisdiction jurisdictions decree decrees execution injunction injunctions suit suits
   plaint plaints affidavit affidavits witness witnesses oath oaths summons warrant warrants
