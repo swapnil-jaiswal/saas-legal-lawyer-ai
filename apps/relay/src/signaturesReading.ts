@@ -27,7 +27,7 @@ import type { AccountId } from './signatures'
 export interface DocReservation { id: string; account: AccountId; month: MonthKey; microUsd: number; docId: string;
   purpose: DocPurpose; period?: number; paper?: PaperKey }
 export type DocPurpose = 'read' | 'followup'
-export interface DocNeed { docId: string; purpose: DocPurpose; maxCostMicroUsd: number }
+export interface DocNeed { docId: string; purpose: DocPurpose; maxCostMicroUsd: number; paper?: PaperKey }
 export type DocClaimResult =
   | { ok: true; reservation: DocReservation; countsNew: boolean; followUpsUsed: number; record: UsageRecord }
   // document_used_up: the document's own calls are used up (its parts, the join and its attempts), which the words of
@@ -36,9 +36,9 @@ export type DocClaimResult =
   | { ok: false; reason: 'quota_exceeded' | 'spend_ceiling_reached' | 'follow_up_limit' | 'document_used_up' | 'service_paused';
       followUpsUsed: number; record: UsageRecord }
 export type DocLedgerOp =
-  | { op: 'claimDoc'; account: AccountId; month: MonthKey; need: DocNeed; limits: Limits; reservationId: string }
-  | { op: 'settleDoc'; reservation: DocReservation; actualMicroUsd: number; failed?: 'failed' }
-  | { op: 'releaseDoc'; reservation: DocReservation }
+  | { op: 'claimDoc'; account: AccountId; month: MonthKey; need: DocNeed; limits: Limits; reservationId: string; nowMs?: number }
+  | { op: 'settleDoc'; reservation: DocReservation; actualMicroUsd: number; failed?: 'failed'; nowMs?: number }
+  | { op: 'releaseDoc'; reservation: DocReservation; nowMs?: number }
 export interface DocLedgerResults { claimDoc: DocClaimResult; settleDoc: null; releaseDoc: null }
 export type DocLedgerKeys = (op: DocLedgerOp) => string[]                                  // ledgerDoc.ts
 export type ApplyDocLedgerOp = <O extends DocLedgerOp>(values: ReadonlyMap<string, unknown>, op: O)

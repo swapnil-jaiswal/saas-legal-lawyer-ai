@@ -136,7 +136,7 @@ describe('handleModel: claim and call', () => {
   it.each(Object.keys(bodies) as ModelRequest['task'][])('%s makes exactly one draft claim for the matter at the estimate', async (task) => {
     const s = setup(); await run(s, bodies[task])
     expect(s.ledger.claim).toHaveBeenCalledTimes(1)
-    expect(s.ledger.claim).toHaveBeenCalledWith(ACCOUNT, MONTH, { kind: 'draft', matterId: MATTER, maxCostMicroUsd: 5000 }, limits)
+    expect(s.ledger.claim).toHaveBeenCalledWith(ACCOUNT, MONTH, { kind: 'draft', matterId: MATTER, maxCostMicroUsd: 5000, paper: 'petition' }, limits)
     expect(s.deps.callAnthropic).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(s.ledger.claim.mock.calls)).not.toContain(INPUT)
   })

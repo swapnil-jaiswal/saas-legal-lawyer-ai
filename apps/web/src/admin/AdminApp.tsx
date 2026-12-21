@@ -6,8 +6,9 @@ import type { FC } from 'react';
 import type { AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
 import type { AdminAnnouncementStored, ErrorDay } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminLimits';
-import type { AdminAppLaterProps } from '../contractAdminLater';
-import type { AdminAppProps } from '../contractAdmin';
+import type { AdminSpendResponse } from '@arzi/core/period';
+import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
+import type { AdminAppProps, AdminCall } from '../contractAdmin';
 import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
@@ -18,6 +19,11 @@ import { PauseAll } from './PauseAll';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
 import { dollars } from './adminAct';
+import { SpendChart } from './SpendChart';
+import { SpendTable } from './SpendTable';
+import {
+  spendChartData, spendIsEmpty, spendTableData, type SpendChartProps, type SpendTableProps,
+} from './spendRows';
 import {
   AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
@@ -71,6 +77,19 @@ const limitRefusedText = (code: string, status: number): string => {
 
 type View = 'overview' | 'audit';
 
+/** The 'spend' read (PLAN3 piece A9) is an optional method of the later client; typed here until its contract does. */
+type SpendRead = () => Promise<AdminCall<AdminSpendResponse>>;
+const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | undefined => {
+  if (laterClient === undefined) return undefined;
+  const spend = (laterClient as AdminLaterClient & { spend?: SpendRead }).spend;
+  return typeof spend === 'function' ? () => spend.call(laterClient) : undefined;
+};
+
+// SpendTable and SpendChart (piece A8) are built with the props agreed in the brief; the placeholder stubs in this
+// branch still carry an older signature, so the page calls them through the agreed prop types.
+const SpendTableView = SpendTable as unknown as FC<SpendTableProps>;
+const SpendChartView = SpendChart as unknown as FC<SpendChartProps>;
+
 /** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
 export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
 
@@ -95,6 +114,14 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [limitBusy, setLimitBusy] = useState(false);
   // Bumped on every successful overview read, so a stale failure box (and its Retry) clears after a Refresh.
   const [reloadSeq, setReloadSeq] = useState(0);
+  // PLAN3 A9: the Spending section is closed at first; its answer is read only when it is opened (and again on
+  // Refresh while it is open) and kept while the section is closed. A failed read stays inside the section.
+  const [spendOpen, setSpendOpen] = useState(false);
+  const [spend, setSpend] = useState<AdminSpendResponse | null>(null);
+  const [spendLoading, setSpendLoading] = useState(false);
+  const [spendError, setSpendError] = useState<string | null>(null);
+  const spendSeq = useRef(0);
+  const spendRead = spendReadOf(laterClient);
   const goneRef = useRef(false);
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
   // keyed by the change, and are dropped only when the admin presses Refresh and that overview read succeeds. A
@@ -160,6 +187,36 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   useEffect(() => {
     void loadErrors();
   }, [loadErrors]);
+
+  const loadSpend = useCallback(async (): Promise<void> => {
+    const read = spendReadOf(laterClient);
+    if (read === undefined) return;
+    spendSeq.current += 1;
+    const seq = spendSeq.current;
+    setSpendLoading(true);
+    setSpendError(null);
+    const answer = await read();
+    if (seq !== spendSeq.current || goneRef.current) return;
+    setSpendLoading(false);
+    if (answer.ok) {
+      setSpend(answer.value);
+      return;
+    }
+    // A failed Spending read never closes the page and never hides the rest: the failure shows in this section
+    // only, with Try again; the earlier figures (if any) stay on screen.
+    setSpendError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
+      : answer.kind === 'gone' ? 'The spending figures could not be read. Try again.'
+        : 'Could not reach the relay. Try again.');
+  }, [laterClient, goneRef]);
+
+  const toggleSpend = useCallback((): void => {
+    if (spendOpen) {
+      setSpendOpen(false);
+      return;
+    }
+    setSpendOpen(true);
+    void loadSpend();
+  }, [spendOpen, loadSpend]);
 
   const openAudit = useCallback(async (cursor?: string): Promise<void> => {
     setAuditLoading(true);
@@ -362,7 +419,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
         </span>
         <div className="admin-bar__actions">
-          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); }} disabled={loading}>Refresh</button>
+          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
           <button type="button" className="admin-btn" onClick={() => { setView('overview'); void openAudit(); }}>Audit</button>
           <button type="button" className="admin-btn" onClick={onSignOut}>Sign out</button>
         </div>
@@ -416,6 +473,41 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
             {renderAdvocates !== undefined ? (
               <section className="admin-section" aria-label="Advocates">
                 {renderAdvocates({ rows: overview.advocates, reload: () => { void load(); } })}
+              </section>
+            ) : null}
+            {spendRead !== undefined ? (
+              <section className="admin-section admin-spend" aria-label="Spending">
+                <div className="admin-section__head">
+                  <h2 className="admin-section__title">Spending</h2>
+                  <button type="button" className="admin-btn" aria-expanded={spendOpen} onClick={toggleSpend}>
+                    {spendOpen ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                {spendOpen ? (
+                  <div className="admin-spend__body">
+                    {spendError !== null ? (
+                      <div className="admin-failure" role="alert">
+                        <p className="admin-failure__text">{spendError}</p>
+                        <button type="button" className="admin-btn" onClick={() => { void loadSpend(); }}>Try again</button>
+                      </div>
+                    ) : null}
+                    {spendLoading && spend === null ? <p className="admin-quiet" role="status">Loading…</p> : null}
+                    {spend !== null ? (
+                      spendIsEmpty(spend) ? (
+                        <p className="admin-quiet">No spending recorded this month.</p>
+                      ) : (
+                        <>
+                          <div className="admin-spend__table">
+                            <SpendTableView {...spendTableData(spend)} />
+                          </div>
+                          <div className="admin-spend__chart">
+                            <SpendChartView {...spendChartData(spend)} />
+                          </div>
+                        </>
+                      )
+                    ) : null}
+                  </div>
+                ) : null}
               </section>
             ) : null}
             {laterClient !== undefined ? (

@@ -107,10 +107,11 @@ export type CreateDoLedger = (ns: DurableObjectNamespace) => UsageLedger;  // le
 // implementation's choice; tests only go through ledgerKeys and applyLedgerOp.
 export type LedgerOp =
   | { op: 'getUsage'; account: AccountId; month: MonthKey }
-  | { op: 'claim'; account: AccountId; month: MonthKey; need: UsageNeed; limits: Limits; reservationId: string }
-  | { op: 'claimIk'; account: AccountId; month: MonthKey; microUsd: number; limits: Limits; reservationId: string }
-  | { op: 'settle'; reservation: Reservation; actualMicroUsd: number; failed?: 'failed' }
-  | { op: 'release'; reservation: Reservation }
+  | { op: 'claim'; account: AccountId; month: MonthKey; need: UsageNeed; limits: Limits; reservationId: string; nowMs?: number }
+  | { op: 'claimIk'; account: AccountId; month: MonthKey; microUsd: number; limits: Limits; reservationId: string; nowMs?: number }
+  // nowMs: stamped by the Durable Object on every op (a caller's own value is replaced).
+  | { op: 'settle'; reservation: Reservation; actualMicroUsd: number; failed?: 'failed'; nowMs?: number }
+  | { op: 'release'; reservation: Reservation; nowMs?: number }
   | { op: 'totalSpend'; month: MonthKey };
 export interface LedgerResults { getUsage: UsageRecord; claim: ClaimResult; claimIk: IkClaimResult; settle: null; release: null;
   totalSpend: number }
