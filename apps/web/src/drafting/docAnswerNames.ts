@@ -149,7 +149,13 @@ export const requestFreeTexts = (request: unknown): string[] => {
   return out.filter((text) => text.trim() !== '');
 };
 
-const hiddenMapWith = (map: MaskMap, texts: readonly string[], suitNumber?: string): MaskMap => {
+// The app's own random codes, which a drafted text carries inside its citation markers. The digits of one can look
+// like a phone or an identity number; hiding them would change the code everywhere in the request, and the citation
+// the model writes back would then point at nothing and be removed.
+const APP_CODE = /(?<![0-9a-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-z])/giu;
+
+const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: string): MaskMap => {
+  const texts = sentTexts.map((text) => text.replace(APP_CODE, ' '));
   const held = new Set(map.entries.map((entry) => entry.original.trim()));
   const add: string[] = [];
   const remember = (text: string): void => {
