@@ -532,9 +532,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(NO_REGISTER));
       return;
     }
-    const mapForType = chosenDocType ?? basedOn.docTypeId;
-    const personalMap = mapForType !== undefined && !V1_DOC_TYPES.includes(mapForType)
-      ? withDocAnswerHidden(map, definition, basedOn.docAnswers, basedOn.facts) : map;
+    const personalMap = withDocAnswerHidden(map, definition, basedOn.docAnswers, basedOn.facts, basedOn.interview);
     let request: ReturnType<typeof requestOf>;
     try {
       request = requestOf(basedOn, sectionId, instruction);
@@ -610,8 +608,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     const sendType = chosenDocType ?? currentMatter.docTypeId;
-    const personalMap = sendType !== undefined && !V1_DOC_TYPES.includes(sendType)
-      ? withDocAnswerHidden(map, definitionFor(sendType), currentMatter.docAnswers, currentMatter.facts) : map;
+    const personalMap = withDocAnswerHidden(map, definitionFor(sendType ?? 'petition'),
+      currentMatter.docAnswers, currentMatter.facts, currentMatter.interview);
     let request;
     try {
       request = requestOf(currentMatter, sending.sectionId, sending.instruction);
