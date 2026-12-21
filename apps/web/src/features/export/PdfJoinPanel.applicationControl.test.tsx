@@ -39,12 +39,22 @@ function setup(options: { annexures?: Annexure[]; docType?: string; document?: s
   const onAnnexureChange = vi.fn<(next: Annexure[]) => void>()
   const join = vi.fn(async (_input: JoinInput) => [{ fileName: 'joined.pdf', bytes: new Uint8Array([1, 2, 3]) }])
   const read = vi.fn(async (key: string) => facts(key))
-  render(<PdfJoinPanel t={makeT('en')} annexures={options.annexures ?? [a1, a2]}
-    settings={options.settings ?? DEFAULTS} onChange={onChange} onAnnexureChange={onAnnexureChange}
-    docType={options.docType ?? 'petition'} document={options.document}
-    draftTitle="Petition, Zorvan"
-    save={vi.fn()} read={read} join={join} device="laptop" />)
-  return { onChange, onAnnexureChange, join }
+  let annexures = options.annexures ?? [a1, a2]
+  let settings = options.settings ?? DEFAULTS
+  const panel = () => (
+    <PdfJoinPanel t={makeT('en')} annexures={annexures}
+      settings={settings} onChange={onChange} onAnnexureChange={onAnnexureChange}
+      docType={options.docType ?? 'petition'} document={options.document}
+      draftTitle="Petition, Zorvan"
+      save={vi.fn()} read={read} join={join} device="laptop" />
+  )
+  const view = render(panel())
+  const update = (next: { annexures?: Annexure[]; settings?: FilingSettings }) => {
+    if (next.annexures !== undefined) annexures = next.annexures
+    if (next.settings !== undefined) settings = next.settings
+    view.rerender(panel())
+  }
+  return { onChange, onAnnexureChange, join, update }
 }
 
 const ALL_OPTIONS = ['Main petition', 'Stay application', 'Miscellaneous application', 'Condonation of delay',
@@ -154,10 +164,12 @@ describe('PdfJoinPanel, filed with', () => {
     cleanup()
   })
 
-  it('defaults the main document to stay but an unset annexure to the main petition when switched to the stay document', async () => {
-    // The stay document is the stay application's own document. An annexure with no application of its own is the
-    // main petition: the select shows Main petition and the plan files the part with the main petition, not stay.
-    const { join } = setup({
+  it('defaults the main document to stay but blocks Make while an unset annexure would be an annexure-only PDF, then makes it after assignment', async () => {
+    // Decision: the stay document is the stay application's own document. An annexure with no application of its own
+    // is the main petition: the select shows Main petition and the plan files the part with the main petition, not
+    // stay. In one-PDF-per-application mode that is a packet of annexures alone, so Make is blocked until the
+    // annexure is assigned to an application that has a paper.
+    const { join, onAnnexureChange, update } = setup({
       annexures: [a1],
       docType: 'petition',
       document: 'stay',
@@ -172,11 +184,22 @@ describe('PdfJoinPanel, filed with', () => {
     expect(Array.from(annexure.options).map((option) => option.textContent)).toEqual(ALL_OPTIONS)
     await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'), file('stay.pdf'))
     await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'), file('a1.pdf'))
+    const make = screen.getByRole('button', { name: 'Make the PDF' })
+    await waitFor(() => expect(make).toBeDisabled())
+    const reason = pdfJoinWords['pdf_join.no_principal_paper']!.en.replace('{list}', 'Annexure A-1 Notice')
+    expect(screen.getByText(reason)).toBeTruthy()
+    await userEvent.click(make)
+    expect(join).not.toHaveBeenCalled()
+    // Assigning the annexure to the stay application, whose main document is the stay paper, clears the block.
+    await userEvent.selectOptions(annexure, 'stay')
+    const assigned = onAnnexureChange.mock.calls.at(-1)![0]
+    update({ annexures: assigned })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make the PDF' })).not.toBeDisabled())
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     const input = join.mock.calls[0]![0] as JoinInput
-    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'main']])
+    // The original result keeps the main document first and the annexure second; its application is now stay.
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'stay']])
     cleanup()
   })
 

@@ -149,16 +149,66 @@ describe('planFiling, principal papers and the packet of each application', () =
     expect(plan.withoutPaper).toEqual([])
   })
 
-  it('keeps interleaved annexures in the index order even when packets share the flat file', () => {
+  // Decision: packets stay contiguous in one joined PDF. The main document is first, then each packet as a whole in
+  // the shared annexure order, packets in the order their first annexure is filed. This test added by 4c963213
+  // expected interleaving (main, a1, principal, a2, a3); that was the bug, now changed to contiguous packets.
+  it('keeps packets contiguous in the shared order inside each packet even when annexures alternate across packets', () => {
     const three = [annexure('a1', 'A-1', 'One'), annexure('a2', 'A-2', 'Two'), annexure('a3', 'A-3', 'Three')]
     const plan = planFiling([
       main(2, 10), paper('condonation_application', 1, 10),
       file('a1', 1, 10, 'main'), file('a2', 1, 10, 'condonation_application'), file('a3', 1, 10, 'main'),
     ], three, { ...DEFAULTS, order: ['a1', 'a2', 'a3'] }, 'first_appeal')
     expect(plan.rows.filter((row) => row.kind === 'annexure').map((row) => row.annexureId))
-      .toEqual(['a1', 'a2', 'a3'])
+      .toEqual(['a1', 'a3', 'a2'])
     expect(plan.rows.map((row) => row.key))
-      .toEqual(['main', 'a1', 'principal:condonation_application', 'a2', 'a3'])
+      .toEqual(['main', 'a1', 'a3', 'principal:condonation_application', 'a2'])
+  })
+
+  it('keeps three alternating application packets contiguous with correct pages and bookmarks', () => {
+    const list = [annexure('a1', 'A-1', 'One'), annexure('a2', 'A-2', 'Two'), annexure('a3', 'A-3', 'Three'),
+      annexure('a4', 'A-4', 'Four'), annexure('a5', 'A-5', 'Five')]
+    const plan = planFiling([
+      main(2, 10), paper('stay', 3, 10), paper('condonation_application', 1, 10),
+      file('a1', 2, 10, 'main'), file('a2', 1, 10, 'stay'), file('a3', 1, 10, 'condonation_application'),
+      file('a4', 1, 10, 'main'), file('a5', 2, 10, 'stay'),
+    ], list, { ...DEFAULTS, order: ['a1', 'a2', 'a3', 'a4', 'a5'] })
+    expect(plan.rows.map((row) => row.key)).toEqual([
+      'main', 'a1', 'a4',
+      'principal:stay', 'a2', 'a5',
+      'principal:condonation_application', 'a3',
+    ])
+    expect(plan.rows.map((row) => [row.key, row.firstPage])).toEqual([
+      ['main', 1], ['a1', 3], ['a4', 5], ['principal:stay', 6], ['a2', 9], ['a5', 10],
+      ['principal:condonation_application', 12], ['a3', 13],
+    ])
+    expect(bookmarksOf(plan).map((mark) => [mark.title, mark.page])).toEqual([
+      ['Petition file', 1], ['A-1 Paper a1', 3], ['A-4 Paper a4', 5], ['stay paper', 6], ['A-2 Paper a2', 9],
+      ['A-5 Paper a5', 10], ['condonation_application paper', 12], ['A-3 Paper a3', 13],
+    ])
+    const outputs = planApplicationOutputs(plan)
+    expect(outputs.map((output) => output.rows.map((row) => row.key))).toEqual([
+      ['main', 'a1', 'a4'], ['principal:stay', 'a2', 'a5'], ['principal:condonation_application', 'a3'],
+    ])
+  })
+
+  it('keeps the ticked impugned order first among annexures and its appeal packet contiguous', () => {
+    const appealList = [
+      annexure('a1', 'A-1', 'First'), annexure('a2', 'A-2', 'Impugned order', 'stay'),
+      annexure('a3', 'A-3', 'Third'), { ...annexure('a2', 'A-2', 'Impugned order', 'stay'), impugned: true },
+    ]
+    const list = [appealList[0]!, appealList[3]!, appealList[2]!]
+    const plan = planFiling([
+      main(2, 10), paper('stay', 1, 10),
+      file('a1', 1, 10, 'main'), file('a2', 1, 10, 'stay'), file('a3', 1, 10, 'main'),
+    ], list, { ...DEFAULTS, order: ['a1', 'a2', 'a3'] }, 'first_appeal')
+    expect(plan.rows.map((row) => [row.key, row.firstPage])).toEqual([
+      ['main', 1], ['principal:stay', 3], ['a2', 4], ['a1', 5], ['a3', 6],
+    ])
+    expect(plan.rows.filter((row) => row.kind === 'annexure').map((row) => row.annexureId))
+      .toEqual(['a2', 'a1', 'a3'])
+    expect(bookmarksOf(plan).map((mark) => [mark.title, mark.page])).toEqual([
+      ['Petition file', 1], ['stay paper', 3], ['A-2 Paper a2', 4], ['A-1 Paper a1', 5], ['A-3 Paper a3', 6],
+    ])
   })
 
   it('reads an old draft with no assignments as one petition PDF, every annexure listed as unassigned', () => {

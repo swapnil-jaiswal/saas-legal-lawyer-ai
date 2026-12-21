@@ -202,6 +202,14 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
   if (plan.rows.length === 0) push('no_files', 'block')
   push('missing_file', plan.missing.length > 0 ? 'block' : 'pass')
   push('unmatched_file', plan.unmatched.length > 0 ? 'warn' : 'pass')
+  // One PDF per application: a packet with annexures and no principal paper would be a PDF of annexures alone, so it
+  // blocks. In single-PDF mode there is no packet of its own and the question is not asked.
+  if (splitByApplication) {
+    const withMain = new Set<string>()
+    for (const row of plan.rows) if (row.kind === 'main') withMain.add(applicationOfPlanRow(row))
+    const annexureOnly = plan.rows.some((row) => row.kind === 'annexure' && !withMain.has(applicationOfPlanRow(row)))
+    push('no_principal_paper', annexureOnly ? 'block' : 'pass')
+  }
   // A part the reader could not open blocks its own check, even when the plan holds it with no page at all: a locked
   // or torn file has no joined page to name, so the pages are empty and the block speaks for the whole filing.
   push('encrypted', encrypted.size > 0 || lockedPart ? 'block' : 'pass', encrypted)
