@@ -93,6 +93,10 @@ export interface ReadingSelection {
   docHidden: readonly string[]
   task: 'summary' | 'review'
   refDoc: ReadDocument | null
+  /** The second paper chosen for a Review is still being read: a retry must not send the one-paper request. */
+  refPending: boolean
+  /** The second paper chosen for a Review could not be read: a retry must not send the one-paper request. */
+  refFailed: boolean
   /** The focus text in the panel now, trimmed; '' when there is none or the task is not a summary. Try again sends
    *  this and never the focus of the failed request, so an edited or removed focus is not sent from a stale copy. */
   focus: string
@@ -787,6 +791,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       const task = selection === null ? last.task : selection.task
       const refDoc = task !== 'review' ? undefined
         : selection === null ? last.refDoc : selection.refDoc ?? undefined
+      // A selected second paper that is still being read or failed to read blocks the retry: the one-paper request
+      // must not go out while the panel shows the second-paper block. Remove it or confirm a fresh two-paper preview.
+      if (selection !== null && task === 'review' && (selection.refPending || selection.refFailed)) {
+        setOpen(true)
+        readingShared.update({ repreview: readingShared.get().repreview + 1 })
+        return
+      }
       // With a panel, the focus on screen now is the one that may go; it equals the ticked one only when unchanged.
       const panelFocus = selection === null ? undefined : selection.focus.trim()
       const focus = task !== 'summary' ? undefined
