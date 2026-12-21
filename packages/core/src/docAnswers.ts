@@ -28,10 +28,9 @@ export const matchingTitleVariant = (definition: DocTypeDefinition,
  */
 export const docAnswerLines = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): { question: string; answer: string }[] => {
-  if (answers === undefined) return [];
   const lines: { question: string; answer: string }[] = [];
   for (const question of definition.questions ?? []) {
-    const value = docAnswerOf(answers, question.key);
+    const value = docAnswerOf(answers, question.key) ?? question.defaultAnswer;
     if (value === undefined) continue;
     const answer = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value.trim();
     if (answer !== '') lines.push({ question: question.label, answer });
