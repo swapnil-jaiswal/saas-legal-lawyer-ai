@@ -87,9 +87,9 @@ The particulars print under the memo of parties, each with its label and your wo
 
 An appeal also asks whether it is filed after the limitation period. A yes answer suggests a follow-up draft: an application for condonation of delay. The same panel suggests the impugned decree or the impugned order as the annexure to add. An appeal lists only its impugned order or decree in its index. Any other annexure you enter is left out of the index and the export gate warns about it.
 
-## Legal size by default
+## Legal (F.S.) paper by default
 
-A new draft for the "Lucknow Bench" starts on legal paper. Under "More choices" the "Paper size" choice shows "Legal" first and "A4" stays there for a draft you want on A4. The paper is fixed for the draft once the draft is made. A draft made before this change keeps the paper it had.
+A new draft for the "Lucknow Bench" starts on "Legal (F.S.)" paper. Under "More choices" the "Paper size" choice shows "Legal (F.S.)" first and "A4" stays there for a draft you want on A4. The document type is fixed once the draft is made, but the paper is not. The "Paper size" list in the "Export" panel on the "Check and download" stage changes the paper: see [Legal (F.S.) paper](27-legal-paper.md). A draft made before this change keeps the paper it had.
 
 ## "Delhi High Court"
 

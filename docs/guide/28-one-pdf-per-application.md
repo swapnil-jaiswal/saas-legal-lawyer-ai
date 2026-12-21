@@ -18,7 +18,29 @@ Under "Settings for this filing" are two checkboxes:
 
 The panel starts with "One file for the whole filing" ticked. Tick "One PDF per application" to make one PDF for the main petition and one for each application. Ticking one box clears the other.
 
-The app may show a warning under the switch. If an annexure is not assigned to an application, the warning says "These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application:". If an application has annexures but no principal paper, the warning says "Add its principal paper to make its own PDF.".
+With "One PDF per application" ticked, the panel may show a warning under the switch. If an annexure has no application of its own, or names an application with no main paper, it goes with the main petition PDF. The warning then says "These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application:" and then lists their labels. If an application has annexures but no main paper, a second warning names the application and says those annexures go with the main petition PDF. It ends "Add its principal paper to make its own PDF.". The panel hides the first warning when it blocks the filing for annexures with no main paper, because the line beside the button names them instead.
+
+## Annexures with no main paper
+
+With "One PDF per application" ticked, a PDF that has annexures and no main paper is blocked. The button "Make the PDF" is off and the line beside it names the annexures. The line says the filing would make a PDF with annexures and no principal paper. It gives the ways out: "Assign each one to an application that has a paper, or open the petition and make its PDF there, or turn off One PDF per application.". This can happen when the main document is filed with another application and an annexure stays filed with "Main petition". The check above the button also says "Cannot file" with "An application has annexures but no principal paper, so its PDF would hold annexures alone.".
+
+## For an appeal: the impugned order
+
+For an appeal, the ticked impugned order or decree must be filed with the appeal. With "One PDF per application" ticked, set "Filed with" on the ticked impugned order to the same application as the appeal's main paper. If it is filed with another application, the button "Make the PDF" is off and the line beside it names the order. The line says to change its "Filed with" choice to the application of the appeal's main paper. The check says "Cannot file" with "The ticked impugned order or decree is filed with another application, not with the appeal.". In one file for the whole filing every annexure is in the one file, so this choice does not block the button.
+
+## Adding an application paper
+
+At the end of the list under "Order in the joined file" is the list "Add an application paper". It shows "Choose an application" at first. Choose an application there to add an application that has only its main paper. The panel adds a row headed with the name of the application and a file box labelled "The principal paper of the {application}, saved as PDF", with the name of the application in place of the braces. That file box needs a file like the other boxes.
+
+If no annexure is filed with that application, a button under its file box removes it. The button reads "Remove the {application} paper", with the name of the application in place of the braces. Pressing it removes the application from the list and clears the file you chose for it. While an annexure is filed with that application, the button is not shown.
+
+## The order of the papers
+
+Under "Order in the joined file" the panel says "The paper is always first, then the annexures in this order. Drag an annexure, or use the buttons to move it.".
+
+With "One file for the whole filing", the main document comes first, then its annexures in the order of the Word index. The other applications' papers come next, each followed by its own annexures. An application with only its main paper comes after them.
+
+With "One PDF per application", each file has its own main paper and then its own annexures. The files come in the order their first paper appears.
 
 ## Assigning an annexure to an application
 
