@@ -26,10 +26,11 @@ import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n
 import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode, Ref, RefObject } from 'react';
 import { SaveBadge } from '../ui/SaveBadge';
 import type { SaveState } from '../ui/SaveBadge';
+import { Icon } from '../ui/Icon';
 import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { MarginOverride } from '@arzi/core/margins';
@@ -334,7 +335,10 @@ const draftHeaderStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 const draftHeaderRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, minWidth: 0 };
 const draftHeaderMainStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0 };
 const draftHeaderToolsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0, maxWidth: '100%' };
-const draftMetaStyle: CSSProperties = { margin: 0, fontSize: '0.875rem', overflowWrap: 'anywhere' };
+// The type line: the type and court in small words, with the creation badge (when the type is unconfirmed) on the same
+// line, wrapping under them when the line is full.
+const draftMetaStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', margin: 0, fontSize: '0.875rem', minWidth: 0 };
+const draftMetaTextStyle: CSSProperties = { minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' };
 const draftMenuStyle: CSSProperties = { position: 'absolute', insetInlineEnd: 0, top: '100%', zIndex: 20, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, minWidth: 180, maxWidth: 'min(280px, calc(100vw - 32px))', padding: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 'var(--radius-card)', overflowWrap: 'anywhere' };
 const continueFootStyle: CSSProperties = { marginTop: 16, display: 'flex', flexWrap: 'wrap' };
 // Decision 19: the page settings and the e-filing PDF triggers sit in one row, wrapping on phones.
@@ -366,12 +370,14 @@ const SAVE_ROOM_TIME = '2000-01-01T17:28:00Z';
  * laptop it stays at the top of the screen and on a phone title and Close share one row; both come from the shared
  * stylesheet.
  */
-function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, onWhy, actions, onClose, onMenuClosed, backTo = 'drafts', t,
+function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, savedAt, onWhy, actions, onClose, onMenuClosed, backTo = 'drafts', t,
   children }: {
   headerRef?: Ref<HTMLDivElement>;
   title: string;
   typeName: string;
   court: string;
+  /** Shown on the type line beside the type and court, e.g. the "Not yet confirmed" badge of an unconfirmed type. */
+  metaBadge?: ReactNode;
   saveState: SaveState;
   savedAt: string | null;
   onWhy?: () => void;
@@ -387,6 +393,41 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
   const menuId = useId();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const ownRef = useRef<HTMLDivElement | null>(null);
+  const setHeaderNode = useCallback((node: HTMLDivElement | null): void => {
+    ownRef.current = node;
+    if (typeof headerRef === 'function') headerRef(node);
+    else if (headerRef !== undefined && headerRef !== null) headerRef.current = node;
+  }, [headerRef]);
+  // The header's height, kept on the root as --draft-header-h: the Brief rail sticks below it and a focused field
+  // scrolled to clears it (the header stays at the top on a laptop). When the header is taller than 40% of the
+  // window, or the window is under 600 px tall, the root takes data-draft-header-tall so CSS lets the header and
+  // the rail flow and drops scroll padding. Written in a layout effect so the first paint is already right.
+  useLayoutEffect(() => {
+    const node = ownRef.current;
+    const root = document.documentElement;
+    if (node === null) return undefined;
+    const write = (): void => {
+      const height = node.getBoundingClientRect().height;
+      root.style.setProperty('--draft-header-h', `${Math.ceil(height)}px`);
+      if (height > window.innerHeight * 0.4 || window.innerHeight < 600) {
+        root.setAttribute('data-draft-header-tall', '');
+      } else {
+        root.removeAttribute('data-draft-header-tall');
+      }
+    };
+    write();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(write);
+    if (observer !== null) observer.observe(node);
+    // A window resize can cross the tall-header thresholds even when the header's own box does not change.
+    window.addEventListener('resize', write);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', write);
+      root.style.removeProperty('--draft-header-h');
+      root.removeAttribute('data-draft-header-tall');
+    };
+  }, []);
   // The save words change on every typing pause (Saving, then Saved and the time). On a phone they share the title's
   // row, so the room they take is held at the width of the longer of the two (with a two-digit hour): the title keeps
   // its width, the header its height, and the page below never moves while the advocate types or reads. The words are
@@ -421,11 +462,13 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
     buttonRef.current?.focus();
   };
   return (
-    <div className="draft-header" ref={headerRef} style={draftHeaderStyle} onKeyDown={onKeyDown}>
-      {/* "‹ Drafts": a quiet 13 px link above the title. Its name says where it goes; on a phone only "‹" is shown. */}
+    <div className="draft-header" ref={setHeaderNode} style={draftHeaderStyle} onKeyDown={onKeyDown}>
+      {/* "‹ Drafts": a quiet 13 px link above the title. Its name says where it goes; on a phone only the mirrored
+          chevron is shown, in its 48 px box. */}
       <button type="button" className="draft-header__back" onClick={onClose}
         aria-label={t(backTo === 'due' ? 'design_m.back_due_label' : 'polish_shell.back_drafts_label')}>
-        <span aria-hidden="true">‹</span>
+        <span aria-hidden="true" className="draft-header__back-glyph">‹</span>
+        <span aria-hidden="true" className="draft-header__back-icon"><Icon name="chevron-right" size={20} /></span>
         <span aria-hidden="true" className="draft-header__back-word">
           {t(backTo === 'due' ? 'design_m.back_due' : 'polish_shell.back_drafts')}
         </span>
@@ -435,7 +478,10 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
       <div className="draft-header__row" style={draftHeaderRowStyle}>
         <div className="draft-header__main" style={draftHeaderMainStyle}>
           <h1 id="workspace-heading" className="view-heading draft-header__title" style={titleStyle}>{title}</h1>
-          <p className="muted" style={draftMetaStyle}>{typeName}{court === '' ? null : <> · {court}</>}</p>
+          <p className="muted" style={draftMetaStyle}>
+            <span style={draftMetaTextStyle}>{typeName}{court === '' ? null : <> · {court}</>}</span>
+            {metaBadge}
+          </p>
           {children}
         </div>
         <div className="draft-header__tools" style={draftHeaderToolsStyle}>
@@ -2835,9 +2881,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
         saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={() => guard(close)}
-        onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t}>
-        {/* A definition nobody has confirmed says so, on every screen of its draft. */}
-        {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
+        onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t}
+        metaBadge={definition.confirmed ? null : (
+          // A definition nobody has confirmed says so, on every screen of its draft, on the type line.
+          <span role="status" className="badge badge--warn">
+            <Icon name="triangle-alert" size={16} />
+            {t('doctype.unconfirmed')}
+          </span>
+        )}>
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
         <DictationToolbar />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />

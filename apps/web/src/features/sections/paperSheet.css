@@ -87,7 +87,14 @@
   cursor: pointer;
 }
 
-/* Basis of verification below a paragraph that needs one; approve and redraft at the end of a section. */
+/* A linked citation in the running text: its underline sits 2 px below on screen and in print; the Hindi rule in
+   theme.css (screen only) raises it to 0.25em, and @media screen below aligns its wrapped lines to the paragraph. */
+.paper-sheet__cite {
+  text-underline-offset: 2px;
+}
+
+/* Basis of verification below a paragraph that needs one; approve and redraft at the end of a section.
+   Its 12 px top margin is set on screen only in the @media screen block below, so print keeps its spacing. */
 .paper-sheet__basis {
   display: flex;
   flex-wrap: wrap;
@@ -318,9 +325,17 @@
   font-size: 15px;
 }
 
-/* The notes under a paragraph box: 12 px on a laptop as before, 14 px on a phone. */
+/* The notes under a paragraph box: 12 px on paper, as before; 14 px on a line of 21 px on screen, a laptop and a
+   phone alike (round 2, item 7). The screen sizes are set in the @media screen block below. */
 .paragraph-editor__note {
   font-size: 12px;
+}
+
+/* The citation key under the box: its own ground, inset so a long list reads apart from the notes. */
+.paragraph-editor__cites {
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--paper);
 }
 
 .paper-sheet__outline-title {
@@ -329,8 +344,16 @@
 }
 
 .paper-sheet__outline-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--small-text, 13px);
   color: var(--ink-soft);
+}
+
+/* A drafted or approved row: the tick and the words carry the done state, as on the Brief rail. */
+.paper-sheet__outline-status--done {
+  color: var(--ok);
 }
 
 /* The one 48 px row above the paper on a phone: the two-part "Reading | Edit" switch and the Outline button. */
@@ -360,7 +383,9 @@
 .draft-view-switch button[aria-pressed='true'] {
   background: var(--tint);
   border-color: var(--accent);
+  color: var(--accent);
   font-weight: 600;
+  text-decoration: none;
 }
 
 /* A phone's two-part switch: one piece, each half a 48 px target, its own width so nothing moves onto its line. The
@@ -432,10 +457,6 @@
     border-radius: 0;
   }
 
-  .paragraph-editor__note {
-    font-size: 14px;
-  }
-
   /* No 13 px text on a phone: the small labels of the reading view take --small-text (14 px) here. */
   .paper-sheet__dates th,
   .paper-sheet__label,
@@ -443,6 +464,46 @@
   .paper-sheet__para-label,
   .paper-sheet__outline-status {
     font-size: var(--small-text, 14px);
+  }
+}
+
+@media screen {
+  /* The paper's top controls end on a hairline: 12 px below the row, then 20 px before the first heading. */
+  .paper-sheet__top {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 20px;
+  }
+
+  /* An empty model section is one row, 8 px under the section before it; drafted prose keeps its 24 px. */
+  .paper-sheet__section + .paper-sheet__empty-row {
+    margin-top: 8px;
+  }
+
+  /* The basis row sits 12 px under the row above it; print keeps no top margin. */
+  .paper-sheet__basis {
+    margin-top: 12px;
+  }
+
+  /* The notes under a paragraph box read 14 px on a line of 21 px, on a laptop and a phone alike. */
+  .paragraph-editor__note {
+    font-size: 14px;
+    line-height: 21px;
+  }
+
+  /* A linked citation's wrapped lines start at the left edge like the paragraph; print keeps its centre. */
+  .paper-sheet__cite {
+    text-align: start;
+  }
+
+  /* Every field is 16 px so a phone never zooms on focus; 8 px 12 px inside, 44 px (48 on a phone inline).
+     The 12 rem minimum caps at the available width so 375 px with 200% text and Hindi never scrolls sideways. */
+  .paper-sheet__basis select {
+    min-inline-size: min(12rem, 100%);
+    max-width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 16px;
   }
 }
 

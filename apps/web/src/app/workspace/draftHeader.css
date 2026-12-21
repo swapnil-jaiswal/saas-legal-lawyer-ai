@@ -29,6 +29,23 @@
   outline-offset: 2px;
 }
 
+/* On a laptop the phone's back icon stays out of sight. */
+.draft-header .draft-header__back-icon {
+  display: none;
+}
+
+/* From 640 px the four stages start at the title's left edge (the tab's own 12 px padding lines the word up with it)
+   and the brass rule sits on the header's hairline. */
+@media screen and (min-width: 640px) {
+  .draft-header {
+    padding-bottom: 0;
+  }
+
+  .draft-header .stage-stepper {
+    margin-inline-start: -12px;
+  }
+}
+
 /* Saved and Saving read as plain grey words with their mark; a save that failed keeps its own badge and words. */
 .draft-header__saved .badge--ok,
 .draft-header__saved .badge--info {
@@ -86,12 +103,28 @@
     display: none;
   }
 
+  /* The phone back: the laptop's "‹" makes way for a mirrored 20 px chevron-right in the same 48 px box. */
+  .draft-header .draft-header__back-glyph {
+    display: none;
+  }
+
+  .draft-header .draft-header__back-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .draft-header .draft-header__back-icon .icon {
+    transform: scaleX(-1);
+  }
+
   .draft-header .draft-header__main > h1.draft-header__title {
     grid-column: 2;
     grid-row: 1;
   }
 
-  /* More stays at the end of the first row, its word with a narrow padding and its 44 px target. */
+  /* More stays at the end of the first row, its word with a narrow padding and its phone target (48 px under
+     --tap-min on a phone, 44 px on a laptop). */
   .draft-header .draft-header__more {
     grid-column: 3;
     grid-row: 1;
@@ -99,8 +132,8 @@
   }
 
   .draft-header .draft-header__more > button {
-    min-height: 44px;
-    min-width: 44px;
+    min-height: var(--tap-min, 44px);
+    min-width: var(--tap-min, 44px);
     padding-inline: 8px;
   }
 

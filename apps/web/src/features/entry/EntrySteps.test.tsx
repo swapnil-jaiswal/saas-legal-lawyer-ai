@@ -531,6 +531,12 @@ describe('EntrySteps on a phone', () => {
     expect(body?.style.paddingTop).toBe('12px');
     expect(body?.style.paddingLeft).toBe('16px');
     expect(body?.style.paddingBottom).toBe('16px');
+    // The fold head matches ui/Fold's 12px 16px inline padding too.
+    const head = foldButtonOf('overview');
+    expect(head.style.paddingTop).toBe('12px');
+    expect(head.style.paddingBottom).toBe('12px');
+    expect(head.style.paddingLeft).toBe('16px');
+    expect(head.style.paddingRight).toBe('16px');
   });
 
   it('keeps the status beside the name on a tablet with stacked folds (640 px and wider)', () => {

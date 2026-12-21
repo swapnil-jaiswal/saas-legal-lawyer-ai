@@ -31,7 +31,7 @@ const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
-const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 20 };
+const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 16 };
 
 const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 8px' };
 
@@ -193,7 +193,7 @@ export const ExportPanel: FC<ExportPanelProps & {
 
   return (
     <>
-    <div className="form-pane" style={pageStyle}>
+    <div className="form-pane export-pane" style={pageStyle}>
       {/* Fable 2 = Astra 6: the screen opens with the verdict, then the notes, the document picker, then the one
           filled Download with its file name, the PDF and page settings links, and one quiet backup line after the
           download. The verdict names the checks card it links to when a check blocks the file. */}

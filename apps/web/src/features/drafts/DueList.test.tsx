@@ -141,7 +141,8 @@ describe('DueList', () => {
     const noDate = sectionOf('No date set');
     expect(noDate).toHaveTextContent('Invented undated plea');
     const add = within(noDate).getByRole('button', { name: 'Add date' });
-    expect(add.style.minHeight).toBe('44px');
+    // Item 6 (changed on purpose): the date link is 44 px on a laptop and 48 px on a phone, through --tap-min.
+    expect(add.style.minHeight).toBe('var(--tap-min, 44px)');
     await userEvent.click(add);
     expect(onOpen).toHaveBeenCalledWith('d2', add, 'brief');
   });
@@ -323,7 +324,8 @@ describe('DueList', () => {
       expect(link.style.fontFamily).toContain('Arzi Sans');
       expect(link.style.color).toBe('var(--accent)');
       expect(link.style.textDecoration).toBe('underline');
-      expect(link.style.minHeight).toBe('44px');
+      // Item 6 (changed on purpose): 44 px on a laptop, 48 px on a phone (--tap-min).
+      expect(link.style.minHeight).toBe('var(--tap-min, 44px)');
     }
   });
 
@@ -429,5 +431,24 @@ describe('DueList', () => {
       await userEvent.click(oddRow);
       expect(onOpen).toHaveBeenLastCalledWith('d2', oddRow, 'brief');
     });
+  });
+});
+
+// Review 30, Sol 2: at 640 px and up the row is two shrinkable tracks so a long title and the date stay side by side;
+// the date column is capped, and an undated row (no date block) gives the whole row to the matter.
+describe('dueList.css: the two tracks on a laptop', () => {
+  it('gives the matter a zero basis it can shrink from and caps the date column at 640 px and up', async () => {
+    const fs = await import(/* @vite-ignore */ ['node', 'fs'].join(':')) as { readFileSync(path: string): Uint8Array };
+    const css = new TextDecoder('utf-8').decode(fs.readFileSync(`${process.cwd()}/apps/web/src/features/drafts/dueList.css`));
+    const laptop = /@media screen and \(min-width: 640px\)\s*\{([\s\S]*)\}\s*$/.exec(css)?.[1] ?? '';
+    const matter = /\.due-row__matter\s*\{([^}]*)\}/.exec(laptop)?.[1] ?? '';
+    const when = /\.due-row__when\s*\{([^}]*)\}/.exec(laptop)?.[1] ?? '';
+    expect(matter).toMatch(/flex:\s*1 1 0;/);
+    expect(matter).toMatch(/min-width:\s*0;/);
+    expect(when).toMatch(/max-width:\s*40%;/);
+    expect(when).toMatch(/flex:\s*0 1 auto;/);
+    // The phone stack keeps its own bases and date-first order (nothing here changes the base rules).
+    expect(css).toMatch(/\.due-row__when\s*\{\s*flex:\s*1 1 220px;/);
+    expect(css).toMatch(/\.due-row__matter\s*\{\s*flex:\s*1 1 260px;/);
   });
 });

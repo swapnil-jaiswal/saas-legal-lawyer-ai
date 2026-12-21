@@ -74,6 +74,15 @@
   line-height: 1.4;
 }
 
+/* Fable F / item 14: one 16 px gap between the cards of the check and download stage, the panel's own sections and
+   the annexure cards under them alike. Scoped to the export pane (ExportPanel draws its cards at 16 px inline) so
+   it never reaches the Brief's form-panes, where a Fold keeps its own 12 px and a flush phone card its no margin. */
+@media screen {
+  .export-pane .card {
+    margin-block: 16px;
+  }
+}
+
 /* The notes card folded inside the panel on a phone: one card edge, not a card inside a card. */
 .check-notes-fold .fold__body {
   padding: 0 !important;

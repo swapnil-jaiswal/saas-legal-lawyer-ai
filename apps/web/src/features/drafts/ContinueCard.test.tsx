@@ -18,6 +18,8 @@ describe('ContinueCard', () => {
     expect(go.className).toContain('btn-primary');
     const fresh = screen.getByRole('button', { name: '+ New draft' });
     expect(fresh.className).not.toContain('btn-primary');
+    expect(fresh).toHaveClass('continue-card__new');
+    expect(fresh.style.minHeight).toBe('var(--tap-min, 44px)');
     // One filled button on the screen: the outline one is plainly the second choice.
     expect(screen.getAllByRole('button')).toHaveLength(2);
     expect(screen.getAllByRole('button').filter((button) => button.className.includes('btn-primary'))).toHaveLength(1);

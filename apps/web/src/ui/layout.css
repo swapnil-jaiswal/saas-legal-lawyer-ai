@@ -366,6 +366,16 @@
 
 /* A laptop: the views stand in a rail on the left and stay in sight while the page moves. */
 @media (min-width: 1024px) {
+  /* A focused field scrolled to clears the sticky case header (its height is on the root). */
+  html:has(.draft-header) {
+    scroll-padding-top: calc(var(--draft-header-h, 0px) + 12px);
+  }
+
+  /* A header too tall to pin no longer moves the scroll target: no scroll padding (0, since "none" is not a valid value). */
+  html[data-draft-header-tall] {
+    scroll-padding-top: 0;
+  }
+
   .app-layout {
     --rail: 13rem;
     display: grid;

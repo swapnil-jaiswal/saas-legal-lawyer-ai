@@ -298,7 +298,7 @@ const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'inline-block',
   maxWidth: '100%',
-  minHeight: 44,
+  minHeight: 'var(--tap-min, 44px)',
   padding: '10px 16px',
   fontSize: 16,
 };
@@ -721,6 +721,23 @@ export const MarginFields: FC<{
 };
 
 /**
+ * The note stands on the warn ground with the alert triangle and --warn words, so a provisional layout reads as
+ * something to check rather than as one more paragraph. It keeps the plain callout box, its own padding and its
+ * 4 px warn stripe, with no negative margins, so it sits inside a padded card and a bare column alike.
+ */
+const layoutNoteStyle: CSSProperties = {
+  boxSizing: 'border-box', maxWidth: '100%', overflowWrap: 'anywhere',
+};
+
+const layoutNoteHeadingStyle: CSSProperties = {
+  display: 'flex', alignItems: 'flex-start', gap: 8, margin: '0 0 4px', maxWidth: 'none',
+  color: 'var(--warn)', fontWeight: 600, overflowWrap: 'anywhere',
+};
+
+// The link stands on the callout's text edge (no negative margin) while its target keeps the phone's height.
+const layoutNoteButtonStyle: CSSProperties = { ...buttonStyle, paddingInline: 0, minHeight: 'var(--tap-min, 44px)' };
+
+/**
  * The layout the file prints with when nobody has confirmed it: one sentence naming the layout and its revision, and
  * one quiet button that unfolds the settings it came with. Folded at first, so no internal setting name is in sight
  * until the advocate asks for it.
@@ -734,17 +751,22 @@ export const ExportLayoutNote: FC<{
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
-    <>
-      <p style={lineStyle}>
-        {t('export_panel.unconfirmed_sentence', {
-          template_name: templateName,
-          template_revision: String(templateRevision),
-        })}
+    <div className="callout callout--warn" style={layoutNoteStyle}>
+      <p style={layoutNoteHeadingStyle}>
+        <span style={{ display: 'inline-flex', flex: '0 0 auto' }}>
+          <Icon name="triangle-alert" size={18} />
+        </span>
+        <span>
+          {t('export_panel.unconfirmed_sentence', {
+            template_name: templateName,
+            template_revision: String(templateRevision),
+          })}
+        </span>
       </p>
       <button
         type="button"
         className="btn-quiet"
-        style={buttonStyle}
+        style={layoutNoteButtonStyle}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         onClick={() => { setOpen(!open); }}
@@ -762,7 +784,7 @@ export const ExportLayoutNote: FC<{
           ))}
         </ul>
       ) : null}
-    </>
+    </div>
   );
 };
 
