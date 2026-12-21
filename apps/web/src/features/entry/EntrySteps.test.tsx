@@ -4,6 +4,7 @@
 // "Next: Draft"; a press on Next opens the next fold with its head focused, and a reveal still focuses its field.
 // A change of step moves focus to the new heading.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
 import { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -474,6 +475,21 @@ describe('EntrySteps on a phone', () => {
     expect((name?.parentElement as HTMLElement).style.flexDirection).toBe('column');
     expect(name?.textContent).toBe('Check facts and dates');
     expect(status?.textContent).toContain('Facts need checking');
+    // Review 28: the phone status span keeps the quiet ink class the laptop span carries, and both phone head
+    // classes have rules of their own in entry.css (they were dead names before).
+    expect(status?.classList.contains('muted')).toBe(true);
+    expect(status?.classList.contains('fold__status')).toBe(true);
+    const css = fs.readFileSync(`${process.cwd()}/apps/web/src/features/entry/entry.css`, 'utf8');
+    const rule = (selector: string): string => {
+      const start = css.indexOf(`${selector} {`);
+      if (start < 0) throw new Error(`no rule ${selector}`);
+      return css.slice(start, css.indexOf('}', start));
+    };
+    expect(rule('.entry-steps__fold-name')).toMatch(/max-width: 100%;/);
+    expect(rule('.entry-steps__fold-name')).toMatch(/overflow-wrap: anywhere;/);
+    expect(rule('.entry-steps__fold-status')).toMatch(/font-size: 0\.875rem;/);
+    expect(rule('.entry-steps__fold-status')).toMatch(/color: var\(--ink-soft\);/);
+    expect(rule('.entry-steps__fold-status')).toMatch(/text-align: start;/);
     // The body of every step fold starts 12px under its header (the same padding as ui/Fold).
     const body = document.getElementById('step-order');
     expect(body?.style.paddingTop).toBe('12px');

@@ -289,7 +289,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                   {phone ? (
                     <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, flex: '1 1 auto', minWidth: 0 }}>
                       <span className="entry-steps__fold-name" style={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>{title}</span>
-                      <span className="fold__status entry-steps__fold-status" style={{ flex: 'none', maxWidth: '100%', textAlign: 'start' }}>
+                      <span className="muted fold__status entry-steps__fold-status" style={{ flex: 'none', maxWidth: '100%', textAlign: 'start' }}>
                         <StatusMark id={pane.id} status={pane.status} />
                       </span>
                     </span>

@@ -1,6 +1,6 @@
 // RF-2: a join must never re-post a registered name that came back raw in a part reply. Every forwarded text field of
 // every part result is masked with the effective map (first paper chained with the second) before the join, and a name
-// the masker cannot hide refuses the join locally. Invented names and text only; the transport is faked.
+// the masker cannot hide stops the join, keeping the parts already read. Invented names and text only; the transport is faked.
 import { describe, expect, it, vi } from 'vitest'
 import type { MaskMap } from '@arzi/core/masking'
 import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
@@ -94,7 +94,7 @@ describe('runReading: the join re-posts only masked part replies', () => {
     expect(partResults).toContain('[[PARTY_2]]')
   })
 
-  it('refuses the join locally when a registered name still remains after masking', async () => {
+  it('sends no join when a registered name still remains after masking, and keeps the parts as not complete', async () => {
     // The masker cannot read across the page number line; the guard still reads the name whole, so nothing is sent.
     const broken = 'Harbans\nPage 3\nTolwalkar'
     const brokenMap = buildMap(['Harbans Tolwalkar'])
@@ -109,7 +109,7 @@ describe('runReading: the join re-posts only masked part replies', () => {
     )
     const out = await runReading({ ...base, doc: brokenDoc, map: brokenMap, task: 'summary' },
       { transport: t, approve: yes })
-    expect(out).toMatchObject({ ok: false, stage: 'refused', code: 'unmasked' })
+    expect(out).toMatchObject({ ok: true, result: { incomplete: true } })
     expect(sent.map((b) => b.task)).toEqual(['reading_summary', 'reading_summary'])
   })
 })

@@ -12,4 +12,7 @@ export const designPWords: UiCatalogue = {
   'design_p.hindi_how_it_works': { en: 'How it works', hi: 'यह कैसे काम करता है' },
   // The party register row: the small brass chip beside every party's name.
   'design_p.masked': { en: 'Masked', hi: 'छिपाया गया' },
+  // The Reading | Edit switch's group name (review 28): its own words, so a screen reader hears the group once and
+  // not the first button's name twice.
+  'design_p.draft_view': { en: 'Draft view', hi: 'ड्राफ़्ट का रूप' },
 }

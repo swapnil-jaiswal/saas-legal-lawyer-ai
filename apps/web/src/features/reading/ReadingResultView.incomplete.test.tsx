@@ -34,12 +34,12 @@ describe('a cut-off review on screen', () => {
     expect(screen.getByText('reading_result.incomplete')).toBeTruthy()
   })
 
-  it('says the unreached headings were not assessed and the reached empty one was empty', () => {
+  it('never says a heading without a point was checked and empty, also one before the last point', () => {
     render(<ReadingResultView {...propsOf(cutOff)} />)
     const region = pointsRegion()
-    expect(within(region).getAllByText('reading_result.heading_not_assessed')).toHaveLength(AFTER_DENIED.length)
-    expect(within(region).getAllByText('reading_result.heading_empty')).toHaveLength(1)
-    expect(within(boxOf(region, 'admitted')).getByText('reading_result.heading_empty')).toBeTruthy()
+    expect(within(region).getAllByText('reading_result.heading_not_assessed')).toHaveLength(AFTER_DENIED.length + 1)
+    expect(within(region).queryAllByText('reading_result.heading_empty')).toHaveLength(0)
+    expect(within(boxOf(region, 'admitted')).getByText('reading_result.heading_not_assessed')).toBeTruthy()
     for (const heading of AFTER_DENIED)
       expect(within(boxOf(region, heading)).getByText('reading_result.heading_not_assessed'), heading).toBeTruthy()
     expect(within(boxOf(region, 'denied')).queryByText('reading_result.heading_empty')).toBeNull()

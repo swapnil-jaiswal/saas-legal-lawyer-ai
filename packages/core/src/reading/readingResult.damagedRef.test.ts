@@ -48,7 +48,8 @@ describe('parseReadingOutput and checkPoints: a damaged reference sends the whol
     expect(parseReadingOutput('review', wire(extra))).toEqual([{ ...plain(), refAt: { kind: 'para', n: 2 }, refQuote: 'served' }])
     const result = checkWire(extra)
     expect(result.points).toEqual([])
-    expect(result.notFound).toEqual([{ ...plain(), refAt: { kind: 'para', n: 2 }, refQuote: 'served' }])
+    // Without its reference, as the saved result reads after a reopen.
+    expect(result.notFound).toEqual([plain()])
   })
 
   it('a good reference stays on its point and is checked on the second paper', () => {

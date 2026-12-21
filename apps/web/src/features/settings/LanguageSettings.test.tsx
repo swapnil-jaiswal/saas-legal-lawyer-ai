@@ -1,5 +1,6 @@
 // Piece N-11-web-settings. Fails today: LanguageSettings, DocTypePicker and the language store are stubs.
 import { describe, expect, it, vi } from 'vitest'
+import { useEffect } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { LanguageSettings } from './LanguageSettings'
 import { DocTypePicker } from '../doctype/DocTypePicker'
@@ -82,6 +83,23 @@ describe('LanguageSettings', () => {
     unmount()
     expect(document.body.hasAttribute('data-screen')).toBe(false)
   })
+
+  // Review 28, n5: the mark goes on in a layout effect, before any passive effect runs and so before the first paint
+  // the top bar could be drawn in. A component whose passive effect runs earlier in the same tree sees the mark.
+  it('sets the mark before any passive effect runs, so the top bar Sign out cannot flash for a frame', () => {
+    const seen: { value: string | null } = { value: null };
+    function Probe() {
+      useEffect(() => {
+        seen.value = document.body.getAttribute('data-screen');
+      }, []);
+      return null;
+    }
+    document.body.removeAttribute('data-screen');
+    const { unmount } = render(<><Probe /><LanguageSettings {...base} /></>);
+    expect(seen.value).toBe('settings');
+    unmount();
+    expect(document.body.hasAttribute('data-screen')).toBe(false);
+  });
 
   it('keeps a mark another owner set on the body when it leaves', () => {
     document.body.setAttribute('data-screen', 'other')

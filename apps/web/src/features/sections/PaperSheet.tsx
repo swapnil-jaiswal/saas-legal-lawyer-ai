@@ -320,6 +320,24 @@ export function PaperSheet({
     if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
     root.focus({ preventScroll: true });
   }, [wide, outlineOpen, jumpTo]);
+  // The screen narrowed while the focus was on something only the laptop draws (review 28, n2): an outline rail row
+  // or the workspace's "View citations" link both go, and the focus would fall to the body. It goes to the phone row's
+  // Outline button instead, the same outline one tap away, unless the focus is still on the page.
+  const outlineOpenRef = useRef<HTMLButtonElement | null>(null);
+  const wasWideRef = useRef(wide);
+  useEffect(() => {
+    const wasWide = wasWideRef.current;
+    wasWideRef.current = wide;
+    if (wasWide === wide || wide) return;
+    const active = globalThis.document.activeElement;
+    if (active !== null && active !== globalThis.document.body && active.isConnected) return;
+    const opener = outlineOpenRef.current;
+    if (opener !== null) { opener.focus({ preventScroll: true }); return; }
+    const root = sheetRef.current;
+    if (root === null) return;
+    if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
+    root.focus({ preventScroll: true });
+  }, [wide]);
   /** An outline row: on a laptop it jumps at once; on a phone the sheet closes first, then the paper jumps. */
   const goToSection = (sectionId: string): void => {
     if (wide) { jumpToSection(sheetRef.current, sectionId); return; }
@@ -389,7 +407,7 @@ export function PaperSheet({
         <div className="paper-sheet__bar">
           {view === undefined || onView === undefined ? null
             : <DraftViewSwitch view={view} onView={onView} compact />}
-          <button type="button" className="paper-sheet__outline-open" style={{ minHeight: 48 }}
+          <button type="button" ref={outlineOpenRef} className="paper-sheet__outline-open" style={{ minHeight: 48 }}
             aria-haspopup="dialog" onClick={() => setOutlineOpen(true)}>
             {t('stagesix_paper.outline')}
           </button>
@@ -746,7 +764,7 @@ export function DraftViewSwitch({ view, onView, compact = false }: DraftViewSwit
   };
   return (
     <div className="draft-view-switch" data-compact={compact ? 'true' : 'false'}
-      role="group" aria-label={t('stagesix_paper.view_reading')}>
+      role="group" aria-label={t('design_p.draft_view')}>
       <button type="button" style={{ minHeight: height }} aria-pressed={view === 'sheet'}
         ref={readingRef}
         aria-label={t('stagesix_paper.view_reading')} onClick={() => press('sheet')}>

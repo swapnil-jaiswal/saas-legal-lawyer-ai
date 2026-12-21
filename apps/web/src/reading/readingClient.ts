@@ -263,12 +263,16 @@ export const runReading: RunReading = async (args, deps) => {
     }
     // More than one part: the parts are joined in one call, and the joined answer is the result. A part reply is
     // untrusted text: every forwarded text field is masked with the effective map (the first paper's chained with the
-    // second's) before it goes back, and a registered name still readable after masking refuses the join locally.
+    // second's) before it goes back, and when a registered name is still readable after masking, no join is
+    // sent: the parts already read are kept, marked not complete.
     // A join cut off with nothing readable still keeps the parts already read.
     if (parts.length > 1) {
       const effective = refMap ?? masked.map
       const forwarded = maskDeep(outputs, effective)
-      if (holdsName(forwarded, effective)) return { ok: false, outcome: refused('unmasked', REFUSED.unmasked) }
+      if (holdsName(forwarded, effective)) {
+        const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
+        return { ok: true, output: { points }, truncated: true }
+      }
       const joined = await once({
         task: 'reading_join',
         docId,
