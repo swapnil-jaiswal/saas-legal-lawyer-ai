@@ -303,12 +303,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     });
     if (opened !== openSeq.current) {
       // Another advocate is open now: only the kept id and the overview are brought up to date.
-      if (res.ok) {
-        pending.settle(storeKey);
-        onChanged();
-      } else if (!keepsId(res)) {
-        pending.settle(storeKey);
-      }
+      // The store may hold the id of a newer change by now: only this request's own id is let go.
+      if ((res.ok || !keepsId(res)) && pending.get(storeKey) === id) pending.settle(storeKey);
+      if (res.ok) onChanged();
       return;
     }
     grantBusyRef.current = false;
@@ -359,12 +356,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const res = await client.allowRemove({ email: row.email, idempotencyId: id });
     if (opened !== openSeq.current) {
       // Another advocate is open now: only the kept id and the overview are brought up to date.
-      if (res.ok) {
-        pending.settle(storeKey);
-        onChanged();
-      } else if (!keepsId(res)) {
-        pending.settle(storeKey);
-      }
+      // The store may hold the id of a newer change by now: only this request's own id is let go.
+      if ((res.ok || !keepsId(res)) && pending.get(storeKey) === id) pending.settle(storeKey);
+      if (res.ok) onChanged();
       return;
     }
     removeBusyRef.current = false;

@@ -743,6 +743,24 @@ describe('an answer that comes after another advocate was opened', () => {
     expect(pending.get(giveKey(ROW.email, 'drafts', 3))).toBe('id-1');
   });
 
+  it('leaves the kept id of a newer change alone', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, rerender } = setup({ pending });
+    const first = deferred<AdminCall<AdminGiveBonusResponse>>();
+    const second = deferred<AdminCall<AdminGiveBonusResponse>>();
+    giveBonus.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await askPreview(previewBonus);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    rerender(null);
+    pending.settleAll(); // the page's Refresh
+    rerender(ROW);
+    await askPreview(previewBonus);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(giveBonus).toHaveBeenCalledTimes(2);
+    await act(async () => { first.resolve(acted('applied', 5, 8)); await first.promise; });
+    expect(pending.get(giveKey(ROW.email, 'drafts', 3))).toBe('id-2');
+  });
+
   it('keeps a late removal out of the other drawer', async () => {
     const { allowRemove, onChanged, rerender } = setup();
     const late = deferred<AdminCall<AdminAllowResponse>>();
