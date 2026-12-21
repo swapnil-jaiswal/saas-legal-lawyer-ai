@@ -14,9 +14,16 @@ interface Failure {
   /** The paused value that failed: true for pause all, false for resume as before. */
   paused: boolean;
   message: string;
+  /** True only while the caller still keeps an idempotency id for this change. */
+  retry: boolean;
 }
 
-export const PauseAll: FC<PauseAllProps & { reloadKey?: number }> = ({ paused, pausedAll, onPauseAll, reloadKey }) => {
+/** The contract props, with the failure answer also saying whether Retry still has a kept id. */
+export type PauseAllOwnProps = Omit<PauseAllProps, 'onPauseAll'> & {
+  onPauseAll(paused: boolean, retry?: boolean): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }>;
+};
+
+export const PauseAll: FC<PauseAllOwnProps & { reloadKey?: number }> = ({ paused, pausedAll, onPauseAll, reloadKey }) => {
   const [asking, setAsking] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -38,7 +45,7 @@ export const PauseAll: FC<PauseAllProps & { reloadKey?: number }> = ({ paused, p
     try {
       const result = retry ? await onPauseAll(target, true) : await onPauseAll(target);
       setAsking(null);
-      if (!result.ok) setFailure({ paused: target, message: result.message });
+      if (!result.ok) setFailure({ paused: target, message: result.message, retry: result.retry });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -80,14 +87,16 @@ export const PauseAll: FC<PauseAllProps & { reloadKey?: number }> = ({ paused, p
       {failure !== null ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{failure.message}</p>
-          <button
-            type="button"
-            className="admin-btn"
-            onClick={() => { void send(failure.paused, true); }}
-            disabled={busy}
-          >
-            Retry
-          </button>
+          {failure.retry ? (
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => { void send(failure.paused, true); }}
+              disabled={busy}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

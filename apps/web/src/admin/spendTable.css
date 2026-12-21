@@ -49,8 +49,9 @@
   text-align: left;
   vertical-align: top;
   font-size: 0.9375rem;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  /* A long word (an e-mail) breaks only when it cannot fit on a line of its own. */
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .admin-spend__table thead th {
@@ -67,15 +68,15 @@
 }
 
 .admin-spend__table--advocates thead th:nth-child(1) {
-  width: 21%;
+  width: 25%;
 }
 
 .admin-spend__table--advocates thead th:nth-child(2) {
-  width: 12%;
+  width: 10%;
 }
 
 .admin-spend__table--advocates thead th:nth-child(3) {
-  width: 8%;
+  width: 7%;
 }
 
 .admin-spend__table--advocates thead th:nth-child(4) {
@@ -83,19 +84,19 @@
 }
 
 .admin-spend__table--advocates thead th:nth-child(5) {
-  width: 12%;
+  width: 10%;
 }
 
 .admin-spend__table--advocates thead th:nth-child(6) {
-  width: 16%;
+  width: 17%;
 }
 
 .admin-spend__table--advocates thead th:nth-child(7) {
-  width: 11%;
+  width: 14%;
 }
 
 .admin-spend__table--advocates thead th:nth-child(8) {
-  width: 12%;
+  width: 9%;
 }
 
 .admin-spend__table--papers thead th:nth-child(1) {
@@ -140,12 +141,14 @@
   min-height: 44px;
   min-width: 44px;
   max-width: 100%;
-  padding: 6px 12px;
+  padding: 6px 8px;
   font: inherit;
   font-weight: 600;
   color: inherit;
   text-align: left;
-  overflow-wrap: anywhere;
+  /* Headings wrap at spaces and never break in the middle of a word. */
+  overflow-wrap: normal;
+  word-break: normal;
   background: transparent;
   border: 0;
   cursor: pointer;

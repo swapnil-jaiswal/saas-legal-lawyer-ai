@@ -32,6 +32,9 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   placeholder_left: 'export_panel.places.placeholder_left',
   dates_not_printed: 'export_panel.places.dates_not_printed',
   sworn_basis: 'export_panel.places.sworn_basis',
+  sections_missing: 'export_panel.places.sections_missing',
+  required_answer_missing: 'export_panel.places.required_answer_missing',
+  verification_numbers: 'export_panel.places.verification_numbers',
 };
 
 /** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
@@ -77,11 +80,24 @@ const DATE_WORD_KEY: ReadonlyMap<string, string> = new Map(
     definition.dateFields.map((field) => [field.label, `doctype.date.${field.key}`] as const)),
 );
 
+/** The catalogue key of each document-type question, by its definition label, so a Hindi check reads it in Hindi. */
+const QUESTION_WORD_KEY: ReadonlyMap<string, string> = new Map(
+  ALL_DEFINITIONS.flatMap((definition) =>
+    definition.questions.flatMap((question) => {
+      const typed = `doctype.question.${definition.id}.${question.key}`;
+      const key = Object.hasOwn(UI_CATALOGUE, typed) ? typed : `doctype.question.${question.key}`;
+      return Object.hasOwn(UI_CATALOGUE, key) ? [[question.label, key] as const] : [];
+    })),
+);
+
 /** A party whose role is not printed on the file: the gate reports the count, the screen counts it in its own words. */
 const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whose role is not printed)$/;
 
 /** A named party still without a role: the gate names the party, the screen speaks its own words around it. */
 const PARTY_ROLE_REPAIR = /^Choose a role for (.+)$/;
+
+/** One line of the counter affidavit's paragraph-number warning: a part name and its present numbers. */
+const VERIFICATION_NUMBERS = /^(Preliminary submissions|Para-wise reply to the writ petition): (.+)$/;
 
 /**
  * One label of the gate, in the words of the screen. The English screen shows the label exactly as the check reports it
@@ -97,10 +113,19 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   }
   const repair = PARTY_ROLE_REPAIR.exec(label);
   if (repair !== null) return t('design_k3.choose_role_for', { party: repair[1] ?? '' });
+  const numbers = VERIFICATION_NUMBERS.exec(label);
+  if (numbers !== null) {
+    const raw = numbers[2] === 'none' ? t('export_panel.detail.no_numbers') : (numbers[2] ?? '');
+    return t(numbers[1] === 'Preliminary submissions'
+      ? 'export_panel.detail.preliminary_numbers' : 'export_panel.detail.parawise_numbers',
+    { numbers: raw });
+  }
   const key = DETAIL_WORD.get(label);
   if (key !== undefined) return t(key);
   const dateKey = DATE_WORD_KEY.get(label);
   if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
+  const questionKey = QUESTION_WORD_KEY.get(label);
+  if (questionKey !== undefined) return t(questionKey);
   // A sworn_basis detail names a section by its title: the heading reads in the reader's words, as on the card.
   const titleKey = sectionTitleKey(label);
   return Object.hasOwn(UI_CATALOGUE, titleKey) ? t(titleKey) : label;
@@ -174,7 +199,10 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   dates_unconfirmed: 'entry',
   annexures: 'export',
   impugned_order_missing: 'entry',
+  required_answer_missing: 'entry',
   party_role_missing: 'entry',
+  filed_under_missing: 'entry',
+  refs_missing: 'sections',
 };
 
 /**
@@ -204,6 +232,58 @@ export const repairOf = (id: ExportGateItemId): Repair | undefined => {
   const target = REPAIR_TARGET[id];
   if (target === undefined) return undefined;
   return { target, fold: target === 'entry' ? REPAIR_FOLD[id] : undefined };
+};
+
+/**
+ * The questions of a document type live on the Questions about the case step of Brief. A repair pass names the field
+ * that needs typing to the workspace (`onRepair(target, fold, fieldId)`), so EntrySteps opens the step and puts the
+ * keyboard on that field after its own reveal, on a laptop and a phone. When the pane is already shown and no
+ * workspace step is in front (a standalone checks screen), the field itself takes the focus here (runRepair).
+ */
+
+/** The box a label of this step names, or null when the label names none. */
+const fieldOfLabel = (label: HTMLLabelElement | null | undefined): HTMLElement | null =>
+  label === null || label === undefined || label.htmlFor === ''
+    ? null : globalThis.document.getElementById(label.htmlFor);
+
+const filedUnderField = (pane: HTMLElement): HTMLElement | null =>
+  fieldOfLabel(pane.querySelector<HTMLLabelElement>('label[for$="-filed_under"]'))
+  ?? pane.querySelector<HTMLElement>('textarea[id$="-filed_under"], input[id$="-filed_under"]');
+
+/** The first of the named required answers whose box is still empty. */
+const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[]): HTMLElement | null => {
+  const labels = Array.from(pane.querySelectorAll<HTMLLabelElement>('label[for]'));
+  for (const word of words) {
+    const field = fieldOfLabel(labels.find((one) => (one.textContent ?? '').trim() === word));
+    // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
+    const hidden = field?.closest('[hidden]') ?? null;
+    if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
+    if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value.trim() !== '') continue;
+    return field;
+  }
+  return null;
+};
+
+const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string, fieldId?: string) => void,
+  t: T, lang: UiLang): void => {
+  const find = item.id === 'filed_under_missing'
+    ? filedUnderField
+    : item.id === 'required_answer_missing'
+      ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.map((label) => shownLabel(lang, t, label)))
+      : null;
+  const pane = find === null ? null : globalThis.document.getElementById('step-questions');
+  const field = pane === null || find === null ? null : find(pane);
+  const fieldId = field !== null && field.id !== '' ? field.id : undefined;
+  if (repair.fold === undefined) {
+    // An answer whose box cannot be found still opens its step.
+    if (fieldId === undefined && find !== null) onRepair(repair.target, 'questions');
+    else if (fieldId === undefined) onRepair(repair.target);
+    else onRepair(repair.target, undefined, fieldId);
+  } else onRepair(repair.target, repair.fold);
+  if (pane !== null && pane.closest('[hidden]') === null && field !== null) {
+    if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
+    field.focus();
+  }
 };
 
 const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
@@ -242,7 +322,7 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-tex
  * take, the places it stands at and, on a blocked check whose screen is known, the link to that screen, all below at
  * full width. A check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string): void }> = ({
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({
   item,
   sentence,
   note,
@@ -295,7 +375,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
         <button
           type="button"
           style={linkButtonStyle}
-          onClick={() => { if (repair.fold === undefined) onRepair(repair.target); else onRepair(repair.target, repair.fold); }}
+          onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
         >
           {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
         </button>
@@ -348,8 +428,9 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
-  onRepair?(target: string, fold?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
+  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
   const t = useT();
+  const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
   const verdict = ready
@@ -394,7 +475,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
                 <button
                   type="button"
                   style={repairButtonStyle}
-                  onClick={() => { if (repair.fold === undefined) onRepair(repair.target); else onRepair(repair.target, repair.fold); }}
+                  onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
                 >
                   {t('design_m.repair_in', { tab: t(`workspace.tab.${repair.target}`) })}
                 </button>
@@ -421,7 +502,7 @@ export const ExportChecks: FC<{
   gate: ExportGate;
   gateText(id: ExportGateItemId): string;
   selfChecked?: boolean;
-  onRepair?(target: string, fold?: string): void;
+  onRepair?(target: string, fold?: string, fieldId?: string): void;
   hideVerdict?: boolean;
   notesCount?: number;
 }> = ({
@@ -592,6 +673,9 @@ export const MarginFields: FC<{
     if (disabled !== true) onMargins(null);
   };
 
+  const outside = outOfRange ?? [];
+  const outsideIds = outside.map((_, index) => `${id}-outside-${index}`);
+
   return (
     <fieldset style={{ border: 'none', padding: 0, margin: '0 0 12px', minWidth: 0 }}>
       <legend style={{ ...labelStyle, padding: 0, marginBottom: 6 }}>{t('export_panel.margins')}</legend>
@@ -600,6 +684,7 @@ export const MarginFields: FC<{
           const fieldId = `${id}-${key}`;
           const problemId = `${fieldId}-problem`;
           const bad = problems[key] !== null;
+          const describedBy = [...(bad ? [problemId] : []), ...outsideIds].join(' ') || undefined;
           return (
             <div key={key} style={{ flex: '1 1 120px', minWidth: 0 }}>
               <label style={labelStyle} htmlFor={fieldId}>{t(MARGIN_LABELS[key])}</label>
@@ -611,7 +696,7 @@ export const MarginFields: FC<{
                 value={text[key]}
                 disabled={disabled === true}
                 aria-invalid={bad}
-                aria-describedby={bad ? problemId : undefined}
+                aria-describedby={describedBy}
                 onChange={(event) => { change(key, event.target.value); }}
               />
               {bad ? <p id={problemId} role="alert" style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' }}>
@@ -623,7 +708,8 @@ export const MarginFields: FC<{
       </div>
       {allValid ? null : <p role="status" style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>{t('export_panel.margin_range')}</p>}
       {(outOfRange ?? []).map((inches, index) => (
-        <p key={`${index}-${inches}`} style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>
+        <p key={`${index}-${inches}`} id={outsideIds[index]} role="status"
+          style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)' }}>
           {t('export_panel.margin_outside_range', { value: String(inches) })}
         </p>
       ))}

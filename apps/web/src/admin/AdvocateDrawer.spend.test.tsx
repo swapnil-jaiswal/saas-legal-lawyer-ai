@@ -1,7 +1,7 @@
 // PLAN3 piece A9: the advocate drawer's own Spending block (period days, the counting window, money outside a
 // period). spendText is built by piece A8; these tests use a stand-in with the agreed signatures.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { AdvocateRow } from '@arzi/core/apiAdmin';
 import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
@@ -114,6 +114,19 @@ describe('AdvocateDrawer: Spending block', () => {
     expect(await screen.findByText('No spending recorded for this advocate this month.')).toBeInTheDocument();
   });
 
+  it('shows the month\'s money outside an allowance when there is no period yet, not "no spending"', async () => {
+    renderDrawer(makeLater(() => ok(answerOf(entry({ period: null, outsideMicroUsd: 250_000 })))));
+    expect(await screen.findByText('OUTSIDE 250000')).toBeInTheDocument();
+    expect(screen.queryByText('No spending recorded for this advocate this month.')).toBeNull();
+    expect(screen.queryByText(/^DAYS /)).toBeNull();
+    expect(screen.queryByText(/^WINDOW /)).toBeNull();
+  });
+
+  it('says no spending recorded when there is no period and no money outside it', async () => {
+    renderDrawer(makeLater(() => ok(answerOf(entry({ period: null, outsideMicroUsd: 0 })))));
+    expect(await screen.findByText('No spending recorded for this advocate this month.')).toBeInTheDocument();
+  });
+
   it('a failed read stays in the block, keeps the drawer open and works again on Try again', async () => {
     const spend = vi.fn<SpendFn>()
       .mockResolvedValueOnce({ ok: false, kind: 'network' })
@@ -129,6 +142,41 @@ describe('AdvocateDrawer: Spending block', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('DAYS 7 2')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a 404 for the spend read hides the Spending part with no alert and leaves the drawer open', async () => {
+    const onClose = vi.fn();
+    render(
+      <AdvocateDrawer row={ROW} client={{} as unknown as AdminClient} onClose={onClose} onChanged={vi.fn()}
+        laterClient={makeLater(() => Promise.resolve({ ok: false as const, kind: 'gone' as const }))} />,
+    );
+    expect(await screen.findByRole('heading', { name: 'Refusals' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Spending' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: EMAIL })).toBeInTheDocument();
+  });
+
+  it('keeps a late spend answer out of the next advocate\'s drawer', async () => {
+    const OTHER = ['second', 'advocate'].join('-') + '@' + 'example.com';
+    const OTHER_ROW: AdvocateRow = { ...ROW, email: OTHER };
+    let resolveLate!: (value: AdminCall<AdminSpendResponse>) => void;
+    const late = new Promise<AdminCall<AdminSpendResponse>>((resolve) => { resolveLate = resolve; });
+    const spend = vi.fn<SpendFn>()
+      .mockReturnValueOnce(late)
+      .mockReturnValueOnce(Promise.resolve({ ok: true, value: answerOf(null) }));
+    const later = makeLater(spend);
+    const ui = (row: AdvocateRow) => (
+      <AdvocateDrawer row={row} client={{} as unknown as AdminClient} onClose={vi.fn()} onChanged={vi.fn()}
+        laterClient={later} />
+    );
+    const view = render(ui(ROW));
+    await act(async () => { await Promise.resolve(); });
+    view.rerender(ui(OTHER_ROW));
+    expect(await screen.findByText('No spending recorded for this advocate this month.')).toBeInTheDocument();
+    await act(async () => { resolveLate({ ok: false, kind: 'network' }); await late; });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Could not reach the relay. Try again.')).toBeNull();
   });
 
   it('renders no Spending block and reads nothing without a spend method on the later client', async () => {

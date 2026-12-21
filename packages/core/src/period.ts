@@ -5,6 +5,7 @@
 // Every amount is a safe whole number >= 0 in micro-USD. Days are India (IST) calendar days.
 
 import type { IsoDate } from './types'
+import type { LimitKind } from './limits'
 import { ALL_DEFINITIONS } from './doctypes/index'
 
 // ---- paper keys -------------------------------------------------------------------------------------------------
@@ -132,6 +133,11 @@ export const PERIOD_HISTORY_MAX = 120
 
 export interface PaperTally { calls: number; microUsd: number; drafts: number }
 
+/** Who renewed a closed record (PLAN3 K1). Absent on records written before 3b and on rolls and switches. */
+export type PeriodRenewedBy = 'admin' | 'auto'
+/** One field of a plan: the seven whole numbers and autoRenew. */
+export type PlanField = keyof PeriodPlan
+
 /** `period:<account>` and `periodHist:<account>:<n>`. Readers rebuild it field by field; damaged throws. */
 export interface PeriodRecord {
   v: 1;
@@ -153,6 +159,7 @@ export interface PeriodRecord {
   lastUsedDay: IsoDate | null;      // IST
   endedMs: number | null;
   endedBy: PeriodEndedBy | null;
+  renewedBy?: PeriodRenewedBy | null; // optional: older records have none
 }
 
 // ---- views ------------------------------------------------------------------------------------------------------
@@ -163,6 +170,12 @@ export interface PeriodView {
   spentMicroUsd: number;            // reserved + settled
   settledMicroUsd: number; calls: number; drafts: number;
   usedDays: number; endedMs: number | null; endedBy: PeriodEndedBy | null;
+  /** Optional: who renewed this closed period ('admin' | 'auto'); null when it was not renewed or is still
+   *  running, absent on an older relay's answer. */
+  renewedBy?: PeriodRenewedBy | null;
+  /** Optional, admin answers only: the plan fields the advocate's own `advPlan` record sets (not a guess from
+   *  values that merely differ from the defaults); the rest of `plan` comes from the setting or the defaults. */
+  own?: PlanField[];
 }
 
 export type DraftsPer = { tooEarly: true; drafts: number } | { tooEarly: false; drafts: number; value: number }
@@ -178,6 +191,16 @@ export interface AdvocatePeriod {
   papers: { paper: PaperKey; calls: number; microUsd: number; drafts: number }[];
 }
 
+/** One limit reached by one advocate, from `limitHits:<account>` (K10; PLAN3 3b). `dry`: counted under rule 'off',
+ *  nobody was stopped. */
+export interface AdvocateLimitHit {
+  email: string;
+  limit: LimitKind;
+  count: number;
+  lastMs: number;
+  dry: boolean;
+}
+
 /** `POST /v1/admin/spend` (read) `{}` answer (PLAN2 C + periods). */
 export interface AdminSpendResponse {
   month: string;
@@ -187,6 +210,12 @@ export interface AdminSpendResponse {
   notSplitMicroUsd: number;
   days: { day: IsoDate; microUsd: number }[];
   periods: AdvocatePeriod[];
+  /** PLAN3 3b: the limits reached by the listed advocates, newest first, then by email and limit. Optional: an older
+   *  relay's answer does not have it. */
+  limitHits?: AdvocateLimitHit[];
+  /** PLAN3 3b: `draftPeriod.rule` of the request's LIMITS_JSON (true = limits enforced, false = trial count only).
+   *  Optional: absent from an older relay (read as false). */
+  ruleOn?: boolean;
   /** Counters that could not be read: the advocates concerned, and whether the split by paper and day is one. They
    *  read as zero in the rest of the answer. */
   unreadable: { emails: string[]; split: boolean };

@@ -113,7 +113,7 @@ export const SpendChart: FC<SpendChartProps> = ({ days, notByDayMicroUsd }) => {
     if (point.spentMicroUsd > max) max = point.spentMicroUsd;
     if (highest === null || point.spentMicroUsd > highest.spentMicroUsd) highest = point;
   }
-  const empty = points.length === 0 || (dayTotal <= 0 && notByDay <= 0);
+  const empty = dayTotal <= 0 && notByDay <= 0;
 
   const slot = (WIDTH - 2 * PAD_X) / Math.max(1, points.length);
   const barWidth = Math.max(2, Math.min(24, slot * 0.68));
@@ -130,7 +130,7 @@ export const SpendChart: FC<SpendChartProps> = ({ days, notByDayMicroUsd }) => {
       <h3 id={titleId} className="admin-subtitle spend-chart__title">Spent per day (India time)</h3>
       {empty ? (
         <p className="admin-quiet">Nothing has been spent yet.</p>
-      ) : (
+      ) : points.length > 0 ? (
         <>
           <div className="spend-chart__body">
             {asTable ? (
@@ -213,7 +213,7 @@ export const SpendChart: FC<SpendChartProps> = ({ days, notByDayMicroUsd }) => {
             {asTable ? 'Show as a chart' : 'Show as a table'}
           </button>
         </>
-      )}
+      ) : null}
       {notByDay > 0 ? (
         <p className="admin-quiet spend-chart__not-by-day">{`Not counted by day: ${moneyText(notByDay)}.`}</p>
       ) : null}

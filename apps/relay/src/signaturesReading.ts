@@ -24,7 +24,7 @@ import type { LimitStop } from '@arzi/core/limits'
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
 
-// period/paper as on Reservation (PLAN3 K8): absent = no period / 'other'.
+// period/paper/atMs as on Reservation (PLAN3 K8): absent = no period / 'other' / no claim clock.
 export interface DocReservation { id: string; account: AccountId; month: MonthKey; microUsd: number; docId: string;
   purpose: DocPurpose; period?: number; paper?: PaperKey
   // PLAN3 3b (K12): paperId (= docId) for paperCost, atMs for the hour slot and the India day; absent touches no cap.
@@ -38,13 +38,13 @@ export type DocClaimResult =
   // service_paused (admin page v1, signaturesAdmin.ts): drafting is paused; checked first, nothing written.
   | { ok: false; reason: 'quota_exceeded' | 'spend_ceiling_reached' | 'follow_up_limit' | 'document_used_up' | 'service_paused';
       followUpsUsed: number; record: UsageRecord }
+  // PLAN3 3b: a cap stopped the claim (only while draftPeriod.rule is on).
+  | DocLimitRefusal
 export type DocLedgerOp =
   | { op: 'claimDoc'; account: AccountId; month: MonthKey; need: DocNeed; limits: Limits; reservationId: string; nowMs?: number }
   | { op: 'settleDoc'; reservation: DocReservation; actualMicroUsd: number; failed?: 'failed'; nowMs?: number }
   | { op: 'releaseDoc'; reservation: DocReservation; nowMs?: number }
-// PLAN3 3b: the cap refusal of claimDoc. NOT yet a member of DocClaimResult, because ledgerDoc.ts:85 derives its
-// refuse() reason from that union; piece B4 adds `| DocLimitRefusal` here and narrows ledgerDoc.ts:85 to
-// `Exclude<..., 'limit_reached'>` in the same commit.
+// PLAN3 3b: the cap refusal of claimDoc, a member of DocClaimResult; ledgerDoc.ts's refuse() takes every other reason.
 export type DocLimitRefusal = { ok: false; reason: 'limit_reached'; stop: LimitStop; followUpsUsed: number; record: UsageRecord }
 export interface DocLedgerResults { claimDoc: DocClaimResult; settleDoc: null; releaseDoc: null }
 export type DocLedgerKeys = (op: DocLedgerOp) => string[]                                  // ledgerDoc.ts

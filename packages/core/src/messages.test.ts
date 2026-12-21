@@ -12,8 +12,8 @@ const KEYS: Record<MessageKey, true> = {
   upstream_timeout: true, network: true, unmasked_name: true, invalid_output: true,
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
   placeholder_missing: true, section_missing: true, section_not_printed: true, annexures_not_listed: true, revision_missing: true,
-  earlier_petition_unset: true, earlier_petition_conflict: true, verification_empty: true, verification_missing: true, dates_not_confirmed: true,
-  citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, party_role_missing: true, format_unconfirmed: true,
+  earlier_petition_unset: true, earlier_petition_conflict: true, verification_empty: true, verification_missing: true, verification_numbers: true, dates_not_confirmed: true,
+  citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, required_answer_missing: true, party_role_missing: true, format_unconfirmed: true,
   import_pending: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
   dates_unconfirmed: true, dates_not_printed: true,
   refs_missing: true, token_unknown: true, placeholder_left: true,
@@ -23,14 +23,14 @@ const KEYS: Record<MessageKey, true> = {
 }
 const ALL = Object.keys(KEYS) as MessageKey[]
 const GATE: MessageKey[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'party_role_missing',
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
-  'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
+  'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left', 'verification_numbers']
 const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', 'upstream_timeout', 'network', 'internal']
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(72) // + limit_reached (PLAN3 3b, limits.ts); 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing
+    expect(ALL.length).toBe(74) // + limit_reached (PLAN3 3b, limits.ts); 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing + required_answer_missing + verification_numbers
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')

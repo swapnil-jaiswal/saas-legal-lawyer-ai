@@ -1,0 +1,195 @@
+// PLAN3 3c ROUTE: POST /v1/reading/estimate, the cost estimate before a long reading.
+//
+// Same sign-in and request rules as POST /v1/reading: method, bytes (MAX_MODEL_BODY_BYTES), shape, sign-in without a
+// need. It makes NO claim, calls NO model and writes NO key: it reads the model, prompt and prices only to run the
+// pure estimateReading, and reads the allowance, the India day and the document cap through the read-only ledger op.
+// The answer carries the estimate and the smallest room left (leftMicroUsd), or null when no dollar limit applies
+// or the rule is off and no period runs.
+import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
+import type { ErrorBody, ErrorCode } from '@arzi/core/api'
+import { NO_READING_PROMPT_MESSAGE } from '@arzi/core/apiReading'
+import { READING_MAX_PARTS, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
+import { estimateReading, leftOf } from '@arzi/core/readingEstimate'
+import type { ReadingEstimateRequest as CoreEstimateRequest, ReadingPart } from '@arzi/core/readingEstimate'
+import type { ReadingEstimateRequest, ReadingEstimateResponse } from '@arzi/core/readingEstimateApi'
+import { parseReadingEstimateRequest } from '@arzi/core/readingEstimateApi'
+import { utf8Bytes } from '@arzi/core/reserve'
+import type { ModelPrice, Prices } from '@arzi/core/types'
+import type { ModelConfig, PromptName, PromptRecord, PromptStore } from '../signatures'
+import type { RouteDepsBase } from '../signatures'
+import type { Env } from '../env'
+import { READING_PROMPTS } from '../signaturesReading'
+import { readingTool } from '../upstream/readingSchema'
+import { resolveModel } from '../modelsConfig'
+import { notConfiguredMessage } from '../signaturesProvider'
+import type { ModelsConfig, ProviderRouteDeps } from '../signaturesProvider'
+import { createReadingEstimateLedger } from '../ledgerReadingEstimate'
+
+export interface ReadingEstimateRouteDeps extends RouteDepsBase, ProviderRouteDeps {
+  prompts: PromptStore; prices: Prices | null; config: ModelConfig | null
+}
+export type HandleReadingEstimate = (req: Request, env: Env, deps: ReadingEstimateRouteDeps) => Promise<Response>
+
+/** Fixed texts only, the same words the reading route uses. */
+const MESSAGES = {
+  badRequest: 'The request is missing a valid field.',
+  methodNotAllowed: 'This route does not take that method.',
+  payloadTooLarge: 'The request is too large.',
+  notConfigured: 'The relay is not configured for model calls.',
+  upstreamUnavailable: 'A service the relay needs could not be reached.',
+} as const satisfies Record<string, string>
+
+/** One printed judgment page is about 2,667 characters (150 pages, 400,000 characters in readingLong.test.ts). */
+const ESTIMATE_PAGE_CHARS = Math.ceil(400_000 / 150)
+/** The most pages the estimate counts: what the reading contract's maximum parts can carry. */
+const ESTIMATE_MAX_PAGES = Math.floor((READING_MAX_PARTS * READING_PART_MAX_CHARS) / ESTIMATE_PAGE_CHARS)
+
+const fail = (deps: ReadingEstimateRouteDeps, code: ErrorCode, message: string): Response => {
+  const body: ErrorBody = { error: { code, message } }
+  return deps.respond(ERROR_STATUS[code], body)
+}
+
+/** Today's configuration of one model call, read the way the reading route reads it. */
+interface LegacySettings { config: ModelConfig; prices: Prices }
+
+const legacySettings = (config: ModelConfig | null, prices: Prices | null, apiKey: string | undefined):
+  LegacySettings | null =>
+  config === null || prices === null || apiKey === undefined || apiKey === ''
+    ? null
+    : { config, prices }
+
+type Choice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; settings: LegacySettings }
+
+/**
+ * The parts one document of `pages` pages is read in: total text is pages x ESTIMATE_PAGE_CHARS, split evenly into
+ * the fewest parts of at most READING_PART_MAX_CHARS, never more than READING_MAX_PARTS. Capped pages keep the
+ * multiplication and the parts inside the safe integer range. Bytes equal characters (English-like prose).
+ */
+function partsOf(pages: number): ReadingPart[] {
+  const counted = Math.max(1, Math.min(pages, ESTIMATE_MAX_PAGES))
+  const totalChars = counted * ESTIMATE_PAGE_CHARS
+  const count = Math.max(1, Math.min(READING_MAX_PARTS, Math.ceil(totalChars / READING_PART_MAX_CHARS)))
+  const parts: ReadingPart[] = []
+  let left = totalChars
+  for (let index = 0; index < count; index += 1) {
+    const chars = Math.ceil(left / (count - index))
+    parts.push({ chars, bytes: chars })
+    left -= chars
+  }
+  return parts
+}
+
+export const handleReadingEstimate: HandleReadingEstimate = async (req, env, deps) => {
+  if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
+
+  let text: string
+  try {
+    text = await req.text()
+  } catch {
+    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  }
+  if (utf8Bytes(text) > MAX_MODEL_BODY_BYTES) {
+    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  }
+  let raw: unknown
+  try {
+    raw = JSON.parse(text) as unknown
+  } catch {
+    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  }
+  const request: ReadingEstimateRequest | null = parseReadingEstimateRequest(raw)
+  if (request === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
+
+  // Sign-in first, without a need: the estimate claims nothing and counts nothing.
+  let signedIn: Awaited<ReturnType<ReadingEstimateRouteDeps['authorize']>>
+  try {
+    signedIn = await deps.authorize(req, env, deps)
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (!signedIn.ok) return signedIn.response
+
+  const models = deps.models ?? null
+  const legacy = models === null ? legacySettings(deps.config, deps.prices, env.ANTHROPIC_API_KEY) : null
+  const chosen: Choice | null = models !== null
+    ? { kind: 'models', models }
+    : legacy !== null ? { kind: 'legacy', settings: legacy } : null
+  if (chosen === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+
+  const task: 'reading_summary' | 'reading_review' = request.purpose === 'review'
+    ? 'reading_review' : 'reading_summary'
+  const promptName = READING_PROMPTS[task]
+  let common: PromptRecord | null
+  let prompt: PromptRecord | null
+  try {
+    common = await deps.prompts.get('system.common')
+    prompt = await deps.prompts.get(promptName as PromptName)
+  } catch {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+  if (common === null || prompt === null) {
+    return fail(deps, 'not_configured', NO_READING_PROMPT_MESSAGE)
+  }
+
+  let price: ModelPrice
+  let maxInputTokens: number
+  let maxOutputTokens: number
+  if (chosen.kind === 'models') {
+    const resolved = resolveModel({
+      models: chosen.models,
+      task,
+      tier: prompt.tier,
+      promptMaxOutputTokens: prompt.maxOutputTokens,
+      prices: deps.prices,
+      keys: { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, OPENAI_API_KEY: env.OPENAI_API_KEY },
+    })
+    if (!resolved.ok) return fail(deps, 'not_configured', notConfiguredMessage(resolved.setting))
+    price = resolved.target.price
+    maxInputTokens = resolved.target.maxInputTokens
+    maxOutputTokens = resolved.target.maxOutputTokens
+  } else {
+    const { config, prices } = chosen.settings
+    const model = prompt.tier === 'drafting' ? config.drafting : config.light
+    const chosenPrice = prices.models[model]
+    const ceiling = config.maxInputTokens[model]
+    if (chosenPrice === undefined || ceiling === undefined) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    if (!Number.isSafeInteger(ceiling) || ceiling <= 0) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    if (!Number.isSafeInteger(prompt.maxOutputTokens) || prompt.maxOutputTokens <= 0) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    price = chosenPrice
+    maxInputTokens = ceiling
+    maxOutputTokens = prompt.maxOutputTokens
+  }
+
+  // The pure estimate: the same system text, tool schema, ceiling and output limit a reading call would carry.
+  const system = [common.text, prompt.text].join('\n\n')
+  const tool = readingTool(task, prompt.toolDescription, { reference: false, ratio: false })
+  const estimateRequest: CoreEstimateRequest = { parts: partsOf(request.pages), referenceBytes: 0 }
+  const estimate = estimateReading(
+    estimateRequest,
+    {
+      systemBytes: utf8Bytes(system),
+      toolBytes: utf8Bytes(JSON.stringify(tool)),
+      ceilingTokens: maxInputTokens,
+      maxOutputTokens,
+    },
+    { inPerMillion: price.inputUsdPerMTok, outPerMillion: price.outputUsdPerMTok },
+  )
+
+  const ns = env.USAGE_LEDGER
+  if (ns === undefined) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  let rooms: Awaited<ReturnType<ReturnType<typeof createReadingEstimateLedger>['rooms']>>
+  try {
+    rooms = await createReadingEstimateLedger(ns).rooms(signedIn.account, signedIn.limits, deps.now().getTime())
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  const leftMicroUsd = rooms === null ? null : leftOf(rooms)
+  const body: ReadingEstimateResponse = { aboutMicroUsd: estimate.aboutMicroUsd, leftMicroUsd }
+  return deps.respond(200, body)
+}

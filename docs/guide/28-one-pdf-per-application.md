@@ -34,6 +34,8 @@ At the end of the list under "Order in the joined file" is the list "Add an appl
 
 If no annexure is filed with that application, a button under its file box removes it. The button reads "Remove the {application} paper", with the name of the application in place of the braces. Pressing it removes the application from the list and clears the file you chose for it. While an annexure is filed with that application, the button is not shown.
 
+The keyboard stays in the list after a removal. Focus moves to the next Remove button, or to the previous one when there is none after it, or to the "Add an application paper" list when no Remove button is left. The same happens when a row goes away because an annexure is filed with that application.
+
 ## The order of the papers
 
 Under "Order in the joined file" the panel says "The paper is always first, then the annexures in this order. Drag an annexure, or use the buttons to move it.".

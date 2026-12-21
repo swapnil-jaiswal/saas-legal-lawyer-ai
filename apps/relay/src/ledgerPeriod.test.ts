@@ -4,14 +4,16 @@ import type { Limits } from '@arzi/core/types'
 import { PERIOD_DEFAULTS, PERIOD_DRAFT_IDS_MAX, PERIOD_OPEN_MAX, PAPER_KEYS_MAX } from '@arzi/core/period'
 import type { PeriodRecord } from '@arzi/core/period'
 import { planOf } from '@arzi/core/period'
+import { capCheck } from '@arzi/core/capCheck'
+import { averageCostPerDraft } from '@arzi/core/periodFigures'
 import {
+  capsOf,
   periodHistKey,
   periodKey,
   periodOnClaim,
   periodOnRelease,
   periodOnSettle,
   periodPlanKey,
-  periodRefusal,
   readPeriod,
   readPeriodHist,
   readPeriodPlan,
@@ -40,7 +42,7 @@ const withPeriod = (draftPeriod: Partial<NonNullable<Limits['draftPeriod']>>): L
 })
 const draft = (matterId: string | null, max: number, paper = 'petition'): PeriodNeed => ({ matterId, paper, max })
 const res = (over: Partial<PeriodResRef> = {}): PeriodResRef => ({
-  account: A, period: 1, paper: 'petition', microUsd: 100, matterId: M(1), ...over,
+  account: A, period: 1, paper: 'petition', microUsd: 100, matterId: M(1), atMs: T0, ...over,
 })
 
 function record(over: Partial<PeriodRecord> = {}): PeriodRecord {
@@ -59,7 +61,7 @@ describe('keys and readers', () => {
   it('names the three keys', () => {
     expect(periodKey(A)).toBe(`period:${A}`)
     expect(periodHistKey(A, 3)).toBe(`periodHist:${A}:3`)
-    expect(periodPlanKey(A)).toBe(`periodPlan:${A}`)
+    expect(periodPlanKey(A)).toBe(`advPlan:${A}`)
   })
 
   it('a missing record reads as null and a stored one reads back field for field', () => {
@@ -68,6 +70,15 @@ describe('keys and readers', () => {
     const r = record({ drafts: 2, draftIds: [M(1), M(2)], reservedMicroUsd: 40, papers: { petition: { calls: 2, microUsd: 40, drafts: 2 } } })
     expect(readPeriod(store({ [periodKey(A)]: r }), A)).toEqual(r)
     expect(readPeriodHist(store({ [periodHistKey(A, 2)]: { ...r, n: 2 } }), A, 2)).toEqual({ ...r, n: 2 })
+  })
+
+  it('renewedBy reads when present and is absent on older records', () => {
+    const plain = readPeriod(store({ [periodKey(A)]: record() }), A)
+    expect(plain?.renewedBy).toBeUndefined()
+    const admin = readPeriod(store({ [periodKey(A)]: record({ endedBy: 'renewed', renewedBy: 'admin' }) }), A)
+    expect(admin?.renewedBy).toBe('admin')
+    const auto = readPeriodHist(store({ [periodHistKey(A, 1)]: record({ renewedBy: 'auto' }) }), A, 1)
+    expect(auto?.renewedBy).toBe('auto')
   })
 
   it('a damaged record throws unreadable naming its key', () => {
@@ -90,7 +101,7 @@ describe('period plan', () => {
   it('reads the defaults, the setting over them, and the advocate own values over the setting', () => {
     expect(readPeriodPlan(store(), A, baseLimits)).toEqual(planOf(undefined, undefined))
     expect(readPeriodPlan(store(), A, withPeriod({ drafts: 7 })).drafts).toBe(7)
-    const own = store({ [periodPlanKey(A)]: { drafts: 9, perHourMicroUsd: 500 } })
+    const own = store({ [periodPlanKey(A)]: { v: 1, drafts: 9, perHourMicroUsd: 500 } })
     const plan = readPeriodPlan(own, A, withPeriod({ drafts: 7, days: 12 }))
     expect(plan.drafts).toBe(9)
     expect(plan.perHourMicroUsd).toBe(500)
@@ -118,18 +129,17 @@ describe('periodOnClaim: when a period starts', () => {
       plan: planOf(withPeriod({ microUsd: 5_000, drafts: 6, days: 14 }).draftPeriod, undefined),
       reservedMicroUsd: 250, open: { [M(1)]: 1 }, docs: { [M(1)]: 250 },
       hour: { startMs: T0, microUsd: 250 }, day: { day: '2030-01-15', microUsd: 250, drafts: 0 },
-      papers: { petition: { calls: 0, microUsd: 250, drafts: 0 } },
     }))
   })
 
   it('a document call before any draft starts no period and writes nothing', () => {
     const values = store()
     const step = periodOnClaim(values, A, draft(null, 300, 'summary'), baseLimits, T0)
-    expect(step).toEqual({ n: null, refusal: null, writes: new Map() })
+    expect(step).toEqual({ n: null, refusal: null, caps: null, plan: planOf(undefined, undefined), writes: new Map() })
     expect(values.size).toBe(0)
   })
 
-  it('a document call inside a period counts its money, its paper, the hour and the day, and no open place', () => {
+  it('a document call inside a period counts its money, the hour and the day, and no open place; a claim adds no paper money', () => {
     const first = periodOnClaim(store(), A, draft(M(1), 250), baseLimits, T0)
     const values = step(store(), periodKey(A), first.writes)
     const step2 = periodOnClaim(values, A, draft(null, 120, 'review'), baseLimits, T0 + 1000)
@@ -140,7 +150,7 @@ describe('periodOnClaim: when a period starts', () => {
     expect(r.reservedMicroUsd).toBe(370)
     expect(r.open).toEqual({ [M(1)]: 1 })
     expect(r.docs).toEqual({ [M(1)]: 250 })
-    expect(r.papers).toEqual({ petition: { calls: 0, microUsd: 250, drafts: 0 }, review: { calls: 0, microUsd: 120, drafts: 0 } })
+    expect(r.papers).toEqual({})
     expect(r.hour).toEqual({ startMs: T0, microUsd: 370 })
     expect(r.day).toEqual({ day: '2030-01-15', microUsd: 370, drafts: 0 })
   })
@@ -159,7 +169,7 @@ describe('periodOnClaim: when a period starts', () => {
   it('a damaged period key never stops the claim: n null, no writes, no throw', () => {
     const values = store({ [periodKey(A)]: { v: 1, n: 1 } })
     const out = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0)
-    expect(out).toEqual({ n: null, refusal: null, writes: new Map() })
+    expect(out).toEqual({ n: null, refusal: null, caps: null, plan: planOf(undefined, undefined), writes: new Map() })
     expect(values.get(periodKey(A))).toEqual({ v: 1, n: 1 })
   })
 
@@ -176,11 +186,47 @@ describe('periodOnClaim: when a period starts', () => {
   it('a closed record still in the current slot starts n + 1 on the next draft claim; a document call stays out', () => {
     const closed = record({ endedMs: T0, endedBy: 'renewed', enforced: true })
     const values = store({ [periodKey(A)]: closed })
-    expect(periodOnClaim(values, A, draft(null, 50, 'summary'), baseLimits, T0 + DAY)).toEqual({ n: null, refusal: null, writes: new Map() })
+    expect(periodOnClaim(values, A, draft(null, 50, 'summary'), baseLimits, T0 + DAY)).toEqual({ n: null, refusal: null, caps: null, plan: planOf(undefined, undefined),
+      writes: new Map() })
     const step2 = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0 + DAY)
     expect(step2.n).toBe(2)
-    expect([...step2.writes.keys()]).toEqual([periodKey(A)])
+    expect([...step2.writes.keys()].sort()).toEqual([periodHistKey(A, 1), periodKey(A)].sort())
+    expect((step2.writes.get(periodHistKey(A, 1)) as PeriodRecord)).toMatchObject({ n: 1, endedMs: T0, endedBy: 'renewed' })
     expect((step2.writes.get(periodKey(A)) as PeriodRecord).startMs).toBe(T0 + DAY)
+  })
+
+  it('a removed record stays current (late settle finds it) until the next draft claim moves it to history n and starts n + 1', () => {
+    const removed = record({ endedMs: T0 + 500, endedBy: 'removed', settledMicroUsd: 300 })
+    const values = store({ [periodKey(A)]: removed })
+    // A document call stays out and leaves the removed record alone.
+    const doc = periodOnClaim(values, A, draft(null, 50, 'summary'), baseLimits, T0 + 1000)
+    expect(doc.n).toBeNull()
+    expect(doc.writes.size).toBe(0)
+    // A late settle of the old period still finds it under period:<account>.
+    const settleWrites = periodOnSettle(values, res({ microUsd: 100 }), 100, false, T0 + 1000)
+    const settled = settleWrites.get(periodKey(A)) as PeriodRecord
+    expect(settled.n).toBe(1)
+    expect(settled.endedBy).toBe('removed')
+    expect(settled.settledMicroUsd).toBe(400)
+    // After a re-add the next draft claim moves it to history 1 as it stands and starts 2 in the same step.
+    const out = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0 + 2000)
+    expect(out.n).toBe(2)
+    expect([...out.writes.keys()].sort()).toEqual([periodHistKey(A, 1), periodKey(A)].sort())
+    expect(out.writes.get(periodHistKey(A, 1))).toMatchObject({ n: 1, endedMs: T0 + 500, endedBy: 'removed' })
+    expect(out.writes.get(periodKey(A))).toMatchObject({ n: 2, endedMs: null, endedBy: null })
+  })
+
+  it('a removed record with 120 history rows behind it: the claim moves n 121 to history and starts 122, deleting nothing', () => {
+    const values = store()
+    for (let n = 1; n <= 120; n += 1) {
+      values.set(periodHistKey(A, n), record({ n, endedMs: T0 - 1, endedBy: 'renewed' }))
+    }
+    values.set(periodKey(A), record({ n: 121, endedMs: T0, endedBy: 'removed' }))
+    const out = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0 + 10)
+    expect(out.n).toBe(122)
+    expect(out.writes.size).toBe(2)
+    expect(out.writes.get(periodHistKey(A, 121))).toMatchObject({ n: 121, endedBy: 'removed', endedMs: T0 })
+    expect((out.writes.get(periodKey(A)) as PeriodRecord).n).toBe(122)
   })
 })
 
@@ -257,23 +303,6 @@ describe('rule-off windows roll (M3)', () => {
     expect((after.writes.get(periodHistKey(A, 1)) as PeriodRecord).endedBy).toBe('days')
   })
 
-  it('periodRefusal names each end of the plan and null while the call fits', () => {
-    const r = record({ plan: planOf({ microUsd: 1_000, drafts: 2, days: 3, perDocumentMicroUsd: 400, perHourMicroUsd: 500,
-      perDayMicroUsd: 900, draftsPerDay: 2 }, undefined), reservedMicroUsd: 0, settledMicroUsd: 0,
-      hour: { startMs: T0, microUsd: 0 }, day: { day: '2030-01-15', microUsd: 0, drafts: 0 } })
-    expect(periodRefusal(r, draft(M(1), 100), T0)).toBeNull()
-    expect(periodRefusal(record({ plan: r.plan, settledMicroUsd: 950 }), draft(null, 100, 'summary'), T0)).toBe('dollars')
-    expect(periodRefusal(record({ plan: r.plan, drafts: 2 }), draft(M(3), 100), T0)).toBe('drafts')
-    expect(periodRefusal(record({ plan: r.plan }), draft(M(1), 100), T0 + 3 * DAY)).toBe('days')
-    expect(periodRefusal(record({ plan: r.plan, docs: { [M(1)]: 350 } }), draft(M(1), 100), T0)).toBe('document')
-    expect(periodRefusal(record({ plan: r.plan, hour: { startMs: T0, microUsd: 450 } }), draft(null, 100, 'summary'), T0)).toBe('hour')
-    expect(periodRefusal(record({ plan: r.plan, day: { day: '2030-01-15', microUsd: 850, drafts: 0 } }), draft(null, 100, 'summary'), T0)).toBe('day')
-    expect(periodRefusal(record({ plan: r.plan, day: { day: '2030-01-15', microUsd: 0, drafts: 2 } }), draft(M(1), 100), T0)).toBe('dayDrafts')
-    // A bucket of another hour or another day no longer counts.
-    expect(periodRefusal(record({ plan: r.plan, hour: { startMs: T0 - HOUR, microUsd: 450 }, day: { day: '2030-01-14', microUsd: 850, drafts: 2 } }),
-      draft(null, 100, 'summary'), T0)).toBeNull()
-  })
-
   it('a period number continues after the history records the values hold', () => {
     const values = store({ [periodHistKey(A, 1)]: record(), [periodHistKey(A, 4)]: record({ n: 4 }) })
     expect(periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0).n).toBe(5)
@@ -283,12 +312,14 @@ describe('rule-off windows roll (M3)', () => {
 describe('bounds of the record', () => {
   it('39 papers keep their own key; the next ones go under other and never pass 40 keys', () => {
     let values = step(store(), periodKey(A), periodOnClaim(store(), A, draft(M(1), 0), baseLimits, T0).writes)
-    let r: PeriodRecord = values.get(periodKey(A)) as PeriodRecord
+    values = step(values, periodKey(A), periodOnSettle(values, res({ microUsd: 0, matterId: M(1) }), 0, false, T0 + 1))
     for (let i = 0; i < 41; i++) {
       const out = periodOnClaim(values, A, draft(null, 1, `paper-${i}`), baseLimits, T0)
-      r = out.writes.get(periodKey(A)) as PeriodRecord
       values = step(values, periodKey(A), out.writes)
+      const settled = periodOnSettle(values, res({ microUsd: 1, matterId: null, paper: `paper-${i}` }), 1, false, T0)
+      values = step(values, periodKey(A), settled)
     }
+    const r: PeriodRecord = values.get(periodKey(A)) as PeriodRecord
     expect(Object.keys(r.papers).length).toBe(PAPER_KEYS_MAX)
     expect(r.papers['paper-0']?.microUsd).toBe(1)
     expect(r.papers['paper-37']?.microUsd).toBe(1)
@@ -309,19 +340,47 @@ describe('bounds of the record', () => {
     expect(r.open[M(999)]).toBeUndefined()
     expect(r.reservedMicroUsd).toBe(300)
     expect(r.docs[M(999)]).toBe(300)
-    expect(r.papers.petition?.microUsd).toBe(300)
+    expect(r.papers).toEqual({})
   })
 
-  it('a 1001st draft id is not stored; the draft and its money are still counted', () => {
+  it('above 1000 stored ids no draft is counted: neither a new matter nor a later call on it', () => {
+    // Finding 6: what is counted above PERIOD_DRAFT_IDS_MAX is nothing: drafts and the paper's drafts stop at
+    // the 1000 stored ids, so a matter whose id was not stored is never counted again on every later settle.
     const ids = Array.from({ length: PERIOD_DRAFT_IDS_MAX }, (_, i) => M(i))
     const values = store({ [periodKey(A)]: record({ drafts: PERIOD_DRAFT_IDS_MAX, draftIds: ids, open: { [M(5000)]: 1 } }) })
-    const writes = periodOnSettle(values, res({ microUsd: 100, matterId: M(5000) }), 100, false, T0 + 1000)
-    const r = writes.get(periodKey(A)) as PeriodRecord
-    expect(r.drafts).toBe(PERIOD_DRAFT_IDS_MAX + 1)
+    const first = periodOnSettle(values, res({ microUsd: 100, matterId: M(5000) }), 100, false, T0 + 1000)
+    const r = first.get(periodKey(A)) as PeriodRecord
+    expect(r.drafts).toBe(PERIOD_DRAFT_IDS_MAX)
     expect(r.draftIds.length).toBe(PERIOD_DRAFT_IDS_MAX)
     expect(r.draftIds.includes(M(5000))).toBe(false)
     expect(r.settledMicroUsd).toBe(100)
-    expect(r.papers.petition).toEqual({ calls: 1, microUsd: 100, drafts: 1 })
+    expect(r.papers.petition).toEqual({ calls: 1, microUsd: 100, drafts: 0 })
+    // Every later settle of the same matter, and of another matter over the list, leaves the count as it is.
+    let after = step(values, periodKey(A), first)
+    for (let i = 0; i < 3; i++) {
+      const again = periodOnSettle(after, res({ microUsd: 50, matterId: M(5000), atMs: T0 + 2000 }), 40, false, T0 + 2000)
+      after = step(after, periodKey(A), again)
+    }
+    const other = periodOnSettle(after, res({ microUsd: 50, matterId: M(6000), atMs: T0 + 2000 }), 40, false, T0 + 2000)
+    after = step(after, periodKey(A), other)
+    const held = after.get(periodKey(A)) as PeriodRecord
+    expect(held.drafts).toBe(PERIOD_DRAFT_IDS_MAX)
+    expect(held.settledMicroUsd).toBe(100 + 4 * 40)
+    expect(held.papers.petition?.drafts).toBe(0)
+  })
+
+  it('an open map entry with 0 is no open place (finding 7)', () => {
+    // A damaged record holding open { m1: 0 } refuses no new draft and is not read as an open matter.
+    const r = record({ drafts: 0, draftIds: [], open: { [M(1)]: 0, [M(2)]: 1 } })
+    expect(capsOf(r).openMatters).toEqual([M(2)])
+    const read = readPeriod(store({ [periodKey(A)]: r }), A)
+    expect(read?.open).toEqual({ [M(2)]: 1 })
+    const out = periodOnClaim(store({ [periodKey(A)]: r }), A, draft(M(3), 100), withPeriod({ drafts: 1 }), T0)
+    expect(out.caps).toEqual({ startMs: T0, reservedMicroUsd: 0, settledMicroUsd: 0, drafts: 0, openMatters: [M(2)], draftIds: [] })
+    expect(capCheck({ period: out.caps, paper: { reservedMicroUsd: 0, settledMicroUsd: 0 }, slots: [], day: null },
+      { maxMicroUsd: 100, matterId: M(3) }, out.plan, T0).stops.some((s) => s.limit === 'period_drafts')).toBe(false)
+    // The next write drops the zero entry for good.
+    expect((out.writes.get(periodKey(A)) as PeriodRecord).open).toEqual({ [M(2)]: 1, [M(3)]: 1 })
   })
 })
 
@@ -330,7 +389,6 @@ describe('periodOnSettle and periodOnRelease', () => {
     const values = store({ [periodKey(A)]: record({
       reservedMicroUsd: 100, open: { [M(1)]: 1 }, docs: { [M(1)]: 100 },
       hour: { startMs: T0, microUsd: 100 }, day: { day: '2030-01-15', microUsd: 100, drafts: 0 },
-      papers: { petition: { calls: 0, microUsd: 100, drafts: 0 } },
     }) })
     const writes = periodOnSettle(values, res({ microUsd: 100, matterId: M(1) }), 40, false, T0 + 1000)
     expect([...writes.keys()]).toEqual([periodKey(A)])
@@ -353,7 +411,6 @@ describe('periodOnSettle and periodOnRelease', () => {
     const values = store({ [periodKey(A)]: record({
       reservedMicroUsd: 100, open: { [M(1)]: 1 }, docs: { [M(1)]: 100 },
       hour: { startMs: T0, microUsd: 100 }, day: { day: '2030-01-15', microUsd: 100, drafts: 0 },
-      papers: { petition: { calls: 0, microUsd: 100, drafts: 0 } },
     }) })
     const writes = periodOnSettle(values, res({ microUsd: 100, matterId: M(1) }), 250, false, T0 + 1000)
     const r = writes.get(periodKey(A)) as PeriodRecord
@@ -365,11 +422,10 @@ describe('periodOnSettle and periodOnRelease', () => {
     expect(r.papers.petition?.microUsd).toBe(250)
   })
 
-  it('failed keeps the money, frees the place and counts no draft nor call-less paper draft', () => {
+  it('failed keeps the money, frees the place, counts no draft and is not a day of use (L2)', () => {
     const values = store({ [periodKey(A)]: record({
       reservedMicroUsd: 100, open: { [M(1)]: 1 }, docs: { [M(1)]: 100 },
       hour: { startMs: T0, microUsd: 100 }, day: { day: '2030-01-15', microUsd: 100, drafts: 0 },
-      papers: { petition: { calls: 0, microUsd: 100, drafts: 0 } },
     }) })
     const writes = periodOnSettle(values, res({ microUsd: 100, matterId: M(1) }), 100, true, T0 + 1000)
     const r = writes.get(periodKey(A)) as PeriodRecord
@@ -381,7 +437,8 @@ describe('periodOnSettle and periodOnRelease', () => {
     expect(r.open).toEqual({})
     expect(r.papers.petition).toEqual({ calls: 1, microUsd: 100, drafts: 0 })
     expect(r.day).toEqual({ day: '2030-01-15', microUsd: 100, drafts: 0 })
-    expect(r.lastUsedDay).toBe('2030-01-15')
+    expect(r.usedDays).toBe(0)
+    expect(r.lastUsedDay).toBeNull()
   })
 
   it('a draft counted once is not counted again by a later settle of the same matter', () => {
@@ -396,7 +453,7 @@ describe('periodOnSettle and periodOnRelease', () => {
     const values = store({
       [periodKey(A)]: record({ n: 2, startMs: T0 + DAY, reservedMicroUsd: 0, papers: {} }),
       [periodHistKey(A, 1)]: record({ n: 1, reservedMicroUsd: 100, open: { [M(1)]: 1 }, docs: { [M(1)]: 100 },
-        papers: { petition: { calls: 0, microUsd: 100, drafts: 0 } }, endedMs: T0 + DAY, endedBy: 'dollars' }),
+        endedMs: T0 + DAY, endedBy: 'dollars' }),
     })
     const writes = periodOnSettle(values, res({ period: 1, microUsd: 100, matterId: M(1) }), 30, false, T0 + DAY + 1000)
     expect([...writes.keys()]).toEqual([periodHistKey(A, 1)])
@@ -408,22 +465,79 @@ describe('periodOnSettle and periodOnRelease', () => {
     expect((values.get(periodKey(A)) as PeriodRecord).reservedMicroUsd).toBe(0)
   })
 
-  it('a settle that falls on the next IST day leaves the old day bucket alone but marks the new day used', () => {
+  it('a settle after IST midnight still moves the day bucket of the day its claim was in, and marks the new day used', () => {
     const values = store({ [periodKey(A)]: record({
       reservedMicroUsd: 100, open: { [M(1)]: 1 }, usedDays: 1, lastUsedDay: '2030-01-15',
       hour: { startMs: T0, microUsd: 100 }, day: { day: '2030-01-15', microUsd: 100, drafts: 0 },
-      papers: { petition: { calls: 0, microUsd: 100, drafts: 0 } },
     }) })
-    // 2030-01-15 23:59:59 IST = 18:29:59Z on the 15th; one second later is the 16th in India.
+    // 2030-01-15 23:59:59 IST = 18:29:59Z on the 15th; the claim was made then and settles one second later.
     const late = Date.UTC(2030, 0, 15, 18, 29, 59)
     const nextDay = late + 1000
-    const r = periodOnSettle(values, res({ microUsd: 100, matterId: M(1) }), 100, false, nextDay).get(periodKey(A)) as PeriodRecord
-    expect(r.day).toEqual({ day: '2030-01-15', microUsd: 100, drafts: 0 })
+    const r = periodOnSettle(values, res({ microUsd: 100, matterId: M(1), atMs: late }), 100, false, nextDay)
+      .get(periodKey(A)) as PeriodRecord
+    // The day bucket is the claim's day (the 15th), not the settle's: the reserve moves to the actual and the draft counts.
+    expect(r.day).toEqual({ day: '2030-01-15', microUsd: 100, drafts: 1 })
+    // The claim at 23:59 is not in the hour bucket that began 07:30 IST: the hour bucket is left alone.
     expect(r.hour).toEqual({ startMs: T0, microUsd: 100 })
     expect(r.settledMicroUsd).toBe(100)
     expect(r.drafts).toBe(1)
     expect(r.usedDays).toBe(2)
     expect(r.lastUsedDay).toBe('2030-01-16')
+  })
+
+  it('a reservation without atMs moves neither the hour nor the day bucket', () => {
+    const values = store({ [periodKey(A)]: record({
+      reservedMicroUsd: 100, open: { [M(1)]: 1 }, docs: { [M(1)]: 100 },
+      hour: { startMs: T0, microUsd: 100 }, day: { day: '2030-01-15', microUsd: 100, drafts: 0 },
+    }) })
+    const settled = periodOnSettle(values, res({ microUsd: 100, matterId: M(1), atMs: undefined }), 40, false, T0 + 1000)
+      .get(periodKey(A)) as PeriodRecord
+    expect(settled.hour).toEqual({ startMs: T0, microUsd: 100 })
+    expect(settled.day).toEqual({ day: '2030-01-15', microUsd: 100, drafts: 0 })
+    expect(settled.settledMicroUsd).toBe(40)
+    const released = periodOnRelease(values, res({ microUsd: 100, matterId: M(1), atMs: undefined }), T0 + 1000)
+      .get(periodKey(A)) as PeriodRecord
+    expect(released.hour).toEqual({ startMs: T0, microUsd: 100 })
+    expect(released.day).toEqual({ day: '2030-01-15', microUsd: 100, drafts: 0 })
+    expect(released.reservedMicroUsd).toBe(0)
+  })
+
+  it('over an IST midnight, A at 23:59 settles after B at 00:01: B bucket holds 600000 and no draft, release reads 0', () => {
+    const late = Date.UTC(2030, 0, 15, 18, 29, 0) // 2030-01-15 23:59 IST
+    const early = late + 2 * 60_000 // 2030-01-16 00:01 IST
+    const settleAt = early + 5 * 60_000
+    const values = store()
+    const a = periodOnClaim(values, A, draft(M(1), 600_000), baseLimits, late)
+    expect(a.n).toBe(1)
+    for (const [k, v] of a.writes) values.set(k, v)
+    const b = periodOnClaim(values, A, draft(M(2), 600_000), baseLimits, early)
+    for (const [k, v] of b.writes) values.set(k, v)
+    expect((values.get(periodKey(A)) as PeriodRecord).day).toEqual({ day: '2030-01-16', microUsd: 600_000, drafts: 0 })
+    const afterA = periodOnSettle(values, res({ microUsd: 600_000, matterId: M(1), atMs: late }), 400_000, false, settleAt)
+      .get(periodKey(A)) as PeriodRecord
+    expect(afterA.day).toEqual({ day: '2030-01-16', microUsd: 600_000, drafts: 0 })
+    expect(afterA.reservedMicroUsd).toBe(600_000)
+    for (const [k, v] of [[periodKey(A), afterA]] as const) values.set(k, v)
+    const afterB = periodOnRelease(values, res({ microUsd: 600_000, matterId: M(2), atMs: early }), settleAt + 1000)
+      .get(periodKey(A)) as PeriodRecord
+    expect(afterB.day).toEqual({ day: '2030-01-16', microUsd: 0, drafts: 0 })
+  })
+
+  it('over an hour end, a release moves the hour bucket only when its claim atMs lies in it', () => {
+    const values = store({
+      [periodKey(A)]: record({
+        hour: { startMs: T0 + HOUR, microUsd: 600 }, day: { day: '2030-01-15', microUsd: 600, drafts: 0 },
+        papers: { petition: { calls: 0, microUsd: 600, drafts: 0 } },
+      }),
+    })
+    const earlier = periodOnRelease(values, res({ microUsd: 600, matterId: M(1), atMs: T0 + HOUR - 1 }), T0 + HOUR + 1000)
+      .get(periodKey(A)) as PeriodRecord
+    expect(earlier.hour).toEqual({ startMs: T0 + HOUR, microUsd: 600 })
+    expect(earlier.day).toEqual({ day: '2030-01-15', microUsd: 0, drafts: 0 })
+    const inside = periodOnRelease(values, res({ microUsd: 600, matterId: M(1), atMs: T0 + HOUR + 5 }), T0 + HOUR + 1000)
+      .get(periodKey(A)) as PeriodRecord
+    expect(inside.hour).toEqual({ startMs: T0 + HOUR, microUsd: 0 })
+    expect(inside.day).toEqual({ day: '2030-01-15', microUsd: 0, drafts: 0 })
   })
 
   it('the day bucket rolls at IST midnight and the hour bucket after one hour', () => {
@@ -443,12 +557,12 @@ describe('periodOnSettle and periodOnRelease', () => {
   it('an old reservation without period, an unknown n or a damaged record writes nothing', () => {
     const values = store({ [periodKey(A)]: record({ reservedMicroUsd: 100 }) })
     expect(periodOnSettle(values, res({ period: undefined }), 50, false, T0).size).toBe(0)
-    expect(periodOnRelease(values, res({ period: undefined })).size).toBe(0)
+    expect(periodOnRelease(values, res({ period: undefined }), T0).size).toBe(0)
     expect(periodOnSettle(values, res({ period: 9 }), 50, false, T0).size).toBe(0)
-    expect(periodOnRelease(values, res({ period: 9 })).size).toBe(0)
+    expect(periodOnRelease(values, res({ period: 9 }), T0).size).toBe(0)
     const damaged = store({ [periodKey(A)]: 'torn' })
     expect(periodOnSettle(damaged, res(), 50, false, T0).size).toBe(0)
-    expect(periodOnRelease(damaged, res()).size).toBe(0)
+    expect(periodOnRelease(damaged, res(), T0).size).toBe(0)
   })
 
   it('a bad amount is a caller error: RangeError', () => {
@@ -456,15 +570,16 @@ describe('periodOnSettle and periodOnRelease', () => {
     expect(() => periodOnSettle(values, res(), -1, false, T0)).toThrow(RangeError)
     expect(() => periodOnSettle(values, res({ microUsd: 1.5 }), 1, false, T0)).toThrow(RangeError)
     expect(() => periodOnSettle(values, res(), 1, false, -5)).toThrow(RangeError)
-    expect(() => periodOnRelease(values, res({ microUsd: -1 }))).toThrow(RangeError)
+    expect(() => periodOnRelease(values, res({ microUsd: -1 }), T0)).toThrow(RangeError)
+    expect(() => periodOnRelease(values, res(), -5)).toThrow(RangeError)
     expect(() => periodOnClaim(values, A, draft(M(1), -1), baseLimits, T0)).toThrow(RangeError)
   })
 
-  it('release gives the reserve back, frees the place and removes an empty paper tally', () => {
+  it('release gives the reserve back and frees the place; settled paper money stays', () => {
     let values = store()
     const claim = periodOnClaim(values, A, draft(M(1), 100), baseLimits, T0)
     values = step(values, periodKey(A), claim.writes)
-    const out = periodOnRelease(values, res({ microUsd: 100, matterId: M(1) }))
+    const out = periodOnRelease(values, res({ microUsd: 100, matterId: M(1) }), T0 + 1000)
     expect([...out.keys()]).toEqual([periodKey(A)])
     const r = out.get(periodKey(A)) as PeriodRecord
     expect(r).toEqual(record({ startMs: T0, day: { day: '2030-01-15', microUsd: 0, drafts: 0 } }))
@@ -474,11 +589,63 @@ describe('periodOnSettle and periodOnRelease', () => {
     let values = step(store(), periodKey(A), periodOnClaim(store(), A, draft(M(1), 100), baseLimits, T0).writes)
     const two = periodOnClaim(values, A, draft(M(1), 60), baseLimits, T0 + 1000)
     values = step(values, periodKey(A), two.writes)
-    const r = periodOnRelease(values, res({ microUsd: 60, matterId: M(1) })).get(periodKey(A)) as PeriodRecord
+    const r = periodOnRelease(values, res({ microUsd: 60, matterId: M(1) }), T0 + 2000)
+      .get(periodKey(A)) as PeriodRecord
     expect(r.open).toEqual({ [M(1)]: 1 })
     expect(r.reservedMicroUsd).toBe(100)
     expect(r.docs[M(1)]).toBe(100)
-    expect(r.papers.petition?.microUsd).toBe(100)
+    expect(r.papers).toEqual({})
+  })
+
+  it('papers hold settled money only: a claim adds nothing, settle adds the actual, the parts add to settledMicroUsd', () => {
+    let values = store()
+    values = step(values, periodKey(A), periodOnClaim(values, A, draft(M(1), 600, 'petition'), baseLimits, T0).writes)
+    values = step(values, periodKey(A),
+      periodOnClaim(values, A, draft(null, 200, 'summary'), baseLimits, T0).writes)
+    let r = values.get(periodKey(A)) as PeriodRecord
+    // In-flight reserves are in reservedMicroUsd (and the hour/day/docs buckets) but in no paper tally.
+    expect(r.reservedMicroUsd).toBe(800)
+    expect(r.papers).toEqual({})
+    expect(averageCostPerDraft(r)).toBeNull()
+    values = step(values, periodKey(A),
+      periodOnSettle(values, res({ microUsd: 600, matterId: M(1), paper: 'petition' }), 250, false, T0 + 1000))
+    r = values.get(periodKey(A)) as PeriodRecord
+    expect(r.reservedMicroUsd).toBe(200)
+    expect(r.settledMicroUsd).toBe(250)
+    expect(r.papers).toEqual({ petition: { calls: 1, microUsd: 250, drafts: 1 } })
+    expect(Object.values(r.papers).reduce((sum, tally) => sum + tally.microUsd, 0)).toBe(r.settledMicroUsd)
+    // The average per draft is settled money only (250 / 1), never the reserve.
+    expect(averageCostPerDraft(r)).toBe(250)
+    // A release of the other call gives its reserve back and leaves the settled paper figures alone.
+    values = step(values, periodKey(A),
+      periodOnRelease(values, res({ microUsd: 200, matterId: null, paper: 'summary' }), T0 + 2000))
+    r = values.get(periodKey(A)) as PeriodRecord
+    expect(r.reservedMicroUsd).toBe(0)
+    expect(r.settledMicroUsd).toBe(250)
+    expect(r.papers).toEqual({ petition: { calls: 1, microUsd: 250, drafts: 1 } })
+    expect(Object.values(r.papers).reduce((sum, tally) => sum + tally.microUsd, 0)).toBe(r.settledMicroUsd)
+  })
+
+  it('release takes the reserve out of the hour and day buckets only when its claim atMs still falls in them', () => {
+    const base = record({
+      reservedMicroUsd: 100, open: { [M(1)]: 1 }, docs: { [M(1)]: 100 },
+      hour: { startMs: T0, microUsd: 100 }, day: { day: '2030-01-15', microUsd: 100, drafts: 0 },
+    })
+    // Two hours later a new call has reset the hour bucket: the release of the earlier claim leaves it alone.
+    const reset = store({ [periodKey(A)]: { ...base, hour: { startMs: T0 + 2 * HOUR, microUsd: 100 } } })
+    const sameDay = periodOnRelease(reset, res({ microUsd: 100, matterId: M(1), atMs: T0 }), T0 + 2 * HOUR)
+      .get(periodKey(A)) as PeriodRecord
+    expect(sameDay.reservedMicroUsd).toBe(0)
+    expect(sameDay.hour).toEqual({ startMs: T0 + 2 * HOUR, microUsd: 100 })
+    expect(sameDay.day).toEqual({ day: '2030-01-15', microUsd: 0, drafts: 0 })
+    // The next IST day: the day bucket has rolled too; neither bucket is emptied.
+    const next = store({ [periodKey(A)]: { ...base, hour: { startMs: T0 + DAY, microUsd: 100 },
+      day: { day: '2030-01-16', microUsd: 100, drafts: 0 } } })
+    const nextDay = periodOnRelease(next, res({ microUsd: 100, matterId: M(1), atMs: T0 }), T0 + DAY)
+      .get(periodKey(A)) as PeriodRecord
+    expect(nextDay.reservedMicroUsd).toBe(0)
+    expect(nextDay.hour).toEqual({ startMs: T0 + DAY, microUsd: 100 })
+    expect(nextDay.day).toEqual({ day: '2030-01-16', microUsd: 100, drafts: 0 })
   })
 })
 
@@ -487,3 +654,13 @@ function step(values: Map<string, unknown>, key: string, writes: Map<string, unk
   for (const [k, v] of writes) next.set(k, v)
   return next
 }
+
+describe('a record a later build wrote', () => {
+  it('reads a closed record with renewedBy, and keeps it', () => {
+    const closed = record({ endedMs: T0 + DAY, endedBy: 'renewed' })
+    const key = periodHistKey(A, 1)
+    expect(readPeriodHist(store({ [key]: { ...closed, renewedBy: 'auto' } }), A, 1))
+      .toEqual({ ...closed, renewedBy: 'auto' })
+    expect(() => readPeriodHist(store({ [key]: { ...closed, somethingElse: 1 } }), A, 1)).toThrow()
+  })
+})

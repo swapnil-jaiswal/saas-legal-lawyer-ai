@@ -29,11 +29,15 @@ import {
   type DictationLedgerResults,
   type DictationLedgerWithSettle,
 } from './ledgerDictation'
-import { applyLedgerOp, ledgerKeys } from './ledger'
+import { applyLedgerOp, ledgerExtraKeys, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
+import { applyMoreIn, isMoreOp, MORE_REQ_DAY_PREFIX, staleMoreReqDayKeys } from './ledgerMoreOps'
+import { sweepablePaperCostKeys } from './ledgerCaps'
+import { applyReadingEstimateOp, isReadingEstimateOp, readingEstimateReadKeys } from './ledgerReadingEstimate'
 import { adminKeys, applyAdminOp } from './ledgerAdmin'
 import { sweepAdmin } from './ledgerAdminGate'
 import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
+import { periodHistPrefix, periodHistoryListNeeded } from './ledgerAdminPeriod'
 import { sweepTally } from './admin/tally'
 import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
 import type {
@@ -55,6 +59,15 @@ import {
 const ALARM_DELAY_MS = 24 * 60 * 60 * 1000
 /** At most this many keys in one storage delete call, so a large sweep never exceeds the storage batch limit. */
 const STORAGE_BATCH_KEYS = 100
+
+/** PLAN3 3b (C10): no ledger step reads more keys than this. */
+export const STEP_KEYS_MAX = 100
+/** At most this many keys of one prefix are listed for one step or one sweep, in batches of STORAGE_BATCH_KEYS. */
+export const PREFIX_KEYS_MAX = 1000
+/** Keys under these prefixes are listed by the daily sweep in batches of STORAGE_BATCH_KEYS. */
+const PAPER_COST_PREFIX = 'paperCost:'
+/** The most keys one storage get, put or delete may name (platform limit 128; every caller stays at 100 or below). */
+const STORAGE_CALL_KEYS_MAX = 128
 
 /** One instance holds the counters and the spend for every account and month. */
 export const LEDGER_OBJECT_NAME = 'usage-ledger'
@@ -168,7 +181,7 @@ export class UsageLedgerDO {
     }
     // An old fake storage without listing or alarms cannot sweep; it is not an op and must not break one.
     if (typeof maybe.list !== 'function') return
-    // Only the grant, session and dictation prefixes are ever read: a money ledger key is never even listed.
+    // Only the grant, session, dictation, admin, tally, paperCost and (PLAN3 3c) moreReqDay prefixes are ever listed.
     const nowMs = Date.now()
     const values = new Map<string, unknown>()
     for (const prefix of [GRANT_KEY_PREFIX, SESSIONS_KEY_PREFIX]) {
@@ -217,9 +230,23 @@ export class UsageLedgerDO {
         break
       }
     }
+    // PLAN3 3b: paperCost keys the caps rule names as sweepable (nothing reserved, last use over 60 days ago; a record
+    // of an older build without lastMs counts from firstMs), at most PREFIX_KEYS_MAX per sweep, listed in batches.
+    // The deletion of what it names goes out through applyWrites in batches of at most STORAGE_BATCH_KEYS keys.
+    const paperCosts = await this.listPrefix(PAPER_COST_PREFIX)
+    const paperStale = new Set(sweepablePaperCostKeys(paperCosts, nowMs))
+    for (const key of paperStale) writes.set(key, null)
+    let paperLeft = paperCosts.size > paperStale.size
+    if (paperCosts.size >= PREFIX_KEYS_MAX) paperLeft = true
+    // PLAN3 3c: moreReqDay:<account> keys of an India day before today are swept (one count per advocate per day).
+    const moreReqDays = await this.listPrefix(MORE_REQ_DAY_PREFIX)
+    const moreReqStale = new Set(staleMoreReqDayKeys(moreReqDays, nowMs))
+    for (const key of moreReqStale) writes.set(key, null)
+    let moreReqLeft = moreReqDays.size > moreReqStale.size
+    if (moreReqDays.size >= PREFIX_KEYS_MAX) moreReqLeft = true
     // Any grant, session or kept dictation key left after the sweep keeps the daily alarm going. It is set first, so
     // a sweep that fails half way is taken up again the next day.
-    let left = adminLeft || tallyLeft || dictationKeys.some((key) => !stale.has(key))
+    let left = adminLeft || tallyLeft || paperLeft || moreReqLeft || dictationKeys.some((key) => !stale.has(key))
     if (!left) {
       for (const key of values.keys()) {
         if (writes.get(key) !== null) {
@@ -273,7 +300,28 @@ export class UsageLedgerDO {
         return json({ error: 'storage_unreadable' }, 500)
       }
     }
-    if (!OP_NAMES.has(op.op)) return json({ error: 'bad_request' }, 400)
+    // The reading estimate read (PLAN3 3c): three keys read, nothing written, its own small op union.
+    if (isReadingEstimateOp(raw)) {
+      try {
+        const values = await this.storage.get(readingEstimateReadKeys(raw.account))
+        const { result } = applyReadingEstimateOp(values, raw)
+        return json({ result }, 200)
+      } catch (error) {
+        if (error instanceof RangeError) return json({ error: 'bad_request' }, 400)
+        return json({ error: 'storage_unreadable' }, 500)
+      }
+    }
+    if (!OP_NAMES.has(op.op)) {
+      if (isMoreOp(raw)) {
+        try {
+          return json({ result: await applyMoreIn(this.storage, raw) }, 200)
+        } catch (error) {
+          if (error instanceof RangeError) return json({ error: 'bad_request' }, 400)
+          return json({ error: 'storage_unreadable' }, 500)
+        }
+      }
+      return json({ error: 'bad_request' }, 400)
+    }
 
     try {
       const result = await this.apply(withReservationId(op))
@@ -339,6 +387,30 @@ export class UsageLedgerDO {
     await Promise.all(pending)
   }
 
+  /**
+   * The keys under one prefix, in key order, at most PREFIX_KEYS_MAX, read in batches of STORAGE_BATCH_KEYS. A fake
+   * storage that ignores limit and startAfter still gives each key once. Without listing: none.
+   */
+  private async listPrefix(prefix: string): Promise<Map<string, unknown>> {
+    const maybe = this.storage as unknown as {
+      list?: (options: { prefix: string; limit?: number; startAfter?: string }) => Promise<Map<string, unknown>>
+    }
+    const out = new Map<string, unknown>()
+    if (typeof maybe.list !== 'function') return out
+    let after: string | undefined
+    while (out.size < PREFIX_KEYS_MAX) {
+      const found = await maybe.list({ prefix, limit: STORAGE_BATCH_KEYS, ...(after === undefined ? {} : { startAfter: after }) })
+      const batch = [...found.keys()]
+        .filter((key) => key.startsWith(prefix) && (after === undefined || key > after))
+        .sort()
+        .slice(0, Math.min(STORAGE_BATCH_KEYS, PREFIX_KEYS_MAX - out.size))
+      for (const key of batch) out.set(key, found.get(key))
+      if (batch.length < STORAGE_BATCH_KEYS) break
+      after = batch[batch.length - 1]
+    }
+    return out
+  }
+
   private async scheduleAlarmIfNone(atMs: number): Promise<void> {
     const maybe = this.storage as unknown as {
       getAlarm?: () => Promise<number | null>
@@ -400,6 +472,24 @@ export class UsageLedgerDO {
     }
     await fetch(adminLaterKeys(op))
     await fetch(adminLaterKeys(op, values))
+    // PLAN3 3b: reset-counter 'paper_dollars' clears every paperCost key of the account, so they are listed and handed
+    // in (at most PREFIX_KEYS_MAX, in batches). A key already read keeps the value read.
+    if (op.op === 'adminLaterAct' && op.act.act === 'resetCounter' && op.act.counter === 'paper_dollars'
+      && typeof op.act.account === 'string' && op.act.account.length > 0) {
+      for (const [key, value] of await this.listPrefix(`${PAPER_COST_PREFIX}${op.act.account}:`)) {
+        if (!values.has(key)) values.set(key, value)
+      }
+    }
+    // PLAN3 3b relay fixes: when period:<account> is missing or damaged the period-history window cannot come
+    // from its n, so the history keys are listed by prefix (as reset-counter lists paperCost keys), at most
+    // PREFIX_KEYS_MAX in batches of STORAGE_BATCH_KEYS. The read itself says a damaged period (unreadable).
+    if (op.op === 'adminLaterRead' && op.read.view === 'periodHistory'
+      && typeof op.read.account === 'string' && op.read.account.length > 0
+      && periodHistoryListNeeded(values, op.read.account)) {
+      for (const [key, value] of await this.listPrefix(periodHistPrefix(op.read.account))) {
+        if (!values.has(key)) values.set(key, value)
+      }
+    }
     const { result, writes } = applyAdminLaterOp(values, op)
     if (writes.size > 0 && (op.op === 'adminLaterRead' || op.op === 'adminLaterAct')) {
       await this.scheduleAlarmIfNone(op.nowMs + ALARM_DELAY_MS)
@@ -430,8 +520,9 @@ export class UsageLedgerDO {
     // Keys the op did not name but needs: counters for another account's stale claim (today, and yesterday for a
     // piece retry) and the claim records of any refund_pending marker for this account and day.
     const extra = dictationExtraKeys(values, op)
-    if (extra.length > 0) {
-      const fetched = await this.storage.get(extra)
+    // No storage get names over STORAGE_CALL_KEYS_MAX keys: the extra keys go out in batches of STORAGE_BATCH_KEYS.
+    for (let start = 0; start < extra.length; start += STORAGE_BATCH_KEYS) {
+      const fetched = await this.storage.get(extra.slice(start, start + STORAGE_BATCH_KEYS))
       for (const [key, value] of fetched) values.set(key, value)
     }
     const { result, writes } = applyDictationLedgerOp(values, op)
@@ -443,12 +534,26 @@ export class UsageLedgerDO {
     | DictationLedgerResults[DictationLedgerOp['op']]> {
     if (isDictationOp(op)) return this.applyDictation(op)
     const doc = isDocOp(op)
-    const values = await this.storage.get(doc ? docLedgerKeys(op) : ledgerKeys(op))
+    const keys = doc ? docLedgerKeys(op) : ledgerKeys(op)
+    // PLAN3 3b (C10): one step reads at most STEP_KEYS_MAX keys (claim 14, settle 11); more is a bug, never a read.
+    if (keys.length > STEP_KEYS_MAX) throw new Error('usage ledger step names too many keys')
+    const values = new Map(await this.storage.get(keys))
+    if (!doc) {
+      // L3: a settle or release whose caller left out the period still finds the stored reservation's history
+      // record. Its n is read from the stored reservation, so at most one more key is read.
+      const extra = ledgerExtraKeys(values, op as LedgerOp).filter((key) => !values.has(key))
+      if (extra.length > 0) {
+        const got = await this.storage.get(extra)
+        for (const [key, value] of got) values.set(key, value)
+      }
+    }
     const { result, writes } = doc ? applyDocLedgerOp(values, op) : applyLedgerOp(values, op)
     // Writes are stored before the answer goes out, so a new instance over the same storage sees them. The ledger
     // never deletes a key, so every write of one op goes out in a single storage call.
     const entries: Record<string, unknown> = {}
     for (const [key, value] of writes) if (value !== null) entries[key] = value
+    // No storage put names over STORAGE_CALL_KEYS_MAX keys (a ledger step writes at most about 15; more is a bug).
+    if (Object.keys(entries).length > STORAGE_CALL_KEYS_MAX) throw new Error('usage ledger step writes too many keys')
     if (Object.keys(entries).length > 0) await this.storage.put(entries)
     return result
   }

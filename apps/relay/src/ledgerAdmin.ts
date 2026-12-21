@@ -46,6 +46,7 @@ import { OVERRIDE_ACCOUNTS, applyOverride, overrideKey, readOverride, readOverri
 import { SHARED_LIMITS_KEY, readSharedLimits, sharedLimitInfo, withSharedLimits } from './ledgerShared'
 import { PAUSE_BEFORE_KEY, pausedAllOf } from './ledgerAdminPauseAll'
 import { noteKey, readNote } from './ledgerAdminNote'
+import { periodKey, readPeriod } from './ledgerPeriod'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
 import type {
   AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
@@ -68,7 +69,8 @@ const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is
   typeof value === 'string' && (list as readonly string[]).includes(value)
 
 /** The acts whose done records ledgerAdminLater.ts writes; a record naming one of them is never a v1 record. */
-const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote']
+const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote',
+  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter']
 
 /** True when a stored `adminDone:<idempotencyId>` belongs to the later family (an act name of that family, or its
  *  string/object before/after shape). Fix round AF-3 (Opus L3 / DeepSeek LOW 2). */
@@ -551,6 +553,20 @@ function applyGiveBonus(values: ReadonlyMap<string, unknown>, act: Extract<Admin
   } else {
     writes.set(dictationBonusKey(day, account), current + amount)
   }
+  // PLAN3 3b (C9): extra drafting drafts join the current period.
+  if (act.kind === 'drafts') {
+    try {
+      const current = readPeriod(values, account)
+      // Only a period with a draft limit gains drafts: 0 stays "no limit" of that kind.
+      if (current !== null && current.endedMs === null && current.plan.drafts > 0) {
+        writes.set(periodKey(account), {
+          ...current, plan: { ...current.plan, drafts: current.plan.drafts + amount },
+        })
+      }
+    } catch {
+      // A damaged period is left alone: giving a bonus never fails on the counting key.
+    }
+  }
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: 'give-bonus', outcome: 'applied',
     email: act.advocate.email, service: null, kind: act.kind, amount, paused: null,
@@ -584,6 +600,24 @@ function applyPause(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct,
   return okAct(response, null, writes)
 }
 
+/**
+ * FIX3B (1) and S-LOW (1): true when a NEW add is for an address the ledger knows is not on the allow list, so its
+ * left-over note is deleted. The address is off the list when the latest completed change is a removal, or when
+ * the email's (stale) in-flight lock still names a removal whose done record started and never finished AND whose
+ * seq is newer than the latest completed change's seq: an older unfinished removal is superseded by a newer
+ * completed add, so the address is still allowed and keeps its note. A repeat of the same add never reaches
+ * applyAllowStart, so a repeat never deletes a note.
+ */
+function addDropsLeftOverNote(values: ReadonlyMap<string, unknown>, email: string): boolean {
+  const latest = findLatestAllowChange(values, email)
+  if (latest?.change === 'remove') return true
+  const lock = findAllowBusy(values, email)
+  if (lock === null) return false
+  const done = findDone(values, lock.idempotencyId)
+  if (done === null || done.outcome !== 'started' || done.kvStep !== 'delete') return false
+  return doneSeq(done as { seq?: unknown }) > (latest === null ? 0 : latest.seq)
+}
+
 function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'allowStart' }>,
   session: AdminSessionClaim, nowMs: number, idempotencyId: string, bodyHash: string,
   gateWrites: Map<string, unknown>) {
@@ -600,10 +634,11 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   // of this holder (ok or kv_failed) releases it only while the token it carries matches.
   const token = newLockToken()
   writes.set(adminAllowBusyKey(act.email), lockRecord(idempotencyId, seq, nowMs, token))
-  // T2: adding an advocate who was removed earlier must not bring a left-over note back. The note is deleted in
-  // this same step only when the latest completed allow-list change is a removal (so the address was not on the
-  // list before this add); an address already on the list keeps its note.
-  if (act.change === 'add' && findLatestAllowChange(values, act.email)?.change === 'remove') {
+  // T2 / FIX3B (1): adding an advocate who was removed earlier must not bring a left-over note back. The note is
+  // deleted in this same step only when the address was not on the allow list before this add (the latest
+  // completed change is a removal, or a newer removal started and never finished); an address still allowed keeps
+  // its note.
+  if (act.change === 'add' && addDropsLeftOverNote(values, act.email)) {
     writes.set(noteKey(act.email), null)
   }
   // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
@@ -673,6 +708,17 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
     const accounts = readOverrideAccounts(values)
     if (accounts.includes(account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== account))
     if (values.has(overrideKey(account))) writes.set(overrideKey(account), null)
+    // PLAN3 3b (C9): access removed -> the current record STAYS under period:<account> ended 'removed' (no
+    // history row yet, so a late settle still finds it and the page shows it as ended); the next claim after a
+    // re-add moves it to history n and starts n + 1. advPlan and paperCost stay.
+    try {
+      const current = readPeriod(values, account)
+      if (current !== null && current.endedMs === null) {
+        writes.set(periodKey(account), { ...current, endedMs: nowMs, endedBy: 'removed' })
+      }
+    } catch {
+      // A damaged period is left alone: removing access is never blocked by the counting key.
+    }
   }
   // T2: removing an advocate deletes their note only when the remove ends ok, in the same transaction as its ok
   // audit row; a remove that ends kv_failed leaves the note in place (the admin may retry it).
@@ -908,6 +954,7 @@ export const adminKeys: AdminKeys = (op, first) => {
   if (act.act === 'giveBonus') {
     keys.push(bonusKey(month, act.advocate.account), dictationBonusKey(day, act.advocate.account), bonusAccountsKey(month),
       overrideKey(act.advocate.account))
+    if (act.kind === 'drafts') keys.push(periodKey(act.advocate.account))
   }
   if (act.act === 'pause') keys.push(PAUSE_KEY)
   const repairDone = asRepairDone(act)
@@ -920,15 +967,24 @@ export const adminKeys: AdminKeys = (op, first) => {
   }
   // T2: a remove that ends ok deletes the advocate's note (advocateNote:<email>, keyed by the act's own email).
   if (act.act === 'allowFinish' && act.change === 'remove') keys.push(noteKey(act.email))
-  // T2: an add deletes a left-over note when the latest completed change was a removal, so the add reads the note.
+  // T2: an add deletes a left-over note when the address was not on the allow list, so the add reads the note.
   if (act.act === 'allowStart' && act.change === 'add') keys.push(noteKey(act.email))
+  // FIX3B (1): the add also judges a removal that started and never finished, named by the stale lock read in the
+  // first pass, so a second pass reads that removal's done record.
+  if (act.act === 'allowStart' && act.change === 'add' && first !== undefined) {
+    const lock = first.get(adminAllowBusyKey(act.email))
+    if (isRecord(lock) && typeof lock.idempotencyId === 'string' && lock.idempotencyId.length > 0
+      && !lock.idempotencyId.includes(':')) {
+      keys.push(adminDoneKey(lock.idempotencyId))
+    }
+  }
   if (act.act === 'allowStart') keys.push(adminAllowSeqKey(act.email))
   // LW-1 N3: a remove's override clear runs at allowFinish ok. The account is in the done record read in the
   // first pass, so the second pass names the override keys of that account.
   if (act.act === 'allowFinish' && act.change === 'remove' && first !== undefined) {
     const raw = first.get(adminDoneKey(op.idempotencyId))
     if (isRecord(raw) && typeof raw.account === 'string' && raw.account.length > 0) {
-      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS)
+      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS, periodKey(raw.account))
     }
   }
   return dedupe(keys)

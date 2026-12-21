@@ -33,6 +33,11 @@ const auditPage = { rows: overview.audit, next: null };
 // The later reads (admin later items): invented counts, no user content.
 const errorsPage = { days: [{ day: '2026-12-19', counts: { quota_exceeded: 2, not_allowed: 1 } }] };
 const refusalsPage = (email: string) => ({ email, days: [], override: {}, base: { draftsPerMonth: 5 } });
+// The Spending answer the fake relay gives: invented counts, nothing spent.
+const spendPage = {
+  month: '2026-12', fromMs: null, byAdvocate: [], byPaper: [], notSplitMicroUsd: 0, days: [], periods: [],
+  unreadable: { emails: [], split: false },
+};
 
 const cors = (origin: string) => ({
   'Access-Control-Allow-Origin': origin,
@@ -51,6 +56,21 @@ const idToken = (): string => {
     b64url({ email: EMAIL, email_verified: true, sub: ['sub', 'admin', '0001'].join('-'), exp }),
     'sig',
   ].join('.');
+};
+
+/** Waits for the real end of the redirect sign-in, before the first check: the return navigation has finished, the
+ *  ID token has been taken out of the address and the first overview response has arrived. The overview is fetched
+ *  only after finishAdminSignIn has stripped the fragment and mounted AdminApp, so it proves both steps ran. */
+const signInAdminAndWaitForOverview = async (page: Page): Promise<void> => {
+  const overview = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/v1/admin/overview') && response.request().method() === 'POST';
+  });
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await overview;
+  await page.waitForLoadState('load');
+  await expect.poll(() => new URL(page.url()).hash).toBe('');
+  await expect(page).not.toHaveURL(/#.*id_token=/);
 };
 
 /** Fakes the relay's admin answers and Google's redirect, then signs in. overviewStatus 404 makes the overview
@@ -72,6 +92,10 @@ const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
       return route.fulfill({ status: 200, headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify(later) });
     }
+    if (path === 'spend') {
+      return route.fulfill({ status: 200, headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(spendPage) });
+    }
     const body = path === 'nonce' ? { nonce: 'n-test-0001', expiresAtMs: Date.now() + 600_000 }
       : path === 'overview' ? overview
         : path === 'audit' ? auditPage
@@ -92,7 +116,7 @@ const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
     return route.fulfill({ status: 302, headers: { Location: target.toString() } });
   });
   await page.goto('/admin.html');
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await signInAdminAndWaitForOverview(page);
   if (overviewStatus === 200) {
     await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
     await expect(page.getByText('$3.00 of $20.00 this month')).toBeVisible();
@@ -112,7 +136,9 @@ const ADVOCATE_ROW = {
 };
 
 /** Fakes the relay with one advocate in the overview; the first give-bonus drops like a lost connection. */
-const openAdminAdvocates = async (page: Page): Promise<{ giveIds: string[]; overviewCalls: () => number }> => {
+const openAdminAdvocates = async (
+  page: Page, spendStatus = 200,
+): Promise<{ giveIds: string[]; overviewCalls: () => number }> => {
   let overviewCalls = 0;
   const giveIds: string[] = [];
   await page.route(/\/v1\/admin\//, async (route: Route) => {
@@ -120,6 +146,13 @@ const openAdminAdvocates = async (page: Page): Promise<{ giveIds: string[]; over
     const headers = cors(new URL(page.url()).origin);
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const path = new URL(req.url()).pathname.replace('/v1/admin/', '');
+    if (path === 'spend') {
+      return route.fulfill({
+        status: spendStatus,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(spendStatus === 200 ? spendPage : { error: { code: 'not_found', message: 'generic' } }),
+      });
+    }
     if (path === 'give-bonus') {
       giveIds.push((req.postDataJSON() as { idempotencyId: string }).idempotencyId);
       if (giveIds.length === 1) return route.abort('failed');
@@ -157,7 +190,7 @@ const openAdminAdvocates = async (page: Page): Promise<{ giveIds: string[]; over
     return route.fulfill({ status: 302, headers: { Location: target.toString() } });
   });
   await page.goto('/admin.html');
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await signInAdminAndWaitForOverview(page);
   await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
   return { giveIds, overviewCalls: () => overviewCalls };
 };
@@ -272,9 +305,24 @@ test.describe('admin page on a laptop', () => {
     await expect(page.getByText('The last change may have gone through. Refresh before trying again.')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Confirm' })).toBeEnabled();
     await page.getByRole('button', { name: 'Confirm' }).click();
-    await expect(page.getByRole('status')).toContainText('the limit with extra is now 8');
+    // The always mounted alert status region has its own name now; select the give-extra status inside the drawer.
+    await expect(
+      page.getByRole('dialog', { name: `Advocate ${ADVOCATE}` })
+        .getByRole('region', { name: 'Give extra' })
+        .getByRole('status'),
+    ).toContainText('the limit with extra is now 8');
     await expect.poll(() => relay.giveIds.length).toBe(2);
     expect(relay.giveIds[1]).not.toBe(relay.giveIds[0]);
+  });
+
+  test('a drawer on a relay without the spend path shows no Spending part and no alert', async ({ page }) => {
+    await openAdminAdvocates(page, 404);
+    await page.getByRole('button', { name: ADVOCATE }).click();
+    const drawer = page.getByRole('dialog', { name: `Advocate ${ADVOCATE}` });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole('heading', { name: 'Give extra' })).toBeVisible();
+    await expect(drawer.getByRole('heading', { name: 'Spending' })).toHaveCount(0);
+    await expect(drawer.getByRole('alert')).toHaveCount(0);
   });
 });
 

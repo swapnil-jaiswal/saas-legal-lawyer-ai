@@ -402,9 +402,10 @@ function readableDone(raw: unknown): StoredDoneRecord | null {
 function laterDoneAtMs(raw: unknown): number | null {
   if (!isRecord(raw)) return null
   const { op, response, kvStep, outcome, atMs, bodyHash } = raw
-  if (op !== 'setOverride' && op !== 'announce' && op !== 'setSharedLimit' && op !== 'pauseAll' && op !== 'setNote') {
-    return null
-  }
+  const known = op === 'setOverride' || op === 'announce' || op === 'setSharedLimit' || op === 'pauseAll'
+    || op === 'setNote' || op === 'renewPeriod' || op === 'setAdvocatePlan' || op === 'closeRequest'
+    || op === 'resetCounter'
+  if (!known) return null
   if (atMs !== undefined && !isAmount(atMs)) return null
   if (bodyHash !== undefined && (typeof bodyHash !== 'string' || bodyHash.length === 0)) return null
   if (kvStep !== 'put' && kvStep !== 'delete' && kvStep !== null) return null
@@ -414,7 +415,14 @@ function laterDoneAtMs(raw: unknown): number | null {
   const { before, after } = response
   const bothStrings = typeof before === 'string' && typeof after === 'string'
   const bothRecords = isRecord(before) && isRecord(after)
-  if (op === 'announce' ? !bothStrings : !bothRecords) return null
+  const requestState = (value: unknown): boolean => value === null || value === 'open' || value === 'done'
+  let shapeOk: boolean
+  if (op === 'announce') shapeOk = bothStrings
+  else if (op === 'closeRequest') shapeOk = requestState(before) && requestState(after)
+  else if (op === 'resetCounter') shapeOk = isAmount(before) && isAmount(after)
+  else if (op === 'renewPeriod') shapeOk = (before === null || isRecord(before)) && isRecord(after)
+  else shapeOk = bothRecords
+  if (!shapeOk) return null
   return atMs === undefined ? DONE_AT_MS_UNKNOWN : atMs
 }
 

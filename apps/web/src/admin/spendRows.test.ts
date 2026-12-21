@@ -2,12 +2,13 @@
 // plain names of the paper kinds. Invented amounts only; the only email is advocate@example.com.
 import { describe, expect, it } from 'vitest';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
-import { PERIOD_DEFAULTS } from '@arzi/core/period';
 import {
   advocatePeriodOf, unreadableText, paperName, periodReached, spendChartData, spendIsEmpty, spendTableData,
 } from './spendRows';
 
 const EMAIL = 'advocate@example.com';
+const NOW = Date.UTC(2030, 0, 15);
+const ENDS = Date.UTC(2030, 0, 31);
 // Further sample addresses are assembled so the public-repository privacy check sees only the allowed sample.
 const OTHER = ['second', 'advocate'].join('-') + '@' + 'example.com';
 const THIRD = ['third', 'advocate'].join('-') + '@' + 'example.com';
@@ -76,61 +77,77 @@ describe('paperName', () => {
 
 describe('spendTableData', () => {
   it('maps each advocate\'s month spend and period figures, in byAdvocate order', () => {
-    const data = spendTableData(answerOf());
-    expect(data.allowanceMicroUsd).toBe(25_000_000);
+    const data = spendTableData(answerOf(), NOW);
     expect(data.rows).toEqual([
       {
         email: EMAIL, spentMicroUsd: 1_500_000, calls: 5, drafts: 2,
         daysSince: 7, daysUsed: 2, reached: null, allowanceSpentMicroUsd: SETTLED,
+        allowanceMicroUsd: 25_000_000, averageMicroUsd: 450_000,
       },
       {
         email: OTHER, spentMicroUsd: 200_000, calls: 1, drafts: 0,
-        daysSince: 0, daysUsed: 0, reached: null, allowanceSpentMicroUsd: 0,
+        daysSince: null, daysUsed: 0, reached: null, allowanceSpentMicroUsd: 0, allowanceMicroUsd: null,
+        averageMicroUsd: null,
       },
     ]);
   });
 
   it('adds an advocate that has a period but no spend row, after the spend rows', () => {
     const extra = periodEntry({ email: THIRD, period: periodOf({ spentMicroUsd: 3_000_000 }) });
-    const data = spendTableData(answerOf({ periods: [periodEntry(), extra] }));
+    const data = spendTableData(answerOf({ periods: [periodEntry(), extra] }), NOW);
     expect(data.rows.map((row) => row.email)).toEqual([EMAIL, OTHER, THIRD]);
     expect(data.rows[2]).toEqual({
       email: THIRD, spentMicroUsd: 3_000_000, calls: 4, drafts: 2,
       daysSince: 7, daysUsed: 2, reached: null, allowanceSpentMicroUsd: SETTLED,
+      allowanceMicroUsd: 25_000_000, averageMicroUsd: 450_000,
     });
   });
 
   it('names the end the period reached: money, drafts or days', () => {
-    expect(periodReached(null, 99)).toBeNull();
-    expect(periodReached(periodOf(), 7)).toBeNull();
-    expect(periodReached(periodOf({ spentMicroUsd: 25_000_000 }), 7)).toBe('Dollars');
-    expect(periodReached(periodOf({ drafts: 100 }), 7)).toBe('Drafts');
-    expect(periodReached(periodOf(), 30)).toBe('Days');
+    expect(periodReached(null, NOW)).toBeNull();
+    expect(periodReached(periodOf(), NOW)).toBeNull();
+    expect(periodReached(periodOf({ spentMicroUsd: 25_000_000 }), NOW)).toBe('Dollars');
+    expect(periodReached(periodOf({ drafts: 100 }), NOW)).toBe('Drafts');
+    // Days is reached at or past the period's endsMs, never a calendar day earlier.
+    expect(periodReached(periodOf(), ENDS - 1)).toBeNull();
+    expect(periodReached(periodOf(), ENDS)).toBe('Days');
+    expect(periodReached(periodOf(), ENDS + 1)).toBe('Days');
     // Renewed before any end was reached: no limit was hit.
-    expect(periodReached(periodOf({ endedMs: Date.UTC(2030, 0, 10), endedBy: 'renewed' }), 7)).toBeNull();
+    expect(periodReached(periodOf({ endedMs: Date.UTC(2030, 0, 10), endedBy: 'renewed' }), NOW)).toBeNull();
     // A zero end is no limit and can never be reached.
     const open = periodOf({ spentMicroUsd: 99_000_000, drafts: 500, plan: { ...PLAN, microUsd: 0, drafts: 0, days: 0 } });
-    expect(periodReached(open, 999)).toBeNull();
+    expect(periodReached(open, ENDS + 1)).toBeNull();
+    expect(spendTableData(answerOf(), NOW).rows[0]?.reached).toBeNull();
+    expect(spendTableData(answerOf(), ENDS - 1).rows[0]?.reached).toBeNull();
+    expect(spendTableData(answerOf(), ENDS).rows[0]?.reached).toBe('Days');
   });
 
-  it('takes the allowance from the first live period, else the default', () => {
+  it('gives each row its own period plan allowance, and null without a period', () => {
     const custom = { ...PLAN, microUsd: 12_000_000 };
+    const otherPlan = { ...PLAN, microUsd: 10_000_000 };
     const live = periodEntry({ period: periodOf({ plan: custom }) });
-    const ended = periodEntry({ email: OTHER, period: periodOf() });
-    expect(spendTableData(answerOf({ periods: [live, ended] })).allowanceMicroUsd).toBe(12_000_000);
+    const other = periodEntry({ email: OTHER, period: periodOf({ plan: otherPlan }) });
+    expect(spendTableData(answerOf({ periods: [live, other] }), NOW).rows.map((row) => row.allowanceMicroUsd))
+      .toEqual([12_000_000, 10_000_000]);
     const none = periodEntry({ period: null });
-    expect(spendTableData(answerOf({ periods: [none] })).allowanceMicroUsd).toBe(PERIOD_DEFAULTS.microUsd);
+    expect(spendTableData(answerOf({ periods: [none] }), NOW).rows[0]?.allowanceMicroUsd).toBeNull();
   });
 
   it('maps paper rows: calls and money from byPaper, drafts summed over the periods, plain names', () => {
-    const data = spendTableData(answerOf());
+    const data = spendTableData(answerOf(), NOW);
     expect(data.papers).toEqual([
-      { name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 1, allowanceSpentMicroUsd: 800_000 },
-      { name: 'Summary', calls: 1, spentMicroUsd: 300_000, drafts: 1, allowanceSpentMicroUsd: 200_000 },
+      {
+        name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 1, allowanceSpentMicroUsd: 800_000,
+        drafting: true,
+      },
+      {
+        name: 'Summary', calls: 1, spentMicroUsd: 300_000, drafts: 1, allowanceSpentMicroUsd: 200_000,
+        drafting: false,
+      },
     ]);
   });
 
-  it('sums drafts over every period and appends a paper kind seen only in a period', () => {
+  it('sums drafts over every period and appends a paper kind seen only in a period with zero month figures', () => {
     const second = periodEntry({
       email: OTHER,
       period: periodOf(),
@@ -139,11 +156,31 @@ describe('spendTableData', () => {
         { paper: 'followup', calls: 1, microUsd: 150_000, drafts: 1 },
       ],
     });
-    const data = spendTableData(answerOf({ periods: [periodEntry(), second] }));
+    const data = spendTableData(answerOf({ periods: [periodEntry(), second] }), NOW);
     expect(data.papers).toEqual([
-      { name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 3, allowanceSpentMicroUsd: 1_200_000 },
-      { name: 'Summary', calls: 1, spentMicroUsd: 300_000, drafts: 1, allowanceSpentMicroUsd: 200_000 },
-      { name: 'Follow-up', calls: 1, spentMicroUsd: 150_000, drafts: 1, allowanceSpentMicroUsd: 150_000 },
+      {
+        name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 3, allowanceSpentMicroUsd: 1_200_000,
+        drafting: true,
+      },
+      {
+        name: 'Summary', calls: 1, spentMicroUsd: 300_000, drafts: 1, allowanceSpentMicroUsd: 200_000,
+        drafting: false,
+      },
+      {
+        name: 'Follow-up', calls: 0, spentMicroUsd: 0, drafts: 1, allowanceSpentMicroUsd: 150_000,
+        drafting: false,
+      },
+    ]);
+  });
+
+  it('never puts the period totals under this month\'s calls and spend when the split is missing or unreadable', () => {
+    const data = spendTableData(answerOf({ byPaper: [], unreadable: { emails: [], split: true } }), NOW);
+    expect(data.papers.map((paper) => ({
+      name: paper.name, calls: paper.calls, spentMicroUsd: paper.spentMicroUsd,
+      drafts: paper.drafts, allowanceSpentMicroUsd: paper.allowanceSpentMicroUsd,
+    }))).toEqual([
+      { name: 'Writ petition', calls: 0, spentMicroUsd: 0, drafts: 1, allowanceSpentMicroUsd: 800_000 },
+      { name: 'Summary', calls: 0, spentMicroUsd: 0, drafts: 1, allowanceSpentMicroUsd: 200_000 },
     ]);
   });
 });

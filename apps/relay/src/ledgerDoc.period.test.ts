@@ -112,7 +112,7 @@ describe('claimDoc: one set of writes holds the old records and the counting rec
     expect(call[2]).toEqual({ matterId: null, paper: 'reading', max: 120 })
     expect(call[3]).toBe(limits)
     expect(call[4]).toBe(NOW)
-    expect(stand.spendOnClaim).toHaveBeenCalledWith(applied.values, A, M, 'reading', 120)
+    expect(stand.spendOnClaim).toHaveBeenCalledWith(applied.values, A, M, 'reading', 120, true)
     expect(stand.periodOnSettle).not.toHaveBeenCalled()
     expect(stand.markDayUsed).not.toHaveBeenCalled()
   })
@@ -121,26 +121,32 @@ describe('claimDoc: one set of writes holds the old records and the counting rec
     const s = store()
     s.run(claimOp({ need: { docId: DOC, purpose: 'followup', maxCostMicroUsd: 50 } }))
     expect(stand.periodOnClaim.mock.calls[0]?.[2]).toEqual({ matterId: null, paper: 'followup', max: 50 })
-    expect(stand.spendOnClaim).toHaveBeenCalledWith(expect.any(Map), A, M, 'followup', 50)
+    expect(stand.spendOnClaim).toHaveBeenCalledWith(expect.any(Map), A, M, 'followup', 50, true)
     s.run(claimOp({ need: { docId: DOC, purpose: 'read', maxCostMicroUsd: 60, paper: 'review' } }))
     expect(stand.periodOnClaim.mock.calls[1]?.[2]).toEqual({ matterId: null, paper: 'review', max: 60 })
-    expect(stand.spendOnClaim).toHaveBeenLastCalledWith(expect.any(Map), A, M, 'review', 60)
+    expect(stand.spendOnClaim).toHaveBeenLastCalledWith(expect.any(Map), A, M, 'review', 60, true)
   })
 
   it('puts the period number and the paper on the reservation and its stored record', () => {
     const s = store()
     const reservation = okReservation(s.run(claimOp()))
     expect(reservation).toMatchObject({ id: 'r1', account: A, month: M, microUsd: 120, docId: DOC, purpose: 'read',
-      paper: 'reading', period: 3 })
+      paper: 'reading', period: 3, atMs: NOW })
     expect(s.data.get('docReservation:r1')).toEqual({ ...reservation, state: 'reserved' })
   })
 
-  it('leaves period off the reservation when the claim is outside a period', () => {
+  it('leaves period off the reservation when the claim is outside a period, and spendBy counts it outside', () => {
     const s = store()
     stand.periodOnClaim.mockReturnValueOnce({ n: null, refusal: null, writes: new Map<string, unknown>() })
     const reservation = okReservation(s.run(claimOp()))
     expect(reservation.paper).toBe('reading')
     expect('period' in reservation).toBe(false)
+    expect(stand.spendOnClaim).toHaveBeenCalledWith(expect.any(Map), A, M, 'reading', 120, false)
+    // Its settle keeps counting outside (the stored reservation carries no period) and still moves no period.
+    stand.spendOnSettle.mockClear()
+    stand.periodOnSettle.mockClear()
+    s.run({ op: 'settleDoc', reservation, actualMicroUsd: 70, nowMs: LATER } as unknown as DocLedgerOp)
+    expect(stand.spendOnSettle).toHaveBeenCalledWith(expect.any(Map), A, M, 'reading', 120, 70, LATER, false)
   })
 
   it('a refusal writes nothing and never calls a counting step', () => {
@@ -204,11 +210,11 @@ describe('settleDoc and releaseDoc count the same call in its period, its month 
     expect(stand.periodOnSettle).toHaveBeenCalledTimes(1)
     const call = stand.periodOnSettle.mock.calls[0] as unknown[]
     expect(call[0]).toBe(applied.values)
-    expect(call[1]).toEqual({ account: A, period: 3, paper: 'reading', microUsd: 120, matterId: null })
+    expect(call[1]).toEqual({ account: A, period: 3, paper: 'reading', microUsd: 120, matterId: null, atMs: NOW })
     expect(call[2]).toBe(70)
     expect(call[3]).toBe(false)
     expect(call[4]).toBe(LATER)
-    expect(stand.spendOnSettle).toHaveBeenCalledWith(applied.values, A, M, 'reading', 120, 70, LATER)
+    expect(stand.spendOnSettle).toHaveBeenCalledWith(applied.values, A, M, 'reading', 120, 70, LATER, true)
     expect(stand.markDayUsed).toHaveBeenCalledWith(applied.values, A, M, 'summaryReview', LATER)
     // One map: the old records and every counting record (usage is only rewritten when a failed call gives its unit
     // back, as before).
@@ -226,7 +232,7 @@ describe('settleDoc and releaseDoc count the same call in its period, its month 
     expect(call[3]).toBe(true)
     expect(call[2]).toBe(10)
     expect(stand.markDayUsed).not.toHaveBeenCalled()
-    expect(stand.spendOnSettle).toHaveBeenCalledWith(expect.any(Map), A, M, 'reading', 120, 10, LATER)
+    expect(stand.spendOnSettle).toHaveBeenCalledWith(expect.any(Map), A, M, 'reading', 120, 10, LATER, true)
   })
 
   it('release gives the reserve back to the period and the spend split and marks no day', () => {
@@ -237,8 +243,8 @@ describe('settleDoc and releaseDoc count the same call in its period, its month 
     stand.markDayUsed.mockClear()
     const applied = s.run({ op: 'releaseDoc', reservation, nowMs: LATER } as unknown as DocLedgerOp)
     expect(stand.periodOnRelease).toHaveBeenCalledWith(applied.values,
-      { account: A, period: 3, paper: 'reading', microUsd: 120, matterId: null })
-    expect(stand.spendOnRelease).toHaveBeenCalledWith(applied.values, A, M, 'reading', 120)
+      { account: A, period: 3, paper: 'reading', microUsd: 120, matterId: null, atMs: NOW }, LATER)
+    expect(stand.spendOnRelease).toHaveBeenCalledWith(applied.values, A, M, 'reading', 120, true)
     expect(stand.markDayUsed).not.toHaveBeenCalled()
     expect([...applied.writes.keys()]).toEqual(expect.arrayContaining([spendKey, usageKey, docKey,
       'docReservation:r1', `period:${A}`, `spendBy:${M}:${A}`]))
@@ -274,23 +280,60 @@ describe('settleDoc and releaseDoc count the same call in its period, its month 
     expect(stand.spendOnRelease).not.toHaveBeenCalled()
   })
 
-  it('a reservation stored before PR 3a (no period, no paper) settles as before and counts under other', () => {
+  it('a reservation stored before PR 3a (no period, no paper) settles and releases as before, touching no counting key', () => {
     const s = store()
     const reservation = okReservation(s.run(claimOp()))
-    // Rewrite the stored records in the older shape: no period, no paper.
+    // Rewrite the stored records in the older shape: no period, no paper, no atMs.
     const old = { id: reservation.id, account: A, month: M, microUsd: 120, docId: DOC, purpose: 'read' as const }
     const stored = s.data.get('docReservation:r1') as Record<string, unknown>
     delete stored.period
     delete stored.paper
+    delete stored.paperId
+    delete stored.atMs
     s.data.set('docReservation:r1', stored)
     stand.periodOnSettle.mockClear()
     stand.spendOnSettle.mockClear()
+    stand.markDayUsed.mockClear()
     const applied = s.run({ op: 'settleDoc', reservation: old, actualMicroUsd: 20, nowMs: LATER } as unknown as DocLedgerOp)
     expect(applied.writes.get(spendKey)).toBe(20)
     expect(applied.writes.get(docKey)).toMatchObject({ open: 0, settled: 1 })
-    const call = stand.periodOnSettle.mock.calls[0] as unknown[]
-    expect(call[1]).toEqual({ account: A, period: undefined, paper: undefined, microUsd: 120, matterId: null })
-    expect(stand.spendOnSettle).toHaveBeenCalledWith(applied.values, A, M, 'other', 120, 20, LATER)
+    expect(stand.periodOnSettle).not.toHaveBeenCalled()
+    expect(stand.spendOnSettle).not.toHaveBeenCalled()
+    expect(stand.markDayUsed).not.toHaveBeenCalled()
+
+    // The same for a release of an older reservation: neither the period nor the month's spend is touched.
+    const s2 = store()
+    const second = okReservation(s2.run(claimOp({ reservationId: 'r2' })))
+    const old2 = { id: second.id, account: A, month: M, microUsd: 120, docId: DOC, purpose: 'read' as const }
+    const stored2 = s2.data.get('docReservation:r2') as Record<string, unknown>
+    delete stored2.period
+    delete stored2.paper
+    delete stored2.paperId
+    delete stored2.atMs
+    s2.data.set('docReservation:r2', stored2)
+    stand.periodOnRelease.mockClear()
+    stand.spendOnRelease.mockClear()
+    const released = s2.run({ op: 'releaseDoc', reservation: old2, nowMs: LATER } as unknown as DocLedgerOp)
+    expect(released.writes.get(spendKey)).toBe(0)
+    expect(stand.periodOnRelease).not.toHaveBeenCalled()
+    expect(stand.spendOnRelease).not.toHaveBeenCalled()
+  })
+
+  it('over an hour end a document settle and release carry their claim atMs, not the settle clock', () => {
+    const s = store()
+    const reservation = okReservation(s.run(claimOp()))
+    stand.periodOnSettle.mockClear()
+    stand.periodOnRelease.mockClear()
+    const hourLater = NOW + 3_600_000
+    s.run({ op: 'settleDoc', reservation, actualMicroUsd: 70, nowMs: hourLater } as unknown as DocLedgerOp)
+    expect(stand.periodOnSettle.mock.calls[0]?.[1]).toMatchObject({ atMs: NOW })
+    expect(stand.periodOnSettle.mock.calls[0]?.[4]).toBe(hourLater)
+    const s2 = store()
+    const second = okReservation(s2.run(claimOp({ reservationId: 'r2' })))
+    stand.periodOnRelease.mockClear()
+    s2.run({ op: 'releaseDoc', reservation: second, nowMs: hourLater } as unknown as DocLedgerOp)
+    expect(stand.periodOnRelease.mock.calls[0]?.[1]).toMatchObject({ atMs: NOW })
+    expect(stand.periodOnRelease.mock.calls[0]?.[2]).toBe(hourLater)
   })
 })
 
@@ -298,7 +341,9 @@ describe('the keys a document step reads', () => {
   it('claimDoc reads the period, the plan and the month spends beside the old keys', () => {
     const keys = docLedgerKeys(claimOp())
     expect(keys).toEqual(expect.arrayContaining([usageKey, spendKey, docKey,
-      `period:${A}`, `periodPlan:${A}`, `spendBy:${M}:${A}`, `spendSplit:${M}`]))
+      // PLAN3 3b: the advocate's own values are `advPlan:<account>`; the caps add paperCost, throttle, limitHits.
+      `period:${A}`, `advPlan:${A}`, `spendBy:${M}:${A}`, `spendSplit:${M}`,
+      `paperCost:${A}:${DOC}`, `throttle:${A}`, `limitHits:${A}`]))
   })
 
   it('settle and release read the period of the reservation and its history record only when it names one', () => {

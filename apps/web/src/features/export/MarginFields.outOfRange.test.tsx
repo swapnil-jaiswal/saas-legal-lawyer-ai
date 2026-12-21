@@ -9,7 +9,14 @@ const DEFAULTS: MarginOverride = { topIn: 1.5, bottomIn: 1, leftIn: 1.75, rightI
 describe('MarginFields with a stored margin outside the range', () => {
   it('shows the note with the stored value and the court default is what the fields show', () => {
     render(<MarginFields value={null} defaults={DEFAULTS} onMargins={vi.fn()} outOfRange={[3.15]} />)
-    expect(screen.getByText('A saved margin of 3.15 in was outside 0.25 to 3 in, so the court default is used.')).toBeInTheDocument()
+    const note = screen.getByText('A saved margin of 3.15 in was outside 0.25 to 3 in, so the court default is used.')
+    expect(note).toBeInTheDocument()
+    expect(note).toHaveAttribute('role', 'status')
+    expect(note.id).not.toBe('')
+    for (const label of ['Top', 'Bottom', 'Left', 'Right']) {
+      const field = screen.getByLabelText(label)
+      expect((field.getAttribute('aria-describedby') ?? '').split(/\s+/)).toContain(note.id)
+    }
     expect((screen.getByLabelText('Top') as HTMLInputElement).value).toBe('1.5')
   })
 

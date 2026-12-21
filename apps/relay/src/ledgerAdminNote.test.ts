@@ -2,7 +2,7 @@
 // The real ledgerAdminGate.ts, ledgerAdminLater.ts, ledgerAdminNote.ts and ledgerAdminLimits.ts are tested here.
 import { describe, expect, it } from 'vitest'
 import { NOTE_MAX_CHARS } from '@arzi/core/adminNote'
-import type { AdminSessionClaim } from './signaturesAdmin'
+import type { AdminOp, AdminResults, AdminSessionClaim } from './signaturesAdmin'
 import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
 import { adminKeys, applyAdminOp } from './ledgerAdmin'
 import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
@@ -40,6 +40,33 @@ function store(seed: Record<string, unknown> = {}) {
     Record<string, unknown>[]
   return { data, run, snapshot, auditRows }
 }
+
+/** Runs an admin op the way the Durable Object does: only the keys adminKeys names, first pass then second pass. */
+function runAct<O extends AdminOp>(data: Map<string, unknown>, op: O): { result: AdminResults[O['op']]; writes: Map<string, unknown> } {
+  const first = new Map<string, unknown>()
+  for (const key of adminKeys(op)) if (data.has(key)) first.set(key, data.get(key))
+  const values = new Map(first)
+  for (const key of adminKeys(op, first)) if (data.has(key)) values.set(key, data.get(key))
+  const applied = applyAdminOp(values, op) as { result: AdminResults[O['op']]; writes: Map<string, unknown> }
+  for (const [key, value] of applied.writes) {
+    if (value === null) data.delete(key)
+    else data.set(key, value)
+  }
+  return applied
+}
+
+const allowStartOp = (idempotencyId: string, change: 'add' | 'remove', nowMs: number = NOW) => ({
+  op: 'adminAct' as const, session, nowMs, idempotencyId, bodyHash: 'h-' + idempotencyId,
+  act: { act: 'allowStart' as const, change, email: EMAIL, account: ACC },
+})
+
+const allowFinishOp = (idempotencyId: string, change: 'add' | 'remove', outcome: 'ok' | 'kv_failed', token: string,
+  nowMs: number = NOW) => ({
+  op: 'adminAct' as const, session, nowMs, idempotencyId, bodyHash: 'h-' + idempotencyId,
+  act: { act: 'allowFinish' as const, change, email: EMAIL, outcome, token },
+})
+
+const lockTokenOf = (result: unknown): string => (result as { lockToken: string }).lockToken
 
 const setNote = (idempotencyId: string, email: string, text: unknown, bodyHash = 'h-' + idempotencyId) => ({
   op: 'adminLaterAct' as const, session, nowMs: NOW, idempotencyId, bodyHash,
@@ -289,6 +316,99 @@ describe('setNote', () => {
     // The add step reads the address's note key.
     const op = allowStart(ID(57), 'add')
     expect(adminKeys(op)).toContain(noteKey(EMAIL))
+  })
+
+  it('a new add drops a left-over note after a removal that started and never finished (stale lock)', () => {
+    const data = new Map<string, unknown>([[noteKey(EMAIL), NOTE]])
+    // 1. A real add completes ok: the address is on the list and its note stays.
+    const addStart = runAct(data, allowStartOp(ID(60), 'add'))
+    expect(addStart.result).toMatchObject({ ok: true, kvStep: 'put' })
+    const addFinish = runAct(data, allowFinishOp(ID(60), 'add', 'ok', lockTokenOf(addStart.result)))
+    expect(addFinish.result).toMatchObject({ ok: true })
+    expect(data.get(noteKey(EMAIL))).toBe(NOTE)
+    // 2. A removal starts (its KV delete happens; its allowFinish never arrives) and its lock goes stale.
+    const removeStart = runAct(data, allowStartOp(ID(61), 'remove', NOW + 1000))
+    expect(removeStart.result).toMatchObject({ ok: true, kvStep: 'delete' })
+    expect(data.get(adminDoneKey(ID(61)))).toMatchObject({ outcome: 'started', kvStep: 'delete' })
+    expect(data.get(noteKey(EMAIL))).toBe(NOTE)
+    // 3. A new add with a new id starts after the lock is stale: the started, unfinished removal counts as a removal.
+    const nextAdd = runAct(data, allowStartOp(ID(62), 'add', NOW + 62_000))
+    expect(nextAdd.result).toMatchObject({ ok: true, kvStep: 'put' })
+    expect(nextAdd.writes.get(noteKey(EMAIL))).toBeNull()
+    expect(data.has(noteKey(EMAIL))).toBe(false)
+  })
+
+  it('a repeat of the same add id never deletes a left-over note', () => {
+    // A completed add: repeating the same id answers repeat and leaves the note alone.
+    const data = new Map<string, unknown>()
+    const first = runAct(data, allowStartOp(ID(70), 'add'))
+    expect(runAct(data, allowFinishOp(ID(70), 'add', 'ok', lockTokenOf(first.result))).result).toMatchObject({ ok: true })
+    data.set(noteKey(EMAIL), NOTE)
+    const repeat = runAct(data, allowStartOp(ID(70), 'add', NOW + 1000))
+    expect(repeat.result).toMatchObject({ ok: true, value: { result: 'repeat' } })
+    expect(repeat.writes.has(noteKey(EMAIL))).toBe(false)
+    expect(data.get(noteKey(EMAIL))).toBe(NOTE)
+    // A repeat of an unfinished add leaves the note too, even when the latest completed change is a removal.
+    const other = new Map<string, unknown>([
+      [noteKey(EMAIL), NOTE],
+      [adminAllowLatestKey(EMAIL), { idempotencyId: ID(71), change: 'remove', atMs: NOW - 2000, seq: 1 }],
+      [adminDoneKey(ID(72)), {
+        response: { result: 'applied', before: false, after: true }, kvStep: 'put', outcome: 'started', atMs: NOW - 1000,
+        bodyHash: 'h-' + ID(72), seq: 2,
+      }],
+    ])
+    const again = runAct(other, allowStartOp(ID(72), 'add'))
+    expect(again.result).toMatchObject({ ok: true, value: { result: 'repeat' } })
+    expect(again.writes.has(noteKey(EMAIL))).toBe(false)
+    expect(other.get(noteKey(EMAIL))).toBe(NOTE)
+  })
+
+  it('an add of an address that is still allowed keeps its note', () => {
+    const data = new Map<string, unknown>([[noteKey(EMAIL), NOTE]])
+    const first = runAct(data, allowStartOp(ID(80), 'add'))
+    expect(runAct(data, allowFinishOp(ID(80), 'add', 'ok', lockTokenOf(first.result))).result).toMatchObject({ ok: true })
+    const again = runAct(data, allowStartOp(ID(81), 'add', NOW + 1000))
+    expect(again.result).toMatchObject({ ok: true, kvStep: 'put' })
+    expect(again.writes.has(noteKey(EMAIL))).toBe(false)
+    expect(data.get(noteKey(EMAIL))).toBe(NOTE)
+  })
+
+  it('an unfinished removal counts only when its seq is newer than the latest completed add', () => {
+    const allowStart = (id: string) => ({
+      op: 'adminAct', session, nowMs: NOW, idempotencyId: id, bodyHash: 'h-' + id,
+      act: { act: 'allowStart', change: 'add', email: EMAIL, account: ACC },
+    }) as const
+    const startedRemove = (seq: number) => ({
+      response: { result: 'applied', before: true, after: false }, kvStep: 'delete', outcome: 'started',
+      atMs: NOW - 1000, bodyHash: 'h-r', seq,
+    })
+    const staleLock = (id: string, seq: number) => ({ idempotencyId: id, seq, atMs: NOW - 60_000, token: 'tok-1' })
+    // Older unfinished removal (seq 2) after a newer completed add (seq 3): the address is still allowed, note stays.
+    const older = applyAdminOp(new Map<string, unknown>([
+      [adminAllowLatestKey(EMAIL), { idempotencyId: ID(60), change: 'add', atMs: NOW - 2000, seq: 3 }],
+      [adminAllowBusyKey(EMAIL), staleLock(ID(61), 2)],
+      [adminDoneKey(ID(61)), startedRemove(2)],
+      [noteKey(EMAIL), NOTE],
+    ]), allowStart(ID(62)))
+    expect(older.writes.has(noteKey(EMAIL))).toBe(false)
+    // Newer unfinished removal (seq 4) after an older completed add (seq 3): the address was removed, note goes.
+    const newer = applyAdminOp(new Map<string, unknown>([
+      [adminAllowLatestKey(EMAIL), { idempotencyId: ID(63), change: 'add', atMs: NOW - 2000, seq: 3 }],
+      [adminAllowBusyKey(EMAIL), staleLock(ID(64), 4)],
+      [adminDoneKey(ID(64)), startedRemove(4)],
+      [noteKey(EMAIL), NOTE],
+    ]), allowStart(ID(65)))
+    expect(newer.writes.get(noteKey(EMAIL))).toBeNull()
+    // No completed change yet: an unfinished removal (seq 1) counts.
+    const first = applyAdminOp(new Map<string, unknown>([
+      [adminAllowBusyKey(EMAIL), staleLock(ID(66), 1)],
+      [adminDoneKey(ID(66)), startedRemove(1)],
+      [noteKey(EMAIL), NOTE],
+    ]), allowStart(ID(67)))
+    expect(first.writes.get(noteKey(EMAIL))).toBeNull()
+    // The second key pass reads that unfinished removal's done record.
+    const firstPass = new Map<string, unknown>([[adminAllowBusyKey(EMAIL), staleLock(ID(68), 2)]])
+    expect(adminKeys(allowStart(ID(69)), firstPass)).toContain(adminDoneKey(ID(68)))
   })
 
   it('a note reads its address allow-list keys for a note, and not for its removal', () => {

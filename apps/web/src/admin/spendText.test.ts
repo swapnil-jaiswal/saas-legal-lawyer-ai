@@ -85,15 +85,20 @@ describe('draftsPerText', () => {
 });
 
 describe('daysText', () => {
-  it('says days in the plural and 1 day in the singular', () => {
-    expect(daysText(14, 3)).toBe('14 days since the period began, used on 3.');
-    expect(daysText(2, 1)).toBe('2 days since the period began, used on 1.');
-    expect(daysText(1, 1)).toBe('1 day since the period began, used on 1.');
-    expect(daysText(0, 0)).toBe('0 days since the period began, used on 0.');
+  it('says days in the plural and 1 day in the singular, for the days used too', () => {
+    expect(daysText(14, 3)).toBe('14 days since the period began, used on 3 days.');
+    expect(daysText(2, 1)).toBe('2 days since the period began, used on 1 day.');
+    expect(daysText(1, 1)).toBe('1 day since the period began, used on 1 day.');
+    expect(daysText(3, 0)).toBe('3 days since the period began, used on 0 days.');
+  });
+
+  it('says it began today on the first day, used or not', () => {
+    expect(daysText(0, 1)).toBe('Began today, used on 1 day.');
+    expect(daysText(0, 0)).toBe('Began today, not used yet.');
   });
 
   it('never shows a minus sign and shows a dash when a value is not finite', () => {
-    expect(daysText(-3, -1)).toBe('0 days since the period began, used on 0.');
+    expect(daysText(-3, -1)).toBe('Began today, not used yet.');
     expect(daysText(Number.NaN, 2)).toBe('—');
     expect(daysText(2, Number.NaN)).toBe('—');
     expect(daysText(Number.POSITIVE_INFINITY, 2)).toBe('—');
@@ -102,7 +107,7 @@ describe('daysText', () => {
 
   it('handles the largest safe whole numbers', () => {
     expect(daysText(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)).toBe(
-      '9007199254740991 days since the period began, used on 9007199254740991.',
+      '9007199254740991 days since the period began, used on 9007199254740991 days.',
     );
   });
 });

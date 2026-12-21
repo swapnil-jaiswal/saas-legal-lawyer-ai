@@ -17,6 +17,7 @@ export const annexuresWords: UiCatalogue = {
   'annexures.list.application.amendment_application': { en: 'Amendment application', hi: 'संशोधन आवेदन' },
   'annexures.list.application.substitution_application': { en: 'Substitution application', hi: 'प्रतिस्थापन आवेदन' },
   'annexures.list.application.interim_relief_application': { en: 'Interim relief application', hi: 'अंतरिम राहत आवेदन' },
+  'annexures.list.application.injunction_application': { en: 'Application for temporary injunction', hi: 'अस्थायी निषेधाज्ञा आवेदन' },
   // The advocate's tick naming the impugned order or decree of an appeal (shown on appeals only).
   'annexures.list.impugned': { en: 'This is the impugned order or decree', hi: 'यह आक्षेपित आदेश या डिक्री है' },
   'annexures.list.date': { en: 'Date', hi: 'दिनांक' },

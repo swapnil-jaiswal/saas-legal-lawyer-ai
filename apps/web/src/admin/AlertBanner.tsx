@@ -65,7 +65,7 @@ export const AlertBanner: FC<AlertBannerProps> = ({ meters }) => {
   }
   const top = lines.reduce<AlertLine['level'] | 0>((max, line) => (line.level > max ? line.level : max), 0);
   return (
-    <div className="admin-alert" role="status" data-level={String(top)}>
+    <div className="admin-alert" role="status" aria-label="Limit alerts" data-level={String(top)}>
       {lines.map((line) => (
         <p key={line.text} className="admin-alert__line">
           {line.text}

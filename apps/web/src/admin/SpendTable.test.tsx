@@ -16,6 +16,8 @@ const row = (over: Partial<SpendRow> & Pick<SpendRow, 'email'>): SpendRow => ({
   daysSince: 0,
   daysUsed: 0,
   reached: null,
+  allowanceMicroUsd: ALLOWANCE,
+  averageMicroUsd: null,
   ...over,
 });
 
@@ -26,12 +28,12 @@ const paper = (over: Partial<PaperSpend> & Pick<PaperSpend, 'name'>): PaperSpend
   ...over,
 });
 
-const renderTable = (props: { rows?: SpendRow[]; papers?: PaperSpend[]; allowanceMicroUsd?: number } = {}) =>
+const renderTable = (props: { rows?: SpendRow[]; papers?: PaperSpend[]; heading?: boolean } = {}) =>
   render(
     <SpendTable
       rows={props.rows ?? []}
       papers={props.papers ?? []}
-      allowanceMicroUsd={props.allowanceMicroUsd ?? ALLOWANCE}
+      {...(props.heading === undefined ? {} : { heading: props.heading })}
     />,
   );
 
@@ -73,6 +75,7 @@ describe('SpendTable: heading, captions and heads', () => {
       spentMicroUsd: 25_000_000,
       calls: 7,
       drafts: 10,
+      averageMicroUsd: 2_500_000,
       daysSince: 12,
       daysUsed: 9,
       reached: 'Dollars used up',
@@ -87,6 +90,17 @@ describe('SpendTable: heading, captions and heads', () => {
     expect(table('By paper').querySelector('caption')?.textContent).toBe('By paper');
   });
 
+  it('leaves out its own heading when asked, without a second region named Spending', () => {
+    const { unmount } = renderTable({ rows, papers, heading: false });
+    expect(screen.queryByRole('heading', { level: 2, name: 'Spending' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Spending' })).toBeNull();
+    unmount();
+    renderTable({ heading: false });
+    expect(screen.queryByRole('heading', { level: 2, name: 'Spending' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Spending' })).toBeNull();
+    expect(screen.getByText('Nothing has been spent yet.')).toBeInTheDocument();
+  });
+
   it('names every head of the first table, with the allowance in the projection head', () => {
     renderTable({ rows, papers });
     expect(headCells('By advocate').map((th) => (th.textContent ?? '').trim())).toEqual([
@@ -95,7 +109,7 @@ describe('SpendTable: heading, captions and heads', () => {
       'Calls',
       'Drafts',
       'Average per draft',
-      'Drafts per $50.00',
+      'Drafts per allowance',
       'Days',
       'Limit reached',
     ]);
@@ -110,7 +124,7 @@ describe('SpendTable: heading, captions and heads', () => {
       '10',
       '$2.50',
       '20.0 drafts per $50.00, based on 10 drafts.',
-      '12 days since the period began, used on 9.',
+      '12 days since the period began, used on 9 days.',
       'Dollars used up',
     ]);
   });
@@ -131,7 +145,7 @@ describe('SpendTable: heading, captions and heads', () => {
     expect(container.querySelector('.admin-spend')).not.toBeNull();
     const labels = (tr: Element): (string | null)[] =>
       Array.from(tr.querySelectorAll('td')).map((td) => td.getAttribute('data-label'));
-    const firstLabels = ['Spent this month', 'Calls', 'Drafts', 'Average per draft', 'Drafts per $50.00', 'Days', 'Limit reached'];
+    const firstLabels = ['Spent this month', 'Calls', 'Drafts', 'Average per draft', 'Drafts per allowance', 'Days', 'Limit reached'];
     expect(labels(firstRow('By advocate'))).toEqual(firstLabels);
     expect(labels(totalRow())).toEqual(firstLabels);
     expect(labels(firstRow('By paper'))).toEqual(['Calls', 'Spent', 'Per draft']);
@@ -142,7 +156,12 @@ describe('SpendTable: fewer than five drafts', () => {
   it('says it is too early from 0 to 4 drafts', () => {
     renderTable({
       rows: [0, 1, 2, 3, 4].map((drafts) =>
-        row({ email: address(`w${String(drafts)}`), spentMicroUsd: 5_000_000, drafts })),
+        row({
+          email: address(`w${String(drafts)}`),
+          spentMicroUsd: 5_000_000,
+          drafts,
+          averageMicroUsd: drafts === 0 ? null : 5_000_000 / drafts,
+        })),
     });
     expect(column('By advocate', 5)).toEqual([
       'Too early to say (0 of 5 drafts).',
@@ -165,42 +184,103 @@ describe('SpendTable: fewer than five drafts', () => {
     expect(column('By advocate', 5)).toEqual(['21.4 drafts per $50.00, based on 6 drafts.']);
   });
 
-  it('puts the allowance as money in the head and the cell, and a dash at a zero or missing allowance', () => {
+  it('uses each row\'s allowance in its cell, and a dash at a zero or missing allowance', () => {
     const { unmount } = renderTable({
-      rows: [row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5 })],
-      allowanceMicroUsd: 20_000_000,
+      rows: [row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5, allowanceMicroUsd: 20_000_000 })],
     });
-    expect((headCell('By advocate', 5).textContent ?? '').trim()).toBe('Drafts per $20.00');
+    expect((headCell('By advocate', 5).textContent ?? '').trim()).toBe('Drafts per allowance');
     expect(column('By advocate', 5)).toEqual(['10.0 drafts per $20.00, based on 5 drafts.']);
-    expect(sortButton('Drafts per $20.00')).toBeInTheDocument();
+    expect(sortButton('Drafts per allowance')).toBeInTheDocument();
     unmount();
 
     const zero = renderTable({
-      rows: [row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5 })],
-      allowanceMicroUsd: 0,
+      rows: [row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5, allowanceMicroUsd: 0 })],
     });
-    expect((headCell('By advocate', 5).textContent ?? '').trim()).toBe('Drafts per $0.00');
     expect(column('By advocate', 5)).toEqual(['—']);
     zero.unmount();
 
-    renderTable({
-      rows: [row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5 })],
-      allowanceMicroUsd: Number.NaN,
+    const missing = renderTable({
+      rows: [row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5, allowanceMicroUsd: null })],
     });
-    expect((headCell('By advocate', 5).textContent ?? '').trim()).toBe('Drafts per —');
     expect(column('By advocate', 5)).toEqual(['—']);
+    missing.unmount();
+
+    renderTable({
+      rows: [row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5, allowanceMicroUsd: Number.NaN })],
+    });
+    expect(column('By advocate', 5)).toEqual(['—']);
+  });
+
+  it('uses each row\'s own allowance and shows no total projection when the allowances differ', () => {
+    renderTable({
+      rows: [
+        row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5, allowanceMicroUsd: 25_000_000 }),
+        row({ email: address('beta'), spentMicroUsd: 10_000_000, drafts: 5, allowanceMicroUsd: 50_000_000 }),
+      ],
+    });
+    expect(column('By advocate', 5)).toEqual([
+      '12.5 drafts per $25.00, based on 5 drafts.',
+      '25.0 drafts per $50.00, based on 5 drafts.',
+    ]);
+    expect(cells(totalRow())[5]).toBe('—');
+  });
+
+  it('shows no total projection when a row with drafts has no allowance, even if others agree', () => {
+    const { unmount } = renderTable({
+      rows: [
+        row({ email: ADVOCATE, spentMicroUsd: 10_000_000, drafts: 5, allowanceMicroUsd: 50_000_000 }),
+        row({ email: address('beta'), spentMicroUsd: 0, drafts: 0, allowanceMicroUsd: null }),
+      ],
+    });
+    expect(cells(totalRow())[5]).toBe('25.0 drafts per $50.00, based on 5 drafts.');
+    unmount();
+    renderTable({
+      rows: [
+        row({ email: address('one'), spentMicroUsd: 10_000_000, drafts: 3, allowanceMicroUsd: 50_000_000 }),
+        row({ email: address('two'), spentMicroUsd: 10_000_000, drafts: 2, allowanceMicroUsd: null }),
+      ],
+    });
+    expect(cells(totalRow())[5]).toBe('—');
   });
 });
 
 describe('SpendTable: days and missing values', () => {
   it('writes one day in the singular', () => {
     renderTable({ rows: [row({ email: ADVOCATE, daysSince: 1, daysUsed: 1 })] });
-    expect(column('By advocate', 6)).toEqual(['1 day since the period began, used on 1.']);
+    expect(column('By advocate', 6)).toEqual(['1 day since the period began, used on 1 day.']);
   });
 
-  it('writes zero days and no day used as plain numbers', () => {
+  it('says it began today on the first day, used or not', () => {
+    const { unmount } = renderTable({ rows: [row({ email: ADVOCATE, daysSince: 0, daysUsed: 1 })] });
+    expect(column('By advocate', 6)).toEqual(['Began today, used on 1 day.']);
+    unmount();
     renderTable({ rows: [row({ email: ADVOCATE, daysSince: 0, daysUsed: 0 })] });
-    expect(column('By advocate', 6)).toEqual(['0 days since the period began, used on 0.']);
+    expect(column('By advocate', 6)).toEqual(['Began today, not used yet.']);
+  });
+
+  it('writes zero days used as plural and keeps the days count', () => {
+    renderTable({ rows: [row({ email: ADVOCATE, daysSince: 3, daysUsed: 0 })] });
+    expect(column('By advocate', 6)).toEqual(['3 days since the period began, used on 0 days.']);
+  });
+
+  it('says no allowance started yet without a period and sorts it with the dashes', () => {
+    renderTable({
+      rows: [
+        row({ email: ADVOCATE, daysSince: 2, daysUsed: 1 }),
+        row({ email: address('beta'), daysSince: null, daysUsed: 0 }),
+      ],
+    });
+    expect(column('By advocate', 6)).toEqual([
+      '2 days since the period began, used on 1 day.', 'No allowance started yet.',
+    ]);
+    fireEvent.click(sortButton('Days'));
+    expect(column('By advocate', 6)).toEqual([
+      '2 days since the period began, used on 1 day.', 'No allowance started yet.',
+    ]);
+    fireEvent.click(sortButton('Days'));
+    expect(column('By advocate', 6)).toEqual([
+      '2 days since the period began, used on 1 day.', 'No allowance started yet.',
+    ]);
   });
 
   it('shows a dash, never an empty cell, NaN or a minus sign', () => {
@@ -211,7 +291,7 @@ describe('SpendTable: days and missing values', () => {
           spentMicroUsd: Number.NaN,
           calls: -1,
           drafts: -2,
-          daysSince: null,
+          daysSince: Number.NaN,
           daysUsed: 3,
           reached: null,
         }),
@@ -241,7 +321,10 @@ describe('SpendTable: days and missing values', () => {
 
   it('mixes a missing day count with a good one on the same row', () => {
     renderTable({
-      rows: [row({ email: ADVOCATE, spentMicroUsd: 3_000_000, drafts: 6, daysSince: 4, daysUsed: Number.NaN })],
+      rows: [row({
+        email: ADVOCATE, spentMicroUsd: 3_000_000, drafts: 6, averageMicroUsd: 500_000,
+        daysSince: 4, daysUsed: Number.NaN,
+      })],
     });
     expect(column('By advocate', 6)).toEqual(['—']);
     expect(column('By advocate', 4)).toEqual(['$0.50']);
@@ -276,15 +359,18 @@ describe('SpendTable: money, zero and the largest values', () => {
           daysSince: Number.MAX_SAFE_INTEGER,
           daysUsed: 2,
           reached: 'Dollars used up',
+          allowanceMicroUsd: Number.MAX_SAFE_INTEGER,
+          averageMicroUsd: Number.MAX_SAFE_INTEGER,
         }),
         row({
           email: address('overflow'),
           spentMicroUsd: 1,
           calls: 1,
           drafts: Number.MAX_SAFE_INTEGER,
+          allowanceMicroUsd: Number.MAX_SAFE_INTEGER,
+          averageMicroUsd: 1,
         }),
       ],
-      allowanceMicroUsd: Number.MAX_SAFE_INTEGER,
     });
     const huge = cells(firstRow('By advocate'));
     expect(huge).toEqual([
@@ -292,9 +378,9 @@ describe('SpendTable: money, zero and the largest values', () => {
       '$9007199254.74',
       '9007199254740991',
       '6',
-      '$1501199875.79',
+      '$9007199254.74',
       '6.0 drafts per $9007199254.74, based on 6 drafts.',
-      '9007199254740991 days since the period began, used on 2.',
+      '9007199254740991 days since the period began, used on 2 days.',
       'Dollars used up',
     ]);
     // The projection would be far beyond any plain number: a dash instead of an exponent.
@@ -306,8 +392,14 @@ describe('SpendTable: money, zero and the largest values', () => {
   it('adds the largest values on the total row without showing NaN', () => {
     renderTable({
       rows: [
-        row({ email: address('huge-a'), spentMicroUsd: Number.MAX_SAFE_INTEGER, calls: 1, drafts: 6 }),
-        row({ email: address('huge-b'), spentMicroUsd: Number.MAX_SAFE_INTEGER, calls: 1, drafts: 6 }),
+        row({
+          email: address('huge-a'), spentMicroUsd: Number.MAX_SAFE_INTEGER, calls: 1, drafts: 6,
+          averageMicroUsd: Number.MAX_SAFE_INTEGER,
+        }),
+        row({
+          email: address('huge-b'), spentMicroUsd: Number.MAX_SAFE_INTEGER, calls: 1, drafts: 6,
+          averageMicroUsd: Number.MAX_SAFE_INTEGER,
+        }),
       ],
     });
     expect(cells(totalRow())).toEqual([
@@ -315,7 +407,7 @@ describe('SpendTable: money, zero and the largest values', () => {
       '$18014398509.48',
       '2',
       '12',
-      '$1501199875.79',
+      '$9007199254.74',
       '0.0 drafts per $50.00, based on 12 drafts.',
       '—',
       '—',
@@ -324,11 +416,17 @@ describe('SpendTable: money, zero and the largest values', () => {
 });
 
 describe('SpendTable: the total row', () => {
-  it('adds up spend, calls and drafts and works out the averages from the totals', () => {
+  it('adds up spend, calls and drafts and uses the draft-weighted average of each row', () => {
     renderTable({
       rows: [
-        row({ email: ADVOCATE, spentMicroUsd: 7_500_000, calls: 3, drafts: 3, daysSince: 12, daysUsed: 2, reached: 'Dollars used up' }),
-        row({ email: address('beta'), spentMicroUsd: 2_500_000, calls: 4, drafts: 2, daysSince: 12, daysUsed: 2, reached: null }),
+        row({
+          email: ADVOCATE, spentMicroUsd: 7_500_000, calls: 3, drafts: 3, averageMicroUsd: 3_000_000,
+          daysSince: 12, daysUsed: 2, reached: 'Dollars used up',
+        }),
+        row({
+          email: address('beta'), spentMicroUsd: 2_500_000, calls: 4, drafts: 2, averageMicroUsd: 500_000,
+          daysSince: 12, daysUsed: 2, reached: null,
+        }),
       ],
     });
     expect(cells(totalRow())).toEqual([
@@ -343,11 +441,29 @@ describe('SpendTable: the total row', () => {
     ]);
   });
 
+  it('keeps the average a dash when no row has one, and ignores rows without one', () => {
+    const { unmount } = renderTable({
+      rows: [
+        row({ email: ADVOCATE, spentMicroUsd: 4_000_000, drafts: 2, averageMicroUsd: null }),
+        row({ email: address('beta'), spentMicroUsd: 1_000_000, drafts: 1, averageMicroUsd: 2_000_000 }),
+      ],
+    });
+    expect(cells(totalRow())[4]).toBe('$2.00');
+    unmount();
+    renderTable({
+      rows: [
+        row({ email: ADVOCATE, spentMicroUsd: 4_000_000, drafts: 2, averageMicroUsd: null }),
+        row({ email: address('beta'), spentMicroUsd: 1_000_000, drafts: 1, averageMicroUsd: null }),
+      ],
+    });
+    expect(cells(totalRow())[4]).toBe('—');
+  });
+
   it('says it is too early on the total row below five drafts', () => {
     renderTable({
       rows: [
-        row({ email: ADVOCATE, spentMicroUsd: 4_000_000, drafts: 2 }),
-        row({ email: address('beta'), spentMicroUsd: 1_000_000, drafts: 1 }),
+        row({ email: ADVOCATE, spentMicroUsd: 4_000_000, drafts: 2, averageMicroUsd: 1_666_667 }),
+        row({ email: address('beta'), spentMicroUsd: 1_000_000, drafts: 1, averageMicroUsd: 1_666_667 }),
       ],
     });
     expect(cells(totalRow())).toEqual([
@@ -405,6 +521,14 @@ describe('SpendTable: empty data', () => {
     expect(screen.queryByRole('table', { name: 'By advocate' })).toBeNull();
     expect(screen.queryByText('Nothing has been spent yet.')).toBeNull();
   });
+
+  it('shows the per-draft note only under the by-paper table', () => {
+    const { unmount } = renderTable({ rows: [row({ email: ADVOCATE, spentMicroUsd: 1_000_000 })] });
+    expect(screen.queryByText(/divides what the current allowances used/)).toBeNull();
+    unmount();
+    renderTable({ papers: [paper({ name: 'Notice draft', calls: 2, spentMicroUsd: 2_000_000, drafts: 1 })] });
+    expect(screen.getByText(/divides what the current allowances used/)).toBeInTheDocument();
+  });
 });
 
 describe('SpendTable: by paper', () => {
@@ -429,6 +553,33 @@ describe('SpendTable: by paper', () => {
     ]);
     // The second table is not sorted by its heads: no buttons inside it.
     expect(Array.from(table('By paper').querySelectorAll('button'))).toHaveLength(0);
+    expect(screen.getByText(/divides what the current allowances used on that paper by its drafts/)).toBeInTheDocument();
+  });
+
+  it('shows the drafting-only note under the advocate table', () => {
+    renderTable({ rows: [row({ email: ADVOCATE, spentMicroUsd: 1_000_000 })] });
+    expect(screen.getByText(
+      'The average counts drafting only. Drafts per allowance counts everything the advocate used, also reading, summaries and reviews.',
+    )).toBeInTheDocument();
+  });
+
+  it('shows a dash for Per draft on summary, review, reading and follow-up papers', () => {
+    renderTable({
+      papers: [
+        paper({ name: 'Writ petition', calls: 4, spentMicroUsd: 8_000_000, drafts: 4, drafting: true }),
+        paper({ name: 'Summary', calls: 2, spentMicroUsd: 2_000_000, drafts: 2, drafting: false }),
+        paper({ name: 'Review', calls: 2, spentMicroUsd: 2_000_000, drafts: 2, drafting: false }),
+        paper({ name: 'Reading', calls: 2, spentMicroUsd: 2_000_000, drafts: 2, drafting: false }),
+        paper({ name: 'Follow-up', calls: 2, spentMicroUsd: 2_000_000, drafts: 2, drafting: false }),
+      ],
+    });
+    expect(bodyRows('By paper').map(cells)).toEqual([
+      ['Writ petition', '4', '$8.00', '$2.00'],
+      ['Summary', '2', '$2.00', '—'],
+      ['Review', '2', '$2.00', '—'],
+      ['Reading', '2', '$2.00', '—'],
+      ['Follow-up', '2', '$2.00', '—'],
+    ]);
   });
 
   it('keeps the given order when two papers spent the same', () => {
@@ -462,9 +613,18 @@ describe('SpendTable: sorting the first table', () => {
   const B = address('beta');
   const C = address('alpha');
   const rows: SpendRow[] = [
-    row({ email: A, spentMicroUsd: 30_000_000, calls: 2, drafts: 10, daysSince: 20, daysUsed: 4, reached: 'Drafts used up' }),
-    row({ email: B, spentMicroUsd: 10_000_000, calls: 5, drafts: 2, daysSince: null, daysUsed: 2, reached: null }),
-    row({ email: C, spentMicroUsd: 20_000_000, calls: 1, drafts: 5, daysSince: 3, daysUsed: 1, reached: 'Dollars used up' }),
+    row({
+      email: A, spentMicroUsd: 30_000_000, calls: 2, drafts: 10, averageMicroUsd: 3_000_000,
+      daysSince: 20, daysUsed: 4, reached: 'Drafts used up',
+    }),
+    row({
+      email: B, spentMicroUsd: 10_000_000, calls: 5, drafts: 2, averageMicroUsd: 5_000_000,
+      daysSince: Number.NaN, daysUsed: 2, reached: null,
+    }),
+    row({
+      email: C, spentMicroUsd: 20_000_000, calls: 1, drafts: 5, averageMicroUsd: 4_000_000,
+      daysSince: 3, daysUsed: 1, reached: 'Dollars used up',
+    }),
   ];
 
   const cases: { name: string; index: number; asc: string[]; desc: string[] }[] = [
@@ -473,7 +633,7 @@ describe('SpendTable: sorting the first table', () => {
     { name: 'Calls', index: 2, asc: [C, A, B], desc: [B, A, C] },
     { name: 'Drafts', index: 3, asc: [B, C, A], desc: [A, C, B] },
     { name: 'Average per draft', index: 4, asc: [A, C, B], desc: [B, C, A] },
-    { name: 'Drafts per $50.00', index: 5, asc: [C, A, B], desc: [A, C, B] },
+    { name: 'Drafts per allowance', index: 5, asc: [C, A, B], desc: [A, C, B] },
     { name: 'Days', index: 6, asc: [C, A, B], desc: [A, C, B] },
     { name: 'Limit reached', index: 7, asc: [C, A, B], desc: [A, C, B] },
   ];

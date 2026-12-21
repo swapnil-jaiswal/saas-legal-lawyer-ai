@@ -174,7 +174,8 @@ describe('reading route hard cases', () => {
   it('estimates from the prompt output limit and the chosen model input ceiling', async () => {
     const s = setup()
     await run(s)
-    expect(s.deps.estimate).toHaveBeenCalledWith({ maxInputTokens: 100000, maxOutputTokens: 800,
+    // T1: on the MODEL_CONFIG_JSON path the reserve is measured on the request bytes, below the ceiling.
+    expect(s.deps.estimate).toHaveBeenCalledWith({ maxInputTokens: 1778, maxOutputTokens: 800,
       price: prices.models['model-d'] })
     // The pages of the request go with the claim, so the ledger counts the pages of the document it has seen.
     expect(s.docLedger.claimDoc.mock.calls[0]?.[2]).toEqual({ docId: DOC, purpose: 'read', maxCostMicroUsd: 5000, pages: [1], paper: 'summary' })

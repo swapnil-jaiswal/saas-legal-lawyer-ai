@@ -218,4 +218,65 @@ export const readingWords: UiCatalogue = {
     en: 'Text as it was sent',
     hi: 'जैसा भेजा गया वही पाठ',
   },
+
+  // PLAN3 3b: a reading stopped by a limit keeps what was read. The limit names are the plan's own words.
+  'reading.limit.period_dollars': { en: 'the dollars of this period', hi: 'इस अवधि के डॉलर' },
+  'reading.limit.period_drafts': { en: 'the drafts of this period', hi: 'इस अवधि के मसौदे' },
+  'reading.limit.period_days': { en: 'the days of this period', hi: 'इस अवधि के दिन' },
+  'reading.limit.paper_dollars': { en: 'the dollars for one document', hi: 'एक दस्तावेज़ के डॉलर' },
+  'reading.limit.hour_dollars': { en: 'the dollars for one hour', hi: 'एक घंटे के डॉलर' },
+  'reading.limit.day_dollars': { en: 'the dollars for one day', hi: 'एक दिन के डॉलर' },
+  'reading.limit.day_drafts': { en: 'the drafts for one day', hi: 'एक दिन के मसौदे' },
+  'reading.stopped': {
+    en: 'Stopped: you have reached {limit}. What was read is kept ({done} of {of} parts).',
+    hi: 'रुक गया: आप {limit} तक पहुँच गए हैं। जो पढ़ा गया वह रखा गया है ({of} में से {done} भाग)।',
+  },
+  'reading.stopped_until': {
+    en: 'You can go on at {time} India time.',
+    hi: 'आप {time} भारतीय समय पर आगे बढ़ सकते हैं।',
+  },
+  'reading.stopped_ask_admin': {
+    en: 'Ask your administrator to renew it.',
+    hi: 'इसे नवीनीकृत करने के लिए अपने प्रशासक से कहें।',
+  },
+  'reading.stopped_go_on': { en: 'Go on', hi: 'आगे बढ़ें' },
+  // A stop with no time: Go on works once the administrator has renewed it (offered while the hook holds the run).
+  'reading.stopped_go_on_admin': {
+    en: 'Go on (once your administrator has renewed it)',
+    hi: 'आगे बढ़ें (जब आपका प्रशासक इसे नवीनीकृत कर दे)',
+  },
+  'reading.stopped_again': {
+    en: 'Choose the document again to read it; it will be read from the start.',
+    hi: 'पढ़ने के लिए दस्तावेज़ फिर से चुनें; उसे शुरू से पढ़ा जाएगा।',
+  },
+  'reading.stopped_request_more': { en: 'Request more', hi: 'और माँगें' },
+  'reading.stopped_more_sent': {
+    en: 'Your request was sent on {date}.',
+    hi: 'आपका अनुरोध {date} को भेजा गया।',
+  },
+  // A refusal of the first part or of a follow-up: the limit's name and the time it gives, in one sentence.
+  'reading.limit_stopped_plain': {
+    en: 'You have reached one of your limits.',
+    hi: 'आप अपनी एक सीमा तक पहुँच गए हैं।',
+  },
+  'reading.limit_stopped_until': {
+    en: 'Stopped: you have reached {limit}. You can go on at {time} India time.',
+    hi: 'रुक गया: आप {limit} तक पहुँच गए हैं। आप {time} भारतीय समय पर आगे बढ़ सकते हैं।',
+  },
+  'reading.limit_stopped_admin': {
+    en: 'Stopped: you have reached {limit}. Ask your administrator to renew it.',
+    hi: 'रुक गया: आप {limit} तक पहुँच गए हैं। इसे नवीनीकृत करने के लिए अपने प्रशासक से कहें।',
+  },
+  // Request more from a stopped reading: the note is asked for as the banner asks for it (the relay keeps one note).
+  'reading.stopped_note_label': { en: 'Note (optional)', hi: 'टिप्पणी (वैकल्पिक)' },
+  'reading.stopped_note_hint': {
+    en: 'Do not enter client names or case details.',
+    hi: 'ग्राहकों के नाम या मामले का विवरण न लिखें।',
+  },
+  'reading.stopped_note_count': { en: '{count} of {max}', hi: '{count} अक्षर, अधिकतम {max}' },
+  'reading.stopped_more_send': { en: 'Send request', hi: 'अनुरोध भेजें' },
+  'reading.stopped_more_failed': {
+    en: 'The request could not be sent. Please try again.',
+    hi: 'अनुरोध नहीं भेजा जा सका। कृपया फिर से कोशिश करें।',
+  },
 }

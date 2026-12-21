@@ -11,6 +11,10 @@
 // ledgerAdmin's reader accepts the rows once its ACTIONS list names the two actions.
 import type { MonthKey } from '@arzi/core/types'
 import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
+import { isLimitKind } from '@arzi/core/limits'
+import type { MoreRequestRow, MoreRequestsResponse, PeriodHistoryResponse } from '@arzi/core/limits'
+import { PERIOD_HISTORY_MAX } from '@arzi/core/period'
+import type { PeriodPlan, PeriodView } from '@arzi/core/period'
 import {
   OVERRIDE_ACCOUNTS_MAX,
   OVERRIDE_FIELDS,
@@ -45,6 +49,12 @@ import {
 import { applySetSharedLimit, appendLaterAudit, sharedLimitActKeys } from './ledgerAdminLimits'
 import { PAUSE_BEFORE_KEY, applyPauseAll } from './ledgerAdminPauseAll'
 import { applySetNote, noteKey } from './ledgerAdminNote'
+import { advPlanKey } from './ledgerAdvPlan'
+import { throttleKey, resetCounterWrites } from './ledgerCaps'
+import { periodHistKey, periodKey } from './ledgerPeriod'
+import {
+  applyRenew, applySetAdvocatePlan, closeMoreRequest, moreReqKey, readPeriodHistory, renewKeys,
+} from './ledgerAdminPeriod'
 import { OVERRIDE_ACCOUNTS, checkOverride, overrideKey, readOverride, readOverrideAccounts } from './ledgerOverride'
 import { SHARED_LIMITS_KEY, readSharedLimits } from './ledgerShared'
 import { applyTally, errorDayKeys, readErrorDays, readRefusalDays, refusalDayKeys, tallyKeys } from './admin/tally'
@@ -106,13 +116,19 @@ function storedAnnouncement(values: ReadonlyMap<string, unknown>): { text: strin
 /** The acts whose done records carry `op`, so a record of the other family (v1) or of another later act is
  *  never read as this act's first answer (fix round AF-3, Opus L3 / DeepSeek LOW 2). */
 type LaterActName = 'setOverride' | 'announce' | 'setSharedLimit' | 'pauseAll' | 'setNote'
-
+  | 'renewPeriod' | 'setAdvocatePlan' | 'closeRequest' | 'resetCounter'
+const LATER_ACT_NAMES: readonly LaterActName[] = [
+  'setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote',
+  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter',
+]
 /** What `adminDone:<idempotencyId>` holds for these acts: same fields as v1's done record, plus the act name; the
  *  before/after are the stored override (object), the text (string), the shared limit state ({value, stored}) or the
  *  pause flags (object) or the empty note ({ text: '' }): the note's own text is never kept in a done record. */
+type LaterDoneValue = LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote
+  | PeriodView | Partial<PeriodPlan> | number | null
 interface LaterDone {
   op: LaterActName
-  response: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote>
+  response: AdminActResponse<LaterDoneValue>
   kvStep: KvStep
   outcome: 'applied'
   atMs: number
@@ -133,7 +149,7 @@ function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: stri
   if (raw === undefined) return null
   if (!isRecord(raw)) throw unreadable(key)
   const { op, response, kvStep, outcome, atMs, bodyHash } = raw
-  if (op !== 'setOverride' && op !== 'announce' && op !== 'setSharedLimit' && op !== 'pauseAll' && op !== 'setNote') {
+  if (typeof op !== 'string' || !(LATER_ACT_NAMES as readonly string[]).includes(op)) {
     throw unreadable(key)
   }
   if (op !== expected) throw unreadable(key)
@@ -146,11 +162,17 @@ function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: stri
   const { before, after } = response
   const bothStrings = typeof before === 'string' && typeof after === 'string'
   const bothRecords = isRecord(before) && isRecord(after)
-  if (op === 'announce' ? !bothStrings : !bothRecords) throw unreadable(key)
+  const requestState = (value: unknown): boolean => value === null || value === 'open' || value === 'done'
+  let shapeOk: boolean
+  if (op === 'announce') shapeOk = bothStrings
+  else if (op === 'closeRequest') shapeOk = requestState(before) && requestState(after)
+  else if (op === 'resetCounter') shapeOk = isAmount(before) && isAmount(after)
+  else if (op === 'renewPeriod') shapeOk = (before === null || isRecord(before)) && isRecord(after)
+  else shapeOk = bothRecords
+  if (!shapeOk) throw unreadable(key)
   return {
     op,
-    response: { result: response.result, before, after } as
-    AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote>,
+    response: { result: response.result, before, after } as AdminActResponse<LaterDoneValue>,
     kvStep: kvStep as KvStep,
     outcome: outcome as 'applied',
     atMs: atMs === undefined ? 0 : (atMs as number),
@@ -193,7 +215,37 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
     )
   }
   if (read.view === 'spend') {
-    const value = readSpend(values, { month: read.month, advocates: read.advocates, nowMs: op.nowMs })
+    const value = readSpend(values, {
+      month: read.month, advocates: read.advocates, nowMs: op.nowMs,
+      ruleOn: (read.setting?.rule ?? 'off') === 'on',
+    })
+    return stampPinned(
+      { result: { ok: true, value }, writes: new Map(gate.writes) },
+      gate.writes, op.session.email,
+    )
+  }
+  if (read.view === 'periodHistory') {
+    const value: PeriodHistoryResponse = {
+      email: read.email, periods: readPeriodHistory([...values], read.account),
+    }
+    return stampPinned(
+      { result: { ok: true, value }, writes: new Map(gate.writes) },
+      gate.writes, op.session.email,
+    )
+  }
+  if (read.view === 'moreRequests') {
+    const rows: MoreRequestRow[] = []
+    for (const advocate of read.advocates) {
+      if (advocate.account === null) continue
+      const raw = values.get(moreReqKey(advocate.account))
+      if (!isRecord(raw) || raw.v !== 1 || raw.state !== 'open') continue
+      if (!isAmount(raw.askedMs)) continue
+      if (raw.limit !== null && !isLimitKind(raw.limit)) continue
+      if (typeof raw.note !== 'string') continue
+      rows.push({ email: advocate.email, askedMs: raw.askedMs, limit: raw.limit, note: raw.note })
+    }
+    rows.sort((a, b) => a.askedMs - b.askedMs || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0))
+    const value: MoreRequestsResponse = { rows }
     return stampPinned(
       { result: { ok: true, value }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
@@ -309,7 +361,7 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
   const done = findLaterDone(values, op.idempotencyId, op.act.act)
   if (done !== null) {
     if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
-    const value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote> = { ...done.response, result: 'repeat' }
+    const value: AdminActResponse<LaterDoneValue> = { ...done.response, result: 'repeat' }
     return stampPinned(
       { result: { ok: true, value, kvStep: done.kvStep }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
@@ -340,6 +392,87 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
   }
   if (op.act.act === 'setNote') {
     return stampPinned(applySetNote(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  if (op.act.act === 'renewPeriod') {
+    const act = op.act
+    const result = applyRenew(values, act.advocate.account, {
+      seenN: act.seenN,
+      ...(act.plan === undefined ? {} : { plan: act.plan }),
+      ...(act.save === true ? { save: true as const } : {}),
+    }, act.setting, op.nowMs)
+    if (!result.ok) return refused(result.reason === 'allowance_changed' ? 'allowance_changed' : 'bad_request')
+    for (const [key, value] of result.writes) writes.set(key, value)
+    for (const key of result.deletes) writes.set(key, null)
+    const response: AdminActResponse<PeriodView | null> = { result: 'applied', before: result.before, after: result.after }
+    appendLaterAudit(values, writes, {
+      atMs: op.nowMs, by: op.session.email, action: 'renew-period', outcome: 'applied',
+      email: act.advocate.email, amount: result.after.n,
+    })
+    writes.set(adminDoneKey(op.idempotencyId), {
+      op: 'renewPeriod', response, kvStep: null, outcome: 'applied', atMs: op.nowMs, bodyHash: op.bodyHash,
+    })
+    return stampPinned({ result: { ok: true, value: response, kvStep: null }, writes }, gate.writes, op.session.email)
+  }
+  if (op.act.act === 'setAdvocatePlan') {
+    const act = op.act
+    const result = applySetAdvocatePlan(values, act.account, act.change, act.setting)
+    if (!result.ok) return refused(result.reason)
+    for (const [key, value] of result.writes) writes.set(key, value)
+    const response: AdminActResponse<Partial<PeriodPlan>> = {
+      result: 'applied', before: result.before, after: result.after,
+    }
+    appendLaterAudit(values, writes, {
+      atMs: op.nowMs, by: op.session.email, action: 'set-advocate-plan', outcome: 'applied', email: act.email,
+    })
+    writes.set(adminDoneKey(op.idempotencyId), {
+      op: 'setAdvocatePlan', response, kvStep: null, outcome: 'applied', atMs: op.nowMs, bodyHash: op.bodyHash,
+    })
+    return stampPinned({ result: { ok: true, value: response, kvStep: null }, writes }, gate.writes, op.session.email)
+  }
+  if (op.act.act === 'closeRequest') {
+    const act = op.act
+    let result: { before: 'open' | 'done' | null; after: 'open' | 'done' | null; writes: Map<string, unknown> }
+    if (act.account === null) {
+      result = { before: null, after: null, writes: new Map<string, unknown>() }
+    } else {
+      try {
+        result = closeMoreRequest(values, act.account)
+      } catch (error) {
+        // A damaged stored request is never read as none (closeMoreRequest throws unreadable through
+        // ledgerMoreReq.closeRequest); the admin asked expressly to close this advocate's request, so the
+        // unreadable key is removed and the answer is the same as for no request. Anything else is thrown on.
+        const key = moreReqKey(act.account)
+        if (!(error instanceof Error) || error.message !== `usage ledger storage is unreadable: ${key}`) throw error
+        result = { before: null, after: null, writes: new Map([[key, null]]) }
+      }
+    }
+    for (const [key, value] of result.writes) writes.set(key, value)
+    const response: AdminActResponse<'open' | 'done' | null> = {
+      result: 'applied', before: result.before, after: result.after,
+    }
+    appendLaterAudit(values, writes, {
+      atMs: op.nowMs, by: op.session.email, action: 'close-request', outcome: 'applied', email: act.email,
+    })
+    writes.set(adminDoneKey(op.idempotencyId), {
+      op: 'closeRequest', response, kvStep: null, outcome: 'applied', atMs: op.nowMs, bodyHash: op.bodyHash,
+    })
+    return stampPinned({ result: { ok: true, value: response, kvStep: null }, writes }, gate.writes, op.session.email)
+  }
+  if (op.act.act === 'resetCounter') {
+    const act = op.act
+    const result = resetCounterWrites(values, act.account, act.counter, op.nowMs)
+    for (const [key, value] of result.writes) writes.set(key, value)
+    const response: AdminActResponse<number> = { result: 'applied', before: result.before, after: result.after }
+    // E-sweep (item 4): the audit row says what the counter held before the reset (its `amount`; the answer's after
+    // is 0, and the done record keeps the full before/after response). The row shape keeps its exact ten fields.
+    appendLaterAudit(values, writes, {
+      atMs: op.nowMs, by: op.session.email, action: 'reset-counter', outcome: 'applied', email: act.email,
+      amount: result.before,
+    })
+    writes.set(adminDoneKey(op.idempotencyId), {
+      op: 'resetCounter', response, kvStep: null, outcome: 'applied', atMs: op.nowMs, bodyHash: op.bodyHash,
+    })
+    return stampPinned({ result: { ok: true, value: response, kvStep: null }, writes }, gate.writes, op.session.email)
   }
   throw new RangeError('bad admin later act')
 }
@@ -405,6 +538,20 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
     const keys = gateKeys(op.session, op.nowMs, 'read')
     if (op.read.view === 'spend') {
       keys.push(...spendReadKeys({ month: op.read.month, advocates: op.read.advocates, nowMs: op.nowMs }))
+    } else if (op.read.view === 'periodHistory') {
+      keys.push(periodKey(op.read.account), advPlanKey(op.read.account))
+      if (first !== undefined) {
+        const raw = first.get(periodKey(op.read.account))
+        if (isRecord(raw) && isAmount(raw.n) && raw.n >= 1) {
+          for (let n = Math.max(1, raw.n - PERIOD_HISTORY_MAX); n <= raw.n; n += 1) {
+            keys.push(periodHistKey(op.read.account, n))
+          }
+        }
+      }
+    } else if (op.read.view === 'moreRequests') {
+      for (const advocate of op.read.advocates) {
+        if (advocate.account !== null) keys.push(moreReqKey(advocate.account))
+      }
     } else if (op.read.view === 'refusals') {
       const account = op.read.advocate.account
       if (account !== null) keys.push(...refusalDayKeys(account, op.nowMs), overrideKey(account))
@@ -431,6 +578,12 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
         }
       }
     }
+    else if (act.act === 'renewPeriod') keys.push(...renewKeys(first ?? new Map(), act.advocate.account))
+    else if (act.act === 'setAdvocatePlan') keys.push(advPlanKey(act.account))
+    else if (act.act === 'closeRequest') {
+      if (act.account !== null) keys.push(moreReqKey(act.account))
+    }
+    else if (act.act === 'resetCounter') keys.push(throttleKey(act.account))
     else keys.push(ANNOUNCEMENT_KEY)
     // A second pass, once auditSeq is known: the row this act may write (to never overwrite a damaged row).
     if (first !== undefined) {

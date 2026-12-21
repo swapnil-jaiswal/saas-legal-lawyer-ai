@@ -11,6 +11,8 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { monthKey } from '@arzi/core/quota'
+import { estimateMaxCost } from '@arzi/core/prices'
+import { reserveInputTokens, utf8Bytes } from '@arzi/core/reserve'
 import type { Limits, UsageRecord } from '@arzi/core/types'
 import type {
   ClaimResult, IkClaimResult, IkConfig, ModelConfig, Reservation, RouterDeps, UsageLedger, UsageNeed,
@@ -20,6 +22,7 @@ import { LEDGER_OBJECT_NAME, UsageLedgerDO, createDoLedger } from './ledgerDo'
 import { authorize, handleRequest } from './router'
 import { createKvAllowList } from './allowList'
 import { verifyGoogleIdToken } from './auth'
+import { toolFor } from './upstream/toolSchemas'
 
 // ---------------------------------------------------------------------------------------------------------------
 // Made-up data only. Matter ids are opaque UUIDs, never a title or a name.
@@ -666,8 +669,18 @@ const IK_CONFIG: IkConfig = {
   attribution: { text: 'Source: test attribution', url: 'https://' + IK_HOST + '/' },
   terms: { approved: true, allowModelTransfer: false, allowSessionCache: true },
 }
-/** The bound for the light model at 10 000 input and 500 output tokens: (10 000 * 2) + (500 * 5) micro-USD. */
-const BOUND = 22_500
+// T1 (PLAN3 3b): the reserve is measured from the request, not the 10 000-token ceiling: 1 000 envelope tokens +
+// system (39 bytes: COMMON-PLACEHOLDER, a blank line, EXTRACT-PLACEHOLDER) + user (25 bytes: MASKED) + tool JSON
+// (717 bytes: arzi_extract with the record's 'placeholder tool' description) = 1 781 input tokens at 2 micro-USD,
+// plus 500 output tokens at 5: 6 062 micro-USD.
+const RESERVED_TOKENS = reserveInputTokens({
+  systemBytes: utf8Bytes(['COMMON-' + 'PLACEHOLDER', 'EXTRACT-' + 'PLACEHOLDER'].join('\n\n')),
+  userBytes: utf8Bytes(MASKED),
+  toolBytes: utf8Bytes(JSON.stringify(toolFor('extract', 'placeholder tool'))),
+  ceiling: 10_000,
+})
+const BOUND = estimateMaxCost({ maxInputTokens: RESERVED_TOKENS, maxOutputTokens: 500,
+  price: PRICES.models['model-l-test'] })
 /** What the test reply really costs: 10 input tokens at 2 and 5 output at 5 micro-USD. */
 const COST = 10 * 2 + 5 * 5
 

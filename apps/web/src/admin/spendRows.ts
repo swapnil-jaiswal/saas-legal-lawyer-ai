@@ -2,7 +2,7 @@
 // props of SpendTable and SpendChart (built by piece A8) and the plain words for each paper kind. Counts and money
 // only; nothing here reads a matter id, a title or a document.
 import type { AdminSpendResponse, AdvocatePeriod, PaperKey, PeriodView } from '@arzi/core/period';
-import { PERIOD_DEFAULTS } from '@arzi/core/period';
+import { DOC_PAPER_KEYS } from '@arzi/core/period';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { SpendChartProps } from './SpendChart';
 import type { PaperSpend, SpendRow, SpendTableProps } from './SpendTable';
@@ -29,20 +29,22 @@ export const paperName = (key: PaperKey): string => REGISTRY_NAMES.get(key) ?? F
 /** An allowance of 0 or below is no limit and can never be reached. */
 const reachedAmount = (spent: number, allowance: number): boolean => allowance > 0 && spent >= allowance;
 
-/** Which end of the current allowance is reached, in plain words, or null. */
-export const periodReached = (period: PeriodView | null, nowSinceDays: number): string | null => {
+/** Which end of the current allowance is reached, in plain words, or null. `now` is the current time in ms: the
+ *  days end is reached at or past the period's endsMs, not by calendar-day count. */
+export const periodReached = (period: PeriodView | null, now: number): string | null => {
   if (period === null) return null;
   if (period.endedBy === 'dollars' || reachedAmount(period.spentMicroUsd, period.plan.microUsd)) return 'Dollars';
   if (period.endedBy === 'drafts' || reachedAmount(period.drafts, period.plan.drafts)) return 'Drafts';
-  if (period.endedBy === 'days' || (period.plan.days > 0 && nowSinceDays >= period.plan.days)) return 'Days';
+  if (period.endedBy === 'days'
+    || (period.plan.days > 0 && Number.isFinite(now) && now >= period.endsMs)) return 'Days';
   return null;
 };
 
 /** The Spending table's props from the server's answer: one row per advocate (by spend, then any advocate that
- *  only has a period), the period allowance shown by the table (the first live period's plan, else the default) and
- *  the paper kinds (calls and money from byPaper, drafts summed over the periods' papers, in byPaper order with any
- *  further paper kind after). Pure. */
-export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
+ *  only has a period), and the paper kinds (calls and money from byPaper, drafts summed over the periods' papers,
+ *  in byPaper order with any further paper kind after). `now` is the current time in ms, used for the days end.
+ *  Pure. */
+export const spendTableData = (answer: AdminSpendResponse, now: number): SpendTableProps => {
   const periodByEmail = new Map<string, AdvocatePeriod>();
   for (const entry of answer.periods) periodByEmail.set(entry.email, entry);
 
@@ -52,16 +54,17 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
     seen.add(by.email);
     const entry = periodByEmail.get(by.email);
     const period = entry?.period ?? null;
-    const daysSince = entry?.daysSince ?? 0;
     rows.push({
       email: by.email,
       spentMicroUsd: by.microUsd,
       calls: by.calls,
       drafts: period?.drafts ?? 0,
-      daysSince,
+      daysSince: period === null ? null : entry?.daysSince ?? 0,
       daysUsed: period?.usedDays ?? 0,
-      reached: periodReached(period, daysSince),
+      reached: periodReached(period, now),
       allowanceSpentMicroUsd: period?.settledMicroUsd ?? 0,
+      allowanceMicroUsd: period?.plan.microUsd ?? null,
+      averageMicroUsd: entry?.averagePerDraftMicroUsd ?? null,
     });
   }
   for (const entry of answer.periods) {
@@ -72,10 +75,12 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
       spentMicroUsd: entry.period?.spentMicroUsd ?? 0,
       calls: entry.period?.calls ?? 0,
       drafts: entry.period?.drafts ?? 0,
-      daysSince: entry.daysSince,
+      daysSince: entry.period === null ? null : entry.daysSince,
       daysUsed: entry.period?.usedDays ?? 0,
-      reached: periodReached(entry.period, entry.daysSince),
+      reached: periodReached(entry.period, now),
       allowanceSpentMicroUsd: entry.period?.settledMicroUsd ?? 0,
+      allowanceMicroUsd: entry.period?.plan.microUsd ?? null,
+      averageMicroUsd: entry.averagePerDraftMicroUsd,
     });
   }
 
@@ -102,6 +107,7 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
       spentMicroUsd: by.microUsd,
       drafts: total?.drafts ?? 0,
       allowanceSpentMicroUsd: total?.microUsd ?? 0,
+      drafting: !DOC_PAPER_KEYS.includes(by.paper),
     });
   }
   for (const [paper, total] of summed) {
@@ -109,16 +115,17 @@ export const spendTableData = (answer: AdminSpendResponse): SpendTableProps => {
     paperSeen.add(paper);
     papers.push({
       name: paperName(paper),
-      calls: total.calls,
-      spentMicroUsd: total.microUsd,
+      // The period record is all-time allowance data: a paper the month split does not know spent nothing this
+      // month, so its month figures stay zero, never the period's totals under this month's heads.
+      calls: 0,
+      spentMicroUsd: 0,
       drafts: total.drafts,
       allowanceSpentMicroUsd: total.microUsd,
+      drafting: !DOC_PAPER_KEYS.includes(paper),
     });
   }
 
-  const live = answer.periods.find((entry) => entry.period !== null)?.period;
-  const allowanceMicroUsd = live?.plan.microUsd ?? PERIOD_DEFAULTS.microUsd;
-  return { rows, allowanceMicroUsd, papers };
+  return { rows, papers };
 };
 
 /** The Spending chart's props from the server's answer: each IST day as given, and the money not split by day. */

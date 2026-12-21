@@ -43,7 +43,12 @@ export const daysText = (since: number, used: number): string => {
   if (!real(since) || !real(used)) return DASH;
   const days = Math.max(0, since);
   const usedDays = Math.max(0, used);
-  return `${days} ${days === 1 ? 'day' : 'days'} since the period began, used on ${usedDays}.`;
+  if (days === 0) {
+    if (usedDays === 0) return 'Began today, not used yet.';
+    return `Began today, used on ${usedDays} ${usedDays === 1 ? 'day' : 'days'}.`;
+  }
+  const usedUnit = usedDays === 1 ? 'day' : 'days';
+  return `${days} ${days === 1 ? 'day' : 'days'} since the period began, used on ${usedDays} ${usedUnit}.`;
 };
 
 /** The days line of one advocate's current allowance. */

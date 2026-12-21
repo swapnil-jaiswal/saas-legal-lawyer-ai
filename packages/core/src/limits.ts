@@ -11,6 +11,7 @@ import type { AdminActResponse, AdminIdempotent } from './apiAdmin'
 import type { ErrorBody } from './api'
 import type { PeriodPlan, PeriodView } from './period'
 import { PERIOD_BOUNDS } from './period'
+import type { PlanField } from './period'
 
 // ---- limit kinds and stops --------------------------------------------------------------------------------------
 
@@ -29,7 +30,12 @@ export interface LimitReachedBody extends ErrorBody { limit: LimitKind; untilMs:
 export interface ReadingStopped { limit: LimitKind; untilMs: number | null; partsDone: number; of: number }
 
 /** /v1/me `allowance` (present only while the relay counts periods). left: the smallest room in micro-USD among the
- *  dollar limits that apply (null: no dollar limit). pct: the highest share used of any limit, 0..100 whole. */
+ *  dollar limits that apply (null: no dollar limit). pct: the highest share used of any limit, 0..100 whole.
+ *  Rule off: stops [], pct 0 and leftMicroUsd null, because no limit is enforced and nothing may be named as reached.
+ *  Rule on: stops are ordered with the one that lasts longest first (untilMs null lasts longest of all, so first).
+ *  The read has no matter, so it leaves out the stops by count of drafts (period_drafts, day_drafts): a draft
+ *  already counted can go on, though the claim still refuses a new one. While plan.autoRenew is on it leaves out
+ *  the period_* stops too: the next draft claim renews and passes. */
 export interface AllowanceView { period: PeriodView | null; leftMicroUsd: number | null; stops: LimitStop[]; pct: number }
 
 // ---- admin paths (their own union, so v1 and LATER switches stay exhaustive) -----------------------------------
@@ -47,8 +53,10 @@ export const REQUEST_MORE_PATH = '/v1/me/request-more' as const
 export type PlanChange = { [K in keyof PeriodPlan]?: PeriodPlan[K] | null }
 
 /** POST /v1/admin/renew-period: ends the current period (endedBy 'renewed') and starts the next one. plan: changes
- *  for the new period only; save: true also keeps them as the advocate's own values. */
-export interface AdminRenewRequest extends AdminIdempotent { email: string; plan?: Partial<PeriodPlan>; save?: true }
+ *  for the new period only; save: true also keeps them as the advocate's own values. seenN: the number n of the
+ *  allowance the page showed, 0 when there was none; a renewal whose seenN differs from the stored n (a closed or
+ *  removed one still has its n) is refused with a conflict and writes nothing, so one renewal never happens twice. */
+export interface AdminRenewRequest extends AdminIdempotent { email: string; seenN: number; plan?: Partial<PeriodPlan>; save?: true }
 /** before: the period that was running (null: none yet); after: the new one. */
 export type AdminRenewResponse = AdminActResponse<PeriodView | null>
 /** POST /v1/admin/set-advocate-plan. change {} with every field null = back to the defaults. */
@@ -99,8 +107,19 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const onlyKeys = (o: Obj, allowed: readonly string[]): boolean => Object.keys(o).every((k) => allowed.includes(k))
 const isWhole = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+/** A real array with no holes and no extra keys (a sparse array must not pass). */
+const isDenseArray = (v: unknown): v is unknown[] => {
+  if (!Array.isArray(v)) return false
+  const keys = Object.keys(v)
+  if (keys.length !== v.length) return false
+  for (let i = 0; i < keys.length; i += 1) if (keys[i] !== String(i)) return false
+  return true
+}
 const isEmail = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 320 && v.includes('@')
-const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200
+/** The idempotencyId rule of every other admin act (routes/admin.ts idOf): a UUID and nothing else. A colon or
+ *  any other text is a bad body (400), never a value that reaches the ledger and fails upstream (503). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v)
 
 export const isLimitKind = (v: unknown): v is LimitKind => typeof v === 'string' && (LIMIT_KINDS as readonly string[]).includes(v)
 
@@ -119,7 +138,8 @@ export function parseLimitReached(raw: unknown): LimitStop | null {
 export function parseReadingStopped(raw: unknown): ReadingStopped | null {
   if (!isObj(raw) || !onlyKeys(raw, ['limit', 'untilMs', 'partsDone', 'of'])) return null
   const stop = parseLimitStop({ limit: raw.limit, untilMs: raw.untilMs })
-  if (stop === null || !isWhole(raw.partsDone) || !isWhole(raw.of) || raw.of < 1 || raw.partsDone >= raw.of) return null
+  // partsDone equal to of is kept: every part was read and the joining step was refused. More than of is refused.
+  if (stop === null || !isWhole(raw.partsDone) || !isWhole(raw.of) || raw.of < 1 || raw.partsDone > raw.of) return null
   return { ...stop, partsDone: raw.partsDone, of: raw.of }
 }
 
@@ -133,24 +153,34 @@ function planValueOk(field: string, value: unknown): boolean {
   return isWhole(value) && (value === 0 || (value >= min && value <= max))
 }
 
+const isPlanField = (k: string): k is keyof PeriodPlan => k === 'autoRenew' || (PLAN_FIELDS as string[]).includes(k)
+
 export function parsePlanPart(raw: unknown): Partial<PeriodPlan> | null {
   if (!isObj(raw)) return null
-  for (const [k, v] of Object.entries(raw)) if (!planValueOk(k, v)) return null
-  return { ...raw } as Partial<PeriodPlan>
+  const out: Partial<PeriodPlan> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (!isPlanField(k) || !planValueOk(k, v)) return null
+    ;(out as Record<string, unknown>)[k] = v
+  }
+  return out
 }
 
 export function parsePlanChange(raw: unknown): PlanChange | null {
   if (!isObj(raw)) return null
-  for (const [k, v] of Object.entries(raw)) if (v !== null && !planValueOk(k, v)) return null
-  if (Object.keys(raw).some((k) => k !== 'autoRenew' && !(PLAN_FIELDS as string[]).includes(k))) return null
-  return { ...raw } as PlanChange
+  const out: PlanChange = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (!isPlanField(k)) return null
+    if (v !== null && !planValueOk(k, v)) return null
+    ;(out as Record<string, unknown>)[k] = v
+  }
+  return out
 }
 
 export function parseRenewRequest(raw: unknown): AdminRenewRequest | null {
-  if (!isObj(raw) || !onlyKeys(raw, ['idempotencyId', 'email', 'plan', 'save'])) return null
-  if (!isId(raw.idempotencyId) || !isEmail(raw.email)) return null
+  if (!isObj(raw) || !onlyKeys(raw, ['idempotencyId', 'email', 'seenN', 'plan', 'save'])) return null
+  if (!isId(raw.idempotencyId) || !isEmail(raw.email) || !isWhole(raw.seenN)) return null
   if (raw.save !== undefined && raw.save !== true) return null
-  const out: AdminRenewRequest = { idempotencyId: raw.idempotencyId, email: raw.email }
+  const out: AdminRenewRequest = { idempotencyId: raw.idempotencyId, email: raw.email, seenN: raw.seenN }
   if (raw.plan !== undefined) {
     const plan = parsePlanPart(raw.plan)
     if (plan === null) return null
@@ -204,12 +234,18 @@ export function parseMoreRequestResponse(raw: unknown): MoreRequestResponse | nu
 function parseRow(raw: unknown): MoreRequestRow | null {
   if (!isObj(raw) || !isEmail(raw.email) || !isWhole(raw.askedMs) || typeof raw.note !== 'string') return null
   if (raw.limit !== null && !isLimitKind(raw.limit)) return null
+  if ([...raw.note.trim()].length > MORE_NOTE_MAX_CHARS) return null
   return { email: raw.email, askedMs: raw.askedMs, limit: raw.limit, note: raw.note }
 }
 export function parseMoreRequestsResponse(raw: unknown): MoreRequestsResponse | null {
-  if (!isObj(raw) || !Array.isArray(raw.rows)) return null
-  const rows = raw.rows.map(parseRow)
-  return rows.every((r): r is MoreRequestRow => r !== null) ? { rows } : null
+  if (!isObj(raw) || !isDenseArray(raw.rows)) return null
+  const rows: MoreRequestRow[] = []
+  for (let i = 0; i < raw.rows.length; i += 1) {
+    const row = parseRow(raw.rows[i])
+    if (row === null) return null
+    rows.push(row)
+  }
+  return { rows }
 }
 
 const ENDED_BY = ['dollars', 'drafts', 'days', 'document', 'hour', 'day', 'dayDrafts', 'renewed', 'removed', 'switch']
@@ -218,30 +254,70 @@ function parsePlan(raw: unknown): PeriodPlan | null {
   if (part === null || typeof part.autoRenew !== 'boolean') return null
   return PLAN_FIELDS.every((f) => isWhole(part[f])) ? (part as PeriodPlan) : null
 }
+const PERIOD_VIEW_KEYS = [
+  'n', 'startMs', 'endsMs', 'enforced', 'plan', 'spentMicroUsd', 'settledMicroUsd', 'calls', 'drafts', 'usedDays',
+  'endedMs', 'endedBy', 'renewedBy', 'own',
+]
+const PLAN_ALL_FIELDS: readonly string[] = ['microUsd', 'drafts', 'days', 'perDocumentMicroUsd', 'perHourMicroUsd',
+  'perDayMicroUsd', 'draftsPerDay', 'autoRenew']
+const isPlanFieldName = (v: unknown): v is PlanField => typeof v === 'string' && PLAN_ALL_FIELDS.includes(v)
+const RENEWED_BY = ['admin', 'auto']
 export function parsePeriodView(raw: unknown): PeriodView | null {
-  if (!isObj(raw)) return null
+  if (!isObj(raw) || !onlyKeys(raw, PERIOD_VIEW_KEYS)) return null
   const plan = parsePlan(raw.plan)
   const whole = ['n', 'startMs', 'endsMs', 'spentMicroUsd', 'settledMicroUsd', 'calls', 'drafts', 'usedDays']
   if (plan === null || !whole.every((k) => isWhole(raw[k])) || typeof raw.enforced !== 'boolean') return null
   if (raw.endedMs !== null && !isWhole(raw.endedMs)) return null
   if (raw.endedBy !== null && !(typeof raw.endedBy === 'string' && ENDED_BY.includes(raw.endedBy))) return null
-  return { ...(raw as unknown as PeriodView), plan }
+  if (raw.enforced !== true && raw.enforced !== false) return null
+  const view: PeriodView = {
+    n: raw.n as number, startMs: raw.startMs as number, endsMs: raw.endsMs as number, enforced: raw.enforced,
+    plan, spentMicroUsd: raw.spentMicroUsd as number, settledMicroUsd: raw.settledMicroUsd as number,
+    calls: raw.calls as number, drafts: raw.drafts as number, usedDays: raw.usedDays as number,
+    endedMs: raw.endedMs as number | null, endedBy: raw.endedBy as PeriodView['endedBy'],
+  }
+  // The two optional fields are rebuilt from known fields only: renewedBy null or 'admin' | 'auto'; own a dense
+  // array of distinct known plan field names. Absent (an older relay) stays absent.
+  if (Object.hasOwn(raw, 'renewedBy')) {
+    if (raw.renewedBy !== null && !(typeof raw.renewedBy === 'string' && RENEWED_BY.includes(raw.renewedBy))) return null
+    view.renewedBy = raw.renewedBy as PeriodView['renewedBy']
+  }
+  if (Object.hasOwn(raw, 'own')) {
+    if (!isDenseArray(raw.own)) return null
+    const own: PlanField[] = []
+    for (let i = 0; i < raw.own.length; i += 1) {
+      const field = raw.own[i]
+      if (!isPlanFieldName(field) || own.includes(field)) return null
+      own.push(field)
+    }
+    view.own = own
+  }
+  return view
 }
 
 export function parsePeriodHistoryResponse(raw: unknown): PeriodHistoryResponse | null {
-  if (!isObj(raw) || !isEmail(raw.email) || !Array.isArray(raw.periods)) return null
-  const periods = raw.periods.map(parsePeriodView)
-  return periods.every((p): p is PeriodView => p !== null) ? { email: raw.email, periods } : null
+  if (!isObj(raw) || !isEmail(raw.email) || !isDenseArray(raw.periods)) return null
+  const periods: PeriodView[] = []
+  for (let i = 0; i < raw.periods.length; i += 1) {
+    const period = parsePeriodView(raw.periods[i])
+    if (period === null) return null
+    periods.push(period)
+  }
+  return { email: raw.email, periods }
 }
 
 export function parseAllowanceView(raw: unknown): AllowanceView | null {
-  if (!isObj(raw) || !Array.isArray(raw.stops)) return null
+  if (!isObj(raw) || !isDenseArray(raw.stops)) return null
   const period = raw.period === null ? null : parsePeriodView(raw.period)
   if (raw.period !== null && period === null) return null
   if (raw.leftMicroUsd !== null && !isWhole(raw.leftMicroUsd)) return null
   if (!isWhole(raw.pct) || raw.pct > 100) return null
-  const stops = raw.stops.map(parseLimitStop)
-  if (!stops.every((s): s is LimitStop => s !== null)) return null
+  const stops: LimitStop[] = []
+  for (let i = 0; i < raw.stops.length; i += 1) {
+    const stop = parseLimitStop(raw.stops[i])
+    if (stop === null) return null
+    stops.push(stop)
+  }
   return { period, leftMicroUsd: raw.leftMicroUsd, stops, pct: raw.pct }
 }
 
@@ -254,3 +330,10 @@ export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => v is T)
 export const isPeriodViewOrNull = (v: unknown): v is PeriodView | null => v === null || parsePeriodView(v) !== null
 export const isPlanPart = (v: unknown): v is Partial<PeriodPlan> => parsePlanPart(v) !== null
 export const isRequestState = (v: unknown): v is 'open' | 'done' | null => v === null || v === 'open' || v === 'done'
+
+// ---- reading estimate (3b): one definition, in readingEstimateApi.ts, re-exported here so every caller keeps the
+// same import path. ---------------------------------------------------------------------------------------------
+export {
+  READING_ESTIMATE_PATH, parseReadingEstimateRequest, parseReadingEstimateResponse,
+} from './readingEstimateApi'
+export type { ReadingEstimateRequest, ReadingEstimateResponse } from './readingEstimateApi'

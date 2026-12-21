@@ -12,7 +12,8 @@ const LABEL: Readonly<Record<AdminService, string>> = {
   dictation: 'Dictation',
 };
 
-export type PauseResult = { ok: true } | { ok: false; message: string };
+/** retry true only while the caller still keeps an idempotency id for this change. */
+export type PauseResult = { ok: true } | { ok: false; message: string; retry: boolean };
 
 export interface PauseSwitchesProps {
   paused: PauseFlags;
@@ -25,7 +26,7 @@ export const PauseSwitches: FC<PauseSwitchesProps & { reloadKey?: number }> = ({
   const [asking, setAsking] = useState<{ service: AdminService; pause: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const [failure, setFailure] = useState<{ service: AdminService; pause: boolean; message: string } | null>(null);
+  const [failure, setFailure] = useState<{ service: AdminService; pause: boolean; message: string; retry: boolean } | null>(null);
 
   // A successful overview read clears an old failure box (and its Retry), except the failure of a send in flight.
   useEffect(() => {
@@ -41,7 +42,7 @@ export const PauseSwitches: FC<PauseSwitchesProps & { reloadKey?: number }> = ({
     try {
       const result = retry ? await onPause(service, pause, true) : await onPause(service, pause);
       setAsking(null);
-      if (!result.ok) setFailure({ service, pause, message: result.message });
+      if (!result.ok) setFailure({ service, pause, message: result.message, retry: result.retry });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -88,14 +89,16 @@ export const PauseSwitches: FC<PauseSwitchesProps & { reloadKey?: number }> = ({
       {failure !== null ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{failure.message}</p>
-          <button
-            type="button"
-            className="admin-btn"
-            onClick={() => { void send(failure.service, failure.pause, true); }}
-            disabled={busy}
-          >
-            Retry
-          </button>
+          {failure.retry ? (
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => { void send(failure.service, failure.pause, true); }}
+              disabled={busy}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

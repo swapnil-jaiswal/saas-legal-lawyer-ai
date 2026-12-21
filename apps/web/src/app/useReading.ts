@@ -17,12 +17,15 @@ import { DOCUMENT_USED_UP } from '@arzi/core/reading/docUsedUp'
 import type { MaskedPage, ReadDocument, ReadOutcome, ReadingRecord, ReadingResult } from '@arzi/core/reading/contract'
 import { API_PREFIX, ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorBody, ErrorCode } from '@arzi/core/api'
+import { isLimitKind, parseReadingEstimateResponse } from '@arzi/core/limits'
+import type { LimitStop, ReadingEstimateRequest, ReadingEstimateResponse } from '@arzi/core/limits'
+import { translate } from '@arzi/core/i18n'
 import type { UsageCounter } from '@arzi/core/types'
 import { READING_PATH } from '@arzi/core/apiReading'
 import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
 import type { IsoDateTime } from '@arzi/core/types'
 import type { ReadingTransport, RunReadingOutcome } from '../contractReading'
-import { runReading } from '../reading/readingClient'
+import { createReadingPendingStore, runReading } from '../reading/readingClient'
 import { maskFocus } from '../reading/focusMask'
 import { buildReadingDocx } from '../reading/readingDocx'
 import { readDocumentFile } from '../reading/pdfRead'
@@ -34,6 +37,8 @@ import type { AskChoice, AskDecision } from '../features/reading/askFlow'
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults'
 import type { RelayFault } from '@arzi/core/relayFaults'
 import { browserDownload } from './exportDeps'
+import { needsCostNotice } from './CostNotice'
+import type { CostNoticeProps } from './CostNotice'
 import { useUiLang } from '../i18n/language'
 
 /** The sentences of a failed run. The panel has its own words for a file it could not read at all. */
@@ -50,6 +55,8 @@ const RUN_REGISTER_MOVED = 'workspace.msg.register_moved'
 const RUN_REFERENCE_TOO_LONG = 'reading.error.reference_too_long'
 // P7: the focus of a summary became longer than the cap once names were hidden; nothing was sent.
 const RUN_FOCUS_TOO_LONG = 'reading.error.focus_too_long'
+/** How long the estimate request may take before the reading goes on without a notice. */
+export const ESTIMATE_TIMEOUT_MS = 5_000
 
 /** True when the stored register held a name the text was not masked with, so the post was refused here. */
 const registerMovedNow = (outcome: Extract<RunReadingOutcome, { ok: false }>): boolean =>
@@ -173,10 +180,21 @@ export interface ReadingController {
   busy: boolean
   /** The catalogue key of the sentence to show when a run failed, or null. */
   noticeKey: string | null
+  /** The values that sentence fills in (a limit's name and time), or null when it takes none. */
+  noticeParams: Readonly<Record<string, string | number>> | null
   /** A run the relay refused, in the advocate's words: what happened, the text safe, whether it counted, what now. */
   fault: RelayFault | null
+  /** The notice before a document of more than 50 pages is read, or null. */
+  costNotice: CostNoticeProps | null
   /** Sends the last run or question once more, and only on the advocate's press: nothing repeats by itself. */
   retryNotice(): void
+  /** PLAN3 3c: true only while this hook still holds that stopped run (kept parts, same document, same sitting) and
+   *  the time it gave has come. After a reload or another document read since it is false: the document is chosen
+   *  again and read from the start. */
+  canGoOn(recordId: string): boolean
+  /** PLAN3 3c: goes on with the SAME run: same document, task, second paper and focus, same docId, and only the
+   *  missing parts are sent. Does nothing when canGoOn is false or a run is already going. */
+  goOn(recordId: string): void
   /** How many pages of one document may be read, from /v1/me. */
   maxPages: number
   /** How many questions left before the screen warns, from /v1/me. */
@@ -299,6 +317,66 @@ const asErrorBody = (body: unknown): ErrorBody | null => {
   return { error: { code, message: typeof message === 'string' ? message : '' } }
 }
 
+/** The pages of a document: every page it holds, also those that could not be read (a scan settles the cost question). */
+const documentPages = (doc: ReadDocument): number => {
+  if (!isRecord(doc) || !Array.isArray(doc.pages)) return 0
+  return doc.pages.length
+}
+
+/** The stop a refusal carries (a first part or a follow-up refused by a limit), or null when none is readable. */
+const stopOfOutcome = (outcome: Extract<RunReadingOutcome, { ok: false }>): LimitStop | null => {
+  const raw = (outcome as { stop?: unknown }).stop
+  if (!isRecord(raw) || !isLimitKind(raw['limit'])) return null
+  const untilMs = raw['untilMs']
+  if (untilMs !== null && (typeof untilMs !== 'number' || !Number.isInteger(untilMs) || untilMs < 0)) return null
+  return { limit: raw['limit'], untilMs }
+}
+
+/** A time on the clock in India, or '' when the value cannot be read. */
+const indiaTimeText = (untilMs: number, lang: 'en' | 'hi'): string => {
+  if (!Number.isFinite(untilMs)) return ''
+  const at = new Date(untilMs)
+  if (Number.isNaN(at.getTime())) return ''
+  try {
+    return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN',
+      { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).format(at)
+  } catch {
+    return ''
+  }
+}
+
+/** What the advocate asks for in one run. */
+interface RunAsk { doc: ReadDocument; task: 'summary' | 'review'; refDoc?: ReadDocument; focus?: string }
+/** `stopped`: a limit stopped this reading, so a part of it is already saved on the draft under this id. */
+interface LastRun extends RunAsk { id: string; failed: boolean; stopped: boolean }
+
+/** True when `ask` goes on with the last run under its own id. A stopped reading is saved on the draft, so only the
+ *  very same request goes on with it: another task, focus or second paper is a reading of its own. */
+const goesOnWith = (last: LastRun | null, ask: RunAsk): last is LastRun => last !== null && last.doc === ask.doc
+  && (last.stopped
+    ? last.task === ask.task && last.refDoc === ask.refDoc && (last.focus ?? '') === (ask.focus ?? '')
+    : last.failed)
+
+/** The account a sign-in token belongs to, without keeping the token: the payload's email or subject when readable. */
+const accountOf = (token: string | null): string => {
+  if (token === null || token === '') return ''
+  const parts = token.split('.')
+  if (parts.length !== 3) return token
+  try {
+    const base64 = parts[1]!.replace(/-/g, '+').replace(/_/g, '/')
+    const payload: unknown = JSON.parse(atob(base64))
+    if (isRecord(payload)) {
+      for (const key of ['email', 'sub', 'uid']) {
+        const value = payload[key]
+        if (typeof value === 'string' && value !== '') return value
+      }
+    }
+  } catch {
+    // A token the browser cannot read is still a different account from another token.
+  }
+  return token
+}
+
 /** The shape the relay promised for a reading; the model's own output is judged by parseReadingOutput later. */
 const isReadingResponse = (body: unknown): body is ReadingResponse => {
   if (!isRecord(body)) return false
@@ -315,6 +393,7 @@ const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): string =
   if (code === DOCUMENT_USED_UP) return RUN_DOCUMENT_USED_UP
   if (code === 'reference_too_long') return RUN_REFERENCE_TOO_LONG
   if (code === 'focus_too_long') return RUN_FOCUS_TOO_LONG
+  if (code === 'limit_reached') return 'reading.limit_stopped_plain'
   return RUN_FAILED
 }
 
@@ -349,8 +428,27 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [noticeKey, setNoticeKey] = useState<string | null>(null)
+  const [noticeParams, setNoticeParams] = useState<Readonly<Record<string, string | number>> | null>(null)
+  const showNotice = useCallback((key: string | null, params: Readonly<Record<string, string | number>> | null = null): void => {
+    setNoticeKey(key)
+    setNoticeParams(params)
+  }, [])
+  // The limit notice for a refusal of the first part or a follow-up: the limit's name and its time.
+  const stopNotice = useCallback((stop: LimitStop | null): { key: string; params: Readonly<Record<string, string | number>> | null } => {
+    if (stop === null) return { key: 'reading.limit_stopped_plain', params: null }
+    const limit = translate(uiLang, `reading.limit.${stop.limit}`)
+    if (stop.untilMs === null) return { key: 'reading.limit_stopped_admin', params: { limit } }
+    return { key: 'reading.limit_stopped_until', params: { limit, time: indiaTimeText(stop.untilMs, uiLang) } }
+  }, [uiLang])
   // N5: the relay's refusal in the advocate's words, cleared by the next run or question.
   const [fault, setFault] = useState<RelayFault | null>(null)
+  // The cost notice before a document of more than 50 pages is read, and the run it will send once accepted.
+  const [costNotice, setCostNotice] = useState<Omit<CostNoticeProps, 'onGoOn' | 'onCancel'> | null>(null)
+  const pendingCost = useRef<{ doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
+    refDoc?: ReadDocument; focus?: string } | null>(null)
+  // An estimate in flight belongs to the open panel: a close cancels it (its answer is dropped, nothing is sent).
+  const costSeq = useRef(0)
+  const estimateInFlight = useRef(false)
   // The last run or question, so Try again repeats that one call and no other. It repeats only when pressed.
   const lastAction = useRef<null
     | { kind: 'run'; doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; ticked: string | null;
@@ -368,15 +466,65 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const currentDoc = useRef<LiveReading | null>(null)
   // The last run of this sitting: the document it read, its id, and whether it failed. A retry of the same document
   // keeps the id, so the month is charged one unit for it.
-  const lastRun = useRef<{ doc: ReadDocument; id: string; failed: boolean } | null>(null)
+  const lastRun = useRef<LastRun | null>(null)
+  // The kept parts of stopped readings, owned by this hook: they die with it, and are dropped when the document,
+  // masking, account or purpose changes (the client compares all of them before reusing anything).
+  const pendingReadings = useRef(createReadingPendingStore())
   // The text each follow-up question left the browser as, kept for this sitting beside the result it belongs to.
   const sentAtAsk = useRef<Map<string, string>>(new Map())
 
+  // PLAN3 3c: a stopped reading's Go on appears at the time the stop gave, without the advocate reloading: when that
+  // time comes, one re-render is asked for. A stop with no time, or a time too far away, arms nothing.
+  const [goOnClock, setGoOnClock] = useState(0)
+  const goOnArmed = useRef<string | null>(null)
+  useEffect(() => {
+    const at = Date.parse(now())
+    let next: { key: string; delay: number } | null = null
+    for (const record of readings) {
+      const stop = record.results[0]?.stopped
+      if (stop === undefined || stop.untilMs === null || !Number.isFinite(stop.untilMs)) continue
+      const delay = stop.untilMs - at
+      if (delay <= 0 || delay > 2_000_000_000) continue
+      const key = `${record.id}:${stop.untilMs}`
+      if (goOnArmed.current === key) continue
+      if (next === null || delay < next.delay) next = { key, delay }
+    }
+    if (next === null) return
+    goOnArmed.current = next.key
+    const { key } = next
+    const timer = setTimeout(() => {
+      if (goOnArmed.current === key) goOnArmed.current = null
+      setGoOnClock((count) => count + 1)
+    }, next.delay + 50)
+    return () => {
+      clearTimeout(timer)
+      if (goOnArmed.current === key) goOnArmed.current = null
+    }
+  }, [readings, now, goOnClock])
+
   // A hook that goes away leaves nothing of its own in the shared state for the next screen.
   useEffect(() => () => {
+    pendingReadings.current.pending.clear()
+    pendingReadings.current.running.clear()
+    pendingCost.current = null
     sentAtAsk.current.clear()
     readingShared.reset()
   }, [])
+
+  // Closing the panel clears an unanswered cost question, so it can never be answered for a later document, and
+  // cancels one still being asked for: its late answer neither opens a dialog nor sends the reading.
+  useEffect(() => {
+    if (!open) {
+      costSeq.current += 1
+      if (estimateInFlight.current) {
+        estimateInFlight.current = false
+        busyRef.current = false
+        setBusy(false)
+      }
+      pendingCost.current = null
+      setCostNotice(null)
+    }
+  }, [open])
 
   // The sent text of every follow-up already on the draft: remembered exactly when asked in this sitting, and rebuilt
   // with the register and the words hidden for the document for a reading opened from the draft.
@@ -449,9 +597,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         }
         const failure = asErrorBody(parsed)
         if (failure === null) {
-          return { ok: false, status: response.status, code: 'internal', message: response.statusText || 'The relay refused the request' }
+          // The parsed body rides beside the failure so a limit_reached answer can be read in full.
+          return Object.assign({ ok: false as const, status: response.status, code: 'internal',
+            message: response.statusText || 'The relay refused the request' }, { body: parsed })
         }
-        return { ok: false, status: response.status, code: failure.error.code, message: failure.error.message || 'The relay refused the request' }
+        return Object.assign({ ok: false as const, status: response.status, code: failure.error.code,
+          message: failure.error.message || 'The relay refused the request' }, { body: parsed })
       },
     }
   }, [relayBaseUrl, getIdToken, fetchImpl])
@@ -495,6 +646,50 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const bytes = new Uint8Array(await file.arrayBuffer())
     return readDocument({ name: file.name, type: file.type, bytes }, { maxPages, maxBytes: MAX_DOCUMENT_BYTES })
   }, [readDocument, maxPages])
+
+  // The estimate before a long document is read: any failure, refusal, unknown path, damaged answer or timeout is no
+  // reason to stop the reading, so it returns null and the reading goes on without a notice.
+  const requestEstimate = useCallback(async (pages: number, purpose: 'summary' | 'review'):
+    Promise<ReadingEstimateResponse | null> => {
+    const root = relayBaseUrl.replace(/\/+$/, '')
+    let token: string | null
+    try {
+      token = getIdToken()
+    } catch {
+      return null
+    }
+    if (token === null || token === '') return null
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort()
+        resolve(null)
+      }, ESTIMATE_TIMEOUT_MS)
+    })
+    const request: ReadingEstimateRequest = { pages, purpose }
+    // The timer covers the whole call: the request, reading the answer body and parsing it.
+    const call = (async (): Promise<ReadingEstimateResponse | null> => {
+      try {
+        const response = await fetchImpl(`${root}${READING_PATH}/estimate`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(request),
+          signal: controller.signal,
+        })
+        if (!response.ok) return null
+        const parsed = await readJson(response)
+        return parseReadingEstimateResponse(parsed)
+      } catch {
+        return null
+      }
+    })()
+    try {
+      return await Promise.race([call, timeout])
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }, [relayBaseUrl, getIdToken, fetchImpl])
 
   const preview = useCallback((doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[];
     unmaskedHits: string[]; surnameWords: string[]; maskMap: MaskMap } => {
@@ -551,24 +746,16 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     return { qs, pages, signature: JSON.stringify([qs.signature, pagesSig]), choice }
   }, [])
 
-  const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
+  const sendRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
     refDoc?: ReadDocument; focus?: string }): void => {
-    if (busyRef.current) return
     // Decision 10: the second paper goes with a review and nothing else; summary and follow-up never see it.
     const reference = args.task === 'review' ? args.refDoc : undefined
     // The optional focus goes with a summary and nothing else; blank means none, so the request is today's.
     const focus = args.task === 'summary' && typeof args.focus === 'string' && args.focus.trim() !== ''
       ? args.focus.trim() : undefined
-    // A document that was already counted may be tried again after a fault, also on the last unit of the month.
-    const again = lastRun.current !== null && lastRun.current.doc === args.doc && lastRun.current.failed
-    if (!again && monthUsedUp(readingShared.get())) {
-      setFault(null)
-      setNoticeKey(RUN_MONTH_USED_UP)
-      return
-    }
     busyRef.current = true
     setBusy(true)
-    setNoticeKey(null)
+    showNotice(null)
     setFault(null)
     readingShared.update({ failed: false })
     // The first paper's own pages and warnings are what a later follow-up compares its page approval with; the focus
@@ -586,10 +773,21 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     // started again on the same document, in the same sitting, with the same id: the retry of a document costs no
     // second unit, and the panel still holds the one document it read.
     const last = lastRun.current
-    const docId = last !== null && last.doc === args.doc && last.failed ? last.id : newUuid()
-    lastRun.current = { doc: args.doc, id: docId, failed: false }
+    const goingOn = goesOnWith(last, args)
+    const docId = goingOn ? last.id : newUuid()
+    if (last === null || last.doc !== args.doc) pendingReadings.current.pending.clear()
+    // A stopped reading stays stopped until it is read in full, also when a try to go on fails in between.
+    lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: false, stopped: goingOn && last.stopped,
+      ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
+      ...(args.focus === undefined ? {} : { focus: args.focus }) }
     const docHidden = [...args.docHidden]
     const map = maskMapRef.current
+    let token: string | null
+    try {
+      token = getIdToken()
+    } catch {
+      token = null
+    }
     void runReading({
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(reference === undefined ? {} : { refDoc: reference }),
@@ -600,25 +798,37 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // The advocate approved exactly these pages in the panel before onRun was called, both papers under the one
       // tick; nothing else is asked. Approve receives both page sets when there is a second paper.
       approve: async (): Promise<boolean> => true,
+      pending: pendingReadings.current,
+      account: accountOf(token),
     }).then((outcome) => {
       if (!outcome.ok) {
         if (registerMovedNow(outcome)) {
           // Nothing was sent: the stored register holds a name the pages were not masked with. The fresh preview is
           // opened and a new tick is needed, in the words the workspace already uses for a moved register.
           setFault(null)
-          setNoticeKey(RUN_REGISTER_MOVED)
+          showNotice(RUN_REGISTER_MOVED)
           setOpen(true)
           readingShared.update({ repreview: readingShared.get().repreview + 1 })
           return
         }
         if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
         readingShared.update({ failed: true, retryDoc: lastRun.current?.doc ?? args.doc })
-        setFault(faultFor(outcome))
-        setNoticeKey(faultFor(outcome) === null ? noticeFor(outcome) : null)
+        const fault = faultFor(outcome)
+        const stop = stopOfOutcome(outcome)
+        setFault(fault)
+        if (stop !== null) {
+          const notice = stopNotice(stop)
+          showNotice(notice.key, notice.params)
+        } else {
+          showNotice(fault === null ? noticeFor(outcome) : null)
+        }
         if (outcome.stage === 'refused') onRelayCall?.()
         return
       }
       readingShared.update({ failed: false, retryDoc: null })
+      if (lastRun.current !== null) {
+        lastRun.current = { ...lastRun.current, failed: false, stopped: outcome.result.stopped !== undefined }
+      }
       // The second paper stays in memory beside the first for this sitting only; the record never holds it.
       currentDoc.current = { id: docId, doc: args.doc, docHidden, approved,
         ...(reference === undefined ? {} : { refDoc: reference }) }
@@ -627,19 +837,89 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         id: docId, name: args.doc.name, createdAt: now(), docHidden,
         results: [outcome.result], followUps: outcome.followUps,
       }
-      onReadings((current) => current.some((entry) => entry.id === record.id) ? [...current] : [...current, record])
+      onReadings((current) => current.some((entry) => entry.id === record.id)
+        // Going on replaces the stopped result alone: the questions already asked of it, and their count, stay.
+        ? current.map((entry) => (entry.id !== record.id ? entry : { ...record,
+          results: [outcome.result, ...entry.results.slice(1)],
+          followUps: entry.followUps.used > record.followUps.used ? entry.followUps : record.followUps }))
+        : [...current, record])
       setOpen(false)
       onRelayCall?.()
     }).catch(() => {
       readingShared.update({ failed: true, retryDoc: args.doc })
-      setNoticeKey(RUN_FAILED)
+      showNotice(RUN_FAILED)
     }).finally(() => {
       busyRef.current = false
       setBusy(false)
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [language, loadLimits, newUuid, now, onReadings, transportFor, onRelayCall, runSnapshot])
+  }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportFor, onRelayCall, runSnapshot,
+    showNotice, stopNotice])
+
+  const onCostGoOn = useCallback((): void => {
+    const pending = pendingCost.current
+    if (pending === null || busyRef.current) return
+    pendingCost.current = null
+    setCostNotice(null)
+    sendRun(pending)
+  }, [sendRun])
+
+  const onCostCancel = useCallback((): void => {
+    pendingCost.current = null
+    setCostNotice(null)
+  }, [])
+
+  const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
+    refDoc?: ReadDocument; focus?: string }): void => {
+    if (busyRef.current) return
+    // A new request replaces any unanswered cost question: the old notice can never be answered for this document.
+    pendingCost.current = null
+    setCostNotice(null)
+    // A document that was already counted may be tried again after a fault or a limit stop, also on the last unit.
+    const again = goesOnWith(lastRun.current, args)
+    if (!again && monthUsedUp(readingShared.get())) {
+      setFault(null)
+      showNotice(RUN_MONTH_USED_UP)
+      return
+    }
+    // Going on with a stopped reading was agreed to when it began, and only what is missing is sent: no second question.
+    const agreed = again && lastRun.current?.stopped === true
+    // Every page the document holds counts, also one that could not be read.
+    const pages = documentPages(args.doc)
+    if (agreed || !needsCostNotice(pages)) {
+      sendRun(args)
+      return
+    }
+    const seq = costSeq.current
+    busyRef.current = true
+    setBusy(true)
+    estimateInFlight.current = true
+    void requestEstimate(pages, args.task).then((estimate) => {
+      // The panel was closed while the estimate was on its way: nothing is shown for it and nothing is sent.
+      if (costSeq.current !== seq) return
+      estimateInFlight.current = false
+      if (estimate === null) {
+        busyRef.current = false
+        setBusy(false)
+        sendRun(args)
+        return
+      }
+      busyRef.current = false
+      setBusy(false)
+      pendingCost.current = { doc: args.doc, docHidden: [...args.docHidden], task: args.task,
+        ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
+        ...(args.focus === undefined ? {} : { focus: args.focus }) }
+      setCostNotice({ pages, estimateMicroUsd: estimate.aboutMicroUsd, leftMicroUsd: estimate.leftMicroUsd,
+        allowanceMicroUsd: null, fileName: args.doc.name })
+    }).catch(() => {
+      if (costSeq.current !== seq) return
+      estimateInFlight.current = false
+      busyRef.current = false
+      setBusy(false)
+      sendRun(args)
+    })
+  }, [requestEstimate, sendRun, showNotice])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
@@ -653,7 +933,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
     busyRef.current = true
     setBusy(true)
-    setNoticeKey(null)
+    showNotice(null)
     setFault(null)
     readingShared.update({ failed: false })
     lastAction.current = { kind: 'ask', live, record, asked, docHidden: [...docHidden], checked }
@@ -668,7 +948,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         if (registerMovedNow(outcome)) {
           // Nothing was sent: the fresh question preview opens and waits for a new tick, in the workspace's own words.
           setFault(null)
-          setNoticeKey(RUN_REGISTER_MOVED)
+          showNotice(RUN_REGISTER_MOVED)
           const latestRecord = readingsRef.current.find((entry) => entry.id === record.id)
           const latestLive = currentDoc.current !== null && currentDoc.current.id === record.id
             ? currentDoc.current : live
@@ -677,8 +957,15 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
           return
         }
         readingShared.update({ failed: true })
-        setFault(faultFor(outcome))
-        setNoticeKey(faultFor(outcome) === null ? noticeFor(outcome) : null)
+        const fault = faultFor(outcome)
+        const stop = stopOfOutcome(outcome)
+        setFault(fault)
+        if (stop !== null) {
+          const notice = stopNotice(stop)
+          showNotice(notice.key, notice.params)
+        } else {
+          showNotice(fault === null ? noticeFor(outcome) : null)
+        }
         if (outcome.stage === 'refused') onRelayCall?.()
         return
       }
@@ -699,13 +986,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       onRelayCall?.()
     }).catch(() => {
       readingShared.update({ failed: true })
-      setNoticeKey(RUN_FAILED)
+      showNotice(RUN_FAILED)
     }).finally(() => {
       busyRef.current = false
       setBusy(false)
       loadLimits()
     })
-  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportFor, onRelayCall])
+  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportFor, onRelayCall, showNotice, stopNotice])
 
   const openPreviewRef = useRef<(recordId: string, live: LiveReading, asked: string, docHidden: string[],
     forceTick: boolean) => void>(() => undefined)
@@ -751,7 +1038,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const record = [...readingsRef.current].reverse().find((entry) => entry.results.length > 0)
     const live = currentDoc.current
     if (record === undefined || live === null || live.id !== record.id) {
-      setNoticeKey(RUN_NO_DOCUMENT)
+      showNotice(RUN_NO_DOCUMENT)
       return
     }
     const docHidden = [...record.docHidden]
@@ -765,7 +1052,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
     askFlow.sent(record.id, null)
     askNow(live, record, asked, docHidden)
-  }, [snapshotFor, openAskPreview, askNow])
+  }, [snapshotFor, openAskPreview, askNow, showNotice])
 
   const onCopy = useCallback((text: string): void => {
     // A browser that refuses the clipboard changes nothing on the screen.
@@ -778,7 +1065,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const retryNotice = useCallback((): void => {
     const last = lastAction.current
     setFault(null)
-    setNoticeKey(null)
+    showNotice(null)
     if (last === null) return
     if (last.kind === 'run') {
       // The panel's current papers, task and hidden words govern the retry. A hook used without a panel keeps the
@@ -825,7 +1112,39 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return
     }
     openAskPreview(record.id, live, last.asked, docHidden, true)
-  }, [onRun, askNow, openAskPreview, runSnapshot, snapshotFor])
+  }, [onRun, askNow, openAskPreview, runSnapshot, snapshotFor, showNotice])
+
+  // PLAN3 3c: Go on is offered only while the hook still holds the stopped run itself: the kept parts in this hook,
+  // the same document still in memory under the same docId, and the stopped result on this draft. A reload, or
+  // another document read since, drops one of these, so there is nothing to go on with and the document is chosen
+  // again. The time the stop gave must have come; a stop with no time (the administrator renews) offers it while the
+  // hook holds the run, worded so it is clear it works once the administrator has renewed it.
+  const canGoOn = useCallback((recordId: string): boolean => {
+    const last = lastRun.current
+    const live = currentDoc.current
+    const record = readingsRef.current.find((entry) => entry.id === recordId)
+    if (last === null || live === null || record === undefined) return false
+    if (last.id !== recordId || !last.stopped || live.id !== recordId || live.doc !== last.doc) return false
+    if (!pendingReadings.current.pending.has(recordId)) return false
+    const stop = record.results[0]?.stopped
+    if (stop === undefined) return false
+    if (stop.untilMs === null) return true
+    const at = Date.parse(now())
+    return Number.isFinite(at) && at >= stop.untilMs
+  }, [now])
+
+  const goOn = useCallback((recordId: string): void => {
+    if (busyRef.current) return
+    if (!canGoOn(recordId)) return
+    const last = lastRun.current
+    const live = currentDoc.current
+    if (last === null || live === null || last.id !== recordId || live.id !== recordId) return
+    // The very same run: the document object and task, second paper and focus of the stopped run, so sendRun keeps
+    // its docId and the client sends only the missing parts. Nothing here is rebuilt from the screen.
+    sendRun({ doc: live.doc, docHidden: [...live.docHidden], task: last.task,
+      ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }),
+      ...(last.focus === undefined ? {} : { focus: last.focus }) })
+  }, [canGoOn, sendRun])
 
   const onDownload = useCallback((record: ReadingRecord, result: ReadingResult): void => {
     void buildReadingDocx(record.name, result, uiLang).then((blob) => {
@@ -836,12 +1155,14 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         browserDownload.revokeUrl(url)
       }
     }).catch(() => {
-      setNoticeKey(RUN_FAILED)
+      showNotice(RUN_FAILED)
     })
-  }, [uiLang])
+  }, [uiLang, showNotice])
 
   return {
-    open, onToggle, busy, noticeKey, fault, retryNotice, maxPages, warnAt,
+    open, onToggle, busy, noticeKey, noticeParams, fault,
+    costNotice: costNotice === null ? null : { ...costNotice, onGoOn: onCostGoOn, onCancel: onCostCancel },
+    retryNotice, canGoOn, goOn, maxPages, warnAt,
     readFile, preview, onRun, onAsk, onCopy, onDownload,
   }
 }

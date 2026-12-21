@@ -116,6 +116,14 @@ describe('useDrafting HX2 A: no confirmed fact, no preview', () => {
     expect(t.result.current.error).toBeNull();
     expect(t.result.current.preview?.sectionId).toBe('notice_body');
   });
+
+  it('counts the decree date of a first appeal when the only fact is a proposed row with the same words', () => {
+    const t = setup({ matter: body({ docTypeId: 'first_appeal', dateValues: { decree_date: '2031-04-05' },
+      facts: [{ ...proposed(), text: 'Date of the decree: 5 April 2031.' }] }), docType: 'first_appeal' });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.error).toBeNull();
+    expect(t.result.current.preview?.sectionId).toBe('facts');
+  });
 });
 
 describe('useDrafting HX2 B: why every paragraph was left out', () => {

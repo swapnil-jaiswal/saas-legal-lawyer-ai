@@ -1,7 +1,8 @@
 // The status of each Brief step, from the matter alone (decision 6.1 rail). Each step says done, started,
 // not started or needs attention in words; the rail draws the same words with an icon.
 import type { MatterBodyV1 } from '@arzi/core/matter';
-import { DETAIL_LABELS, asRead } from '@arzi/core/printedTexts';
+import { asRead } from '@arzi/core/printedTexts';
+import { neededCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { hasNamedParty } from '../matter/partyNames';
 
@@ -24,12 +25,13 @@ const interviewStatus = (matter: MatterBodyV1): StepStatus => {
   return answered > 0 ? STARTED : NOT_STARTED;
 };
 
-// The same nine fields the download gate names (DETAIL_LABELS): all filled is done, any one filled is started.
+// The same fields the download gate names for this document type: all filled is done, any one filled is started.
 const courtStatus = (matter: MatterBodyV1): StepStatus => {
   const details = matter.caseDetails ?? {};
-  const count = DETAIL_LABELS.filter(({ field }) => filled(details[field])).length;
+  const needed = neededCaseDetailsFor(matter.docTypeId ?? 'petition');
+  const count = needed.filter(({ field }) => filled(details[field])).length;
   if (count === 0) return NOT_STARTED;
-  return count === DETAIL_LABELS.length ? DONE : STARTED;
+  return count === needed.length ? DONE : STARTED;
 };
 
 const factsStatus = (matter: MatterBodyV1): StepStatus => {

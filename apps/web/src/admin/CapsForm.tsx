@@ -1,0 +1,380 @@
+// The safety limits of one advocate, or the defaults for all advocates: dollars for one document, one hour and one
+// day (India time), drafts in one day (India time), and the tick box that renews the allowance by itself. Everything
+// comes in as props; no fetch, no storage, no clock. Money is whole micro-USD (1 dollar = 1 000 000), typed with at
+// most two decimals and turned into micro-USD by digits, never by a floating product. Only changed values are sent,
+// after one question that lists each change. A document limit above the hour limit, or an hour limit above the day
+// limit, warns but may still be saved.
+import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
+import './CapsForm.css';
+
+export interface CapsValues {
+  perDocumentMicroUsd: number;
+  perHourMicroUsd: number;
+  perDayMicroUsd: number;
+  draftsPerDay: number;
+  autoRenew: boolean;
+}
+
+export type CapsKey = keyof CapsValues;
+
+export interface CapsFormProps {
+  /** null = the defaults for all advocates; otherwise the advocate whose limits these are. */
+  who: string | null;
+  values: CapsValues;
+  defaults: CapsValues;
+  /** Which limits are set for this advocate (not the default). */
+  own: CapsKey[];
+  busy: boolean;
+  error: string | null;
+  onSave(changed: Partial<CapsValues>): void;
+  onBackToDefault(keys: CapsKey[]): void;
+}
+
+const MICRO_PER_DOLLAR = 1_000_000n;
+const MICRO_PER_CENT = 10_000n;
+const DASH = '—';
+
+const MONEY_ERROR = 'Enter dollars with at most two decimals, for example 12.50.';
+const DRAFTS_ERROR = 'Enter a whole number of drafts.';
+const NO_LIMIT = 'No limit';
+const WARN_DOC_ABOVE_HOUR = 'Dollars for one document is above dollars in one hour. You can still save.';
+const WARN_HOUR_ABOVE_DAY = 'Dollars in one hour is above dollars in one day (India time). You can still save.';
+
+/** The plain words asked once before saving a 0, each naming its limit. */
+const ZERO_ASKS: Readonly<Record<FieldText, string>> = {
+  perDocumentMicroUsd: 'Dollars for one document will have no limit.',
+  perHourMicroUsd: 'Dollars in one hour will have no limit.',
+  perDayMicroUsd: 'Dollars in one day (India time) will have no limit.',
+  draftsPerDay: 'Drafts in one day (India time) will have no limit.',
+};
+
+type FieldText = 'perDocumentMicroUsd' | 'perHourMicroUsd' | 'perDayMicroUsd' | 'draftsPerDay';
+
+interface FieldSpec {
+  name: CapsKey;
+  label: string;
+  kind: 'money' | 'drafts' | 'tick';
+}
+
+const FIELDS: readonly FieldSpec[] = [
+  { name: 'perDocumentMicroUsd', label: 'Dollars for one document', kind: 'money' },
+  { name: 'perHourMicroUsd', label: 'Dollars in one hour', kind: 'money' },
+  { name: 'perDayMicroUsd', label: 'Dollars in one day (India time)', kind: 'money' },
+  { name: 'draftsPerDay', label: 'Drafts in one day (India time)', kind: 'drafts' },
+  { name: 'autoRenew', label: 'Renew the allowance by itself when it ends', kind: 'tick' },
+];
+
+/** Micro-USD as dollars with two decimals, or a dash for a value that cannot be shown (never NaN or a minus sign). */
+const formatMicro = (micro: number): string => {
+  if (!Number.isFinite(micro) || micro < 0) return DASH;
+  const whole = BigInt(Math.round(micro));
+  let dollars = whole / MICRO_PER_DOLLAR;
+  const rest = whole % MICRO_PER_DOLLAR;
+  let cents = (rest + 5_000n) / MICRO_PER_CENT;
+  if (cents === 100n) {
+    dollars += 1n;
+    cents = 0n;
+  }
+  return `$${dollars.toString()}.${cents.toString().padStart(2, '0')}`;
+};
+
+/** The editable text for a money field: dollars with two decimals, without the dollar sign, `0` for a stored
+ *  no-limit value, or a dash. */
+const moneyInput = (micro: number): string => {
+  if (micro === 0) return '0';
+  const text = formatMicro(micro);
+  return text === DASH ? DASH : text.slice(1);
+};
+
+/** Dollars text with at most two decimals, 0 or more (0 = no limit), to whole micro-USD by digits. */
+const parseDollars = (text: string): number | null => {
+  const found = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (found === null) return null;
+  const whole = found[1] ?? '0';
+  const cents = (found[2] ?? '').padEnd(2, '0');
+  const micro = BigInt(whole) * MICRO_PER_DOLLAR + BigInt(cents) * MICRO_PER_CENT;
+  if (micro < 0n) return null;
+  const value = Number(micro);
+  return Number.isSafeInteger(value) ? value : null;
+};
+
+/** Whole drafts from 0 (0 = no limit). */
+const parseDrafts = (text: string): number | null => {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+};
+
+/** A value as the screen says it: dollars with two decimals, a draft count, or On/Off for the tick box. */
+const valueText = (key: CapsKey, value: number | boolean): string => {
+  if (key === 'autoRenew') return value === true ? 'On' : 'Off';
+  const num = typeof value === 'number' ? value : Number.NaN;
+  if (key === 'draftsPerDay') {
+    if (!Number.isFinite(num) || num < 0) return DASH;
+    return num === 0 ? `0 (${NO_LIMIT})` : String(num);
+  }
+  if (num === 0) return `0 (${NO_LIMIT})`;
+  return formatMicro(num);
+};
+
+const textsFrom = (values: CapsValues): Record<FieldText, string> => ({
+  perDocumentMicroUsd: moneyInput(values.perDocumentMicroUsd),
+  perHourMicroUsd: moneyInput(values.perHourMicroUsd),
+  perDayMicroUsd: moneyInput(values.perDayMicroUsd),
+  draftsPerDay: Number.isFinite(values.draftsPerDay) && values.draftsPerDay >= 0 ? String(values.draftsPerDay) : DASH,
+});
+
+interface Change {
+  line: string;
+  /** Plain words naming a limit being set to 0 (no limit), asked once in the same question. */
+  zero?: string;
+}
+
+export const CapsForm: FC<CapsFormProps> = ({
+  who, values, defaults, own, busy, error, onSave, onBackToDefault,
+}) => {
+  const formId = useId();
+  const [texts, setTexts] = useState<Record<FieldText, string>>(() => textsFrom(values));
+  const [renew, setRenew] = useState<boolean>(values.autoRenew);
+  const [asking, setAsking] = useState<Change[] | null>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const sendingRef = useRef(false);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const hadDialog = useRef(false);
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+
+  // Another advocate, or values that changed after a save, starts from the stored values again. The key is a plain
+  // string, so a parent making a new object with the same values never resets what is being typed.
+  const syncKey = `${who}\n${JSON.stringify(values)}\n${JSON.stringify(defaults)}\n${own.join(',')}`;
+  useEffect(() => {
+    const fresh = valuesRef.current;
+    setTexts(textsFrom(fresh));
+    setRenew(fresh.autoRenew);
+    setAsking(null);
+    sendingRef.current = false;
+  }, [syncKey]);
+
+  // Focus follows the question: into the confirm button when it opens, back to Save when it closes.
+  useEffect(() => {
+    if (asking !== null) {
+      hadDialog.current = true;
+      confirmRef.current?.focus();
+      return;
+    }
+    if (!hadDialog.current) return;
+    hadDialog.current = false;
+    if (saveRef.current !== null && !saveRef.current.disabled) saveRef.current.focus();
+  }, [asking]);
+
+  const typed: Record<FieldText, number | null> = {
+    perDocumentMicroUsd: parseDollars(texts.perDocumentMicroUsd),
+    perHourMicroUsd: parseDollars(texts.perHourMicroUsd),
+    perDayMicroUsd: parseDollars(texts.perDayMicroUsd),
+    draftsPerDay: parseDrafts(texts.draftsPerDay),
+  };
+
+  // A field nobody touched is never a change, even when its stored amount holds a part of a cent.
+  const shownTexts = textsFrom(values);
+  const changes: Change[] = [];
+  const changed: Partial<CapsValues> = {};
+  let allValid = true;
+  for (const field of FIELDS) {
+    if (field.kind === 'tick') {
+      if (renew !== values.autoRenew) {
+        changes.push({
+          line: `${field.label}: from ${valueText(field.name, values.autoRenew)} to ${valueText(field.name, renew)}`,
+        });
+        changed.autoRenew = renew;
+      }
+      continue;
+    }
+    const value = typed[field.name as FieldText];
+    if (value === null) {
+      allValid = false;
+      continue;
+    }
+    if (value !== values[field.name] && texts[field.name as FieldText] !== shownTexts[field.name as FieldText]) {
+      changes.push({
+        line: `${field.label}: from ${valueText(field.name, values[field.name])} to ${valueText(field.name, value)}`,
+        ...(value === 0 ? { zero: ZERO_ASKS[field.name as FieldText] } : {}),
+      });
+      if (field.name === 'draftsPerDay') changed.draftsPerDay = value;
+      else if (field.name === 'perDocumentMicroUsd') changed.perDocumentMicroUsd = value;
+      else if (field.name === 'perHourMicroUsd') changed.perHourMicroUsd = value;
+      else changed.perDayMicroUsd = value;
+    }
+  }
+
+  const docMicro = typed.perDocumentMicroUsd ?? values.perDocumentMicroUsd;
+  const hourMicro = typed.perHourMicroUsd ?? values.perHourMicroUsd;
+  const dayMicro = typed.perDayMicroUsd ?? values.perDayMicroUsd;
+  // A cap of 0 is no limit, so it is never "above" another cap.
+  const docAboveHour = docMicro > 0 && hourMicro > 0 && docMicro > hourMicro;
+  const hourAboveDay = hourMicro > 0 && dayMicro > 0 && hourMicro > dayMicro;
+
+  const canSave = !busy && allValid && changes.length > 0;
+
+  const openAsk = (): void => {
+    if (!canSave) return;
+    sendingRef.current = false;
+    setAsking(changes);
+  };
+
+  const confirmSave = (): void => {
+    if (sendingRef.current || busyRef.current || asking === null) return;
+    sendingRef.current = true;
+    const toSend = changed;
+    setAsking(null);
+    onSave(toSend);
+  };
+
+  const question = who === null ? 'Save these changes for all advocates?' : `Save these changes for ${who}?`;
+
+  const errorTextFor = (key: CapsKey): string | null => {
+    const spec = FIELDS.find((field) => field.name === key);
+    if (spec === undefined || spec.kind === 'tick') return null;
+    if (typed[spec.name as FieldText] !== null) return null;
+    return spec.kind === 'money' ? MONEY_ERROR : DRAFTS_ERROR;
+  };
+
+  const sourceBlock = (key: CapsKey): ReactNode => {
+    const isOwn = own.includes(key);
+    const defaultText = valueText(key, defaults[key]);
+    return (
+      <div className="caps-source">
+        <p className="caps-source__text">
+          {isOwn ? `Set for this advocate. The default is ${defaultText}.` : 'This is the default.'}
+        </p>
+        {isOwn ? (
+          <button
+            type="button"
+            className="admin-btn caps-default-btn"
+            disabled={busy}
+            onClick={() => {
+              if (busyRef.current) return;
+              onBackToDefault([key]);
+            }}
+          >
+            Back to the default
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <div className="caps-form" aria-busy={busy}>
+      <h3 className="caps-title">Safety limits</h3>
+      {error !== null && error !== '' ? (
+        <div className="admin-failure" role="alert">
+          <p className="admin-failure__text">{error}</p>
+        </div>
+      ) : null}
+      <div className="caps-fields">
+        {FIELDS.map((field) => {
+          const inputId = `${formId}-${field.name}`;
+          if (field.kind === 'tick') {
+            return (
+              <div key={field.name} className="caps-field caps-field--tick">
+                <label className="caps-tick" htmlFor={inputId}>
+                  <input
+                    id={inputId}
+                    type="checkbox"
+                    checked={renew}
+                    disabled={busy}
+                    onChange={(event) => {
+                      sendingRef.current = false;
+                      hadDialog.current = false;
+                      setRenew(event.target.checked);
+                      setAsking(null);
+                    }}
+                  />
+                  <span>{field.label}</span>
+                </label>
+                {sourceBlock(field.name)}
+              </div>
+            );
+          }
+          const textKey = field.name as FieldText;
+          const fieldError = errorTextFor(field.name);
+          return (
+            <div key={field.name} className="caps-field">
+              <label htmlFor={inputId}>{field.label}</label>
+              <input
+                id={inputId}
+                type="text"
+                inputMode={field.kind === 'money' ? 'decimal' : 'numeric'}
+                autoComplete="off"
+                value={texts[textKey]}
+                disabled={busy}
+                aria-invalid={fieldError !== null}
+                aria-describedby={fieldError !== null ? `${inputId}-error` : undefined}
+                onChange={(event) => {
+                  sendingRef.current = false;
+                  hadDialog.current = false;
+                  const next = event.target.value;
+                  setTexts((prev) => ({ ...prev, [textKey]: next }));
+                  setAsking(null);
+                }}
+              />
+              {fieldError !== null ? (
+                <p id={`${inputId}-error`} className="caps-error" role="alert">{fieldError}</p>
+              ) : null}
+              {typed[textKey] === 0 ? <p className="caps-nolimit">{NO_LIMIT}</p> : null}
+              {sourceBlock(field.name)}
+            </div>
+          );
+        })}
+      </div>
+      {docAboveHour ? <p className="caps-warn" role="status">{WARN_DOC_ABOVE_HOUR}</p> : null}
+      {hourAboveDay ? <p className="caps-warn" role="status">{WARN_HOUR_ABOVE_DAY}</p> : null}
+      <div className="caps-actions">
+        <button
+          ref={saveRef}
+          type="button"
+          className="admin-btn admin-btn--primary"
+          disabled={!canSave}
+          onClick={openAsk}
+        >
+          Save
+        </button>
+      </div>
+      {asking !== null ? (
+        <div className="admin-confirm" role="dialog" aria-modal="true" aria-label="Confirm safety limits">
+          <p className="admin-confirm__text">{question}</p>
+          <ul className="admin-confirm__lines">
+            {asking.map((change) => (
+              <li key={change.line}>{change.line}</li>
+            ))}
+            {asking.filter((change) => change.zero !== undefined).map((change) => (
+              <li key={change.zero}>{change.zero}</li>
+            ))}
+          </ul>
+          <div className="admin-confirm__actions">
+            <button
+              type="button"
+              className="admin-btn"
+              disabled={busy}
+              onClick={() => { setAsking(null); }}
+            >
+              Cancel
+            </button>
+            <button
+              ref={confirmRef}
+              type="button"
+              className="admin-btn admin-btn--primary"
+              disabled={busy}
+              onClick={confirmSave}
+            >
+              Yes, save these changes
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};

@@ -71,6 +71,13 @@ function depsWith(read: AdminLaterLedger['read']) {
 }
 
 const req = () => new Request('https://relay.example/v1/admin/spend', { method: 'POST', body: '{}' })
+const BASE_LIMITS = {
+  draftsPerMonth: 10, summaryReviewPerMonth: 15, pagesPerDocument: 40, followUpsPerDocument: 10,
+  followUpWarnRemaining: 2, modelSpendCeilingMicroUsd: 600_000, ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000,
+}
+const envOf = (extra: Record<string, unknown> = {}): never =>
+  ({ LIMITS_JSON: JSON.stringify({ ...BASE_LIMITS, ...extra }) }) as never
 
 describe('parseLaterBody spend', () => {
   it('accepts exactly an empty body', () => {
@@ -83,7 +90,7 @@ describe('parseLaterBody spend', () => {
 describe('POST /v1/admin/spend', () => {
   it('reads the month for every listed advocate and answers the ledger value as is', async () => {
     const { deps, laterLedger } = depsWith(async () => ({ ok: true, value: SPEND }))
-    const res = await handleAdminLater(req(), {} as never, deps, 'spend', session, {})
+    const res = await handleAdminLater(req(), envOf(), deps, 'spend', session, {})
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(SPEND)
     expect(laterLedger.read).toHaveBeenCalledTimes(1)
@@ -100,14 +107,27 @@ describe('POST /v1/admin/spend', () => {
     })
   })
 
+  it('carries LIMITS_JSON draftPeriod: absent when not set, the parsed setting when set (rule on)', async () => {
+    const { deps, laterLedger } = depsWith(async () => ({ ok: true, value: SPEND }))
+    await handleAdminLater(req(), envOf({ draftPeriod: { rule: 'on' } }), deps, 'spend', session, {})
+    const [, , read] = (laterLedger.read as ReturnType<typeof vi.fn>).mock.calls[0] as
+      [AdminSessionClaim, number, AdminLaterRead]
+    expect(read).toMatchObject({ view: 'spend', setting: { rule: 'on' } })
+    // A broken LIMITS_JSON is 500 internal and touches no ledger (as the refusals read).
+    const broken = depsWith(async () => ({ ok: true, value: SPEND }))
+    const bad = await handleAdminLater(req(), { LIMITS_JSON: '{' } as never, broken.deps, 'spend', session, {})
+    expect(bad.status).toBe(500)
+    expect(broken.laterLedger.read).not.toHaveBeenCalled()
+  })
+
   it('a bad body is 400 bad_request and touches no ledger; a failed ledger is 503', async () => {
     const { deps, laterLedger } = depsWith(async () => ({ ok: true, value: SPEND }))
-    const bad = await handleAdminLater(req(), {} as never, deps, 'spend', session, { extra: 1 })
+    const bad = await handleAdminLater(req(), envOf(), deps, 'spend', session, { extra: 1 })
     expect(bad.status).toBe(400)
     expect(laterLedger.read).not.toHaveBeenCalled()
 
     const down = depsWith(async () => { throw new Error('do down') })
-    const res = await handleAdminLater(req(), {} as never, down.deps, 'spend', session, {})
+    const res = await handleAdminLater(req(), envOf(), down.deps, 'spend', session, {})
     expect(res.status).toBe(503)
     expect(await res.json()).toMatchObject({ error: { code: 'upstream_unavailable' } })
     expect(down.laterLedger.read).toHaveBeenCalledTimes(1)
@@ -115,7 +135,7 @@ describe('POST /v1/admin/spend', () => {
 
   it('a ledger refusal maps as v1 (no_session 404)', async () => {
     const { deps } = depsWith(async () => ({ ok: false, reason: 'no_session' }))
-    const res = await handleAdminLater(req(), {} as never, deps, 'spend', session, {})
+    const res = await handleAdminLater(req(), envOf(), deps, 'spend', session, {})
     expect(res.status).toBe(404)
   })
 })

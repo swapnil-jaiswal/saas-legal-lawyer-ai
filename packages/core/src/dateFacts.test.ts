@@ -44,6 +44,15 @@ describe('withDateFacts', () => {
     expect(m.facts).toHaveLength(1)
   })
 
+  it('counts a typed date beside a proposed row that says the same, and adds none beside a confirmed one', () => {
+    const row = { id: 'f9', text: 'Date on the cheque: 13 October 2026.', source: 'advocate' as const, quote: null, createdAt: AT }
+    const proposed = matter({ dateValues: { cheque_date: '2026-10-13' }, facts: [{ ...row, status: 'proposed' }] })
+    expect(withDateFacts(proposed, notice()).facts.filter((f) => f.status === 'confirmed').map((f) => f.id))
+      .toEqual(['date:cheque_date'])
+    const confirmed = matter({ dateValues: { cheque_date: '2026-10-13' }, facts: [{ ...row, status: 'confirmed' }] })
+    expect(withDateFacts(confirmed, notice())).toBe(confirmed)
+  })
+
   it('adds nothing, and gives the same matter back, when no date is entered or a value is not a date', () => {
     const none = matter({ dateValues: {} })
     expect(withDateFacts(none, notice())).toBe(none)
@@ -83,6 +92,39 @@ describe('withDateFacts', () => {
     const map: MaskMap = { entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] }
     const masked = maskDeep(withDateFacts(m, named).facts.map((f) => f.text), map)
     expect(masked).toEqual(['The cheque was issued against an invented debt.', 'Date [[PARTY_1]] agreed: 13 October 2026.'])
+  })
+
+  it('writes a date fact in Hindi for a Hindi draft, with the draft numerals and a danda', () => {
+    const counter = definitionFor('counter_affidavit')
+    if (counter === null) throw new Error('the counter affidavit is missing')
+    const devanagari = matter({ docTypeId: 'counter_affidavit', draftLanguage: 'hi', draftNumerals: 'devanagari',
+      dateValues: { filing_date: '1999-02-01' } })
+    expect(withDateFacts(devanagari, counter).facts.at(-1)?.text)
+      .toBe('दाख़िले की तिथि (Date of filing): १ फरवरी १९९९।')
+    const latin = matter({ docTypeId: 'counter_affidavit', draftLanguage: 'hi', draftNumerals: 'latin',
+      dateValues: { filing_date: '1999-02-01' } })
+    expect(withDateFacts(latin, counter).facts.at(-1)?.text)
+      .toBe('दाख़िले की तिथि (Date of filing): 1 फरवरी 1999।')
+  })
+
+  it('keeps a date fact a saved draft already holds, without a duplicate and without dropping a Hindi paragraph', () => {
+    const counter = definitionFor('counter_affidavit')
+    if (counter === null) throw new Error('the counter affidavit is missing')
+    const stored = { id: 'date:filing_date', text: 'Date of filing: 1 February 1999.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: AT }
+    const m = matter({ docTypeId: 'counter_affidavit', draftLanguage: 'hi', draftNumerals: 'devanagari',
+      dateValues: { filing_date: '1999-02-01' }, facts: [stored] })
+    const out = withDateFacts(m, counter)
+    expect(out.facts).toEqual([stored])
+    const oldId = { ...stored, id: 'f-old' }
+    const byText = withDateFacts({ ...m, facts: [oldId] }, counter)
+    expect(byText.facts).toEqual([oldId])
+    const facts = new Map(out.facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]))
+    const result = enforceGrounding({ paragraphs: [
+      { id: 'hi-1', text: 'दाख़िले की तिथि: १ फरवरी १९९९।', factIds: ['date:filing_date'] },
+    ], questions: [] }, { ...ctx(facts), sectionId: 'preliminary_submissions' })
+    expect(result.paragraphs.map((p) => p.text)).toEqual(['दाख़िले की तिथि: १ फरवरी १९९९।'])
+    expect(result.dropped).toEqual([])
   })
 })
 

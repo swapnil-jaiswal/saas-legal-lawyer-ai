@@ -333,7 +333,7 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '18-document-types.md',
     subject: 'the document types and their layout',
-    mustSay: ['eighteen', 'placeholder', 'lawyer', 'limitation'],
+    mustSay: ['nineteen', 'placeholder', 'lawyer', 'limitation'],
     mustQuote: [
       'Title',
       'Document type',
@@ -485,6 +485,9 @@ export const PAGES: readonly PageSpec[] = [
       'Blocked',
       'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
     ],
+    examples: [
+      { quote: 'Fix this in Brief', why: 'a filled-in example of the repair button that names the stage the check is fixed on' },
+    ],
   },
   {
     file: '24-counter-affidavit.md',
@@ -615,7 +618,56 @@ export const PAGES: readonly PageSpec[] = [
     ],
   },
   {
-    file: '29-admin-page.md',
+    file: '29-injunction-application.md',
+    subject: 'the injunction application for a suit',
+    mustSay: ['temporary injunction', 'Section 151', 'Plaintiff', 'Defendant', 'verification'],
+    mustQuote: [
+      'Application for temporary injunction',
+      'Filed under (section, order or rule, and the Act)',
+      'Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908',
+      'Section 151 is optional; it asks the court to use its inherent power.',
+      'Court',
+      'Suit number and date of filing',
+      'Is an ex parte ad interim order sought?',
+      'Plaintiff',
+      'Defendant',
+      'Prima facie case',
+      'Balance of convenience',
+      'Irreparable injury',
+      'Affidavit in support',
+      'Check and download',
+      'Before the file is written',
+      'Blocked',
+      'A required answer for this document type is empty. Fill in the answers named here, then export again.',
+      'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
+      'Some required sections have no text yet. Write them, or file without them if the court allows it.',
+      'An affidavit has text but its verification is empty, so the file would be sworn without one. Write the verification in its section, then export again.',
+    ],
+  },
+  {
+    file: '30-shusha-keys.md',
+    subject: 'typing Hindi with Shusha keys',
+    mustSay: ['Shusha', 'Alt and J', 'nukta', 'danda', 'pasted', 'Unicode'],
+    mustQuote: [
+      'Type Hindi with Shusha keys',
+      'Shusha: Off',
+      'Shusha: On',
+      'Press Alt and J to turn it on or off.',
+      'Type Hindi with English letters',
+      'The Shusha typewriter key layout: the short i matra is typed before its consonant and the reph after its syllable. The draft is saved in Unicode Devanagari (Mangal).',
+      'Convert the pasted text with Shusha keys',
+      'A comma after a letter that takes a nukta (k, K, ga, ja, D, Z, f) adds the nukta; anywhere else it types a plain comma.',
+      'A second comma straight after that nukta removes the nukta and leaves the plain letter followed by a plain comma (ek,, ends with the letter and a comma).',
+      'A full stop after a letter becomes a danda; after a digit or anywhere else it stays a plain full stop (1.5 and 1.).',
+      'A second full stop straight after a freshly typed danda replaces it with a plain full stop.',
+      'Shusha key chart',
+      'You type',
+      'It gives',
+      'Close the Shusha key chart',
+    ],
+  },
+  {
+    file: '31-admin-page.md',
     subject: 'the admin page',
     mustSay: ['shared limits', 'alert', 'Pause all AI', 'Resume as before', 'advocate note', 'action log'],
     mustQuote: [
@@ -660,12 +712,86 @@ export const PAGES: readonly PageSpec[] = [
       'Older',
       'No actions yet.',
       'changed the note of',
+      'Drafting allowance',
+      'The allowance starts with the first draft.',
+      'Ended on',
+      'Renew with changes',
+      'Keep these values for this advocate',
+      'Renew with these values',
+      'Enter dollars with at most two decimals, for example 12.50.',
+      'Enter a whole number of drafts.',
+      'Enter a whole number of days.',
+      '0 means no limit of this kind.',
+      'Set at least one of dollars, drafts or days.',
+      'No limit',
+      'Dollars in one hour will have no limit.',
+      'Safety limits',
+      'Dollars for one document',
+      'Dollars in one hour',
+      'Dollars in one day (India time)',
+      'Drafts in one day (India time)',
+      'Renew the allowance by itself when it ends',
+      'Set for this advocate.',
+      'Dollars for one document is above dollars in one hour. You can still save.',
+      'Dollars in one hour is above dollars in one day (India time). You can still save.',
+      'Save these changes for all advocates?',
+      'Yes, save these changes',
+      'Limits reached',
+      'Only a trial count: nobody was stopped.',
+      'Last time',
+      'Dollars of the allowance',
+      'Drafts of the allowance',
+      'Days of the allowance',
+      'Dollars on one document',
+      'Dollars in one day',
+      'Drafts in one day',
+      'Would have stopped',
+      'No limit has been reached.',
+      'Past allowances',
+      'Rule changed',
+      'Requests for more',
+      'Yes, renew',
+      'Yes, not now',
+      'Ended because',
+      'Days used',
+      'Dollars used up',
+      'Drafts used up',
+      'Time was over',
+      'Renewed early',
+      'Access removed',
+      'No past allowance yet.',
+      'Reset a counter',
+      'Choose the counter to reset',
+      'No counters to reset.',
+      'Reset counter',
+      'Money already spent stays counted.',
+      'Yes, reset',
     ],
     examples: [
       {
         quote: 'Drafting has used 76% of this month\'s limit',
         why: 'a filled-in example of the start of the alert line the banner builds for one service',
       },
+    ],
+  },
+  {
+    file: '32-your-allowance.md',
+    subject: 'the drafting allowance',
+    mustSay: ['drafting allowance', 'first draft', 'safety limits', 'India time', 'Request more'],
+    mustQuote: [
+      'You have reached one of your drafting limits. Your finished work is saved. Ask your administrator if you need more.',
+      'Your drafting allowance is used up. You can still open, edit and download your drafts.',
+      'This document has reached its safety limit. Your finished parts are saved. Ask for more if you need to go on.',
+      'You have reached the limit for one hour. Your finished parts are saved.',
+      "You have reached today's limit. Your finished parts are saved.",
+      'Please check that this is the right document.',
+      'Read the document',
+      'Choose another',
+      'Request more',
+      'Send request',
+      'Do not enter client names or case details.',
+      'Your request was sent. You will be able to go on once it is approved.',
+      'The request could not be sent. Please try again.',
     ],
   },
 ];
@@ -677,7 +803,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(29);
+    expect(PAGES).toHaveLength(32);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
@@ -836,7 +962,7 @@ describe('the quote check, attacked', () => {
 
   it('holds the example budget, so no page can excuse its way out', () => {
     const excused = PAGES.reduce((total, page) => total + (page.examples?.length ?? 0), 0);
-    expect(excused).toBeLessThanOrEqual(4);
+    expect(excused).toBeLessThanOrEqual(5);
   });
 });
 

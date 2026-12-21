@@ -1,0 +1,147 @@
+/*
+ * The drafting allowance card. Laptop first; at phone widths the fields stack and every control keeps a 44 px
+ * target, so nothing is wider than 360 px. It reuses the page's admin-btn, admin-confirm and admin-failure styles.
+ */
+
+.period-card {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius-card, 10px);
+  box-shadow: var(--shadow-card, 0 1px 2px rgb(27 31 42 / 5%));
+}
+
+.period-card__title {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.period-card__facts,
+.period-card__empty,
+.period-card__ended {
+  margin: 0 0 8px;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.period-card__facts,
+.period-card__empty {
+  color: var(--ink-soft, #4a5160);
+}
+
+.period-card__ended {
+  font-weight: 600;
+}
+
+.period-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.period-card__actions .admin-btn {
+  min-height: 44px;
+}
+
+.period-card__confirm {
+  margin-top: 12px;
+}
+
+.period-card__changes {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--neutral-bg, #f1ede4);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius, 6px);
+}
+
+.period-card__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 10px;
+}
+
+.period-card__field label {
+  font-size: 0.9375rem;
+}
+
+.period-card__field input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+}
+
+.period-card__field input[aria-invalid='true'] {
+  border-color: var(--danger, #9d2f2f);
+}
+
+.period-card__field-error {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--danger, #9d2f2f);
+  overflow-wrap: anywhere;
+}
+
+.period-card__nolimit {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
+.period-card__hint {
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+  color: var(--ink-soft, #4a5160);
+  overflow-wrap: anywhere;
+}
+
+.period-card__tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+}
+
+.period-card__tick input {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+
+.period-card__failure {
+  margin: 12px 0 0;
+}
+
+@media (max-width: 639.98px) {
+  .period-card {
+    padding: 10px;
+  }
+
+  .period-card__changes {
+    padding: 10px;
+  }
+
+  .period-card__actions .admin-btn {
+    flex: 1 1 auto;
+  }
+}

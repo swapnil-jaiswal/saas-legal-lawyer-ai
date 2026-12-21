@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, DraftStatus, IsoDate, IsoDateTime, PaperSize, UsageSnapshot } from '@arzi/core/types';
-import type { ErrorCode, HealthResponse, MeResponse } from '@arzi/core/api';
+import type { ErrorCode, HealthResponse, MeResponse, ModelRequest } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { PaperChoice } from '@arzi/core/pageFormat';
@@ -16,6 +16,7 @@ import type { extractQuotations } from '@arzi/core/quotation';
 import type * as K from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ManualConfirmationEntry } from '@arzi/core/manualCitation';
+import type { LimitStop } from '@arzi/core/limits';
 import type { DocTypeChoice, T } from './contractNext';
 
 export type RelayResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ErrorCode | 'network'; message: string };
@@ -155,7 +156,7 @@ export interface NewDraftSetPaper { paper?: PaperChoice; setName: string }
 export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId; ownPaper?: PaperSize; draftLanguage?: 'en' | 'hi'; templateId?: CourtTemplateId }): void;
   defaultPaperSize?: PaperSize; docTypeChoices?: DocTypeChoice[]; defaultDocType?: DocTypeId; t?: T;
   setPaperFor?(docType: DocTypeId | undefined, templateId?: CourtTemplateId): NewDraftSetPaper | null }
-export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number }>;
+export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number; defaultPaperTitles?: string[] }>;
   persistence: PersistState; onRequestPersistence(): void }
 // Drive sync for one signed-in account: apps/web/src/app/syncSession.ts exports createSyncSession: CreateSyncSession.
 // message: why the last connect or sync did not happen (e.g. Drive belongs to a different account), else null.
@@ -200,7 +201,7 @@ export type GetDeviceId = (storage: Pick<Storage, 'getItem' | 'setItem'>, accoun
 // An empty register with free text to send (extract, instruction, answers, queries) is also unmasked_name. Clients
 // accept only an OutgoingBody and send its `json` byte for byte; nothing is added after the guard.
 export type ClientErrorCode = ErrorCode | 'network' | 'unmasked_name' | 'invalid_output';
-export type CallResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ClientErrorCode; message: string; retryable: boolean };
+export type CallResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ClientErrorCode; message: string; retryable: boolean; stop?: LimitStop };
 declare const outgoingBrand: unique symbol;
 export interface OutgoingBody<Op extends keyof OutgoingBodies = keyof OutgoingBodies> { readonly op: Op; readonly json: string;
   readonly [outgoingBrand]: true }   // the brand makes buildOutgoing the only way to get one
@@ -226,7 +227,7 @@ export interface DraftingCore { buildMaskMapFromParties: typeof K.buildMaskMapFr
 // and after every wait; once aborted, no request is sent and nothing is returned for the caller to apply.
 export interface DraftingDeps { client: ModelClient; build: BuildOutgoing; core: DraftingCore; now(): IsoDateTime; newId(): string; signal?: AbortSignal }
 export type DraftingResult = { ok: true; matter: M.MatterBodyV1; usage: ModelUsage; addedQuestions: number }
-  | { ok: false; code: ClientErrorCode; message: string; retryable: boolean };
+  | { ok: false; code: ClientErrorCode; message: string; retryable: boolean; stop?: LimitStop };
 // Empty register → unmasked_name before any call. Grounding runs on the masked output; ungrounded text becomes a
 // question. Save real names only after unmaskDeep. A new revision holds the whole section.
 // body: the guarded body the advocate already saw in the preview. When it is given, this is the body that is sent
@@ -237,7 +238,7 @@ export type RunSection = (i: { matterId: string; matter: M.MatterBodyV1; section
   template: CourtTemplate; passageText(authorityId: string, passageId: string): string | null;
   // The type of the open draft, as DraftMeta names it. It decides which dates the advocate entered stand behind a
   // paragraph, so the grounding check sees them; absent falls back on the matter's own type.
-  docType?: DocTypeId; body?: OutgoingBody<'model'> }, d: DraftingDeps) => Promise<DraftingResult>;
+  docType?: DocTypeId; body?: OutgoingBody<'model'>; request?: ModelRequest }, d: DraftingDeps) => Promise<DraftingResult>;
 export type RunExtract = (i: { matterId: string; matter: M.MatterBodyV1 }, d: DraftingDeps) => Promise<DraftingResult>;
 // Why a marked passage is not in a request, and how many passages answer to it. Reasons and counts, never words: the
 // send preview puts them into the language the advocate is reading, from the catalogue, when it shows them.

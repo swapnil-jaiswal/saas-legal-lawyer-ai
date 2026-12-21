@@ -46,7 +46,13 @@ export const parsePrices: ParsePricesFn = (raw) => {
     }
     // Cached input is priced only when its own price is given: it is never filled in from another price.
     if (entry.cachedInputUsdPerMTok !== undefined) {
-      price.cachedInputUsdPerMTok = readAmount(entry, 'cachedInputUsdPerMTok', `models.${name}.cachedInputUsdPerMTok`)
+      const cached = readAmount(entry, 'cachedInputUsdPerMTok', `models.${name}.cachedInputUsdPerMTok`)
+      // A cached input price above the input price is a configuration fault: the reserve bounds every input token at
+      // the input price, so a dearer cached token could cost more than the reserve. Refused like any other bad price.
+      if (cached > price.inputUsdPerMTok) {
+        throw new Error(`invalid prices: models.${name}.cachedInputUsdPerMTok`)
+      }
+      price.cachedInputUsdPerMTok = cached
     }
     models[name] = price
   }

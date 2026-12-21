@@ -61,7 +61,7 @@ describe('PauseAll', () => {
   });
 
   it('shows the failure and sends the same action with retry true', async () => {
-    const onPauseAll = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.' })
+    const onPauseAll = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.', retry: true })
       .mockResolvedValueOnce({ ok: true });
     render(<PauseAll paused={mixed} pausedAll={false} onPauseAll={onPauseAll} />);
     await userEvent.click(screen.getByRole('button', { name: 'Pause all AI' }));
@@ -73,8 +73,18 @@ describe('PauseAll', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
+  it('a definite refusal keeps its message and shows no Retry', async () => {
+    const onPauseAll = vi.fn().mockResolvedValueOnce({ ok: false, message: 'That service is paused.', retry: false });
+    render(<PauseAll paused={mixed} pausedAll={false} onPauseAll={onPauseAll} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Pause all AI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, pause all AI' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('That service is paused.');
+    expect(alert.querySelector('button')).toBeNull();
+  });
+
   it('keeps the failed resume direction on retry', async () => {
-    const onPauseAll = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.' })
+    const onPauseAll = vi.fn().mockResolvedValueOnce({ ok: false, message: 'The change did not go through.', retry: true })
       .mockResolvedValueOnce({ ok: true });
     render(<PauseAll paused={allPaused} pausedAll onPauseAll={onPauseAll} />);
     await userEvent.click(screen.getByRole('button', { name: 'Resume as before' }));

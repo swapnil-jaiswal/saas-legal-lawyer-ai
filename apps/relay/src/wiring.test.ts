@@ -13,6 +13,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { costMicroUsd, estimateMaxCost, ikCost } from '@arzi/core/prices'
 import { monthKey } from '@arzi/core/quota'
+import { reserveInputTokens, utf8Bytes } from '@arzi/core/reserve'
 import type { IkOperation } from '@arzi/core/api'
 import type { Limits, Prices, UsageRecord } from '@arzi/core/types'
 import type { Env } from './env'
@@ -22,6 +23,7 @@ import { createKvAllowList } from './allowList'
 import { UsageLedgerDO, createDoLedger } from './ledgerDo'
 import { handleRequest } from './router'
 import worker from './index'
+import { toolFor } from './upstream/toolSchemas'
 
 // ---------------------------------------------------------------------------------------------------------------
 // Made-up data only.
@@ -79,6 +81,15 @@ const MODEL_CONFIG: ModelConfig = {
 }
 
 const PROMPT_TEXT = { common: 'COMMON-' + 'PLACEHOLDER', extract: 'EXTRACT-' + 'PLACEHOLDER', check: 'CHECK-' + 'PLACEHOLDER' }
+// T1 (PLAN3 3b): the reserve is measured from the request, not the 10 000-token ceiling: 1 000 envelope tokens +
+// system (39 bytes: PROMPT_TEXT.common, a blank line, PROMPT_TEXT.extract) + user (58 bytes: MASKED) + tool JSON
+// (717 bytes: arzi_extract with the record's 'placeholder tool' description) = 1 814 input tokens.
+const RESERVED_TOKENS = reserveInputTokens({
+  systemBytes: utf8Bytes(PROMPT_TEXT.common + '\n\n' + PROMPT_TEXT.extract),
+  userBytes: utf8Bytes(MASKED),
+  toolBytes: utf8Bytes(JSON.stringify(toolFor('extract', 'placeholder tool'))),
+  ceiling: 10_000,
+})
 const promptRecord = (text: string, tier: 'drafting' | 'light' = 'light') =>
   JSON.stringify({ version: 'v-test-1', text, tier, maxOutputTokens: 500, toolDescription: 'placeholder tool' })
 
@@ -758,7 +769,7 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     // The reservation stays counted at its bound: an unknown outcome never undercounts.
     const price = PRICES.models['model-l-test']
     if (price === undefined) throw new Error('test prices')
-    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 10_000, maxOutputTokens: 500, price }))
+    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: RESERVED_TOKENS, maxOutputTokens: 500, price }))
   })
 
   it.each([
@@ -785,7 +796,7 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     expect(await res.text()).not.toContain('UPSTREAM-' + 'DETAIL')
     const price = PRICES.models['model-l-test']
     if (price === undefined) throw new Error('test prices')
-    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 10_000, maxOutputTokens: 500, price }))
+    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: RESERVED_TOKENS, maxOutputTokens: 500, price }))
     // The money is kept because the bill is unknown, but no answer came back, so no draft is counted.
     expect((await usage(w)).draftMatterIds).toEqual([])
   })

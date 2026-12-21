@@ -23,13 +23,15 @@ A change is saved with the draft for that document. Each document of the draft h
 
 Press "Reset to court default" to remove your values for that document. The fields then show the court format's own values again.
 
-If the app cannot save a change, it says "Your margin change was not saved. The draft still prints with the last margins saved.".
+If the app cannot save a change, it says "Your margin change was not saved. The draft still prints with the last margins saved.". The fields keep the number you typed.
+
+If a margin save is still running when you press "Download Word file", the app waits for the save to finish before it makes the file. The file uses the margins that were saved. If the save fails, it still prints with the last margins saved.
 
 ## When the margins leave too little room
 
 The page must keep enough room for the text. If your four margins leave too little room, the file prints with the margins from the page settings instead. The stage says "The margins you entered leave too little room for the text, so the file prints with the margins from the page settings.".
 
-A margin saved by an older draft outside the 0.25 to 3 inch range is named beside the fields. The court default is used for that side.
+A margin saved by an older draft outside the 0.25 to 3 inch range is named beside the fields. The line says "A saved margin of {value} in was outside 0.25 to 3 in, so the court default is used.". The court default is used for that side.
 
 ## Before you download
 

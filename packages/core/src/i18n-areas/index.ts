@@ -73,6 +73,7 @@ import { polishQWords } from './polish_q'
 import { adminWords } from './admin'
 import { stayTitleWords } from './stay_title'
 import { defectChecksWords } from './defect_checks'
+import { allowanceWords } from './allowance'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -148,4 +149,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   admin: adminWords,
   stay_title: stayTitleWords,
   defect_checks: defectChecksWords,
+  allowance: allowanceWords,
 }

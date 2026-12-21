@@ -6,6 +6,7 @@ import type {
 } from '../doctype'
 import type { MatterBodyV1 } from '../matter'
 import { docAnswerOf } from '../docAnswers'
+import { hasVisibleText } from '../visibleText'
 
 /** One typed particular of an appeal. Optional fields never stop a download; a required one must be stated. */
 export interface AppealFieldDef { key: string; label: string; required: boolean }
@@ -34,7 +35,7 @@ export interface AppealParticularsView {
 }
 
 // A stored value that is not text, or is only whitespace, is no value: a damaged field never throws.
-const trimmedText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+const trimmedText = (value: unknown): string => (hasVisibleText(value) ? (value as string).trim() : '')
 // Read a field only when the record holds it as its own key, never a value inherited through its prototype.
 const ownRaw = (record: unknown, key: string): string => {
   if (record === null || typeof record !== 'object' || !Object.prototype.hasOwnProperty.call(record, key)) return ''
@@ -241,7 +242,7 @@ export const isAppealLate = (
   if (definition === undefined) return false
   const saved = docAnswerOf(matter.docAnswers, 'appeal_late')
   if (typeof saved === 'boolean') return saved
-  if (typeof saved === 'string' && saved.trim() !== '') return saysYes(saved)
+  if (typeof saved === 'string' && hasVisibleText(saved)) return saysYes(saved)
   // A blank or damaged entry is no answer at all: keep looking, so an earlier empty answer never hides a later
   // filled one.
   for (const entry of matter.interview) {

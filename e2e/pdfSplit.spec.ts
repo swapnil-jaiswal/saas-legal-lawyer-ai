@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
-  expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab, signIn,
+  expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab, signIn, waitForPdfFilesRead,
 } from './fixtures/flow';
 
 const NOTICE = 'Sign each PDF with your own digital signature before e-filing. Arzi does not sign files.';
@@ -52,14 +52,18 @@ test('One PDF per application makes separate files and the digital-signature not
   // The paper and the two invented annexures: the first stays in the petition, the second names the stay application.
   const paper = panel.getByLabel('The finished Word file, saved as PDF');
   await paper.setInputFiles({ name: 'matter.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['alphaone', 'alphatwo']) });
+  await waitForPdfFilesRead(panel);
   const boxes = panel.getByLabel(/^The file of /);
   await expect(boxes).toHaveCount(2);
   await boxes.nth(0).setInputFiles({ name: 'one.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['bravone']) });
+  await waitForPdfFilesRead(panel);
   await boxes.nth(1).setInputFiles({ name: 'two.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['chartwo']) });
+  await waitForPdfFilesRead(panel);
   // The stay application's own principal paper: its packet is this paper plus the annexure filed with it.
   await panel.getByLabel(/^The principal paper of the Stay application/).setInputFiles({
     name: 'stay.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['chartone']),
   });
+  await waitForPdfFilesRead(panel);
 
   const make = panel.getByRole('button', { name: 'Make the PDF' });
   await expect(make).toBeEnabled();

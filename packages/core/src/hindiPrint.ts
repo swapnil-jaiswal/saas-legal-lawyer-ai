@@ -1,0 +1,124 @@
+// The words a Hindi draft prints for its own headings, title and party labels. The choice is made when the
+// document is built: the stored template, the stored draft and every English draft stay as they are. A word is
+// reused through its catalogue key only when the English it replaces is the same word the key holds. A heading
+// with no Hindi word, or with two catalogue candidates, stays English. A catalogue word with its English in
+// brackets is screen text and never prints in a court paper.
+import { UI_CATALOGUE } from './i18n';
+import type { PartyRole } from './matter';
+
+export type PrintLanguage = 'en' | 'hi';
+
+const DEVANAGARI = /[\u0900-\u097F]/;
+// English text inside brackets, as in the screen titles 'प्रति शपथपत्र (Counter affidavit)'.
+const bracketedEnglish = (text: string): boolean =>
+  (text.match(/\([^)]*\)|\[[^]]*\]/g) ?? []).some((part) => /[A-Za-z]/.test(part));
+
+/** The language the paper prints in: only a draft that chose Hindi is Hindi; every other draft is English. */
+export const printLanguageOf = (matter: { draftLanguage?: 'en' | 'hi' }): PrintLanguage =>
+  matter.draftLanguage === 'hi' ? 'hi' : 'en';
+
+/** The catalogue's Hindi word for a key, or null when it has none in Devanagari or carries English in brackets. */
+export const catalogueHindi = (key: string): string | null => {
+  if (!Object.hasOwn(UI_CATALOGUE, key)) return null;
+  const hi = UI_CATALOGUE[key]?.hi;
+  if (typeof hi !== 'string' || hi.trim() === '' || !DEVANAGARI.test(hi)) return null;
+  // A bracketed English gloss is screen wording, not a court word: the title stays English until a translator confirms it.
+  if (bracketedEnglish(hi)) return null;
+  return hi;
+};
+
+/** The slug the section-title catalogue uses for an English title. */
+export const sectionTitleKey = (title: string): string =>
+  `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+
+const keysFor = (title: string, sectionId?: string): string[] => {
+  const keys = [sectionTitleKey(title)];
+  if (sectionId !== undefined && sectionId !== '') keys.push(`sections.title.${sectionId}`);
+  return [...new Set(keys)];
+};
+
+const wordFor = (keys: readonly string[]): string | null => {
+  const present = keys.filter((key) => Object.hasOwn(UI_CATALOGUE, key));
+  // Two catalogue entries for one heading are two candidates: no choice is made here.
+  if (present.length !== 1) return null;
+  const key = present[0];
+  return key === undefined ? null : catalogueHindi(key);
+};
+
+/** The Hindi word for a printed heading, or null when the heading has no single catalogue candidate. */
+export const hindiHeading = (heading: string, sectionId?: string, _definitionTitle?: string): string | null =>
+  wordFor(keysFor(heading, sectionId));
+
+/** The Hindi catalogue title of a document type, or null when the catalogue holds none for print. */
+export const hindiDocumentTitle = (documentId: string): string | null =>
+  catalogueHindi(`doctype.title.${documentId}`);
+
+const ROLE_KEY: Readonly<Record<PartyRole, string>> = {
+  petitioner: 'parties.role.petitioner',
+  respondent: 'parties.role.respondent',
+  proforma_respondent: 'parties.role.proforma_respondent',
+  deponent: 'parties.role.deponent',
+  other_person: 'parties.role.other_person',
+};
+
+/** The Hindi party label for a register role, or null when the catalogue has none. */
+export const hindiRoleLabel = (role: PartyRole): string | null => catalogueHindi(ROLE_KEY[role]);
+
+// The English forms of a party label that mean the same word: leading ellipsis and trailing plural bracket dropped,
+// and a plain plural 's' accepted for the singular catalogue word.
+const englishForms = (label: string): Set<string> => {
+  const base = label.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+  const out = new Set<string>();
+  if (base === '') return out;
+  out.add(base);
+  if (base.endsWith('s')) out.add(base.slice(0, -1));
+  if (base.endsWith('es')) out.add(base.slice(0, -2));
+  return out;
+};
+
+/** The single printable Hindi word the catalogue holds for an English word, or null when none or two disagree. */
+const hindiWordForEnglish = (label: string): string | null => {
+  const forms = englishForms(label);
+  if (forms.size === 0) return null;
+  // A party role has one chosen key first, so the side word never drifts to another screen's synonym for it.
+  for (const key of Object.values(ROLE_KEY)) {
+    const entry = UI_CATALOGUE[key];
+    if (entry === undefined || !forms.has(entry.en.trim().toLowerCase())) continue;
+    const hi = catalogueHindi(key);
+    if (hi !== null) return hi;
+  }
+  const words = new Set<string>();
+  for (const [key, entry] of Object.entries(UI_CATALOGUE)) {
+    if (entry === undefined || !forms.has(entry.en.trim().toLowerCase())) continue;
+    const hi = catalogueHindi(key);
+    if (hi !== null) words.add(hi);
+  }
+  if (words.size !== 1) return null;
+  return [...words][0] ?? null;
+};
+
+/** True when two English side labels mean the same word, whatever their ellipsis or plural bracket. */
+export const sameEnglishLabel = (a: string, b: string): boolean => {
+  const left = englishForms(a);
+  for (const form of englishForms(b)) if (left.has(form)) return true;
+  return false;
+};
+
+/**
+ * The Hindi form of one English party label, or null when the catalogue holds no exact word for it. The leading
+ * ellipsis and the bracketed plural of the court format are kept, with '(s)' written as '(गण)' so the label of a
+ * side still follows the number of parties.
+ */
+export const hindiPartyLabel = (englishLabel: string): string | null => {
+  const label = englishLabel.trim();
+  if (label === '') return null;
+  const plural = /^(.*?)(\s*\([^)]*\))\s*$/.exec(label);
+  const stem = (plural === null ? label : (plural[1] ?? '')).trim();
+  const lead = /^[\s.\u2026]*/.exec(stem)?.[0] ?? '';
+  const word = stem.slice(lead.length).trim();
+  const wordHindi = hindiWordForEnglish(word);
+  if (wordHindi === null) return null;
+  const bracket = plural === null ? ''
+    : /^\(\s*(?:s|es)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
+  return `${lead}${wordHindi}${bracket}`;
+};

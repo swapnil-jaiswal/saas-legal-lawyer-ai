@@ -3,7 +3,8 @@
 // given. Every amount is a safe whole number >= 0 in micro-USD; days are India (IST) calendar days.
 //
 // Keys (PLAN3 K5-K7):
-//   spendBy:<month>:<account>  { microUsd (reserved+settled); settledMicroUsd; calls (settled); papers }
+//   spendBy:<month>:<account>  { microUsd (reserved+settled); settledMicroUsd; calls (settled); papers;
+//                               outsideMicroUsd (money of calls that had no period) }
 //   spendSplit:<month>         { fromMs; papers; days }  (written on settle only; at most 33 IST day keys)
 //   daysUsed:<month>:<account> { drafting?; summaryReview?; ik?; dictation? }  Day = { n; last }
 //
@@ -15,7 +16,7 @@ import { PAPER_KEYS_MAX } from '@arzi/core/period'
 import { indiaDayOf } from '@arzi/core/indiaTime'
 import type { AccountId } from './signatures'
 
-export interface SpendBy { microUsd: number; settledMicroUsd: number; calls: number; papers: Record<PaperKey, { calls: number; microUsd: number }> }
+export interface SpendBy { microUsd: number; settledMicroUsd: number; calls: number; papers: Record<PaperKey, { calls: number; microUsd: number }>; outsideMicroUsd: number }
 export interface SpendSplit { fromMs: number; papers: Record<PaperKey, { calls: number; microUsd: number }>; days: Record<IsoDate, number> }
 export interface UsedDay { n: number; last: IsoDate }
 export type DayCounter = 'drafting' | 'summaryReview' | 'ik' | 'dictation'
@@ -93,18 +94,23 @@ function readPapers(raw: unknown, key: string): Record<PaperKey, { calls: number
 export function readSpendBy(values: ReadonlyMap<string, unknown>, month: MonthKey, account: AccountId): SpendBy {
   const key = spendByKey(month, account)
   const raw = values.get(key)
-  if (raw === undefined) return { microUsd: 0, settledMicroUsd: 0, calls: 0, papers: {} }
+  if (raw === undefined) return { microUsd: 0, settledMicroUsd: 0, calls: 0, papers: {}, outsideMicroUsd: 0 }
   if (!isRecord(raw)) throw unreadable(key)
   const fields = Object.keys(raw)
-  if (fields.length !== 4 || !['microUsd', 'settledMicroUsd', 'calls', 'papers'].every((field) => Object.hasOwn(raw, field))) {
+  // outsideMicroUsd is optional: a record written before the field existed reads as zero outside money.
+  const hasOutside = Object.hasOwn(raw, 'outsideMicroUsd')
+  if (fields.length !== (hasOutside ? 5 : 4) ||
+    !['microUsd', 'settledMicroUsd', 'calls', 'papers'].every((field) => Object.hasOwn(raw, field))) {
     throw unreadable(key)
   }
   if (!isAmount(raw.microUsd) || !isAmount(raw.settledMicroUsd) || !isAmount(raw.calls)) throw unreadable(key)
+  if (hasOutside && !isAmount(raw.outsideMicroUsd)) throw unreadable(key)
   return {
     microUsd: raw.microUsd,
     settledMicroUsd: raw.settledMicroUsd,
     calls: raw.calls,
     papers: readPapers(raw.papers, key),
+    outsideMicroUsd: hasOutside ? (raw.outsideMicroUsd as number) : 0,
   }
 }
 
@@ -160,9 +166,10 @@ function paperBucket(papers: Record<PaperKey, { calls: number; microUsd: number 
   return paper
 }
 
-/** Claim: reserve max on the advocate's month money and its paper tally. No settle counts yet. */
+/** Claim: reserve max on the advocate's month money and its paper tally. No settle counts yet. `inPeriod` is false
+ *  for a call that had no period (its money also moves outsideMicroUsd). */
 export function spendOnClaim(values: ReadonlyMap<string, unknown>, account: AccountId, month: MonthKey, paper: PaperKey,
-  max: number): Map<string, unknown> {
+  max: number, inPeriod = true): Map<string, unknown> {
   const amount = requireAmount(max)
   requirePaper(paper)
   const key = spendByKey(month, account)
@@ -177,6 +184,7 @@ export function spendOnClaim(values: ReadonlyMap<string, unknown>, account: Acco
       ...current.papers,
       [target]: { calls: previous?.calls ?? 0, microUsd: addAmount(previous?.microUsd ?? 0, amount) },
     },
+    outsideMicroUsd: inPeriod ? current.outsideMicroUsd : addAmount(current.outsideMicroUsd, amount),
   }
   return new Map([[key, next]])
 }
@@ -185,64 +193,86 @@ export function spendOnClaim(values: ReadonlyMap<string, unknown>, account: Acco
  * Settle: replace the reservation by the actual amount, in the advocate's month money and the month's split.
  * The call is counted once (failed or not: the provider billed it) and `nowMs` gives the IST day of the split.
  * An old reservation whose reserve was never put in spendBy adds the actual alone.
+ *
+ * The two records are independent (H1): a damaged `spendBy:<month>:<account>` leaves that key alone and the split
+ * is still updated, and a damaged `spendSplit:<month>` leaves the split alone and the spendBy is still updated.
+ * The caller's mergeCounting never has to drop a good update because the other key is torn. Caller mistakes (a
+ * bad amount, paper or clock) still throw RangeError before either record is read.
  */
 export function spendOnSettle(values: ReadonlyMap<string, unknown>, account: AccountId, month: MonthKey, paper: PaperKey,
-  reserved: number, actual: number, nowMs: number): Map<string, unknown> {
+  reserved: number, actual: number, nowMs: number, inPeriod = true): Map<string, unknown> {
   const r = requireAmount(reserved)
   const a = requireAmount(actual)
   requireNow(nowMs)
   requirePaper(paper)
-  const byKey = spendByKey(month, account)
-  const splitKey = spendSplitKey(month)
-  const current = readSpendBy(values, month, account)
-  const target = paperBucket(current.papers, paper)
-  const previous = current.papers[target]
-  const hadReserve = previous !== undefined
-  const totalAfter = hadReserve ? current.microUsd - r + a : current.microUsd + a
-  const nextTotal = totalAfter < 0 ? addAmount(current.microUsd, a) : requireAmount(totalAfter)
-  const paperBefore = previous?.microUsd ?? 0
-  const paperAfter = hadReserve ? paperBefore - r + a : paperBefore + a
-  const nextPaper = paperAfter < 0 ? addAmount(paperBefore, a) : requireAmount(paperAfter)
-  const nextBy: SpendBy = {
-    microUsd: nextTotal,
-    settledMicroUsd: addAmount(current.settledMicroUsd, a),
-    calls: addAmount(current.calls, 1),
-    papers: {
-      ...current.papers,
-      [target]: { calls: addAmount(previous?.calls ?? 0, 1), microUsd: nextPaper },
-    },
-  }
-
-  const storedSplit = readSpendSplit(values, month)
-  const fromMs = storedSplit === null ? nowMs : storedSplit.fromMs
-  const splitPapers = storedSplit?.papers ?? {}
-  const splitTarget = paperBucket(splitPapers, paper)
-  const splitPrevious = splitPapers[splitTarget]
-  const days: Record<IsoDate, number> = { ...(storedSplit?.days ?? {}) }
   const day = indiaDayOf(nowMs)
   if (day === null) throw new RangeError('invalid date')
-  if (Object.hasOwn(days, day)) {
-    days[day] = addAmount(days[day] ?? 0, a)
-  } else if (Object.keys(days).length < SPEND_SPLIT_DAYS_MAX) {
-    days[day] = a
-  }
-  const nextSplit: SpendSplit = {
-    fromMs,
-    papers: {
-      ...splitPapers,
-      [splitTarget]: {
-        calls: addAmount(splitPrevious?.calls ?? 0, 1),
-        microUsd: addAmount(splitPrevious?.microUsd ?? 0, a),
+  const byKey = spendByKey(month, account)
+  const splitKey = spendSplitKey(month)
+  const writes = new Map<string, unknown>()
+
+  try {
+    const current = readSpendBy(values, month, account)
+    const target = paperBucket(current.papers, paper)
+    const previous = current.papers[target]
+    // Both callers only reach here for a reservation that was claimed with a paper (and so reserved here): a
+    // missing paper tally is a torn record, left alone, never an old reservation to add the actual for.
+    if (previous === undefined) throw new RangeError('no stored reserve for the paper')
+    const nextTotal = requireAmount(current.microUsd - r + a)
+    const nextPaper = requireAmount(previous.microUsd - r + a)
+    // A reservation claimed before outsideMicroUsd existed has no reserve in that field: subtract at zero, as
+    // release does, never below it; the whole spend update must not be dropped for that.
+    const nextOutside = inPeriod ? current.outsideMicroUsd : requireAmount(Math.max(0, current.outsideMicroUsd - r) + a)
+    const nextBy: SpendBy = {
+      microUsd: nextTotal,
+      settledMicroUsd: addAmount(current.settledMicroUsd, a),
+      calls: addAmount(current.calls, 1),
+      papers: {
+        ...current.papers,
+        [target]: { calls: addAmount(previous.calls, 1), microUsd: nextPaper },
       },
-    },
-    days,
+      outsideMicroUsd: nextOutside,
+    }
+    writes.set(byKey, nextBy)
+  } catch {
+    // A damaged spendBy record: left alone, the split below still moves.
   }
-  return new Map<string, unknown>([[byKey, nextBy], [splitKey, nextSplit]])
+
+  try {
+    const storedSplit = readSpendSplit(values, month)
+    const fromMs = storedSplit === null ? nowMs : storedSplit.fromMs
+    const splitPapers = storedSplit?.papers ?? {}
+    const splitTarget = paperBucket(splitPapers, paper)
+    const splitPrevious = splitPapers[splitTarget]
+    const days: Record<IsoDate, number> = { ...(storedSplit?.days ?? {}) }
+    if (Object.hasOwn(days, day)) {
+      days[day] = addAmount(days[day] ?? 0, a)
+    } else if (Object.keys(days).length < SPEND_SPLIT_DAYS_MAX) {
+      days[day] = a
+    }
+    const nextSplit: SpendSplit = {
+      fromMs,
+      papers: {
+        ...splitPapers,
+        [splitTarget]: {
+          calls: addAmount(splitPrevious?.calls ?? 0, 1),
+          microUsd: addAmount(splitPrevious?.microUsd ?? 0, a),
+        },
+      },
+      days,
+    }
+    writes.set(splitKey, nextSplit)
+  } catch {
+    // A damaged spendSplit record: left alone, the spendBy above still moves.
+  }
+
+  return writes
 }
 
-/** Release: give the reservation back from the advocate's month money and its paper tally. */
+/** Release: give the reservation back from the advocate's month money and its paper tally (outsideMicroUsd too
+ *  when the reservation carried no period). */
 export function spendOnRelease(values: ReadonlyMap<string, unknown>, account: AccountId, month: MonthKey, paper: PaperKey,
-  reserved: number): Map<string, unknown> {
+  reserved: number, inPeriod = true): Map<string, unknown> {
   const r = requireAmount(reserved)
   requirePaper(paper)
   const key = spendByKey(month, account)
@@ -259,6 +289,7 @@ export function spendOnRelease(values: ReadonlyMap<string, unknown>, account: Ac
     settledMicroUsd: current.settledMicroUsd,
     calls: current.calls,
     papers,
+    outsideMicroUsd: inPeriod ? current.outsideMicroUsd : Math.max(0, current.outsideMicroUsd - r),
   }
   return new Map([[key, next]])
 }

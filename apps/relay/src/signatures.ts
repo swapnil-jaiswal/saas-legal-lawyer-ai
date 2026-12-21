@@ -45,6 +45,8 @@ export type AccountId = string;
 // kind 'ik': Indian Kanoon spend against the per-account monthly cap (claimIk).
 // The caller keeps the Reservation as given and hands it back unchanged to settle or release.
 // period: n of the period charged (absent = none); paper: what the call was for (absent = 'other'). PLAN3 K8.
+// atMs: the clock of the claim (optional; absent on a reservation written before it), so a settle or release
+// moves the period's hour and day buckets only when the claim itself fell in them.
 export interface Reservation { id: string; kind: 'model' | 'ik'; account: AccountId; month: MonthKey; microUsd: number;
   period?: number; paper?: PaperKey
   // PLAN3 3b (K12): the paper's id (matterId) for paperCost:<account>:<id>, and the claim time for the hour slot and

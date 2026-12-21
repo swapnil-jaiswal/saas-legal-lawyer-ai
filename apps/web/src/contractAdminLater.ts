@@ -11,6 +11,11 @@ import type {
 import type {
   AdminSetLimitRequest, AdminSetLimitResponse, SharedLimitName,
 } from '@arzi/core/apiAdminLimits';
+import type {
+  AdminCloseRequest, AdminCloseResponse, AdminRenewRequest, AdminRenewResponse, AdminResetCounterRequest,
+  AdminResetCounterResponse, AdminSetPlanRequest, AdminSetPlanResponse, MoreRequestsResponse, PeriodHistoryRequest,
+  PeriodHistoryResponse,
+} from '@arzi/core/limits';
 import type { AdminCall, AdminClientDeps } from './contractAdmin';
 
 // ---- admin/adminLaterClient.ts (AL-4) ---------------------------------------------------------------------------
@@ -30,6 +35,15 @@ export interface AdminLaterClient {
   setNote?(req: AdminSetNoteRequest): Promise<AdminCall<AdminSetNoteResponse>>;
   /** POST /v1/admin/spend: counts and money only. Optional: without it the Spending part does not show. */
   spend?(): Promise<AdminCall<AdminSpendResponse>>;
+  /** PLAN3 3a: drafting periods, caps, history, requests for more and counter resets. All optional like spend, and a
+   *  404 answers gone without ending the admin's session: the part does not show. Each answer is checked with the
+   *  limits.ts parser; a damaged answer is 'network' (could not be read). */
+  renewPeriod?(req: AdminRenewRequest): Promise<AdminCall<AdminRenewResponse>>;
+  setAdvocatePlan?(req: AdminSetPlanRequest): Promise<AdminCall<AdminSetPlanResponse>>;
+  periodHistory?(req: PeriodHistoryRequest): Promise<AdminCall<PeriodHistoryResponse>>;
+  moreRequests?(): Promise<AdminCall<MoreRequestsResponse>>;
+  closeRequest?(req: AdminCloseRequest): Promise<AdminCall<AdminCloseResponse>>;
+  resetCounter?(req: AdminResetCounterRequest): Promise<AdminCall<AdminResetCounterResponse>>;
 }
 export type CreateAdminLaterClient = (d: AdminClientDeps) => AdminLaterClient;
 

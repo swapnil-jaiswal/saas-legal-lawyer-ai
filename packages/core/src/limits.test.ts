@@ -9,7 +9,7 @@ import {
 import { PERIOD_DEFAULTS } from './period'
 
 const EMAIL = 'advocate@example.com'
-const ID = 'idem-1'
+const ID = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 const AT = Date.UTC(2026, 11, 21, 6, 0)
 const PLAN = {
   microUsd: 25_000_000, drafts: 100, days: 30, perDocumentMicroUsd: 3_000_000, perHourMicroUsd: 2_000_000,
@@ -48,13 +48,21 @@ describe('parseLimitStop / parseLimitReached', () => {
 })
 
 describe('parseReadingStopped', () => {
-  it('reads parts done below the whole', () => {
+  it('reads parts done below the whole, and a join stop at the whole', () => {
     expect(parseReadingStopped({ limit: 'paper_dollars', untilMs: null, partsDone: 2, of: 5 }))
       .toEqual({ limit: 'paper_dollars', untilMs: null, partsDone: 2, of: 5 })
     expect(parseReadingStopped({ limit: 'paper_dollars', untilMs: null, partsDone: 0, of: 1 })).not.toBeNull()
+    // A join refused after every part was read: the stop keeps the whole count, so it survives a reload.
+    expect(parseReadingStopped({ limit: 'day_dollars', untilMs: null, partsDone: 5, of: 5 }))
+      .toEqual({ limit: 'day_dollars', untilMs: null, partsDone: 5, of: 5 })
+  })
+  it('M1: keeps a stop at the join, where every part was read (partsDone equal to of)', () => {
+    const join = { limit: 'hour_dollars' as const, untilMs: null, partsDone: 5, of: 5 }
+    expect(parseReadingStopped(join)).toEqual(join)
+    expect(parseReadingStopped({ limit: 'hour_dollars', untilMs: null, partsDone: 6, of: 5 })).toBeNull()
   })
   it.each([
-    { limit: 'paper_dollars', untilMs: null, partsDone: 5, of: 5 },
+    { limit: 'paper_dollars', untilMs: null, partsDone: 6, of: 5 },
     { limit: 'paper_dollars', untilMs: null, partsDone: 0, of: 0 },
     { limit: 'paper_dollars', untilMs: null, partsDone: -1, of: 2 },
     { limit: 'nope', untilMs: null, partsDone: 0, of: 2 },
@@ -63,16 +71,19 @@ describe('parseReadingStopped', () => {
 
 describe('admin requests', () => {
   it('renew: plain, with changes, with save', () => {
-    expect(parseRenewRequest({ idempotencyId: ID, email: EMAIL })).toEqual({ idempotencyId: ID, email: EMAIL })
-    expect(parseRenewRequest({ idempotencyId: ID, email: EMAIL, plan: { drafts: 50, days: 0 }, save: true }))
-      .toEqual({ idempotencyId: ID, email: EMAIL, plan: { drafts: 50, days: 0 }, save: true })
+    expect(parseRenewRequest({ idempotencyId: ID, email: EMAIL, seenN: 0 })).toEqual({ idempotencyId: ID, email: EMAIL, seenN: 0 })
+    expect(parseRenewRequest({ idempotencyId: ID, email: EMAIL, seenN: 3, plan: { drafts: 50, days: 0 }, save: true }))
+      .toEqual({ idempotencyId: ID, email: EMAIL, seenN: 3, plan: { drafts: 50, days: 0 }, save: true })
   })
   it.each([
     { email: EMAIL }, { idempotencyId: ID, email: 'nobody' }, { idempotencyId: ID, email: EMAIL, save: true },
+    { idempotencyId: ID, email: EMAIL }, { idempotencyId: ID, email: EMAIL, plan: { drafts: 50 } },
+    { idempotencyId: ID, email: EMAIL, seenN: -1 }, { idempotencyId: ID, email: EMAIL, seenN: 1.5 },
+    { idempotencyId: ID, email: EMAIL, seenN: '1' },
     { idempotencyId: ID, email: EMAIL, plan: { drafts: 50 }, save: false },
     { idempotencyId: ID, email: EMAIL, plan: { drafts: 1001 } }, { idempotencyId: ID, email: EMAIL, plan: { drafts: -1 } },
     { idempotencyId: ID, email: EMAIL, plan: { colour: 1 } }, { idempotencyId: ID, email: EMAIL, plan: { autoRenew: 1 } },
-    { idempotencyId: ID, email: EMAIL, extra: 1 },
+    { idempotencyId: ID, email: EMAIL, seenN: 0, extra: 1 },
   ])('renew refuses %j', (raw) => expect(parseRenewRequest(raw)).toBeNull())
   it('set-advocate-plan: null back to default, 0 no limit', () => {
     const change = { perHourMicroUsd: null, draftsPerDay: 0, autoRenew: true }
@@ -90,6 +101,14 @@ describe('admin requests', () => {
     expect(parseResetCounterRequest({ idempotencyId: ID, email: EMAIL, counter: 'day_drafts' }))
       .toEqual({ idempotencyId: ID, email: EMAIL, counter: 'day_drafts' })
     expect(parseResetCounterRequest({ idempotencyId: ID, email: EMAIL, counter: 'period_dollars' })).toBeNull()
+  })
+  it('the new acts take a UUID idempotencyId like every other admin act (a colon or short id is bad_request)', () => {
+    for (const idempotencyId of ['a:b', 'r1', '', 'i'.repeat(201)]) {
+      expect(parseRenewRequest({ idempotencyId, email: EMAIL })).toBeNull()
+      expect(parseSetPlanRequest({ idempotencyId, email: EMAIL, change: {} })).toBeNull()
+      expect(parseCloseRequest({ idempotencyId, email: EMAIL })).toBeNull()
+      expect(parseResetCounterRequest({ idempotencyId, email: EMAIL, counter: 'day_drafts' })).toBeNull()
+    }
   })
 })
 
@@ -118,6 +137,19 @@ describe('period views, history, allowance, act answers', () => {
     expect(parsePeriodView({ ...VIEW, endedBy: 'bored' })).toBeNull()
     expect(parsePeriodView({ ...VIEW, endedMs: AT, endedBy: 'renewed' })).not.toBeNull()
     expect(parsePeriodView({ ...VIEW, spentMicroUsd: Number.NaN })).toBeNull()
+    // Optional fields from an admin answer are rebuilt from known fields only.
+    const withExtras = { ...VIEW, renewedBy: 'admin', own: ['drafts', 'autoRenew'] }
+    expect(parsePeriodView(withExtras)).toEqual(withExtras)
+    expect(parsePeriodView({ ...VIEW, renewedBy: null })).toEqual({ ...VIEW, renewedBy: null })
+    expect(parsePeriodView({ ...VIEW, own: [] })).toEqual({ ...VIEW, own: [] })
+    expect(parsePeriodView({ ...VIEW, renewedBy: 'someone' })).toBeNull()
+    expect(parsePeriodView({ ...VIEW, renewedBy: undefined })).toBeNull()
+    expect(parsePeriodView({ ...VIEW, own: ['drafts', 'nope'] })).toBeNull()
+    expect(parsePeriodView({ ...VIEW, own: ['drafts', 'drafts'] })).toBeNull()
+    expect(parsePeriodView({ ...VIEW, own: 'drafts' })).toBeNull()
+    const sparse: unknown[] = new Array(2)
+    sparse[1] = 'drafts'
+    expect(parsePeriodView({ ...VIEW, own: sparse })).toBeNull()
   })
   it('history and allowance', () => {
     expect(parsePeriodHistoryResponse({ email: EMAIL, periods: [VIEW] })).toEqual({ email: EMAIL, periods: [VIEW] })

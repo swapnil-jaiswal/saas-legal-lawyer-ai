@@ -143,7 +143,8 @@ describe('handleModel: claim and call', () => {
 
   it('bounds the cost with the tier model, its input bound, the prompt output limit and its price', async () => {
     const s = setup(); await run(s, bodies.support_check)
-    expect(s.deps.estimate).toHaveBeenCalledWith({ maxInputTokens: 50000, maxOutputTokens: 800, price: prices.models['model-l'] })
+    // T1: on the MODEL_CONFIG_JSON path the reserve is measured on the request bytes, below the ceiling.
+    expect(s.deps.estimate).toHaveBeenCalledWith({ maxInputTokens: 1160, maxOutputTokens: 800, price: prices.models['model-l'] })
   })
 
   it('calls with common system text first, the task prompt, the tool and the configured deps', async () => {

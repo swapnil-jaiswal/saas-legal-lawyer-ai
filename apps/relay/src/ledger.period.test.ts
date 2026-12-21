@@ -40,7 +40,7 @@ vi.mock('./ledgerSpendBy', () => ({
   markDayUsed: standIn.markDayUsed,
 }))
 
-import { applyLedgerOp, ledgerKeys } from './ledger'
+import { applyLedgerOp, ledgerExtraKeys, ledgerKeys } from './ledger'
 
 const A = 'sub-0001'
 const JAN = '2030-01'
@@ -73,6 +73,8 @@ function memoryLedger() {
   function run<O extends LedgerOp>(op: O): { result: LedgerResults[O['op']]; writes: Map<string, unknown> } {
     const values = new Map<string, unknown>()
     for (const key of ledgerKeys(op)) if (data.has(key)) values.set(key, JSON.parse(JSON.stringify(data.get(key))) as unknown)
+    // The one more read the Durable Object makes for an old caller that left the period out (L3).
+    for (const key of ledgerExtraKeys(values, op)) if (data.has(key)) values.set(key, JSON.parse(JSON.stringify(data.get(key))) as unknown)
     const applied = applyLedgerOp(values, op)
     for (const [key, value] of applied.writes) {
       if (value === null) data.delete(key)
@@ -143,20 +145,21 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     ])
     expect(writes.get(`period:${A}`)).toEqual({ v: 1, n: 1, drafts: 1 })
     expect(writes.get(`spendBy:${JAN}:${A}`)).toEqual({ microUsd: 100_000 })
-    expect(writes.get('reservation:res-one')).toMatchObject({ state: 'reserved', period: 1, paper: 'petition' })
+    expect(writes.get('reservation:res-one')).toMatchObject({ state: 'reserved', period: 1, paper: 'petition', atMs: NOW })
     expect(result.ok && result.reservation).toMatchObject({ id: 'res-one', microUsd: 100_000, period: 1,
-      paper: 'petition' })
+      paper: 'petition', atMs: NOW })
     // The counting modules are given the step's values, the paper of the call, the reserve and the stamped time.
+    // PLAN3 3b (C7): and the month figures for a switch-over (effective draftsPerMonth, drafts counted).
     expect(standIn.periodOnClaim).toHaveBeenCalledWith(values, A, { matterId: M1, paper: 'petition', max: 100_000 },
-      limits, NOW)
-    expect(standIn.spendOnClaim).toHaveBeenCalledWith(values, A, JAN, 'petition', 100_000)
+      limits, NOW, { draftsPerMonth: 10, drafted: 0 })
+    expect(standIn.spendOnClaim).toHaveBeenCalledWith(values, A, JAN, 'petition', 100_000, true)
   })
 
   it('a call without a paper counts as other, and a summary names no matter', () => {
     memoryLedger().claim({ kind: 'summaryReview', maxCostMicroUsd: 5_000 })
     expect(standIn.periodOnClaim).toHaveBeenCalledWith(expect.anything(), A,
-      { matterId: null, paper: 'other', max: 5_000 }, limits, NOW)
-    expect(standIn.spendOnClaim).toHaveBeenCalledWith(expect.anything(), A, JAN, 'other', 5_000)
+      { matterId: null, paper: 'other', max: 5_000 }, limits, NOW, { draftsPerMonth: 10, drafted: 0 })
+    expect(standIn.spendOnClaim).toHaveBeenCalledWith(expect.anything(), A, JAN, 'other', 5_000, true)
   })
 
   it('a damaged or unreadable counting key never stops a claim: the key is left alone and the claim goes on', () => {
@@ -172,23 +175,30 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     expect(l.data.get(`period:${A}`)).toBe('garbage')
     expect(l.data.get(`spend:${JAN}`)).toBe(100_000)
     if (r.result.ok) {
+      // PLAN3 3b (K12): the paper's id (the matter) and the claim time ride along.
       expect(r.result.reservation).toEqual({ id: 'res-1', kind: 'model', account: A, month: JAN, microUsd: 100_000,
-        paper: 'other' })
+        paper: 'other', paperId: M1, atMs: NOW })
     }
     expect(l.data.get('reservation:res-1')).toMatchObject({ state: 'reserved', paper: 'other' })
     expect(l.data.get('reservation:res-1')).not.toHaveProperty('period')
+    // The claim had no period, so its money counts as outside a period in spendBy.
+    expect(standIn.spendOnClaim).toHaveBeenCalledWith(expect.anything(), A, JAN, 'other', 100_000, false)
   })
 
-  it('ledgerKeys names the keys read: claim 11, model settle 8, release 7, claimIk and ik settle day only', () => {
+  it('ledgerKeys names the keys read: claim 14 (3b caps), model settle 8, release 7, claimIk no day, ik settle 5, release 4', () => {
     const res: Reservation = { id: 'res-1', kind: 'model', account: A, month: JAN, microUsd: 1_000, period: 2,
       paper: 'summary' }
     const claimOp = timed({ op: 'claim' as const, account: A, month: JAN, need: draft(M1), limits, reservationId: 'r' })
-    expect(ledgerKeys(claimOp)).toHaveLength(11)
+    expect(ledgerKeys(claimOp)).toHaveLength(14)
     expect(ledgerKeys(claimOp)).toEqual(expect.arrayContaining([
       `period:${A}`, `periodPlan:${A}`, `spendBy:${JAN}:${A}`, `spendSplit:${JAN}`, `daysUsed:${JAN}:${A}`,
+      `paperCost:${A}:${M1}`, `throttle:${A}`, `limitHits:${A}`,
     ]))
-    expect(ledgerKeys(timed({ op: 'claimIk' as const, account: A, month: JAN, microUsd: 1, limits,
-      reservationId: 'r' }))).toEqual(expect.arrayContaining([`daysUsed:${JAN}:${A}`]))
+    // An Indian Kanoon claim marks no day: the day used is marked at settle only.
+    const ikClaimKeys = ledgerKeys(timed({ op: 'claimIk' as const, account: A, month: JAN, microUsd: 1, limits,
+      reservationId: 'r' }))
+    expect(ikClaimKeys).toHaveLength(7)
+    expect(ikClaimKeys.some((key) => key.startsWith('daysUsed:'))).toBe(false)
 
     const settle = ledgerKeys(timed({ op: 'settle' as const, reservation: res, actualMicroUsd: 1 }))
     expect(settle).toHaveLength(8)
@@ -202,11 +212,11 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     const old: Reservation = { id: 'res-old', kind: 'model', account: A, month: JAN, microUsd: 1_000 }
     expect(ledgerKeys(timed({ op: 'settle' as const, reservation: old, actualMicroUsd: 1 }))).toHaveLength(7)
     const ik: Reservation = { id: 'res-ik', kind: 'ik', account: A, month: JAN, microUsd: 1_000 }
-    expect(ledgerKeys(timed({ op: 'claimIk' as const, account: A, month: JAN, microUsd: 1, limits,
-      reservationId: 'r' }))).toHaveLength(8)
     expect(keysOf(new Map(ledgerKeys(timed({ op: 'settle' as const, reservation: ik, actualMicroUsd: 1 }))
       .map((k) => [k, 1])))).toEqual([`daysUsed:${JAN}:${A}`, `ikAccounts:${JAN}`, `ikSpend:${JAN}`,
       'reservation:res-ik', `usage:${JAN}:${A}`])
+    expect(keysOf(new Map(ledgerKeys(timed({ op: 'release' as const, reservation: ik }))
+      .map((k) => [k, 1])))).toEqual([`ikAccounts:${JAN}`, `ikSpend:${JAN}`, 'reservation:res-ik', `usage:${JAN}:${A}`])
   })
 
   it('a reservation stores its period and paper; a settle uses them, and a tampered period is unknown', () => {
@@ -228,8 +238,8 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
       `daysUsed:${JAN}:${A}`,
     ]))
     expect(standIn.periodOnSettle).toHaveBeenCalledWith(expect.anything(),
-      { account: A, microUsd: 100_000, matterId: M1, paper: 'petition', period: 1 }, 40_000, false, NOW)
-    expect(standIn.spendOnSettle).toHaveBeenCalledWith(expect.anything(), A, JAN, 'petition', 100_000, 40_000, NOW)
+      { account: A, microUsd: 100_000, matterId: M1, paper: 'petition', period: 1, atMs: NOW }, 40_000, false, NOW)
+    expect(standIn.spendOnSettle).toHaveBeenCalledWith(expect.anything(), A, JAN, 'petition', 100_000, 40_000, NOW, true)
     expect(standIn.markDayUsed).toHaveBeenCalledWith(expect.anything(), A, JAN, 'drafting', NOW)
 
     // A repeated settle changes nothing and calls no counting module again.
@@ -248,7 +258,35 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     expect(settled.writes.size).toBeGreaterThan(0)
     // The stored record's period and paper are what count, never a default.
     expect(standIn.periodOnSettle).toHaveBeenCalledWith(expect.anything(),
-      { account: A, microUsd: 100_000, matterId: M1, paper: 'petition', period: 1 }, 30_000, false, NOW)
+      { account: A, microUsd: 100_000, matterId: M1, paper: 'petition', period: 1, atMs: NOW }, 30_000, false, NOW)
+  })
+
+  it('REV3A L3: no period on the caller leaves the stored period; its history record is read and found (settle and release)', () => {
+    const l = memoryLedger()
+    const res = okReservation(l.claim(draft(M1, 100_000, 'petition')).result as { ok: boolean; reservation?: Reservation })
+    // The reservation names period 1, stored in history: the caller hands back no period.
+    l.data.set(`periodHist:${A}:1`, { v: 1, n: 1, settledMicroUsd: 0 })
+    const handedBack: Reservation = { id: res.id, kind: res.kind, account: res.account, month: res.month,
+      microUsd: res.microUsd }
+    expect(ledgerExtraKeys(new Map([['reservation:' + res.id, l.data.get('reservation:' + res.id)]]),
+      timed({ op: 'settle', reservation: handedBack, actualMicroUsd: 1 }))).toEqual([`periodHist:${A}:1`])
+    const settled = l.settle(handedBack, 30_000)
+    expect(settled.writes.size).toBeGreaterThan(0)
+    const settledValues = standIn.periodOnSettle.mock.calls[0]?.[0] as Map<string, unknown>
+    expect(settledValues.has(`periodHist:${A}:1`)).toBe(true)
+    expect(standIn.periodOnSettle).toHaveBeenLastCalledWith(expect.anything(),
+      { account: A, microUsd: 100_000, matterId: M1, paper: 'petition', period: 1, atMs: NOW }, 30_000, false, NOW)
+
+    // The same for a release: the stored period names the history record, and the one extra read brings it in.
+    const l2 = memoryLedger()
+    const res2 = okReservation(l2.claim(draft(M1, 100_000, 'petition')).result as { ok: boolean; reservation?: Reservation })
+    l2.data.set(`periodHist:${A}:1`, { v: 1, n: 1, settledMicroUsd: 0 })
+    const back2: Reservation = { id: res2.id, kind: res2.kind, account: res2.account, month: res2.month,
+      microUsd: res2.microUsd }
+    const released = l2.release(back2)
+    expect(released.writes.size).toBeGreaterThan(0)
+    const releasedValues = standIn.periodOnRelease.mock.calls[0]?.[0] as Map<string, unknown>
+    expect(releasedValues.has(`periodHist:${A}:1`)).toBe(true)
   })
 
   it('a failed settle keeps the money, counts no draft, and tells the counting modules it failed', () => {
@@ -259,7 +297,9 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     expect(l.getUsage().result).toMatchObject({ draftMatterIds: [] })
     expect(standIn.periodOnSettle).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ period: 1 }),
       40_000, true, NOW)
-    expect(standIn.spendOnSettle).toHaveBeenCalledWith(expect.anything(), A, JAN, 'petition', 100_000, 40_000, NOW)
+    expect(standIn.spendOnSettle).toHaveBeenCalledWith(expect.anything(), A, JAN, 'petition', 100_000, 40_000, NOW, true)
+    // L2: a failed call is not a day of use in the drafting path either.
+    expect(standIn.markDayUsed).not.toHaveBeenCalled()
   })
 
   it('a summary settle marks the summaryReview day, not the drafting day', () => {
@@ -280,8 +320,8 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
       'reservation:res-1', `usage:${JAN}:${A}`, `spend:${JAN}`, `period:${A}`, `spendBy:${JAN}:${A}`,
     ]))
     expect(standIn.periodOnRelease).toHaveBeenCalledWith(expect.anything(),
-      { account: A, microUsd: 100_000, matterId: M1, paper: 'petition', period: 1 })
-    expect(standIn.spendOnRelease).toHaveBeenCalledWith(expect.anything(), A, JAN, 'petition', 100_000)
+      { account: A, microUsd: 100_000, matterId: M1, paper: 'petition', period: 1, atMs: NOW }, NOW)
+    expect(standIn.spendOnRelease).toHaveBeenCalledWith(expect.anything(), A, JAN, 'petition', 100_000, true)
     const calls = standIn.periodOnRelease.mock.calls.length
     expect(l.release(res).writes.size).toBe(0)
     expect(standIn.periodOnRelease.mock.calls.length).toBe(calls)
@@ -311,22 +351,32 @@ describe('ledger.ts counts the period and the advocate spend (PLAN3 3a, A3)', ()
     expect(standIn.spendOnRelease).not.toHaveBeenCalled()
   })
 
-  it('claimIk marks only the day used; an ik settle marks it too and touches no period or spendBy key', () => {
+  it('claimIk marks no day; an ik settle marks it once, a failed one never, and no period or spendBy key is touched', () => {
     const l = memoryLedger()
     const ik = l.claimIk(1_000)
-    expect(keysOf(ik.writes)).toEqual([`daysUsed:${JAN}:${A}`, `ikAccounts:${JAN}`, `ikSpend:${JAN}`,
-      'reservation:res-1', `usage:${JAN}:${A}`])
-    expect(standIn.markDayUsed).toHaveBeenCalledWith(expect.anything(), A, JAN, 'ik', NOW)
+    expect(keysOf(ik.writes)).toEqual([`ikAccounts:${JAN}`, `ikSpend:${JAN}`, 'reservation:res-1', `usage:${JAN}:${A}`])
+    expect(standIn.markDayUsed).not.toHaveBeenCalled()
     expect(standIn.periodOnClaim).not.toHaveBeenCalled()
     expect(standIn.spendOnClaim).not.toHaveBeenCalled()
 
     vi.clearAllMocks()
     const res = okReservation(ik.result as { ok: boolean; reservation?: Reservation })
+    expect(res.atMs).toBe(NOW)
     const settled = l.settle(res, 500)
     expect(keysOf(settled.writes)).toEqual([`daysUsed:${JAN}:${A}`, `ikAccounts:${JAN}`, `ikSpend:${JAN}`,
       'reservation:res-1', `usage:${JAN}:${A}`])
     expect(standIn.markDayUsed).toHaveBeenCalledWith(expect.anything(), A, JAN, 'ik', NOW)
     expect(standIn.periodOnSettle).not.toHaveBeenCalled()
     expect(standIn.spendOnSettle).not.toHaveBeenCalled()
+
+    // A failed Indian Kanoon call is not a day of use; a release never marks one either.
+    vi.clearAllMocks()
+    const second = l.claimIk(1_000)
+    expect(standIn.markDayUsed).not.toHaveBeenCalled()
+    const secondRes = okReservation(second.result as { ok: boolean; reservation?: Reservation })
+    l.settle(secondRes, 500, 'failed')
+    expect(standIn.markDayUsed).not.toHaveBeenCalled()
+    l.release(secondRes)
+    expect(standIn.markDayUsed).not.toHaveBeenCalled()
   })
 })

@@ -296,7 +296,8 @@ describe('ledger state logic', () => {
           const x = build()
           if (!x.l.data.has(key)) continue
           // The counting keys only count (ledger.period.test.ts): a damaged one never stops a claim.
-          if (/^(period|periodHist|periodPlan|spendBy|spendSplit|daysUsed):/.test(key)) continue
+          // PLAN3 3b: with the rule off the advocate's plan and the cap keys only count too (dry run).
+          if (/^(period|periodHist|periodPlan|advPlan|spendBy|spendSplit|daysUsed|paperCost|throttle|limitHits):/.test(key)) continue
           x.l.data.set(key, JSON.stringify(bad))
           const before = x.l.snapshot()
           const op = ops(x)[opIndex] as LedgerOp
@@ -448,7 +449,9 @@ describe('ledger state logic', () => {
   })
 
   it('deterministic: same values and op give the same result and writes', () => {
-    const op: LedgerOp = { op: 'claim', account: A, month: JAN, need: draft(M1), limits, reservationId: 'res-x' }
+    // The clock is part of the op (M13): the claim time is stored on the reservation and in the cap keys (3b).
+    const op: LedgerOp = { op: 'claim', account: A, month: JAN, need: draft(M1), limits, reservationId: 'res-x',
+      nowMs: Date.UTC(2030, 0, 15) }
     const a = applyLedgerOp(new Map(), op)
     const b = applyLedgerOp(new Map(), op)
     expect(JSON.stringify(a.result)).toBe(JSON.stringify(b.result))

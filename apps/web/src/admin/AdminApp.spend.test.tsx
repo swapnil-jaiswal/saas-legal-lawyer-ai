@@ -9,7 +9,7 @@ import type { AdminErrorsResponse } from '@arzi/core/apiAdminLater';
 import type { AdminSpendResponse, PeriodPlan, PeriodView } from '@arzi/core/period';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdminLaterClient } from '../contractAdminLater';
-import { AdminApp } from './AdminApp';
+import { AdminApp, periodNoteLines } from './AdminApp';
 
 vi.mock('./SpendTable', async () => {
   const React = await import('react');
@@ -126,9 +126,13 @@ describe('AdminApp: Spending section', () => {
       rows: [{
         email: EMAIL, spentMicroUsd: 1_500_000, calls: 5, drafts: 2,
         daysSince: 7, daysUsed: 2, reached: null, allowanceSpentMicroUsd: 900_000,
+        allowanceMicroUsd: 25_000_000, averageMicroUsd: 450_000,
       }],
-      allowanceMicroUsd: 25_000_000,
-      papers: [{ name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 2, allowanceSpentMicroUsd: 1_200_000 }],
+      papers: [{
+        name: 'Writ petition', calls: 4, spentMicroUsd: 1_200_000, drafts: 2, allowanceSpentMicroUsd: 1_200_000,
+        drafting: true,
+      }],
+      heading: false,
     });
     const chart = screen.getByTestId('spend-chart');
     expect(JSON.parse(chart.textContent ?? '')).toEqual({
@@ -157,6 +161,15 @@ describe('AdminApp: Spending section', () => {
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(3));
   });
 
+  it('passes its now prop to the table mapping so Days is reached at the period endsMs', async () => {
+    const spend = vi.fn((): Promise<AdminCall<AdminSpendResponse>> => ok(SPEND));
+    render(<AdminApp client={makeClient()} now={() => PERIOD.endsMs} onSignOut={vi.fn()} laterClient={makeLater(spend)} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show' }));
+    const table = await screen.findByTestId('spend-table');
+    const props = JSON.parse(table.textContent ?? '') as { rows: { reached: string | null }[] };
+    expect(props.rows[0]?.reached).toBe('Days');
+  });
+
   it('shows the empty state and no table or chart when there is nothing to show', async () => {
     const spend = vi.fn((): Promise<AdminCall<AdminSpendResponse>> => ok(EMPTY_SPEND));
     render(<AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater(spend)} />);
@@ -164,6 +177,18 @@ describe('AdminApp: Spending section', () => {
     expect(await screen.findByText('No spending recorded this month.')).toBeInTheDocument();
     expect(screen.queryByTestId('spend-table')).toBeNull();
     expect(screen.queryByTestId('spend-chart')).toBeNull();
+  });
+
+  it('shows only the chart for money not split by day, never the empty table text beside it', async () => {
+    const unsplit: AdminSpendResponse = { ...EMPTY_SPEND, notSplitMicroUsd: 1_500_000 };
+    const spend = vi.fn((): Promise<AdminCall<AdminSpendResponse>> => ok(unsplit));
+    render(<AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater(spend)} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show' }));
+    const chart = await screen.findByTestId('spend-chart');
+    expect(JSON.parse(chart.textContent ?? '')).toEqual({ days: [], notByDayMicroUsd: 1_500_000 });
+    expect(screen.queryByTestId('spend-table')).toBeNull();
+    expect(screen.queryByText('No spending recorded this month.')).toBeNull();
+    expect(screen.queryByText('Nothing has been spent yet.')).toBeNull();
   });
 
   it('a failed read shows inside the section, keeps the rest of the page and never signs out; Try again reads it', async () => {
@@ -178,7 +203,9 @@ describe('AdminApp: Spending section', () => {
     await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: 'Show' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The change did not go through. Try again.');
+    // A refused spend read never says a change failed: it says the figures could not be read.
+    expect(await screen.findByRole('alert')).toHaveTextContent('The spending figures could not be read. Try again.');
+    expect(screen.queryByText('The change did not go through.')).toBeNull();
     expect(screen.getByText('$3.00 of $20.00 this month')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Errors' })).toBeInTheDocument();
     expect(onSignOut).not.toHaveBeenCalled();
@@ -213,5 +240,63 @@ describe('AdminApp: Spending section', () => {
     expect(await screen.findByRole('heading', { name: 'Errors' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Spending' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show' })).toBeNull();
+  });
+});
+
+describe('AdminApp: Spending limits reached and period notes', () => {
+  it('shows a limit reached row with the advocate, plain limit name, count and India time when the rule is on', async () => {
+    const withHits: AdminSpendResponse = {
+      ...SPEND,
+      ruleOn: true,
+      limitHits: [{ email: EMAIL, limit: 'hour_dollars', count: 3, lastMs: Date.UTC(2030, 0, 14, 10, 0), dry: false }],
+    };
+    const spend = vi.fn((): Promise<AdminCall<AdminSpendResponse>> => ok(withHits));
+    render(<AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater(spend)} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show' }));
+    await screen.findByTestId('spend-table');
+    expect(screen.getByRole('heading', { name: 'Limits reached' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: EMAIL })).toBeInTheDocument();
+    expect(screen.getByText('Dollars in one hour')).toBeInTheDocument();
+    expect(screen.getByText('Stopped')).toBeInTheDocument();
+    expect(screen.queryByText('Would have stopped')).toBeNull();
+    expect(screen.queryByText('Only a trial count: nobody was stopped.')).toBeNull();
+  });
+
+  it('when the rule is off a hit reads Would have stopped with the trial line, and no hits is one plain line', async () => {
+    const off: AdminSpendResponse = {
+      ...SPEND,
+      ruleOn: false,
+      limitHits: [{ email: EMAIL, limit: 'period_drafts', count: 2, lastMs: Date.UTC(2030, 0, 14, 10, 0), dry: true }],
+    };
+    const spend = vi.fn((): Promise<AdminCall<AdminSpendResponse>> => ok(off));
+    const { unmount } = render(
+      <AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater(spend)} />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Show' }));
+    await screen.findByTestId('spend-table');
+    expect(screen.getByText('Drafts of the allowance')).toBeInTheDocument();
+    expect(screen.getByText('Would have stopped')).toBeInTheDocument();
+    expect(screen.getByText('Only a trial count: nobody was stopped.')).toBeInTheDocument();
+    unmount();
+
+    const spendEmpty = vi.fn((): Promise<AdminCall<AdminSpendResponse>> => ok({ ...SPEND, ruleOn: true }));
+    render(<AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater(spendEmpty)} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show' }));
+    await screen.findByTestId('spend-table');
+    expect(screen.getByText('No limit has been reached.')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'By advocate and limit' })).toBeNull();
+  });
+
+  it('shows the period number and carries renewedBy and historyCount only when they are in the answer', () => {
+    const plain = periodNoteLines(SPEND);
+    expect(plain).toEqual([`${EMAIL}: Period 1.`]);
+    const rich: AdminSpendResponse = {
+      ...SPEND,
+      periods: [{
+        ...SPEND.periods[0]!,
+        period: { ...PERIOD, renewedBy: 'auto', historyCount: 2 } as PeriodView,
+      }],
+    };
+    expect(periodNoteLines(rich)).toEqual([`${EMAIL}: Period 1. Renewed by: auto. Past periods: 2.`]);
   });
 });

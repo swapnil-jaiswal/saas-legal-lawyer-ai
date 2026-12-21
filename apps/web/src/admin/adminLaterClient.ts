@@ -11,6 +11,13 @@ import type {
 } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
 import type { AdminSpendResponse } from '@arzi/core/period';
+import {
+  isPeriodViewOrNull, isPlanPart, isRequestState, parseActResponse, parseMoreRequestsResponse,
+  parsePeriodHistoryResponse,
+} from '@arzi/core/limits';
+import type {
+  AdminCapsPath, AdminCapsRequests, AdminCapsResponses,
+} from '@arzi/core/limits';
 import type { AdminCall, AdminClientDeps } from '../contractAdmin';
 import type { AdminLaterClient, CreateAdminLaterClient } from '../contractAdminLater';
 
@@ -54,7 +61,7 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
 
   // goneCallsOnGone is false for the 'spend' read (PLAN3 A9): a relay without that path answers 404, and that must
   // fail the reading only, never end the admin's session or close the page.
-  const call = async <T>(path: AdminLaterPath, body: unknown, goneCallsOnGone = true): Promise<AdminCall<T>> => {
+  const call = async <T>(path: AdminLaterPath | AdminCapsPath, body: unknown, goneCallsOnGone = true): Promise<AdminCall<T>> => {
     let token: string | null;
     try {
       token = d.getToken();
@@ -89,9 +96,24 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     return readAnswer<T>(response);
   };
 
+  // PLAN3 3a: the six caps paths. A 404 answers gone without calling onGone (an older relay stays signed in and the
+  // part does not show). Each answer is checked with its limits.ts parser; a null parser is "could not be read".
+  const isResetCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  const callCaps = async <P extends AdminCapsPath>(
+    path: P, body: AdminCapsRequests[P], parse: (raw: unknown) => AdminCapsResponses[P] | null,
+  ): Promise<AdminCall<AdminCapsResponses[P]>> => {
+    const answer = await call<unknown>(path, body, false);
+    if (!answer.ok) return answer;
+    const value = parse(answer.value);
+    // The relay answered, so the relay WAS reached: its answer could not be read. A 503 with upstream_error is the
+    // retry-safe shape the drawer already knows (same id kept, safe to repeat), and actFailure words it as unreadable.
+    if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
+    return { ok: true, value };
+  };
+
   // The 'spend' read is declared optionally on the later client by its contract owner; built here as a plain
   // property so this module typechecks until that declaration lands.
-  const built = {
+  const built: AdminLaterClient = {
     refusals: (req: AdminRefusalsRequest) => call<AdminRefusalsResponse>('refusals', req),
     errors: () => call<AdminErrorsResponse>('errors', {}),
     setOverride: (req: AdminSetOverrideRequest) => call<AdminSetOverrideResponse>('set-override', req),
@@ -100,6 +122,12 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     pauseAll: (req: AdminPauseAllRequest) => call<AdminPauseAllResponse>('pause-all', req),
     setNote: (req: AdminSetNoteRequest) => call<AdminSetNoteResponse>('set-note', req),
     spend: () => call<AdminSpendResponse>('spend', {}, false),
+    renewPeriod: (req) => callCaps('renew-period', req, (raw) => parseActResponse(raw, isPeriodViewOrNull)),
+    setAdvocatePlan: (req) => callCaps('set-advocate-plan', req, (raw) => parseActResponse(raw, isPlanPart)),
+    periodHistory: (req) => callCaps('period-history', req, parsePeriodHistoryResponse),
+    moreRequests: () => callCaps('more-requests', {}, parseMoreRequestsResponse),
+    closeRequest: (req) => callCaps('close-request', req, (raw) => parseActResponse(raw, isRequestState)),
+    resetCounter: (req) => callCaps('reset-counter', req, (raw) => parseActResponse(raw, isResetCount)),
   };
   return built;
 };

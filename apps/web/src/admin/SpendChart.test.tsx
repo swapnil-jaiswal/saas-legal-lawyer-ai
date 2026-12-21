@@ -86,6 +86,14 @@ describe('SpendChart', () => {
     expect(empty.container.textContent ?? '').not.toContain('NaN');
   });
 
+  it('shows only the not counted line when there are no days but money is not split by day', () => {
+    renderChart([], 1_500_000);
+    expect(screen.getByText('Not counted by day: $1.50.')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing has been spent yet.')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('keeps small bars at least 1 px tall next to one very high day', () => {
     const days = makeDays(31, MARCH_2026, (index) => (index === 10 ? 900_000_000_000 : 10_000));
     const { container } = renderChart(days);

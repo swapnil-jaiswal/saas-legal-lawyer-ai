@@ -11,6 +11,7 @@ import type { UiLang } from '../signaturesNext'
 import { describeRefs, unreadRefs } from './pageText'
 import { passageIsOnPage, quoteIsOnPage, quoteLengthFits } from './quoteCheck'
 import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
+import { parseReadingStopped } from '../limits'
 import type {
   CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
   ReadingResult, ReadingTask, SanitizeReadingsFn, ReadingRecord,
@@ -430,6 +431,10 @@ const sanitizeResult = (raw: unknown): ReadingResult | null => {
   const result: ReadingResult = { task, question, points, notFound, unread: unread ?? [], lookedAt }
   // An answer cut at the output limit keeps its plain line: the flag is saved beside the fixed fields of a result.
   if (field(raw, 'incomplete') === true) (result as ReadingResult & { incomplete?: boolean }).incomplete = true
+  // PLAN3 3b/3c: a reading stopped at a limit keeps where it stopped and the time it gave, so the kept parts and
+  // Go on survive the draft being saved and read back; a damaged stop is dropped, never guessed.
+  const stopped = parseReadingStopped(field(raw, 'stopped'))
+  if (stopped !== null) Object.assign(result, { stopped })
   return result
 }
 

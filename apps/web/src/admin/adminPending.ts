@@ -36,6 +36,37 @@ export const createPendingStore = (): PendingStore => {
   };
 };
 
+/** A renewal sent for one advocate whose answer is not known yet: on its way, or lost. */
+export interface OpenRenewal {
+  /** The change itself (renewKey). */
+  key: string;
+  id: string;
+  /** The number of the allowance the page showed at the first try. Every repeat under this id carries the same one. */
+  seenN: number;
+  inFlight: boolean;
+}
+
+/** Shown when another renewal is asked for while an earlier one had no answer: the period on screen was read again. */
+export const RENEWAL_CHECK_TEXT = 'The last renewal may have gone through. The allowance shown here was just read again: '
+  + 'check it, and renew only if it is still needed.';
+
+const openRenewalMaps = new WeakMap<PendingStore, Map<string, OpenRenewal>>();
+
+/** The unanswered renewals by advocate, one at most for each. The requests list and the drawer share them, and unlike
+ *  the store's ids they outlive a Refresh, so one renewal never goes out under two ids. */
+export const openRenewals = (store: PendingStore): Map<string, OpenRenewal> => {
+  const found = openRenewalMaps.get(store);
+  if (found !== undefined) return found;
+  const created = new Map<string, OpenRenewal>();
+  openRenewalMaps.set(store, created);
+  return created;
+};
+
+/** One renewal by its values. A plain renewal carries none, wherever on the page it was asked for. */
+export const renewKey = (email: string, plan: { microUsd: number; drafts: number; days: number } | null,
+  keep: boolean): string =>
+  `renew|${email}|${plan === null ? 'stored' : `${plan.microUsd}|${plan.drafts}|${plan.days}`}|${keep ? 'keep' : 'once'}`;
+
 export const giveKey = (email: string, kind: BonusKind, amount: number): string =>
   `give|${email}|${kind}|${String(amount)}`;
 

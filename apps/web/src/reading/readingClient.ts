@@ -10,11 +10,13 @@
 import type { MaskMap } from '@arzi/core/masking'
 import { findUnmasked, maskDeep } from '@arzi/core/masking'
 import type { ReadingRequest, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
+import { parseLimitReached } from '@arzi/core/limits'
+import type { LimitStop, ReadingStopped } from '@arzi/core/limits'
 import type { MaskedPage, PlaceRef, ReadDocument, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
 import { MAX_FOCUS_CHARS, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import { maskDocument, maskQuestion, pickPartForQuestion, planParts } from '@arzi/core/reading/docMask'
 import { checkPoints, parseReadingOutput, readingOutputState } from '@arzi/core/reading/readingResult'
-import type { RunReading, RunReadingOutcome } from '../contractReading'
+import type { ReadingTransport, RunReadingArgs, RunReadingOutcome } from '../contractReading'
 import { maskFocus } from './focusMask'
 
 // The wire name of each task. A follow-up has its own task, and a join is never a task of its own from the caller.
@@ -76,7 +78,91 @@ const followUpsOf = (body: unknown): { used: number; limit: number } => {
   return isRecord(counter) ? { used: whole(counter['used']), limit: whole(counter['limit']) } : { used: 0, limit: 0 }
 }
 
-export const runReading: RunReading = async (args, deps) => {
+// A reading stopped by a limit keeps its part replies for Go on, under the same docId: only the missing parts are sent
+// and the join uses every part reply already read. The kept parts belong to one owner (the reading hook instance or,
+// for a direct caller, the map object of that masking) and carry the signature of the document, masking, purpose,
+// reference, focus and account they were read under: a different run never reuses them.
+type PendingReading = { task: 'summary' | 'review'; outputs: unknown[]; partsDone: number; of: number;
+  signature: string }
+export interface ReadingPendingStore {
+  pending: Map<string, PendingReading>
+  running: Map<string, Promise<RunReadingOutcome>>
+}
+export const createReadingPendingStore = (): ReadingPendingStore => ({ pending: new Map(), running: new Map() })
+// Direct callers without a store keep their parts only for the lifetime of the mask map they were masked with.
+const defaultStores = new WeakMap<MaskMap, ReadingPendingStore>()
+const storeFor = (map: MaskMap, store: ReadingPendingStore | undefined): ReadingPendingStore => {
+  if (store !== undefined) return store
+  const found = defaultStores.get(map)
+  if (found !== undefined) return found
+  const created = createReadingPendingStore()
+  defaultStores.set(map, created)
+  return created
+}
+
+// A short non-reversible fingerprint: kept state compares runs without keeping any page or name text.
+const hashText = (text: string): string => {
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b9
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    h1 = Math.imul(h1 ^ code, 16777619)
+    h2 = (Math.imul(h2 ^ code, 2246822519) + code) >>> 0
+  }
+  return `${(h1 >>> 0).toString(16)}.${h2.toString(16)}.${text.length}`
+}
+const docFingerprint = (doc: ReadDocument | null | undefined): string => {
+  if (!isRecord(doc) || !Array.isArray(doc.pages)) return 'none'
+  return doc.pages.map((page) => {
+    const ref = isRecord(page) && isRecord(page.ref) ? `${String(page.ref.kind)}:${String(page.ref.n)}` : '?'
+    const status = isRecord(page) && typeof page.status === 'string' ? page.status : '?'
+    const text = isRecord(page) && typeof page.text === 'string' ? hashText(page.text) : '?'
+    return `${ref}:${status}:${text}`
+  }).join(',')
+}
+const runFingerprint = (task: string, doc: ReadDocument, refDoc: ReadDocument | null | undefined, map: MaskMap,
+  docHidden: readonly string[], maskedFocus: string | null, account: string, referencePages: readonly MaskedPage[],
+  language: string):
+  string => {
+  const mapSig = map.entries.map((entry) => `${hashText(String(entry.original))}:${entry.token}:${entry.hidden === true}`)
+    .join(',')
+  const refSig = referencePages.map((page) => `${page.ref.kind}:${page.ref.n}:${hashText(page.text)}`).join(',')
+  return hashText(JSON.stringify([task, docFingerprint(doc), docFingerprint(refDoc), mapSig,
+    docHidden.map(hashText).join(','), maskedFocus === null ? null : hashText(maskedFocus), hashText(account), refSig, language]))
+}
+
+// The refusal body that may hold a limit_reached answer: a transport may carry it beside the failure, or the failure
+// itself may be the body. Anything damaged or absent reads as null, so the refusal is handled as before.
+const stopOf = (reply: unknown): LimitStop | null => {
+  if (!isRecord(reply)) return null
+  if (isRecord(reply['body'])) return parseLimitReached(reply['body'])
+  if (isRecord(reply['error'])) return parseLimitReached(reply)
+  if (reply['code'] === 'limit_reached') {
+    return parseLimitReached({ error: { code: 'limit_reached' }, limit: reply['limit'], untilMs: reply['untilMs'] })
+  }
+  return null
+}
+
+export type RunReadingDeps = { transport: ReadingTransport;
+  approve(pages: MaskedPage[], reference?: MaskedPage[]): Promise<boolean>
+  pending?: ReadingPendingStore; account?: string }
+export const runReading = (args: RunReadingArgs, deps: RunReadingDeps): Promise<RunReadingOutcome> => {
+  const store = storeFor(args.map, deps.pending)
+  const key = `${args.docId}:${args.task}`
+  const running = store.running.get(key)
+  if (running !== undefined) return running
+  const run = runReadingNow(args, deps, store)
+  store.running.set(key, run)
+  const cleanup = (): void => {
+    if (store.running.get(key) === run) store.running.delete(key)
+  }
+  run.then(cleanup, cleanup)
+  return run
+}
+
+const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
+  store: ReadingPendingStore): Promise<RunReadingOutcome> => {
+  const extra = deps
   const { task, docId, doc, question } = args
   // A map with no list of entries cannot hide anything, so it is read as an empty one and the guard below decides.
   const map: MaskMap = args.map !== null && args.map !== undefined && Array.isArray(args.map.entries)
@@ -197,7 +283,7 @@ export const runReading: RunReading = async (args, deps) => {
   let followUps = { used: 0, limit: 0 }
 
   const once = async (body: ReadingRequest): Promise<{ ok: true; output: unknown; truncated: boolean }
-    | { ok: false; outcome: RunReadingOutcome; cut?: boolean }> => {
+    | { ok: false; outcome: RunReadingOutcome; cut?: boolean; stop?: LimitStop }> => {
     let reply: Awaited<ReturnType<typeof deps.transport.post>>
     try {
       reply = await deps.transport.post(body)
@@ -208,6 +294,14 @@ export const runReading: RunReading = async (args, deps) => {
     if (reply.ok !== true) {
       const code = typeof reply.code === 'string' ? reply.code : 'internal'
       const message = typeof reply.message === 'string' ? reply.message : ''
+      const stop = stopOf(reply)
+      if (stop !== null) {
+        // The stop rides on the refusal itself so the first part or a follow-up refused by a limit can name the limit
+        // and its time; the hook reads it and shows the proper sentence, never the bare code.
+        const outcome: RunReadingOutcome = { ok: false, stage: 'refused', code, message }
+        Object.assign(outcome, { stop })
+        return { ok: false, outcome, stop }
+      }
       return { ok: false, outcome: { ok: false, stage: 'refused', code, message } }
     }
     followUps = followUpsOf(reply.body)
@@ -227,7 +321,7 @@ export const runReading: RunReading = async (args, deps) => {
   const language = args.language === 'hi' ? { language: 'hi' as const } : {}
 
   // A summary or a review sends every part in page order and then one join; a follow-up sends the one part it picked.
-  const collect = async (): Promise<{ ok: true; output: unknown; truncated: boolean }
+  const collect = async (): Promise<{ ok: true; output: unknown; truncated: boolean; stopped?: ReadingStopped }
     | { ok: false; outcome: RunReadingOutcome }> => {
     if (task === 'followup') {
       return once({
@@ -241,7 +335,18 @@ export const runReading: RunReading = async (args, deps) => {
       })
     }
     const reference = hasReference ? { reference: referencePages.map(wirePage) } : {}
-    for (let index = 0; index < parts.length; index += 1) {
+    const signature = runFingerprint(task, doc, refArg, masked.map, docHidden, maskedFocus,
+      extra.account ?? '', referencePages, args.language ?? 'en')
+    // Go on: a stopped reading keeps its part replies under the same docId, so only the missing parts go out. The kept
+    // parts are used only when the document, masking, purpose, reference, focus and account are the very same ones.
+    const savedEntry = store.pending.get(docId)
+    const saved = savedEntry !== undefined && savedEntry.signature === signature && savedEntry.task === task
+      && savedEntry.of === parts.length && savedEntry.partsDone > 0 && savedEntry.partsDone <= parts.length
+      && savedEntry.outputs.length === savedEntry.partsDone ? savedEntry : null
+    if (savedEntry !== undefined && saved === null) store.pending.delete(docId)
+    if (saved !== null) outputs.push(...saved.outputs)
+    const firstIndex = saved === null ? 0 : saved.partsDone
+    for (let index = firstIndex; index < parts.length; index += 1) {
       const sent = await once({
         task: WIRE[task],
         docId,
@@ -252,11 +357,27 @@ export const runReading: RunReading = async (args, deps) => {
         ...(task === 'summary' ? focusField : {}),
         ...language,
       })
+      // A limit refusal on one part keeps the parts already read: the result says where it stopped, and Go on sends
+      // only the missing parts with the same docId before the join.
+      if (!sent.ok && sent.stop !== undefined) {
+        const partsDone = outputs.length
+        // Nothing was kept: a real refusal, as before, so the advocate is told the limit stopped the reading and no
+        // empty reading is saved.
+        if (partsDone === 0) return sent
+        store.pending.set(docId, { task, outputs: [...outputs], partsDone, of: parts.length, signature })
+        const stopped: ReadingStopped = { ...sent.stop, partsDone, of: parts.length }
+        const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
+        return { ok: true, output: { points }, truncated: true, stopped }
+      }
       // What the earlier parts gave was read and counted: it stays in the result that is marked not complete, also when
       // the part cut at the output limit can no longer be read.
       if (!sent.ok && !(sent.cut === true && outputs.length > 0)) return sent
-      if (sent.ok) outputs.push(sent.output)
+      if (sent.ok) {
+        outputs.push(sent.output)
+        if (saved !== null) store.pending.set(docId, { ...saved, outputs: [...outputs], partsDone: outputs.length })
+      }
       if (!sent.ok || sent.truncated) {
+        if (sent.ok || sent.cut === true) store.pending.delete(docId)
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true }
       }
@@ -270,6 +391,7 @@ export const runReading: RunReading = async (args, deps) => {
       const effective = refMap ?? masked.map
       const forwarded = maskDeep(outputs, effective)
       if (holdsName(forwarded, effective)) {
+        store.pending.delete(docId)
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true }
       }
@@ -284,12 +406,23 @@ export const runReading: RunReading = async (args, deps) => {
         ...(task === 'summary' ? focusField : {}),
         ...language,
       })
+      if (!joined.ok && joined.stop !== undefined) {
+        // Every part was paid for. Keep them, and Go on then sends only the join with the same docId.
+        const partsDone = parts.length
+        store.pending.set(docId, { task, outputs: [...outputs], partsDone, of: parts.length, signature })
+        const stopped: ReadingStopped = { ...joined.stop, partsDone, of: parts.length }
+        const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
+        return { ok: true, output: { points }, truncated: true, stopped }
+      }
       if (!joined.ok && joined.cut === true) {
+        store.pending.delete(docId)
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true }
       }
+      if (joined.ok) store.pending.delete(docId)
       return joined
     }
+    store.pending.delete(docId)
     return { ok: true, output: outputs[0] ?? null, truncated: false }
   }
 
@@ -314,6 +447,9 @@ export const runReading: RunReading = async (args, deps) => {
   // The ORIGINAL second paper, never the masked one: the reference quote is checked against its own text.
   if (refOriginal !== null) checkArgs.refDoc = refOriginal
   const result = checkPoints(checkArgs)
+  if (answered.stopped !== undefined) {
+    return { ok: true, result: { ...result, incomplete: true, stopped: answered.stopped } as ReadingResult, followUps }
+  }
   if (!answered.truncated) return { ok: true, result, followUps }
   return { ok: true, result: { ...result, incomplete: true } as ReadingResult, followUps }
 }

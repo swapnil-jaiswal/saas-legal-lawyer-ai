@@ -222,7 +222,9 @@ describe('affidavit verification clauses', () => {
     expect(affidavitVerificationClause(paragraphs, (paragraph) => (paragraph.id === 'a' ? '1' : null))).toBeNull()
   })
 
-  it('reads the real paragraph labels of the document, including past a blank paragraph', () => {
+  it('reads the real paragraph labels of the document, with a blank paragraph taking no number', () => {
+    // Decision (gate-refs): a paragraph that does not print takes no label or number, so the printed paragraphs are
+    // numbered 1 and 2 and the verification clause names them exactly as the file prints them.
     const doc = buildWithRealLabels('stay', matter({
       stay_affidavit: sec('stay_affidavit', [
         ['sa1', 'Invented first paragraph.', 'personal_knowledge'],
@@ -232,7 +234,7 @@ describe('affidavit verification clauses', () => {
     }))
     const texts = verificationTexts(doc)
     expect(texts).toContain('I, the deponent above named, do hereby verify that the contents of paragraph 1 are true '
-      + 'to my personal knowledge and that the contents of paragraph 3 are true as per records.')
+      + 'to my personal knowledge and that the contents of paragraph 2 are true as per records.')
   })
 
   it('prints no verification when the closing section basis is missing or no slot names it', () => {

@@ -26,6 +26,9 @@ import { readingOutputState } from '@arzi/core/reading/readingResult'
 import { paperKeyOf } from '@arzi/core/period'
 import type { PaperKey } from '@arzi/core/period'
 import { usageSnapshot } from '@arzi/core/quota'
+import { reserveInputTokens, utf8Bytes } from '@arzi/core/reserve'
+import { messageFor } from '@arzi/core/messages'
+import type { LimitReachedBody } from '@arzi/core/limits'
 import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
 import type { CostMicroUsdFn, EstimateMaxCostFn } from '@arzi/core/signatures'
 import type { AnthropicCall, CallAnthropic, ModelConfig, PromptName, PromptRecord,
@@ -84,8 +87,6 @@ const MIN_JOIN_PARTS = 2
 const INPUT_OVERHEAD_TOKENS = 1_000
 
 type Json = Record<string, unknown>
-
-const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length
 
 const isObject = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -445,10 +446,17 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this
   // check a request larger than the configured ceiling would cost more than was reserved for it.
-  if (utf8Bytes(call.system) + utf8Bytes(call.user) + utf8Bytes(JSON.stringify(call.tool)) + INPUT_OVERHEAD_TOKENS
-    > maxInputTokens) {
+  const systemBytes = utf8Bytes(call.system)
+  const userBytes = utf8Bytes(call.user)
+  const toolBytes = utf8Bytes(JSON.stringify(call.tool))
+  if (systemBytes + userBytes + toolBytes + INPUT_OVERHEAD_TOKENS > maxInputTokens) {
     return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
   }
+  // T1 (PLAN3, not behind the rule switch: it only ever lowers a reserve): on BOTH configuration paths reserve on this
+  // request's measured bytes (the system text with any language record, the page text and the serialized tool) rather
+  // than the whole configured ceiling. The byte check above keeps the ceiling as the hard bound: the reserve is never
+  // above the ceiling and never below the bytes the call can bill.
+  maxInputTokens = reserveInputTokens({ systemBytes, userBytes, toolBytes, ceiling: maxInputTokens })
 
   // The bound covers the enforced input ceiling, the prompt's own output limit and the price of the chosen model.
   let maxCostMicroUsd: number
@@ -476,6 +484,12 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
   if (!claimed.ok) {
+    // PLAN3 3b: a cap stopped the claim; the 429 carries the limit and its end and never goes through fail().
+    if (claimed.reason === 'limit_reached') {
+      const body = { error: { code: 'limit_reached', message: messageFor('limit_reached') }, limit: claimed.stop.limit,
+        untilMs: claimed.stop.untilMs } satisfies LimitReachedBody
+      return deps.respond(429, body)
+    }
     // The owner paused drafting on the admin page: 503 service_paused with its own fixed words, and no model call.
     if (claimed.reason === 'service_paused') return fail(deps, 'service_paused', MESSAGES.servicePaused)
     // A used-up follow-up allowance is answered as a quota refusal with its own fixed text; the other two refusals
