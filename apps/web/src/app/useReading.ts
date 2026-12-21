@@ -24,7 +24,7 @@ import { READING_PATH } from '@arzi/core/apiReading'
 import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
 import type { IsoDateTime } from '@arzi/core/types'
 import type { ReadingTransport, RunReadingOutcome } from '../contractReading'
-import { runReading } from '../reading/readingClient'
+import { createReadingPendingStore, runReading } from '../reading/readingClient'
 import { maskFocus } from '../reading/focusMask'
 import { buildReadingDocx } from '../reading/readingDocx'
 import { readDocumentFile } from '../reading/pdfRead'
@@ -307,6 +307,38 @@ const asErrorBody = (body: unknown): ErrorBody | null => {
   return { error: { code, message: typeof message === 'string' ? message : '' } }
 }
 
+/** The pages of a document that will really be sent: read pages with a usable place and text. */
+const sendablePages = (doc: ReadDocument): number => {
+  if (!isRecord(doc) || !Array.isArray(doc.pages)) return 0
+  return doc.pages.filter((page) => {
+    if (!isRecord(page) || page['status'] !== 'read' || typeof page['text'] !== 'string') return false
+    const ref = page['ref']
+    if (!isRecord(ref)) return false
+    const n = ref['n']
+    return (ref['kind'] === 'page' || ref['kind'] === 'para') && typeof n === 'number' && Number.isInteger(n) && n >= 1
+  }).length
+}
+
+/** The account a sign-in token belongs to, without keeping the token: the payload's email or subject when readable. */
+const accountOf = (token: string | null): string => {
+  if (token === null || token === '') return ''
+  const parts = token.split('.')
+  if (parts.length !== 3) return token
+  try {
+    const base64 = parts[1]!.replace(/-/g, '+').replace(/_/g, '/')
+    const payload: unknown = JSON.parse(atob(base64))
+    if (isRecord(payload)) {
+      for (const key of ['email', 'sub', 'uid']) {
+        const value = payload[key]
+        if (typeof value === 'string' && value !== '') return value
+      }
+    }
+  } catch {
+    // A token the browser cannot read is still a different account from another token.
+  }
+  return token
+}
+
 /** The shape the relay promised for a reading; the model's own output is judged by parseReadingOutput later. */
 const isReadingResponse = (body: unknown): body is ReadingResponse => {
   if (!isRecord(body)) return false
@@ -381,15 +413,29 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const currentDoc = useRef<LiveReading | null>(null)
   // The last run of this sitting: the document it read, its id, and whether it failed. A retry of the same document
   // keeps the id, so the month is charged one unit for it.
-  const lastRun = useRef<{ doc: ReadDocument; id: string; failed: boolean } | null>(null)
+  const lastRun = useRef<{ doc: ReadDocument; id: string; failed: boolean; stopped?: boolean } | null>(null)
+  // The kept parts of stopped readings, owned by this hook: they die with it, and are dropped when the document,
+  // masking, account or purpose changes (the client compares all of them before reusing anything).
+  const pendingReadings = useRef(createReadingPendingStore())
   // The text each follow-up question left the browser as, kept for this sitting beside the result it belongs to.
   const sentAtAsk = useRef<Map<string, string>>(new Map())
 
   // A hook that goes away leaves nothing of its own in the shared state for the next screen.
   useEffect(() => () => {
+    pendingReadings.current.pending.clear()
+    pendingReadings.current.running.clear()
+    pendingCost.current = null
     sentAtAsk.current.clear()
     readingShared.reset()
   }, [])
+
+  // Closing the panel clears an unanswered cost question, so it can never be answered for a later document.
+  useEffect(() => {
+    if (!open) {
+      pendingCost.current = null
+      setCostNotice(null)
+    }
+  }, [open])
 
   // The sent text of every follow-up already on the draft: remembered exactly when asked in this sitting, and rebuilt
   // with the register and the words hidden for the document for a reading opened from the draft.
@@ -533,25 +579,24 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       }, ESTIMATE_TIMEOUT_MS)
     })
     const request: ReadingEstimateRequest = { pages, purpose }
-    const call = (async (): Promise<Response | null> => {
+    // The timer covers the whole call: the request, reading the answer body and parsing it.
+    const call = (async (): Promise<ReadingEstimateResponse | null> => {
       try {
-        return await fetchImpl(`${root}${READING_PATH}/estimate`, {
+        const response = await fetchImpl(`${root}${READING_PATH}/estimate`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify(request),
           signal: controller.signal,
         })
+        if (!response.ok) return null
+        const parsed = await readJson(response)
+        return parseReadingEstimateResponse(parsed)
       } catch {
         return null
       }
     })()
     try {
-      const response = await Promise.race([call, timeout])
-      if (response === null || !response.ok) return null
-      const parsed = await readJson(response)
-      return parseReadingEstimateResponse(parsed)
-    } catch {
-      return null
+      return await Promise.race([call, timeout])
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
@@ -639,10 +684,18 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     // started again on the same document, in the same sitting, with the same id: the retry of a document costs no
     // second unit, and the panel still holds the one document it read.
     const last = lastRun.current
-    const docId = last !== null && last.doc === args.doc && last.failed ? last.id : newUuid()
-    lastRun.current = { doc: args.doc, id: docId, failed: false }
+    const docId = last !== null && last.doc === args.doc && (last.failed || last.stopped === true)
+      ? last.id : newUuid()
+    if (last === null || last.doc !== args.doc) pendingReadings.current.pending.clear()
+    lastRun.current = { doc: args.doc, id: docId, failed: false, stopped: false }
     const docHidden = [...args.docHidden]
     const map = maskMapRef.current
+    let token: string | null = null
+    try {
+      token = getIdToken()
+    } catch {
+      token = null
+    }
     void runReading({
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(reference === undefined ? {} : { refDoc: reference }),
@@ -653,6 +706,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // The advocate approved exactly these pages in the panel before onRun was called, both papers under the one
       // tick; nothing else is asked. Approve receives both page sets when there is a second paper.
       approve: async (): Promise<boolean> => true,
+      pending: pendingReadings.current,
+      account: accountOf(token),
     }).then((outcome) => {
       if (!outcome.ok) {
         if (registerMovedNow(outcome)) {
@@ -672,6 +727,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         return
       }
       readingShared.update({ failed: false, retryDoc: null })
+      if (outcome.result.stopped !== undefined && lastRun.current !== null) {
+        lastRun.current = { ...lastRun.current, failed: false, stopped: true }
+      }
       // The second paper stays in memory beside the first for this sitting only; the record never holds it.
       currentDoc.current = { id: docId, doc: args.doc, docHidden, approved,
         ...(reference === undefined ? {} : { refDoc: reference }) }
@@ -709,15 +767,19 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
     refDoc?: ReadDocument; focus?: string }): void => {
-    if (busyRef.current || pendingCost.current !== null) return
-    // A document that was already counted may be tried again after a fault, also on the last unit of the month.
-    const again = lastRun.current !== null && lastRun.current.doc === args.doc && lastRun.current.failed
+    if (busyRef.current) return
+    // A new request replaces any unanswered cost question: the old notice can never be answered for this document.
+    pendingCost.current = null
+    setCostNotice(null)
+    // A document that was already counted may be tried again after a fault or a limit stop, also on the last unit.
+    const again = lastRun.current !== null && lastRun.current.doc === args.doc
+      && (lastRun.current.failed || lastRun.current.stopped === true)
     if (!again && monthUsedUp(readingShared.get())) {
       setFault(null)
       setNoticeKey(RUN_MONTH_USED_UP)
       return
     }
-    const pages = Array.isArray(args.doc.pages) ? args.doc.pages.length : 0
+    const pages = sendablePages(args.doc)
     if (!needsCostNotice(pages)) {
       sendRun(args)
       return

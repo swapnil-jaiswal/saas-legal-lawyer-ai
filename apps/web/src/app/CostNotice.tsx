@@ -161,7 +161,7 @@ const CostNoticeDialog: FC<DialogProps> = ({
         </h2>
         <p className="cost-notice__file">{fileName}</p>
         <p className="cost-notice__line">
-          {estimate !== null
+          {estimate !== null && left !== null
             ? `Reading it will use about ${estimate} of your ${leftText} left.`
             : 'Reading it will use a larger part of your allowance.'}
         </p>
