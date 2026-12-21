@@ -133,7 +133,7 @@ describe('PeriodCard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Renew' }));
     expect(onRenew).toHaveBeenCalledTimes(1);
-    expect(onRenew).toHaveBeenCalledWith(PLAN, false);
+    expect(onRenew).toHaveBeenCalledWith(null, false);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -142,7 +142,7 @@ describe('PeriodCard', () => {
     render(<PeriodCard {...baseProps({ onRenew, autoRenew: true })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Renew' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Renew' }));
-    expect(onRenew).toHaveBeenCalledWith(PLAN, false);
+    expect(onRenew).toHaveBeenCalledWith(null, false);
   });
 
   it('closes the fields after a renewal that went through and keeps them with what was typed after a failure', async () => {

@@ -70,13 +70,6 @@ const capsValuesOf = (plan: PeriodPlan | null): CapsValues => ({
 const capsOwnOf = (values: CapsValues): CapsKey[] =>
   (Object.keys(PERIOD_CAPS_DEFAULTS) as CapsKey[]).filter((key) => values[key] !== PERIOD_CAPS_DEFAULTS[key]);
 
-/** The card's plan: the three allowance fields, from the period in force or the defaults. */
-const cardPlanOf = (plan: PeriodPlan | null): CardPlan => ({
-  microUsd: plan?.microUsd ?? PERIOD_DEFAULTS.microUsd,
-  drafts: plan?.drafts ?? PERIOD_DEFAULTS.drafts,
-  days: plan?.days ?? PERIOD_DEFAULTS.days,
-});
-
 /** The card's period from the spend answer's PeriodView; only a cap ending (dollars, drafts, days) is shown. */
 const periodInfoOf = (entry: AdvocatePeriod | null): PeriodInfo | null => {
   const period = entry?.period;
@@ -115,7 +108,22 @@ const RESET_NAMES: Readonly<Record<ResetCounterKind, string>> = {
   hour_dollars: 'Dollars in one hour',
   day_dollars: 'Dollars in one day',
   day_drafts: 'Drafts in one day',
-  paper_dollars: 'Dollars for one document',
+  paper_dollars: 'Dollars on one document',
+};
+
+const ID_ERROR = 'This browser cannot generate a safe request id. Use a current browser and try again.';
+
+const CAPS_KEYS: readonly CapsKey[] = [
+  'perDocumentMicroUsd', 'perHourMicroUsd', 'perDayMicroUsd', 'draftsPerDay', 'autoRenew',
+];
+
+const capsPartOf = (part: Partial<PeriodPlan>): Partial<CapsValues> => {
+  const out: Partial<CapsValues> = {};
+  for (const key of CAPS_KEYS) {
+    const value = part[key];
+    if (value !== undefined) (out as Record<string, unknown>)[key] = value;
+  }
+  return out;
 };
 
 /** The four counters the relay lets an admin set back to zero, with the PLAN3 limit names. Usage is not in hand. */
@@ -170,6 +178,12 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const [spendLoading, setSpendLoading] = useState(false);
   const spendSeq = useRef(0);
   const hasSpend = spendReadOf(laterClient) !== undefined;
+  // M4: the advocate's own plan values from the last set-advocate-plan answer (its `after`), overlaid on the running
+  // period's snapshot until another advocate is shown.
+  const [ownCaps, setOwnCaps] = useState<{ email: string; values: Partial<PeriodPlan> } | null>(null);
+  // The id of a renewal whose answer was lost, kept here as well as in the pending store so a Refresh (which clears
+  // the store) still retries that same change under that same id instead of minting a new one.
+  const renewPendingRef = useRef<{ key: string; id: string } | null>(null);
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -205,8 +219,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setTyped('');
     setRemoveFailure(null);
     setRemoveResult(null);
+    setOwnCaps(null);
     pendingGrantRef.current = null;
     pendingRemoveRef.current = null;
+    renewPendingRef.current = null;
   }, [email]);
 
   const shownEmail = useRef(email);
@@ -218,7 +234,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const seq = laterSeq.current;
     setLaterError(null);
     const answer = await laterClient.refusals({ email: target });
-    if (seq !== laterSeq.current) return;
+    if (seq !== laterSeq.current || target !== shownEmail.current) return;
     if (answer.ok) {
       setLater({ email: target, view: answer.value });
       return;
@@ -244,12 +260,17 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const loadSpend = useCallback(async (target: string): Promise<void> => {
     const read = spendReadOf(laterClient);
     if (read === undefined) return;
+    // A stale target's answer changes nothing here and never bumps the shown advocate's read sequence.
+    if (target !== shownEmail.current) {
+      await read();
+      return;
+    }
     spendSeq.current += 1;
     const seq = spendSeq.current;
     setSpendLoading(true);
     setSpendError(null);
     const answer = await read();
-    if (seq !== spendSeq.current) return;
+    if (seq !== spendSeq.current || target !== shownEmail.current) return;
     setSpendLoading(false);
     if (answer.ok) {
       setSpend({ email: target, entry: advocatePeriodOf(answer.value, target) });
@@ -325,7 +346,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setHistoryBusy(true);
     setHistoryError(null);
     const answer = await laterClient.periodHistory({ email: target });
-    if (seq !== historySeq.current) return;
+    if (seq !== historySeq.current || target !== shownEmail.current) return;
     setHistoryBusy(false);
     if (answer.ok) {
       setHistoryGone(false);
@@ -351,77 +372,128 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     void loadHistory(email);
   }, [email, laterClient, loadHistory]);
 
-  const renewCard = useCallback((plan: CardPlan, keep: boolean): void => {
+  const renewCard = useCallback((plan: CardPlan | null, keep: boolean): void => {
     if (email === '' || laterClient?.renewPeriod === undefined || renewBusyRef.current) return;
-    const key = `renew|${email}|${plan.microUsd}|${plan.drafts}|${plan.days}|${keep ? 'keep' : 'once'}`;
-    if (pending.get(key) !== null) {
+    const target = email;
+    const planKey = plan === null ? 'stored' : `${plan.microUsd}|${plan.drafts}|${plan.days}`;
+    const key = `renew|${target}|${planKey}|${keep ? 'keep' : 'once'}`;
+    const stored = pending.get(key);
+    const remembered = renewPendingRef.current !== null && renewPendingRef.current.key === key
+      ? renewPendingRef.current.id : null;
+    if (stored !== null && remembered === null) {
       setRenewError(PENDING_CHANGE_TEXT);
       return;
     }
-    const id = newId();
+    let id: string;
+    const retried = remembered !== null;
+    if (retried) {
+      id = remembered;
+    } else {
+      try {
+        id = newId();
+      } catch {
+        setRenewError(ID_ERROR);
+        return;
+      }
+    }
     pending.keep(key, id);
+    renewPendingRef.current = { key, id };
     renewBusyRef.current = true;
     setRenewBusy(true);
     setRenewError(null);
     void (async () => {
       const answer = await laterClient.renewPeriod!({
-        email, idempotencyId: id,
-        plan: { microUsd: plan.microUsd, drafts: plan.drafts, days: plan.days },
+        email: target, idempotencyId: id,
+        ...(plan === null ? {} : { plan: { microUsd: plan.microUsd, drafts: plan.drafts, days: plan.days } }),
         ...(keep ? { save: true as const } : {}),
       });
-      renewBusyRef.current = false;
-      setRenewBusy(false);
+      const current = target === shownEmail.current;
+      if (current) {
+        renewBusyRef.current = false;
+        setRenewBusy(false);
+      }
       if (answer.ok) {
         pending.settle(key);
-        if (email !== '') {
-          void loadSpend(email);
-          void loadHistory(email);
+        if (renewPendingRef.current?.key === key) renewPendingRef.current = null;
+        if (current) {
+          if (retried) {
+            // The retry's own answer carries the new period; show it without another spend read.
+            const after = answer.value.after;
+            if (after !== null) {
+              setSpend((prev) => (prev !== null && prev.email === target && prev.entry !== null
+                ? { email: target, entry: { ...prev.entry, period: after } }
+                : prev));
+            }
+            void loadHistory(target);
+          } else {
+            void loadSpend(target);
+            void loadHistory(target);
+          }
+        } else {
+          void loadSpend(target);
         }
         onChanged();
         return;
       }
       if (answer.kind === 'gone') {
         pending.settle(key);
-        setPeriodGone(true);
+        if (renewPendingRef.current?.key === key) renewPendingRef.current = null;
+        if (current) setPeriodGone(true);
         return;
       }
       const keepId = answer.kind === 'network'
         || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
-      if (!keepId) pending.settle(key);
-      setRenewError(capsFailureText(answer));
+      if (!keepId) {
+        pending.settle(key);
+        if (renewPendingRef.current?.key === key) renewPendingRef.current = null;
+      }
+      if (current) setRenewError(capsFailureText(answer));
     })();
   }, [email, laterClient, loadHistory, loadSpend, newId, onChanged, pending]);
 
   const sendCaps = useCallback(async (change: PlanChange): Promise<void> => {
     if (email === '' || laterClient?.setAdvocatePlan === undefined || capsBusyRef.current) return;
-    const key = `caps|${email}|${JSON.stringify(change)}`;
+    const target = email;
+    const key = `caps|${target}|${JSON.stringify(change)}`;
     if (pending.get(key) !== null) {
       setCapsError(PENDING_CHANGE_TEXT);
       return;
     }
-    const id = newId();
+    let id: string;
+    try {
+      id = newId();
+    } catch {
+      setCapsError(ID_ERROR);
+      return;
+    }
     pending.keep(key, id);
     capsBusyRef.current = true;
     setCapsBusy(true);
     setCapsError(null);
-    const answer = await laterClient.setAdvocatePlan({ email, change, idempotencyId: id });
-    capsBusyRef.current = false;
-    setCapsBusy(false);
+    const answer = await laterClient.setAdvocatePlan({ email: target, change, idempotencyId: id });
+    const current = target === shownEmail.current;
+    if (current) {
+      capsBusyRef.current = false;
+      setCapsBusy(false);
+    }
     if (answer.ok) {
       pending.settle(key);
-      if (email !== '') void loadSpend(email);
+      if (current) {
+        setOwnCaps({ email: target, values: answer.value.after });
+        void loadSpend(target);
+      }
       onChanged();
       return;
     }
     if (answer.kind === 'gone') {
       pending.settle(key);
-      setCapsGone(true);
+      if (current) setCapsGone(true);
       return;
     }
     const keepId = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keepId) pending.settle(key);
-    setCapsError(capsFailureText(answer));
+    if (current) setCapsError(capsFailureText(answer));
   }, [email, laterClient, loadSpend, newId, onChanged, pending]);
 
   const saveCaps = useCallback((changed: Partial<CapsValues>): void => {
@@ -436,38 +508,50 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
   const sendReset = useCallback((id: string): void => {
     if (email === '' || laterClient?.resetCounter === undefined || resetBusyRef.current) return;
+    const target = email;
     const counter = id as ResetCounterKind;
-    const key = `reset|${email}|${id}`;
+    const key = `reset|${target}|${id}`;
     if (pending.get(key) !== null) {
       setResetError(PENDING_CHANGE_TEXT);
       return;
     }
-    const fresh = newId();
+    let fresh: string;
+    try {
+      fresh = newId();
+    } catch {
+      setResetError(ID_ERROR);
+      return;
+    }
     pending.keep(key, fresh);
     resetBusyRef.current = true;
     setResetBusy(true);
     setResetError(null);
     setResetDone(null);
     void (async () => {
-      const answer = await laterClient.resetCounter!({ email, counter, idempotencyId: fresh });
-      resetBusyRef.current = false;
-      setResetBusy(false);
+      const answer = await laterClient.resetCounter!({ email: target, counter, idempotencyId: fresh });
+      const current = target === shownEmail.current;
+      if (current) {
+        resetBusyRef.current = false;
+        setResetBusy(false);
+      }
       if (answer.ok) {
         pending.settle(key);
-        setResetDone(`${RESET_NAMES[counter]} is back to zero.`);
-        if (email !== '') void loadSpend(email);
+        if (current) {
+          setResetDone(`${RESET_NAMES[counter]} is back to zero.`);
+          void loadSpend(target);
+        }
         onChanged();
         return;
       }
       if (answer.kind === 'gone') {
         pending.settle(key);
-        setResetGone(true);
+        if (current) setResetGone(true);
         return;
       }
       const keepId = answer.kind === 'network'
         || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
       if (!keepId) pending.settle(key);
-      setResetError(capsFailureText(answer));
+      if (current) setResetError(capsFailureText(answer));
     })();
   }, [email, laterClient, loadSpend, newId, onChanged, pending]);
 
@@ -653,7 +737,20 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   if (row === null) return null;
 
   const spendEntry = spend !== null && spend.email === email ? spend.entry : null;
-  const capsValues = capsValuesOf(spendEntry?.period?.plan ?? null);
+  const ownForEmail: Partial<PeriodPlan> = ownCaps !== null && ownCaps.email === email ? ownCaps.values : {};
+  const capsValues: CapsValues = {
+    ...capsValuesOf(spendEntry?.period?.plan ?? null),
+    ...capsPartOf(ownForEmail),
+  };
+  const capsOwn = ownCaps !== null && ownCaps.email === email
+    ? CAPS_KEYS.filter((key) => ownForEmail[key] !== undefined)
+    : capsOwnOf(capsValues);
+  const cardBase = spendEntry?.period?.plan ?? null;
+  const cardPlan: CardPlan = {
+    microUsd: ownForEmail.microUsd ?? cardBase?.microUsd ?? PERIOD_DEFAULTS.microUsd,
+    drafts: ownForEmail.drafts ?? cardBase?.drafts ?? PERIOD_DEFAULTS.drafts,
+    days: ownForEmail.days ?? cardBase?.days ?? PERIOD_DEFAULTS.days,
+  };
   const spendReady = spend !== null && spend.email === email;
   const retryHistory = (): void => { if (email !== '') void loadHistory(email); };
   const hint = amountHint(kind);
@@ -737,9 +834,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         {laterClient?.renewPeriod !== undefined && !periodGone && spendReady ? (
           <div className="admin-drawer__period">
             <PeriodCard
+              key={email}
               email={email}
               period={periodInfoOf(spendEntry)}
-              plan={cardPlanOf(spendEntry?.period?.plan ?? null)}
+              plan={cardPlan}
               autoRenew={spendEntry?.period?.plan.autoRenew ?? false}
               busy={renewBusy}
               error={renewError}
@@ -749,15 +847,16 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         ) : null}
 
         {laterClient?.periodHistory !== undefined && !historyGone ? (
-          <PeriodHistory rows={historyRows ?? []} busy={historyBusy} error={historyError} onRetry={retryHistory} />
+          <PeriodHistory key={email} rows={historyRows ?? []} busy={historyBusy} error={historyError} onRetry={retryHistory} />
         ) : null}
 
         {laterClient?.setAdvocatePlan !== undefined && !capsGone && spendReady ? (
           <CapsForm
+            key={email}
             who={email}
             values={capsValues}
             defaults={PERIOD_CAPS_DEFAULTS}
-            own={capsOwnOf(capsValues)}
+            own={capsOwn}
             busy={capsBusy}
             error={capsError}
             onSave={saveCaps}
@@ -767,6 +866,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
         {laterClient?.resetCounter !== undefined && !resetGone ? (
           <ResetCounter
+            key={email}
             email={email}
             counters={RESET_ITEMS}
             busy={resetBusy}

@@ -14,6 +14,7 @@ import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
 import { LimitForm } from './LimitForm';
 import { MoreRequests, type MoreRequestRow as MoreRow } from './MoreRequests';
+import { moneyText } from './PeriodCard';
 import { shownHighest, shownLowest } from './limitText';
 import { Meters, minutesText } from './Meters';
 import { PauseAll } from './PauseAll';
@@ -97,8 +98,8 @@ const moreRowsOf = (rows: MoreRequestsResponse['rows'], spend: AdminSpendRespons
       email: row.email,
       askedMs: row.askedMs,
       note: row.note,
-      drafts: `${period?.drafts ?? 0} drafts`,
-      spent: dollars(period?.spentMicroUsd ?? 0),
+      drafts: period === null ? '— drafts' : `${period.drafts} drafts`,
+      spent: period === null ? '—' : moneyText(period.spentMicroUsd),
       reached: entry === null ? null : periodReached(period, entry.daysSince),
     };
   });
@@ -250,7 +251,6 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     ]);
     if (seq !== moreSeq.current || goneRef.current) return;
     if (!reqAnswer.ok) {
-      setMoreRows(null);
       if (reqAnswer.kind === 'gone') {
         setMoreGone(true);
         return;
@@ -270,28 +270,36 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
 
   // Renew or say not now for one request. The promise REJECTS on any failure, so MoreRequests keeps its question
   // open and the reason shows in its error prop. One id per request and act, kept only while the answer is unknown.
-  const moreAct = useCallback(async (action: 'renew' | 'decline', email: string): Promise<void> => {
+  const moreAct = useCallback(async (action: 'renew' | 'decline', email: string, retry = false): Promise<void> => {
     const isRenew = action === 'renew';
     const renew = laterClient?.renewPeriod;
     const close = laterClient?.closeRequest;
     if (isRenew ? renew === undefined : close === undefined) throw new Error(MORE_UNAVAILABLE);
     const key = `${isRenew ? 'renew' : 'close'}|${email}`;
-    if (pending.get(key) !== null) {
+    if (!retry && pending.get(key) !== null) {
       setMoreError(PENDING_CHANGE_TEXT);
       throw new Error(PENDING_CHANGE_TEXT);
     }
-    const fresh = newId();
-    if (fresh === null) {
-      const msg = 'This browser cannot generate a safe request id. Use a current browser and try again.';
-      setMoreError(msg);
-      throw new Error(msg);
+    let id = pending.get(key);
+    if (retry && id === null) {
+      setMoreError(RETRY_GONE_TEXT);
+      throw new Error(RETRY_GONE_TEXT);
     }
-    pending.keep(key, fresh);
+    if (id === null) {
+      const fresh = newId();
+      if (fresh === null) {
+        const msg = 'This browser cannot generate a safe request id. Use a current browser and try again.';
+        setMoreError(msg);
+        throw new Error(msg);
+      }
+      id = fresh;
+      pending.keep(key, id);
+    }
     setMoreBusyEmail(email);
     setMoreError(null);
     const answer = isRenew
-      ? await (renew as NonNullable<typeof renew>)({ email, idempotencyId: fresh })
-      : await (close as NonNullable<typeof close>)({ email, idempotencyId: fresh });
+      ? await (renew as NonNullable<typeof renew>)({ email, idempotencyId: id })
+      : await (close as NonNullable<typeof close>)({ email, idempotencyId: id });
     setMoreBusyEmail(null);
     if (goneRef.current) {
       pending.settle(key);
@@ -318,8 +326,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     throw new Error(msg);
   }, [laterClient, load, loadMore, pending]);
 
-  const moreRenew = useCallback((email: string): Promise<void> => moreAct('renew', email), [moreAct]);
-  const moreDecline = useCallback((email: string): Promise<void> => moreAct('decline', email), [moreAct]);
+  const moreRenew = useCallback((email: string, retry?: boolean): Promise<void> => moreAct('renew', email, retry), [moreAct]);
+  const moreDecline = useCallback((email: string, retry?: boolean): Promise<void> => moreAct('decline', email, retry), [moreAct]);
 
   const openAudit = useCallback(async (cursor?: string): Promise<void> => {
     setAuditLoading(true);
@@ -624,6 +632,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   error={moreError}
                   onRenew={moreRenew}
                   onDecline={moreDecline}
+                  onRetry={() => { void loadMore(); }}
                 />
               </section>
             ) : null}

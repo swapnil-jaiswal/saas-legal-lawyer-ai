@@ -144,7 +144,7 @@ describe('CapsForm', () => {
 
   it('refuses bad money input in each of the three money fields and sends nothing', () => {
     for (const key of ['perDocumentMicroUsd', 'perHourMicroUsd', 'perDayMicroUsd'] as const) {
-      for (const bad of ['', 'abc', '1.005', '0', '0.00', '-3', '1,000']) {
+      for (const bad of ['', 'abc', '1.005', '-3', '1,000']) {
         const view = renderForm();
         type(key, bad);
         expect(screen.getByRole('alert')).toHaveTextContent(MONEY_ERROR);
@@ -162,8 +162,8 @@ describe('CapsForm', () => {
     }
   });
 
-  it('refuses drafts that are not whole from 1', () => {
-    for (const bad of ['', 'abc', '0', '1.5', '-2']) {
+  it('refuses drafts that are not whole', () => {
+    for (const bad of ['', 'abc', '1.5', '-2']) {
       const view = renderForm();
       type('draftsPerDay', bad);
       expect(screen.getByRole('alert')).toHaveTextContent(DRAFTS_ERROR);

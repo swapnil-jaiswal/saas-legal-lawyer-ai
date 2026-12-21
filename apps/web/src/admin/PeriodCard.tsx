@@ -31,7 +31,8 @@ export interface PeriodCardProps {
   autoRenew: boolean;
   busy: boolean;
   error: string | null;
-  onRenew(plan: PeriodPlan, keep: boolean): void;
+  /** null = plain Renew: the relay applies the stored own values, settings and defaults without an explicit plan. */
+  onRenew(plan: PeriodPlan | null, keep: boolean): void;
 }
 
 const TITLE = 'Drafting allowance';
@@ -156,7 +157,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     if (changesOpen) dollarsRef.current?.focus();
   }, [changesOpen]);
 
-  const send = (next: PeriodPlan, keepValues: boolean): void => {
+  const send = (next: PeriodPlan | null, keepValues: boolean): void => {
     if (busy || sendingRef.current) return;
     sendingRef.current = true;
     hadSent.current = true;
@@ -197,7 +198,11 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     setAttempted(true);
     if (dollarsValue === null || draftsValue === null || daysValue === null) return;
     if (allZero) return;
-    send({ microUsd: dollarsValue, drafts: draftsValue, days: daysValue }, keep);
+    // A field whose text was not touched keeps its exact stored value, even when it has a part of a cent.
+    const microUsd = dollarsText === dollarsFieldText(plan.microUsd) ? plan.microUsd : dollarsValue;
+    const drafts = draftsText === countText(plan.drafts) ? plan.drafts : draftsValue;
+    const days = daysText === countText(plan.days) ? plan.days : daysValue;
+    send({ microUsd, drafts, days }, keep);
   };
 
   // A limit of 0 is no limit: "7 drafts (No limit)" in place of "7 of 0 drafts".
@@ -277,7 +282,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               type="button"
               className="admin-btn admin-btn--primary"
               disabled={locked}
-              onClick={() => { send(plan, false); }}
+              onClick={() => { send(null, false); }}
             >
               Renew
             </button>

@@ -22,8 +22,10 @@ export interface MoreRequestsProps {
   busyEmail: string | null;
   /** The parent's failed answer for the last action, or null. */
   error: string | null;
-  onRenew(email: string): void | Promise<void>;
-  onDecline(email: string): void | Promise<void>;
+  onRenew(email: string, retry?: boolean): void | Promise<void>;
+  onDecline(email: string, retry?: boolean): void | Promise<void>;
+  /** Reads the list again after a failed read, shown beside the rows. */
+  onRetry?(): void;
 }
 
 type Action = 'renew' | 'decline';
@@ -36,11 +38,12 @@ interface Asking {
 const renewQuestion = (email: string): string => `Give ${email} a larger allowance?`;
 const declineQuestion = (email: string): string => `Say not now to ${email}?`;
 
-export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, onRenew, onDecline }) => {
+export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, onRenew, onDecline, onRetry }) => {
   const [asking, setAsking] = useState<Asking | null>(null);
   // The rows whose answer is on its way: each row is locked for itself, never the others.
   const [sending, setSending] = useState<readonly string[]>([]);
   const sendingRef = useRef(new Set<string>());
+  const attemptedRef = useRef(new Set<string>());
   const askingRef = useRef<Asking | null>(null);
   askingRef.current = asking;
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -56,7 +59,8 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
     if (asking !== null && !rows.some((row) => row.email === asking.email)) setAsking(null);
   }, [asking, rows]);
 
-  if (rows.length === 0) return null;
+  const shownError = error !== null && error !== '';
+  if (rows.length === 0 && !shownError) return null;
 
   const close = (): void => {
     setAsking(null);
@@ -76,8 +80,14 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
     if (busyEmail !== null && busyEmail === email) return;
     sendingRef.current.add(email);
     setSending([...sendingRef.current]);
+    const askKey = `${action}|${email}`;
+    const isRetry = attemptedRef.current.has(askKey);
+    attemptedRef.current.add(askKey);
     try {
-      if (action === 'renew') await onRenew(email);
+      if (action === 'renew') {
+        if (isRetry) await onRenew(email, true);
+        else await onRenew(email);
+      } else if (isRetry) await onDecline(email, true);
       else await onDecline(email);
     } catch {
       // The parent says why in `error`; the question stays open so the answer can be given again.
@@ -86,12 +96,12 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
       sendingRef.current.delete(email);
       setSending([...sendingRef.current]);
     }
+    attemptedRef.current.delete(askKey);
     // Only this row's own question closes: another may have been opened meanwhile.
     if (askingRef.current?.email === email) close();
   };
 
   const headingId = 'admin-more-requests-title';
-  const shownError = error !== null && error !== '';
 
   return (
     <section className="admin-more-requests" aria-labelledby={headingId}>
@@ -99,6 +109,9 @@ export const MoreRequests: FC<MoreRequestsProps> = ({ rows, busyEmail, error, on
       {shownError ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{error}</p>
+          {onRetry !== undefined ? (
+            <button type="button" className="admin-btn" onClick={onRetry}>Try again</button>
+          ) : null}
         </div>
       ) : null}
       <ul className="admin-more-requests__list">

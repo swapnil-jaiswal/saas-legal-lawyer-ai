@@ -82,17 +82,17 @@ const parseDollars = (text: string): number | null => {
   const whole = found[1] ?? '0';
   const cents = (found[2] ?? '').padEnd(2, '0');
   const micro = BigInt(whole) * MICRO_PER_DOLLAR + BigInt(cents) * MICRO_PER_CENT;
-  if (micro <= 0n) return null;
+  if (micro < 0n) return null;
   const value = Number(micro);
   return Number.isSafeInteger(value) ? value : null;
 };
 
-/** Whole drafts from 1. */
+/** Whole drafts from 0 (0 = no limit). */
 const parseDrafts = (text: string): number | null => {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  return Number.isSafeInteger(value) && value >= 1 ? value : null;
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 };
 
 /** A value as the screen says it: dollars with two decimals, a draft count, or On/Off for the tick box. */

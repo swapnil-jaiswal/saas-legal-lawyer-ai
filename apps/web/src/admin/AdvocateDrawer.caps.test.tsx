@@ -90,7 +90,7 @@ describe('AdvocateDrawer: allowance wiring', () => {
     await waitFor(() => expect(later.periodHistory).toHaveBeenCalledWith({ email: EMAIL }));
   });
 
-  it('renew sends the plan and no save when the values are not kept', async () => {
+  it('renew sends no explicit plan and no save when the values are not kept', async () => {
     const { later, renewPeriod } = makeLater();
     renderDrawer(later);
     const heading = await screen.findByRole('heading', { name: 'Drafting allowance' });
@@ -101,10 +101,10 @@ describe('AdvocateDrawer: allowance wiring', () => {
 
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
     const body = renewPeriod.mock.calls[0]?.[0] as Record<string, unknown>;
+    // Plain Renew omits plan so the relay keeps the advocate's own saved caps over the defaults.
     expect(body).toEqual({
       email: EMAIL,
       idempotencyId: expect.stringMatching(UUID),
-      plan: { microUsd: 25_000_000, drafts: 100, days: 30 },
     });
     expect(body).not.toHaveProperty('save');
   });
