@@ -2545,7 +2545,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('court', matter, extraStatus),
       content: (
         <div>
-          <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
+          <CaseDetails docType={docType} details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
           {dateView === null || dateView.rows.length === 0 ? null : (
             <section aria-labelledby="dates-heading">
               <h2 id="dates-heading" style={{ fontSize: 16, margin: '0 0 8px' }}>{t('doctype.dates_heading')}</h2>

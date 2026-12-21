@@ -246,3 +246,54 @@ describe('CaseDetails: the stay application number and the earlier petition', ()
     }
   });
 });
+
+
+// The temporary injunction application takes its court and suit number from the document type's own questions, so
+// its details form does not ask for Court, Bench or Case number. A value already stored stays visible and editable.
+describe('CaseDetails: case details by document type', () => {
+  const setupFor = (docType: string, details: CaseDetailsValue = {}) => {
+    const onChange = vi.fn<(details: CaseDetailsValue) => void>();
+    render(<CaseDetails docType={docType} details={details} onChange={onChange} />);
+    return { onChange };
+  };
+
+  it('hides Court, Bench and Case number for the injunction application and keeps the needed fields', () => {
+    setupFor('injunction_application');
+    for (const label of ['Court', 'Bench', 'Case number']) {
+      expect(screen.queryByRole('textbox', { name: label }), label).not.toBeInTheDocument();
+      expect(screen.queryByText(`${label}:`, { exact: false }), label).not.toBeInTheDocument();
+    }
+    const needed = screen.getByRole('group', { name: 'Needed for the file' });
+    const later = screen.getByRole('group', { name: 'Will appear blank in Word' });
+    expect(within(needed).getByRole('textbox', { name: 'Advocate name' })).toBeInTheDocument();
+    expect(within(needed).getAllByRole('textbox')).toHaveLength(1);
+    for (const label of ['Stay application number', 'Advocate enrolment', 'Counsel for', 'Deponent', 'Place', 'Date']) {
+      expect(within(later).getByRole('textbox', { name: label }), label).toBeInTheDocument();
+    }
+    expect(within(later).getAllByRole('textbox')).toHaveLength(6);
+  });
+
+  it('keeps a stored Court, Bench or Case number visible and editable under the optional part', async () => {
+    const { onChange } = setupFor('injunction_application', { bench: 'Invented Bench', place: 'Invented Town' });
+    expect(screen.getByText('Bench: Invented Bench')).toBeInTheDocument();
+    const line = screen.getByText('Bench: Invented Bench').closest('div') as HTMLElement;
+    await userEvent.click(within(line).getByRole('button', { name: 'Change' }));
+    const box = screen.getByRole('textbox', { name: 'Bench' });
+    expect(box).toHaveValue('Invented Bench');
+    fireEvent.change(box, { target: { value: 'Other Invented Bench' } });
+    expect(onChange.mock.calls.at(-1)![0]).toEqual({ bench: 'Other Invented Bench', place: 'Invented Town' });
+    // The stored field is optional, never under "Needed for the file".
+    expect(screen.queryByRole('textbox', { name: 'Court' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Case number' })).not.toBeInTheDocument();
+  });
+
+  it('keeps every field for a petition in the same draft as a stay, and for other types', () => {
+    for (const docType of ['petition', 'stay', 'replication', 'evidence_affidavit']) {
+      const view = render(<CaseDetails docType={docType} details={{}} onChange={vi.fn()} />);
+      for (const label of ['Court', 'Bench', 'Case number']) {
+        expect(screen.getByRole('textbox', { name: label }), `${docType} ${label}`).toBeInTheDocument();
+      }
+      view.unmount();
+    }
+  });
+});
