@@ -73,6 +73,8 @@ export const outgoingNamesNotInRegister = (definition: DocTypeDefinition | null,
 const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
   'task', 'matterId', 'requestId', 'docType', 'sectionId', 'language', 'id', 'factIds', 'role', 'basis',
   'key', 'annexure', 'status', 'kind',
+  // The cited judgment passage of a support check: published text, like authorities below, never the client's.
+  'passage',
 ]);
 
 // The title and the passages of a cited judgment are published text, fetched and checked, not the client's: the names
