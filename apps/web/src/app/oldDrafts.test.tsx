@@ -318,6 +318,13 @@ describe('older variants the code knows', () => {
     expect(ticked.ok).toBe(true);
     expect(unticked.ok).toBe(true);
     if (!ticked.ok || !unticked.ok) return;
+    // Decision (cause-labels): older saved drafts of the four appeals now print Appellant and Respondent.
+    for (const id of ['old-appeal-ticked', 'old-appeal-unticked']) {
+      const lines = printedLines(buildOld(byId(id), 'first_appeal'));
+      expect(lines, id).toContain('cause_title|paragraph|…Appellant(s)');
+      expect(lines, id).toContain('cause_title|paragraph|…Respondent(s)');
+      expect(lines, id).not.toContain('cause_title|paragraph|…Petitioner(s)');
+    }
     expect(ticked.matter.annexures.filter((annexure) => annexure.impugned === true).map((a) => a.id))
       .toEqual(['an-a1']);
     expect(unticked.matter.annexures.some((annexure) => 'impugned' in annexure)).toBe(false);

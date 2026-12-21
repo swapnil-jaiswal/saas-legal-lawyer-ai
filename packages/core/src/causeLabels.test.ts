@@ -19,7 +19,7 @@ import { decryptBackup, encryptBackup } from './backup'
 import { PAPER_CHOICES_KEY, PARTY_LABELS_CHOICES, paperChoicesOf, readPaperChoices } from './paperChoices'
 import type { PaperChoices } from './paperChoices'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { CaseDocument, DocBlock } from './document'
+import type { CaseDocument } from './document'
 import type { MatterBodyV1, Party, SectionDraft } from './matter'
 import type { PartValues } from './export'
 import { automaticPartyPair, followsMainCase, partyLabelsOfPair } from './partyLabels'
@@ -82,12 +82,6 @@ const buildOf = (m: MatterBodyV1, id: string, template = tpl()): CaseDocument =>
     newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
-const textsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks.flatMap((b: DocBlock) => {
-  if (b.kind === 'pageBreak') return []
-  if (b.kind === 'table') return b.rows.flatMap((r) => r.cells.flatMap((c) => ('text' in c.value ? [c.value.text] : [])))
-  return [b.runs.map((r) => r.text).join('')]
-}))
-
 const causeTexts = (m: MatterBodyV1, id: string): string[] => {
   const doc = buildOf(m, id)
   return doc.sections.filter((s) => s.sectionId === 'cause_title' || s.part === 'cause_title')
