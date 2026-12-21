@@ -9,7 +9,7 @@ import type { MaskMap } from '../masking'
 import { translate } from '../i18n'
 import type { UiLang } from '../signaturesNext'
 import { describeRefs, unreadRefs } from './pageText'
-import { joinBrokenWords, passageIsOnPage, quoteIsOnPage, quoteLengthFits } from './quoteCheck'
+import { passageIsOnPage, quoteIsOnPage, quoteLengthFits } from './quoteCheck'
 import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
 import type {
   CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
@@ -101,8 +101,23 @@ const MAX_WIRE_QUOTE_CHARS = MAX_QUOTE_CHARS * 5
 /** The raw cap on an unmasked stored quote that meets the rule; one checked live is never altered by the save. */
 const MAX_STORED_QUOTE_CHARS = MAX_WIRE_QUOTE_CHARS
 
-/** Broken words joined and each run of white space as one space: the shorter text reads as the whole one does. */
-const collapse = (value: string): string => joinBrokenWords(value).trim().replace(/\s+/g, ' ')
+/** Soft hyphens out and each run of white space as one space, or as one line break when the run is a single one: the
+ *  page check joins a word broken there, so the shorter text still reads to it as the whole one does. */
+const collapse = (value: string): string => value.normalize('NFC').replace(/\u00ad/g, '').trim()
+  .replace(/\s+/g, (run) => (/^[ \t]*\r?\n[ \t]*$/.test(run) ? '\n' : ' '))
+
+/** The first words of a long quote, ending at a whole word: never inside a letter and its mark, nor after the hyphen of
+ *  a word broken at a line end. Text with no space to end at is cut at the limit itself. */
+const firstWords = (value: string): string => {
+  const text = collapse(value)
+  if (text === '') return cut(value, MAX_QUOTE_CHARS)
+  if (text.length <= MAX_QUOTE_CHARS) return text
+  const head = text.slice(0, MAX_QUOTE_CHARS + 1).replace(/\s\S*$/, '').replace(/\s\S*[-\u2010]$/, '')
+  return head.length >= MAX_QUOTE_CHARS / 2 && head.length <= MAX_QUOTE_CHARS ? head : cut(text, MAX_QUOTE_CHARS)
+}
+
+/** A quote on one line of the note. A hyphen at a line end stays, as it does on the page: 'cross-examination'. */
+const quoteLine = (quote: string): string => oneLine(quote.replace(/([-\u2010])[ \t]*\r?\n[ \t]*(?=[\p{Ll}\p{Lo}])/gu, '$1'))
 
 /** A quote over the raw cap, with its runs of spaces collapsed, so nothing is cut off before the check or after it
  *  (EB M2, M3). A quote inside the cap is left exactly as it is. */
@@ -137,7 +152,7 @@ const readStoredRefQuote = (value: unknown): string | null => {
 const storedQuote = (value: string): string => {
   const tidy = tidyLong(value)
   if (quoteLengthFits(tidy) && tidy.length <= MAX_STORED_QUOTE_CHARS) return tidy
-  return value.length <= MAX_QUOTE_CHARS ? value : cut(collapse(value), MAX_QUOTE_CHARS).trimEnd()
+  return value.length <= MAX_QUOTE_CHARS ? value : firstWords(value)
 }
 
 /** The whole main quote as the model wrote it, for a point whose own copy was shortened by the parse. */
@@ -491,10 +506,10 @@ const notePlace = (ref: PlaceRef): string => describeRefs([ref])
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 const noteLine = (language: UiLang, point: ReadingPoint): string[] => {
-  const lines = [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${collapse(point.quote)}`]
+  const lines = [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${quoteLine(point.quote)}`]
   if (point.refAt !== undefined && point.refQuote !== undefined) {
     const place = translate(language, 'reading_result.reference_place', { places: notePlace(point.refAt) })
-    lines.push(`  ${place}, quote: ${collapse(point.refQuote)}`)
+    lines.push(`  ${place}, quote: ${quoteLine(point.refQuote)}`)
   }
   return lines
 }

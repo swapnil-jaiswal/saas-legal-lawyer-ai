@@ -180,24 +180,34 @@ describe('the main quote and a plain reference quote follow the same rule on the
     expect(sanitizeReadings(stored(failed))[0]?.results[0]?.points[0]).toEqual(failed)
   })
 
-  it('keeps words that are on the page when a long quote is shortened at a broken word or starts with soft hyphens', () => {
+  it('shortens a long quote at a whole word that is on the page', () => {
     const lead = 'b'.repeat(392)
-    const page = onPage(`${lead} respondent was served the notice.`)
-    for (const quote of [`${lead} respon-\ndent was served the notice.`,
-      `${'\u00ad'.repeat(400)}${lead} respondent was served the notice.`]) {
-      const kept = run({ quote }, page).points[0] as ReadingPoint
-      expect(kept.quote).toBe(`${lead} respond`)
-      expect(sanitizeReadings(stored(kept))[0]?.results[0]?.points[0]).toEqual(kept)
+    const accented = `${'a'.repeat(398)} e\u0301crit was appended as a note to the register.`
+    for (const [quote, page, kept] of [
+      [`${lead} respon-\ndent was served the notice.`, `${lead} respondent was served the notice.`, lead],
+      [`${'\u00ad'.repeat(400)}${lead} respondent was served.`, `${lead} respondent was served.`, lead],
+      [accented, accented, 'a'.repeat(398)],
+      [`${'a'.repeat(200)} the co-\naccused ${'c'.repeat(300)}`, `${'a'.repeat(200)} the co-\naccused ${'c'.repeat(300)}`,
+        `${'a'.repeat(200)} the co-\naccused`],
+    ] as const) {
+      const point = run({ quote }, onPage(page)).points[0] as ReadingPoint
+      expect(point.quote).toBe(kept)
+      expect(sanitizeReadings(stored(point))[0]?.results[0]?.points[0]).toEqual(point)
     }
   })
 
-  it('prints a broken word joined in the note, for a short quote and for a padded one', () => {
-    const joined = onPage('The respondent submitted the notice on the first of March.')
+  it('keeps a failed point of soft hyphens alone through a save and reopen', () => {
+    const failed = run({ quote: '\u00ad'.repeat(401) }, onPage('Another page.')).notFound[0] as ReadingPoint
+    expect(sanitizeReadings(stored(failed))[0]?.results[0]?.points).toHaveLength(1)
+  })
+
+  it('prints a hyphen at a line end without a space in the note, for a short quote and for a padded one', () => {
+    const paper = onPage('He declined the cross-\nexamination on the first of March.')
     for (const gap of [' ', ' '.repeat(2001)]) {
-      const refQuote = `The respon-\ndent submitted${gap}the notice on the first of March.`
-      const note = readingNoteText('reply.pdf', run({ refPage: 1, refQuote }, onPage(PAPER_QUOTE), joined))
-      expect(note).toContain('The respondent submitted the notice on the first of March.')
-      expect(note).not.toContain('respon-')
+      const refQuote = `He declined the cross-\nexamination${gap}on the first of March.`
+      const result = run({ refPage: 1, refQuote }, onPage(PAPER_QUOTE), paper)
+      expect(result.points).toHaveLength(1)
+      expect(readingNoteText('reply.pdf', result)).toContain('He declined the cross-examination on the first of March.')
     }
   })
 })
