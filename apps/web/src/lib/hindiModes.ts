@@ -13,21 +13,19 @@ export interface HindiModeChoice {
   shusha: boolean
 }
 
+const loadChoice = (store: { load(): boolean }): boolean => {
+  try {
+    return store.load() === true
+  } catch {
+    return false
+  }
+}
+
 export const reconcileHindiModes = (stores: HindiModeStores): HindiModeChoice => {
-  let shusha = false
-  let sound = false
-  try {
-    shusha = stores.shusha.load() === true
-  } catch {
-    shusha = false
-  }
-  try {
-    sound = stores.sound.load() === true
-  } catch {
-    sound = false
-  }
-  if (shusha === true && sound === true) {
-    sound = false
+  const shusha = loadChoice(stores.shusha)
+  const soundWas = loadChoice(stores.sound)
+  const sound = shusha === true && soundWas === true ? false : soundWas
+  if (shusha === true && soundWas === true) {
     try {
       stores.sound.save(false)
     } catch {

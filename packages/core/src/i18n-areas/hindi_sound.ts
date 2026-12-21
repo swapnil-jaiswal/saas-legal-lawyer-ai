@@ -86,11 +86,11 @@ export const hindiSoundWords: UiCatalogue = {
   'hindi.shusha.help.sources': { en: 'Where the key mapping comes from', hi: 'कीबोर्ड मैपिंग के स्रोत' },
   'hindi.shusha.help.rules': { en: 'Comma and full stop rules', hi: 'कॉमा और पूर्ण विराम के नियम' },
   'hindi.shusha.help.rule.comma': {
-    en: 'A comma after a letter that takes a nukta (क ख ग ज ड ढ फ) adds the nukta; anywhere else it types a plain comma.',
+    en: 'A comma after a letter that takes a nukta (k, K, ga, ja, D, Z, f) adds the nukta; anywhere else it types a plain comma.',
     hi: 'क, ख, ग, ज, ड, ढ या फ के बाद कॉमा दबाने पर नुक़्ता लगता है; कहीं और यह साधारण कॉमा लिखता है।',
   },
   'hindi.shusha.help.rule.comma_again': {
-    en: 'A second comma straight after that nukta removes the nukta and leaves the plain letter followed by a plain comma (ek,, gives एक,).',
+    en: 'A second comma straight after that nukta removes the nukta and leaves the plain letter followed by a plain comma (ek,, ends with the letter and a comma).',
     hi: 'उस नुक़्ते के तुरंत बाद दूसरा कॉमा दबाने पर नुक़्ता हट जाता है और साधारण अक्षर के बाद साधारण कॉमा लिखा जाता है (ek,, से एक, बनता है)।',
   },
   'hindi.shusha.help.rule.fullstop': {

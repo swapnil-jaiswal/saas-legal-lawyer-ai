@@ -450,6 +450,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // Another tab can leave both stored choices on. Keep Shusha on, turn by-sound off and write that back;
   // two listeners never stay active together. A storage that throws leaves this page as it is.
+  const soundChoiceOn = hindiSound.on;
+  const soundChoiceSetOn = hindiSound.setOn;
+  const shushaChoiceOn = hindiShusha.on;
+  const shushaChoiceSetOn = hindiShusha.setOn;
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onStorage = (event: StorageEvent): void => {
@@ -458,19 +462,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         const rawSound = hindiSoundStore().load() === true;
         const rawShusha = hindiShushaStore().load() === true;
         if (rawSound === true && rawShusha === true) {
-          hindiSound.setOn(false);
-          if (hindiShusha.on !== true) hindiShusha.setOn(true);
+          soundChoiceSetOn(false);
+          if (shushaChoiceOn !== true) shushaChoiceSetOn(true);
           return;
         }
-        if (rawSound !== hindiSound.on) hindiSound.setOn(rawSound);
-        if (rawShusha !== hindiShusha.on) hindiShusha.setOn(rawShusha);
+        if (rawSound !== soundChoiceOn) soundChoiceSetOn(rawSound);
+        if (rawShusha !== shushaChoiceOn) shushaChoiceSetOn(rawShusha);
       } catch {
         // A storage that throws leaves the choices already open on this page.
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [hindiSound.on, hindiSound.setOn, hindiShusha.on, hindiShusha.setOn]);
+  }, [soundChoiceOn, soundChoiceSetOn, shushaChoiceOn, shushaChoiceSetOn]);
 
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
