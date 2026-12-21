@@ -25,6 +25,7 @@ import type { DocTypeId, SectionKey } from '@arzi/core/doctype'
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index'
 import { buildRegistry } from '@arzi/core/doctypeRegistry'
 import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
+import { paperKeyOf } from '@arzi/core/period'
 import { usageSnapshot } from '@arzi/core/quota'
 import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
 import { docPromptName, isDocRequest } from '../docPrompts'
@@ -418,10 +419,13 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   }
 
   // One claim for every task: extraction, checks and revisions all run under their matter's single draft count.
+  // What the call is for (PLAN3 K12, piece A6): a registry doc type's id, or 'petition' for a version 1 draft
+  // (whose parsed request carries no docType). The ledger counts it under paper and never refuses on it.
+  const paper = paperKeyOf({ kind: 'draft', docType: docRequest ? request.docType : undefined })
   let claimed: ClaimResult
   try {
     claimed = await ledger.claim(signedIn.account, signedIn.month,
-      { kind: 'draft', matterId: request.matterId, maxCostMicroUsd }, signedIn.limits)
+      { kind: 'draft', matterId: request.matterId, maxCostMicroUsd, paper }, signedIn.limits)
   } catch {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }

@@ -73,7 +73,7 @@ import { bumpVersion } from '@arzi/core/drafts';
 import type { BuildOutgoing, CallResult, DraftStore } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
-import { extractText, runExtract } from '../drafting/runExtract';
+import { extractMaskMap, extractText, runExtract } from '../drafting/runExtract';
 import { runSection } from '../drafting/runSection';
 import { createIkClient } from '../authorities/ikClient';
 import { createJudgmentCache } from '../authorities/judgmentCache';
@@ -176,9 +176,12 @@ import { PdfJoinPanel } from '../features/export/PdfJoinPanel';
 import { readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
 import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
+import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
-import { docAnswerNamesNotInRegister } from '../drafting/docAnswerNames';
+import { outgoingFreeTexts, outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden } from '../drafting/docAnswerNames';
+import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import type { HindiSoundTyping } from './useHindiSound';
+import type { HindiShushaTyping } from './useHindiShusha';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat';
@@ -266,6 +269,11 @@ export interface MatterWorkspaceProps {
    * fields that hold Hindi, and every field keeps its text.
    */
   hindiSound?: HindiSoundTyping;
+  /**
+   * The Shusha keys switch of the app, mounted beside the by-sound switch. Absent: the workspace draws no
+   * Shusha switch beside the fields.
+   */
+  hindiShusha?: HindiShushaTyping;
   /** The stage shown, when the app keeps it (the address bar). Absent: the workspace keeps its own stage. */
   stage?: Stage;
   /** Called when the advocate chooses another stage. Given with `stage`, the app keeps the chosen stage. */
@@ -535,7 +543,7 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
 function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
+  onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -734,8 +742,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Only Overview's Continue names no target of its own: on a phone its reveal puts the focus on the fold head so the
   // keyboard stays down. Every other reveal (a repair, the party register's Add button) keeps the focus on its target.
   const [revealFocus, setRevealFocus] = useState<'head' | 'target'>('target');
-  const requestReveal = useCallback((focus: 'head' | 'target' = 'target'): void => {
+  // The exact field a repair asked for, handed to EntrySteps with the nonce so it focuses that box after its reveal.
+  const [revealField, setRevealField] = useState<string | null>(null);
+  const requestReveal = useCallback((focus: 'head' | 'target' = 'target', field: string | null = null): void => {
     setRevealFocus(focus);
+    setRevealField(field);
     setRevealNonce((nonce) => nonce + 1);
   }, []);
   // A draft opened again from a list or Continue starts on its Overview, even when its workspace never unmounted.
@@ -1160,7 +1171,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A-33: an Export repair link followed leaves a quiet way back on the stage it opened, until it is used or the
   // Check stage is shown again.
   const [repairFrom, setRepairFrom] = useState(false);
-  const onExportRepair = useCallback((target: string, fold?: string): void => {
+  const onExportRepair = useCallback((target: string, fold?: string, fieldId?: string): void => {
     const next = stageOfTab(target);
     if (next === null) return;
     guard(() => {
@@ -1172,6 +1183,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       else if (fold === 'parties') setStep('parties');
       else if (fold === 'facts') setStep('facts');
       else if (fold === 'annexures') setStep('annexures');
+      else if (fold === 'questions') setStep('questions');
+      else if (fieldId !== undefined) {
+        // A repair to an empty answer names its own field on the Questions step (finding 3, review 2).
+        setStep('questions');
+        requestReveal('target', fieldId);
+        return;
+      }
       else return;
       requestReveal();
     });
@@ -1259,11 +1277,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize ?? 'A4');
   // The margin overrides live in DraftMeta beside the paper, in inches, one per document (petition and stay each have
   // their own); a draft saved with the one shared value reads it for both. No entry means the court default.
-  const [marginStore, setMarginStore] = useState<MarginStore>(() => ({
+  const initialMargins = (): MarginStore => ({
     ...(initial.meta.margins === undefined ? {} : { margins: initial.meta.margins }),
     ...(initial.meta.marginsByDoc === undefined ? {} : { marginsByDoc: initial.meta.marginsByDoc }),
-  }));
+  });
+  // The field store keeps the typed margins, including a change whose save failed, while savedMarginStore holds only
+  // the margins that a stored record holds: the download and its PDF page read the saved store alone.
+  const [marginStore, setMarginStore] = useState<MarginStore>(initialMargins);
+  const [savedMarginStore, setSavedMarginStore] = useState<MarginStore>(initialMargins);
   const marginOverride = useMemo(() => marginsForDocument(marginStore, document), [marginStore, document]);
+  const savedMarginOverride = useMemo(() => marginsForDocument(savedMarginStore, document),
+    [savedMarginStore, document]);
   // The local margin edits, serialized: each write takes a number, and a pending count says a write is in flight.
   // A reload raced by a margin write (the write flushes the body first, and that save moves storedVersions) must not
   // put the older stored margins back over the optimizer value the advocate just typed.
@@ -1272,7 +1296,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Per-document write numbers: the newest write for a document alone decides its alert, and a success on one
   // document never hides a real failure on the other.
   const marginSeqByDoc = useRef<Record<string, number>>({});
+  // Per-document numbers for the last stored record taken up, so an older write that lands late never overwrites the
+  // saved margins of a newer one. The pending promise per document lets Download wait for a running save.
+  const marginSavedSeqByDoc = useRef<Record<string, number>>({});
+  const pendingMarginByDoc = useRef<Record<string, Promise<void> | undefined>>({});
   const mountedRef = useRef(true);
+  const marginErrorByDocRef = useRef<Partial<Record<string, boolean>>>({});
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -1289,9 +1318,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // A margin write started or is still running after this read began: that edit is newer than this record, so
       // the write itself republishes the stored margins when it lands.
       if (marginPending.current > 0 || marginWriteSeq.current !== seqAtStart) return;
-      setMarginStore({
+      const stored: MarginStore = {
         ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
         ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
+      };
+      setSavedMarginStore(stored);
+      setMarginStore((current) => {
+        // A document whose newest save failed keeps its typed number on the screen, never the older stored value.
+        let next = stored;
+        for (const [docId, failed] of Object.entries(marginErrorByDocRef.current)) {
+          if (failed === true) next = withDocumentMargins(next, docId, marginsForDocument(current, docId));
+        }
+        return next;
       });
     }).catch(() => undefined);
     return () => {
@@ -1299,11 +1337,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     };
   }, [store, initial.meta.id, p.storedVersions]);
   // Stored sides outside 0.25 to 3 inches: the settings name them, since the court default is used for them.
-  const marginNotes = useMemo(() => storedMarginsOutOfRange(marginStore, document).map((side) => side.inches),
-    [marginStore, document]);
+  const marginNotes = useMemo(() => storedMarginsOutOfRange(savedMarginStore, document).map((side) => side.inches),
+    [savedMarginStore, document]);
   // True for a document when its newest margin write could not be stored; the fields keep the typed value and the
   // panel says so.
   const [marginErrorByDoc, setMarginErrorByDoc] = useState<Partial<Record<string, boolean>>>({});
+  marginErrorByDocRef.current = marginErrorByDoc;
   const [backupNote, setBackupNote] = useState(false);
   const { unreadable } = autosave;
 
@@ -1432,7 +1471,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The extraction's own text, put together by the very function the request uses, so the sheet's exact text is the
   // text that is sent (trimmed, an empty part left out).
   const maskSource = useMemo(() => extractText(matter), [matter]);
-  const preview = useMemo(() => previewMask(maskSource, maskMap), [maskSource, maskMap]);
+  // While the sheet is open it masks with the extraction's own map, unregistered names and numbers included; closed,
+  // the text is not scanned on every key typed.
+  const preview = useMemo(() => previewMask(maskSource,
+    previewOpen ? extractMaskMap(matter, maskMap, maskDeep) : maskMap), [maskSource, maskMap, previewOpen, matter]);
   const suggestedNotInRegister = useMemo(() => {
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
     // A capitalised run is the name check's own reading; a Devanagari run is read beside it, because a name typed with
@@ -1456,8 +1498,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : visibleNameParts(textOfBody(drafting.preview.json), matter.parties)), [drafting.preview, matter.parties]);
   // The names in the document-type answers that the register does not hold: the same suggestion the masking preview
   // makes for the facts, read over the answers that are sent with the body.
-  const suggestedInSend = useMemo(() => docAnswerNamesNotInRegister(definition, matter.docAnswers, registerNames),
-    [definition, matter.docAnswers, registerNames]);
+  // Both lists show in the send preview alone, so they are read only while it is open, never on every key typed.
+  const sendPreviewOpen = drafting.preview !== null;
+  const suggestedInSend = useMemo(() => (sendPreviewOpen
+    ? outgoingNamesNotInRegister(definition, matter, registerNames, drafting.preview?.instruction ?? null) : []),
+  [sendPreviewOpen, definition, matter, registerNames, drafting.preview]);
+  // Possible names left in clear in the outgoing prompt text: single names and words the word list does
+  // not hold. Read over those texts alone, and never over a word the register or the request's own map already hides.
+  const possibleNamesInSend = useMemo(() => {
+    const request = drafting.preview?.request;
+    const texts = !sendPreviewOpen ? []
+      : request === undefined ? outgoingFreeTexts(definition, matter, drafting.preview?.instruction ?? null)
+        : requestFreeTexts(request);
+    if (texts.length === 0) return { names: [] as string[], total: 0, more: 0 };
+    const registerMap = buildMaskMapFromParties(matter.parties);
+    const requestMap = withOutgoingHidden(registerMap, definition, matter,
+      drafting.preview?.instruction ?? null, request);
+    return findPossibleNamesIn(texts, {
+      exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
+    });
+  }, [sendPreviewOpen, definition, matter, registerNames, drafting.preview]);
 
   // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
   // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.
@@ -1569,6 +1629,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     () => createMarginWriter({ store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now }),
     [store, autosave.recordId, autosave.flush, deviceId, now],
   );
+  // Download waits for a margin save that is still running, then uses what really landed. rawOnExport ref always
+  // holds the newest export action, whose margins come from the render after the saved store was updated.
+  // Each document's newest export action is kept under its own id: a press captures the id shown then, and the
+  // wake after a margin save runs that document's action only while it is still the document shown.
+  const rawOnExportByDocRef = useRef<Partial<Record<DocumentId, () => void>>>({});
+  const documentNowRef = useRef(document);
+  documentNowRef.current = document;
+  // The documents whose Download waits for their own margin save: a wait on one paper never holds another's.
+  const exportWaitingRef = useRef(new Set<DocumentId>());
+  const exportWakeRef = useRef(false);
+  const exportWakeDocRef = useRef<DocumentId | null>(null);
+  const [marginExportTick, setMarginExportTick] = useState(0);
+  useEffect(() => {
+    if (!exportWakeRef.current) return;
+    exportWakeRef.current = false;
+    const target = exportWakeDocRef.current;
+    exportWakeDocRef.current = null;
+    if (target === null || documentNowRef.current !== target) return;
+    rawOnExportByDocRef.current[target]?.();
+  }, [marginExportTick]);
   const writeMargins = useCallback((next: MarginOverride | null): void => {
     // The document is read when the margins are typed, so a later switch of paper cannot move the write.
     const target = document;
@@ -1576,11 +1656,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const seq = (seqByDoc[target] ?? 0) + 1;
     seqByDoc[target] = seq;
     marginWriteSeq.current += 1;
-    const writeSeq = marginWriteSeq.current;
     marginPending.current += 1;
     setMarginStore((current) => withDocumentMargins(current, target, next));
     setMarginErrorByDoc((current) => (current[target] === true ? { ...current, [target]: false } : current));
-    void marginWriter.write(target, next).then(({ saved, record }) => {
+    const tracked = marginWriter.write(target, next).then(({ saved, record }) => {
       marginPending.current -= 1;
       if (!mountedRef.current) return;
       // An older write's late failure or success changes nothing; the newest write for this document decides its
@@ -1593,17 +1672,57 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       }
       if (!saved) return;
       if (record === null) return;
-      // The latest edit wins: only the write that is still the newest one republishes what the store holds, and the
-      // drafts list is told, so its versions follow the stored record.
-      if (writeSeq === marginWriteSeq.current) {
-        setMarginStore({
-          ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
-          ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
-        });
+      // The stored margins of this document are updated for every landed success, in write order (the newest success
+      // decides what is stored), while only the write still newest for this document changes the field value.
+      const targetSaved = marginsForDocument(record.meta, target);
+      const savedSeq = marginSavedSeqByDoc.current[target] ?? 0;
+      if (seq >= savedSeq) {
+        marginSavedSeqByDoc.current[target] = seq;
+        setSavedMarginStore((current) => withDocumentMargins(current, target, targetSaved));
+      }
+      if (seq === marginSeqByDoc.current[target]) {
+        setMarginStore((current) => withDocumentMargins(current, target, targetSaved));
       }
       onStoredRef.current?.();
     });
+    pendingMarginByDoc.current[target] = tracked;
+    void tracked.finally(() => {
+      if (pendingMarginByDoc.current[target] === tracked) delete pendingMarginByDoc.current[target];
+    });
   }, [marginWriter, document]);
+  // A download reads the last saved margins. If a save for this document is running, it waits for that write and any
+  // newer write to settle, then starts the export with the outcome.
+  const requestExport = useCallback((): void => {
+    const documentId = document;
+    const run = async (): Promise<void> => {
+      if (exportWaitingRef.current.has(documentId)) return;
+      const first = pendingMarginByDoc.current[documentId];
+      if (first === undefined) {
+        rawOnExportByDocRef.current[documentId]?.();
+        return;
+      }
+      exportWaitingRef.current.add(documentId);
+      try {
+        let pending: Promise<void> | undefined = first;
+        while (pending !== undefined) {
+          await pending.catch(() => undefined);
+          const next = pendingMarginByDoc.current[documentId];
+          if (next === pending) break;
+          pending = next;
+        }
+      } finally {
+        exportWaitingRef.current.delete(documentId);
+      }
+      if (!mountedRef.current) return;
+      // The document changed while the save ran: drop the request rather than download another document's file
+      // (finding 1, review 2). A closed draft downloads nothing as well.
+      if (documentNowRef.current !== documentId) return;
+      exportWakeDocRef.current = documentId;
+      exportWakeRef.current = true;
+      setMarginExportTick((count) => count + 1);
+    };
+    void run();
+  }, [document]);
 
   // With page settings, the paper select and the draft's own paper are kept in step (decision 8): a choice here is
   // written into the body as this draft's own paper too. Without page settings nothing of the body changes.
@@ -1674,11 +1793,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       parts: (document: CaseDocument, template: CourtTemplateV1) => buildDocxParts(document, template, draftSettings) };
   }, [draftSettings]);
 
-  const exporter = useExport({
+  const rawExporter = useExport({
     matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
     // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
-    paperSize, onPaperSize, margins: marginOverride, onMargins: writeMargins,
+    paperSize, onPaperSize, margins: savedMarginOverride, onMargins: writeMargins,
     citationGate: authorities.gateFor(document), importPending: importer.open,
     importWaiting: importer.pending,
     // The citations the advocate checked himself, so the download checks say who checked them and the court paper
@@ -1686,6 +1805,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     selfCheckedCitations: authorities.selfCheckedCitations,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
   });
+  // The fields and the alert follow the typed store; the download and its PDF page read the saved store inside
+  // useExport, and Download waits for any margin save still running before it starts.
+  rawOnExportByDocRef.current[document] = rawExporter.onExport;
+  const exporter: ExportState = { ...rawExporter, margins: marginOverride, onExport: requestExport };
 
   // The annexure warnings of this draft, and the details the advocate records: the rules are the ones this device
   // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
@@ -2348,15 +2471,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             readingButton={reading.open ? undefined : <ReadingToggleButton t={t} onToggle={reading.onToggle} />}
             // Final design check, item 6: the one-line Hindi typing switch sits immediately under the order box,
             // before the bare facts and the buttons, its help behind "How it works" (review 24, Sol 3).
-            underOrder={p.hindiSound === undefined ? undefined : (
-              <HindiSoundToggle
-                t={t}
-                on={p.hindiSound.on === true}
-                onToggle={p.hindiSound.setOn}
-                scheme={HINDI_SOUND_SCHEME}
-                onConvert={p.hindiSound.convertLastField}
-                compact
-              />
+            underOrder={p.hindiSound === undefined && p.hindiShusha === undefined ? undefined : (
+              <>
+                {p.hindiSound === undefined ? null : (
+                  <HindiSoundToggle
+                    t={t}
+                    on={p.hindiSound.on === true}
+                    onToggle={p.hindiSound.setOn}
+                    scheme={HINDI_SOUND_SCHEME}
+                    onConvert={p.hindiSound.convertLastField}
+                    compact
+                  />
+                )}
+                {p.hindiShusha === undefined ? null : (
+                  <HindiShushaToggle
+                    t={t}
+                    on={p.hindiShusha.on === true}
+                    onToggle={p.hindiShusha.setOn}
+                    onConvert={p.hindiShusha.convertLastField}
+                    compact
+                  />
+                )}
+              </>
             )}
           />
           <ReadingPanel
@@ -2437,7 +2573,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('court', matter, extraStatus),
       content: (
         <div>
-          <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
+          <CaseDetails docType={docType} details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
           {dateView === null || dateView.rows.length === 0 ? null : (
             <section aria-labelledby="dates-heading">
               <h2 id="dates-heading" style={{ fontSize: 16, margin: '0 0 8px' }}>{t('doctype.dates_heading')}</h2>
@@ -2728,7 +2864,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
       <StagePanel id="brief" shown={stage === 'brief'}>
         <EntrySteps steps={stepPanes} step={step} onStep={setStep} wide={wide} revealNonce={revealNonce}
-          revealFocus={revealFocus}
+          revealFocus={revealFocus} revealField={revealField}
           onFinish={() => goStage('draft')}
           finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />
         <FirstDraftNote />
@@ -2770,6 +2906,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               visibleParts={visibleInSend}
               suggestedNotInRegister={suggestedInSend}
               onAddName={onAddName}
+              possibleNames={possibleNamesInSend.names}
+              possibleNamesTotal={possibleNamesInSend.total}
+              hiddenWords={hiddenWords}
+              onHideWord={onHideWord}
+              onShowWord={onShowWord}
               maskMap={maskMap}
               parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}

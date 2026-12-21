@@ -7,6 +7,8 @@ import type { ErrorCode } from '@arzi/core/api'
 import { announcementText } from '@arzi/core/announcement'
 import { noteText } from '@arzi/core/adminNote'
 import { OVERRIDE_FIELDS } from '@arzi/core/apiAdminLater'
+import type { AdminSpendResponse } from '@arzi/core/period'
+import { monthKey } from '@arzi/core/quota'
 import { SHARED_LIMIT_NAMES } from '@arzi/core/apiAdminLimits'
 import type { AdminSetLimitResponse, SharedLimitName } from '@arzi/core/apiAdminLimits'
 import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
@@ -42,6 +44,29 @@ export type LaterBody =
   | { path: 'set-limit'; limit: SharedLimitName; value: number | null; idempotencyId: string; aboveOwnerAmount?: true }
   | { path: 'pause-all'; paused: boolean; idempotencyId: string }
   | { path: 'set-note'; email: string; text: string; idempotencyId: string }
+  | { path: 'spend' }
+
+/** Every address with an `allow:` or `bind:` key, lowercased and sorted, with its AdvocateRef: the same list the
+ *  overview read is given (routes/admin.ts listAdvocateEmails/advocateRefs, kept local because this file owns the
+ *  spend path). */
+async function spendAdvocateRefs(kv: KVNamespace): Promise<AdvocateRef[]> {
+  const emails = new Set<string>()
+  for (const prefix of ['allow:', 'bind:'] as const) {
+    let cursor: string | undefined
+    for (;;) {
+      const page = cursor === undefined ? await kv.list({ prefix }) : await kv.list({ prefix, cursor })
+      for (const key of page.keys) {
+        const email = key.name.slice(prefix.length).trim().toLowerCase()
+        if (email !== '') emails.add(email)
+      }
+      if (page.list_complete) break
+      cursor = page.cursor
+    }
+  }
+  const refs: AdvocateRef[] = []
+  for (const email of [...emails].sort()) refs.push(await advocateRef(kv, email))
+  return refs
+}
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
 function overrideOf(value: unknown): LimitOverride | null {
@@ -126,9 +151,9 @@ export function parseLaterBody(path: AdminLaterPath, body: unknown): LaterBody |
       if (text === null) return null
       return { path: 'set-note', email, text, idempotencyId }
     }
-    // PLAN3 3a contract: 'spend' is not in LATER_PATHS yet, so it never gets here. Piece A7 parses it.
+    // PLAN3 3a: the Spending read. An empty body, like errors.
     case 'spend':
-      return null
+      return Object.keys(body).length === 0 ? { path: 'spend' } : null
   }
 }
 
@@ -198,6 +223,24 @@ export async function handleAdminLater(
     }
   }
 
+  if (parsed.path === 'spend') {
+    let advocates: AdvocateRef[]
+    try {
+      advocates = await spendAdvocateRefs(deps.kv)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    const read: AdminLaterRead = { view: 'spend', month: monthKey(new Date(nowMs)), advocates }
+    try {
+      const answer = await ledger.read(session, nowMs, read)
+      if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
+      return deps.respond(200, answer.value as AdminSpendResponse)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+  }
+
   let act: AdminLaterAct
   if (parsed.path === 'set-override') {
     const limits = limitsAt(env, new Date(nowMs))
@@ -221,14 +264,18 @@ export async function handleAdminLater(
   } else if (parsed.path === 'pause-all') {
     act = { act: 'pauseAll', paused: parsed.paused }
   } else if (parsed.path === 'set-note') {
-    // A note hangs on the address: anyone on the allow list, also before their first sign-in.
-    let advocate: AdvocateRef
-    try {
-      advocate = await advocateRef(deps.kv, parsed.email)
-    } catch {
-      return fail('upstream_unavailable', MESSAGES.upstream)
+    // A note hangs on the address: anyone on the allow list, also before their first sign-in. A removal of the
+    // note (text '') is allowed for any valid address, also one no longer on the allow list: it only deletes. The
+    // ledger step refuses a note while a removal of that address is running.
+    if (parsed.text !== '') {
+      let advocate: AdvocateRef
+      try {
+        advocate = await advocateRef(deps.kv, parsed.email)
+      } catch {
+        return fail('upstream_unavailable', MESSAGES.upstream)
+      }
+      if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
     }
-    if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
     act = { act: 'setNote', email: parsed.email, text: parsed.text }
   } else {
     act = parsed.until === undefined

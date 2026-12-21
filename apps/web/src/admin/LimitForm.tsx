@@ -8,7 +8,8 @@ import type { SharedLimitName } from '@arzi/core/apiAdminLimits';
 import { IK_OWNER_RUPEES } from '@arzi/core/apiAdminLimits';
 import { limitValueText, rupees, shownHighest, shownLowest } from './limitText';
 
-export type LimitSaveResult = { ok: true } | { ok: false; message: string };
+/** retry true only while the caller still keeps an idempotency id for this change. */
+export type LimitSaveResult = { ok: true } | { ok: false; message: string; retry: boolean };
 
 export interface LimitFormProps {
   name: SharedLimitName;
@@ -17,6 +18,8 @@ export interface LimitFormProps {
    *  after the second confirmation. retry true asks the caller to reuse the id it kept for this same change. */
   onSave(value: number | null, aboveOwnerAmount: boolean, retry?: boolean): Promise<LimitSaveResult>;
   onClose(): void;
+  /** Bumped on every successful overview read; clears an old failure box unless a send is in flight. */
+  reloadKey?: number;
 }
 
 const NAME: Readonly<Record<SharedLimitName, string>> = {
@@ -68,9 +71,10 @@ interface Failure {
   message: string;
   value: number | null;
   above: boolean;
+  retry: boolean;
 }
 
-export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) => {
+export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, reloadKey }) => {
   const info = meter.limit;
   const [text, setText] = useState('');
   const [ticked, setTicked] = useState(false);
@@ -88,6 +92,11 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // A successful overview read clears an old failure box (and its Retry), except the failure of a send in flight.
+  useEffect(() => {
+    if (!busyRef.current) setFailure(null);
+  }, [reloadKey]);
 
   // Focus follows the act: to the confirm button, and once the answer is in (the buttons are enabled again) to Retry
   // after a failure, else to "Change limit", or to the field when that button is disabled.
@@ -152,7 +161,7 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
     try {
       answer = await onSave(value, above, retry);
     } catch {
-      answer = { ok: false, message: 'The change did not finish. Retry is safe; it is not applied twice.' };
+      answer = { ok: false, message: 'The change did not finish. Retry is safe; it is not applied twice.', retry: true };
     }
     busyRef.current = false;
     setBusy(false);
@@ -160,7 +169,7 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
       setResult('Limit changed.');
       return;
     }
-    setFailure({ message: answer.message, value, above });
+    setFailure({ message: answer.message, value, above, retry: answer.retry });
   };
 
   const openChange = (): void => {
@@ -285,15 +294,17 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose }) 
       {failure !== null ? (
         <div className="lim-warn" role="alert">
           <p>{failure.message}</p>
-          <button
-            ref={retryRef}
-            type="button"
-            className="admin-btn"
-            disabled={busy}
-            onClick={() => { void send(failure.value, failure.above, true); }}
-          >
-            Retry
-          </button>
+          {failure.retry ? (
+            <button
+              ref={retryRef}
+              type="button"
+              className="admin-btn"
+              disabled={busy}
+              onClick={() => { void send(failure.value, failure.above, true); }}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
       {result !== null ? <p className="lim-note" role="status">{result}</p> : null}

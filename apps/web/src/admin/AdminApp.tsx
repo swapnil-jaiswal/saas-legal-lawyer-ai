@@ -6,8 +6,10 @@ import type { FC } from 'react';
 import type { AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
 import type { AdminAnnouncementStored, ErrorDay } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminLimits';
-import type { AdminAppLaterProps } from '../contractAdminLater';
+import type { AdminSpendResponse } from '@arzi/core/period';
+import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
+import { AdminReloadContext } from './AddAdvocate';
 import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
@@ -18,9 +20,21 @@ import { PauseAll } from './PauseAll';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
 import { dollars } from './adminAct';
+import { SpendChart } from './SpendChart';
+import { SpendTable } from './SpendTable';
 import {
-  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, type PendingStore,
+  spendChartData, spendIsEmpty, spendTableData, unreadableText
+} from './spendRows';
+import {
+  AdminPendingContext, createPendingStore, pauseKey, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
+
+/** Quiet meters for the banner before the overview arrives (always mounted, so the status region is in the page). */
+const QUIET_METERS = {
+  drafting: { used: 0, ceiling: 0 },
+  ik: { used: 0, ceiling: 0 },
+  dictation: { used: 0, ceiling: 0 },
+};
 
 /** A made-up v4 UUID for the idempotency key of one admin change, or null when the browser has no secure random
  *  source (decision AF3, Fable L4: no fixed-UUID fallback; the page refuses and shows an error instead). */
@@ -64,6 +78,12 @@ const limitRefusedText = (code: string, status: number): string => {
 
 type View = 'overview' | 'audit';
 
+type SpendRead = NonNullable<AdminLaterClient['spend']>;
+const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | undefined => {
+  const spend = laterClient?.spend;
+  return spend === undefined ? undefined : () => spend.call(laterClient);
+};
+
 /** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
 export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
 
@@ -86,6 +106,17 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // S8: which shared-limit card's "Change limit" form is open, and whether a set-limit call is in flight.
   const [limitOpen, setLimitOpen] = useState<SharedLimitName | null>(null);
   const [limitBusy, setLimitBusy] = useState(false);
+  // Bumped only on the admin's own Refresh (the event that also drops the kept ids), so a reload after another
+  // change never wipes a form's failure box and its Retry.
+  const [reloadSeq, setReloadSeq] = useState(0);
+  // PLAN3 A9: the Spending section is closed at first; its answer is read only when it is opened (and again on
+  // Refresh while it is open) and kept while the section is closed. A failed read stays inside the section.
+  const [spendOpen, setSpendOpen] = useState(false);
+  const [spend, setSpend] = useState<AdminSpendResponse | null>(null);
+  const [spendLoading, setSpendLoading] = useState(false);
+  const [spendError, setSpendError] = useState<string | null>(null);
+  const spendSeq = useRef(0);
+  const spendRead = spendReadOf(laterClient);
   const goneRef = useRef(false);
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
   // keyed by the change, and are dropped only when the admin presses Refresh and that overview read succeeds. A
@@ -108,7 +139,12 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (goneRef.current) return null;
     if (answer.ok) {
       // Decision (SG3, SFR-opus N2): only an explicit Refresh drops kept ids, after the overview has been read.
-      if (clearPending) pending.settleAll();
+      // Only Refresh also bumps reloadSeq, so a reload after a change (or a refusal's re-read) never wipes a
+      // failure box and its Retry.
+      if (clearPending) {
+        pending.settleAll();
+        setReloadSeq((n) => n + 1);
+      }
       setOverview(answer.value);
       setLoading(false);
       return answer.value;
@@ -150,6 +186,36 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     void loadErrors();
   }, [loadErrors]);
 
+  const loadSpend = useCallback(async (): Promise<void> => {
+    const read = spendReadOf(laterClient);
+    if (read === undefined) return;
+    spendSeq.current += 1;
+    const seq = spendSeq.current;
+    setSpendLoading(true);
+    setSpendError(null);
+    const answer = await read();
+    if (seq !== spendSeq.current || goneRef.current) return;
+    setSpendLoading(false);
+    if (answer.ok) {
+      setSpend(answer.value);
+      return;
+    }
+    // A failed Spending read never closes the page and never hides the rest: the failure shows in this section
+    // only, with Try again; the earlier figures (if any) stay on screen. It never says a change failed.
+    setSpendError(answer.kind === 'network'
+      ? 'Could not reach the relay. Try again.'
+      : 'The spending figures could not be read. Try again.');
+  }, [laterClient, goneRef]);
+
+  const toggleSpend = useCallback((): void => {
+    if (spendOpen) {
+      setSpendOpen(false);
+      return;
+    }
+    setSpendOpen(true);
+    void loadSpend();
+  }, [spendOpen, loadSpend]);
+
   const openAudit = useCallback(async (cursor?: string): Promise<void> => {
     setAuditLoading(true);
     setAuditError(null);
@@ -179,19 +245,24 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     // Only this failure's Retry (retry true) reuses the kept id. A new confirm for the same service and value while
     // its answer is unknown asks for a Refresh instead of minting a new id.
     if (!retry && pending.get(key) !== null) {
-      return { ok: false, message: PENDING_CHANGE_TEXT };
+      return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
     }
-    let id = retry ? pending.get(key) : null;
+    // Retry never mints a new id: with no kept id it sends nothing and asks for a Refresh.
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
-        return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
+        return {
+          ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.',
+          retry: false,
+        };
       }
       id = fresh;
       pending.keep(key, id);
     }
     const answer = await client.pause({ service, paused: value, idempotencyId: id });
-    if (goneRef.current) return { ok: false, message: 'This page is not available.' };
+    if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
       await load();
@@ -200,7 +271,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.kind === 'gone') {
       failClosed();
       pending.settle(key);
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     // Decision (AF3, Opus M6): keep the id on a network failure, a 503 and a 429, so a retry repeats the same change.
     const keep = answer.kind === 'network'
@@ -210,6 +281,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       ok: false,
       message: answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
         : 'Could not reach the relay. Try again.',
+      // S-LOW (3): Retry is offered only while the store still holds the id at the moment the answer comes.
+      retry: keep && pending.get(key) !== null,
     };
   }, [client, failClosed, load, pending]);
 
@@ -217,17 +290,21 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // unknown (a network failure, a 503 or a 429), so Retry repeats the same change and never applies it twice.
   const saveLimit = useCallback(async (
     name: SharedLimitName, value: number | null, aboveOwnerAmount: boolean, retry = false,
-  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+  ): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }> => {
     if (laterClient === undefined || laterClient.setLimit === undefined) {
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const key = `limit|${name}|${value === null ? 'default' : String(value)}|${aboveOwnerAmount ? 'above' : 'no'}`;
-    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
-    let id = retry ? pending.get(key) : null;
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
-        return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
+        return {
+          ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.',
+          retry: false,
+        };
       }
       id = fresh;
       pending.keep(key, id);
@@ -238,7 +315,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       : { limit: name, value, idempotencyId: id };
     const answer = await laterClient.setLimit(req);
     setLimitBusy(false);
-    if (goneRef.current) return { ok: false, message: 'This page is not available.' };
+    if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
       await load();
@@ -247,51 +324,70 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.kind === 'gone') {
       failClosed();
       pending.settle(key);
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keep) pending.settle(key);
-    if (answer.kind === 'network') return { ok: false, message: 'Could not reach the relay. Try again.' };
+    const retryOk = keep && pending.get(key) !== null;
+    if (answer.kind === 'network') return { ok: false, message: 'Could not reach the relay. Try again.', retry: retryOk };
     if (answer.code === 'bonus_cap_reached') {
       // The amounts may have moved since the page was read: read them again, so the text names the ones that ruled.
       const limit = (await load())?.meters[name].limit;
       if (limit === undefined) {
-        return { ok: false, message: 'The change was refused and the newest numbers could not be read. Press Refresh and try again.' };
+        return {
+          ok: false,
+          message: 'The change was refused and the newest numbers could not be read. Press Refresh and try again.',
+          retry: false,
+        };
       }
       const target = value === null ? limit.default : value;
       if (target < limit.min) {
-        return { ok: false, message: `That is less than what is already used (${limitValueText(name, shownLowest(name, limit.min))}). Choose at least that.` };
+        return {
+          ok: false,
+          message: `That is less than what is already used (${limitValueText(name, shownLowest(name, limit.min))}). Choose at least that.`,
+          retry: false,
+        };
       }
       if (target > limit.max) {
-        return { ok: false, message: `That is above the highest allowed (${limitValueText(name, shownHighest(name, limit.max))}). The highest is a server setting.` };
+        return {
+          ok: false,
+          message: `That is above the highest allowed (${limitValueText(name, shownHighest(name, limit.max))}). The highest is a server setting.`,
+          retry: false,
+        };
       }
-      return { ok: false, message: 'The amount used has just changed. Check the numbers and try again.' };
+      return {
+        ok: false, message: 'The amount used has just changed. Check the numbers and try again.', retry: false,
+      };
     }
-    return { ok: false, message: limitRefusedText(answer.code, answer.status) };
+    return { ok: false, message: limitRefusedText(answer.code, answer.status), retry: retryOk };
   }, [laterClient, failClosed, load, pending]);
 
   // PR 2a: "Pause all AI" (true) and "Resume as before" (false). Like pause and saveLimit: one id per change, kept
   // only while its answer is unknown (a network failure, a 503 or a 429), so Retry repeats the same change.
   const pauseAll = useCallback(async (
     value: boolean, retry = false,
-  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+  ): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }> => {
     if (laterClient === undefined || laterClient.pauseAll === undefined) {
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const key = `pause-all|${String(value)}`;
-    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
-    let id = retry ? pending.get(key) : null;
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       const fresh = newId();
       if (fresh === null) {
-        return { ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.' };
+        return {
+          ok: false, message: 'This browser cannot generate a safe request id. Use a current browser and try again.',
+          retry: false,
+        };
       }
       id = fresh;
       pending.keep(key, id);
     }
     const answer = await laterClient.pauseAll({ paused: value, idempotencyId: id });
-    if (goneRef.current) return { ok: false, message: 'This page is not available.' };
+    if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
       await load();
@@ -300,15 +396,25 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.kind === 'gone') {
       failClosed();
       pending.settle(key);
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keep) pending.settle(key);
+    const retryOk = keep && pending.get(key) !== null;
+    if (answer.kind === 'refused') {
+      // After any refusal read the overview again, so the button shows the true state. This re-read does not bump
+      // reloadSeq: it must not wipe the refusal's own message.
+      await load();
+      if (!value && answer.code === 'bad_request') {
+        return { ok: false, message: 'Nothing to put back. Use the three switches one by one.', retry: false };
+      }
+    }
     return {
       ok: false,
       message: answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
         : 'Could not reach the relay. Try again.',
+      retry: retryOk,
     };
   }, [laterClient, failClosed, load, pending]);
 
@@ -339,7 +445,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
         </span>
         <div className="admin-bar__actions">
-          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); }} disabled={loading}>Refresh</button>
+          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
           <button type="button" className="admin-btn" onClick={() => { setView('overview'); void openAudit(); }}>Audit</button>
           <button type="button" className="admin-btn" onClick={onSignOut}>Sign out</button>
         </div>
@@ -357,9 +463,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         ) : null}
 
         {overview !== null && view === 'overview' ? (
+          <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
+        ) : null}
+        <AlertBanner meters={overview === null || view !== 'overview' ? QUIET_METERS : overview.meters} />
+        {overview !== null && view === 'overview' ? (
           <>
-            <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
-            <AlertBanner meters={overview.meters} />
             <section className="admin-section" aria-label="Meters and pauses">
               <Meters
                 meters={overview.meters}
@@ -375,6 +483,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   meter={overview.meters[limitOpen]}
                   onSave={limitFormSave}
                   onClose={closeLimit}
+                  reloadKey={reloadSeq}
                 />
               ) : null}
               {laterClient?.pauseAll !== undefined ? (
@@ -382,13 +491,59 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   paused={overview.paused}
                   pausedAll={overview.pausedAll === true}
                   onPauseAll={pauseAll}
+                  reloadKey={reloadSeq}
                 />
               ) : null}
-              <PauseSwitches paused={overview.paused} onPause={pause} />
+              <PauseSwitches paused={overview.paused} onPause={pause} reloadKey={reloadSeq} />
             </section>
             {renderAdvocates !== undefined ? (
               <section className="admin-section" aria-label="Advocates">
-                {renderAdvocates({ rows: overview.advocates, reload: () => { void load(); } })}
+                <AdminReloadContext.Provider value={reloadSeq}>
+                  {renderAdvocates({ rows: overview.advocates, reload: () => { void load(); } })}
+                </AdminReloadContext.Provider>
+              </section>
+            ) : null}
+            {spendRead !== undefined ? (
+              <section className="admin-section admin-spend" aria-label="Spending">
+                <div className="admin-section__head">
+                  <h2 className="admin-section__title">Spending</h2>
+                  <button type="button" className="admin-btn" aria-expanded={spendOpen} onClick={toggleSpend}>
+                    {spendOpen ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                {spendOpen ? (
+                  <div className="admin-spend__body">
+                    {spendError !== null ? (
+                      <div className="admin-failure" role="alert">
+                        <p className="admin-failure__text">{spendError}</p>
+                        <button type="button" className="admin-btn" onClick={() => { void loadSpend(); }}>Try again</button>
+                      </div>
+                    ) : null}
+                    {spendLoading && spend === null ? <p className="admin-quiet" role="status">Loading…</p> : null}
+                    {spend !== null && unreadableText(spend) !== null ? (
+                      <p className="admin-failure__text" role="status">{unreadableText(spend)}</p>
+                    ) : null}
+                    {spend !== null ? (
+                      spendIsEmpty(spend) ? (
+                        <p className="admin-quiet">No spending recorded this month.</p>
+                      ) : (
+                        <>
+                          {(() => {
+                            const data = spendTableData(spend, now());
+                            return data.rows.length > 0 || data.papers.length > 0 ? (
+                              <div className="admin-spend__table">
+                                <SpendTable {...data} heading={false} />
+                              </div>
+                            ) : null;
+                          })()}
+                          <div className="admin-spend__chart">
+                            <SpendChart {...spendChartData(spend)} />
+                          </div>
+                        </>
+                      )
+                    ) : null}
+                  </div>
+                ) : null}
               </section>
             ) : null}
             {laterClient !== undefined ? (

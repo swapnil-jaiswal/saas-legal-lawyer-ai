@@ -70,10 +70,10 @@ const longestSentence = (text: string): { words: number; sentence: string } => {
 };
 
 describe('the wording of the guide', () => {
-  it('covers the README and all twenty-eight pages', () => {
+  it('covers the README and all thirty-one pages', () => {
     expect(GUIDE_FILES).toContain('README.md');
     expect(GUIDE_FILES[0]).toBe('01-first-petition.md');
-    expect(GUIDE_FILES.length).toBe(29);
+    expect(GUIDE_FILES.length).toBe(32);
   });
 
   for (const file of GUIDE_FILES) {

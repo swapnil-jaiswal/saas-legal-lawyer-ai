@@ -105,44 +105,61 @@ function fakeNamespace() {
   return { ns: ns as unknown as DurableObjectNamespace, dataFor }
 }
 
-const TEST_NAME = 'a claim before and after pause all: the claim either finished or is refused service_paused'
+const PAUSE_ALL = { drafting: true, ik: true, dictation: true }
+
+/** The ledger keys a claim writes: reservation, month spend and the account's usage record. */
+function claimState(data: Map<string, string>) {
+  const reservations = [...data].filter(([key]) => key.startsWith('reservation:'))
+  return {
+    reservations: reservations.map(([, value]) => JSON.parse(value) as Record<string, unknown>),
+    spend: data.has('spend:' + MONTH) ? JSON.parse(data.get('spend:' + MONTH) as string) as number : null,
+    usage: data.has(`usage:${MONTH}:${ACC}`) ? JSON.parse(data.get(`usage:${MONTH}:${ACC}`) as string) as
+      Record<string, unknown> : null,
+  }
+}
 
 describe('pause all through the real object queue', () => {
-  it(TEST_NAME, async () => {
+  it('a claim that arrives first finishes with its reservation and money; the pause all lands after it', async () => {
     const fake = fakeNamespace()
     const ledger = createDoLedger(fake.ns)
     const later = createAdminLaterLedger(fake.ns)
-    // 1. A claim before pause all finishes.
-    const first = await ledger.claim(ACC, MONTH, draft(M1), limits)
-    expect(first.ok).toBe(true)
-    // 2. Pause all: the three flags become true and the mix they stood in is remembered in the same step.
-    const paused = await later.act(session, NOW + 1000, 'id-pause-all', { act: 'pauseAll', paused: true }, 'hash-pause-all')
-    expect(paused).toMatchObject({ ok: true, value: { result: 'applied' } })
-    const data = fake.dataFor(LEDGER_OBJECT_NAME)
-    expect(JSON.parse(data.get(PAUSE_KEY) as string)).toEqual({ drafting: true, ik: true, dictation: true })
-    expect(JSON.parse(data.get(PAUSE_BEFORE_KEY) as string)).toEqual({ drafting: false, ik: false, dictation: false })
-    // 3. A claim after pause all is refused service_paused and writes nothing at all (not even a reservation).
-    const snapshot = new Map(data)
-    const second = await ledger.claim(ACC, MONTH, draft(M2), limits)
-    expect(second).toMatchObject({ ok: false, reason: 'service_paused' })
-    expect(data).toEqual(snapshot)
-
-    // 4. A claim racing pause all on a fresh ledger: the queue runs one op at a time, so the claim either
-    //    finished before the pause (ok) or ran after it (refused service_paused) - never half a claim.
-    const race = fakeNamespace()
-    const raceLedger = createDoLedger(race.ns)
-    const raceLater = createAdminLaterLedger(race.ns)
-    const [claim, act] = await Promise.all([
-      raceLedger.claim(ACC, MONTH, draft(M1), limits),
-      raceLater.act(session, NOW, 'id-pause-race', { act: 'pauseAll', paused: true }, 'hash-pause-race'),
-    ])
+    // Both requests are in flight at once in this arrival order: the claim is queued first, the pause all second.
+    const pendingClaim = ledger.claim(ACC, MONTH, draft(M1), limits)
+    const pendingPause = later.act(session, NOW, 'id-pause-claim-first', { act: 'pauseAll', paused: true }, 'hash-1')
+    const [claim, act] = await Promise.all([pendingClaim, pendingPause])
+    expect(claim.ok).toBe(true)
     expect(act).toMatchObject({ ok: true, value: { result: 'applied' } })
-    if (claim.ok) {
-      // It ran first: the reservation exists in storage and the pause came after it.
-      const raceData = race.dataFor(LEDGER_OBJECT_NAME)
-      expect(JSON.parse(raceData.get(PAUSE_KEY) as string)).toEqual({ drafting: true, ik: true, dictation: true })
-    } else {
-      expect(claim).toMatchObject({ ok: false, reason: 'service_paused' })
-    }
+    const data = fake.dataFor(LEDGER_OBJECT_NAME)
+    // The pause is on.
+    expect(JSON.parse(data.get(PAUSE_KEY) as string)).toEqual(PAUSE_ALL)
+    expect(JSON.parse(data.get(PAUSE_BEFORE_KEY) as string)).toEqual({ drafting: false, ik: false, dictation: false })
+    // The reservation and the money are there.
+    const state = claimState(data)
+    expect(state.reservations).toHaveLength(1)
+    expect(state.reservations[0]).toMatchObject({
+      state: 'reserved', kind: 'model', account: ACC, month: MONTH, microUsd: 100_000, matterId: M1,
+    })
+    expect(state.spend).toBe(100_000)
+    expect((state.usage?.openClaims as Record<string, unknown>)[M1]).toBe(1)
+  })
+
+  it('a pause all that arrives first refuses the claim: no reservation and no money are written', async () => {
+    const fake = fakeNamespace()
+    const ledger = createDoLedger(fake.ns)
+    const later = createAdminLaterLedger(fake.ns)
+    // Both requests are in flight at once in the other arrival order: the pause all is queued first.
+    const pendingPause = later.act(session, NOW, 'id-pause-pause-first', { act: 'pauseAll', paused: true }, 'hash-2')
+    const pendingClaim = ledger.claim(ACC, MONTH, draft(M2), limits)
+    const [act, claim] = await Promise.all([pendingPause, pendingClaim])
+    expect(act).toMatchObject({ ok: true, value: { result: 'applied' } })
+    expect(claim).toMatchObject({ ok: false, reason: 'service_paused' })
+    const data = fake.dataFor(LEDGER_OBJECT_NAME)
+    // The pause is on, and the refused claim wrote no reservation, no spend and no usage record.
+    expect(JSON.parse(data.get(PAUSE_KEY) as string)).toEqual(PAUSE_ALL)
+    expect([...data.keys()].filter((key) => key.startsWith('reservation:'))).toEqual([])
+    const state = claimState(data)
+    expect(state.reservations).toEqual([])
+    expect(state.spend).toBeNull()
+    expect(state.usage).toBeNull()
   })
 })

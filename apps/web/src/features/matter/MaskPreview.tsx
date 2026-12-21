@@ -6,7 +6,7 @@ import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Party, PartyRole } from '@arzi/core/matter';
-import type { MaskPreviewProps } from '../../contract';
+import type { HiddenWord, MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import { useT } from '../../i18n/language';
@@ -203,7 +203,7 @@ const noticeStyles = {
 interface WordGroup { word: string; partyIds: string[] }
 
 // Why a word cannot be hidden, said as one whole sentence. The reason is never shown as a code.
-const problemKeys: Record<HideProblem, string> = {
+export const problemKeys: Record<HideProblem, string> = {
   too_short: 'masking.problem.too_short',
   common_word: 'masking.problem.common_word',
   already_hidden: 'masking.problem.already_hidden',
@@ -347,6 +347,38 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
   );
 };
 
+/** The words the advocate hid, each with a Show again button that takes it out of the mask map. */
+export interface HiddenWordsProps {
+  hiddenWords?: readonly HiddenWord[];
+  onShowWord?(id: string): void;
+}
+
+export const HiddenWordsNotice = ({ hiddenWords = [], onShowWord }: HiddenWordsProps) => {
+  const t = useT();
+  const hiddenId = useId();
+  if (hiddenWords.length === 0) return null;
+  return (
+    <section style={styles.section} aria-labelledby={hiddenId}>
+      <h3 id={hiddenId} className="section-title" style={styles.sectionTitle}>{t('masking.hidden_heading')}</h3>
+      <ul style={styles.list}>
+        {hiddenWords.map((one) => (
+          <li key={one.id} style={{ marginBottom: 6 }}>
+            <span>{one.name}</span>{' '}
+            <button
+              type="button"
+              style={wordStyles.button}
+              aria-label={t('masking.show_word_again', { name: one.name })}
+              onClick={() => onShowWord?.(one.id)}
+            >
+              {t('masking.show_again')}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
 export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProps> = ({
   preview,
   suggestedNotInRegister,
@@ -370,7 +402,6 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   const suggestionsId = useId();
   const hideId = useId();
   const placesId = useId();
-  const hiddenId = useId();
   const waitsId = useId();
   const sheetFoot = useContext(SheetFootContext);
   const phone = useWide(PHONE_QUERY);
@@ -644,31 +675,10 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
         </section>
       ) : null}
 
-      {hiddenWords.length > 0 ? (
-        <section style={styles.section} aria-labelledby={hiddenId}>
-          <h3 id={hiddenId} className="section-title" style={styles.sectionTitle}>
-            {t('masking.hidden_heading')}
-          </h3>
-          <ul style={styles.list}>
-            {hiddenWords.map((one) => (
-              <li key={one.id} style={{ marginBottom: 6 }}>
-                <span>{one.name}</span>{' '}
-                <button
-                  type="button"
-                  style={wordStyles.button}
-                  aria-label={t('masking.show_word_again', { name: one.name })}
-                  onClick={() => {
-                    setChangedOn(preview);
-                    onShowWord?.(one.id);
-                  }}
-                >
-                  {t('masking.show_again')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <HiddenWordsNotice hiddenWords={hiddenWords} onShowWord={(id) => {
+        setChangedOn(preview);
+        onShowWord?.(id);
+      }} />
 
       <CheckedTick state={checked} t={t} />
 

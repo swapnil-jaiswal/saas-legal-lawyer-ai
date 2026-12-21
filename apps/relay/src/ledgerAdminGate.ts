@@ -59,6 +59,8 @@ export const adminAllowLatestKey = (email: string): string => `adminAllowLatest:
 export const adminAllowSeqKey = (email: string): string => `adminAllowSeq:${email}`
 /** The per-email in-flight allow-list lock (SG7): one change per email at a time hold it while its KV step is owed. */
 export const adminAllowBusyKey = (email: string): string => `adminAllowBusy:${email}`
+/** SG7: the per-email in-flight lock is stale after this long; a new change may then start. */
+export const ALLOW_BUSY_MS = 60_000
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

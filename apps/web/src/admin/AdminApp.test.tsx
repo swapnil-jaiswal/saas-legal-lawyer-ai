@@ -144,7 +144,13 @@ describe('AdminApp', () => {
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
-    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+    // A successful reload clears the old failure box and its Retry: the old id is gone and Retry sends nothing.
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+    expect(pause).toHaveBeenCalledTimes(1);
+    // A fresh confirm after Refresh is a new change with a new id.
+    await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
     await waitFor(() => expect(pause).toHaveBeenCalledTimes(2));
     expect(pause.mock.calls[1]![0].idempotencyId).not.toBe(pause.mock.calls[0]![0].idempotencyId);
   });
@@ -215,6 +221,27 @@ describe('AdminApp', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('shows the alert lines only on the overview view and keeps the named status region mounted', async () => {
+    const hot: AdminOverviewResponse = {
+      ...overview,
+      meters: {
+        drafting: { used: 15_000_000, ceiling: 20_000_000 },
+        ik: { used: 1_500_000, ceiling: 20_000_000 },
+        dictation: { used: 300, ceiling: 12_000 },
+      },
+    };
+    render(<AdminApp client={client({ overview: vi.fn(() => ok(hot)) })} now={() => NOW} onSignOut={vi.fn()} />);
+    await screen.findByText('$15.00 of $20.00 this month');
+    expect(screen.getByText("Drafting has used 75% of this month's limit: $15.00 of $20.00.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^audit$/i }));
+    expect(await screen.findByRole('heading', { name: 'Audit' })).toBeInTheDocument();
+    const banner = screen.getByRole('status', { name: 'Limit alerts' });
+    expect(banner).toHaveTextContent('');
+    await userEvent.click(screen.getByRole('button', { name: /back/i }));
+    expect(screen.getByRole('status', { name: 'Limit alerts' }))
+      .toHaveTextContent("Drafting has used 75% of this month's limit: $15.00 of $20.00.");
   });
 
   it('hands the advocate rows to the W3 slot', async () => {
@@ -399,5 +426,24 @@ describe('AdminApp', () => {
     expect(giveBonus).toHaveBeenLastCalledWith({
       email: P_EMAIL, kind: 'drafts', amount: 3, idempotencyId: 'id-3',
     });
+  });
+
+  it('offers no Retry when the pause answer is lost after a Refresh cleared the kept id', async () => {
+    const c = client();
+    let resolvePause!: (value: unknown) => void;
+    const pause = vi.fn(() => new Promise((resolve) => { resolvePause = resolve; }));
+    c.pause = pause as unknown as AdminClient['pause'];
+    render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
+    await screen.findByText('$3.00 of $20.00 this month');
+    await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
+    await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
+    await waitFor(() => expect(pause).toHaveBeenCalledTimes(1));
+    // Refresh while the pause is in flight clears the kept id.
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
+    resolvePause({ ok: false, kind: 'network' });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not reach the relay. Try again.');
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   });
 });

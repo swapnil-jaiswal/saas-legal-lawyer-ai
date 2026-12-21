@@ -72,6 +72,14 @@ export const backupWords: UiCatalogue = {
   },
   // A draft whose title the advocate never typed, named inside the sentence above.
   'backup.draft_without_title': { en: 'a draft with no name', hi: 'बिना नाम का मसौदा' },
+  // Joins the titles of drafts a sentence names, in the language of the sentence.
+  'backup.titles_and': { en: ' and ', hi: ' और ' },
+  // A restored draft whose meta had no paper size prints on A4, the size the workspace uses for such a draft. The
+  // sentence names every draft it happened to and says where the size can be changed.
+  'backup.default_paper_note': {
+    en: 'No paper size was saved for {titles}, so A4 was used. You can change the paper size on the Check and download stage.',
+    hi: '{titles} के लिए पेपर का आकार सहेजा नहीं गया था, इसलिए A4 इस्तेमाल किया गया। आप पेपर का आकार जाँच और डाउनलोड चरण पर बदल सकते हैं।',
+  },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',
     hi: 'यह फ़ाइल Arzi का बैकअप नहीं है। बैकअप फ़ाइल चुनकर फिर कोशिश करें।',

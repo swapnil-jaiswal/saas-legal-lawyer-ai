@@ -8,7 +8,7 @@ import type {
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdminLaterClient } from '../contractAdminLater';
 import type { AdminSetNoteRequest, AdminSetNoteResponse } from '@arzi/core/apiAdminLater';
-import { createPendingStore, giveKey, PENDING_CHANGE_TEXT, type PendingStore } from './adminPending';
+import { createPendingStore, giveKey, PENDING_CHANGE_TEXT, removeKey, type PendingStore } from './adminPending';
 import { AdvocateDrawer, formatIst } from './AdvocateDrawer';
 
 const noteCaptured = vi.hoisted(() => ({
@@ -299,9 +299,9 @@ describe('AdvocateDrawer: Give extra', () => {
     });
   });
 
-  // Decision (AF3, Opus M6): a definite refusal starts a new change, but a 429 keeps the id so a later Confirm
-  // repeats the same change and cannot apply it twice.
-  it('takes a new id after a definite refusal, and keeps it on a 429 so a later Confirm repeats the same change', async () => {
+  // Decision (AF3, Opus M6): a definite refusal starts a new change, but a 429 keeps the id so Retry repeats the
+  // same change and cannot apply it twice.
+  it('takes a new id after a definite refusal, and keeps it on a 429 for Retry to repeat the same change', async () => {
     const { previewBonus, giveBonus, newId } = setup();
     previewBonus.mockResolvedValue(preview());
     giveBonus
@@ -317,10 +317,39 @@ describe('AdvocateDrawer: Give extra', () => {
     // Nothing changed, so the preview still stands and Confirm can be clicked again: a new id.
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many changes in a short time');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(3));
     expect(giveBonus).toHaveBeenNthCalledWith(2, expect.objectContaining({ idempotencyId: 'id-2' }));
     expect(giveBonus).toHaveBeenNthCalledWith(3, expect.objectContaining({ idempotencyId: 'id-2' }));
+    expect(newId).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a kept grant id after a Refresh so the same values start a new change with a new id', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, newId } = setup({ pending });
+    previewBonus.mockResolvedValue(preview());
+    giveBonus
+      .mockResolvedValueOnce({ ok: false, kind: 'refused', status: 503, code: 'upstream_unavailable' })
+      .mockResolvedValueOnce(acted('applied', 5, 8));
+
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      pending.settleAll();
+    });
+    // No close and reopen: the drawer stays open, and a fresh Preview + Confirm after the Refresh is a new change.
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(2));
+    expect(giveBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 3, idempotencyId: 'id-2',
+    });
     expect(newId).toHaveBeenCalledTimes(2);
   });
 
@@ -508,6 +537,24 @@ describe('AdvocateDrawer: Remove', () => {
     await waitFor(() => expect(allowRemove).toHaveBeenCalledTimes(2));
     expect(allowRemove).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-2' });
   });
+
+  it('leaves the kept id of a newer change alone', async () => {
+    const pending = createPendingStore();
+    const { allowRemove, rerender } = setup({ pending });
+    const first = deferred<AdminCall<AdminAllowResponse>>();
+    const second = deferred<AdminCall<AdminAllowResponse>>();
+    allowRemove.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    typeEmail('advocate@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    rerender(null);
+    pending.settleAll(); // the page's Refresh
+    rerender(ROW);
+    typeEmail('advocate@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(allowRemove).toHaveBeenCalledTimes(2);
+    await act(async () => { first.resolve(allow('applied', true, false)); await first.promise; });
+    expect(pending.get(removeKey(ROW.email))).toBe('id-2');
+  });
 });
 
 describe('formatIst', () => {
@@ -600,7 +647,7 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     typeNote('Delhi High Court, Court 32');
     fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
     await waitFor(() => expect(noteCaptured.results).toHaveLength(1));
-    expect(noteCaptured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.' });
+    expect(noteCaptured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.', retry: true });
     expect(kept).toHaveLength(1);
     expect(kept[0]).not.toContain('Court');
     expect(kept[0]).not.toContain('Delhi');
@@ -608,7 +655,7 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     // A fresh tap while the answer is unknown sends nothing.
     fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
     await waitFor(() => expect(noteCaptured.results).toHaveLength(2));
-    expect(noteCaptured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT });
+    expect(noteCaptured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT, retry: true });
     expect(setNote).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'fake retry note' }));
     await waitFor(() => expect(setNote).toHaveBeenCalledTimes(2));
@@ -624,13 +671,13 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     if (onSave === undefined) throw new Error('NoteField was not rendered');
     for (const text of bad) {
       expect(await onSave(text)).toEqual({
-        ok: false, message: 'Plain text on one line, no links, at most 120 characters.',
+        ok: false, message: 'Plain text on one line, no links, at most 120 characters.', retry: false,
       });
     }
     // A retry of a refused text is refused the same way and sends nothing.
     const first = bad[0] ?? '';
     expect(await onSave(first, true)).toEqual({
-      ok: false, message: 'Plain text on one line, no links, at most 120 characters.',
+      ok: false, message: 'Plain text on one line, no links, at most 120 characters.', retry: false,
     });
     expect(setNote).not.toHaveBeenCalled();
   });
@@ -656,5 +703,161 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
       <AdvocateDrawer row={NOTED} client={{} as unknown as AdminClient} onClose={vi.fn()} onChanged={vi.fn()} newId={makeIds()} laterClient={older} />,
     );
     expect(view.queryByTestId('note-field')).toBeNull();
+  });
+
+  it('Retry after a settled note refusal sends nothing and asks for a Refresh', async () => {
+    const setNote = vi.fn()
+      .mockResolvedValueOnce({ ok: false as const, kind: 'refused' as const, status: 400, code: 'bad_request' })
+      .mockResolvedValueOnce(SAVED);
+    renderNote({ later: makeLater(setNote) });
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(noteCaptured.results).toHaveLength(1));
+    expect(noteCaptured.results[0]).toEqual({
+      ok: false, message: 'The relay did not accept these values. Check them and try again.', retry: false,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'fake retry note' }));
+    await waitFor(() => expect(noteCaptured.results).toHaveLength(2));
+    expect(noteCaptured.results[1]).toEqual({ ok: false, message: 'Refresh before trying again.', retry: false });
+    expect(setNote).toHaveBeenCalledTimes(1);
+  });
+
+  it('a note answer lost after Refresh keeps no Retry', async () => {
+    const pending = createPendingStore();
+    const d = deferred<AdminCall<AdminSetNoteResponse>>();
+    const setNote = vi.fn(() => d.promise);
+    renderNote({ later: makeLater(setNote), pending });
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(setNote).toHaveBeenCalledTimes(1));
+    act(() => {
+      pending.settleAll();
+    });
+    d.resolve({ ok: false, kind: 'network' });
+    await waitFor(() => expect(noteCaptured.results).toHaveLength(1));
+    expect(noteCaptured.results[0]).toEqual({
+      ok: false, message: 'Could not reach the relay. Try again.', retry: false,
+    });
+  });
+
+  it('lets go of its id only when the store still holds that id', async () => {
+    const keptKeys: string[] = [];
+    const base = createPendingStore();
+    const pending: PendingStore = {
+      get: (key) => base.get(key),
+      keep: (key, id) => { keptKeys.push(key); base.keep(key, id); },
+      settle: (key) => { base.settle(key); },
+      settleAll: () => { base.settleAll(); },
+    };
+    const first = deferred<AdminCall<AdminSetNoteResponse>>();
+    const second = deferred<AdminCall<AdminSetNoteResponse>>();
+    const setNote = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const later = makeLater(setNote);
+    const newId = makeIds();
+    const ui = (row: AdvocateRow | null) => (
+      <AdvocateDrawer row={row} client={{} as unknown as AdminClient} onClose={vi.fn()} onChanged={vi.fn()}
+        newId={newId} pending={pending} laterClient={later} />
+    );
+    const view = render(ui(NOTED));
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(setNote).toHaveBeenCalledTimes(1));
+    view.rerender(ui(null));
+    act(() => { pending.settleAll(); }); // the page's Refresh
+    view.rerender(ui(NOTED));
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(setNote).toHaveBeenCalledTimes(2));
+    await act(async () => { first.resolve(SAVED); await first.promise; });
+    expect(keptKeys).toHaveLength(2);
+    expect(base.get(keptKeys[0] ?? '')).toBe('id-2');
+  });
+
+  it('a late not available note answer never shows in the next advocate\'s drawer', async () => {
+    const late = deferred<AdminCall<AdminSetNoteResponse>>();
+    const setNote = vi.fn(() => late.promise);
+    const later = makeLater(setNote);
+    const OTHER: AdvocateRow = { ...NOTED, email: ['second', 'advocate'].join('-') + '@' + 'example.com' };
+    const ui = (row: AdvocateRow) => (
+      <AdvocateDrawer row={row} client={{} as unknown as AdminClient} onClose={vi.fn()} onChanged={vi.fn()}
+        newId={makeIds()} laterClient={later} />
+    );
+    const view = render(ui(NOTED));
+    typeNote('Delhi High Court, Court 32');
+    fireEvent.click(screen.getByRole('button', { name: 'fake save note' }));
+    await waitFor(() => expect(setNote).toHaveBeenCalledTimes(1));
+    view.rerender(ui(OTHER));
+    await act(async () => { late.resolve({ ok: false, kind: 'gone' }); await late.promise; });
+    expect(screen.queryByText('This page is not available.')).toBeNull();
+  });
+});
+
+describe('an answer that comes after another advocate was opened', () => {
+  const OTHER: AdvocateRow = { ...ROW, email: 'another advocate' };
+  const askPreview = async (previewBonus: ReturnType<typeof vi.fn>): Promise<void> => {
+    previewBonus.mockResolvedValue(preview());
+    fireEvent.change(screen.getByLabelText(/amount/i), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled(); });
+  };
+
+  it('keeps a late give-extra answer out of the other drawer and frees its Confirm at once', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, onChanged, rerender } = setup({ pending });
+    const late = deferred<AdminCall<AdminGiveBonusResponse>>();
+    giveBonus.mockReturnValue(late.promise);
+    await askPreview(previewBonus);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    rerender(OTHER);
+    await askPreview(previewBonus);
+    await act(async () => { late.resolve(acted('applied', 5, 8)); await late.promise; });
+    expect(screen.queryByText(/the limit with extra is now/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(pending.get(giveKey(ROW.email, 'drafts', 3))).toBeNull();
+  });
+
+  it('keeps the id of a late lost answer, and shows no failure in the other drawer', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, rerender } = setup({ pending });
+    const late = deferred<AdminCall<AdminGiveBonusResponse>>();
+    giveBonus.mockReturnValue(late.promise);
+    await askPreview(previewBonus);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    rerender(OTHER);
+    await act(async () => { late.resolve({ ok: false, kind: 'network' }); await late.promise; });
+    expect(screen.queryByText(/The connection failed/)).toBeNull();
+    expect(pending.get(giveKey(ROW.email, 'drafts', 3))).toBe('id-1');
+  });
+
+  it('leaves the kept id of a newer change alone', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, rerender } = setup({ pending });
+    const first = deferred<AdminCall<AdminGiveBonusResponse>>();
+    const second = deferred<AdminCall<AdminGiveBonusResponse>>();
+    giveBonus.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await askPreview(previewBonus);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    rerender(null);
+    pending.settleAll(); // the page's Refresh
+    rerender(ROW);
+    await askPreview(previewBonus);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(giveBonus).toHaveBeenCalledTimes(2);
+    await act(async () => { first.resolve(acted('applied', 5, 8)); await first.promise; });
+    expect(pending.get(giveKey(ROW.email, 'drafts', 3))).toBe('id-2');
+  });
+
+  it('keeps a late removal out of the other drawer', async () => {
+    const { allowRemove, onChanged, rerender } = setup();
+    const late = deferred<AdminCall<AdminAllowResponse>>();
+    allowRemove.mockReturnValue(late.promise);
+    fireEvent.change(screen.getByLabelText(/type .*email/i), { target: { value: ROW.email } });
+    fireEvent.click(screen.getByRole('button', { name: /^Remove/ }));
+    expect(allowRemove).toHaveBeenCalledTimes(1);
+    rerender(OTHER);
+    await act(async () => { late.resolve(allow('applied', true, false)); await late.promise; });
+    expect(screen.queryByText(/^Removed /)).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 });

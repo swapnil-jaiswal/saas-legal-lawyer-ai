@@ -6,19 +6,28 @@ import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
 import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
+import type { AdvocatePeriod } from '@arzi/core/period';
 import { noteText } from '@arzi/core/adminNote';
 import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
-import type { AdvocateDrawerLaterProps } from '../contractAdminLater';
+import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
-  giveKey, PENDING_CHANGE_TEXT, removeKey, usePendingStore, type PendingStore,
+  giveKey, PENDING_CHANGE_TEXT, removeKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
 } from './adminPending';
 import {
-  actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix, type ActFailure,
+  actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix,
 } from './adminAct';
 import { OverrideForm } from './OverrideForm';
 import { NoteField } from './NoteField';
 import { RefusalHistory } from './RefusalHistory';
+import { advocatePeriodOf } from './spendRows';
+import { outsideText, periodDaysText, windowText } from './spendText';
+
+type SpendRead = NonNullable<AdminLaterClient['spend']>;
+const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | undefined => {
+  const spend = laterClient?.spend;
+  return spend === undefined ? undefined : () => spend.call(laterClient);
+};
 
 /** A short fingerprint of the note text (FNV-1a over whole code points), so a pending key never holds the text. */
 const noteDigest = (text: string): string => {
@@ -29,6 +38,16 @@ const noteDigest = (text: string): string => {
   }
   return h.toString(16).padStart(8, '0');
 };
+
+/** A failed drawer change: its message and whether its id is still kept, so Retry can repeat the same change. */
+interface DrawerFailure {
+  text: string;
+  retry: boolean;
+}
+
+/** True while a failed change's id is kept, so a repeat stays the same change (a lost answer, a 503 or a 429). */
+const keepsId = (res: Exclude<AdminCall<unknown>, { ok: true }>): boolean =>
+  actFailure(res).retryable || (res.kind === 'refused' && res.status === 429);
 
 export interface AdvocateDrawerProps {
   /** The advocate shown; null keeps the drawer shut. */
@@ -70,8 +89,17 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
   // LATER items (15) refusals and (3) override: read when the drawer opens for an advocate, again after a save.
   const [later, setLater] = useState<{ email: string; view: AdminRefusalsResponse } | null>(null);
-  const [laterError, setLaterError] = useState<string | null>(null);
+  const [laterError, setLaterError] = useState<{ email: string; text: string } | null>(null);
   const laterSeq = useRef(0);
+  // PLAN3 A9: this advocate's own spending line (period days, the counting window, money outside a period), read
+  // when the drawer opens. A failed read stays in this block and never closes the drawer or the page. A relay
+  // without the spend path answers 404: the block is simply not shown, with no alert.
+  const [spend, setSpend] = useState<{ email: string; entry: AdvocatePeriod | null } | null>(null);
+  const [spendError, setSpendError] = useState<{ email: string; text: string } | null>(null);
+  const [spendUnavailable, setSpendUnavailable] = useState(false);
+  const [spendLoading, setSpendLoading] = useState(false);
+  const spendSeq = useRef(0);
+  const hasSpend = spendReadOf(laterClient) !== undefined;
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -83,7 +111,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const [grantBusy, setGrantBusy] = useState(false);
   const grantBusyRef = useRef(false);
   const pendingGrantRef = useRef<{ key: string; id: string } | null>(null);
-  const [grantFailure, setGrantFailure] = useState<ActFailure | null>(null);
+  const [grantFailure, setGrantFailure] = useState<DrawerFailure | null>(null);
   const [grantResult, setGrantResult] = useState<AdminGiveBonusResponse | null>(null);
 
   // Remove
@@ -91,13 +119,22 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const [removeBusy, setRemoveBusy] = useState(false);
   const removeBusyRef = useRef(false);
   const pendingRemoveRef = useRef<{ email: string; id: string } | null>(null);
-  const [removeFailure, setRemoveFailure] = useState<ActFailure | null>(null);
+  const [removeFailure, setRemoveFailure] = useState<DrawerFailure | null>(null);
   const [removeResult, setRemoveResult] = useState<string | null>(null);
 
   // Another advocate (or a closed drawer) starts clean: no local pending id, preview, failure or typed email carries
   // over. An id whose answer was lost stays in the pending store (AdminApp's memory), so reopening the drawer for the
   // same advocate and values asks for Refresh instead of minting a new id.
+  // A request still under way for the advocate shown before must not write its answer, or its busy state, here.
+  const openSeq = useRef(0);
   useEffect(() => {
+    openSeq.current += 1;
+    previewBusyRef.current = false;
+    setPreviewBusy(false);
+    grantBusyRef.current = false;
+    setGrantBusy(false);
+    removeBusyRef.current = false;
+    setRemoveBusy(false);
     setKind('drafts');
     setAmountText('');
     setPreview(null);
@@ -111,23 +148,29 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     pendingRemoveRef.current = null;
   }, [email]);
 
+  const shownEmail = useRef(email);
+  shownEmail.current = email;
   const loadLater = useCallback(async (target: string): Promise<void> => {
-    if (laterClient === undefined) return;
+    // An answer that comes after another advocate was opened must not reload the first one's part here.
+    if (laterClient === undefined || target !== shownEmail.current) return;
     laterSeq.current += 1;
     const seq = laterSeq.current;
     setLaterError(null);
     const answer = await laterClient.refusals({ email: target });
-    if (seq !== laterSeq.current) return;
+    if (seq !== laterSeq.current || target !== shownEmail.current) return;
     if (answer.ok) {
       setLater({ email: target, view: answer.value });
       return;
     }
     setLater(null);
     if (answer.kind === 'gone') {
-      setLaterError('This page is not available.');
+      setLaterError({ email: target, text: 'This page is not available.' });
       return;
     }
-    setLaterError(answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.');
+    setLaterError({
+      email: target,
+      text: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
+    });
   }, [laterClient]);
 
   useEffect(() => {
@@ -137,8 +180,49 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       setLaterError(null);
       return;
     }
+    setLaterError(null);
     void loadLater(email);
   }, [email, laterClient, loadLater]);
+
+  const loadSpend = useCallback(async (target: string): Promise<void> => {
+    const read = spendReadOf(laterClient);
+    // An answer that comes after another advocate was opened must not touch this advocate's part here.
+    if (read === undefined || target !== shownEmail.current) return;
+    spendSeq.current += 1;
+    const seq = spendSeq.current;
+    setSpendLoading(true);
+    setSpendError(null);
+    setSpendUnavailable(false);
+    const answer = await read();
+    if (seq !== spendSeq.current || target !== shownEmail.current) return;
+    setSpendLoading(false);
+    if (answer.ok) {
+      setSpend({ email: target, entry: advocatePeriodOf(answer.value, target) });
+      return;
+    }
+    setSpend(null);
+    if (answer.kind === 'gone') {
+      // A relay without the spend path: the drawer shows no Spending part and no alert.
+      setSpendUnavailable(true);
+      return;
+    }
+    setSpendError({
+      email: target,
+      text: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
+    });
+  }, [laterClient]);
+
+  useEffect(() => {
+    if (email === '' || !hasSpend) {
+      spendSeq.current += 1;
+      setSpend(null);
+      setSpendError(null);
+      setSpendUnavailable(false);
+      setSpendLoading(false);
+      return;
+    }
+    void loadSpend(email);
+  }, [email, hasSpend, loadSpend]);
 
   const reloadLater = useCallback((): void => {
     if (email !== '') void loadLater(email);
@@ -149,36 +233,43 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // The note text passed noteText before it is sent; the pending key holds only a fingerprint, never the text.
   const saveNote = useCallback(async (
     text: string, retry = false,
-  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+  ): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }> => {
     if (email === '' || laterClient === undefined || laterClient.setNote === undefined) {
-      return { ok: false, message: 'This page is not available.' };
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const clean = noteText(text);
-    if (clean === null) return { ok: false, message: 'Plain text on one line, no links, at most 120 characters.' };
+    if (clean === null) {
+      return { ok: false, message: 'Plain text on one line, no links, at most 120 characters.', retry: false };
+    }
     const key = `note|${email}|${[...clean].length}|${noteDigest(clean)}`;
-    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT };
-    let id = retry ? pending.get(key) : null;
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
+    // Retry never mints a new id: with no kept id it sends nothing and asks for a Refresh.
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       id = newId();
       pending.keep(key, id);
     }
     const answer = await laterClient.setNote({ email, text: clean, idempotencyId: id });
     if (answer.ok) {
-      pending.settle(key);
+      if (pending.get(key) === id) pending.settle(key);
       reloadLater();
       return { ok: true };
     }
     if (answer.kind === 'gone') {
-      pending.settle(key);
-      setLaterError('This page is not available.');
-      return { ok: false, message: 'This page is not available.' };
+      if (pending.get(key) === id) pending.settle(key);
+      // Only the advocate still shown gets the message; a late answer never shows in another advocate's drawer.
+      if (email === shownEmail.current) setLaterError({ email, text: 'This page is not available.' });
+      return { ok: false, message: 'This page is not available.', retry: false };
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
-    if (!keep) pending.settle(key);
+    if (!keep && pending.get(key) === id) pending.settle(key);
     return {
       ok: false,
       message: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
+      // S-LOW (3): Retry is offered only while the store still holds the id at the moment the answer comes.
+      retry: keep && pending.get(key) !== null,
     };
   }, [email, laterClient, newId, pending, reloadLater]);
 
@@ -186,16 +277,21 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const amountOk = Number.isSafeInteger(amount) && amount > 0;
   const key = `${email}|${kind}|${amountOk ? String(amount) : amountText.trim()}`;
   const previewCurrent = preview !== null && preview.key === key && amountOk ? preview.value : null;
-  const retryGrant = grantFailure !== null && grantFailure.retryable;
+  const retryGrant = grantFailure !== null && grantFailure.retry;
   // Decision (SF3, SOLC PR 46): an id kept from a lost answer blocks the same advocate, kind and amount until a
   // Refresh read the overview again; the failure's own Retry in this session (the local pending ref) still goes on.
   const grantStoreKey = row !== null && amountOk ? giveKey(row.email, kind, amount) : null;
-  const localGrant = pendingGrantRef.current;
+  const localGrantRaw = pendingGrantRef.current;
+  // Refresh drops the ids in the store: a local ref no longer matching the store is stale and is ignored.
+  const localGrant = localGrantRaw !== null && grantStoreKey !== null
+    && pending.get(grantStoreKey) === localGrantRaw.id ? localGrantRaw : null;
   const blockedGrant = grantStoreKey !== null
     && pending.get(grantStoreKey) !== null
     && (localGrant === null || localGrant.key !== key);
   const removeStoreKey = row === null ? null : removeKey(row.email);
-  const localRemove = pendingRemoveRef.current;
+  const localRemoveRaw = pendingRemoveRef.current;
+  const localRemove = localRemoveRaw !== null && removeStoreKey !== null
+    && pending.get(removeStoreKey) === localRemoveRaw.id ? localRemoveRaw : null;
   const blockedRemove = removeStoreKey !== null
     && pending.get(removeStoreKey) !== null
     && (localRemove === null || localRemove.email !== row?.email);
@@ -204,7 +300,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const giveAllowed = row !== null && row.bound;
   const canConfirm = giveAllowed && previewCurrent !== null && !grantBusy && !retryGrant && !blockedGrant;
   const removeMatches = row !== null && typed.trim().toLowerCase() === row.email.toLowerCase();
-  const retryRemove = removeFailure !== null && removeFailure.retryable;
+  const retryRemove = removeFailure !== null && removeFailure.retry;
 
   const edit = (next: () => void): void => {
     next();
@@ -225,7 +321,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setPreviewError(null);
     setPreview(null);
     const askedKey = key;
+    const opened = openSeq.current;
     const res = await client.previewBonus({ email: row.email, kind, amount });
+    if (opened !== openSeq.current) return;
     previewBusyRef.current = false;
     setPreviewBusy(false);
     if (res.ok) {
@@ -241,7 +339,17 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (row === null || !row.bound || grantBusyRef.current || previewCurrent === null) return;
     if (!amountOk) return;
     const storeKey = giveKey(row.email, kind, amount);
+    // Refresh drops the ids in the store: a stale local ref would otherwise send the old id as a new change.
+    if (pendingGrantRef.current !== null && pending.get(storeKey) !== pendingGrantRef.current.id) {
+      pendingGrantRef.current = null;
+    }
     const pendingNow = pendingGrantRef.current;
+    // Retry of a failed grant never mints a new id: with the kept id gone it sends nothing.
+    if (grantFailure !== null && grantFailure.retry
+      && (pendingNow === null || pendingNow.key !== key || pending.get(storeKey) === null)) {
+      setGrantFailure({ text: RETRY_GONE_TEXT, retry: false });
+      return;
+    }
     if ((pendingNow === null || pendingNow.key !== key) && pending.get(storeKey) !== null) {
       // The same values have an id whose answer was lost: ask for a Refresh instead of minting a new one. The
       // blockedGrant line below shows that message.
@@ -253,9 +361,17 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const id = pendingNow !== null && pendingNow.key === key ? pendingNow.id : newId();
     pendingGrantRef.current = { key, id };
     pending.keep(storeKey, id);
+    const opened = openSeq.current;
     const res: AdminCall<AdminGiveBonusResponse> = await client.giveBonus({
       email: row.email, kind, amount, idempotencyId: id,
     });
+    if (opened !== openSeq.current) {
+      // Another advocate is open now: only the kept id and the overview are brought up to date.
+      // The store may hold the id of a newer change by now: only this request's own id is let go.
+      if ((res.ok || !keepsId(res)) && pending.get(storeKey) === id) pending.settle(storeKey);
+      if (res.ok) onChanged();
+      return;
+    }
     grantBusyRef.current = false;
     setGrantBusy(false);
     if (res.ok) {
@@ -266,20 +382,31 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       onChanged();
     } else {
       const failure = actFailure(res);
-      // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Confirm repeats the same change.
-      const keepId = failure.retryable || (res.kind === 'refused' && res.status === 429);
-      if (!keepId) {
+      // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Retry repeats the same change. Retry is
+      // offered only while an id is kept; a definite refusal keeps none.
+      const retry = keepsId(res) && pending.get(storeKey) !== null;
+      if (!retry) {
         pendingGrantRef.current = null;
         pending.settle(storeKey);
       }
-      setGrantFailure(failure);
+      setGrantFailure({ text: failure.text, retry });
     }
   };
 
   const sendRemove = async (): Promise<void> => {
     if (row === null || removeBusyRef.current || !removeMatches) return;
     const storeKey = removeKey(row.email);
+    // Refresh drops the ids in the store: a stale local ref would otherwise send the old id as a new change.
+    if (pendingRemoveRef.current !== null && pending.get(storeKey) !== pendingRemoveRef.current.id) {
+      pendingRemoveRef.current = null;
+    }
     const pendingNow = pendingRemoveRef.current;
+    // Retry of a failed remove never mints a new id: with the kept id gone it sends nothing.
+    if (removeFailure !== null && removeFailure.retry
+      && (pendingNow === null || pendingNow.email !== row.email || pending.get(storeKey) === null)) {
+      setRemoveFailure({ text: RETRY_GONE_TEXT, retry: false });
+      return;
+    }
     if ((pendingNow === null || pendingNow.email !== row.email) && pending.get(storeKey) !== null) {
       return;
     }
@@ -289,7 +416,15 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const id = pendingNow !== null && pendingNow.email === row.email ? pendingNow.id : newId();
     pendingRemoveRef.current = { email: row.email, id };
     pending.keep(storeKey, id);
+    const opened = openSeq.current;
     const res = await client.allowRemove({ email: row.email, idempotencyId: id });
+    if (opened !== openSeq.current) {
+      // Another advocate is open now: only the kept id and the overview are brought up to date.
+      // The store may hold the id of a newer change by now: only this request's own id is let go.
+      if ((res.ok || !keepsId(res)) && pending.get(storeKey) === id) pending.settle(storeKey);
+      if (res.ok) onChanged();
+      return;
+    }
     removeBusyRef.current = false;
     setRemoveBusy(false);
     if (res.ok) {
@@ -300,13 +435,14 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       onChanged();
     } else {
       const failure = actFailure(res);
-      // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Remove repeats the same change.
-      const keepId = failure.retryable || (res.kind === 'refused' && res.status === 429);
-      if (!keepId) {
+      // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Retry repeats the same change. Retry is
+      // offered only while an id is kept; a definite refusal keeps none.
+      const retry = keepsId(res) && pending.get(storeKey) !== null;
+      if (!retry) {
         pendingRemoveRef.current = null;
         pending.settle(storeKey);
       }
-      setRemoveFailure(failure);
+      setRemoveFailure({ text: failure.text, retry });
     }
   };
 
@@ -350,6 +486,49 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
             ))}
           </dl>
         </section>
+
+        {hasSpend && !spendUnavailable ? (
+          <section aria-labelledby="admin-drawer-spend-title" className="admin-drawer__spend">
+            <h3 id="admin-drawer-spend-title">Spending</h3>
+            {spendError !== null && spendError.email === email ? (
+              <div className="admin-failure" role="alert">
+                <p className="admin-failure__text">{spendError.text}</p>
+                <button
+                  type="button"
+                  className="admin-btn"
+                  onClick={() => { if (email !== '') void loadSpend(email); }}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : spend !== null && spend.email === email ? (
+              spend.entry !== null && (spend.entry.period !== null || spend.entry.outsideMicroUsd > 0) ? (
+                <div className="admin-drawer__spend-lines">
+                  {spend.entry.period !== null ? (
+                    <>
+                      <p className="admin-quiet">
+                        {periodDaysText(spend.entry.daysSince, spend.entry.period.usedDays)}
+                      </p>
+                      {spend.entry.period.endedMs === null && spend.entry.period.endedBy === null ? (
+                        <p className="admin-quiet">
+                          {windowText(spend.entry.period.startMs, spend.entry.period.endsMs,
+                            spend.entry.period.plan.microUsd, spend.entry.period.plan.drafts)}
+                        </p>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {spend.entry.outsideMicroUsd > 0 ? (
+                    <p className="admin-quiet">{outsideText(spend.entry.outsideMicroUsd)}</p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="admin-quiet">No spending recorded for this advocate this month.</p>
+              )
+            ) : spendLoading ? (
+              <p className="admin-quiet" role="status">Loading…</p>
+            ) : null}
+          </section>
+        ) : null}
 
         {laterClient?.setNote !== undefined ? (
           <section aria-labelledby="admin-note-title" className="admin-note-field">
@@ -414,7 +593,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           {grantFailure !== null && !blockedGrant && (
             <p className="admin-drawer__error" role="alert">
               {grantFailure.text}
-              {grantFailure.retryable && (
+              {grantFailure.retry && (
                 <button type="button" onClick={() => void sendGrant()} disabled={grantBusy}>Retry</button>
               )}
             </p>
@@ -450,7 +629,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           {removeFailure !== null && !blockedRemove && (
             <p className="admin-drawer__error" role="alert">
               {removeFailure.text}
-              {removeFailure.retryable && (
+              {removeFailure.retry && (
                 <button type="button" onClick={() => void sendRemove()} disabled={removeBusy}>Retry</button>
               )}
             </p>
@@ -460,9 +639,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
         {laterClient !== undefined ? (
           <div className="admin-drawer__later">
-            {laterError !== null ? (
+            {laterError !== null && laterError.email === email ? (
               <div className="admin-failure" role="alert">
-                <p className="admin-failure__text">{laterError}</p>
+                <p className="admin-failure__text">{laterError.text}</p>
                 <button
                   type="button"
                   className="admin-btn"

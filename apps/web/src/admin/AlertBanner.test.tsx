@@ -11,8 +11,9 @@ const quiet = build(meter(0, USD), meter(0, USD), meter(0, 3_600));
 describe('AlertBanner', () => {
   it('keeps one role=status wrapper in the page and shows nothing below 50 percent', () => {
     const { container } = render(<AlertBanner meters={build(meter(49_900_000, USD), meter(0, USD), meter(0, 3_600))} />);
-    const wrapper = screen.getByRole('status');
+    const wrapper = screen.getByRole('status', { name: 'Limit alerts' });
     expect(wrapper).toHaveClass('admin-alert');
+    expect(wrapper).toHaveAttribute('aria-label', 'Limit alerts');
     expect(wrapper).toHaveAttribute('data-level', '0');
     expect(wrapper).toHaveTextContent('');
     expect(container.querySelectorAll('.admin-alert__line')).toHaveLength(0);

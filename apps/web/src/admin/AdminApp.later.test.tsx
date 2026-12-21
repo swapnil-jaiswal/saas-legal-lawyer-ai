@@ -1,7 +1,7 @@
 // AL-5 wiring tests: AdminApp's Errors and Announcement sections, the drawer's later block and main.tsx passing the
 // later client. The v1 tests (AdminApp.test.tsx, AdvocateDrawer.test.tsx, main.test.tsx) stand unchanged.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminOverviewResponse, AdvocateRow } from '@arzi/core/apiAdmin';
 import type {
@@ -264,6 +264,44 @@ describe('AdvocateDrawer: later block', () => {
     expect(await screen.findByRole('heading', { name: EMAIL })).toBeInTheDocument();
     expect(l.refusals).not.toHaveBeenCalled();
     expect(screen.queryByRole('heading', { name: 'Refusals' })).toBeNull();
+  });
+
+  // Item 8: the shownEmail guard: a stale override save of advocate A must not reload A's part into advocate B.
+  it('a late answer for advocate A never changes what is shown for advocate B', async () => {
+    const B_EMAIL = 'other' + '@' + 'example.com';
+    let finishOverride: (value: AdminCall<AdminSetOverrideResponse>) => void = () => undefined;
+    const setOverride = vi.fn((): Promise<AdminCall<AdminSetOverrideResponse>> =>
+      new Promise((done) => { finishOverride = done; }));
+    const refusals = vi.fn((req: { email: string }): Promise<AdminCall<AdminRefusalsResponse>> => ok(
+      req.email === EMAIL
+        ? REFUSALS
+        : { ...REFUSALS, email: B_EMAIL, days: [{ day: '2030-01-14', counts: { quota_exceeded: 7 } }] },
+    ));
+    const l = makeLater({ refusals, setOverride });
+    const view = render(
+      <AdvocateDrawer row={ROW} client={makeClient()} onClose={vi.fn()} onChanged={vi.fn()} newId={() => ID} laterClient={l} />,
+    );
+    expect(await screen.findByText(/quota_exceeded × 3/)).toBeInTheDocument();
+    // Start an override save for A, then switch the drawer to B while that answer is still pending.
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Confirm override' })).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
+    const rowB: AdvocateRow = { ...ROW, email: B_EMAIL };
+    view.rerender(
+      <AdvocateDrawer row={rowB} client={makeClient()} onClose={vi.fn()} onChanged={vi.fn()} newId={() => ID} laterClient={l} />,
+    );
+    expect(await screen.findByText(/quota_exceeded × 7/)).toBeInTheDocument();
+    expect(refusals).toHaveBeenCalledWith({ email: B_EMAIL });
+
+    // A's override answer arrives late and its onSaved reload must not load A's refusals over B.
+    await act(async () => {
+      finishOverride({ ok: true, value: { result: 'applied', before: {}, after: {} } });
+      await Promise.resolve();
+    });
+    expect(refusals.mock.calls.map((call) => (call[0] as { email: string }).email)).toEqual([EMAIL, B_EMAIL]);
+    expect(screen.getByText(/quota_exceeded × 7/)).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).toBeNull();
   });
 });
 

@@ -187,4 +187,7 @@ export interface AdminSpendResponse {
   notSplitMicroUsd: number;
   days: { day: IsoDate; microUsd: number }[];
   periods: AdvocatePeriod[];
+  /** Counters that could not be read: the advocates concerned, and whether the split by paper and day is one. They
+   *  read as zero in the rest of the answer. */
+  unreadable: { emails: string[]; split: boolean };
 }

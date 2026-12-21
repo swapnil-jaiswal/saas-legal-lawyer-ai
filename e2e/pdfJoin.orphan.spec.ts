@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
-  expectNoHorizontalScroll, fakeWorld, openStep, openTab, showDrafts, signIn,
+  expectNoHorizontalScroll, fakeWorld, openStep, openTab, showDrafts, signIn, waitForPdfFilesRead,
 } from './fixtures/flow';
 
 const buildPdf = async (words: readonly string[]): Promise<Buffer> => {
@@ -55,11 +55,13 @@ test('makes a paper-only application packet and blocks an appeal impugned order 
 
   const paper = panel.getByLabel('The finished Word file, saved as PDF');
   await paper.setInputFiles({ name: 'matter.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['alphaone', 'alphatwo']) });
+  await waitForPdfFilesRead(panel);
   await expect(panel.getByRole('button', { name: 'Make the PDF' })).toBeDisabled();
   await expect(panel.getByText(/choose the file of every annexure and of the main paper first/)).toBeVisible();
   await panel.getByLabel('The principal paper of the Stay application, saved as PDF').setInputFiles({
     name: 'stay.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['stayone']),
   });
+  await waitForPdfFilesRead(panel);
   const make = panel.getByRole('button', { name: 'Make the PDF' });
   await expect(make).toBeEnabled();
   const downloads: { name: string; pages: number }[] = [];
@@ -90,14 +92,18 @@ test('makes a paper-only application packet and blocks an appeal impugned order 
   await appealPanel.getByLabel('The finished Word file, saved as PDF').setInputFiles({
     name: 'appeal.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['appealpage']),
   });
+  await waitForPdfFilesRead(appealPanel);
   await boxes.nth(0).setInputFiles({ name: 'one.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['orderpage']) });
+  await waitForPdfFilesRead(appealPanel);
   await boxes.nth(1).setInputFiles({ name: 'two.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['replypage']) });
+  await waitForPdfFilesRead(appealPanel);
   await appealPanel.getByLabel(/^The principal paper of the Condonation of delay/).setInputFiles({
     name: 'cond.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['condpage']),
   });
+  await waitForPdfFilesRead(appealPanel);
   const blocked = appealPanel.getByRole('button', { name: 'Make the PDF' });
   await expect(blocked).toBeDisabled();
-  await expect(appealPanel.getByText(/is filed with another application/)).toBeVisible();
+  await expect(appealPanel.getByText(/is filed with another application/).first()).toBeVisible();
   await expect(appealPanel.getByText(/change Filed with for it to the application of the appeal's main paper/)).toBeVisible();
 
   expect(world.sent).toEqual([]);

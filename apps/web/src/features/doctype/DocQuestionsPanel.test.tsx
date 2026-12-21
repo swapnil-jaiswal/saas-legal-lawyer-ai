@@ -57,6 +57,29 @@ describe('questions of a document type', () => {
     expect(onChange).toHaveBeenCalledWith('notice_mode', 'Invented by post');
   });
 
+  it('shows the notice sender label prefilled as Sender, saves an edit and keeps a cleared field', () => {
+    const onChange = vi.fn();
+    const { unmount } = render(<DocQuestionsPanel definition={notice} answers={{}} onChange={onChange} />);
+    const box = screen.getByLabelText("The sender's label");
+    expect(box).toHaveValue('Sender');
+    fireEvent.change(box, { target: { value: 'Landlord' } });
+    expect(onChange).toHaveBeenCalledWith('sender_label', 'Landlord');
+    unmount();
+    render(<DocQuestionsPanel definition={notice} answers={{ sender_label: '' }} onChange={onChange} />);
+    expect(screen.getByLabelText("The sender's label")).toHaveValue('');
+  });
+
+  it('shows the notice sender label question in Hindi', () => {
+    const { container, unmount } = render(
+      <UiLangProvider value="hi"><DocQuestionsPanel definition={notice} answers={{}} onChange={() => undefined} /></UiLangProvider>,
+    );
+    expect(screen.getByLabelText(hi('doctype.question.sender_label'))).toBeTruthy();
+    expect(englishLeft(container, [hi('doctype.questions_heading'), hi('doctype.question.filed_under'),
+      hi('doctype.question.sender_label'), hi('doctype.question.notice_mode'), hi('doctype.question.notice_address'),
+      hi('doctype.guidance.notice_tpa_106.sender_label'), 'Sender'])).toEqual([]);
+    unmount();
+  });
+
   it('reads the questions and the two answers in Hindi with no English left behind', () => {
     const { container } = render(
       <UiLangProvider value="hi"><DocQuestionsPanel definition={substitution} answers={{}} onChange={() => undefined} /></UiLangProvider>,

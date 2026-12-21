@@ -37,7 +37,7 @@ Where an example fills a name or a count into a message the app builds, the page
 15. [What the app never does](15-what-the-app-never-does.md): it does not file, decide, invent or sign.
 16. [What to do when something goes wrong](16-when-something-goes-wrong.md): every message that matters and the step to take.
 17. [The list to read before you sign](17-before-you-sign.md): one page, to read with the file in front of you.
-18. [The document types and their layout](18-document-types.md): the eighteen types, the badge, Filed under, appeals, the Delhi format and what is not confirmed.
+18. [The document types and their layout](18-document-types.md): the nineteen types, the badge, Filed under, appeals, the Delhi format and what is not confirmed.
 19. [The tracker and the week](19-tracker-and-week.md): the two new views, the filters and the order they keep.
 20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals and the old font that stays off.
 21. [Reading a document](21-reading-a-document.md): reading a file in the browser, your point, what is hidden and the monthly count.
@@ -48,6 +48,9 @@ Where an example fills a name or a count into a message the app builds, the page
 26. [Page margins](26-page-margins.md): the four fields, the range, the comma and the reset.
 27. [Legal (F.S.) paper](27-legal-paper.md): the default paper, A4 and the choice for a new draft.
 28. [One PDF per application](28-one-pdf-per-application.md): the switch, Filed with and choosing the files.
+29. [The injunction application for a suit](29-injunction-application.md): the questions, the four tests, the affidavit and the blocks on download.
+30. [Typing Hindi with Shusha keys](30-shusha-keys.md): the switch, the shortcut, the comma and full stop keys, pasting and the key chart.
+31. [The admin page](31-admin-page.md): the shared limits, the alert lines, Pause all AI and the note about an advocate.
 
 ## The open points
 

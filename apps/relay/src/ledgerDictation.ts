@@ -28,6 +28,7 @@ import { isAmount, unreadable } from './ledger'
 import { dictationBonusKey, PAUSE_KEY, effectiveLimits, pausedFor, readBonus } from './ledgerBonus'
 import { applyOverride, overrideKey, overridesIgnored, readOverride } from './ledgerOverride'
 import { SHARED_LIMITS_KEY, withSharedLimits } from './ledgerShared'
+import { markDayUsed } from './ledgerSpendBy'
 
 export const DICTATION_KEY_PREFIX = 'dictation:'
 export const DICTATION_CLAIM_GRACE_MS = 120_000
@@ -58,7 +59,7 @@ export type DictationLedgerOp =
   | { op: 'claimDictation'; account: string; day: string; seconds: number; limits: DictationLimits; claimId: string; nowMs: number; pieceId?: string }
   | { op: 'dispatchDictation'; account: string; day: string; claimId: string; pieceId?: string }
   | { op: 'releaseDictation'; account: string; day: string; claimId: string; pieceId?: string }
-  | { op: 'settleDictation'; account: string; day: string; claimId: string; pieceId?: string; textLength?: number | null }
+  | { op: 'settleDictation'; account: string; day: string; claimId: string; pieceId?: string; textLength?: number | null; nowMs?: number }
   | { op: 'dictationLeft'; account: string; day: string; limits: DictationLimits; nowMs: number }
   | { op: 'markDictationRefund'; account: string; day: string; claimId: string; pieceId?: string }
 
@@ -85,6 +86,8 @@ export const dictationPieceKey = (day: string, account: string, pieceId: string)
   `${DICTATION_KEY_PREFIX}${day}:piece:${account}:${pieceId}`
 export const dictationRefundKey = (day: string, account: string): string =>
   `${DICTATION_KEY_PREFIX}${day}:refund:${account}`
+/** The day-used counting key of PLAN3 K7 (`daysUsed:<month>:<account>`), the same key ledgerSpendBy writes. */
+const daysUsedKey = (month: string, account: string): string => `daysUsed:${month}:${account}`
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -677,6 +680,17 @@ function settle(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedge
     // Only the claim state and the length of the answer are kept, never the text itself.
     writes.set(dictationPieceKey(day, account, pieceId), { state: 'settled', textLength })
   }
+  // PLAN3 K7 (piece A6): a settled dictation marks the day as used, in the month of its day and on the IST day of
+  // nowMs (the Durable Object stamps it; a direct call without a clock leaves the counting key alone). The stored
+  // daysUsed value only COUNTS: a damaged one is left as it is and the settle goes on (COMMON3 rule 3).
+  if (op.nowMs !== undefined) {
+    const nowMs = requireNow(op.nowMs)
+    try {
+      for (const [key, value] of markDayUsed(values, account, day.slice(0, 7), 'dictation', nowMs)) writes.set(key, value)
+    } catch {
+      // Damaged daysUsed: left alone; nothing about the claim, the counters or the piece changes.
+    }
+  }
   return { result: null, writes }
 }
 
@@ -789,8 +803,8 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
         refundKey,
         ...pieceKeysFor(op),
       ]
-    case 'settleDictation':
-      return [
+    case 'settleDictation': {
+      const keys = [
         dictationClaimKey(op.day, typeof op.claimId === 'string' ? op.claimId : ''),
         dictationAccountKey(op.day, op.account),
         dictationTotalKey(op.day),
@@ -798,6 +812,12 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
         refundKey,
         ...pieceKeysFor(op),
       ]
+      // The day-used counter read by the settle that marks it (PLAN3 K7); only when the op carries its clock.
+      if (typeof op.nowMs === 'number' && typeof op.day === 'string' && typeof op.account === 'string') {
+        keys.push(daysUsedKey(op.day.slice(0, 7), op.account))
+      }
+      return keys
+    }
     case 'dictationLeft':
       return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day), refundKey,
         dictationBonusKey(op.day, account), PAUSE_KEY, overrideKey(account), SHARED_LIMITS_KEY]

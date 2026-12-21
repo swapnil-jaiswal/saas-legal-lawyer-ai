@@ -221,7 +221,7 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
     <div className="admin-advocates-panel">
       <div className="admin-advocates__tools">
         <label className="admin-field" htmlFor="admin-find-email">
-          <span>Find by email</span>
+          <span>Find by email or note</span>
           <input
             id="admin-find-email"
             type="search"

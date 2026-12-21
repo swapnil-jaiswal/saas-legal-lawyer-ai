@@ -23,6 +23,8 @@ import { MAX_FOCUS_CHARS, READING_MAX_PARTS, READING_PART_MAX_CHARS, READING_REF
 import type { ReadingTask } from '@arzi/core/reading/contract'
 import { DOCUMENT_USED_UP, DOCUMENT_USED_UP_WORDS } from '@arzi/core/reading/docUsedUp'
 import { readingOutputState } from '@arzi/core/reading/readingResult'
+import { paperKeyOf } from '@arzi/core/period'
+import type { PaperKey } from '@arzi/core/period'
 import { usageSnapshot } from '@arzi/core/quota'
 import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
 import type { CostMicroUsdFn, EstimateMaxCostFn } from '@arzi/core/signatures'
@@ -262,6 +264,14 @@ const awaitable = (work: () => Promise<void>): Promise<void> => {
 /** Every call of a document is the same single unit: only a follow-up asks for the follow-up branch of the claim. */
 const purposeOf = (task: ReadingWireTask): DocPurpose => task === 'reading_followup' ? 'followup' : 'read'
 
+/** What the call is for (PLAN3 K12, piece A6): a follow-up is 'followup', a read is its task ('summary' or
+ *  'review'), and a join is the reading it joins. The ledger counts it under paper and never refuses on it. */
+const paperOf = (request: ReadingRequest): PaperKey => {
+  const task: 'summary' | 'review' = request.task === 'reading_review'
+    || (request.task === 'reading_join' && request.purpose === 'review') ? 'review' : 'summary'
+  return paperKeyOf({ kind: 'doc', purpose: purposeOf(request.task), task })
+}
+
 /** The reading task the strict reader judges this answer by: a join is judged as the reading it joins. */
 const outputTaskOf = (request: ReadingRequest): ReadingTask => {
   switch (request.task) {
@@ -455,9 +465,9 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   // Exactly ONE claimDoc for every task of the document, with the one docId the browser made: the ledger counts the
   // document once, a follow-up adds its own count and no part, retry or join adds another unit. The pages of this
   // request go with it, so the ledger can count the pages of the document it has seen.
-  const need: DocNeed & { pages: number[] } = {
+  const need: DocNeed & { pages: number[]; paper: PaperKey } = {
     docId: request.docId, purpose: purposeOf(request.task), maxCostMicroUsd,
-    pages: pageNumbers(request.pages),
+    pages: pageNumbers(request.pages), paper: paperOf(request),
   }
   let claimed: DocClaimResult
   try {

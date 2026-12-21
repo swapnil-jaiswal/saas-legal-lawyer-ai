@@ -3,23 +3,36 @@
 // that repeats the same action with retry true (the caller keeps the idempotency id of a retry). When all three
 // switches are already paused one by one (pausedAll false: no remembered mix to restore) the button is disabled and
 // asks nothing.
-import { useRef, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import type { PauseAllProps } from '../contractAdminLater';
 
 const CONFIRM_PAUSE = 'Pause drafting, Indian Kanoon and dictation for everyone now?';
 const CONFIRM_RESUME = 'Put the three switches back as they were before the pause?';
+const ALL_PAUSED_TEXT = 'All three are paused. Use the three switches to turn them on again.';
 
 interface Failure {
   /** The paused value that failed: true for pause all, false for resume as before. */
   paused: boolean;
   message: string;
+  /** True only while the caller still keeps an idempotency id for this change. */
+  retry: boolean;
 }
 
-export const PauseAll: FC<PauseAllProps> = ({ paused, pausedAll, onPauseAll }) => {
+/** The contract props, with the failure answer also saying whether Retry still has a kept id. */
+export type PauseAllOwnProps = Omit<PauseAllProps, 'onPauseAll'> & {
+  onPauseAll(paused: boolean, retry?: boolean): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }>;
+};
+
+export const PauseAll: FC<PauseAllOwnProps & { reloadKey?: number }> = ({ paused, pausedAll, onPauseAll, reloadKey }) => {
   const [asking, setAsking] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+
+  // A successful overview read clears an old failure box (and its Retry), except the failure of a send in flight.
+  useEffect(() => {
+    if (!busyRef.current) setFailure(null);
+  }, [reloadKey]);
 
   const allPaused = paused.drafting && paused.ik && paused.dictation;
   const locked = !pausedAll && allPaused;
@@ -32,7 +45,7 @@ export const PauseAll: FC<PauseAllProps> = ({ paused, pausedAll, onPauseAll }) =
     try {
       const result = retry ? await onPauseAll(target, true) : await onPauseAll(target);
       setAsking(null);
-      if (!result.ok) setFailure({ paused: target, message: result.message });
+      if (!result.ok) setFailure({ paused: target, message: result.message, retry: result.retry });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -43,14 +56,18 @@ export const PauseAll: FC<PauseAllProps> = ({ paused, pausedAll, onPauseAll }) =
 
   return (
     <div className="admin-pause-all">
-      <button
-        type="button"
-        className="admin-btn admin-pause-all__button"
-        onClick={() => { setFailure(null); setAsking(!pausedAll); }}
-        disabled={busy || locked}
-      >
-        {label}
-      </button>
+      {locked ? (
+        <p className="admin-quiet">{ALL_PAUSED_TEXT}</p>
+      ) : (
+        <button
+          type="button"
+          className="admin-btn admin-pause-all__button"
+          onClick={() => { setFailure(null); setAsking(!pausedAll); }}
+          disabled={busy}
+        >
+          {label}
+        </button>
+      )}
       {asking !== null ? (
         <div className="admin-confirm" role="dialog" aria-modal="true" aria-label={asking ? 'Confirm pause all' : 'Confirm resume'}>
           <p className="admin-confirm__text">{asking ? CONFIRM_PAUSE : CONFIRM_RESUME}</p>
@@ -70,14 +87,16 @@ export const PauseAll: FC<PauseAllProps> = ({ paused, pausedAll, onPauseAll }) =
       {failure !== null ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{failure.message}</p>
-          <button
-            type="button"
-            className="admin-btn"
-            onClick={() => { void send(failure.paused, true); }}
-            disabled={busy}
-          >
-            Retry
-          </button>
+          {failure.retry ? (
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => { void send(failure.paused, true); }}
+              disabled={busy}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

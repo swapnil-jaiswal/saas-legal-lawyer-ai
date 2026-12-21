@@ -37,8 +37,8 @@ import {
   PAUSE_KEY, bonusAccountsKey, bonusKey, dictationBonusKey, effectiveLimits, pausedFor, readBonus,
 } from './ledgerBonus'
 import {
-  AUDIT_SEQ, adminAddsKey, adminAllowBusyKey, adminAllowLatestKey, adminAllowSeqKey, adminDoneKey, adminNonceKey,
-  adminOwnerKey, adminRateKey, appendAudit, auditKey, DONE_BODY_HASH_UNKNOWN, findAllowBusy, findDone,
+  ALLOW_BUSY_MS, AUDIT_SEQ, adminAddsKey, adminAllowBusyKey, adminAllowLatestKey, adminAllowSeqKey, adminDoneKey,
+  adminNonceKey, adminOwnerKey, adminRateKey, appendAudit, auditKey, DONE_BODY_HASH_UNKNOWN, findAllowBusy, findDone,
   findLatestAllowChange, gateCheck, rateCheck,
 } from './ledgerAdminGate'
 import { grantKey, sessionKey } from './grantOps'
@@ -52,8 +52,6 @@ import type {
 } from './signaturesAdmin'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-/** SG7: the per-email in-flight allow-list lock is stale after this long; a new change may then start. */
-const ALLOW_BUSY_MS = 60_000
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce',
@@ -585,6 +583,24 @@ function applyPause(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct,
   return okAct(response, null, writes)
 }
 
+/**
+ * FIX3B (1) and S-LOW (1): true when a NEW add is for an address the ledger knows is not on the allow list, so its
+ * left-over note is deleted. The address is off the list when the latest completed change is a removal, or when
+ * the email's (stale) in-flight lock still names a removal whose done record started and never finished AND whose
+ * seq is newer than the latest completed change's seq: an older unfinished removal is superseded by a newer
+ * completed add, so the address is still allowed and keeps its note. A repeat of the same add never reaches
+ * applyAllowStart, so a repeat never deletes a note.
+ */
+function addDropsLeftOverNote(values: ReadonlyMap<string, unknown>, email: string): boolean {
+  const latest = findLatestAllowChange(values, email)
+  if (latest?.change === 'remove') return true
+  const lock = findAllowBusy(values, email)
+  if (lock === null) return false
+  const done = findDone(values, lock.idempotencyId)
+  if (done === null || done.outcome !== 'started' || done.kvStep !== 'delete') return false
+  return doneSeq(done as { seq?: unknown }) > (latest === null ? 0 : latest.seq)
+}
+
 function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<AdminAct, { act: 'allowStart' }>,
   session: AdminSessionClaim, nowMs: number, idempotencyId: string, bodyHash: string,
   gateWrites: Map<string, unknown>) {
@@ -601,6 +617,13 @@ function applyAllowStart(values: ReadonlyMap<string, unknown>, act: Extract<Admi
   // of this holder (ok or kv_failed) releases it only while the token it carries matches.
   const token = newLockToken()
   writes.set(adminAllowBusyKey(act.email), lockRecord(idempotencyId, seq, nowMs, token))
+  // T2 / FIX3B (1): adding an advocate who was removed earlier must not bring a left-over note back. The note is
+  // deleted in this same step only when the address was not on the allow list before this add (the latest
+  // completed change is a removal, or a newer removal started and never finished); an address still allowed keeps
+  // its note.
+  if (act.change === 'add' && addDropsLeftOverNote(values, act.email)) {
+    writes.set(noteKey(act.email), null)
+  }
   // The DO audits the start; the route then writes or deletes KV `allow:<email>` and calls allowFinish.
   const auditWrites = appendAudit(values, {
     atMs: nowMs, by: session.email, action: auditActionOf(act.change), outcome: 'started',
@@ -915,6 +938,17 @@ export const adminKeys: AdminKeys = (op, first) => {
   }
   // T2: a remove that ends ok deletes the advocate's note (advocateNote:<email>, keyed by the act's own email).
   if (act.act === 'allowFinish' && act.change === 'remove') keys.push(noteKey(act.email))
+  // T2: an add deletes a left-over note when the address was not on the allow list, so the add reads the note.
+  if (act.act === 'allowStart' && act.change === 'add') keys.push(noteKey(act.email))
+  // FIX3B (1): the add also judges a removal that started and never finished, named by the stale lock read in the
+  // first pass, so a second pass reads that removal's done record.
+  if (act.act === 'allowStart' && act.change === 'add' && first !== undefined) {
+    const lock = first.get(adminAllowBusyKey(act.email))
+    if (isRecord(lock) && typeof lock.idempotencyId === 'string' && lock.idempotencyId.length > 0
+      && !lock.idempotencyId.includes(':')) {
+      keys.push(adminDoneKey(lock.idempotencyId))
+    }
+  }
   if (act.act === 'allowStart') keys.push(adminAllowSeqKey(act.email))
   // LW-1 N3: a remove's override clear runs at allowFinish ok. The account is in the done record read in the
   // first pass, so the second pass names the override keys of that account.

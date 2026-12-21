@@ -51,8 +51,13 @@ describe('the default and the highest value', () => {
     expect(sharedLimitMax('ik', limits({ ikSpendCapMicroUsdTotal: 0 }), null)).toBe(10_000_000)
     expect(sharedLimitMax('ik', limits({ ikSpendCapMaxMicroUsdTotal: 4_000_000 }), null)).toBe(4_000_000)
     expect(sharedLimitMax('dictation', limits(), dictation())).toBe(4800)
-    expect(sharedLimitMax('dictation', limits(), dictation({ dictationSecondsPerDayTotal: 80_000 }))).toBe(86_400)
+    expect(sharedLimitMax('dictation', limits(), dictation({ dictationSecondsPerDayTotal: 80_000 }))).toBe(320_000)
     expect(sharedLimitMax('dictation', limits(), dictation({ dictationSecondsPerDayTotalMax: 2000 }))).toBe(2000)
+  })
+
+  it('the built-in highest for dictation is four times the default, above one day too', () => {
+    // The day total is for all advocates together, so its highest is not cut at the 86,400 seconds of one day.
+    expect(sharedLimitMax('dictation', limits(), dictation({ dictationSecondsPerDayTotal: 90_000 }))).toBe(360_000)
   })
 
   it("the owner's amount is 500 rupees at the rate, or the default without a rate", () => {

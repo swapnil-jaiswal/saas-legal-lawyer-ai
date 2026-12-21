@@ -5,7 +5,7 @@
 import { noteText } from '@arzi/core/adminNote'
 import type { AdminActResponse } from '@arzi/core/apiAdmin'
 import type { AdvocateNote } from '@arzi/core/apiAdminLater'
-import { adminDoneKey } from './ledgerAdminGate'
+import { ALLOW_BUSY_MS, adminDoneKey, findAllowBusy, findLatestAllowChange } from './ledgerAdminGate'
 import { appendLaterAudit } from './ledgerAdminLimits'
 import type { AdminRefused } from './signaturesAdmin'
 import type { AdminLaterAct, AdminLaterOp, ApplySetNote } from './signaturesAdminLater'
@@ -44,6 +44,15 @@ export const applySetNote: ApplySetNote = (
   const email = act.email.toLowerCase()
   const before = readNote(values, email)
   const after = text
+  if (after !== '') {
+    // T2: the ledger is the judge of the allow list, not a KV read made before this step. A note is refused while
+    // an allow-list change of this address is running (the removal keeps its per-email lock until its note delete
+    // is done) and while the latest completed change is a removal (the address is no longer on the list). '' (a
+    // removal of the note) always goes through, also for an address off the list.
+    const lock = findAllowBusy(values, email)
+    if (lock !== null && op.nowMs - lock.atMs < ALLOW_BUSY_MS) return refused('bad_request')
+    if (findLatestAllowChange(values, email)?.change === 'remove') return refused('bad_request')
+  }
   if (after === '') writes.set(noteKey(email), null)
   else writes.set(noteKey(email), after)
   // The note text is never copied into the audit row; only the advocate's email is recorded.

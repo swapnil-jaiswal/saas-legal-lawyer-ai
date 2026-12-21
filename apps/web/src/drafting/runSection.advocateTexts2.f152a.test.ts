@@ -68,17 +68,18 @@ const run = async (o: { text: string; m?: M.MatterBodyV1; instruction?: string |
   // A document-type draft goes out through the request builder the drafting screen uses; pass its body in as the
   // preview does, so the wire bytes and the grounding check are the real ones.
   let body: OutgoingBody<'model'> | undefined;
+  let request: ModelRequest | undefined;
   if (o.docType !== undefined) {
     const m = o.m ?? matter();
-    const request = buildDocRequest({ matter: m, matterId: MATTER_ID, docType: o.docType as never,
-      sectionId: 'facts', instruction: null, requestId: `id-${++n}`, passageText: () => null });
-    const built = buildOutgoing('model', request as unknown as ModelRequest,
+    request = buildDocRequest({ matter: m, matterId: MATTER_ID, docType: o.docType as never,
+      sectionId: 'facts', instruction: null, requestId: `id-${++n}`, passageText: () => null }) as unknown as ModelRequest;
+    const built = buildOutgoing('model', request,
       realCore.buildMaskMapFromParties(m.parties));
     if (!built.ok) throw new Error(built.code);
     body = built.body;
   }
   const input = { ...base, ...(o.docType === undefined ? {} : { docType: o.docType as never }),
-    ...(body === undefined ? {} : { body }) };
+    ...(body === undefined ? {} : { body }), ...(request === undefined ? {} : { request }) };
   const result = await runSection(input, deps);
   if (!result.ok) throw new Error(result.code);
   return { result, sent };
