@@ -200,16 +200,20 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     send({ microUsd: dollarsValue, drafts: draftsValue, days: daysValue }, keep);
   };
 
-  const limitText = (value: number): string => (value === 0 ? NO_LIMIT : countText(value));
-  const limitMoney = (micro: number): string => (micro === 0 ? NO_LIMIT : moneyText(micro));
+  // A limit of 0 is no limit: "7 drafts (No limit)" in place of "7 of 0 drafts".
+  const draftsFact = plan.drafts === 0 ? `${countText(period?.drafts ?? 0)} drafts (${NO_LIMIT})`
+    : `${countText(period?.drafts ?? 0)} of ${countText(plan.drafts)} drafts`;
+  const moneyFact = plan.microUsd === 0 ? `${moneyText(period?.spentMicroUsd ?? 0)} (${NO_LIMIT})`
+    : `${moneyText(period?.spentMicroUsd ?? 0)} of ${moneyText(plan.microUsd)}`;
+  const dayFact = plan.days === 0 ? `day ${countText(period?.day ?? 0)} (${NO_LIMIT})`
+    : `day ${countText(period?.day ?? 0)} of ${countText(plan.days)}`;
   const questionDrafts = plan.drafts === 0 ? `${NO_LIMIT_LOWER} on drafts` : `${countText(plan.drafts)} drafts`;
   const questionMoney = plan.microUsd === 0 ? `${NO_LIMIT_LOWER} on dollars` : moneyText(plan.microUsd);
   const questionDays = plan.days === 0 ? `${NO_LIMIT_LOWER} on days` : `${countText(plan.days)} days`;
   const facts = period === null
     ? null
-    : `Began ${indiaDateText(period.startMs)}. ${countText(period.drafts)} of ${limitText(plan.drafts)} drafts, `
-      + `${moneyText(period.spentMicroUsd)} of ${limitMoney(plan.microUsd)}, day ${countText(period.day)} of `
-      + `${limitText(plan.days)}. Used on ${countText(period.activeDays)} days.`;
+    : `Began ${indiaDateText(period.startMs)}. ${draftsFact}, ${moneyFact}, ${dayFact}. `
+      + `Used on ${countText(period.activeDays)} days.`;
   const endedLine = period === null || period.ended === null
     ? null
     : period.endedMs === null || !Number.isFinite(period.endedMs)
