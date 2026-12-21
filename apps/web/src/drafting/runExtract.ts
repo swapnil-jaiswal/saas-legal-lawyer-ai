@@ -2,6 +2,7 @@
 // The pasted text goes out only masked, the answer is grounded against that same masked text, and
 // real names come back only after every check has run.
 import type { ExtractRequest } from '@arzi/core/api';
+import type { MaskMap } from '@arzi/core/masking';
 import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunExtract } from '../contract';
 import { answersThis, hasStrangeToken } from './answerChecks';
@@ -26,6 +27,16 @@ export const extractText = (matter: M.MatterBodyV1): string =>
   [matter.impugnedOrder?.text.trim() ?? '', matter.bareFacts.trim()]
     .filter((part) => part !== '')
     .join('\n\n');
+
+/**
+ * The map the extraction is masked with: the register, and every unregistered name and number in the text as the
+ * register leaves it. The confirmation sheet and the request both read it here, so the sheet shows what is sent.
+ */
+export const extractMaskMap = (matter: M.MatterBodyV1, registerMap: MaskMap,
+  maskDeep: <T>(value: T, map: MaskMap) => T): MaskMap => {
+  const maskedText = maskDeep(extractText(matter), registerMap);
+  return withRequestHidden(registerMap, null, matter, { task: 'extract', maskedText });
+};
 
 // ---- A quotation is the advocate's own words --------------------------------------------------------
 // Masking replaces a registered name with a token and copies every character outside a name as typed. So the masked
@@ -172,14 +183,11 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   const pasted = extractText(matter);
   if (pasted === '') return failed('bad_request', NOTHING_PASTED, false);
 
-  // Walk the request text as it will be sent (the register already masked), so only unregistered names and numbers
-  // are added. The same map masks the body and unmasks the reply, so the advocate's own words come back whole.
-  const initialMasked = core.maskDeep(pasted, registerMap);
-  const draftRequest: ExtractRequest = { task: 'extract', matterId, requestId: deps.newId(), maskedText: initialMasked };
-  const map = withRequestHidden(registerMap, null, matter, draftRequest);
+  // The same map masks the body and unmasks the reply, so the advocate's own words come back whole.
+  const map = extractMaskMap(matter, registerMap, core.maskDeep);
   const maskedText = core.maskDeep(pasted, map);
 
-  const request: ExtractRequest = { ...draftRequest, maskedText };
+  const request: ExtractRequest = { task: 'extract', matterId, requestId: deps.newId(), maskedText };
   const body = build('model', request, map);
   if (!body.ok) return failed(body.code, body.message, false);
 

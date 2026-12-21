@@ -72,8 +72,8 @@ const run = async (o: { text: string; m?: M.MatterBodyV1; instruction?: string |
   if (o.docType !== undefined) {
     const m = o.m ?? matter();
     request = buildDocRequest({ matter: m, matterId: MATTER_ID, docType: o.docType as never,
-      sectionId: 'facts', instruction: null, requestId: `id-${++n}`, passageText: () => null });
-    const built = buildOutgoing('model', request as unknown as ModelRequest,
+      sectionId: 'facts', instruction: null, requestId: `id-${++n}`, passageText: () => null }) as unknown as ModelRequest;
+    const built = buildOutgoing('model', request,
       realCore.buildMaskMapFromParties(m.parties));
     if (!built.ok) throw new Error(built.code);
     body = built.body;

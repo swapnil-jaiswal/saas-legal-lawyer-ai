@@ -73,7 +73,7 @@ import { bumpVersion } from '@arzi/core/drafts';
 import type { BuildOutgoing, CallResult, DraftStore } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
-import { extractText, runExtract } from '../drafting/runExtract';
+import { extractMaskMap, extractText, runExtract } from '../drafting/runExtract';
 import { runSection } from '../drafting/runSection';
 import { createIkClient } from '../authorities/ikClient';
 import { createJudgmentCache } from '../authorities/judgmentCache';
@@ -1471,7 +1471,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The extraction's own text, put together by the very function the request uses, so the sheet's exact text is the
   // text that is sent (trimmed, an empty part left out).
   const maskSource = useMemo(() => extractText(matter), [matter]);
-  const preview = useMemo(() => previewMask(maskSource, maskMap), [maskSource, maskMap]);
+  // While the sheet is open it masks with the extraction's own map, unregistered names and numbers included; closed,
+  // the text is not scanned on every key typed.
+  const preview = useMemo(() => previewMask(maskSource,
+    previewOpen ? extractMaskMap(matter, maskMap, maskDeep) : maskMap), [maskSource, maskMap, previewOpen, matter]);
   const suggestedNotInRegister = useMemo(() => {
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
     // A capitalised run is the name check's own reading; a Devanagari run is read beside it, because a name typed with

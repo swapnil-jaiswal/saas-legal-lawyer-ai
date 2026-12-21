@@ -1,6 +1,7 @@
 // F19: extraction walks its built request for unregistered names and numbers and restores them in the answer; a
 // section body given without its request is refused rather than masked by a different map. Invented data only.
 import { describe, expect, it, vi } from 'vitest';
+import { previewMask } from '@arzi/core/masking';
 import type { ExtractRequest, ModelResponse } from '@arzi/core/api';
 import type * as M from '@arzi/core/matter';
 import * as C from '@arzi/core/citations';
@@ -11,7 +12,7 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../contract';
 import { buildOutgoing } from './outgoing';
-import { runExtract } from './runExtract';
+import { extractMaskMap, extractText, runExtract } from './runExtract';
 import { runSection } from './runSection';
 
 const AT = '2026-12-21T10:00:00.000Z';
@@ -46,7 +47,8 @@ describe('F19 extraction privacy', () => {
       // The model answers from the masked text it was sent, echoing it as a grounded fact.
       return { ok: true, data: { task: req.task, requestId: req.requestId, truncated: false,
         output: { facts: [{ text: req.maskedText, quote: req.maskedText }], chronology: [], questions: [] },
-        usage: { model: 'light-model', promptVersion: 'e3', inputTokens: 10, outputTokens: 10, costMicroUsd: 1 } } };
+        usage: { model: 'light-model', promptVersion: 'e3', inputTokens: 10, outputTokens: 10, costMicroUsd: 1 },
+        drafts: { used: 1, limit: 10, remaining: 9 } } };
     });
     const deps: DraftingDeps = { client: { call }, build: buildOutgoing, core: realCore, now: () => AT,
       newId: () => `id-${++n}` };
@@ -56,6 +58,10 @@ describe('F19 extraction privacy', () => {
     const json = sent[0] ?? '';
     expect(json).not.toContain(NAME);
     expect(json).not.toContain(PHONE);
+    // The confirmation sheet reads the same map, so its exact text is the text sent.
+    const m = matter();
+    const map = extractMaskMap(m, realCore.buildMaskMapFromParties(m.parties), realCore.maskDeep);
+    expect((JSON.parse(json) as ExtractRequest).maskedText).toBe(previewMask(extractText(m), map).masked);
     expect(json).toContain('[[PARTY_2]]');
     const added = r.matter.facts.filter((fact) => fact.id !== 'f1');
     expect(added).toHaveLength(1);

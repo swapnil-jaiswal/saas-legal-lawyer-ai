@@ -100,7 +100,7 @@ describe('F16 DeepSeek repros: every interview answer and typed answer is masked
     if (!built.ok) return;
     const result = await runSection({ matterId: 'm1', matter: m, docType: 'first_appeal',
       sectionId: section.key as never, instruction: null, template: DEFAULT_TEMPLATE, passageText: () => null,
-      body: built.body, request }, deps);
+      body: built.body, request: request as unknown as ModelRequest }, deps);
     expect(result.ok).toBe(true);
     const json = sent[0] ?? '';
     expect(json).not.toBe('');
