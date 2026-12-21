@@ -1269,6 +1269,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // put the older stored margins back over the optimizer value the advocate just typed.
   const marginWriteSeq = useRef(0);
   const marginPending = useRef(0);
+  // Per-document write numbers: the newest write for a document alone decides its alert, and a success on one
+  // document never hides a real failure on the other.
+  const marginSeqByDoc = useRef<Record<string, number>>({});
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // A margin stored by another device (a sync) is taken up here, the same way the calendar reads the stored meta again.
   useEffect(() => {
     if (p.storedVersions === undefined) return undefined;
@@ -1291,8 +1301,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Stored sides outside 0.25 to 3 inches: the settings name them, since the court default is used for them.
   const marginNotes = useMemo(() => storedMarginsOutOfRange(marginStore, document).map((side) => side.inches),
     [marginStore, document]);
-  // True when the last margin write could not be stored; the fields keep the typed value and the panel says so.
-  const [marginError, setMarginError] = useState(false);
+  // True for a document when its newest margin write could not be stored; the fields keep the typed value and the
+  // panel says so.
+  const [marginErrorByDoc, setMarginErrorByDoc] = useState<Partial<Record<string, boolean>>>({});
   const [backupNote, setBackupNote] = useState(false);
   const { unreadable } = autosave;
 
@@ -1561,21 +1572,30 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const writeMargins = useCallback((next: MarginOverride | null): void => {
     // The document is read when the margins are typed, so a later switch of paper cannot move the write.
     const target = document;
+    const seqByDoc = marginSeqByDoc.current;
+    const seq = (seqByDoc[target] ?? 0) + 1;
+    seqByDoc[target] = seq;
     marginWriteSeq.current += 1;
-    const seq = marginWriteSeq.current;
+    const writeSeq = marginWriteSeq.current;
     marginPending.current += 1;
     setMarginStore((current) => withDocumentMargins(current, target, next));
-    setMarginError(false);
+    setMarginErrorByDoc((current) => (current[target] === true ? { ...current, [target]: false } : current));
     void marginWriter.write(target, next).then(({ saved, record }) => {
       marginPending.current -= 1;
-      if (!saved) {
-        setMarginError(true);
-        return;
+      if (!mountedRef.current) return;
+      // An older write's late failure or success changes nothing; the newest write for this document decides its
+      // alert, and a success on the other document never hides a real failure here.
+      if (seq === marginSeqByDoc.current[target]) {
+        setMarginErrorByDoc((current) => {
+          if (saved) return current[target] === true ? { ...current, [target]: false } : current;
+          return current[target] === true ? current : { ...current, [target]: true };
+        });
       }
+      if (!saved) return;
       if (record === null) return;
       // The latest edit wins: only the write that is still the newest one republishes what the store holds, and the
       // drafts list is told, so its versions follow the stored record.
-      if (seq === marginWriteSeq.current) {
+      if (writeSeq === marginWriteSeq.current) {
         setMarginStore({
           ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
           ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
@@ -2959,7 +2979,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               margins={exporter.margins}
               marginDefaults={exporter.marginDefaults}
               onMargins={exporter.onMargins}
-              marginError={marginError}
+              marginError={marginErrorByDoc[document] === true}
               marginNotes={marginNotes}
               gate={exporter.gate}
               gateText={exporter.gateText}
@@ -2984,7 +3004,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           ) : (
             <>
               <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
-                marginError={marginError}
+                marginError={marginErrorByDoc[document] === true}
                 marginNotes={marginNotes}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
