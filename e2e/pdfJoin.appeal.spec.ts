@@ -372,9 +372,6 @@ test('old stored filing with both checkboxes off still makes one joined PDF', as
 });
 
 test('appeal: a changed Make reason is announced when the impugned order file is missing', async ({ page }) => {
-  // Product bug, not fixed here: the reason beside Make is a plain paragraph with no role or aria-live, so a changed
-  // reason is not announced to a screen reader (the same defect phonePaper.spec.ts marks at the panel's reason).
-  test.fail(true, 'PdfJoinPanel.tsx renders the Make reason as a plain paragraph with no role or aria-live');
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   const world = await fakeWorld(page);
@@ -388,16 +385,8 @@ test('appeal: a changed Make reason is announced when the impugned order file is
   const make = panel.getByRole('button', { name: 'Make the PDF' });
   await expect(make).toBeDisabled();
   await expect(panel.getByText(MISSING_REASON, { exact: true })).toBeVisible();
-  const announced: boolean = await panel.locator('[id$="-make-reason"]').evaluate(`((el) => {
-    let node = el;
-    while (node !== null) {
-      const role = node.getAttribute('role') ?? '';
-      const live = node.getAttribute('aria-live') ?? '';
-      if (role === 'alert' || role === 'status' || live === 'polite' || live === 'assertive') return true;
-      node = node.parentElement;
-    }
-    return false;
-  })`);
+  const announced = await panel.locator('[id$="-make-reason"]').evaluate((el) =>
+    el.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]') !== null);
   expect(announced, 'the Make reason is a live region or a status/alert').toBe(true);
   expect(world.sent).toEqual([]);
   expect(world.escaped).toEqual([]);

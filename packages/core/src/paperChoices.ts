@@ -169,15 +169,17 @@ export const formatPaperDate = (text: string, style: PaperDateStyle | undefined,
   if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return text;
   const dd = String(day).padStart(2, '0');
   const mm = String(month).padStart(2, '0');
+  // A Hindi draft that asked for Devanagari numerals gets them in every form of the date.
+  const script: NumeralScript = lang === 'hi' ? numerals : 'latin';
   switch (style) {
-    case 'dmy_dot': return `${dd}.${mm}.${year}`;
-    case 'dmy_slash': return `${dd}/${mm}/${year}`;
+    case 'dmy_dot': return applyNumeralScript(`${dd}.${mm}.${year}`, script);
+    case 'dmy_slash': return applyNumeralScript(`${dd}/${mm}/${year}`, script);
     case 'dmy_words': {
       // A Hindi draft writes the month with the Hindi name the catalogue already holds. The default lang keeps the
       // English words for every existing caller.
       if (lang === 'hi') {
         const words = dateInWords(`${String(year).padStart(4, '0')}-${mm}-${dd}`, 'hi');
-        if (words !== null) return applyNumeralScript(words, numerals);
+        if (words !== null) return applyNumeralScript(words, script);
       }
       return `${day} ${MONTHS[month - 1] as string} ${year}`;
     }

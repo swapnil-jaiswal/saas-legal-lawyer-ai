@@ -375,3 +375,12 @@ describe('a page break before FACTS', () => {
     expect(startOf(build({ breakBeforeFacts: true }), 'facts')).toBe(true);
   });
 });
+
+describe('the numerals of a date in a Hindi draft', () => {
+  it('follow the draft in the dotted and the slashed form too', () => {
+    expect(formatPaperDate('2030-01-09', 'dmy_dot', 'hi', 'devanagari')).toBe('०९.०१.२०३०');
+    expect(formatPaperDate('2030-01-09', 'dmy_slash', 'hi', 'devanagari')).toBe('०९/०१/२०३०');
+    expect(formatPaperDate('2030-01-09', 'dmy_dot', 'hi', 'latin')).toBe('09.01.2030');
+    expect(formatPaperDate('2030-01-09', 'dmy_dot', 'en', 'devanagari')).toBe('09.01.2030');
+  });
+});
