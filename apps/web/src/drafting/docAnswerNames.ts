@@ -60,11 +60,7 @@ export const outgoingNamesNotInRegister = (definition: DocTypeDefinition | null,
   registerNames: readonly string[], instruction: string | null = null): string[] =>
   namesNotKnown(outgoingFreeTexts(definition, matter, instruction), registerNames);
 
-/**
- * The register's map with the personal text of the document answers hidden the way the advocate's own hidden words
- * are hidden: an unregistered name and a phone-like or Aadhaar-like number stand in the outgoing body as a token,
- * never in clear text. The matter and its register are not changed; the entries live only on this request's map.
- */
+// Fixed app-generated request fields and enum values: never free text the advocate typed.
 const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
   'task', 'matterId', 'requestId', 'docType', 'sectionId', 'language', 'id', 'factIds', 'role', 'basis',
   'key', 'annexure', 'status', 'kind',
@@ -104,7 +100,12 @@ const hiddenMapWith = (map: MaskMap, texts: readonly string[], suitNumber?: stri
     add.push(trimmed);
   };
   for (const text of texts) {
-    for (const name of personNameRuns(text)) remember(name);
+    for (const name of personNameRuns(text)) {
+      remember(name);
+      // Every casing of the name in the same text keeps its own spelling, so unmask restores each exactly.
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+');
+      for (const match of text.matchAll(new RegExp(escaped, 'giu'))) remember(match[0]);
+    }
     for (const contact of personalContactRuns(text)) remember(contact);
   }
   if (suitNumber !== undefined && suitNumber.trim() !== '') remember(suitNumber);

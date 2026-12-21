@@ -18,7 +18,6 @@ import { useDrafting } from '../app/useDrafting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
-import type { MatterBodyV1 } from '@arzi/core/matter';
 import { withOutgoingHidden } from './docAnswerNames';
 
 const REGISTERED = 'Zorvan Quillfeather';

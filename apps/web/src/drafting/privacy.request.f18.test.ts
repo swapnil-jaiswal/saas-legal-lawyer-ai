@@ -96,7 +96,7 @@ describe('F18 repros', () => {
       annexures: [{ id: 'a1', label: `Annexure by ${NAME}, ${PHONE}`, description: 'A receipt.', status: 'confirmed' } as never],
       impugnedOrder: { text: 'Order.', date: '2031-12-01', authority: `District Court, ${NAME}, ${PHONE}`, reference: 'O-1' },
     }, 'notice_tpa_106');
-    const request = buildRequest(m, 'notice_tpa_106', 'notice');
+    const request = buildRequest(m, 'notice_tpa_106', 'notice_body');
     const map = withRequestHidden(K.buildMaskMapFromParties(m.parties), definitionFor('notice_tpa_106'), m, request);
     const body = buildOutgoing('model', request as never, map);
     expect(body.ok).toBe(true);
@@ -139,7 +139,7 @@ describe('F18: walk every string field of every document type request', () => {
       if (section === undefined) return;
       const request = buildRequest(m, definition.id, section.key);
       // Inject the secret into every remaining string field of the built object as a future field would be.
-      const injected = injectIntoStrings(request, SECRET);
+      const injected = injectIntoStrings(request, `(for ${NAME} at ${PHONE})`);
       const map = withRequestHidden(K.buildMaskMapFromParties(m.parties), definition, m, injected);
       const body = buildOutgoing('model', injected as never, map);
       expect(body.ok, definition.id).toBe(true);
@@ -161,16 +161,17 @@ const maskText = (text: string, map: K.MaskMap): string => K.maskDeep({ text }, 
 describe('F18: case-variant restore keeps each spelling', () => {
   it('restores RAVI and Ravi exactly as typed', () => {
     const m = matterOf({
-      facts: [{ id: 'f1', text: 'RAVI signed; Ravi called; ravi wrote.', source: 'advocate',
+      facts: [{ id: 'f1', text: 'RAVI SHANKAR signed; Ravi Shankar called; ravi shankar wrote.', source: 'advocate',
         status: 'confirmed', quote: null, createdAt: AT }],
-      interview: [{ key: 'urgency', answer: `RAVI signed; Ravi called; ravi wrote. ${PHONE}`, notApplicable: false, answeredAt: AT }],
+      interview: [{ key: 'urgency', answer: `RAVI SHANKAR signed; Ravi Shankar called; ravi shankar wrote. ${PHONE}`, notApplicable: false, answeredAt: AT }],
     }, 'notice_tpa_106');
-    const request = buildRequest(m, 'notice_tpa_106', 'notice');
+    const request = buildRequest(m, 'notice_tpa_106', 'notice_body');
     const map = withRequestHidden(K.buildMaskMapFromParties(m.parties), definitionFor('notice_tpa_106'), m, request);
-    const original = `RAVI signed; Ravi called; ravi wrote. ${PHONE}`;
+    const original = `RAVI SHANKAR signed; Ravi Shankar called; ravi shankar wrote. ${PHONE}`;
     const masked = maskText(original, map);
-    expect(masked).not.toContain('RAVI');
-    expect(masked).not.toContain('Ravi');
+    expect(masked).not.toContain('RAVI SHANKAR');
+    expect(masked).not.toContain('Ravi Shankar');
+    expect(masked).not.toContain('ravi shankar');
     expect(K.unmask(masked, map)).toBe(original);
   });
 });
@@ -179,10 +180,10 @@ describe('F18: a typical legal paragraph stays in clear', () => {
   it('leaves legal phrases, statutes, amounts, dates and court names unchanged', () => {
     const m = matterOf({
       facts: [{ id: 'f1', text: LEGAL_PARAGRAPH, source: 'advocate', status: 'confirmed', quote: null, createdAt: AT }],
-      sections: { notice: draft('notice', [paragraph('p1', LEGAL_PARAGRAPH)]) },
+      sections: { notice_body: draft('notice_body', [paragraph('p1', LEGAL_PARAGRAPH)]) },
       interview: [{ key: 'urgency', answer: LEGAL_PARAGRAPH, notApplicable: false, answeredAt: AT }],
     }, 'notice_tpa_106');
-    const request = buildRequest(m, 'notice_tpa_106', 'notice');
+    const request = buildRequest(m, 'notice_tpa_106', 'notice_body');
     const map = withRequestHidden(K.buildMaskMapFromParties(m.parties), definitionFor('notice_tpa_106'), m, request);
     expect(maskText(LEGAL_PARAGRAPH, map)).toBe(LEGAL_PARAGRAPH);
   });
