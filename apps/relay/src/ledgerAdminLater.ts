@@ -219,6 +219,7 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
     const value = readSpend(values, {
       month: read.month, advocates: read.advocates, nowMs: op.nowMs,
       ruleOn: (read.setting?.rule ?? 'off') === 'on', setting: read.setting,
+      largestCallMicroUsd: read.largestCallMicroUsd ?? null,
     })
     return stampPinned(
       { result: { ok: true, value }, writes: new Map(gate.writes) },

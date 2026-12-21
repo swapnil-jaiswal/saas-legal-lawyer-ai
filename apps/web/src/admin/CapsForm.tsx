@@ -3,7 +3,8 @@
 // comes in as props; no fetch, no storage, no clock. Money is whole micro-USD (1 dollar = 1 000 000), typed with at
 // most two decimals and turned into micro-USD by digits, never by a floating product. Only changed values are sent,
 // after one question that lists each change. A document limit above the hour limit, or an hour limit above the day
-// limit, warns but may still be saved.
+// limit, warns but may still be saved. When the relay sends the largest reserve of one call, a dollar limit above 0
+// but below it warns that even one long call can be refused, and may still be saved.
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import './CapsForm.css';
 
@@ -26,6 +27,9 @@ export interface CapsFormProps {
   defaults: CapsValues | null;
   /** Which limits are set for this advocate (not the default). */
   own: CapsKey[];
+  /** The largest possible reserve of one call in micro-USD, or null/absent when the relay does not send it. A dollar
+   *  limit above 0 but below it warns that even one long call can be refused. A damaged value is ignored. */
+  largestCallMicroUsd?: number | null;
   busy: boolean;
   error: string | null;
   /** Returns false when the parent answered at once without sending anything (it did not go busy). */
@@ -42,6 +46,7 @@ const DRAFTS_ERROR = 'Enter a whole number of drafts.';
 const NO_LIMIT = 'No limit';
 const WARN_DOC_ABOVE_HOUR = 'Dollars for one document is above dollars in one hour. You can still save.';
 const WARN_HOUR_ABOVE_DAY = 'Dollars in one hour is above dollars in one day (India time). You can still save.';
+const WARN_BELOW_LARGEST_CALL = 'At this limit even one long call can be refused. You can still save.';
 
 /** The plain words asked once before saving a 0, each naming its limit. */
 const ZERO_ASKS: Readonly<Record<FieldText, string>> = {
@@ -135,7 +140,7 @@ interface Change {
 }
 
 export const CapsForm: FC<CapsFormProps> = ({
-  who, values, defaults, own, busy, error, onSave, onBackToDefault,
+  who, values, defaults, own, largestCallMicroUsd, busy, error, onSave, onBackToDefault,
 }) => {
   const formId = useId();
   const [texts, setTexts] = useState<Record<FieldText, string>>(() => textsFrom(values));
@@ -233,6 +238,9 @@ export const CapsForm: FC<CapsFormProps> = ({
   // one of its two fields, never from the stored or default values alone.
   const docAboveHour = docMicro > 0 && hourMicro > 0 && docMicro > hourMicro && (docChanged || hourChanged);
   const hourAboveDay = hourMicro > 0 && dayMicro > 0 && hourMicro > dayMicro && (hourChanged || dayChanged);
+  // A damaged largest-call value is ignored, as is an absent one (null or undefined).
+  const largestCall = typeof largestCallMicroUsd === 'number' && Number.isFinite(largestCallMicroUsd)
+    && largestCallMicroUsd > 0 ? largestCallMicroUsd : null;
 
   const canSave = !busy && allValid && changes.length > 0;
 
@@ -338,6 +346,11 @@ export const CapsForm: FC<CapsFormProps> = ({
           }
           const textKey = field.name as FieldText;
           const fieldError = errorTextFor(field.name);
+          const limitMicro = field.kind !== 'money' ? Number.NaN
+            : textKey === 'perDocumentMicroUsd' ? docMicro
+              : textKey === 'perHourMicroUsd' ? hourMicro : dayMicro;
+          const belowLargestCall = largestCall !== null && Number.isFinite(limitMicro)
+            && limitMicro > 0 && limitMicro < largestCall;
           return (
             <div key={field.name} className="caps-field">
               <label htmlFor={inputId}>{field.label}</label>
@@ -363,6 +376,7 @@ export const CapsForm: FC<CapsFormProps> = ({
               ) : null}
               {typed[textKey] === 0 ? <p className="caps-nolimit">{NO_LIMIT}</p> : null}
               {sourceBlock(field.name)}
+              {belowLargestCall ? <p className="caps-warn" role="status">{WARN_BELOW_LARGEST_CALL}</p> : null}
             </div>
           );
         })}

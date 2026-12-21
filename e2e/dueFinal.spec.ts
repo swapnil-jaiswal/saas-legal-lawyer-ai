@@ -26,6 +26,8 @@ const goDue = async (page: Page): Promise<void> => {
 const makeDraft = async (page: Page, title: string): Promise<void> => {
   const titleBox = page.getByRole('textbox', { name: 'Case title' });
   // Once a draft exists the new-draft form folds behind "+ New draft".
+  // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
+  await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
   if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
   await titleBox.fill(title);
   await page.getByRole('button', { name: 'Create and open draft' }).click();

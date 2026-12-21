@@ -424,4 +424,25 @@ describe('AdvocateDrawer: allowance wiring', () => {
     renderDrawer(later);
     expect(await screen.findByText('Dollars on one document')).toBeInTheDocument();
   });
+
+  it('passes largestCallMicroUsd down to the safety limits form and warns below it', async () => {
+    // The hour limit ($2.00) is below the relay's largest call ($2.50); the document ($3.00) and day ($9.00) are not.
+    const spend: AdminSpendResponse = { ...SPEND, largestCallMicroUsd: 2_500_000 };
+    const { later } = makeLater({ spend: () => ok(spend) });
+    renderDrawer(later);
+    const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
+    const hourField = within(form).getByLabelText('Dollars in one hour').closest('.caps-field') as HTMLElement;
+    expect(within(hourField).getByText('At this limit even one long call can be refused. You can still save.'))
+      .toBeInTheDocument();
+    expect(within(form).getAllByText('At this limit even one long call can be refused. You can still save.'))
+      .toHaveLength(1);
+  });
+
+  it('an old relay answer without largestCallMicroUsd shows no largest-call warning', async () => {
+    const { largestCallMicroUsd: _largest, ...old } = SPEND;
+    const { later } = makeLater({ spend: () => ok(old) });
+    renderDrawer(later);
+    const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
+    expect(within(form).queryByText('At this limit even one long call can be refused. You can still save.')).toBeNull();
+  });
 });

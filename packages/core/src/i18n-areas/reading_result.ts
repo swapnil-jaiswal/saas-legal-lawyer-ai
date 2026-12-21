@@ -65,6 +65,12 @@ export const readingResultWords: UiCatalogue = {
     en: 'This heading may not have been assessed, because the answer was cut off.',
     hi: 'जवाब बीच में कट गया, इसलिए हो सकता है कि इस शीर्षक की जाँच न हुई हो।',
   },
+  // A review stopped by a limit: one line naming the parts read and saying the headings without a point were not
+  // assessed. The screen, the copied text and the Word note all carry this very line.
+  'reading_result.stopped_review': {
+    en: '{done} of {of} parts were read. The headings without a point were not assessed.',
+    hi: '{of} में से {done} भाग पढ़े गए। जिन शीर्षकों के अंतर्गत कोई बिंदु नहीं है, उनकी जाँच नहीं हुई।',
+  },
 
   // What a result is: the first one and the follow-up answers after it.
   'reading_result.kind.summary': { en: 'Summary', hi: 'सार' },

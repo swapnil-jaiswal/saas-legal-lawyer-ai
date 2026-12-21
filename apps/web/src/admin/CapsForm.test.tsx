@@ -10,6 +10,7 @@ const MONEY_ERROR = 'Enter dollars with at most two decimals, for example 12.50.
 const DRAFTS_ERROR = 'Enter a whole number of drafts.';
 const WARN_DOC_ABOVE_HOUR = 'Dollars for one document is above dollars in one hour. You can still save.';
 const WARN_HOUR_ABOVE_DAY = 'Dollars in one hour is above dollars in one day (India time). You can still save.';
+const WARN_BELOW_LARGEST_CALL = 'At this limit even one long call can be refused. You can still save.';
 
 const LABELS = {
   perDocumentMicroUsd: 'Dollars for one document',
@@ -44,6 +45,7 @@ interface RenderOptions {
   values?: CapsValues;
   defaults?: CapsValues | null;
   own?: CapsKey[];
+  largestCallMicroUsd?: number | null;
   busy?: boolean;
   error?: string | null;
   onSave?: CapsFormProps['onSave'];
@@ -56,6 +58,7 @@ const renderForm = (options: RenderOptions = {}) => {
     values: options.values ?? defaults,
     defaults: options.defaults === undefined ? defaults : options.defaults,
     own: options.own ?? [],
+    ...(options.largestCallMicroUsd === undefined ? {} : { largestCallMicroUsd: options.largestCallMicroUsd }),
     busy: options.busy ?? false,
     error: options.error ?? null,
     onSave: options.onSave ?? vi.fn(),
@@ -432,5 +435,83 @@ describe('CapsForm', () => {
     fireEvent.click(screen.getByLabelText(LABELS.autoRenew));
     const tickField = screen.getByLabelText(LABELS.autoRenew).closest('.caps-field') as HTMLElement;
     expect(within(tickField).getByText('Not saved yet.')).toBeInTheDocument();
+  });
+
+  // Decision: the relay's largest one-call reserve warns on every dollar limit above 0 and below it, in the form's
+  // existing warning style, and the form still saves. Nothing shows for 0 (no limit), an equal or larger limit,
+  // an absent or null prop, or a damaged value.
+  it('shows no largest-call warning without the prop or with null', () => {
+    const first = renderForm({ values: base });
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+    first.unmount();
+    renderForm({ values: base, largestCallMicroUsd: null });
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+  });
+
+  it('warns for each dollar limit above 0 but below the largest call, and not for an equal or larger limit', () => {
+    const view = renderForm({
+      values: { ...defaults, perDocumentMicroUsd: 1_000_000, perHourMicroUsd: 2_000_000, perDayMicroUsd: 3_000_000 },
+      largestCallMicroUsd: 2_000_000,
+    });
+    expect(screen.getAllByText(WARN_BELOW_LARGEST_CALL)).toHaveLength(1);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(document.querySelectorAll('.caps-warn')).toHaveLength(1);
+    view.unmount();
+
+    const all = renderForm({
+      values: { ...defaults, perDocumentMicroUsd: 1_000_000, perHourMicroUsd: 2_000_000, perDayMicroUsd: 3_000_000 },
+      largestCallMicroUsd: 3_500_000,
+    });
+    expect(screen.getAllByText(WARN_BELOW_LARGEST_CALL)).toHaveLength(3);
+    expect(document.querySelectorAll('.caps-warn')).toHaveLength(3);
+    all.unmount();
+
+    renderForm({ values: base, largestCallMicroUsd: 2_500_000 });
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+  });
+
+  it('shows the warning from a stored limit and follows what is typed, with nothing for 0 or no limit', () => {
+    renderForm({ who: 'advocate@example.com', values: base, largestCallMicroUsd: 3_000_000 });
+    expect(screen.getByText(WARN_BELOW_LARGEST_CALL)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    type('perDocumentMicroUsd', '0');
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+    expect(screen.getByText('No limit')).toBeInTheDocument();
+    type('perDocumentMicroUsd', '2.99');
+    expect(screen.getByText(WARN_BELOW_LARGEST_CALL)).toBeInTheDocument();
+    type('perDocumentMicroUsd', '3.00');
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+    type('perDocumentMicroUsd', '3.01');
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+  });
+
+  it('never warns for a 0 limit and still saves a limit below the largest call', () => {
+    const onSave = vi.fn();
+    const zeros: CapsValues = {
+      perDocumentMicroUsd: 0, perHourMicroUsd: 0, perDayMicroUsd: 0, draftsPerDay: 0, autoRenew: false,
+    };
+    const view = renderForm({ who: 'advocate@example.com', values: zeros, largestCallMicroUsd: 5_000_000, onSave });
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+    type('perHourMicroUsd', '1.00');
+    expect(screen.getByText(WARN_BELOW_LARGEST_CALL)).toBeInTheDocument();
+    const dialog = openQuestion();
+    expect(within(dialog).getByText('Dollars in one hour: from 0 (No limit) to $1.00')).toBeInTheDocument();
+    confirmQuestion();
+    expect(onSave).toHaveBeenCalledWith({ perHourMicroUsd: 1_000_000 });
+    view.unmount();
+  });
+
+  it('ignores a damaged largest-call value and never warns on a damaged limit', () => {
+    const bads: unknown[] = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -5, 0, '5', {}];
+    for (const bad of bads) {
+      const view = renderForm({ values: base, largestCallMicroUsd: bad as number });
+      expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+      view.unmount();
+    }
+    renderForm({
+      values: { ...defaults, perDocumentMicroUsd: Number.NaN, perHourMicroUsd: -1, perDayMicroUsd: 1_000_000 },
+      largestCallMicroUsd: 5_000_000,
+    });
+    expect(screen.getAllByText(WARN_BELOW_LARGEST_CALL)).toHaveLength(1);
   });
 });

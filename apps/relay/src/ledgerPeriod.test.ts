@@ -329,7 +329,9 @@ describe('bounds of the record', () => {
     expect(r.papers.other?.microUsd).toBe(3)
   })
 
-  it('a 51st open matter is not added; its money is still counted', () => {
+  it('a 51st open matter is not added; its money and its draft are counted', () => {
+    // Decision (unreviewed log: drafts per paper and per day read too low above 50 open matters): a matter
+    // counted at claim counts in drafts, the paper's drafts and the day's drafts, once, and money stays as it was.
     const open: Record<string, number> = {}
     for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
     const values = store({ [periodKey(A)]: record({ open, docs: {}, reservedMicroUsd: 0 }) })
@@ -339,8 +341,110 @@ describe('bounds of the record', () => {
     expect(Object.keys(r.open).length).toBe(PERIOD_OPEN_MAX)
     expect(r.open[M(999)]).toBeUndefined()
     expect(r.reservedMicroUsd).toBe(300)
+    expect(r.settledMicroUsd).toBe(0)
     expect(r.docs[M(999)]).toBe(300)
-    expect(r.papers).toEqual({})
+    expect(r.drafts).toBe(1)
+    expect(r.draftIds).toEqual([M(999)])
+    expect(r.papers).toEqual({ petition: { calls: 0, microUsd: 0, drafts: 1 } })
+    expect(r.day).toEqual({ day: '2030-01-15', microUsd: 300, drafts: 1 })
+  })
+
+  it('above 50 open matters a retry, a settle, a failed call and a release count the draft exactly once', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const key = periodKey(A)
+    const read = (writes: Map<string, unknown>): PeriodRecord => writes.get(key) as PeriodRecord
+    let values = store({ [key]: record({ open, papers: {}, docs: {}, reservedMicroUsd: 0 }) })
+    values = step(values, key, periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, T0).writes)
+    // A retry (a second call on the same matter) adds no draft in any of the three.
+    const retry = periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, T0 + 1)
+    expect(read(retry.writes)).toMatchObject({ drafts: 1, draftIds: [M(999)], reservedMicroUsd: 600,
+      papers: { petition: { calls: 0, microUsd: 0, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 600, drafts: 1 } })
+    values = step(values, key, retry.writes)
+    // One call settles: calls and settled money grow, the draft is not counted a second time.
+    values = step(values, key, periodOnSettle(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), 120, false, T0 + 2))
+    // The other call is cancelled (released): its reserve goes back, the draft stays counted once.
+    const released = periodOnRelease(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), T0 + 3)
+    expect(read(released)).toMatchObject({ drafts: 1, draftIds: [M(999)], reservedMicroUsd: 0, settledMicroUsd: 120,
+      open, papers: { petition: { calls: 1, microUsd: 120, drafts: 1 } },
+      day: { day: '2030-01-15', microUsd: 120, drafts: 1 } })
+  })
+
+  it('above 50 open matters a failed call keeps the draft counted once in all three and keeps the money', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const key = periodKey(A)
+    let values = store({ [key]: record({ open, papers: {}, docs: {}, reservedMicroUsd: 0 }) })
+    values = step(values, key, periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, T0).writes)
+    const failed = periodOnSettle(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), 300, true, T0 + 1)
+    expect(failed.get(key)).toMatchObject({ drafts: 1, draftIds: [M(999)], reservedMicroUsd: 0, settledMicroUsd: 300,
+      papers: { petition: { calls: 1, microUsd: 300, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 300, drafts: 1 } })
+  })
+
+  it('above 50 open matters a period roll keeps the counted draft in the old period only and counts the new one once', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const limits = withPeriod({ microUsd: 1_000_000, days: 30 })
+    const key = periodKey(A)
+    let values = store({ [key]: record({ open, papers: {}, docs: {}, reservedMicroUsd: 0,
+      plan: planOf(limits.draftPeriod, undefined) }) })
+    values = step(values, key, periodOnClaim(values, A, draft(M(999), 300, 'petition'), limits, T0).writes)
+    expect(values.get(key)).toMatchObject({ drafts: 1, draftIds: [M(999)],
+      papers: { petition: { calls: 0, microUsd: 0, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 300, drafts: 1 } })
+    // The next new matter meets the day end: period 1 goes to history as it stands and period 2 starts.
+    const rolled = periodOnClaim(values, A, draft(M(1000), 300, 'review'), limits, T0 + 30 * DAY)
+    expect(rolled.n).toBe(2)
+    const hist = rolled.writes.get(periodHistKey(A, 1)) as PeriodRecord
+    expect(hist).toMatchObject({ drafts: 1, draftIds: [M(999)],
+      papers: { petition: { calls: 0, microUsd: 0, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 300, drafts: 1 } })
+    const fresh = rolled.writes.get(key) as PeriodRecord
+    // The fresh period has room in its open map, so its matter counts at settle as usual.
+    expect(fresh).toMatchObject({ n: 2, drafts: 0, draftIds: [], open: { [M(1000)]: 1 }, papers: {},
+      day: { day: '2030-02-14', microUsd: 300, drafts: 0 } })
+    values = step(values, key, rolled.writes)
+    // A late settle of period 1 counts its call and money, not its draft again.
+    const late = periodOnSettle(values, res({ period: 1, microUsd: 300, matterId: M(999), paper: 'petition' }), 120, false, T0 + 2000)
+    expect(late.get(periodHistKey(A, 1))).toMatchObject({ drafts: 1,
+      papers: { petition: { calls: 1, microUsd: 120, drafts: 1 } }, day: { day: '2030-01-15', microUsd: 120, drafts: 1 } })
+    values = step(values, periodHistKey(A, 1), late)
+    // And the new period's matter counts once in all three when it settles.
+    const next = periodOnSettle(values, res({ period: 2, microUsd: 300, matterId: M(1000), paper: 'review',
+      atMs: T0 + 30 * DAY }), 100, false, T0 + 30 * DAY + 1000)
+    expect(next.get(key)).toMatchObject({ drafts: 1, draftIds: [M(1000)],
+      papers: { review: { calls: 1, microUsd: 100, drafts: 1 } }, day: { day: '2030-02-14', microUsd: 100, drafts: 1 } })
+  })
+
+  it('above 50 open matters an India day change counts each day draft once, on the day of the claim', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const key = periodKey(A)
+    const late = Date.UTC(2030, 0, 15, 18, 29, 0) // 2030-01-15 23:59 IST
+    const early = late + 2 * 60_000 // 2030-01-16 00:01 IST
+    let values = store({ [key]: record({ open, papers: {}, docs: {}, reservedMicroUsd: 0 }) })
+    values = step(values, key, periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, late).writes)
+    expect((values.get(key) as PeriodRecord).day).toEqual({ day: '2030-01-15', microUsd: 300, drafts: 1 })
+    values = step(values, key, periodOnClaim(values, A, draft(M(1000), 300, 'petition'), baseLimits, early).writes)
+    expect((values.get(key) as PeriodRecord).day).toEqual({ day: '2030-01-16', microUsd: 300, drafts: 1 })
+    // The first call settles after midnight: its draft stays on the 15th's count and is not counted again.
+    const settled = periodOnSettle(values, res({ microUsd: 300, matterId: M(999), atMs: late }), 120, false, early + 60_000)
+      .get(key) as PeriodRecord
+    expect(settled.drafts).toBe(2)
+    expect(settled.draftIds).toEqual([M(999), M(1000)])
+    expect(settled.papers.petition).toEqual({ calls: 1, microUsd: 120, drafts: 2 })
+    expect(settled.day).toEqual({ day: '2030-01-16', microUsd: 300, drafts: 1 })
+  })
+
+  it('above 50 open matters a record stored before the fix still reads and its settle counts no second draft', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const old = record({ open, drafts: 1, draftIds: [M(999)], papers: {}, docs: { [M(999)]: 300 }, reservedMicroUsd: 300,
+      day: { day: '2030-01-15', microUsd: 300, drafts: 0 } })
+    const values = store({ [periodKey(A)]: old })
+    expect(readPeriod(values, A)).toEqual(old)
+    const r = periodOnSettle(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), 120, false, T0 + 1000)
+      .get(periodKey(A)) as PeriodRecord
+    expect(r).toMatchObject({ drafts: 1, draftIds: [M(999)], settledMicroUsd: 120,
+      papers: { petition: { calls: 1, microUsd: 120, drafts: 0 } }, day: { day: '2030-01-15', microUsd: 120, drafts: 0 } })
   })
 
   it('H1: a new matter above the 50 open map is counted by its id at the claim, once, and leaves no place behind', () => {

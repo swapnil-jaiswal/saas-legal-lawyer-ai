@@ -330,4 +330,46 @@ describe('AdminApp: requests for more', () => {
     expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
     expect(later.spend).toHaveBeenCalledTimes(1);
   });
+
+  it('when the last request is renewed, focus moves to the status line, never to the page top', async () => {
+    let open = [{ email: ASKER, askedMs: NOW - 60_000, limit: null as null, note: 'Need more drafts' }];
+    const { later, renewPeriod } = makeLater(open);
+    later.moreRequests = vi.fn(() => ok({ rows: open }));
+    renderApp(later);
+    await screen.findByRole('heading', { name: 'Requests for more (1)' });
+    await userEvent.click(screen.getByRole('button', { name: `Renew for ${ASKER}` }));
+    const dialog = screen.getByRole('dialog', { name: `Confirm renew for ${ASKER}` });
+    renewPeriod.mockImplementationOnce(async () => {
+      open = [];
+      return { ok: true as const, value: { result: 'applied', before: null, after: PERIOD } };
+    });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
+
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Requests for more/ })).toBeNull());
+    const status = await screen.findByText('No requests for more.');
+    await waitFor(() => expect(status).toHaveFocus());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(status).toHaveAttribute('role', 'status');
+  });
+
+  it('when the last request is declined, focus moves to the status line, never to the page top', async () => {
+    let open = [{ email: ASKER, askedMs: NOW - 60_000, limit: null as null, note: 'Need more drafts' }];
+    const { later, closeRequest } = makeLater(open);
+    later.moreRequests = vi.fn(() => ok({ rows: open }));
+    renderApp(later);
+    await screen.findByRole('heading', { name: 'Requests for more (1)' });
+    await userEvent.click(screen.getByRole('button', { name: `Not now for ${ASKER}` }));
+    const dialog = screen.getByRole('dialog', { name: `Confirm not now for ${ASKER}` });
+    closeRequest.mockImplementationOnce(async () => {
+      open = [];
+      return { ok: true as const, value: { result: 'applied', before: 'open', after: 'done' } };
+    });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, not now' }));
+
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Requests for more/ })).toBeNull());
+    const status = await screen.findByText('No requests for more.');
+    await waitFor(() => expect(status).toHaveFocus());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(status).toHaveAttribute('role', 'status');
+  });
 });
