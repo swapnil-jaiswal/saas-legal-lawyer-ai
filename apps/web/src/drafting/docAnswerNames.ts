@@ -367,6 +367,16 @@ const titleSingleNames = (text: string): string[] => {
     // listed words ("Will West"). A whole forum phrase after the title was already cleared above.
     if (suffixStart <= 0 && !aliasWord && !allNew) continue;
     found.push(word);
+    // Each word of a multi-word name is hidden on its own too, so a later standalone mention ("Kelvar" after
+    // "Judge Kelvar Sales Tribunal") is hidden as well. A forum designation or forum head word ("Sales" in "Sales
+    // Tax Tribunal") is not a name word and is not registered alone, so real forum phrases stay readable.
+    if (parts.length > 1) {
+      for (let index = 0; index < parts.length; index += 1) {
+        const partKey = partsKeys[index] ?? '';
+        if (partKey === '' || FORUM_DESIGNATION_WORDS.has(partKey) || FORUM_HEAD_WORDS.has(partKey)) continue;
+        found.push(parts[index] ?? '');
+      }
+    }
   }
   return found;
 };

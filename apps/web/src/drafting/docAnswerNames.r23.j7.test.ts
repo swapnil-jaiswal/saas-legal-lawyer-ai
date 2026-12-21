@@ -94,6 +94,50 @@ describe('R23 j8: a name before a trimmed forum suffix stays hidden in every fin
   });
 });
 
+describe('R23 round 9: a later standalone mention of a forum-suffix name stays hidden, field by field', () => {
+  const fieldsOf = (text: string): { answer: string; instruction: string; paragraph: string } => {
+    const request = docRequest(text);
+    const map = withRequestHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answersOf(text)) as never, request);
+    const built = buildOutgoing('model', request as never, map);
+    if (!built.ok) throw new Error(`refused: ${built.code}`);
+    const docParsed = JSON.parse(built.body.json) as { matter: { answers: { answer: string }[] } };
+    const revBuilt = (() => {
+      const revReq = revisionRequest(text);
+      const revMap = withRequestHidden(buildMaskMapFromParties(PARTIES), null, emptyMatter(), revReq);
+      const out = buildOutgoing('model', revReq as never, revMap);
+      if (!out.ok) throw new Error(`refused: ${out.code}`);
+      return JSON.parse(out.body.json) as { instruction: string; current: { paragraphs: { text: string }[] } };
+    })();
+    return {
+      answer: docParsed.matter.answers.map((entry) => entry.answer).join('\n'),
+      instruction: revBuilt.instruction,
+      paragraph: revBuilt.current.paragraphs.map((entry) => entry.text).join('\n'),
+    };
+  };
+  const masked = (run: string, tail: string) =>
+    new RegExp(`^${run.split(' ').map((part) => (part === 'NAME' ? '\\[\\[PARTY_\\d+\\]\\]' : part)).join(' ')}${tail}$`);
+  it.each([
+    ['Judge Kelvar Sales Tribunal heard the matter. Kelvar signed the order.',
+      masked('Judge NAME Tribunal heard the matter. NAME signed the order.', ''), ['Kelvar']],
+    ['Justice Will West Family Court heard the matter. West signed the order.',
+      masked('Justice NAME Family Court heard the matter. NAME signed the order.', ''), ['Will', 'West']],
+    ['Justice Will West Family Court heard the matter. Will appeared.',
+      masked('Justice NAME Family Court heard the matter. NAME appeared.', ''), ['Will', 'West']],
+    ['Judge Orvek Quillon Family Court heard it. Quillon signed.',
+      masked('Judge NAME Family Court heard it. NAME signed.', ''), ['Orvek', 'Quillon']],
+  ])('hides the later mention in %s in each field separately', (text, expected, hidden) => {
+    const fields = fieldsOf(text);
+    expect(fields.answer).toMatch(expected);
+    expect(fields.instruction).toMatch(expected);
+    expect(fields.paragraph).toMatch(expected);
+    for (const word of hidden) {
+      expect(fields.answer).not.toContain(word);
+      expect(fields.instruction).not.toContain(word);
+      expect(fields.paragraph).not.toContain(word);
+    }
+  });
+});
+
 describe('R23 j7 must stay readable', () => {
   it.each([
     'Judge Family Court Agra heard the matter.',
