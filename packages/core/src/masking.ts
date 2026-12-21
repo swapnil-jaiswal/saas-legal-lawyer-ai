@@ -1,8 +1,20 @@
 import type { Party } from './matter';
+import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
-export interface MaskMap { entries: MaskEntry[] }
+export interface MaskMap {
+  entries: MaskEntry[];
+  // The app's own codes (citations, paragraph references). Masking never rewrites a span inside one of them.
+  keepIds?: string[];
+}
 
+const KEEP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const keepIdsOf = (map: MaskMap): string[] =>
+  (Array.isArray(map.keepIds) ? map.keepIds : []).filter((id) => typeof id === 'string' && KEEP_ID.test(id));
+const insideBraces = (text: string, at: number): boolean => {
+  const open = text.lastIndexOf('{{', at);
+  return open !== -1 && open > text.lastIndexOf('}}', at);
+};
 const TOKEN_PREFIX = '[[PARTY_';
 const TOKEN_SUFFIX = ']]';
 const TOKEN_EXACT = /^\[\[PARTY_\d+\]\]$/;
@@ -215,6 +227,7 @@ const shadowOf = (text: string): Shadow => {
 interface HiddenPattern { regex: RegExp; token: string }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
+  keep: string[];
   regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
@@ -391,7 +404,8 @@ const buildMatcher = (map: MaskMap): Matcher => {
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
-  return { regex, byKey, hidden, hiddenKeys, alt, exact };
+  const keep = keepIdsOf(map);
+  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -585,6 +599,22 @@ const replaceNames = (text: string, matcher: Matcher,
     for (const match of shadow.text.matchAll(TOKEN_REFERENCE)) tokens.fill(1, match.index ?? 0, (match.index ?? 0) + match[0].length);
   }
   const insideToken = (from: number, to: number): boolean => tokens !== null && (tokens[from] === 1 || tokens[to - 1] === 1);
+  const haystackLower = matcher.keep.length === 0 ? '' : shadow.text.toLowerCase();
+  const keepRanges: [number, number][] = [];
+  const wholeLower = shadow.text.trim().toLowerCase();
+  for (const id of matcher.keep) {
+    const needle = id.toLowerCase();
+    let at = haystackLower.indexOf(needle);
+    while (at !== -1) {
+      const end = at + needle.length;
+      const quoted = shadow.text[at - 1] === '"' && shadow.text[end] === '"';
+      // Only a verified location (the whole field, a quoted JSON id, or a citation/paragraph marker) keeps the id.
+      if (wholeLower === needle || quoted || insideBraces(shadow.text, at)) keepRanges.push([at, end]);
+      at = haystackLower.indexOf(needle, at + 1);
+    }
+  }
+  const insideKeep = (from: number, to: number): boolean =>
+    keepRanges.some(([start, end]) => start < to && end > from);
   let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
   if (matcher.regex !== null) {
     for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
@@ -592,7 +622,7 @@ const replaceNames = (text: string, matcher: Matcher,
       const found = resolveMatch(match[0], matcher);
       if (found === null) continue;
       const to = at + found.body.length;
-      if (insideToken(at, to)) continue;
+      if (insideToken(at, to) || insideKeep(at, to)) continue;
       const alternative = matcher.alt.get(found.key);
       const token = alternative !== undefined
         && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
@@ -619,7 +649,7 @@ const replaceNames = (text: string, matcher: Matcher,
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
-        if (to === from || insideToken(from, to) || meets(from, to)) continue;
+        if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -687,7 +717,29 @@ export function unmask(text: string, map: MaskMap): string {
 
 export function findUnmasked(text: string, map: MaskMap): string[];
 export function findUnmasked(text: string, map: MaskMap): string[] {
-  return findIn(withPartyTokens(text, map), map);
+  // The app's own verified ids (citation, passage and paragraph codes) are kept as maskDeep keeps them: a private
+  // digit group that also stands inside such an id was masked in prose and must not refuse the send here.
+  const keep = keepIdsOf(map);
+  const blankIn = (chunk: string): string => {
+    let out = chunk;
+    for (const id of [...keep].sort((a, b) => b.length - a.length)) {
+      const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      out = out.replace(new RegExp(escaped, 'giu'), ' ');
+    }
+    return out;
+  };
+  let readable: string;
+  const trimmed = text.trim().toLowerCase();
+  if (keep.some((id) => id.toLowerCase() === trimmed)) readable = ' ';
+  else {
+    // Verified ids are kept only inside a marker or a quoted JSON field, never as free prose.
+    readable = text.replace(/\{\{[^{}]*\}\}/gu, blankIn);
+    for (const id of [...keep].sort((a, b) => b.length - a.length)) {
+      const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      readable = readable.replace(new RegExp(`"${escaped}"`, 'giu'), ' ');
+    }
+  }
+  return findIn(withPartyTokens(readable, map), map);
 }
 
 /** The text with an alias's own token put back to the token of its party. The guard reads the number of a token as it
@@ -956,10 +1008,26 @@ const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natur
   limited ltd pvt private bank society trust`.split(/\s+/u));
 /** A role that is also a given name: "through its Pradhan, X" but "through his father Pradhan Kumar". */
 const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'driver']);
-/** Words that only an institution has in its name. "Nigam" is not one of them: it is a common surname. */
-const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal|railways?|force|sabha|samiti)(?!\p{L})/iu;
+/**
+ * True when the name is a public body: every word (Unicode letters, so a Hindi word is never dropped) is one the
+ * shared public-body list allows, and the name holds a real office or public-sector bank/insurer anchor. "Nagar
+ * Nigam", "State Bank of India" and "Bharat Sanchar Nigam Limited" are bodies; "Power Nigam", "Kota Trust" and
+ * "सरिता Trust" are not.
+ */
+const isPublicBody = (name: string): boolean => {
+  // A numeric tail is private data beside the name: the candidate is never a public body, and the digits are
+  // never dropped to let the letters alone pass as one.
+  if (/\p{N}/u.test(name)) return false;
+  const words = name.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  if (isReadablePhrase(words)) return true;
+  if (words.some((word, at) => PUBLIC_BODY_ALSO_NAMES.has(word) && PUBLIC_BODY_ALSO_NAMES.has(words[at + 1] ?? '')
+    && !(word === 'kotak' && words[at + 1] === 'mahindra'))) return false;
+  return allPublicBodyWords(words) && publicBodyAnchor(words);
+};
 /** Roles of a private person: a single word behind one of them is a name, not a place. */
 const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;
+// "through its Rera": a possessive before a capitalised word is role evidence too.
+const THROUGH_POSSESSIVE = /^(?:its|his|her|their)\s+(?=\p{Lu})/u;
 const TITLE_INSIDE = new RegExp(`(?<![\\p{L}\\p{M}.])(?!the\\s)${TITLE}(?:\\.\\s*|\\s+)(?=\\p{L})`, 'iu');
 const AND_OTHERS = /\s+(?:and|&)\s+(?:another|anr|others|ors)\.?$/iu;
 
@@ -997,20 +1065,52 @@ const relativesIn = (typed: string): string[] =>
 const throughIn = (typed: string): string[] =>
   collapse(typed).split(THROUGH).slice(1).flatMap((part) => {
     const whole = part.split(RELATION_JOINT)[0] ?? '';
-    const isPrivate = PRIVATE_ROLE.test(whole);
-    return whole.split(/\s*[,;()]\s*/u).flatMap((piece, index) => {
+    // A comma or semicolon separates independent names and offices ("through Salem, District Court"): each segment
+    // is decided on its own, so a whole-tail exemption never crosses a comma.
+    return whole.split(/\s*[,;]\s*/u).flatMap((segment, segIndex) => {
+      if (segment === '') return [];
+      // A private role in the tail before the comma ("his father, Jagat") keeps a bare word after it a person.
+      const partPrivate = PRIVATE_ROLE.test(whole) || THROUGH_POSSESSIVE.test(whole);
+      const segPrivate = PRIVATE_ROLE.test(segment) || THROUGH_POSSESSIVE.test(segment);
+      const segTitled = TITLE_INSIDE.exec(segment);
+      // A complete public body or statute segment stays clear unless a title or private role names a person in it.
+      if (segTitled === null && !segPrivate && isPublicBody(segment)) return [];
+      return segment.split(/\s*[,;()]\s*/u).flatMap((piece, index) => {
       const titled = TITLE_INSIDE.exec(piece);
       const words = (titled === null ? piece : piece.slice(titled.index)).split(' ');
       const isRole = (word: string): boolean =>
         word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
       const all = [...words];
+      // Strip the leading role words before a private body's own name ("its proprietor Anita Bank" -> "Anita Bank"),
+      // so a later bare repeat hides too. "Power Company" needs the whole-candidate fallback: stripping every role
+      // word would leave only "Company", so keep at least two words there.
+      const stripRoles = (list: string[], keep: number): string[] => {
+        const out = [...list];
+        while (titled === null && out.length > keep && isRole(out[0] ?? '')) out.shift();
+        return out;
+      };
+      const privateEnd = /(?:^|\s)(?:company|trust|society|bank|limited|ltd|firm)$/iu;
+      const privateOf = (candidate: string): boolean => privateEnd.test(candidate)
+        && candidate.split(/\s+/u).length >= 2 && !isPublicBody(candidate);
+      const strippedName = plainName(stripRoles(all, 0).join(' ')).replace(AND_OTHERS, '');
+      const fallbackName = plainName(stripRoles(all, 2).join(' ')).replace(AND_OTHERS, '');
+      const privateName = privateOf(strippedName) ? strippedName : privateOf(fallbackName) ? fallbackName : '';
+      if (privateName !== '' && longEnough(privateName)) return [privateName];
       while (titled === null && words.length > 0 && isRole(words[0] ?? '')) words.shift();
       const before = all[all.length - words.length - 1];
       if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
       // One bare word after a comma is a place or a department ("through Collector, Unnao").
-      const place = index > 0 && titled === null && !isPrivate && !/\s/u.test(name);
-      return longEnough(name) && !place && (titled !== null || !INSTITUTION.test(name)) ? [name] : [];
+      const place = (segIndex > 0 || index > 0) && titled === null && !partPrivate && !segPrivate && !/\s/u.test(name);
+      // The whole segment is checked too: role stripping takes "Bank of Baroda" down to "Baroda", which alone names
+      // no office. Title or private-role evidence wins over any public alias ("its proprietor Rera", "Mr Rera").
+      const person = titled !== null || segPrivate || segTitled !== null;
+      if (!(longEnough(name) && !place && (person || (!isPublicBody(name) && !isPublicBody(segment))))) return [];
+      // A private numeric tail stays hidden with its name, and the letters-only name part is recorded too so a later
+      // bare repeat hides ("Rera 11223344556677" and "rera").
+      const tail = /^(.*\S)\s+\p{N}[\p{N}\s./-]*$/u.exec(name);
+      return tail !== null && longEnough(tail[1] ?? '') ? [name, tail[1] as string] : [name];
+    });
     });
   });
 
@@ -1406,7 +1506,7 @@ export const NOT_A_NAME = new Set([
   'acts', 'rule', 'rules', 'article', 'articles', 'schedule', 'chapter', 'part', 'code', 'state', 'union', 'india',
   'indian', 'government', 'govt', 'police', 'station', 'thana', 'tehsil', 'pargana', 'village', 'nagar', 'road',
   'colony', 'house', 'bare', 'facts', 'synopsis', 'prayer', 'grounds', 'verification', 'interim', 'relief', 'stay',
-  'allahabad', 'lucknow', 'uttar', 'pradesh', 'delhi', 'kanpur', 'noida', 'gautam', 'buddh',
+  'allahabad', 'lucknow', 'uttar', 'pradesh', 'delhi', 'noida', 'gautam', 'buddh',
   'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november',
   'december', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
 ]);

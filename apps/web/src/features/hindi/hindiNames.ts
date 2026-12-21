@@ -30,6 +30,9 @@ const ONE_WORD = /^[\p{Script=Devanagari}\p{M}]$/u
 const SPACE_BETWEEN = /^[ \t\u00A0]+$/u
 const LONGEST_RUN = 4
 
+/** Bounded phrases of ordinary prose that read as two name words: the phrase is a boundary, not a dropped run. */
+const PHRASES: ReadonlySet<string> = new Set(['गुरु पूर्णिमा', 'गुरु पर्व', 'मंगल पर्व'].map(compareForm))
+
 /** True when the text of a word is Devanagari letters and their marks, holds no digit (२०३१ is a year), and is not a common or ordinary word of a petition. */
 const isNameWord = (word: string): boolean =>
   DEVANAGARI_WORD.test(word) && HOLDS_DIGIT.test(word) === false && ONE_WORD.test(word) === false
@@ -51,13 +54,31 @@ export const suggestHindiNames = (text: string): string[] => {
     const words = run
     run = []
     if (words.length < 2) return
+    // A bounded phrase of ordinary prose is consumed as a boundary; the name words on either side of it keep their
+    // own run instead of being dropped with the phrase.
+    const segments: string[][] = []
+    let segment: string[] = []
+    for (let i = 0; i < words.length; i += 1) {
+      const pair = i + 1 < words.length ? `${compareForm(words[i]!)} ${compareForm(words[i + 1]!)}` : ''
+      if (PHRASES.has(pair)) {
+        if (segment.length > 0) segments.push(segment)
+        segment = []
+        i += 1
+        continue
+      }
+      segment.push(words[i]!)
+    }
+    if (segment.length > 0) segments.push(segment)
+    for (const part of segments) {
+      if (part.length < 2) continue
     // Words that are ordinary as well as names (मूल रूप) name nobody without one word that is mostly or only a name.
-    if (words.every(isOrdinaryWordAndName) && !words.some(isMostlyName)) return
-    const name = words.join(' ')
-    const key = compareForm(name)
-    if (key === '' || seen.has(key)) return
-    seen.add(key)
-    suggested.push(name)
+      if (part.every(isOrdinaryWordAndName) && !part.some(isMostlyName)) continue
+      const name = part.join(' ')
+      const key = compareForm(name)
+      if (key === '' || seen.has(key)) continue
+      seen.add(key)
+      suggested.push(name)
+    }
   }
 
   const words = [...source.matchAll(/\S+/gu)]

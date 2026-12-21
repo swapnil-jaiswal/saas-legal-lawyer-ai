@@ -1,7 +1,7 @@
 // The ordinary Hindi words of court papers and everyday prose: the list, its spelling variants and the rule that a
 // person's name, surname, caste or community title or honorific is never on it.
 import { describe, expect, it } from 'vitest'
-import { HINDI_ORDINARY_WORDS, isOrdinaryHindiWord } from './hindiOrdinaryWords'
+import { HINDI_ORDINARY_WORDS, isMostlyName, isOrdinaryHindiWord, isOrdinaryWordAndName } from './hindiOrdinaryWords'
 
 // The second constant: words that are a person's first name, surname, caste or community title or an honorific in
 // India. They are never ordinary words, even when a word is also ordinary (प्रकाश light, आशा hope, कमल lotus).
@@ -99,6 +99,33 @@ describe('ordinary Hindi words', () => {
       'दीपक', 'किरण', 'पूजा', 'न्याय', 'धर्म', 'लाल', 'सिंह', 'राम', 'देव', 'मोहन', 'संतोष', 'अमर', 'अजय', 'विनय',
       'करुणा', 'ममता', 'रेखा', 'सीमा', 'माया', 'लक्ष्मी', 'चौधरी', 'प्रधान', 'पटेल', 'मिश्रा']) {
       expect(isOrdinaryHindiWord(word), word).toBe(false)
+    }
+  })
+
+  it('reads a double-meaning word that is mostly a name as both ordinary and a name part', () => {
+    for (const word of ['गुरु', 'मंगल']) {
+      expect(isOrdinaryHindiWord(word), word).toBe(true)
+      expect(isOrdinaryWordAndName(word), word).toBe(true)
+      expect(isMostlyName(word), word).toBe(true)
+    }
+    // भारत and चरण head common legal phrases (भारत देश, प्रथम चरण): they stay ordinary-and-name only, never mostly a name.
+    for (const word of ['भारत', 'चरण']) {
+      expect(isOrdinaryHindiWord(word), word).toBe(true)
+      expect(isOrdinaryWordAndName(word), word).toBe(true)
+      expect(isMostlyName(word), word).toBe(false)
+    }
+    // A word that is ordinary as well as a name but not mostly a name stays out of the mostly-name rule.
+    for (const word of ['मूल', 'रूप', 'राशि']) {
+      expect(isOrdinaryWordAndName(word), word).toBe(true)
+      expect(isMostlyName(word), word).toBe(false)
+    }
+  })
+
+  it('reads the words of a public body or a court caption as ordinary, never a name', () => {
+    for (const word of ['संघ', 'बनाम', 'गणराज्य', 'सरकार', 'राज्य', 'प्रदेश']) {
+      expect(isOrdinaryHindiWord(word), word).toBe(true)
+      expect(isOrdinaryWordAndName(word), word).toBe(false)
+      expect(isMostlyName(word), word).toBe(false)
     }
   })
 

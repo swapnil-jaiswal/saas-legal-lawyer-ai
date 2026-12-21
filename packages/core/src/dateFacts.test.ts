@@ -53,6 +53,91 @@ describe('withDateFacts', () => {
     expect(withDateFacts(confirmed, notice())).toBe(confirmed)
   })
 
+  it('lets a newer typed date win over an older confirmed row with the same id', () => {
+    const older = { id: 'date:cheque_date', text: 'Date on the cheque: 13 October 2026.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: '2026-12-01T10:00:00.000Z' }
+    const m = matter({ dateValues: { cheque_date: '2026-10-14' }, facts: [older] })
+    const out = withDateFacts(m, notice())
+    expect(out.facts.filter((f) => f.id === 'date:cheque_date')).toEqual([{
+      id: 'date:cheque_date', text: 'Date on the cheque: 14 October 2026.', source: 'advocate', status: 'confirmed',
+      quote: null, createdAt: '',
+    }])
+    const facts = new Map(out.facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]))
+    expect(facts.get('date:cheque_date')).toBe('Date on the cheque: 14 October 2026.')
+    expect(m.facts).toEqual([older])
+  })
+
+  it('drops a stale confirmed row when a matching row with the same id exists, in either order', () => {
+    const matching = { id: 'date:cheque_date', text: 'Date on the cheque: 14 October 2026.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: AT }
+    const stale = { id: 'date:cheque_date', text: 'Date on the cheque: 13 October 2026.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: '2026-12-01T10:00:00.000Z' }
+    for (const facts of [[matching, stale], [stale, matching]]) {
+      const out = withDateFacts(matter({ dateValues: { cheque_date: '2026-10-14' }, facts }), notice())
+      expect(out.facts.filter((f) => f.id === 'date:cheque_date')).toEqual([matching])
+      const map = new Map(out.facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]))
+      expect(map.get('date:cheque_date')).toBe('Date on the cheque: 14 October 2026.')
+      const result = enforceGrounding({ paragraphs: [
+        { id: 'p-ok', text: 'The cheque is dated 14 October 2026.', factIds: ['date:cheque_date'] },
+        { id: 'p-old', text: 'The cheque is dated 13 October 2026.', factIds: ['date:cheque_date'] },
+      ], questions: [] }, ctx(map))
+      expect(result.paragraphs.map((p) => p.text)).toEqual(['The cheque is dated 14 October 2026.'])
+      expect(result.dropped).toEqual([{ paragraphId: 'p-old', reason: 'unsupported_date' }])
+    }
+  })
+
+  it('keeps one matching row when the same matching id is stored twice', () => {
+    const row = { id: 'date:cheque_date', text: 'Date on the cheque: 13 October 2026.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: AT }
+    const out = withDateFacts(matter({ dateValues: { cheque_date: '2026-10-13' }, facts: [row, { ...row }] }), notice())
+    expect(out.facts.filter((f) => f.id === 'date:cheque_date')).toEqual([row])
+  })
+
+  it('adds the current date under its own id beside a matching row stored under another id when the same id was stale', () => {
+    const legacy = { id: 'f-old', text: 'Date on the cheque: 14 October 2026.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: AT }
+    const stale = { id: 'date:cheque_date', text: 'Date on the cheque: 13 October 2026.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: '2026-12-01T10:00:00.000Z' }
+    const out = withDateFacts(matter({ dateValues: { cheque_date: '2026-10-14' }, facts: [legacy, stale] }), notice())
+    expect(out.facts.map((f) => f.id)).toEqual(['f-old', 'date:cheque_date'])
+    expect(out.facts.at(-1)).toMatchObject({ id: 'date:cheque_date', text: 'Date on the cheque: 14 October 2026.',
+      status: 'confirmed' })
+    const map = new Map(out.facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]))
+    const result = enforceGrounding({ paragraphs: [
+      { id: 'p-ok', text: 'The cheque is dated 14 October 2026.', factIds: ['date:cheque_date'] },
+    ], questions: [] }, ctx(map))
+    expect(result.dropped).toEqual([])
+  })
+
+  it('drops a stale proposed row with the same id when a typed date is added', () => {
+    const staleProposed = { id: 'date:cheque_date', text: 'Date on the cheque: 13 October 2026.', source: 'advocate' as const,
+      status: 'proposed' as const, quote: null, createdAt: AT }
+    const out = withDateFacts(matter({ dateValues: { cheque_date: '2026-10-14' }, facts: [staleProposed] }), notice())
+    expect(out.facts.filter((f) => f.id === 'date:cheque_date')).toEqual([{
+      id: 'date:cheque_date', text: 'Date on the cheque: 14 October 2026.', source: 'advocate', status: 'confirmed',
+      quote: null, createdAt: '',
+    }])
+  })
+
+  it('does not print an older stored date after the typed date is cleared, but keeps it when the field was never filled', () => {
+    const stored = { id: 'date:cheque_date', text: 'Date on the cheque: 13 October 2026.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: AT }
+    const cleared = matter({ dateValues: { cheque_date: '' }, facts: [stored, { ...stored, id: 'date:cheque_date', status: 'proposed' }] })
+    expect(withDateFacts(cleared, notice()).facts.filter((f) => f.id === 'date:cheque_date')).toEqual([])
+    const absent = matter({ dateValues: {}, facts: [stored] })
+    expect(withDateFacts(absent, notice()).facts).toEqual([stored])
+  })
+
+  it('keeps a stored Hindi row written with the other numeral script instead of replacing it', () => {
+    const counter = definitionFor('counter_affidavit')
+    if (counter === null) throw new Error('the counter affidavit is missing')
+    const stored = { id: 'date:filing_date', text: 'दाख़िले की तिथि (Date of filing): 1 फरवरी 1999।', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: 'typed earlier', createdAt: AT }
+    const m = matter({ docTypeId: 'counter_affidavit', draftLanguage: 'hi', draftNumerals: 'devanagari',
+      dateValues: { filing_date: '1999-02-01' }, facts: [stored] })
+    expect(withDateFacts(m, counter).facts).toEqual([stored])
+  })
+
   it('adds nothing, and gives the same matter back, when no date is entered or a value is not a date', () => {
     const none = matter({ dateValues: {} })
     expect(withDateFacts(none, notice())).toBe(none)

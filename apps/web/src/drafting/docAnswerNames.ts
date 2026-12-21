@@ -5,29 +5,161 @@ import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import { compareForm, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
+import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
+import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
-// Words that name a statute, a forum or an institution, never a person. A capitalised run holding one of these stays
-// in clear: "Hindu Succession Act", "Negotiable Instruments Act", "Motor Accident Claims Tribunal", "State Bank of
-// India", "Punjab National Bank", "Life Insurance Corporation", court names. A person's name holds none of them.
-export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([
+// Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
+// other word of the run is a known statute, forum, place or court-paper word.
+const LEGAL_WORDS: ReadonlySet<string> = new Set([
   'act', 'acts', 'code', 'codes', 'rule', 'rules', 'order', 'orders', 'section', 'sections', 'regulation',
-  'regulations', 'schedule', 'article', 'tribunal', 'tribunals', 'court', 'courts', 'bench', 'bank', 'banks',
-  'corporation', 'authority', 'government', 'govt', 'state', 'states', 'union', 'india', 'indian', 'limited', 'ltd',
-  'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council', 'ministry',
-  'department', 'insurance', 'university', 'institute', 'institution', 'committee', 'society', 'trust', 'municipal',
-  'municipality', 'panchayat', 'police', 'judge', 'justice', 'high', 'supreme', 'district', 'sessions',
+  'regulations', 'schedule', 'article', 'tribunal', 'tribunals', 'court', 'courts', 'bench', 'judge', 'justice',
+  'high', 'supreme', 'district', 'sessions', 'sanhita', 'adhiniyam', 'sahita',
 ]);
-const normalWord = (word: string): string => word.toLowerCase().replace(/[^a-z]/gu, '');
-/** True when a run names or contains a statute, forum or institution rather than a person. */
-export const isLegalOrInstitutionRun = (run: string): boolean =>
-  run.split(/\s+/u).map(normalWord).some((word) => word !== '' && LEGAL_OR_INSTITUTION_WORDS.has(word));
+// Subject words that belong to a statute or a forum's name ("Negotiable Instruments", "Hindu Succession",
+// "Bharatiya Nyaya Sanhita"). None of them is a common Indian first name or surname: "Sale", "Wills", "Raj"
+// and "Bharat" are left out on purpose.
+const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
+  negotiable instruments instrument succession hindu marriage marriages evidence contract contracts transfer
+  property properties arbitration conciliation reconciliation mediation arbitral appellate
+  consumer protection redressal motor accident accidents claims debts debt recovery limitation specific relief
+  registration stamp stamps land acquisition rent control tenancy eviction letting lease leases
+  industrial disputes dispute family labour revenue consolidation holdings ceiling surplus
+  fragmentation boundaries bharatiya nyaya nagarik suraksha sanhita sakshya adhiniyam
+  penal criminal procedure procedures civil goods partnership partnerships
+  insolvency bankruptcy companies corporate trusts societies religious charitable endowments
+  wakf waqf worship temples mosques endowment guardians guardianship adoption minority
+  maintenance dowry prohibition prevention suppression corruption money laundering unlawful activities
+  arms narcotic drugs psychotropic substances electricity regulatory
+  securities exchange securitisation banking financial commercial maritime shipping admiralty
+  telegraph telecom telecommunications intermediaries digital data cyber
+  income tax taxes customs excise service services value added direct indirect
+  lok adalat nyayalaya green vigilance competition disaster management
+  unique identification tribunal tribunals forum forums commission commissions
+  board boards council councils authority authorities statute statutes enactment enactments ordinance ordinances
+  judicial judiciary
+  bill bills constitution constitutional writ writs petition petitions appeal appeals revision revisions
+  review reviews jurisdiction jurisdictions decree decrees execution injunction injunctions suit suits
+  plaint plaints affidavit affidavits witness witnesses oath oaths summons warrant warrants
+  bail bailable anticipatory compensation damages restitution interest costs fee fees
+  litigation litigants practitioner practitioners advocate advocates legal
+  statutory mandatory discretionary zamindari abolition reforms imposition essential commodities
+  establishments shops planning housing public subordinate selection cooperative societies urban buildings
+  employment wage wages bonus gratuity maternity pension provident workmen unions trade
+  mines mining minerals environment forest wildlife pollution water safety factories
+  children child juvenile welfare women domestic violence trafficking scheduled castes tribes
+  transport vehicle vehicles road roads highways highway motor accident claims
+  telegraph wireless broadcasting cable
+  company law corporate affairs shareholders share shares capital prospectus
+  possession forfeiture partition inheritance probate testamentary
+  foreign exchange management minimum technology information security secrets sales wealth gift expenditure
+  tariff duty duties cess excises food adulteration standards metrology plantations plantation equal remuneration
+  relations unorganised social conservation efficiency biological diversity coastal tobacco cigarettes
+  whistle blowers benami transactions transaction fugitive economic offenders offences offence merchant inland vessels
+  presidency provincial small cause causes manual apartment ownership town amusements entertainments entertainment betting
+  gambling canals flood wild life slaughter medicine medical homoeopathic ayurvedic healthcare mental married
+  evacuee enemy explosive explosives dangerous immoral untouchability disabilities removal validation validating
+  street vendors estate estates real contribution restraint dissolution divorce muslim mussalman parsi bonded abolition
+  migrant workmen construction journalists newspaper employees agricultural laws lands encroachment moneylenders
+  pawnbrokers improvement restriction preservation rural guarantee stock exchanges port ports dock labourers tramways
+  irrigation embankment fisheries treasure trove inquiry elections election apprentices boilers factory
+  sexual benefit benefits workers worker atomic energy zone zoning coast guard force electronic radio telegraphy backward
+  classes presidential area development zila parishad cooperative operative sugar minor flood plain tree pure
+  constabulary intermediate unani practitioners womens air army territorial border caste persons transgender
+  seditious meetings habitual promotion working journalists wild birds hotel receipts scheduled districts colonisation
+  forward regulation cadet corps building inquiry sea customs spices fund community stations city local trusts
+  compulsory education amendment repeal repealing emblems improper defacement damage gangsters goondas
+  valuation armed forces agency organisation resource victim scheme right rights atrocities emergency
+  adoptions dehat
+`.trim().split(/\s+/u));
+// Words that name a public body or an office. A run holding one of these stays in clear only when every word of the
+// run is itself a public-body, office, place or court-paper word: "State Bank of India", "Board of Revenue" and
+// "Central Board of Secondary Education" do, while "Ramesh Kelvar Trust" and "Sunita Dorawat Company" hold a
+// person's name and are hidden and offered.
+const ORGANISATION_WORDS: ReadonlySet<string> = new Set([
+  'bank', 'banks', 'corporation', 'authority', 'government', 'govt', 'state', 'states', 'union', 'india', 'indian',
+  'limited', 'ltd', 'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council',
+  'ministry', 'department', 'directorate', 'bureau', 'insurance', 'assurance', 'insurer', 'university', 'institute',
+  'institution', 'committee', 'society', 'trust', 'municipal', 'municipality', 'panchayat', 'police',
+  'pradhikaran', 'parishad', 'nigam', 'sangathan', 'organisation',
+]);
+export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([...LEGAL_WORDS, ...ORGANISATION_WORDS]);
+// The states, cities, office words, bank and insurer names a public body's name may hold live in one shared list
+// (@arzi/core/publicBodies), the same one the register mask reads, so the two paths cannot drift apart.
+const normalWord = (word: string): string => word.toLowerCase().match(/[\p{L}\p{M}]+/gu)?.join('') ?? '';
+// A word known to belong to a statute, a forum, a public body, a place or a court paper.
+const knownRunWordAt = (words: readonly string[], index: number): boolean => {
+  const word = words[index] ?? '';
+  return word === '' || LEGAL_WORDS.has(word) || PAPER_WORDS.has(word) || ORGANISATION_WORDS.has(word)
+    || STATUTE_FORUM_WORDS.has(word) || ALSO_NAMES.has(word) || publicBodyWordAt(words, index);
+};
+// Known words that are also everyday first names or surnames. Being on a list is not enough for these: "Justice
+// Vikas Puri" is a person, while "Puri District Court" and "Bharatiya Nyaya Sanhita" are not.
+// "Christian" and "Shiksha" are added here only: the register mask reads the shared list.
+// "Dehat", "Nagar" and "Banks" are forum or body words too, but a Judge/Justice title in front of them names a
+// person ("Judge Dehat District Court"): they stay possible surnames so the word before a forum head is masked.
+const ALSO_NAMES: ReadonlySet<string> = new Set([...PUBLIC_BODY_ALSO_NAMES, 'christian', 'shiksha', 'dehat', 'nagar',
+  'banks']);
+const STATUTE_NAME_WORDS: ReadonlySet<string> = new Set(['sanhita', 'suraksha', 'sakshya', 'christian']);
+const STATUTE_COMPANIONS: ReadonlySet<string> = new Set(['bharatiya', 'nyaya', 'nagarik', 'adhiniyam', 'marriage']);
+const JUDGE_TITLES: ReadonlySet<string> = new Set(['justice', 'judge']);
+/** True when the word at `index` may be a person's name: it is on no list, or it is on one but is a name as well and
+ *  the words around it do not settle that it is a statute or a place. When in doubt it is a name. */
+const nameWordAt = (words: readonly string[], index: number): boolean => {
+  const word = words[index] ?? '';
+  if (!knownRunWordAt(words, index)) return true;
+  if (!ALSO_NAMES.has(word)) return false;
+  if (STATUTE_NAME_WORDS.has(word)) {
+    // "Christian" is a surname too: only the bounded statute title "Christian Marriage Act" (with or without
+    // "Indian") clears it, never the two words on their own.
+    if (word === 'christian') return !(words.includes('marriage') && words.includes('act'));
+    return !words.some((other) => STATUTE_COMPANIONS.has(other));
+  }
+  if (!PUBLIC_PLACES.has(word)) return true;
+  // A place is read as one only beside a forum or paper word, with no other possible name next to it.
+  const before = words[index - 1];
+  const after = words[index + 1];
+  const nameBeside = (at: number): boolean => {
+    const other = words[at];
+    return other !== undefined && (!knownRunWordAt(words, at) || ALSO_NAMES.has(other));
+  };
+  if (nameBeside(index - 1) || nameBeside(index + 1) || (before !== undefined && JUDGE_TITLES.has(before))) return true;
+  const forumWord = (other: string | undefined): boolean =>
+    other !== undefined && (LEGAL_WORDS.has(other) || PAPER_WORDS.has(other));
+  return !(forumWord(after) || forumWord(before) || before === 'at' || before === 'of');
+};
+/** True when every word of the run belongs to a public body's name and at least one is an office word. A run
+ *  of a place or brand beside a private-vehicle word ("Kota Trust", "Kanpur Bank") has no anchor and is a name. */
+const publicOrganisationWords = (words: readonly string[]): boolean =>
+  words.some((word) => ORGANISATION_WORDS.has(word))
+  && words.every((word, index) => LEGAL_WORDS.has(word) || PAPER_WORDS.has(word) || publicBodyWordAt(words, index))
+  && !words.some((word, index) => ALSO_NAMES.has(word) && ALSO_NAMES.has(words[index + 1] ?? '')
+    && !(word === 'kotak' && words[index + 1] === 'mahindra'))
+  && publicBodyAnchor(words);
+/** True when a run holds a statute or forum subject word and every other word is a listed one, none of them a place
+ *  or a word that is also a name: "Insurance Regulatory", "Limited Liability Partnership". Nobody is named by it. */
+const plainTitleWords = (words: readonly string[]): boolean =>
+  words.some((word) => STATUTE_FORUM_WORDS.has(word) && !ORGANISATION_WORDS.has(word))
+  && words.every((word, index) => !ALSO_NAMES.has(word) && !PUBLIC_PLACES.has(word) && knownRunWordAt(words, index));
+/** True when a run names or contains a statute, forum or public body rather than a person. */
+export const isLegalOrInstitutionRun = (run: string): boolean => {
+  const words = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
+  if (words.length === 0) return false;
+  if (KNOWN_PLACES.has(words.join(' '))) return true;
+  if (isReadablePhrase(words)) return true;
+  // An office word in the run sends the whole run to the stricter check for public bodies.
+  if (words.some((word) => ORGANISATION_WORDS.has(word))) {
+    return publicOrganisationWords(words) || plainTitleWords(words);
+  }
+  // Places and office words alone name no statute or forum: at least one legal word must be there.
+  return words.some((word) => LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word))
+    && words.every((_word, index) => !nameWordAt(words, index));
+};
 // States and cities written in two words, which the name check reads as a first name and a surname.
-const KNOWN_PLACES: ReadonlySet<string> = new Set(['andhra pradesh', 'arunachal pradesh', 'himachal pradesh',
-  'madhya pradesh', 'uttar pradesh', 'tamil nadu', 'west bengal', 'new delhi', 'old delhi', 'greater noida',
-  'greater mumbai', 'navi mumbai', 'port blair', 'andaman nicobar', 'dadra nagar haveli', 'daman diu']);
+const KNOWN_PLACES: ReadonlySet<string> = KNOWN_PUBLIC_PLACE_PHRASES;
 // Ordinary words of offices, posts and court papers. None of them is a first name or a surname, and a run stays in
 // clear only when every word of it is here: "Show Cause Notice" does, "Hotel Manager Ramesh Verma" does not.
 const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant additional address administrative
@@ -46,7 +178,7 @@ const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant add
   revenue revision sabha salary sanction school second secondary secretary senior service settlement show special
   speed staff stamp standing statement station statutory stay store sub subordinate suit superintendent supply survey
   suspension tax teacher technical tender tenancy termination title traffic transfer transport treasury under urban
-  vehicle voter welfare witness work works writ written zonal`.trim().split(/\s+/u));
+  vehicle voter welfare witness work works writ written zonal class metropolitan fast track cbi`.trim().split(/\s+/u));
 
 // Words that end the name of an institution and are no surname. Nigam, Mill, Temple, Branch, Board and Trust are left
 // out on purpose: "Sunita Nigam" is a person.
@@ -64,21 +196,293 @@ export const isPlaceOrPaperRun = (run: string): boolean => {
   const own = words.filter((word) => !PAPER_WORDS.has(word) && !INSTITUTION_ENDS.has(word));
   return own.length === 0 || (own.length === 1 && INSTITUTION_ENDS.has(words[words.length - 1] ?? ''));
 };
-/** The runs of person names, the legal and institutional phrases left in clear. A run followed by a legal word
- *  ("Negotiable Instruments" before "Act") is part of the phrase, not a name. */
+// A Devanagari name before an English office word ("सरिता Trust") is not a two-word Hindi run, which is all
+// suggestHindiNames offers; the name is still a person's name and is hidden. Ordinary Hindi words (प्रतिवादी, बनाम,
+// प्रथम, चरण) name nobody, and nothing before a public body's own name is part of a name ("प्रतिवादी Union of India").
+const HINDI_COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm));
+const HINDI_BEFORE_OFFICE = new RegExp(
+  `(\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*(?:\\s+\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*){0,3})`
+  + `\\s+(?:${[...ORGANISATION_WORDS].sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}])`, 'giu');
+const isHindiNameWord = (word: string): boolean =>
+  HINDI_COMMON.has(compareForm(word)) === false
+  && (isOrdinaryHindiWord(word) === false || isOrdinaryWordAndName(word));
+// A Hindi name before an English forum run ("सरिता Delhi Jal Board", "सरिता High Court"): the forum words stand
+// between the name and the office, so the office word alone is not next to the name.
+const HINDI_BEFORE_EN_FORUM = new RegExp(
+  `(\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*(?:\\s+\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*){0,3})`
+  + `\\s+((?:\\p{Lu}[\\p{L}\\p{M}.]*)(?:\\s+\\p{Lu}[\\p{L}\\p{M}.]*){0,5})`, 'giu');
+// Ordinary Hindi words of legal drafting that are also surnames or honorifics: they name no person before a forum.
+const HINDI_LEGAL_WORDS: ReadonlySet<string> = new Set(`
+  माननीय मान्यवर प्रकरण अधीन आदेश विद्वान सरकार न्यायालय न्यायमूर्ति न्यायाधीश अधिकारी अधिकार प्रधान महोदय महोदया
+  श्री श्रीमती कुमारी डॉ प्रोफेसर वकील अधिवक्ता प्रार्थना निवेदन याचिकाकर्ता प्रतिवादी उत्तरदाता बनाम धारा अधिनियम
+  नियम निर्णय जिला अदालत सुनवाई आवेदन अपील उक्त वादी प्रार्थी साक्षी स्वर्गीय साहब जी विधि नगर
+`.trim().split(/\s+/u).map(compareForm));
+const hindiBeforeOffice = (text: string): string[] => {
+  const names: string[] = [];
+  const collect = (group: string, legalGuard: ReadonlySet<string> | null = null): void => {
+    const words = group.split(/\s+/u).filter((word) => word !== '');
+    // A run ends at an ordinary word: only the pieces that are still plausible name words count.
+    let run: string[] = [];
+    const flushRun = (): void => {
+      if (run.length > 0 && !(run.every(isOrdinaryWordAndName) && !run.some(isMostlyName))) names.push(run.join(' '));
+      run = [];
+    };
+    for (const word of words) {
+      if (isHindiNameWord(word) && (legalGuard === null || !legalGuard.has(compareForm(word)))) run.push(word);
+      else flushRun();
+    }
+    flushRun();
+  };
+  for (const match of text.matchAll(HINDI_BEFORE_OFFICE)) collect(match[1] ?? '');
+  for (const match of text.matchAll(HINDI_BEFORE_EN_FORUM)) {
+    const english = (match[2] ?? '').trim();
+    const englishWords = english.split(/\s+/u).map(normalWord).filter((word) => word !== '');
+    // The greedy match also takes the English prose that follows the forum ("High Court today"). The forum is the
+    // longest leading token-bounded prefix that reads as a known court/institution phrase; the prose after it is
+    // not part of the test.
+    let isForum = false;
+    for (let end = englishWords.length; end >= 1; end -= 1) {
+      const prefix = englishWords.slice(0, end);
+      const officeWord = prefix.some((word) => LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word)
+        || ORGANISATION_WORDS.has(word) || PAPER_WORDS.has(word));
+      const phrase = prefix.join(' ');
+      if (officeWord && (isLegalOrInstitutionRun(phrase) || isPlaceOrPaperRun(phrase))) { isForum = true; break; }
+    }
+    if (!isForum) continue;
+    collect(match[1] ?? '', HINDI_LEGAL_WORDS);
+  }
+  return names;
+};
+// A single surname after a title or a post ("Justice Kelvar", "Dr Dorawat") is a name too, though a one-word run
+// is never offered on its own. A word the lists know stays clear.
+const TITLE_WORD = '(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Prof|Justice|Judge|Adv|Advocate|Late'
+  + '|Kumari|Km|shri|smt|sri|mr|mrs|ms|dr|prof|justice|judge|adv|advocate|late|kumari|km)';
+const SINGLE_AFTER_TITLE = new RegExp(
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,3})`, 'gu');
+// Only a judicial title (Judge, Justice, Principal Judge, Chief Justice...) lets a following forum phrase stay in
+// clear. Dr, Mr, Smt and the private roles (widow of, son of...) never do: "Dr Daniel Board", "son of Grace Council".
+const JUDICIAL_TITLE_WORDS: ReadonlySet<string> = new Set(['judge', 'justice']);
+const isJudicialTitle = (title: string): boolean => JUDICIAL_TITLE_WORDS.has(normalWord(title));
+// A word standing before a run that names the run as a person: a title or a relation word is evidence even when the
+// name itself is also a public-body, statute or forum alias ("Mr Rera", "Judge Dehat", "Justice Nagar Nigam").
+const TITLE_BEFORE = new RegExp(
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of|daughter\\s+of|wife\\s+of`
+  + '|husband\\s+of|widow\\s+of|father\\s+of|mother\\s+of|s\\/o|w\\/o|d\\/o)\\.?[ \\t]+$', 'iu');
+// A court or forum follows a Judge/Justice title as often as a person's name does ("Principal Judge Family Court
+// Agra", "Judge Motor Accident Claims Tribunal"). A phrase with one of these head words, every word known and none
+// also a name, is the forum and no person. The head word list is the court/forum vocabulary of the lists above.
+const FORUM_HEAD_WORDS: ReadonlySet<string> = new Set([
+  'court', 'courts', 'tribunal', 'tribunals', 'forum', 'forums', 'commission', 'commissions',
+  'nyayalaya', 'nyayalayas', 'adalat', 'adalats', 'board', 'boards', 'council', 'councils',
+  'authority', 'authorities', 'cbi',
+]);
+// Words that may stand between a judicial title and the forum head, so the whole phrase is the court. A word outside
+// this list and outside place names ("Nagar", "Banks", "Dehat") is a possible surname and stays hidden.
+const FORUM_DESIGNATION_WORDS: ReadonlySet<string> = new Set(`
+  family commercial district sessions session motor accident accidents claims claim cause causes small fast track
+  consumer labour rent control debts debt recovery state revenue lok adalat gram nyayalaya principal additional
+  civil senior division high supreme appellate redressal disputes dispute permanent national central metropolitan
+  city mofussil subordinate judicial magisterial juvenile women children industrial service railway customs excise
+  income tax sales original writ special designated revisional revision execution election elections cooperative
+  armed forces of the at in for and
+`.trim().split(/\s+/u));
+const designationWordAt = (words: readonly string[], index: number): boolean => {
+  const word = words[index] ?? '';
+  if (!FORUM_DESIGNATION_WORDS.has(word)) return false;
+  // "Small" is a designation only in the phrase "Small Causes" / "Small Cause"; alone before a forum head it may be a
+  // surname ("Justice Small High Court"). "Sales" is a designation only before "Tax" ("Sales Tax Tribunal"); alone it
+  // may be a surname ("Judge Kelvar Sales Tribunal"), so it stays inside the masked name.
+  if (word === 'small') return words[index + 1] === 'cause' || words[index + 1] === 'causes';
+  if (word === 'sales') return words[index + 1] === 'tax';
+  return true;
+};
+const isForumPhraseWords = (words: readonly string[]): boolean => {
+  if (words.length === 0) return false;
+  if (!words.some((word) => FORUM_HEAD_WORDS.has(word))) return false;
+  if (words.some((word, index) => ALSO_NAMES.has(word) || !knownRunWordAt(words, index))) return false;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? '';
+    if (FORUM_HEAD_WORDS.has(word) || PUBLIC_PLACES.has(word)) continue;
+    if (!designationWordAt(words, index)) return false;
+  }
+  const phrase = words.join(' ');
+  return isLegalOrInstitutionRun(phrase) || isPlaceOrPaperRun(phrase);
+};
+// "the late January rains", "Late Monday": a month or a day after "late" is no name.
+const CALENDAR_WORDS: ReadonlySet<string> = new Set(`january february march april may june july august september october
+  november december monday tuesday wednesday thursday friday saturday sunday`.trim().split(/\s+/u));
+const titleSingleNames = (text: string): string[] => {
+  const found: string[] = [];
+  const notPersonWord = (key: string): boolean => CALENDAR_WORDS.has(key)
+    || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
+    || (ORGANISATION_WORDS.has(key) && !ALSO_NAMES.has(key));
+  for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
+    let word = match[2] ?? '';
+    const rest = (match[3] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
+    const judicial = isJudicialTitle(match[1] ?? '');
+    // A known forum phrase right after a judicial title ("Judge Family Court Agra", "Judge Motor Accident Claims
+    // Tribunal") is the court, not a person's name. After Dr/Mr/Mrs/Smt or a private role it never is.
+    const allTokens = [word, ...rest];
+    const allKeys = allTokens.map(normalWord).filter((key) => key !== '');
+    let forumEnd = judicial && isForumPhraseWords(allKeys) ? allKeys.length : 0;
+    if (judicial && forumEnd === 0) {
+      for (let end = allKeys.length - 1; end >= 1; end -= 1) {
+        if (isForumPhraseWords(allKeys.slice(0, end))) { forumEnd = end; break; }
+      }
+    }
+    if (forumEnd > 0) {
+      const leftover = allKeys.slice(forumEnd);
+      if (leftover.length === 0 || leftover.every((key, index) => PUBLIC_PLACES.has(key)
+        || publicBodyWordAt(leftover, index) || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
+        || ORGANISATION_WORDS.has(key))) continue;
+    }
+    // The capitalised words after the title are the person's name, even when they equal an alias ("Nagar Nigam").
+    // A legal or office word that is no alias ("High Court") ends the name. After a judicial title a forum suffix
+    // ("Family Court" in "Judge Nagar Family Court") ends it too, so only the word before the forum is masked.
+    let suffixStart = -1;
+    if (judicial && forumEnd === 0) {
+      for (let start = 1; start < allKeys.length; start += 1) {
+        if (isForumPhraseWords(allKeys.slice(start))) { suffixStart = start; break; }
+      }
+    }
+    const nameRest = suffixStart > 0 ? rest.slice(0, suffixStart - 1) : rest;
+    const parts = [word];
+    for (const next of nameRest) {
+      const nextKey = normalWord(next);
+      if (notPersonWord(nextKey)) break;
+      parts.push(next);
+    }
+    word = parts.join(' ');
+    const key = normalWord(word);
+    if (key === '' || CALENDAR_WORDS.has(key)) continue;
+    const partsKeys = parts.map(normalWord);
+    // A title word that names an office or a paper word ("Justice Board" in "Juvenile Justice Board", "Judge CBI")
+    // is no person; an alias word ("Dehat", "Nagar Nigam") or a wholly unlisted name still is.
+    const aliasWord = partsKeys.some((partKey) => ALSO_NAMES.has(partKey)
+      || (STATUTE_FORUM_WORDS.has(partKey) && !LEGAL_WORDS.has(partKey) && !PAPER_WORDS.has(partKey)
+        && !ORGANISATION_WORDS.has(partKey)));
+    const allNew = partsKeys.every((partKey, index) => !knownRunWordAt(partsKeys, index));
+    // Trimming a recognised forum suffix ("Family Court" in "Justice Will West Family Court") only shortens the
+    // masked span: the words before the suffix are always a name candidate and stay hidden, even when they are
+    // listed words ("Will West"). A whole forum phrase after the title was already cleared above.
+    if (suffixStart <= 0 && !aliasWord && !allNew) continue;
+    found.push(word);
+    // Each word of a multi-word name is hidden on its own too, so a later standalone mention ("Kelvar" after
+    // "Judge Kelvar Sales Tribunal") is hidden as well. A forum designation or forum head word ("Sales" in "Sales
+    // Tax Tribunal") is not a name word and is not registered alone, so real forum phrases stay readable.
+    if (parts.length > 1) {
+      for (let index = 0; index < parts.length; index += 1) {
+        const partKey = partsKeys[index] ?? '';
+        if (partKey === '' || FORUM_DESIGNATION_WORDS.has(partKey) || FORUM_HEAD_WORDS.has(partKey)) continue;
+        found.push(parts[index] ?? '');
+      }
+    }
+  }
+  return found;
+};
+// The runs of person names, the legal and institutional phrases left in clear. A run with a legal word stays clear
+// only when every word is known; when only the unknown words stand together at one end, just those are hidden
+// ("Justice" stays, "Ramesh Kelvar" is hidden). A following legal word clears only the run that belongs to the
+// same phrase, on the same line, written with a capital letter, and only when every word of the run is known.
 const personNameRuns = (text: string): string[] => {
-  const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text)];
+  const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
+    ...hindiBeforeOffice(text), ...titleSingleNames(text)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-    const pattern = new RegExp(`${escaped}\\s+(\\p{L}+)`, 'gu');
-    for (const match of text.matchAll(pattern)) {
-      const next = normalWord(match[1] ?? '');
-      if (next !== '' && LEGAL_OR_INSTITUTION_WORDS.has(next)) return true;
-    }
-    return false;
+    const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
+    const runWords = runTokens.map(normalWord);
+    const phraseRun = runWords.length > 0 && runWords.every((word, index) =>
+      word !== '' && !nameWordAt(runWords, index) && (LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word) || PAPER_WORDS.has(word)));
+    const hasOrganisation = runWords.some((word) => ORGANISATION_WORDS.has(word));
+    const statuteTitle = plainTitleWords(runWords);
+    const occurrences = [...text.matchAll(new RegExp(
+      `(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+    if (occurrences.length === 0) return false;
+    return occurrences.every((match) => {
+      const after = text.slice((match.index ?? 0) + match[0].length);
+      const next = /^( +)(\p{L}[\p{L}\p{M}]*)/u.exec(after);
+      if (next === null) return false;
+      const rawNext = next[2] ?? '';
+      const nextWord = normalWord(rawNext);
+      if (nextWord === '' || !/^\p{Lu}/u.test(rawNext)) return false;
+      if (LEGAL_WORDS.has(nextWord) && phraseRun && !hasOrganisation) return true;
+      // "Limited Liability Partnership" before "Act": office words in a statute's title, with no place or name in it.
+      if ((nextWord === 'act' || nextWord === 'rules') && statuteTitle) return true;
+      return ORGANISATION_WORDS.has(nextWord) && publicOrganisationWords(runWords);
+    });
   };
-  return runs.filter((run) => !isLegalOrInstitutionRun(run) && !isPlaceOrPaperRun(run)
-    && !followedByLegal(run));
+  const outcomes: string[] = [];
+  const protectedSpans = readablePhraseSpans(text);
+  const insideReadable = (run: string): boolean => {
+    if (protectedSpans.length === 0) return false;
+    const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+    return found.length > 0 && found.every((match) => {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      return protectedSpans.some(([from, to]) => start >= from && end <= to);
+    });
+  };
+  const titleBeforeKind = (run: string): 'judicial' | 'other' | null => {
+    const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+    const runKeys = run.trim().split(/\s+/u).map(normalWord).filter((key) => key !== '');
+    let allJudicial = true;
+    for (const match of found) {
+      const titleMatch = TITLE_BEFORE.exec(text.slice(0, match.index ?? 0));
+      if (titleMatch === null) return null;
+      if (!isJudicialTitle(titleMatch[1] ?? '')) { allJudicial = false; continue; }
+      // The run may be the modifier of a following forum head word ("Judge Small Causes Court"): together they
+      // are the court, not a person's name. Only after a judicial title, never after Dr/Mr or a private role.
+      const after = text.slice((match.index ?? 0) + match[0].length);
+      const next = /^[ \t]+(\p{Lu}[\p{L}\p{M}]*)/u.exec(after);
+      if (next !== null && isForumPhraseWords([...runKeys, normalWord(next[1] ?? '')])) return null;
+    }
+    if (found.length === 0) return null;
+    return allJudicial ? 'judicial' : 'other';
+  };
+  for (const suggested of runs) {
+    // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
+    const run = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
+    if (run === '') continue;
+    // Title or role evidence wins over any alias, except when the words after a judicial title are a known forum
+    // phrase: then the forum stays readable (and a name before the forum, as in "Justice Puri High Court", is still
+    // hidden). Dr/Mr/Smt and private roles (widow of, son of) never get the forum exception.
+    const beforeKind = titleBeforeKind(run);
+    if (beforeKind !== null) {
+      const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
+      const runKeys = runTokens.map(normalWord).filter((key) => key !== '');
+      if (beforeKind === 'judicial') {
+        if (isForumPhraseWords(runKeys)) continue;
+        let forumStart = -1;
+        for (let start = 1; start < runKeys.length; start += 1) {
+          if (isForumPhraseWords(runKeys.slice(start))) { forumStart = start; break; }
+        }
+        if (forumStart > 0) { outcomes.push(runTokens.slice(0, forumStart).join(' ')); continue; }
+      }
+      outcomes.push(run);
+      continue;
+    }
+    if (insideReadable(run)) continue;
+    if (isLegalOrInstitutionRun(run) || isPlaceOrPaperRun(run)) continue;
+    const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
+    const runWords = runTokens.map(normalWord);
+    if (runWords.some((word) => LEGAL_WORDS.has(word))) {
+      const unknown = runTokens.map((_token, index) => index)
+        .filter((index) => nameWordAt(runWords, index));
+      const first = unknown[0] ?? -1;
+      const last = unknown[unknown.length - 1] ?? -1;
+      const oneEnd = unknown.length > 0 && unknown.length === last - first + 1
+        && (first === 0 || last === runTokens.length - 1);
+      // A leading or trailing block of unknown words is the name; an unknown word or block in the middle hides
+      // the whole run.
+      outcomes.push(oneEnd ? runTokens.slice(first, last + 1).join(' ') : run);
+      continue;
+    }
+    if (followedByLegal(run)) continue;
+    outcomes.push(run);
+  }
+  return [...new Set(outcomes)];
 };
 
 const namesNotKnown = (texts: readonly string[], registerNames: readonly string[]): string[] => {
@@ -149,13 +553,96 @@ export const requestFreeTexts = (request: unknown): string[] => {
   return out.filter((text) => text.trim() !== '');
 };
 
-// The app's own random codes, which a drafted text carries inside its citation markers. The digits of one can look
-// like a phone or an identity number; hiding them would change the code everywhere in the request, and the citation
-// the model writes back would then point at nothing and be removed.
-const APP_CODE = /(?<![0-9a-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-z])/giu;
+// The app's own random codes, which a drafted text carries inside its citation and paragraph markers. The digits of
+// one can look like a phone or an identity number; hiding them would change the code everywhere in the request, and
+// the citation the model writes back would then point at nothing and be removed. Only ids the app itself put in this
+// request (structured fields, authority/passage ids, and the markers) are skipped: a code-shaped string the advocate
+// typed is scanned like any other text.
+const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const APP_CODE = new RegExp(`(?<![0-9a-z])${UUID_SOURCE}(?![0-9a-z])`, 'giu');
+const PARA_REF = /\{\{\s*para\s*:([^}]*)\}\}/giu;
+// A misspelled citation keyword the guard's debris pattern knows ("{{cte:au#p1}}"): a keyword a little off "cite",
+// with the pair still written as authority#passage.
+const LOOSE_MARKER = /\{\{\s*(?:cite|cte|cit|ctie|ciet|cites)\s*:([^}]*#[^}]*)\}\}/giu;
 
-const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: string): MaskMap => {
-  const texts = sentTexts.map((text) => text.replace(APP_CODE, ' '));
+const ownCodeIds = (texts: readonly string[], request: unknown, matter: unknown): Set<string> => {
+  const ids = new Set<string>();
+  const structured = new Set<string>();
+  const authorityIds = new Set<string>();
+  const passageIds = new Set<string>();
+  const addCodes = (value: string, into: Set<string>): void => {
+    for (const match of value.matchAll(new RegExp(UUID_SOURCE, 'giu'))) into.add(match[0].toLowerCase());
+  };
+  const collectAuthorityList = (list: unknown): void => {
+    if (!Array.isArray(list)) return;
+    for (const entry of list) {
+      if (entry === null || typeof entry !== 'object') continue;
+      const record = entry as Record<string, unknown>;
+      // The matter stores { authority: { id }, passages: [{ id }] }; a request carries the authority itself.
+      const authority = record.authority !== null && typeof record.authority === 'object'
+        ? record.authority as Record<string, unknown> : record;
+      if (typeof authority.id === 'string') addCodes(authority.id, authorityIds);
+      const passages = Array.isArray(record.passages) ? record.passages
+        : Array.isArray(authority.passages) ? authority.passages : [];
+      for (const passage of passages) {
+        if (passage !== null && typeof passage === 'object'
+          && typeof (passage as Record<string, unknown>).id === 'string') {
+          addCodes((passage as Record<string, unknown>).id as string, passageIds);
+        }
+      }
+    }
+  };
+  const walkStructured = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) walkStructured(item);
+      return;
+    }
+    if (value === null || typeof value !== 'object') return;
+    for (const [key, item] of Object.entries(value)) {
+      if (key === 'authorities') {
+        collectAuthorityList(item);
+      } else if (key === 'factIds' && Array.isArray(item)) {
+        for (const factId of item) if (typeof factId === 'string') addCodes(factId, structured);
+      } else if ((key === 'id' || key === 'sectionId') && typeof item === 'string') {
+        addCodes(item, structured);
+      } else {
+        walkStructured(item);
+      }
+    }
+  };
+  walkStructured(request);
+  walkStructured(matter);
+  for (const set of [structured, authorityIds, passageIds]) for (const id of set) ids.add(id);
+
+  const addMarker = (marker: string): void => {
+    const codes: string[] = [];
+    for (const match of marker.matchAll(new RegExp(UUID_SOURCE, 'giu'))) codes.push(match[0].toLowerCase());
+    // Only ids the app itself put in this request or matter are trusted: a code the advocate typed inside a
+    // marker-shaped string is text and is scanned like any other text.
+    for (const code of codes) {
+      if (authorityIds.has(code) || passageIds.has(code) || structured.has(code)) ids.add(code);
+    }
+  };
+  for (const text of texts) {
+    for (const para of text.matchAll(PARA_REF)) {
+      const codes: string[] = [];
+      for (const match of (para[1] ?? '').matchAll(new RegExp(UUID_SOURCE, 'giu'))) codes.push(match[0].toLowerCase());
+      // A paragraph reference is trusted only for an actual paragraph id of this request or matter.
+      for (const code of codes) if (structured.has(code)) ids.add(code);
+    }
+    // The same marker recognition the section editor's guard uses, so a misspelling it knows ({{cte:...}}) and a
+    // damaged marker keep their ids too.
+    for (const { mark } of citeMarks(text)) addMarker(mark);
+    for (const span of malformedMarks(text)) addMarker(span.text);
+    for (const loose of text.matchAll(LOOSE_MARKER)) addMarker(loose[0]);
+  }
+  return ids;
+};
+
+const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: string,
+  ownIds: ReadonlySet<string> = new Set<string>()): MaskMap => {
+  const texts = sentTexts.map((text) => text.replace(APP_CODE,
+    (code) => (ownIds.has(code.toLowerCase()) ? ' ' : code)));
   const held = new Set(map.entries.map((entry) => entry.original.trim()));
   const add: string[] = [];
   const remember = (text: string): void => {
@@ -173,7 +660,8 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     for (const contact of personalContactRuns(text)) remember(contact);
   }
   if (suitNumber !== undefined && suitNumber.trim() !== '') remember(suitNumber);
-  if (add.length === 0) return map;
+  const keep = [...new Set([...(map.keepIds ?? []), ...ownIds])];
+  if (add.length === 0) return keep.length === 0 ? map : { ...map, keepIds: keep };
   let next = 0;
   for (const entry of map.entries) {
     const match = /^\[\[PARTY_(\d+)\]\]$/.exec(entry.token);
@@ -183,7 +671,7 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     next += 1;
     return { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
   });
-  return { entries: [...map.entries, ...extra] };
+  return { entries: [...map.entries, ...extra], ...(keep.length === 0 ? {} : { keepIds: keep }) };
 };
 
 const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined): string | undefined => {
@@ -200,8 +688,10 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
  * restores exactly.
  */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
-  request: unknown): MaskMap =>
-  hiddenMapWith(map, requestFreeTexts(request), suitNumberOf(definition, matter.docAnswers));
+  request: unknown): MaskMap => {
+  const texts = requestFreeTexts(request);
+  return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
+};
 
 /**
  * The register's map with every free text the outgoing prompt body carries hidden. When the built request is known
@@ -211,4 +701,7 @@ export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition |
   instruction: string | null = null, request?: unknown): MaskMap =>
   request !== undefined
     ? withRequestHidden(map, definition, matter, request)
-    : hiddenMapWith(map, outgoingFreeTexts(definition, matter, instruction), suitNumberOf(definition, matter.docAnswers));
+    : (() => {
+      const texts = outgoingFreeTexts(definition, matter, instruction);
+      return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
+    })();
