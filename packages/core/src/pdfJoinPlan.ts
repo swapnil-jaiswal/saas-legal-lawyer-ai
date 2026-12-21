@@ -10,19 +10,60 @@ import {
 } from './pdfJoinFormat'
 import type {
   Bookmark, BookmarksOfFn, DefaultFilingSettingsFn, FilingPlan, FilingRowInput, FilingSettings,
-  MissingPart, MoveFilingPartFn, NumberPlace, ParseFilingSettingsFn, PlanFilingFn, PlanRow, PrintedNumberFn,
+  ImpugnedPlacement, MissingPart, MoveFilingPartFn, NumberPlace, ParseFilingSettingsFn, PlanRow, PrintedNumberFn,
   ReadFilingSettingsFn, WithFilingSettingsFn,
 } from './pdfJoinFormat'
 import type { Annexure, MatterBodyV1 } from './matter'
+import { suggestedAnnexuresFor } from './doctypes/appeals'
+import { ALL_DEFINITIONS } from './doctypes/index'
+import { effectiveApplication } from './filingApplications'
+
+
+/** True for the four appeals: the advocate must tick which annexure is the impugned order or decree. */
+export const requiresImpugnedAnnexure = (document: string): boolean => suggestedAnnexuresFor(document).length > 0
+
+/** The annexures the advocate ticked as the impugned order or decree, in list order. Empty for any other document,
+ *  and for an appeal with no tick (an old draft): the description is never read to guess one. */
+export const impugnedAnnexuresOf = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[]): readonly A[] =>
+  requiresImpugnedAnnexure(document) ? annexures.filter((annexure) => annexure.impugned === true) : []
+
+/** THE rule for the annexures of a file, read by the index, the printed texts, the export gate and the PDF panel.
+ *  Every annexure is listed and none is dropped. An appeal lists the ticked impugned order or decree first, then the
+ *  others in their own order; any other document lists them as entered. */
+export const listedAnnexures = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[]): readonly A[] => {
+  const ticked = impugnedAnnexuresOf(document, annexures)
+  if (ticked.length === 0) return annexures
+  return [...ticked, ...annexures.filter((annexure) => annexure.impugned !== true)]
+}
+
+/** The annexures in the order the PDF panel files them: the saved order first (an id it does not hold, or one named
+ *  twice, is skipped), then every annexure the saved order does not name, in list order. The appeals' rule then moves
+ *  the ticked impugned order or decree first, exactly as listedAnnexures does. The index and the PDF both call this. */
+export const orderedAnnexures = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[], savedOrder: readonly string[]): readonly A[] => {
+  const byId = new Map(annexures.map((annexure) => [annexure.id, annexure] as const))
+  const named: A[] = []
+  const namedIds = new Set<string>()
+  for (const id of savedOrder) {
+    const annexure = byId.get(id)
+    if (annexure === undefined || namedIds.has(id)) continue
+    namedIds.add(id)
+    named.push(annexure)
+  }
+  return listedAnnexures(document, [...named, ...annexures.filter((annexure) => !namedIds.has(annexure.id))])
+}
 
 // -- small readers ----------------------------------------------------------------------------------------------
 const GUARDED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
 
 /** Every key the stored record may hold. A key this list does not name is dropped and counted. */
 const SETTING_KEYS: ReadonlySet<string> = new Set<string>([
-  'kind', 'version', 'order', 'oneFile', 'onePerApplication', 'mainApplication', 'bookmarks', 'pageNumbers', 'numberPlace', 'numberStart', 'labelAnnexures',
-  'checkPaper', 'sizeLimitMb',
+  'kind', 'version', 'order', 'oneFile', 'onePerApplication', 'mainApplication', 'paperApplications', 'bookmarks',
+  'pageNumbers', 'numberPlace', 'numberStart', 'labelAnnexures', 'checkPaper', 'sizeLimitMb',
 ])
+
+const KNOWN_APPLICATIONS: ReadonlySet<string> = new Set(ALL_DEFINITIONS
+  .filter((definition) => definition.family === 'application')
+  .map((definition) => definition.id))
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -107,6 +148,33 @@ const readOrder = (record: Record<string, unknown>, tally: Tally): string[] => {
   return kept
 }
 
+/** Added application papers: known application ids, each kept once. A damaged entry is dropped on its own. */
+const readPaperApplications = (record: Record<string, unknown>, tally: Tally): string[] | undefined => {
+  const raw = readField(record, 'paperApplications')
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw)) {
+    tally.dropped += 1
+    return undefined
+  }
+  const kept: string[] = []
+  const seen = new Set<string>()
+  for (const entry of raw) {
+    if (typeof entry !== 'string') {
+      tally.dropped += 1
+      continue
+    }
+    const name = entry.trim()
+    if (name === '' || GUARDED_KEYS.has(name) || !KNOWN_APPLICATIONS.has(name) || seen.has(name)
+      || kept.length >= FILING_LIMITS.parts.max) {
+      tally.dropped += 1
+      continue
+    }
+    seen.add(name)
+    kept.push(name)
+  }
+  return kept
+}
+
 // -- the defaults and the tolerant read -------------------------------------------------------------------------
 
 export const defaultFilingSettings: DefaultFilingSettingsFn = () => ({
@@ -149,6 +217,8 @@ export const parseFilingSettings: ParseFilingSettingsFn = (raw) => {
     if (named !== '' && !GUARDED_KEYS.has(named)) settings.mainApplication = named
     else tally.dropped += 1
   }
+  const paperApplications = readPaperApplications(raw, tally)
+  if (paperApplications !== undefined && paperApplications.length > 0) settings.paperApplications = paperApplications
   return { settings, dropped: tally.dropped }
 }
 
@@ -171,6 +241,8 @@ const storedRecord = (settings: FilingSettings): FilingSettings => {
     oneFile: read.oneFile,
     onePerApplication: read.onePerApplication,
     ...(read.mainApplication === undefined ? {} : { mainApplication: read.mainApplication }),
+    ...(read.paperApplications === undefined || read.paperApplications.length === 0
+      ? {} : { paperApplications: [...read.paperApplications] }),
     bookmarks: read.bookmarks,
     pageNumbers: read.pageNumbers,
     numberPlace: read.numberPlace,
@@ -216,7 +288,9 @@ const applicationOf = (value: unknown, fallback: string): string => {
 const idOf = (value: unknown): string | null =>
   isRecord(value) && typeof value.id === 'string' && value.id !== '' ? value.id : null
 
-export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
+export const planFiling = (
+  rows: readonly FilingRowInput[], annexures: readonly Annexure[], settings: FilingSettings, document = 'petition',
+): FilingPlan => {
   const givenRows: readonly FilingRowInput[] = Array.isArray(rows) ? rows : []
   const givenAnnexures: readonly Annexure[] = Array.isArray(annexures) ? annexures : []
 
@@ -252,19 +326,10 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
 
   // The chosen order first, then every annexure it does not name yet in list order, so a new annexure is filed
   // without disturbing the rest and an id that is no longer here is ignored.
-  const order: string[] = []
-  const placed = new Set<string>()
   const storedOrder: readonly unknown[] = isRecord(settings) && Array.isArray(settings.order) ? settings.order : []
-  for (const id of storedOrder) {
-    if (typeof id !== 'string' || placed.has(id) || !fileOf.has(id)) continue
-    placed.add(id)
-    order.push(id)
-  }
-  for (const id of listOrder) {
-    if (placed.has(id) || !fileOf.has(id)) continue
-    placed.add(id)
-    order.push(id)
-  }
+  const savedOrder: string[] = storedOrder.filter((id): id is string => typeof id === 'string')
+  const listed = orderedAnnexures(document, listOrder.map((id) => byId.get(id)!), savedOrder)
+  const order: string[] = listed.map((annexure) => annexure.id).filter((id) => fileOf.has(id))
 
   let page = 1
   const planned: PlanRow[] = []
@@ -289,12 +354,12 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
   const unassigned: string[] = []
   const withoutPaper: string[] = []
   const packetRows = new Map<string, { id: string; row: FilingRowInput }[]>()
-  const packetOf = new Map<string, string>()
+  const packetOfRow = new Map<string, string>()
   const addToPacket = (application: string, id: string, row: FilingRowInput): void => {
-    packetOf.set(id, application)
     const held = packetRows.get(application)
     if (held === undefined) packetRows.set(application, [{ id, row }])
     else held.push({ id, row })
+    packetOfRow.set(id, application)
   }
   for (const id of order) {
     const row = fileOf.get(id)
@@ -313,18 +378,6 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     addToPacket(wanted === MAIN_PART_KEY ? MAIN_PART_KEY : mainApplication, id, row)
   }
 
-  // The flat order: the main document first, then each packet as a whole (its principal paper, then its annexures),
-  // packets in the order their first annexure is filed. The annexure sequence in the file is therefore exactly the
-  // index order (the ticked impugned order first for an appeal), and an output per application is contiguous. A
-  // principal paper with no annexures keeps its own packet after the packets that have annexures.
-  const packetOrder: string[] = []
-  for (const id of order) {
-    const application = packetOf.get(id)
-    if (application !== undefined && !packetOrder.includes(application)) packetOrder.push(application)
-  }
-  for (const application of paperOf.keys()) {
-    if (!packetOrder.includes(application)) packetOrder.push(application)
-  }
   const place = (row: FilingRowInput, label: string | null, annexureId: string | null, application: string): void => {
     const pages = wholeOrNothing(row.pages)
     planned.push({
@@ -337,11 +390,80 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     const annexure = byId.get(id)
     return annexure !== undefined && typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
   }
+  const onePerApplication = isRecord(settings) && settings.onePerApplication === true
   if (mainRow !== undefined) place(mainRow, null, null, mainApplication)
-  for (const application of packetOrder) {
-    const paper = paperOf.get(application)
-    if (paper !== undefined) place(paper, null, null, application)
-    for (const { id, row } of packetRows.get(application) ?? []) place(row, labelOf(id, row), id, application)
+  if (onePerApplication) {
+    // One PDF per application: the flat order keeps each packet as a whole, the main document's packet first, then
+    // each other packet (its principal paper, then its annexures in the shared order) in the order its first annexure
+    // is filed, then a principal paper with no annexures. Packets are therefore contiguous and an output per
+    // application is contiguous.
+    const mainPacket = packetRows.get(mainApplication)
+    if (mainPacket !== undefined) {
+      for (const { id, row } of mainPacket) place(row, labelOf(id, row), id, mainApplication)
+    }
+    for (const [application, rows] of packetRows) {
+      if (application === mainApplication) continue
+      const paper = paperOf.get(application)
+      if (paper !== undefined) place(paper, null, null, application)
+      for (const { id, row } of rows) place(row, labelOf(id, row), id, application)
+    }
+    for (const [application, paper] of paperOf) {
+      if (application === mainApplication || packetRows.has(application)) continue
+      place(paper, null, null, application)
+    }
+  } else {
+    // One joined PDF: the main document first, then every annexure in the shared order (orderedAnnexures, the same
+    // annexure order the Word index prints, an appeal's ticked impugned order first) whatever application each names,
+    // then the other applications' principal papers in the order of their first annexure in the shared order, then
+    // the principal papers without annexures. Rows keep the application, unassigned and withoutPaper of the packet
+    // rule, even though the flat order is not contiguous per packet.
+    for (const id of order) {
+      const row = fileOf.get(id)
+      const application = packetOfRow.get(id)
+      if (row === undefined || !byId.has(id) || application === undefined) continue
+      place(row, labelOf(id, row), id, application)
+    }
+    const placedPapers = new Set<string>()
+    for (const id of order) {
+      const application = packetOfRow.get(id)
+      if (application === undefined || application === mainApplication || placedPapers.has(application)) continue
+      const paper = paperOf.get(application)
+      if (paper === undefined) continue
+      placedPapers.add(application)
+      place(paper, null, null, application)
+    }
+    for (const [application, paper] of paperOf) {
+      if (application === mainApplication || placedPapers.has(application)) continue
+      placedPapers.add(application)
+      place(paper, null, null, application)
+    }
+  }
+
+  // The ticked impugned orders of an appeal, with the application packet each is planned in, even when no file is
+  // chosen yet: the pure check and the panel both read this, so neither can miss a ticked order filed elsewhere.
+  const impugnedOrders: ImpugnedPlacement[] = []
+  if (requiresImpugnedAnnexure(document)) {
+    const seenImpugned = new Set<string>()
+    for (const ticked of impugnedAnnexuresOf(document, givenAnnexures)) {
+      const id = idOf(ticked)
+      if (id === null || seenImpugned.has(id)) continue
+      seenImpugned.add(id)
+      const annexure = byId.get(id) ?? ticked
+      const row = fileOf.get(id)
+      const rawApplication = typeof annexure.application === 'string' ? annexure.application : undefined
+      const resolved = effectiveApplication(rawApplication, document)
+      const given = row !== undefined
+        ? applicationOf(row.application, '')
+        : (resolved === MAIN_PART_KEY ? '' : resolved)
+      const wanted = given === '' ? MAIN_PART_KEY : given
+      // The packet named by the paper's own assignment, which is the same rule the panel reads; a ticked order
+      // assigned to another application is blocked even before that application has its own paper.
+      const packet = wanted
+      const label = textOf(annexure.label).trim()
+      const own = textOf(annexure.description).trim()
+      const name = label !== '' && own !== '' ? `${label} ${own}` : label || own
+      impugnedOrders.push({ annexureId: id, name, application: packet })
+    }
   }
 
   const missing: MissingPart[] = []
@@ -362,6 +484,7 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     unmatched,
     unassigned,
     withoutPaper,
+    ...(requiresImpugnedAnnexure(document) ? { impugnedOrders } : {}),
     totalPages: page - 1,
     totalBytes: planned.reduce((sum, row) => sum + row.bytes, 0),
     settings: planSettings,
@@ -407,8 +530,12 @@ export const planApplicationOutputs = (plan: FilingPlan): readonly FilingPlan[] 
   }
   const outputs: FilingPlan[] = []
   for (const [application, group] of groups) {
+    // A single joined PDF in one-file mode interleaves packets, so a group gathered from its rows may hold an
+    // annexure before its principal paper. Each output is still one application's packet: its principal paper first,
+    // then its annexures in the order they appeared.
+    const orderedGroup = [...group.filter((row) => row.kind === 'main'), ...group.filter((row) => row.kind === 'annexure')]
     let page = 1
-    const rows = group.map((row) => {
+    const rows = orderedGroup.map((row) => {
       const placed: PlanRow = { ...row, application, firstPage: page }
       page += row.pages
       return placed
@@ -420,6 +547,9 @@ export const planApplicationOutputs = (plan: FilingPlan): readonly FilingPlan[] 
       // Each output is one application's file; the unassigned list belongs to the whole filing plan (planFiling).
       unassigned: [],
       withoutPaper: [],
+      ...(Array.isArray(plan.impugnedOrders)
+        ? { impugnedOrders: plan.impugnedOrders.filter((one) => one.application === application) }
+        : {}),
       totalPages: page - 1,
       totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0),
       settings: parseFilingSettings({ ...settings, kind: FILING_KIND, version: FILING_VERSION }).settings,

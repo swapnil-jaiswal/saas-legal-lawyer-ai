@@ -3,6 +3,9 @@
 import { describe, expect, it } from 'vitest'
 import type { FilingCheck, FilingCheckId, FilingPlan, FilingRowInput, FilingSettings, SourceFacts } from '@arzi/core/pdfJoinFormat'
 import { checkFiling, safeTotalMb } from '@arzi/core/pdfJoinChecks'
+import { defaultFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan'
+
+const DEFAULTS: FilingSettings = defaultFilingSettings()
 
 const settings: FilingSettings = {
   kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
@@ -96,15 +99,18 @@ describe('checkFiling blocks what cannot be filed', () => {
     const split = { ...settings, onePerApplication: true, sizeLimitMb: 1 }
     const rows = [
       { ...mainRow, bytes: 600_000 },
+      { key: 'principal:stay', kind: 'main' as const, label: null, title: 'Stay paper', annexureId: null,
+        pages: 1, bytes: 0, application: 'stay' },
       { ...annexureRow('a1', 2, 600_000), application: 'stay' },
     ]
-    // Total 1.2 MB is over 1 MB, but each application's own file is 600 kB.
-    const under = checkFiling(plan(rows, { settings: split }), [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    // Total 1.2 MB is over 1 MB, but each application's own file is 600 kB. Each packet has a principal paper.
+    const under = checkFiling(plan(rows, { settings: split }),
+      [pdf('main', 3), pdf('principal:stay', 1), pdf('a1', 2)], 'laptop')
     expect(item(under, 'over_limit')).toEqual({ id: 'over_limit', status: 'pass', pages: [] })
     expect(under.blocked).toBe(false)
     // The same total still blocks when the filing is one whole PDF.
     const whole = checkFiling(plan(rows, { settings: { ...settings, sizeLimitMb: 1 } }),
-      [pdf('main', 3), pdf('a1', 2)], 'laptop')
+      [pdf('main', 3), pdf('principal:stay', 1), pdf('a1', 2)], 'laptop')
     expect(item(whole, 'over_limit')?.status).toBe('block')
     // One application's own file over the limit blocks, even when the other is small.
     const oneOver = [
@@ -133,6 +139,56 @@ describe('checkFiling blocks what cannot be filed', () => {
     const mixed = checkFiling(plan(rows, { settings: split }),
       [pdf('main', 3), pdf('a1', 2, { pageSizes: [LEGAL, A4] })], 'laptop')
     expect(item(mixed, 'paper_differs')).toEqual({ id: 'paper_differs', status: 'warn', pages: [5] })
+  })
+
+  it('blocks an annexure-only packet in one PDF per application and leaves single-PDF mode alone', () => {
+    const split = { ...settings, onePerApplication: true, oneFile: false }
+    const rows = [
+      { ...mainRow, application: 'stay' },
+      { ...annexureRow('a1', 2, 1000), application: 'main' },
+    ]
+    const orphan = checkFiling(plan(rows, { settings: split }), [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    expect(item(orphan, 'no_principal_paper')).toEqual({ id: 'no_principal_paper', status: 'block', pages: [] })
+    expect(orphan.blocked).toBe(true)
+    // Single-PDF mode has no packet of its own, so nothing changes there.
+    const whole = checkFiling(plan(rows, { settings }), [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    expect(item(whole, 'no_principal_paper')).toBeUndefined()
+    expect(whole.blocked).toBe(false)
+    // Assigned to the application that has the main paper: the check passes.
+    const assigned = checkFiling(plan([
+      { ...mainRow, application: 'stay' },
+      { ...annexureRow('a1', 2, 1000), application: 'stay' },
+    ], { settings: split }), [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    expect(item(assigned, 'no_principal_paper')).toEqual({ id: 'no_principal_paper', status: 'pass', pages: [] })
+    expect(assigned.blocked).toBe(false)
+  })
+
+  it('blocks a ticked impugned order outside the appeal packet only in one PDF per application mode', () => {
+    const orderRows = [
+      mainRow,
+      { key: 'principal:condonation_application', kind: 'main' as const, label: null, title: 'Condonation paper', annexureId: null,
+        pages: 1, bytes: 1, application: 'condonation_application' },
+      { ...annexureRow('a1', 2, 1), application: 'condonation_application' },
+    ]
+    const annexures = [{ id: 'a1', label: 'Annexure a1', description: 'Impugned order', date: null,
+      attached: true, scanned: false, impugned: true, application: 'condonation_application' }]
+    const planFor = (over: Partial<FilingSettings>) => planFiling(orderRows, annexures, { ...DEFAULTS, ...over }, 'first_appeal')
+    const splitPlan = planFor({ onePerApplication: true, oneFile: false })
+    const block = checkFiling(splitPlan, [pdf('main', 3), pdf('principal:condonation_application', 1), pdf('a1', 2)], 'laptop')
+    expect(item(block, 'impugned_elsewhere')).toEqual({ id: 'impugned_elsewhere', status: 'block', pages: [] })
+    expect(block.blocked).toBe(true)
+    // In single-PDF mode every annexure is in the one file, so an assignment alone does not block.
+    const whole = checkFiling(planFor({}), [pdf('main', 3), pdf('principal:condonation_application', 1), pdf('a1', 2)], 'laptop')
+    expect(item(whole, 'impugned_elsewhere')).toBeUndefined()
+    expect(whole.blocked).toBe(false)
+    // The same ticked order filed in the appeal packet passes.
+    const inAppeal = planFiling([
+      mainRow,
+      { ...annexureRow('a1', 2, 1) },
+    ], annexures, { ...DEFAULTS, onePerApplication: true, oneFile: false }, 'first_appeal')
+    const pass = checkFiling(inAppeal, [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    expect(item(pass, 'impugned_elsewhere')).toEqual({ id: 'impugned_elsewhere', status: 'pass', pages: [] })
+    expect(pass.blocked).toBe(false)
   })
 
   it('blocks a password protected file and a damaged file, naming the pages they would have taken', () => {

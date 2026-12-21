@@ -565,9 +565,9 @@ describe('planApplicationOutputs on one PDF per application', () => {
     expectFresh(outputs)
   })
 
-  it('puts the annexure the order names first ahead of the main packet, so the file follows the index order', () => {
-    // An appeal whose ticked impugned order (a2) is assigned to an application with its own paper: the paper and a2
-    // are one packet, and the whole packet is filed before the main packet's annexures, so a2 is the first annexure.
+  it('keeps the main paper and all its own annexures together, then the other application packet', () => {
+    // Decision (f7-orphan-c): the main paper is followed at once by all annexures of its own application (a1, a3),
+    // then the other packets in the order of their first annexure (the condonation packet: paper, a2).
     const annexures = [
       annexure('a1', 'Annexure A-1', 'First'), annexure('a2', 'Annexure A-2', 'Impugned order'),
       annexure('a3', 'Annexure A-3', 'Third'),
@@ -580,12 +580,12 @@ describe('planApplicationOutputs on one PDF per application', () => {
     const plan = planFiling(rows, annexures, { ...split(), order: ['a2', 'a1', 'a3'] })
     expect(plan.rows.map((row) => [row.key, row.kind, row.application])).toEqual([
       ['main', 'main', 'main'],
-      ['principal:condonation_application', 'main', 'condonation_application'],
-      ['a2', 'annexure', 'condonation_application'],
       ['a1', 'annexure', 'main'],
       ['a3', 'annexure', 'main'],
+      ['principal:condonation_application', 'main', 'condonation_application'],
+      ['a2', 'annexure', 'condonation_application'],
     ])
-    expect(plan.rows.filter((row) => row.kind === 'annexure').map((row) => row.annexureId)).toEqual(['a2', 'a1', 'a3'])
+    expect(plan.rows.filter((row) => row.kind === 'annexure').map((row) => row.annexureId)).toEqual(['a1', 'a3', 'a2'])
     const outputs = planApplicationOutputs(plan)
     expect(outputs.map((output) => output.rows.map((row) => row.key))).toEqual([
       ['main', 'a1', 'a3'], ['principal:condonation_application', 'a2'],
@@ -639,7 +639,9 @@ describe('planFiling, principal papers under damage', () => {
   })
 
   it('keeps the first paper given for an application and never reads a paper with no pages as a packet of annexures', () => {
-    const plan = planFiling([main, paper('stay', 0), paper('stay', 3), file('a1', 1, 'stay')], annexures, DEFAULTS)
+    // One PDF per application: this test is about packets, so the split mode is set explicitly.
+    const plan = planFiling([main, paper('stay', 0), paper('stay', 3), file('a1', 1, 'stay')], annexures,
+      { ...DEFAULTS, onePerApplication: true, oneFile: false })
     expect(plan.rows.map((row) => [row.key, row.pages, row.firstPage])).toEqual([
       ['main', 2, 1], ['principal:stay', 0, 3], ['a1', 1, 3],
     ])

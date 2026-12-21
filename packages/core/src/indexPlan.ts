@@ -5,45 +5,12 @@ import type { BuildIndexPlanFn, BookmarkNameFn } from './signatures45';
 import type { CourtTemplateV1 } from './courtFormat';
 import type { DocSection } from './document';
 import type { IndexPlan, IndexRow } from './export';
-import { suggestedAnnexuresFor } from './doctypes/appeals';
-import { readFilingSettings } from './pdfJoinPlan';
+import { orderedAnnexures, readFilingSettings } from './pdfJoinPlan';
+export { impugnedAnnexuresOf, listedAnnexures, orderedAnnexures, requiresImpugnedAnnexure } from './pdfJoinPlan';
 
 /** True when the index of this paper lists the annexures. They belong to the writ: the stay's own index lists none. The
  *  download gate asks the same question, so it reads exactly the rows the file prints. */
 export const listsAnnexures = (document: string): boolean => document !== 'stay';
-
-/** True for the four appeals: the advocate must tick which annexure is the impugned order or decree. */
-export const requiresImpugnedAnnexure = (document: string): boolean => suggestedAnnexuresFor(document).length > 0;
-
-/** The annexures the advocate ticked as the impugned order or decree, in list order. Empty for any other document,
- *  and for an appeal with no tick (an old draft): the description is never read to guess one. */
-export const impugnedAnnexuresOf = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[]): readonly A[] =>
-  requiresImpugnedAnnexure(document) ? annexures.filter((annexure) => annexure.impugned === true) : [];
-
-/** THE rule for the annexures of a file, read by the index, the printed texts, the export gate and the PDF panel.
- *  Every annexure is listed and none is dropped. An appeal lists the ticked impugned order or decree first, then the
- *  others in their own order; any other document lists them as entered. */
-export const listedAnnexures = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[]): readonly A[] => {
-  const ticked = impugnedAnnexuresOf(document, annexures);
-  if (ticked.length === 0) return annexures;
-  return [...ticked, ...annexures.filter((annexure) => annexure.impugned !== true)];
-};
-
-/** The annexures in the order the PDF panel files them: the saved order first (an id it does not hold, or one named
- *  twice, is skipped), then every annexure the saved order does not name, in list order. The appeals' rule then moves
- *  the ticked impugned order or decree first, exactly as listedAnnexures does. The index and the PDF both call this. */
-export const orderedAnnexures = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[], savedOrder: readonly string[]): readonly A[] => {
-  const byId = new Map(annexures.map((annexure) => [annexure.id, annexure] as const));
-  const named: A[] = [];
-  const namedIds = new Set<string>();
-  for (const id of savedOrder) {
-    const annexure = byId.get(id);
-    if (annexure === undefined || namedIds.has(id)) continue;
-    namedIds.add(id);
-    named.push(annexure);
-  }
-  return listedAnnexures(document, [...named, ...annexures.filter((annexure) => !namedIds.has(annexure.id))]);
-};
 
 const MAX_NAME = 40;
 const WORD_START = /^[A-Za-z]/;
