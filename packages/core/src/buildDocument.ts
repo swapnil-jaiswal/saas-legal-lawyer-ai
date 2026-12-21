@@ -28,6 +28,7 @@ import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor 
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
+import { partyLabelsFor } from './partyLabels';
 
 // The shipped definitions, checked once at load. Every layout this file prints comes from the definition of the
 // document being built, so the filing order, the required sections and the sections a slot carries are data.
@@ -352,10 +353,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   };
   // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
   // when the English label is exactly a catalogue word. Every other draft keeps its old path: the template wording
-  // unless the type asks for its own cause-title questions.
-  const partyLabels = hindiDraft
-    ? (definition.parties.length > 0 ? definitionPartyLabels : undefined)
-    : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
+  // unless the type asks for its own cause-title questions. Appeals, applications (except the stay), the replication
+  // and the evidence affidavit print the side labels of their main case, or the matter's own choice over it.
+  const chosenLabels = partyLabelsFor(definition, choices);
+  const partyLabels = chosenLabels !== undefined ? chosenLabels
+    : hindiDraft
+      ? (definition.parties.length > 0 ? definitionPartyLabels : undefined)
+      : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
   const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
     ...(causeTitleQuestions === undefined ? {} : {
       causeTitleLines: {

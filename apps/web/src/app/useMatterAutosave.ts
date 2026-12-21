@@ -50,10 +50,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { paperChoicesOf, withPartyLabelsChoice } from '@arzi/core/paperChoices';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { planRefusedSave } from './autosavePlan';
+import { registerPartyLabelsWriter, syncPartyLabelsChoice } from '../features/doctype/partyLabelsChoice';
 
 const IDLE_MS = 1000;
 const MAX_MS = 5000;
@@ -666,6 +668,18 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   useEffect(() => clearTimers, [clearTimers]);
 
   const dismissNotice = useCallback((): void => setNotice(null), []);
+
+  // The party-label choice of the cause title and memo of parties: the control reads the matter's choice, and a
+  // choice made on the screen goes into this draft's body through the same editWith as every other edit.
+  useEffect(() => {
+    syncPartyLabelsChoice(paperChoicesOf(matter).partyLabels ?? 'automatic');
+  }, [matter]);
+  useEffect(() => {
+    registerPartyLabelsWriter((choice) => {
+      editWith((currentBody) => withPartyLabelsChoice(currentBody, choice));
+    });
+    return () => registerPartyLabelsWriter(null);
+  }, [editWith]);
 
   const currentLine = useCallback((): string => lineRef.current, []);
   const recordId = useCallback((): string => baseRef.current.meta.id, []);

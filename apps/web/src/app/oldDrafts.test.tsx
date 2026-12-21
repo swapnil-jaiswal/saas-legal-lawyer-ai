@@ -408,8 +408,19 @@ describe('the document built from an old draft prints what origin/main printed, 
   it('evidence affidavit: continuous numbering and a closing verification added in d29c978b and 3d89076b', () => {
     const doc = buildOld(byId('old-evidence'), 'evidence_affidavit');
     const lines = printedLines(doc);
+    // Decision (cause-labels): an older saved evidence affidavit is filed in a suit, so its cause title now
+    // prints ...Plaintiff(s) and ...Defendant(s) in place of the template's ...Petitioner(s) and ...Respondent(s).
+    expect(lines).toContain('cause_title|paragraph|…Plaintiff(s)');
+    expect(lines).toContain('cause_title|paragraph|…Defendant(s)');
+    expect(lines).not.toContain('cause_title|paragraph|…Petitioner(s)');
+    // Everything else, including the advocate block's typed counsel-for line, is as origin/main printed it.
+    const golden = mainText['old-evidence']!.lines.map((line) => line
+      .replace('cause_title|paragraph|…Petitioner(s)', 'cause_title|paragraph|…Plaintiff(s)')
+      .replace('cause_title|paragraph|…Respondent(s)', 'cause_title|paragraph|…Defendant(s)'));
     const verification = lines.filter((line) => line.startsWith('verification_block|'));
     expect(verification.length).toBeGreaterThan(0);
+    expect(lines.filter((line) => line.startsWith('cause_title|')).length)
+      .toBe(golden.filter((line) => line.startsWith('cause_title|')).length);
     const opening = 'deponent_particulars|paragraph|I, Rovan Selk, aged about __________ years, __________, '
       + 'resident of __________, the deponent, do hereby solemnly affirm and state as under:';
     // 3d89076b gives the deponent particulars section its affidavit opening line.
@@ -419,7 +430,7 @@ describe('the document built from an old draft prints what origin/main printed, 
     const strip = (list: string[]) => list
       .filter((line) => !line.startsWith('verification_block|') && line !== opening)
       .map((line) => line.replace(/\|paragraph\|\d+ /, '|paragraph|'));
-    expect(strip(lines)).toEqual(strip(mainText['old-evidence']!.lines));
+    expect(strip(lines)).toEqual(strip(golden));
     // d29c978b puts the four sworn sections in one numbering run 1..5 instead of restarting at 1 in each section.
     const numbered = lines.filter((line) => /\|paragraph\|\d+ /.test(line));
     expect(numbered.map((line) => line.split('|')[2]?.split(' ')[0])).toEqual(['1', '2', '3', '4', '5']);

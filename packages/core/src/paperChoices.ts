@@ -19,6 +19,13 @@ export const PAPER_ORDER_KEYS: readonly PaperOrderKey[] = ['index', 'memo_of_par
 /** Today's order: the index, then the memo of parties, then the cause title. */
 export const DEFAULT_PAPER_ORDER: readonly PaperOrderKey[] = ['index', 'memo_of_parties', 'cause_title'];
 
+/** The three side pairs the cause title and the memo of parties may use. */
+export type PartyLabelPair = 'petitioner_respondent' | 'plaintiff_defendant' | 'appellant_respondent';
+/** 'automatic' follows the document type and its court; every other value is the advocate's own choice. */
+export type PartyLabelsChoice = 'automatic' | PartyLabelPair;
+export const PARTY_LABELS_CHOICES: readonly PartyLabelsChoice[] =
+  ['automatic', 'petitioner_respondent', 'plaintiff_defendant', 'appellant_respondent'];
+
 export interface PaperChoices {
   indexPageOne?: boolean;                  // b) is the index page counted as page 1 (today: yes)
   order?: readonly PaperOrderKey[];        // b) the order of index, memo of parties and cause title
@@ -26,6 +33,7 @@ export interface PaperChoices {
   headingBold?: boolean;                   // c) one flag for the court name, MEMO OF PARTIES, INDEX and FACTS
   dateStyle?: PaperDateStyle;              // i) the one form of the dates the app writes itself
   partyLabelsByCount?: boolean;            // e) 'Petitioner(s)' becomes 'Petitioner' or 'Petitioners' (today: the bracket)
+  partyLabels?: PartyLabelsChoice;         // the side labels of the cause title and memo of parties (today: automatic)
   leadInSplit?: boolean;                   // g) the opening words stand above paragraph 1 (today: yes)
 }
 
@@ -60,6 +68,11 @@ export const readPaperChoices = (raw: unknown): PaperChoices => {
   if (leadInSplit !== undefined) out.leadInSplit = leadInSplit;
   const partyLabelsByCount = boolAt(raw, 'partyLabelsByCount');
   if (partyLabelsByCount !== undefined) out.partyLabelsByCount = partyLabelsByCount;
+  const labels = raw.partyLabels;
+  if (typeof labels === 'string') {
+    const chosen = PARTY_LABELS_CHOICES.find((one) => one === labels);
+    if (chosen !== undefined) out.partyLabels = chosen;
+  }
   const style = raw.dateStyle;
   if (typeof style === 'string' && (PAPER_DATE_STYLES as readonly string[]).includes(style)) {
     out.dateStyle = style as PaperDateStyle;
@@ -81,6 +94,22 @@ export const readPaperChoices = (raw: unknown): PaperChoices => {
 /** The choices one draft holds, or none. A draft made before them has no key and prints as before. */
 export const paperChoicesOf = (m: MatterBodyV1): PaperChoices =>
   readPaperChoices((m as unknown as Record<string, unknown>)[PAPER_CHOICES_KEY]);
+
+/**
+ * The matter with the side-label choice set, every other choice (named or unknown) kept. Automatic removes the key,
+ * so the default stored matter and an older draft keep their bytes and the Automatic default prints as before.
+ */
+export const withPartyLabelsChoice = (m: MatterBodyV1, choice: PartyLabelsChoice): MatterBodyV1 => {
+  const body = m as unknown as Record<string, unknown>;
+  const raw = body[PAPER_CHOICES_KEY];
+  const all: Record<string, unknown> = isRecord(raw) ? { ...raw } : {};
+  if (choice === 'automatic') delete all.partyLabels;
+  else all.partyLabels = choice;
+  const next: Record<string, unknown> = { ...body };
+  if (Object.keys(all).length === 0) delete next[PAPER_CHOICES_KEY];
+  else next[PAPER_CHOICES_KEY] = all;
+  return next as unknown as MatterBodyV1;
+};
 
 /**
  * The order of the three parts as this draft asks it. A part the choice leaves out keeps the place it has today: the

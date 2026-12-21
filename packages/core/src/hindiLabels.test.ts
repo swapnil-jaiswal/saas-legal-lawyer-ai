@@ -281,22 +281,25 @@ describe('Hindi buildDocument', () => {
   const EXPECTED_PARTY_LABELS: Readonly<Record<string, readonly string[]>> = {
     petition: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
     stay: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
-    misc_application: ['Applicant', 'Opposite party'],
-    condonation_application: ['Applicant', 'Opposite party'],
-    early_hearing_application: ['Applicant', 'Opposite party'],
-    amendment_application: ['Applicant', 'Opposite party'],
-    substitution_application: ['Applicant', 'Opposite party'],
-    interim_relief_application: ['Applicant', 'Opposite party'],
-    injunction_application: ['Plaintiff', 'Defendant'],
+    // Decision (cause-labels): an application prints the sides of its main case (a High Court writ here), and a
+    // Hindi draft follows that pair through hindiPrint, so Petitioner and Respondent print in Hindi.
+    misc_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    condonation_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    early_hearing_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    amendment_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    substitution_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    // Decision (cause-labels): Plaintiff and Defendant have no exact Hindi catalogue word, so they stay English.
+    injunction_application: ['…Plaintiff(s)', '…Defendant(s)'],
     notice_tpa_106: [],
     notice_ni_138: [],
-    replication: ['Plaintiff', 'Defendant'],
+    replication: ['…Plaintiff(s)', '…Defendant(s)'],
     rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    evidence_affidavit: ['Plaintiff', 'Defendant'],
-    first_appeal: ['Appellant', 'Respondent'],
-    second_appeal: ['Appellant', 'Respondent'],
-    fafo: ['Appellant', 'Respondent'],
-    special_appeal: ['Appellant', 'Respondent'],
+    evidence_affidavit: ['…Plaintiff(s)', '…Defendant(s)'],
+    first_appeal: ['…Appellant(s)', '…Respondent(s)'],
+    second_appeal: ['…Appellant(s)', '…Respondent(s)'],
+    fafo: ['…Appellant(s)', '…Respondent(s)'],
+    special_appeal: ['…Appellant(s)', '…Respondent(s)'],
     counter_affidavit: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
   }
 
@@ -318,7 +321,10 @@ describe('Hindi buildDocument', () => {
     }
   })
 
-  it('keeps every English draft byte for byte as before for every document type', () => {
+  it('keeps every unchanged document type byte for byte and pins the new labels of the changed types', () => {
+    // Decision (cause-labels): the petition, stay, rejoinder, counter affidavit, notices and the High Court
+    // applications keep every byte; the injunction application, replication, evidence affidavit and four appeals
+    // print the side pair of their main case with the template's dots and bracket.
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: '8469a32e9ad6fb72de4184035ee1e46a4817f898410d5924bfe8efb6d1763605',
       stay: '044f316bdaba3844193366e77d7fda52e1f2f5fc5f3ef34f2f4f3c286318b0b1',
@@ -328,16 +334,16 @@ describe('Hindi buildDocument', () => {
       amendment_application: '461177952a423211cbafa38a27b0389063a84c79b28db85af4d0787adf879dca',
       substitution_application: 'e3ec2c391de72de5ebccbd90dfc7158550fb32721223aff98c3a286ac85a5c30',
       interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
-      injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
+      injunction_application: 'dda77088a9f1d611374e66bac026dd2c3520746209b6046ad096d26030cb122c',
       notice_tpa_106: '8d29d1c3bade50df30ca0c07e6de7e0006c5a1804e2c7d39c53da6bb4c6ab6d1',
       notice_ni_138: '124b9ba64f92559b6e985ecddfe665759e5ccb9d22e1817256b07989691b34f8',
-      replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
+      replication: '9b25eab532239e7d227035ee73b1d082af90c0056b5549f59be4c0693a731449',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
-      evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
-      first_appeal: '18072e519b6353b35ff052f77bd8f90545dd31c6389e69391270f18abae8dd64',
-      second_appeal: 'fff6b202d35d6a91bf9f1528ea344653afe84eca0f1cca8d78ac157969c9092f',
-      fafo: 'fb35524a1fb9ab48f60f4b0bd43b5bcccbcb085b787e34903db3a57d517fe382',
-      special_appeal: '5c05b0113d06ff0adf15454f99c93ea58d57387c0fa0d8e20419227013b6104d',
+      evidence_affidavit: 'dd9d568cb75ddae72ef9ac24af200cd5f713a24505f1e8d550491c67c4948a6d',
+      first_appeal: '71098990b3d191f03d000774d4eff8b9f21beaa63de561d45af7c6bb05fa4177',
+      second_appeal: '5937002549df31d85327e6023d50a43c611c2053470db69845b8e8e91d0d84fe',
+      fafo: 'fcfeb993e3533adef2aaa92720e824e34f0a0f1733122d538d49d7f0dc8c5b9e',
+      special_appeal: '1250a04662f3b3089baebd50ef7f86b97d9d872ae1f718e1c45bcad7f844207d',
       counter_affidavit: 'f35292b8bb257764c53d98a7809c7c1c6b13fea72ed43d3d4958a3eb83273a04',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())

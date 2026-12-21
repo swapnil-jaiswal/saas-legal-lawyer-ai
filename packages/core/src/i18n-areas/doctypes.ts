@@ -117,6 +117,22 @@ export const doctypeWords: UiCatalogue = {
     hi: 'किरायेदारी शुरू होने की तिथि (Date the tenancy began)',
   },
 
+  // The side labels of this document's cause title and memo of parties. One choice per matter, saved with it.
+  'doctype.party_labels.label': { en: 'Party labels', hi: 'पक्षकारों के नाम' },
+  'doctype.party_labels.automatic': { en: 'Automatic', hi: 'स्वतः' },
+  'doctype.party_labels.petitioner_respondent': {
+    en: 'Petitioner and Respondent',
+    hi: 'याचिकाकर्ता और प्रतिवादी',
+  },
+  'doctype.party_labels.plaintiff_defendant': {
+    en: 'Plaintiff and Defendant',
+    hi: 'वादी और प्रतिवादी',
+  },
+  'doctype.party_labels.appellant_respondent': {
+    en: 'Appellant and Respondent',
+    hi: 'अपीलकर्ता और प्रतिवादी',
+  },
+
   // The typed particulars of an appeal (definition.fields[].label is the English one) and the panel that asks for them.
   'doctype.appeal_particulars.heading': { en: 'Appeal particulars', hi: 'अपील के विवरण (Appeal particulars)' },
   'doctype.appeal_particulars.required': { en: 'Required', hi: 'आवश्यक' },
