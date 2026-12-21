@@ -97,7 +97,7 @@ describe('layout fixes (items 2, 3, 4 and 6)', () => {
     const entry = read('features/entry/entry.css');
     expect(entry).toMatch(/html\[data-draft-header-tall\] \.entry-steps__rail\s*\{[^}]*position:\s*static;[^}]*max-height:\s*none;/);
     const layout = read('ui/layout.css');
-    expect(layout).toMatch(/html\[data-draft-header-tall\]\s*\{[^}]*scroll-padding-top:\s*none;/);
+    expect(layout).toMatch(/html\[data-draft-header-tall\]\s*\{[^}]*scroll-padding-top:\s*0;/);
   });
 
   it('gives the Due date actions and paper citation buttons the Hindi underline offset', () => {

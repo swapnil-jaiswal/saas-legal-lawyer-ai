@@ -371,9 +371,9 @@
     scroll-padding-top: calc(var(--draft-header-h, 0px) + 12px);
   }
 
-  /* A header too tall to pin no longer moves the scroll target: no scroll padding. */
+  /* A header too tall to pin no longer moves the scroll target: no scroll padding (0, since "none" is not a valid value). */
   html[data-draft-header-tall] {
-    scroll-padding-top: none;
+    scroll-padding-top: 0;
   }
 
   .app-layout {
