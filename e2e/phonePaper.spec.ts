@@ -789,8 +789,6 @@ test('375x812 en: a changed Make reason is announced', async ({ page }) => {
 });
 
 test('375x812 en: removing an added paper keeps focus off the page body', async ({ page }) => {
-  // BUG (PdfJoinPanel.tsx:1081-1088): the focused Remove button unmounts and focus falls to the page body.
-  test.fail();
   test.setTimeout(120_000);
   const w = WORDS.en;
   await start(page, 375, 812, 'en');
