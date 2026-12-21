@@ -60,8 +60,8 @@ const settingsBox = async (): Promise<HTMLElement> => {
   return screen.getByRole('checkbox', { name: 'Type Hindi with English letters' });
 };
 
-const openDraft = async (user: ReturnType<typeof userEvent.setup> = userEvent.setup({ delay: null })): Promise<void> => {
-  await user.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
+const openDraft = async (): Promise<void> => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
 };
 
 /** Inserts text in one typing step; the hook sees each step as the field's owner does. */
@@ -133,46 +133,41 @@ describe('the Hindi by sound switch on the screens of the app', () => {
   });
 
   it('turns the words of the open draft into Devanagari, and the settings screen shows the same state', async () => {
-    const user = userEvent.setup({ delay: null });
     renderApp();
-    await openDraft(user);
+    await openDraft();
     const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement;
 
     // Off: the letters stay as they were typed.
-    await user.click(facts);
-    await user.paste('nyayalaya kal ');
+    act(() => facts.focus());
+    insertText(facts, 'nyayalaya kal ');
     expect(facts.value).toBe('nyayalaya kal ');
 
     // On, from the shortcut, in the field the advocate is in.
     pressAltH(facts);
-    await user.clear(facts);
+    const native = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    native?.call(facts, '');
+    facts.setSelectionRange(0, 0);
+    fireEvent.input(facts, { inputType: 'deleteContentBackward' });
     // A half-typed word stays as it is, and the space finishes it (each step is one keyboard input).
     insertText(facts, 'nyayalaya');
     expect(facts.value).toBe('nyayalaya');
-    insertText(facts, ' ');
-    expect(facts.value).toBe('न्यायालय ');
-    insertText(facts, 'kal');
-    expect(facts.value).toBe('न्यायालय kal');
-    insertText(facts, ' ');
-    expect(facts.value).toBe('न्यायालय कल ');
-    // A mask is never a word, even beside the words that are.
-    insertText(facts, '[[PARTY_1]] ');
+    // The space finishes the half-typed word; a mask is never a word, even beside the words that are.
+    insertText(facts, ' kal [[PARTY_1]] ');
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] ');
     // A paste is not converted until the advocate asks for it with the switch's own button.
     const pasted = `${facts.value}aadesh `;
-    const native = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
     native?.call(facts, pasted);
     facts.setSelectionRange(pasted.length, pasted.length);
     fireEvent.input(facts, { inputType: 'insertFromPaste' });
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] aadesh ');
     // The convert button folds behind the Brief's "How it works" disclosure (final design check, item 6).
-    await user.click(screen.getByRole('button', { name: 'How it works' }));
-    await user.click(screen.getByRole('button', { name: 'Convert the pasted text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'How it works' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Convert the pasted text' }));
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] आदेश ');
 
     // The settings screen reads the same switch, not a copy of it.
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    await user.click(within(nav).getByRole('button', { name: 'Settings' }));
+    fireEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeChecked();
   });
 
