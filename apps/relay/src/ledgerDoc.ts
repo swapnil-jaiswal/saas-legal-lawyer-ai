@@ -19,6 +19,10 @@ import type {
 } from './signaturesReading'
 import type { AccountId } from './signatures'
 import type { MonthKey } from '@arzi/core/types'
+import type { PaperKey } from '@arzi/core/period'
+import { periodOnClaim, periodOnRelease, periodOnSettle } from './ledgerPeriod'
+import type { PeriodResRef } from './ledgerPeriod'
+import { markDayUsed, spendOnClaim, spendOnRelease, spendOnSettle } from './ledgerSpendBy'
 import { READING_MAX_PARTS } from '@arzi/core/reading/contract'
 import { DOCUMENT_USED_UP } from '@arzi/core/reading/docUsedUp'
 import {
@@ -46,6 +50,15 @@ const docKey = (account: AccountId, month: MonthKey, docId: string): string =>
   `doc:${month}:${account}:${typeof docId === 'string' ? docId.toLowerCase() : ''}`
 const docReservationKey = (id: string): string => `docReservation:${id}`
 
+// Key names of the counting records this step reads (PLAN3 K1, K5-K7). They are spelled here, as the doc record of
+// this file is, so the key list is built the same way the pure steps build their own keys.
+const periodKey = (account: AccountId): string => `period:${account}`
+const periodHistKey = (account: AccountId, n: number): string => `periodHist:${account}:${n}`
+const periodPlanKey = (account: AccountId): string => `periodPlan:${account}`
+const spendByKey = (month: MonthKey, account: AccountId): string => `spendBy:${month}:${account}`
+const spendSplitKey = (month: MonthKey): string => `spendSplit:${month}`
+const daysUsedKey = (month: MonthKey, account: AccountId): string => `daysUsed:${month}:${account}`
+
 /** Per month, account and document: whether it holds a unit, how many of its calls are open and settled, its
  *  follow-ups so far, how many of its read calls settled and how many are open or settled, and the pages of it the
  *  relay has seen. A record written before these three fields existed reads with them at zero and no pages. */
@@ -64,7 +77,8 @@ const MAX_READS = READING_MAX_PARTS + 1
 /** And as many read calls again while the earlier ones fail (a released call is given back). */
 const MAX_READ_TRIES = MAX_READS * 2
 
-/** A document reservation while it is still live. A settled or released one shrinks to its state. */
+/** A document reservation while it is still live. A settled or released one shrinks to its state.
+ *  period and paper (PLAN3 K12): absent on a reservation written before PR 3a. */
 interface LiveDocReservation {
   state: 'reserved'
   account: AccountId
@@ -72,6 +86,8 @@ interface LiveDocReservation {
   microUsd: number
   docId: string
   purpose: DocPurpose
+  period?: number
+  paper?: PaperKey
 }
 
 type StoredDocReservation = LiveDocReservation | { state: 'settled' | 'released' }
@@ -136,12 +152,16 @@ function readDocReservation(values: ReadonlyMap<string, unknown>, id: string): S
   if (!isRecord(raw)) throw unreadable(key)
   if (raw.state === 'settled' || raw.state === 'released') return { state: raw.state }
   if (raw.state !== 'reserved') throw unreadable(key)
-  const { account, month, microUsd, docId, purpose } = raw
+  const { account, month, microUsd, docId, purpose, period, paper } = raw
   if (typeof account !== 'string' || typeof month !== 'string') throw unreadable(key)
   if (!isAmount(microUsd)) throw unreadable(key)
   if (typeof docId !== 'string') throw unreadable(key)
   if (purpose !== 'read' && purpose !== 'followup') throw unreadable(key)
-  return { state: 'reserved', account, month, microUsd, docId, purpose }
+  // The two fields PR 3a adds: absent on an older reservation, a wrong shape is damaged.
+  if (period !== undefined && (!isAmount(period) || period < 1)) throw unreadable(key)
+  if (paper !== undefined && typeof paper !== 'string') throw unreadable(key)
+  return { state: 'reserved', account, month, microUsd, docId, purpose,
+    ...(period === undefined ? {} : { period }), ...(paper === undefined ? {} : { paper }) }
 }
 
 /** The caller handed back the document reservation we stored, field by field, and it is still untouched. */
@@ -150,7 +170,32 @@ function isTheSameDocReservation(stored: StoredDocReservation | null, passed: Do
   return stored !== null && stored.state === 'reserved' && stored.account === passed.account &&
     stored.month === passed.month && stored.microUsd === passed.microUsd &&
     stored.docId === (typeof passed.docId === 'string' ? passed.docId.toLowerCase() : null) &&
-    stored.purpose === passed.purpose
+    stored.purpose === passed.purpose &&
+    stored.period === passed.period && stored.paper === passed.paper
+}
+
+/** The time this step runs at: the Durable Object stamps it on every op (M13); a direct call without it is now. */
+function nowOf(op: object): number {
+  const raw = (op as { nowMs?: unknown }).nowMs
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : Date.now()
+}
+
+/** The paper a document call counts under (PLAN3 K5). The route may name it (its reading task); an older caller
+ *  names none, so a follow-up is 'followup' and any other document work is 'reading'. */
+function docPaper(need: DocNeed): PaperKey {
+  const raw = (need as { paper?: unknown }).paper
+  if (typeof raw === 'string' && raw.length > 0 && raw.length <= 64) return raw
+  return need.purpose === 'followup' ? 'followup' : 'reading'
+}
+
+/** Adds the writes of the counting keys (PLAN3 3a) to the one write set. These keys only count: a damaged stored
+ *  value there, or any failure of that step, leaves that key alone and never stops the document call (COMMON3). */
+function mergeCounting(writes: Map<string, unknown>, build: () => Map<string, unknown>): void {
+  try {
+    for (const [key, value] of build()) writes.set(key, value)
+  } catch {
+    // The old keys of the call are already in `writes` and still go out; the counting key is left as it was.
+  }
 }
 
 /** The doc record of a live reservation. It has to be there: a missing one means the storage was changed by
@@ -221,6 +266,20 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   if (!Number.isSafeInteger(total) || total > effLimits.modelSpendCeilingMicroUsd) return refuse('spend_ceiling_reached')
 
   const countsNew = !counted
+  const paper = docPaper(need)
+  const now = nowOf(op)
+  // PLAN3 3a: the period (never started by a document call: M2, so matterId is null) and the month's spend split
+  // count this call in the same step. They only count and can never refuse it.
+  let periodN: number | null = null
+  const counting = new Map<string, unknown>()
+  try {
+    const applied = periodOnClaim(values, account, { matterId: null, paper, max }, limits, now)
+    periodN = applied.n
+    for (const [key, value] of applied.writes) counting.set(key, value)
+  } catch {
+    // A damaged period (or a period step that cannot run) leaves that key alone; the claim goes on.
+  }
+  mergeCounting(counting, () => spendOnClaim(values, account, month, paper, max))
   const after: LedgerRecord = {
     ...usage,
     draftMatterIds: [...usage.draftMatterIds],
@@ -241,19 +300,16 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   writes.set(usageKey(account, month), after)
   writes.set(spendKey(month), total)
   writes.set(docKey(account, month, docId), docAfter)
-  // The document's own reservation key: an old settle or release can never act on it.
-  writes.set(docReservationKey(reservationId), {
-    state: 'reserved',
-    account,
-    month,
-    microUsd: max,
-    docId,
-    purpose,
-  })
+  // The document's own reservation key: an old settle or release can never act on it. period rides along only
+  // when the call is inside a period; paper always names what the call was for.
+  const reservation: DocReservation = { id: reservationId, account, month, microUsd: max, docId, purpose, paper,
+    ...(periodN === null ? {} : { period: periodN }) }
+  writes.set(docReservationKey(reservationId), { ...reservation, state: 'reserved' })
+  for (const [key, value] of counting) writes.set(key, value)
   return {
     result: {
       ok: true,
-      reservation: { id: reservationId, account, month, microUsd: max, docId, purpose },
+      reservation,
       countsNew,
       followUpsUsed: docAfter.followUps,
       record: publicRecord(after),
@@ -326,6 +382,16 @@ function settleDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp
   if (usageAfter !== null) writes.set(usageKey(stored.account, stored.month), usageAfter)
   writes.set(docKey(stored.account, stored.month, stored.docId), docAfter)
   writes.set(docReservationKey(reservation.id), { state: 'settled' })
+  // PLAN3 3a: the period (its own n, even after a roll or renewal), the month's spend split and today's day of use.
+  const now = nowOf(op)
+  const paper = stored.paper ?? 'other'
+  const ref: PeriodResRef = { account: stored.account, period: stored.period, paper: stored.paper,
+    microUsd: stored.microUsd, matterId: null }
+  mergeCounting(writes, () => periodOnSettle(values, ref, actual, failed, now))
+  mergeCounting(writes, () => spendOnSettle(values, stored.account, stored.month, paper, stored.microUsd, actual, now))
+  // A settled call is a day on which the summaryReview counter was really used; a failed one is not. The unit
+  // itself was counted at claim time, so a failed call still keeps the day it was claimed on.
+  if (!failed) mergeCounting(writes, () => markDayUsed(values, stored.account, stored.month, 'summaryReview', now))
   return { result: null, writes }
 }
 
@@ -375,6 +441,12 @@ function releaseDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerO
   writes.set(docKey(stored.account, stored.month, stored.docId), docAfter)
   // A released reservation is remembered only as released, so it can never be paid back twice.
   writes.set(docReservationKey(reservation.id), { state: 'released' })
+  // PLAN3 3a: the reserve comes back out of its period (whichever n holds it) and out of the month's spend split.
+  const paper = stored.paper ?? 'other'
+  const ref: PeriodResRef = { account: stored.account, period: stored.period, paper: stored.paper,
+    microUsd: stored.microUsd, matterId: null }
+  mergeCounting(writes, () => periodOnRelease(values, ref))
+  mergeCounting(writes, () => spendOnRelease(values, stored.account, stored.month, paper, stored.microUsd))
   return { result: null, writes }
 }
 
@@ -393,15 +465,24 @@ export const docLedgerKeys: DocLedgerKeys = (op) => {
   switch (op.op) {
     case 'claimDoc':
       // Admin page v1 (P1): the month's bonus and the owner's pause are read beside the usage, spend and doc records.
+      // PLAN3 3a: the period, the per-advocate plan and the month's spend split and days used are read in that step.
       return [usageKey(op.account, op.month), spendKey(op.month), docKey(op.account, op.month, op.need.docId),
-        bonusKey(op.month, op.account), PAUSE_KEY, overrideKey(op.account), SHARED_LIMITS_KEY]
+        bonusKey(op.month, op.account), PAUSE_KEY, overrideKey(op.account), SHARED_LIMITS_KEY,
+        periodKey(op.account), periodPlanKey(op.account), spendByKey(op.month, op.account), spendSplitKey(op.month)]
     case 'settleDoc':
     case 'releaseDoc':
+      // PLAN3 3a: the period the reservation names (and its history record when a roll or renewal moved it), the
+      // month's spend split and days used. periodHist is listed only when the reservation names a period.
       return [
         docReservationKey(op.reservation.id),
         usageKey(op.reservation.account, op.reservation.month),
         spendKey(op.reservation.month),
         docKey(op.reservation.account, op.reservation.month, op.reservation.docId),
+        periodKey(op.reservation.account),
+        ...(op.reservation.period === undefined ? [] : [periodHistKey(op.reservation.account, op.reservation.period)]),
+        spendByKey(op.reservation.month, op.reservation.account),
+        spendSplitKey(op.reservation.month),
+        daysUsedKey(op.reservation.month, op.reservation.account),
       ]
   }
 }
