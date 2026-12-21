@@ -188,7 +188,7 @@ export const doctypeWords: UiCatalogue = {
   },
   'doctype.question.interim_relief': {
     en: 'What interim relief is sought?',
-    hi: 'क्या अंतरिम राहत माँगी गई है? (What interim relief is sought?)',
+    hi: 'कौन सी अंतरिम राहत माँगी गई है? (What interim relief is sought?)',
   },
   // Questions whose label differs from another type sharing the same key.
   'doctype.question.first_appeal.earlier_proceedings': {
@@ -225,7 +225,7 @@ export const doctypeWords: UiCatalogue = {
   },
   'doctype.question.counter_affidavit.deponent_authority': {
     en: 'Whether the deponent is the respondent or an officer authorised by the respondent',
-    hi: 'क्या शपथकर्ता प्रतिवादी है या प्रतिवादी द्वारा अधिकृत अधिकारी (Whether the deponent is the respondent or an officer authorised by the respondent)',
+    hi: 'क्या शपथकर्ता प्रतिवादी है या प्रतिवादी द्वारा अधिकृत अधिकारी है (Whether the deponent is the respondent or an officer authorised by the respondent)',
   },
 
   // A title the document takes when a yes/no answer selects it.
