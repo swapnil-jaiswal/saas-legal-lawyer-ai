@@ -60,14 +60,15 @@ describe('planFiling, the application of each part', () => {
     expect(plan.rows.map((row) => row.application)).toEqual([MAIN_PART_KEY, MAIN_PART_KEY, MAIN_PART_KEY])
   })
 
-  it('keeps the application a row names, and files an annexure without one with the main document', () => {
+  it('keeps the application a row names, and files an annexure without one with the main petition', () => {
     const plan = planFiling([
       main(2, 10, 'stay'),
       file('a1', 1, 10, 'stay'),
       file('a2', 1, 10),
     ], annexures, DEFAULTS)
+    // A row that names no application is the main petition, never the application the main document is filed with.
     expect(plan.rows.map((row) => [row.key, row.application]))
-      .toEqual([['main', 'stay'], ['a1', 'stay'], ['a2', 'stay']])
+      .toEqual([['main', 'stay'], ['a1', 'stay'], ['a2', 'main']])
     expect(plan.unassigned).toEqual(['a2'])
     // The page each part starts on is still the page in the one joined filing the plan counts.
     expect(plan.rows.map((row) => row.firstPage)).toEqual([1, 3, 4])
@@ -92,9 +93,10 @@ describe('planFiling, the application of each part', () => {
 describe('planFiling, annexures with no application of their own', () => {
   const annexures = [annexure('a1', 'Annexure A-1', 'Notice'), annexure('a2', 'Annexure A-2', 'Reply')]
 
-  it('lists an annexure with no stored application as unassigned, and files it with the main document', () => {
+  it('lists an annexure with no stored application as unassigned, and files it with the main petition', () => {
     const plan = planFiling([main(2, 10, 'stay'), file('a1', 1, 10), file('a2', 1, 10, 'stay')], annexures, DEFAULTS)
-    expect(plan.rows.map((row) => row.application)).toEqual(['stay', 'stay', 'stay'])
+    expect(plan.rows.map((row) => [row.key, row.application]))
+      .toEqual([['main', 'stay'], ['a1', 'main'], ['a2', 'stay']])
     expect(plan.unassigned).toEqual(['a1'])
   })
 
@@ -123,7 +125,7 @@ describe('planFiling, principal papers and the packet of each application', () =
     const plan = planFiling([main(2, 10), paper('stay', 1, 10), file('a1', 1, 10, 'stay'), file('a2', 1, 10)],
       annexures, DEFAULTS)
     expect(plan.rows.map((row) => [row.key, row.application, row.firstPage]))
-      .toEqual([['main', 'main', 1], ['a2', 'main', 3], ['principal:stay', 'stay', 4], ['a1', 'stay', 5]])
+      .toEqual([['main', 'main', 1], ['principal:stay', 'stay', 3], ['a1', 'stay', 4], ['a2', 'main', 5]])
     expect(plan.unassigned).toEqual(['a2'])
     expect(plan.withoutPaper).toEqual([])
     const outputs = planApplicationOutputs(plan)

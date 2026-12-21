@@ -401,6 +401,9 @@ describe('bookmarksOf on a plan whose parts hold no page or no words', () => {
 describe('planApplicationOutputs on one PDF per application', () => {
   const split = (over: Partial<FilingSettings> = {}): FilingSettings =>
     ({ ...DEFAULTS, oneFile: false, onePerApplication: true, ...over })
+  const paper = (application: string, pages: number, bytes: number): FilingRowInput =>
+    ({ key: `principal:${application}`, kind: 'main', label: null, title: `${application} paper`, annexureId: null,
+      pages, bytes, application })
   const withApp = (row: FilingRowInput, application: unknown): FilingRowInput =>
     ({ ...row, application } as unknown as FilingRowInput)
   // n21 review (Opus #9 / Sol #12): planFiling holds one principal paper, so it never makes a packet of annexures alone;
@@ -485,10 +488,12 @@ describe('planApplicationOutputs on one PDF per application', () => {
     const annexures = [annexure('a1', 'Annexure A-1', 'With stay'), annexure('a2', 'Annexure A-2', 'Only paper')]
     const rows = [withApp(main(2, 20), 'stay'), withApp(file('a1', 1, 10), 'stay'), file('a2', 3, 30)]
     const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
-    // n21 review (Opus #9): an annexure with no application of its own inherits the main part's application (stay),
-    // so a2 now follows a1 in the stay output instead of its own output.
-    expect(outputs.map((output) => output.rows.map((row) => [row.key, row.firstPage, row.pages])))
-      .toEqual([[['main', 1, 2], ['a1', 3, 1], ['a2', 4, 3]]])
+    // An annexure with no application of its own is the main petition (MAIN_PART_KEY), never the application the
+    // main document happens to be filed with (stay): it is unassigned and goes in the petition's own output.
+    expect(outputs.map((output) => output.rows.map((row) => [row.key, row.firstPage, row.pages]))).toEqual([
+      [['main', 1, 2], ['a1', 3, 1]],
+      [['a2', 1, 3]],
+    ])
     expectExactlyOnce(outputs, rows)
     expectFresh(outputs)
   })
@@ -547,13 +552,57 @@ describe('planApplicationOutputs on one PDF per application', () => {
     const rows = [withApp(main(2, 20), 'stay'), file('a1', 1, 10)]
     const plan = planFiling(rows, annexures, split({ mainApplication: 'stay', numberStart: 5 }))
     const outputs = planApplicationOutputs(plan)
-    // n21 review (Opus #9): an unset annexure inherits the main part's application (stay), so it joins the stay output.
+    // An unset annexure has no application of its own: it is unassigned and goes with the main petition, never with
+    // the stay application the main document is filed with. The select shows Main petition for it, and so does this.
     expect(outputs.map((output) => output.rows.map((row) => [row.key, row.application, row.firstPage])))
-      .toEqual([[['main', 'stay', 1], ['a1', 'stay', 3]]])
+      .toEqual([[['main', 'stay', 1]], [['a1', 'main', 1]]])
     expect(outputs.map((output) => bookmarksOf(output))).toEqual([
-      [{ title: 'Petition file', page: 1 }, { title: 'Annexure A-1 Paper a1', page: 3 }],
+      [{ title: 'Petition file', page: 1 }],
+      [{ title: 'Annexure A-1 Paper a1', page: 1 }],
     ])
-    expect(outputs.map((output) => printedNumber(output.rows[0]!.firstPage, output.settings))).toEqual(['5'])
+    expect(outputs.map((output) => printedNumber(output.rows[0]!.firstPage, output.settings))).toEqual(['5', '5'])
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+  })
+
+  it('puts the annexure the order names first ahead of the main packet, so the file follows the index order', () => {
+    // An appeal whose ticked impugned order (a2) is assigned to an application with its own paper: the paper and a2
+    // are one packet, and the whole packet is filed before the main packet's annexures, so a2 is the first annexure.
+    const annexures = [
+      annexure('a1', 'Annexure A-1', 'First'), annexure('a2', 'Annexure A-2', 'Impugned order'),
+      annexure('a3', 'Annexure A-3', 'Third'),
+    ]
+    const rows = [
+      main(2, 20), paper('condonation_application', 1, 10),
+      withApp(file('a1', 1, 10), 'main'), withApp(file('a2', 1, 10), 'condonation_application'),
+      withApp(file('a3', 1, 10), 'main'),
+    ]
+    const plan = planFiling(rows, annexures, { ...split(), order: ['a2', 'a1', 'a3'] })
+    expect(plan.rows.map((row) => [row.key, row.kind, row.application])).toEqual([
+      ['main', 'main', 'main'],
+      ['principal:condonation_application', 'main', 'condonation_application'],
+      ['a2', 'annexure', 'condonation_application'],
+      ['a1', 'annexure', 'main'],
+      ['a3', 'annexure', 'main'],
+    ])
+    expect(plan.rows.filter((row) => row.kind === 'annexure').map((row) => row.annexureId)).toEqual(['a2', 'a1', 'a3'])
+    const outputs = planApplicationOutputs(plan)
+    expect(outputs.map((output) => output.rows.map((row) => row.key))).toEqual([
+      ['main', 'a1', 'a3'], ['principal:condonation_application', 'a2'],
+    ])
+    expectExactlyOnce(outputs, rows)
+    expectFresh(outputs)
+  })
+
+  it('gives an application whose principal paper has no annexures at all its own packet', () => {
+    const rows = [main(2, 20), paper('stay', 3, 30)]
+    const plan = planFiling(rows, [], split())
+    expect(plan.rows.map((row) => [row.key, row.application, row.firstPage]))
+      .toEqual([['main', 'main', 1], ['principal:stay', 'stay', 3]])
+    expect(plan.withoutPaper).toEqual([])
+    const outputs = planApplicationOutputs(plan)
+    expect(outputs.map((output) => [output.rows.map((row) => row.key), output.totalPages]))
+      .toEqual([[['main'], 2], [['principal:stay'], 3]])
     expectExactlyOnce(outputs, rows)
     expectFresh(outputs)
   })
