@@ -230,6 +230,8 @@ an issue for the cause.
   - In Hindi text, dates and ordinary legal words such as अस्थायी निषेधाज्ञा are no longer hidden as if they were names.
   - The words typed for a redraft are read for names too: a full name asks for a look before the send, and a single name is marked with a Hide button.
   - A date typed in a date box counts as a confirmed fact even when the same date is still waiting to be confirmed in the facts list.
+  - Finding facts and checking a citation hide unregistered names and phone or identity numbers too, and the "This is what will be sent" sheet shows exactly that text.
+  - Schools, hospitals, states and terms of court papers such as Show Cause Notice stay in clear.
   - Dates, amounts, case numbers, legal phrases and legal numbers stay in clear in those answers. A PAN is hidden only when it is written without spaces.
   - The suit number of an injunction application is hidden like a case number before the draft goes out.
 

@@ -5,7 +5,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import type { MatterBodyV1 } from '@arzi/core/matter';
-import { outgoingNamesNotInRegister, withOutgoingHidden } from './docAnswerNames';
+import { outgoingNamesNotInRegister, withOutgoingHidden, withRequestHidden } from './docAnswerNames';
 
 const DOC = 'substitution_application' as const;
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
@@ -118,4 +118,22 @@ describe('legal and institutional phrases in document-type answers', () => {
     expect(hidden.text).not.toContain('Ramesh Kumar Verma');
     expect(hidden.text).toMatch(/\[\[PARTY_\d+\]\]/);
   });
+});
+
+describe('institutions, places and terms of court papers stay in clear', () => {
+  const REGISTER = { entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] };
+  const hiddenIn = (text: string): string[] => withRequestHidden(REGISTER, null, matterOf({}),
+    { task: 'extract', maskedText: text }).entries.slice(1).map((entry) => entry.original);
+  it.each(['He visited Zentapur Vidyalaya.', 'He ran Gulmohar Textile Mill.', 'She was in Zentapur Civil Hospital.',
+    'He lived in Tamil Nadu and West Bengal.', 'The unit is in Navi Mumbai.', 'A Show Cause Notice was sent.',
+    'It went by Registered Post from the Post Office.', 'The Gram Sabha met.', 'His Aadhaar Card was lost.',
+    'He was a Junior Basic Teacher.'])('%s', (text) => {
+    expect(hiddenIn(text)).toEqual([]);
+  });
+  it.each([['She met School Principal Sunita Verma.', 'Sunita Verma'], ['He told Hotel Manager Ramesh Verma.', 'Ramesh Verma'],
+    ['Notice to Meenakshi Tandakar.', 'Meenakshi Tandakar'], ['The Branch Manager Suresh Pillai signed.', 'Suresh Pillai'],
+    ['He met Zentapur Vidyalaya Clerk Mohan Das.', 'Mohan Das']])(
+    'still hides the person in: %s', (text, name) => {
+      expect(hiddenIn(text).some((entry) => entry.includes(name)), hiddenIn(text).join('|')).toBe(true);
+    });
 });

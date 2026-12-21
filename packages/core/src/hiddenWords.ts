@@ -108,7 +108,7 @@ export const removeHiddenWord = (parties: readonly Party[], id: string): Party[]
 // ---- suggestions ---------------------------------------------------------------------------------------------
 // Words that make a phrase a place or an office. They are read in either case, so "Zentapur school" and "Zentapur
 // School" are the one suggestion.
-const PLACE_WORDS: ReadonlySet<string> = new Set(['school', 'college', 'university', 'hospital', 'bank', 'company',
+export const PLACE_WORDS: ReadonlySet<string> = new Set(['school', 'college', 'university', 'hospital', 'bank', 'company',
   'limited', 'ltd', 'corporation', 'trust', 'society', 'mill', 'factory', 'hotel', 'temple', 'branch', 'board', 'nigam',
   'vidyalaya'])
 // The small words a phrase may carry between its capitalised words and the place word, one at most ("Zentapur of

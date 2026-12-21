@@ -118,6 +118,7 @@ const walkTo = async (page: Page, name: RegExp, opts: { key?: 'Tab' | 'Shift+Tab
 
 /** One number that looks like a phone but is not one, put together from parts as the other samples are. */
 const PHONE_PARTS = ['90000', '00001'];
+const ID_PARTS = ['2345', '6789', '0123'];
 
 /** The visible text of every live region on the screen (role status or alert, or aria-live). */
 const announced = (page: Page): Promise<string[]> =>
@@ -884,7 +885,7 @@ test('a panel that is not shown is an empty hidden element, and the Brief stage 
 
 // ---- state in words, not in colour ------------------------------------------------------------------------------
 
-test('a warned number is named in words, not shown by colour', async ({ page }) => {
+test('a phone and an identity number are hidden before the send, and no line says they are not', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 860 });
   const world = await fakeWorld(page);
@@ -899,19 +900,18 @@ test('a warned number is named in words, not shown by colour', async ({ page }) 
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
   await partySheet.getByRole('button', { name: 'Close' }).click();
   await expect(partySheet).toBeHidden();
-  // A number that looks like a phone, put together from parts, is reported by kind and never repeated.
+  // Both numbers are put together from parts. The words of a warning, where one still shows, are held by the tests
+  // of MaskPreview and SendPreview.
   const phone = PHONE_PARTS.join('');
+  const idNumber = ID_PARTS.join(' ');
   await openStep(page, 'The order and the facts');
-  await page.getByLabel('Bare facts').fill(`${BARE_FACTS} The office number is ${phone}.`);
+  await page.getByLabel('Bare facts').fill(`${BARE_FACTS} The office number is ${phone}. The card number is ${idNumber}.`);
   await openTab(page, 'Preview');
-
-  const warnings = page.getByRole('list', { name: 'Warnings' });
-  await expect(warnings).toBeVisible();
-  await expect(warnings).toContainText('Phone number');
-  await expect(warnings).not.toContainText(phone);
-  // The words sit beside the colour, so the warning is clear in greyscale too.
-  const text = await warnings.innerText();
-  expect(text, 'the warning names the kind of number in words').toMatch(/Phone number: It is not masked/);
+  const masked = page.getByRole('region', { name: 'Masked text' });
+  await expect(masked).toContainText(/The office number is \[\[PARTY_\d\]\]\. The card number is \[\[PARTY_\d\]\]\./);
+  await expect(masked).not.toContainText(phone);
+  await expect(masked).not.toContainText(idNumber);
+  await expect(page.getByText(/It is not masked/)).toHaveCount(0);
   expect(world.escaped).toEqual([]);
 });
 
