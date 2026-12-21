@@ -2,9 +2,11 @@
 // The pasted text goes out only masked, the answer is grounded against that same masked text, and
 // real names come back only after every check has run.
 import type { ExtractRequest } from '@arzi/core/api';
+import type { MaskMap } from '@arzi/core/masking';
 import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunExtract } from '../contract';
 import { answersThis, hasStrangeToken } from './answerChecks';
+import { withRequestHidden } from './docAnswerNames';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
@@ -25,6 +27,16 @@ export const extractText = (matter: M.MatterBodyV1): string =>
   [matter.impugnedOrder?.text.trim() ?? '', matter.bareFacts.trim()]
     .filter((part) => part !== '')
     .join('\n\n');
+
+/**
+ * The map the extraction is masked with: the register, and every unregistered name and number in the text as the
+ * register leaves it. The confirmation sheet and the request both read it here, so the sheet shows what is sent.
+ */
+export const extractMaskMap = (matter: M.MatterBodyV1, registerMap: MaskMap,
+  maskDeep: <T>(value: T, map: MaskMap) => T): MaskMap => {
+  const maskedText = maskDeep(extractText(matter), registerMap);
+  return withRequestHidden(registerMap, null, matter, { task: 'extract', maskedText });
+};
 
 // ---- A quotation is the advocate's own words --------------------------------------------------------
 // Masking replaces a registered name with a token and copies every character outside a name as typed. So the masked
@@ -165,12 +177,14 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   const { build, client, core } = deps;
 
   // An empty register means no name can be masked, so no request is built or sent.
-  const map = core.buildMaskMapFromParties(matter.parties);
-  if (map.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
+  const registerMap = core.buildMaskMapFromParties(matter.parties);
+  if (registerMap.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
 
   const pasted = extractText(matter);
   if (pasted === '') return failed('bad_request', NOTHING_PASTED, false);
 
+  // The same map masks the body and unmasks the reply, so the advocate's own words come back whole.
+  const map = extractMaskMap(matter, registerMap, core.maskDeep);
   const maskedText = core.maskDeep(pasted, map);
 
   const request: ExtractRequest = { task: 'extract', matterId, requestId: deps.newId(), maskedText };

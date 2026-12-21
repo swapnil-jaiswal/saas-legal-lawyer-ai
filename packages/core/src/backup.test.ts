@@ -45,6 +45,14 @@ describe('backup', () => {
     expect(await decryptBackup(file, PASSWORD)).toEqual(payload)
   })
 
+  it('carries a notice sender label in docAnswers through the backup file', async () => {
+    const notice = draft('notice');
+    notice.body = { ...(notice.body as Record<string, unknown>), docTypeId: 'notice_tpa_106',
+      docAnswers: { sender_label: 'Landlord' } };
+    const file = await encryptBackup({ ...payload, drafts: [notice] }, PASSWORD, { iterations: 1000 });
+    expect(await decryptBackup(file, PASSWORD)).toEqual({ ...payload, drafts: [notice] });
+  });
+
   it('wrong password', async () => {
     const file = await encryptBackup(payload, PASSWORD, { iterations: 1000 })
     await expect(decryptBackup(file, OTHER_PASSWORD)).rejects.toMatchObject({ code: 'wrong_password' })

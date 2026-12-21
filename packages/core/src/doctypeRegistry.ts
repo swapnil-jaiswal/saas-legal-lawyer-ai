@@ -103,6 +103,8 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
       boolField(out, at(p, 'required'), section.required)
       boolField(out, at(p, 'requiresFacts'), section.requiresFacts)
       if (!Array.isArray(section.contextFrom)) out.push(fault(at(p, 'contextFrom'), 'not a list'))
+      if (section.printOnlyWithText !== undefined) boolField(out, at(p, 'printOnlyWithText'), section.printOnlyWithText)
+      if (section.blocksWhenEmpty !== undefined) boolField(out, at(p, 'blocksWhenEmpty'), section.blocksWhenEmpty)
     })
     // A second pass, so a section may draw context from one listed after it.
     sections.forEach((section, i) => {
@@ -185,6 +187,15 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
         oneOf<InterviewKey>(out, at(p, 'interviewKey'), question.interviewKey, INTERVIEW_KEYS)
       }
       if (question.kind !== undefined) oneOf<DocQuestionKind>(out, at(p, 'kind'), question.kind, QUESTION_KINDS)
+      if (question.defaultAnswer !== undefined) {
+        if (!isStr(question.defaultAnswer)) out.push(fault(at(p, 'defaultAnswer'), 'not a string'))
+        else if (question.defaultAnswer.trim() === '') out.push(fault(at(p, 'defaultAnswer'), 'empty'))
+      }
+      if (question.guidance !== undefined) {
+        if (!isStr(question.guidance)) out.push(fault(at(p, 'guidance'), 'not a string'))
+        else if (question.guidance.trim() === '') out.push(fault(at(p, 'guidance'), 'empty'))
+      }
+      if (question.required !== undefined) boolField(out, at(p, 'required'), question.required)
       if (isStr(question.key) && !questionKinds.has(question.key)) {
         questionKinds.set(question.key, question.kind === 'yes_no' ? 'yes_no' : 'text')
       }
@@ -228,6 +239,19 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
   }
 
   boolField(out, 'limitationCheck', raw.limitationCheck)
+  if (raw.titleHeading !== undefined) boolField(out, 'titleHeading', raw.titleHeading)
+  if (raw.causeTitleQuestions !== undefined) {
+    if (!isObj(raw.causeTitleQuestions)) out.push(fault('causeTitleQuestions', 'not an object'))
+    else {
+      for (const key of ['court', 'suitNumber']) {
+        const value = raw.causeTitleQuestions[key]
+        const p = at('causeTitleQuestions', key)
+        if (!isStr(value)) out.push(fault(p, 'not a string'))
+        else if (value.trim() === '') out.push(fault(p, 'empty'))
+        else if (!questionKeys.has(value)) out.push(fault(p, 'unknown question'))
+      }
+    }
+  }
 
   const numbering = raw.numbering
   if (!isObj(numbering)) out.push(fault('numbering', 'not an object'))

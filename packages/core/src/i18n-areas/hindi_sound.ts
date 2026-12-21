@@ -62,4 +62,43 @@ export const hindiSoundWords: UiCatalogue = {
   'hindi.choice.chandrabindu': { en: 'Chandrabindu', hi: 'चंद्रबिंदु' },
   'hindi.choice.nukta': { en: 'Nukta', hi: 'नुक़्ता' },
   'hindi.choice.retroflex': { en: 'Retroflex letters', hi: 'मूर्धन्य अक्षर' },
+
+  // Shusha keys (piece p8-shusha): the legacy typewriter layout many Hindi typists in UP courts use.
+  'hindi.shusha.switch.label': { en: 'Type Hindi with Shusha keys', hi: 'शुशा कीबोर्ड से हिन्दी लिखें' },
+  'hindi.shusha.switch.on': { en: 'Shusha: On', hi: 'शुशा: चालू' },
+  'hindi.shusha.switch.off': { en: 'Shusha: Off', hi: 'शुशा: बंद' },
+  'hindi.shusha.switch.hint': {
+    en: 'The Shusha typewriter key layout: the short i matra is typed before its consonant and the reph after its syllable. The draft is saved in Unicode Devanagari (Mangal).',
+    hi: 'शुशा टाइपराइटर कीबोर्ड: छोटी इ की मात्रा व्यंजन से पहले और रेफ अक्षर के बाद लिखा जाता है। मसौदा यूनिकोड देवनागरी (मंगल) में ही सुरक्षित रहता है।',
+  },
+  'hindi.shusha.switch.shortcut': {
+    en: 'Press Alt and J to turn it on or off.',
+    hi: 'इसे चालू या बंद करने के लिए Alt और J दबाएँ।',
+  },
+  'hindi.shusha.switch.convert': {
+    en: 'Convert the pasted text with Shusha keys',
+    hi: 'चिपकाया हुआ पाठ शुशा कीबोर्ड से देवनागरी में बदलें',
+  },
+  'hindi.shusha.help.open': { en: 'Shusha key chart', hi: 'शुशा कीबोर्ड तालिका' },
+  'hindi.shusha.help.close': { en: 'Close the Shusha key chart', hi: 'शुशा कीबोर्ड तालिका बंद करें' },
+  'hindi.shusha.help.typed': { en: 'You type', hi: 'आप लिखते हैं' },
+  'hindi.shusha.help.result': { en: 'It gives', hi: 'यह बनता है' },
+  'hindi.shusha.help.sources': { en: 'Where the key mapping comes from', hi: 'कीबोर्ड मैपिंग के स्रोत' },
+  'hindi.shusha.help.rules': { en: 'Comma and full stop rules', hi: 'कॉमा और पूर्ण विराम के नियम' },
+  'hindi.shusha.help.rule.comma': {
+    en: 'A comma after a letter that takes a nukta (k, K, ga, ja, D, Z, f) adds the nukta; anywhere else it types a plain comma.',
+    hi: 'क, ख, ग, ज, ड, ढ या फ के बाद कॉमा दबाने पर नुक़्ता लगता है; कहीं और यह साधारण कॉमा लिखता है।',
+  },
+  'hindi.shusha.help.rule.comma_again': {
+    en: 'A second comma straight after that nukta removes the nukta and leaves the plain letter followed by a plain comma (ek,, ends with the letter and a comma).',
+    hi: 'उस नुक़्ते के तुरंत बाद दूसरा कॉमा दबाने पर नुक़्ता हट जाता है और साधारण अक्षर के बाद साधारण कॉमा लिखा जाता है (ek,, से एक, बनता है)।',
+  },
+  'hindi.shusha.help.rule.fullstop': {
+    en: 'A full stop after a letter becomes a danda; after a digit or anywhere else it stays a plain full stop (1.5 and 1.).',
+    hi: 'किसी अक्षर के बाद फुल स्टॉप दंड । बन जाता है; किसी अंक के बाद या कहीं और वह साधारण फुल स्टॉप (.) ही रहता है (1.5 और 1.)।',
+  },
+  'hindi.shusha.help.rule.fullstop_again': {
+    en: 'A second full stop straight after a freshly typed danda replaces it with a plain full stop.',
+    hi: 'नए लिखे दंड के तुरंत बाद दूसरा फुल स्टॉप दबाने पर वह साधारण फुल स्टॉप (.) से बदल जाता है।',
+  },
 }

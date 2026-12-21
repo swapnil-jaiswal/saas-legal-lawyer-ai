@@ -51,7 +51,7 @@ export const STAY_TITLE_PLACEHOLDERS: readonly StayTitlePlaceholder[] = [
   { token: '{{respondents}}', name: 'respondents', descriptionKey: 'stay_title.ph_respondents' },
 ]
 
-const PLACEHOLDER_TOKEN = /\{\{[a-z_]+\}\}/g
+const PLACEHOLDER_TOKEN = /\{\{\s*[a-z_]+\s*\}\}/g
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -128,7 +128,8 @@ export const unknownStayTitlePlaceholders = (lines: readonly string[]): string[]
   const found: string[] = []
   for (const line of lines) {
     for (const token of line.match(PLACEHOLDER_TOKEN) ?? []) {
-      if (!KNOWN_TOKENS.has(token) && !found.includes(token)) found.push(token)
+      const canonical = token.replace(/^\{\{\s*/, '{{').replace(/\s*\}\}$/, '}}')
+      if (!KNOWN_TOKENS.has(canonical) && !found.includes(token)) found.push(token)
     }
   }
   return found

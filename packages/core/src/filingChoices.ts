@@ -2,6 +2,7 @@
 // download gate cannot read them differently. Pure: no I/O, no clock, no DOM.
 import type { CaseDetails, EarlierPetitionChoice, MatterBodyV1, Party } from './matter';
 import { realParties } from './hiddenWords';
+import { hasVisibleText } from './visibleText';
 
 // Register order, as every reader uses it (printedTexts.byRegisterOrder). Written out here so printedTexts can import
 // this file without a cycle.
@@ -37,8 +38,8 @@ export type EarlierPetitionStatement = 'unset' | 'conflict' | EarlierPetitionCho
 export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatement => {
   const choice = earlierPetitionChoice(m);
   if (choice === null) return 'unset';
-  const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable && given.answer.trim() !== '');
-  const recorded = (m.earlierProceedingRefs ?? []).some((ref) => ref.trim() !== '') || answered;
+  const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable && hasVisibleText(given.answer));
+  const recorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref)) || answered;
   return (choice === 'filed') === recorded ? choice : 'conflict';
 };
 
@@ -49,7 +50,7 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
 export const earlierPetitionRefsPrinted = (m: MatterBodyV1): readonly string[] => {
   const statement = earlierPetitionStatement(m);
   if (statement !== 'filed' && statement !== 'unset') return [];
-  return (m.earlierProceedingRefs ?? []).filter((ref) => ref.trim() !== '');
+  return (m.earlierProceedingRefs ?? []).filter((ref) => hasVisibleText(ref));
 };
 
 // The written answer about an earlier petition prints only where the advocate declared one. With no choice made it is a

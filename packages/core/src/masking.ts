@@ -218,6 +218,7 @@ interface Matcher {
   regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
+  exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
 }
 
 // A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
@@ -348,11 +349,13 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const hidden: (HiddenPattern & { key: string; weight: number })[] = [];
   const hiddenKeys = new Map<string, string>();
   const altTokens = new Map<string, string>();
+  const exact = new Map<string, string>();
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
     if (key === '') continue;
+    if (!exact.has(original)) exact.set(original, entry.token);
     if (seen.has(key)) {
       if (entry.hidden !== true && byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
       continue;
@@ -388,7 +391,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
-  return { regex, byKey, hidden, hiddenKeys, alt };
+  return { regex, byKey, hidden, hiddenKeys, alt, exact };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -399,6 +402,8 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
   const tail = POSSESSIVE_TAIL.test(raw) ? raw.slice(-2) : '';
   const body = tail === '' ? raw : raw.slice(0, -2);
   const whole = keyOf(body);
+  const exactToken = matcher.exact.get(collapse(body));
+  if (exactToken !== undefined) return { token: exactToken, key: whole, body, tail };
   const direct = matcher.byKey.get(whole);
   if (direct !== undefined) return { token: direct, key: whole, body, tail };
   for (let cut = body.length - 1; cut > 0; cut -= 1) {
@@ -616,7 +621,7 @@ const replaceNames = (text: string, matcher: Matcher,
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || meets(from, to)) continue;
         taken.fill(1, from, to);
-        laid.push({ from, to, token: matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
+        laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
     }
     if (laid.length > 0) {
@@ -1280,20 +1285,25 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
   return { masked, spans, unmaskedHits: findUnmasked(masked, map), warnings: numberWarnings(masked, map) };
 }
 
-// A number a statute, a section list, a date or an amount names is no telephone. Only the words just before the
-// number are read, and a phone word ("phone", "call", "mobile") wins over a legal one, so a real number beside prose
-// is still hidden while a section list, an amount in rupees, a paise sum or a date-plus-diary-number stay in clear.
+// A number a statute, a case reference, a section list, a date or an amount names is no telephone. Only the words
+// just before the number are read, and a legal or case-reference cue ("Section", "Case No.", "Diary No.") is tested
+// before a bare phone cue, while an explicit phone cue ("phone", "call", "mobile") still hides a number after it, so
+// a section list, case number, amount in rupees, paise sum or date-plus-diary-number stay in clear.
 const PHONE_CUE = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|call|dial|number|no\.?|ph\.?)\s*[:#=.-]?\s*(?:at\s+|on\s+|is\s+)?$/iu;
-const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
-const AMOUNT_CUE = /(?:₹|\b(?:inr|rs\.?|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|paid|payable|drawn|cheque|check)\s*(?:of\s+|for\s+|is\s+)?)$/iu;
-const DATE_TEXT = /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/u;
+const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
+const AMOUNT_CUE = /(?:₹\s*|\b(?:inr|rs|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|payable|drawn|cheque|check)\b\.?\s*(?:of\s+|for\s+|is\s+)?)$/iu;
+// A date stands on its own: a dotted mobile's inner groups ("76.54.32") are no date, and a date written before a
+// dotted group ("98.76.54.32") is part of a longer dotted number.
+const DATE_TEXT = /(?<![\d./-])(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\b(?![./-]\d)/u;
 const legalNumberAt = (text: string, at: number, match: string): boolean => {
   const before = text.slice(Math.max(0, at - 40), at);
+  if (LEGAL_NUMBER_CUE.test(before)) return true;
   if (PHONE_CUE.test(before)) return false;
-  if (AMOUNT_CUE.test(before) || LEGAL_NUMBER_CUE.test(before)) return true;
+  if (AMOUNT_CUE.test(before)) return true;
   if (DATE_TEXT.test(match)) return true;
-  // A sum written with paise: "60000000.00" is ten digits across a decimal point, never a telephone.
-  if (/\.\d{2}$/u.test(match)) return true;
+  // A sum written with paise: "60000000.00" is ten digits across one decimal point, never a telephone. A dotted
+  // mobile ("98.76.54.32.10") has more than one dot and is no such sum.
+  if (/^\d+\.\d{2}$/u.test(match)) return true;
   // A list of sections or dates joined by slashes: every group is one or two digits ("65/66/67/72/79").
   if (match.includes('/')) {
     const groups = match.split('/').map((part) => part.replace(/\D/gu, '')).filter((part) => part !== '');
@@ -1307,8 +1317,9 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gu;
 const MIXED_PHONE = new RegExp(
   '(?<![\\d\\p{L}+])(?:(?:\\+|00)?91[ .()[\\]-]{0,3}(?:\\(?0\\)?[ .()[\\]-]{0,3})?|\\(?0\\)?[ .()[\\]-]{0,3})?'
   + '\\d(?:[ .()[\\]-]{0,3}\\d){9}(?![\\d\\p{L}])', 'gu');
-// An Indian PAN: five letters, four digits and one letter, any case, with optional spaces or dashes between groups.
-const PAN_LIKE = /(?<![\p{L}\d])[A-Za-z]{5}[ .-]?\d{4}[ .-]?[A-Za-z](?![\p{L}\d])/gu;
+// An Indian PAN: exactly five letters, four digits and one letter, any case, as one unbroken token (real PANs carry
+// no spaces; spaced words and years are legal text, not a PAN).
+const PAN_LIKE = /(?<![\p{L}\d])[A-Za-z]{5}\d{4}[A-Za-z](?![\p{L}\d])/gu;
 const plainNumbers = (text: string): string => plainSeparators(text).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
 
 interface PersonalRun { raw: string; digits: string | null; start: number }
@@ -1452,6 +1463,23 @@ const LOWER_COMMON: ReadonlySet<string> = new Set([
   'tomorrow', 'yesterday', 'amount', 'paid', 'payable', 'claim', 'prayer', 'relief', 'dated', 'present', 'placed',
   'made', 'given', 'taken', 'filed', 'pending', 'allowed', 'dismissed', 'rejected', 'submitted', 'recorded',
   'stated', 'hereinafter', 'aforesaid', 'aforementioned', 'com', 'org', 'net', 'in', 'www', 'http', 'https',
+  // Ordinary legal Latin and the words of a sum written out in words: no person's name.
+  'without', 'prejudice', 'ex', 'parte', 'prima', 'facie', 'de', 'facto', 'jure', 'quo', 'warranto', 'mandamus',
+  'certiorari', 'habeas', 'corpus', 'ultra', 'vires', 'res', 'judicata', 'sub', 'judice', 'inter', 'alia', 'suo',
+  'motu', 'amicus', 'curiae', 'caveat', 'pendente', 'lite', 'ante', 'nemo', 'debet', 'audi', 'alteram', 'partem',
+  'volenti', 'injuria', 'ab', 'initio', 'ad', 'hoc', 'bona', 'fide', 'mala', 'sine', 'die', 'pro', 'se', 'ipso',
+  'onus', 'probandi', 'locus', 'standi', 'quantum', 'meruit', 'rupees', 'rupee', 'lakh', 'lakhs', 'lac', 'lacs',
+  'crore', 'crores', 'thousand', 'thousands', 'hundred', 'hundreds', 'paise', 'paisa', 'million', 'millions',
+  'billion', 'billions', 'dollar', 'dollars', 'only', 'half', 'quarter', 'point', 'decimal',
+]);
+// A sum written in words: every word is a currency or a number word ("rupees fifty thousand").
+const AMOUNT_IN_WORDS: ReadonlySet<string> = new Set([
+  'rupee', 'rupees', 'rs', 'inr', 'lakh', 'lakhs', 'lac', 'lacs', 'crore', 'crores', 'thousand', 'thousands',
+  'hundred', 'hundreds', 'million', 'millions', 'billion', 'billions', 'trillion', 'paise', 'paisa', 'only',
+  'half', 'quarter', 'point', 'decimal', 'and', 'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
+  'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
+  'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety', 'hundred', 'sum',
+  'amount', 'dollar', 'dollars', 'cent', 'cents',
 ]);
 const NAME_START_ACTION = /^(signed|executed|verified|deposed|affirmed|aged|holder|owner|driver|deceased|widow|resident|residing)\b/u;
 const leadingName = (text: string): string => {
@@ -1470,6 +1498,7 @@ const lowerNameRuns = (text: string): string[] => {
     const words = candidate.split(' ');
     if (words.length < 2 || words.length > 4) return;
     if (words.some((word) => word.length < 2 || LOWER_COMMON.has(word))) return;
+    if (words.every((word) => AMOUNT_IN_WORDS.has(word))) return;
     if (words.reduce((sum, word) => sum + word.length, 0) < 6) return;
     if (!found.includes(candidate)) found.push(candidate);
   };

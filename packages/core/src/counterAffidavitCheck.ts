@@ -1,0 +1,149 @@
+// The counter affidavit numbers its preliminary submissions and para-wise reply in one continuous run, so an older
+// typed verification can name paragraph numbers that no longer match the file. This reader warns, never blocks,
+// and never changes the typed text. It reads Latin and Devanagari digits, the usual paragraph words and the
+// ranges written with "to", "-" and "and". When it cannot be sure that a number belongs to a paragraph of this
+// document, it says nothing.
+import type { MatterBodyV1 } from './matter';
+import type { CourtTemplateV1 } from './courtFormat';
+import { paragraphLabels } from './paragraphLabels';
+import { revisionInForce } from './sections';
+import { asRead, asciiDigits } from './printedTexts';
+import { hasVisibleText } from './visibleText';
+
+const PRELIMINARY = 'preliminary_submissions';
+const PARA_WISE = 'para_wise_reply';
+const VERIFICATION = 'verification';
+const PRELIMINARY_TITLE = 'Preliminary submissions';
+const PARA_WISE_TITLE = 'Para-wise reply to the writ petition';
+
+const KEYWORD = /(?:paragraphs?|paras?\.?|पैराग्रा(?:फ[\u093C]?|\u095E)|पैरा(?:-?वार)?|अनुच्छेद(?:ों)?)(?![a-z])/gi;
+const NUMBER_AT = /^(\d{1,9})(?!\d)/;
+const RANGE_SEP = /^\s*(?:to|से|–|—|-)\s*/i;
+const LIST_SEP = /^\s*(?:,\s*(?:(?:and|&|और)\s+)?|;|and|&|और)\s*/i;
+const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक)?\s*/i;
+// A number of an Act, rule, order, section, annexure or another pleading is not a paragraph number of this document.
+const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}?\s+)?(?:act|code|rules?|orders?|sections?|articles?|schedule|annexures?|notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|judgments?|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस)(?![a-z])/i;
+const OTHER_DOCUMENT_BEFORE = /(?:\b(?:notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|orders?|judgments?)\b|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
+const DATE_THING = /^\s*(?:dated|on|w\.e\.f\.?|अंकित|दिनांक)\b/i;
+const PRELIMINARY_AFTER = /^\s*(?:of|in|from)\s+(?:the\s+)?(?:preliminary\s+submissions?|प्रारंभिक\s+(?:बातें|बातों|प्रस्तुतियाँ|प्रस्तुतियों|प्रस्तुति))\b/i;
+const PARAWISE_AFTER = /^\s*(?:of|in|from)\s+(?:the\s+)?(?:para[\s-]?wise(?:\s+reply)?|parawise\s+reply|reply|पैरा[\s-]?वार\s+(?:उत्तर|जवाब))\b/i;
+const PRELIMINARY_BEFORE = /(?:preliminary\s+submissions?|प्रारंभिक\s+(?:बातें|बातों|प्रस्तुतियाँ|प्रस्तुतियों|प्रस्तुति))\s*(?:के|का|की|में|से)?\s*[:,:-]?\s*$/i;
+const PARAWISE_BEFORE = /(?:para[\s-]?wise(?:\s+reply)?|पैरा[\s-]?वार\s+(?:उत्तर|जवाब))\s*(?:के|का|की|में|से)?\s*[:,:-]?\s*$/i;
+
+interface Span { readonly lo: number; readonly hi: number }
+
+// The numbers the file prints for the non-blank paragraphs of a section, in order.
+const printedNumbers = (m: MatterBodyV1, key: string, labels: ReadonlyMap<string, string>): number[] => {
+  const revision = revisionInForce(m.sections[key]);
+  if (revision === null) return [];
+  const out: number[] = [];
+  for (const paragraph of revision.paragraphs) {
+    if (!hasVisibleText(paragraph.text)) continue;
+    const label = labels.get(paragraph.id);
+    if (label === undefined) continue;
+    const value = Number(asciiDigits(label));
+    if (Number.isSafeInteger(value) && value > 0) out.push(value);
+  }
+  return out;
+};
+
+// A contiguous run covers [lo, hi] when every number in it is printed.
+const covers = (numbers: readonly number[], span: Span): boolean => {
+  if (numbers.length === 0) return false;
+  const set = new Set(numbers);
+  return set.has(span.lo) && set.has(span.hi)
+    && [...set].filter((value) => value >= span.lo && value <= span.hi).length === span.hi - span.lo + 1;
+};
+
+const rangeText = (numbers: readonly number[]): string => {
+  if (numbers.length === 0) return 'none';
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  let at = 0;
+  while (at < sorted.length) {
+    let end = at;
+    while (end + 1 < sorted.length && sorted[end + 1] === (sorted[end] ?? 0) + 1) end += 1;
+    const from = sorted[at]!;
+    const to = sorted[end]!;
+    parts.push(from === to ? String(from) : `${String(from)}-${String(to)}`);
+    at = end + 1;
+  }
+  return parts.join(', ');
+};
+
+// One mention after a paragraph word: its numbers and, where the text says so, the part they name.
+interface Mention { readonly spans: readonly Span[]; readonly part: string | null }
+
+const parseAfter = (rest: string, before: string): Mention | null => {
+  let cursor = SKIP_WORDS.exec(rest)?.[0].length ?? 0;
+  const spans: Span[] = [];
+  let part: string | null = null;
+  for (let guard = 0; guard < 64; guard += 1) {
+    const found = NUMBER_AT.exec(rest.slice(cursor));
+    if (found === null) break;
+    const first = Number(found[1]);
+    if (!Number.isSafeInteger(first) || first < 1) break;
+    cursor += found[0].length;
+    let span: Span = { lo: first, hi: first };
+    const range = RANGE_SEP.exec(rest.slice(cursor));
+    if (range !== null) {
+      const second = NUMBER_AT.exec(rest.slice(cursor + range[0].length));
+      if (second !== null) {
+        const other = Number(second[1]);
+        if (Number.isSafeInteger(other) && other >= 1) {
+          span = { lo: Math.min(first, other), hi: Math.max(first, other) };
+          cursor += range[0].length + second[0].length;
+        }
+      }
+    }
+    spans.push(span);
+    const sep = LIST_SEP.exec(rest.slice(cursor));
+    if (sep === null) break;
+    const next = NUMBER_AT.exec(rest.slice(cursor + sep[0].length));
+    if (next === null) break;
+    cursor += sep[0].length;
+  }
+  if (spans.length === 0) return null;
+  const after = rest.slice(cursor, cursor + 120);
+  if (OTHER_THING.test(after) || OTHER_DOCUMENT_BEFORE.test(before) || DATE_THING.test(after)) return null;
+  if (PARAWISE_AFTER.test(after) || PARAWISE_BEFORE.test(before)) part = PARA_WISE;
+  else if (PRELIMINARY_AFTER.test(after) || PRELIMINARY_BEFORE.test(before)) part = PRELIMINARY;
+  return { spans, part };
+};
+
+/**
+ * Warning detail lines when the typed verification of a counter affidavit names a paragraph number or range that
+ * does not exist in the document as it now prints, or a number of the para-wise reply outside that part's present
+ * numbers. Empty for every other document and when unsure.
+ */
+export const counterAffidavitVerificationWarnings = (
+  m: MatterBodyV1,
+  document: string,
+  template: CourtTemplateV1 | null,
+): string[] => {
+  if (document !== 'counter_affidavit') return [];
+  const verification = revisionInForce(m.sections[VERIFICATION]);
+  if (verification === null) return [];
+  const text = verification.paragraphs.map((paragraph) => paragraph.text).filter(hasVisibleText).join('\n');
+  if (text === '') return [];
+  const labels = paragraphLabels(m, 'counter_affidavit', template?.numbering);
+  const preliminary = printedNumbers(m, PRELIMINARY, labels);
+  const paraWise = printedNumbers(m, PARA_WISE, labels);
+  const own = printedNumbers(m, VERIFICATION, labels);
+  const all = [...new Set([...preliminary, ...paraWise, ...own])];
+  const working = asciiDigits(asRead(text));
+  let stale = false;
+  KEYWORD.lastIndex = 0;
+  for (let match = KEYWORD.exec(working); match !== null; match = KEYWORD.exec(working)) {
+    const before = working.slice(Math.max(0, match.index - 60), match.index);
+    const mention = parseAfter(working.slice(match.index + match[0].length, match.index + match[0].length + 500), before);
+    if (mention === null) continue;
+    const allowed = mention.part === PARA_WISE ? paraWise : mention.part === PRELIMINARY ? preliminary : all;
+    if (mention.spans.some((span) => !covers(allowed, span))) { stale = true; break; }
+  }
+  if (!stale) return [];
+  return [
+    `${PRELIMINARY_TITLE}: ${rangeText(preliminary)}`,
+    `${PARA_WISE_TITLE}: ${rangeText(paraWise)}`,
+  ];
+};

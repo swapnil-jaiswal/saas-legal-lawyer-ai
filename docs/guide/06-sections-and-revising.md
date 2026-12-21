@@ -51,6 +51,8 @@ Press a button that drafts or revises and the app first shows "What will be sent
 
 The body is shown as it is. Press "Confirm and send" to send it, or "Cancel" to drop it. If the matter changed while the preview sat there, the app says so and offers "Make the preview again".
 
+The sheet also marks single words in document answers and confirmed facts that may be names, each with a "Hide" button. Read [the parties and the hidden names](04-parties-and-hidden-names.md) for these marks. They are a help only and can miss a name, so read the text before you send it.
+
 ## A section you cannot draft
 
 If the request fails, the words are not lost and the section is as it was. A line at the top says what happened.

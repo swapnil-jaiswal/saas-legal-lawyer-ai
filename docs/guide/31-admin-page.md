@@ -62,7 +62,7 @@ The page shows a line for each service that has reached 50, 75, 90 or 100 percen
 
 Below 50 percent there is no line. The percent is rounded down, so 89.9 percent reads as 89 percent and not as 90 percent.
 
-For Drafting and Indian Kanoon the line names the service, the percent, and then the words "of this month's limit", followed by the amount used and the amount allowed. For example, the line starts "Drafting has used 76% of this month's limit".
+For Drafting and Indian Kanoon the line names the service, the percent, and then the words "of this month's limit", followed by the amount used and the amount allowed. For example, at 76 percent the line for Drafting starts by saying that Drafting has used 76% "of this month's limit".
 
 At 100 percent or more the line says "has reached this month's limit", followed by the two amounts.
 

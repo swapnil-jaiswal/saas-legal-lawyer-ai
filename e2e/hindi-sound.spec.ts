@@ -167,7 +167,7 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   await expect(facts).toHaveValue(/aadesh $/)
   // Final design check, item 6: in the Brief the help folds behind "How it works".
   await page.getByRole('button', { name: 'How it works' }).click();
-  await page.getByRole('button', { name: 'Convert the pasted text' }).click();
+  await page.getByRole('button', { name: 'Convert the pasted text', exact: true }).click();
   await expect(facts).toHaveValue(/आदेश $/)
 
   // 7. Alt and H turns the switch off, and the next word stays in English letters.

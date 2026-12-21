@@ -159,6 +159,15 @@ describe('the export gate of another document type', () => {
   const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
     const filedUnder: Pick<MatterBodyV1, 'interview'> = { interview: [{ key: 'filed_under',
       answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }] }
+    // Decision (injunction-app-2): the three Order XXXIX conditions block when empty, and the court and suit number
+    // are required answers, so a clean injunction matter carries its sections and those two answers.
+    if (definition.id === 'injunction_application') {
+      const sections = Object.fromEntries(definition.sections.map((one) => [one.key,
+        sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
+      return { ...emptyMatter(), docTypeId: definition.id, sections,
+        docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
+          suit_number: 'Original Suit No. 17 of 2031' } }
+    }
     return suggestedAnnexuresFor(definition.id).length === 0 ? { ...emptyMatter(), ...filedUnder }
       : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...filedUnder,
         annexures: [{ id: 'made-up-1', label: 'A-1', description: 'Invented copy of the decision', date: null,
@@ -195,8 +204,9 @@ describe('the export gate of another document type', () => {
     for (const definition of ALL_DEFINITIONS) {
       const g = gate({ matter: gateMatter(definition), documentId: definition.id })
       expect(g.canExport, definition.id).toBe(true)
-      expect(g.items.find((i) => i.id === 'sections_missing')?.detail, definition.id)
-        .toEqual(requiredSectionsOf(definition))
+      // A clean injunction matter has all its sections written, so none is reported missing.
+      const missing = definition.id === 'injunction_application' ? [] : requiredSectionsOf(definition)
+      expect(g.items.find((i) => i.id === 'sections_missing')?.detail, definition.id).toEqual(missing)
     }
   })
 
