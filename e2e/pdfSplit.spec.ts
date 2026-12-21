@@ -49,7 +49,7 @@ test('One PDF per application makes separate files and the digital-signature not
   await expect(panel.getByLabel('One PDF per application')).toBeChecked();
   await expectNoHorizontalScroll(page, 1280, 'PDF split');
 
-  // The paper and the two invented annexures: the first stays in the petition, the second is in the stay application.
+  // The paper and the two invented annexures: the first stays in the petition, the second names the stay application.
   const paper = panel.getByLabel('The finished Word file, saved as PDF');
   await paper.setInputFiles({ name: 'matter.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['alphaone', 'alphatwo']) });
   const boxes = panel.getByLabel(/^The file of /);
@@ -71,10 +71,14 @@ test('One PDF per application makes separate files and the digital-signature not
     });
   });
   await make.click();
-  await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(2);
-  await expect.poll(() => downloads.map((item) => item.pages), { timeout: 30_000 }).toEqual([3, 1]);
-  expect(downloads.map((item) => item.name)).toEqual(['invented-split-filing-1.pdf', 'invented-split-filing-2.pdf']);
+  // n21 review (Opus #9 / Sol #12): the panel holds one principal paper, so an application with no document of its
+  // own never becomes a packet of annexures alone. The stay annexure goes with the main petition (4 pages) and the
+  // panel names the annexure that has no application document.
+  await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(1);
+  await expect.poll(() => downloads.map((item) => item.pages), { timeout: 30_000 }).toEqual([4]);
+  expect(downloads.map((item) => item.name)).toEqual(['invented-split-filing-1.pdf']);
   await expect(panel.getByText(NOTICE)).toBeVisible();
+  await expect(panel.getByRole('alert').filter({ hasText: 'have no application of their own' })).toBeVisible();
   expect(world.sent).toEqual([]);
   expect(world.escaped).toEqual([]);
 });

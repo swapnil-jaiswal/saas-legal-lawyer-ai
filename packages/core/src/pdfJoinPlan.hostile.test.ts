@@ -3,7 +3,7 @@
 // invents a value the advocate did not enter.
 import { describe, expect, it } from 'vitest'
 import type { Annexure, MatterBodyV1 } from '@arzi/core/matter'
-import type { FilingRowInput, FilingSettings, PlanRow } from '@arzi/core/pdfJoinFormat'
+import type { FilingPlan, FilingRowInput, FilingSettings, PlanRow } from '@arzi/core/pdfJoinFormat'
 import { DRAFT_FILING_KEY } from '@arzi/core/pdfJoinFormat'
 import {
   bookmarksOf, moveFilingPart, parseFilingSettings, planApplicationOutputs, planFiling, printedNumber,
@@ -403,6 +403,18 @@ describe('planApplicationOutputs on one PDF per application', () => {
     ({ ...DEFAULTS, oneFile: false, onePerApplication: true, ...over })
   const withApp = (row: FilingRowInput, application: unknown): FilingRowInput =>
     ({ ...row, application } as unknown as FilingRowInput)
+  // n21 review (Opus #9 / Sol #12): planFiling holds one principal paper, so it never makes a packet of annexures alone;
+  // every annexure of a one-document filing lands with that document. planApplicationOutputs still has to split a plan
+  // that carries several application documents (separate principal-paper slots), so these tests feed it the plan
+  // planFiling made with each row's application put back as the input named it.
+  const asGroups = (plan: FilingPlan, rows: readonly FilingRowInput[]): FilingPlan => ({
+    ...plan,
+    rows: plan.rows.map((row) => {
+      const input = rows.find((candidate) => candidate.key === row.key)
+      const named = typeof input?.application === 'string' ? input.application.trim() : ''
+      return { ...row, application: named !== '' ? named : row.application }
+    }),
+  })
   const keysAcross = (outputs: readonly { rows: readonly PlanRow[] }[]): string[] =>
     outputs.flatMap((output) => output.rows.map((row) => row.key))
   const expectFresh = (outputs: readonly { rows: readonly PlanRow[]; settings: FilingSettings }[]): void => {
@@ -439,7 +451,12 @@ describe('planApplicationOutputs on one PDF per application', () => {
   it('gives outputs for a filing with only annexures and no main document', () => {
     const annexures = [annexure('a1', 'Annexure A-1', 'First'), annexure('a2', 'Annexure A-2', 'Second')]
     const rows = [withApp(file('a1', 2, 20), 'stay'), withApp(file('a2', 1, 10), 'main')]
-    const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    const plan = planFiling(rows, annexures, split())
+    // Opus #9: with no application document at all, both annexures go to the main PDF and are listed as unassigned.
+    expect(planApplicationOutputs(plan).map((output) => output.rows.map((row) => [row.key, row.firstPage, row.application])))
+      .toEqual([[['a1', 1, 'main'], ['a2', 3, 'main']]])
+    expect(plan.unassigned).toEqual(['a1'])
+    const outputs = planApplicationOutputs(asGroups(plan, rows))
     expect(outputs.map((output) => output.rows.map((row) => [row.key, row.firstPage, row.application])))
       .toEqual([[['a1', 1, 'stay']], [['a2', 1, 'main']]])
     expectExactlyOnce(outputs, rows)
@@ -455,7 +472,7 @@ describe('planApplicationOutputs on one PDF per application', () => {
       withApp(main(1, 10), '   '), withApp(file('a1', 1, 10), ' stay '),
       withApp(file('a2', 1, 10), 'future_application'), withApp(file('a3', 1, 10), 7),
     ]
-    const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    const outputs = planApplicationOutputs(asGroups(planFiling(rows, annexures, split()), rows))
     expect(outputs.map((output) => output.rows.map((row) => [row.key, row.application])))
       .toEqual([[['main', 'main'], ['a3', 'main']], [['a1', 'stay']], [['a2', 'future_application']]])
     const flattened = keysAcross(outputs)
@@ -480,7 +497,7 @@ describe('planApplicationOutputs on one PDF per application', () => {
     const many = Array.from({ length: 40 }, (_, at) =>
       annexure(`a${at + 1}`, `Annexure ${at + 1}`, `Paper ${at + 1}`))
     const rows = [main(1, 10), ...many.map((entry, at) => withApp(file(entry.id, 1, 10), `app${at + 1}`))]
-    const plan = planFiling(rows, many, split())
+    const plan = asGroups(planFiling(rows, many, split()), rows)
     const outputs = planApplicationOutputs(plan)
     expect(outputs).toHaveLength(41)
     expect(outputs.map((output) => output.rows[0]!.application))
@@ -516,13 +533,13 @@ describe('planApplicationOutputs on one PDF per application', () => {
       main(1, 10), withApp({ ...file('निवेदन', 1, 10), title: '📄 निवेदन.pdf' }, 'निवेदन'),
       withApp({ ...file('📌', 2, 20), title: 'हस्तक्षेप 🧾.pdf' }, 'हस्तक्षेप'),
     ]
-    const outputs = planApplicationOutputs(planFiling(rows, annexures, split()))
+    const outputs = planApplicationOutputs(asGroups(planFiling(rows, annexures, split()), rows))
     expect(outputs.map((output) => output.rows.map((row) => row.key))).toEqual([['main'], ['निवेदन'], ['📌']])
     expect(bookmarksOf(outputs[1]!)).toEqual([{ title: 'अनुलग्नक क 📄 निवेदन.pdf', page: 1 }])
     expect(bookmarksOf(outputs[2]!)).toEqual([{ title: 'अनुलग्नक ख हस्तक्षेप 🧾.pdf', page: 1 }])
     expectExactlyOnce(outputs, rows)
     expectFresh(outputs)
-    expect(planApplicationOutputs(planFiling(rows, annexures, split()))).toEqual(outputs)
+    expect(planApplicationOutputs(asGroups(planFiling(rows, annexures, split()), rows))).toEqual(outputs)
   })
 
   it('files the stay export document first and keeps an unset annexure in the main petition', () => {
