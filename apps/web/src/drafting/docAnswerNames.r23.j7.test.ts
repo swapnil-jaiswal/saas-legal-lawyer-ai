@@ -72,6 +72,28 @@ describe('R23 j7: the forum-phrase exception never discloses a titled or private
   });
 });
 
+describe('R23 j8: a name before a trimmed forum suffix stays hidden in every final JSON path', () => {
+  it.each([
+    ['Justice Will West Family Court heard the matter.',
+      /^Justice \[\[PARTY_\d+\]\] Family Court heard the matter\.$/, ['Will', 'West']],
+    ['Judge Kelvar Sales Tribunal heard the matter.',
+      /^Judge \[\[PARTY_\d+\]\] Tribunal heard the matter\.$/, ['Kelvar', 'Sales']],
+    ['Judge Orvek Quillon Family Court heard it.',
+      /^Judge \[\[PARTY_\d+\]\] Family Court heard it\.$/, ['Orvek', 'Quillon']],
+    ['Justice Mira Hope High Court heard it.',
+      /^Justice \[\[PARTY_\d+\]\] High Court heard it\.$/, ['Mira', 'Hope']],
+  ])('masks the name in %s in the answer, the request JSON and the revise current paragraph', (text, expected, hidden) => {
+    const doc = docSent(text);
+    expect(doc.answer).toMatch(expected);
+    expect(doc.json).toContain(doc.answer);
+    for (const word of hidden) expect(doc.json).not.toContain(word);
+    const rev = revisionSent(text);
+    expect(rev.instruction).toMatch(expected);
+    expect(rev.json).toContain(rev.instruction);
+    for (const word of hidden) expect(rev.json).not.toContain(word);
+  });
+});
+
 describe('R23 j7 must stay readable', () => {
   it.each([
     'Judge Family Court Agra heard the matter.',

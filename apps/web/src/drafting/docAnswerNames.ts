@@ -290,8 +290,10 @@ const designationWordAt = (words: readonly string[], index: number): boolean => 
   const word = words[index] ?? '';
   if (!FORUM_DESIGNATION_WORDS.has(word)) return false;
   // "Small" is a designation only in the phrase "Small Causes" / "Small Cause"; alone before a forum head it may be a
-  // surname ("Justice Small High Court").
+  // surname ("Justice Small High Court"). "Sales" is a designation only before "Tax" ("Sales Tax Tribunal"); alone it
+  // may be a surname ("Judge Kelvar Sales Tribunal"), so it stays inside the masked name.
   if (word === 'small') return words[index + 1] === 'cause' || words[index + 1] === 'causes';
+  if (word === 'sales') return words[index + 1] === 'tax';
   return true;
 };
 const isForumPhraseWords = (words: readonly string[]): boolean => {
@@ -360,7 +362,10 @@ const titleSingleNames = (text: string): string[] => {
       || (STATUTE_FORUM_WORDS.has(partKey) && !LEGAL_WORDS.has(partKey) && !PAPER_WORDS.has(partKey)
         && !ORGANISATION_WORDS.has(partKey)));
     const allNew = partsKeys.every((partKey, index) => !knownRunWordAt(partsKeys, index));
-    if (!aliasWord && !allNew) continue;
+    // Trimming a recognised forum suffix ("Family Court" in "Justice Will West Family Court") only shortens the
+    // masked span: the words before the suffix are always a name candidate and stay hidden, even when they are
+    // listed words ("Will West"). A whole forum phrase after the title was already cleared above.
+    if (suffixStart <= 0 && !aliasWord && !allNew) continue;
     found.push(word);
   }
   return found;
