@@ -99,7 +99,10 @@ const knownRunWordAt = (words: readonly string[], index: number): boolean => {
 // Known words that are also everyday first names or surnames. Being on a list is not enough for these: "Justice
 // Vikas Puri" is a person, while "Puri District Court" and "Bharatiya Nyaya Sanhita" are not.
 // "Christian" and "Shiksha" are added here only: the register mask reads the shared list.
-const ALSO_NAMES: ReadonlySet<string> = new Set([...PUBLIC_BODY_ALSO_NAMES, 'christian', 'shiksha']);
+// "Dehat", "Nagar" and "Banks" are forum or body words too, but a Judge/Justice title in front of them names a
+// person ("Judge Dehat District Court"): they stay possible surnames so the word before a forum head is masked.
+const ALSO_NAMES: ReadonlySet<string> = new Set([...PUBLIC_BODY_ALSO_NAMES, 'christian', 'shiksha', 'dehat', 'nagar',
+  'banks']);
 const STATUTE_NAME_WORDS: ReadonlySet<string> = new Set(['sanhita', 'suraksha', 'sakshya', 'christian']);
 const STATUTE_COMPANIONS: ReadonlySet<string> = new Set(['bharatiya', 'nyaya', 'nagarik', 'adhiniyam', 'marriage']);
 const JUDGE_TITLES: ReadonlySet<string> = new Set(['justice', 'judge']);
@@ -255,12 +258,16 @@ const hindiBeforeOffice = (text: string): string[] => {
 const TITLE_WORD = '(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Prof|Justice|Judge|Adv|Advocate|Late'
   + '|Kumari|Km|shri|smt|sri|mr|mrs|ms|dr|prof|justice|judge|adv|advocate|late|kumari|km)';
 const SINGLE_AFTER_TITLE = new RegExp(
-  `(?<![\\p{L}\\p{M}])${TITLE_WORD}\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,3})`, 'gu');
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,3})`, 'gu');
+// Only a judicial title (Judge, Justice, Principal Judge, Chief Justice...) lets a following forum phrase stay in
+// clear. Dr, Mr, Smt and the private roles (widow of, son of...) never do: "Dr Daniel Board", "son of Grace Council".
+const JUDICIAL_TITLE_WORDS: ReadonlySet<string> = new Set(['judge', 'justice']);
+const isJudicialTitle = (title: string): boolean => JUDICIAL_TITLE_WORDS.has(normalWord(title));
 // A word standing before a run that names the run as a person: a title or a relation word is evidence even when the
 // name itself is also a public-body, statute or forum alias ("Mr Rera", "Judge Dehat", "Justice Nagar Nigam").
 const TITLE_BEFORE = new RegExp(
-  `(?<![\\p{L}\\p{M}])(?:${TITLE_WORD}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of|daughter\\s+of|wife\\s+of`
-  + '|husband\\s+of|widow\\s+of|s\\/o|w\\/o|d\\/o)\\.?[ \\t]+$', 'iu');
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of|daughter\\s+of|wife\\s+of`
+  + '|husband\\s+of|widow\\s+of|father\\s+of|mother\\s+of|s\\/o|w\\/o|d\\/o)\\.?[ \\t]+$', 'iu');
 // A court or forum follows a Judge/Justice title as often as a person's name does ("Principal Judge Family Court
 // Agra", "Judge Motor Accident Claims Tribunal"). A phrase with one of these head words, every word known and none
 // also a name, is the forum and no person. The head word list is the court/forum vocabulary of the lists above.
@@ -269,10 +276,33 @@ const FORUM_HEAD_WORDS: ReadonlySet<string> = new Set([
   'nyayalaya', 'nyayalayas', 'adalat', 'adalats', 'board', 'boards', 'council', 'councils',
   'authority', 'authorities', 'cbi',
 ]);
+// Words that may stand between a judicial title and the forum head, so the whole phrase is the court. A word outside
+// this list and outside place names ("Nagar", "Banks", "Dehat") is a possible surname and stays hidden.
+const FORUM_DESIGNATION_WORDS: ReadonlySet<string> = new Set(`
+  family commercial district sessions session motor accident accidents claims claim cause causes small fast track
+  consumer labour rent control debts debt recovery state revenue lok adalat gram nyayalaya principal additional
+  civil senior division high supreme appellate redressal disputes dispute permanent national central metropolitan
+  city mofussil subordinate judicial magisterial juvenile women children industrial service railway customs excise
+  income tax sales original writ special designated revisional revision execution election elections cooperative
+  armed forces of the at in for and
+`.trim().split(/\s+/u));
+const designationWordAt = (words: readonly string[], index: number): boolean => {
+  const word = words[index] ?? '';
+  if (!FORUM_DESIGNATION_WORDS.has(word)) return false;
+  // "Small" is a designation only in the phrase "Small Causes" / "Small Cause"; alone before a forum head it may be a
+  // surname ("Justice Small High Court").
+  if (word === 'small') return words[index + 1] === 'cause' || words[index + 1] === 'causes';
+  return true;
+};
 const isForumPhraseWords = (words: readonly string[]): boolean => {
   if (words.length === 0) return false;
   if (!words.some((word) => FORUM_HEAD_WORDS.has(word))) return false;
   if (words.some((word, index) => ALSO_NAMES.has(word) || !knownRunWordAt(words, index))) return false;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? '';
+    if (FORUM_HEAD_WORDS.has(word) || PUBLIC_PLACES.has(word)) continue;
+    if (!designationWordAt(words, index)) return false;
+  }
   const phrase = words.join(' ');
   return isLegalOrInstitutionRun(phrase) || isPlaceOrPaperRun(phrase);
 };
@@ -285,14 +315,15 @@ const titleSingleNames = (text: string): string[] => {
     || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
     || (ORGANISATION_WORDS.has(key) && !ALSO_NAMES.has(key));
   for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
-    let word = match[1] ?? '';
-    const rest = (match[2] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
-    // A known forum phrase right after the title ("Judge Family Court Agra", "Judge Motor Accident Claims
-    // Tribunal") is the court, not a person's name.
+    let word = match[2] ?? '';
+    const rest = (match[3] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
+    const judicial = isJudicialTitle(match[1] ?? '');
+    // A known forum phrase right after a judicial title ("Judge Family Court Agra", "Judge Motor Accident Claims
+    // Tribunal") is the court, not a person's name. After Dr/Mr/Mrs/Smt or a private role it never is.
     const allTokens = [word, ...rest];
     const allKeys = allTokens.map(normalWord).filter((key) => key !== '');
-    let forumEnd = isForumPhraseWords(allKeys) ? allKeys.length : 0;
-    if (forumEnd === 0) {
+    let forumEnd = judicial && isForumPhraseWords(allKeys) ? allKeys.length : 0;
+    if (judicial && forumEnd === 0) {
       for (let end = allKeys.length - 1; end >= 1; end -= 1) {
         if (isForumPhraseWords(allKeys.slice(0, end))) { forumEnd = end; break; }
       }
@@ -304,9 +335,17 @@ const titleSingleNames = (text: string): string[] => {
         || ORGANISATION_WORDS.has(key))) continue;
     }
     // The capitalised words after the title are the person's name, even when they equal an alias ("Nagar Nigam").
-    // A legal or office word that is no alias ("High Court") ends the name.
+    // A legal or office word that is no alias ("High Court") ends the name. After a judicial title a forum suffix
+    // ("Family Court" in "Judge Nagar Family Court") ends it too, so only the word before the forum is masked.
+    let suffixStart = -1;
+    if (judicial && forumEnd === 0) {
+      for (let start = 1; start < allKeys.length; start += 1) {
+        if (isForumPhraseWords(allKeys.slice(start))) { suffixStart = start; break; }
+      }
+    }
+    const nameRest = suffixStart > 0 ? rest.slice(0, suffixStart - 1) : rest;
     const parts = [word];
-    for (const next of rest) {
+    for (const next of nameRest) {
       const nextKey = normalWord(next);
       if (notPersonWord(nextKey)) break;
       parts.push(next);
@@ -369,35 +408,43 @@ const personNameRuns = (text: string): string[] => {
       return protectedSpans.some(([from, to]) => start >= from && end <= to);
     });
   };
-  const titleBefore = (run: string): boolean => {
+  const titleBeforeKind = (run: string): 'judicial' | 'other' | null => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
     const runKeys = run.trim().split(/\s+/u).map(normalWord).filter((key) => key !== '');
-    return found.length > 0 && found.every((match) => {
-      if (!TITLE_BEFORE.test(text.slice(0, match.index ?? 0))) return false;
+    let allJudicial = true;
+    for (const match of found) {
+      const titleMatch = TITLE_BEFORE.exec(text.slice(0, match.index ?? 0));
+      if (titleMatch === null) return null;
+      if (!isJudicialTitle(titleMatch[1] ?? '')) { allJudicial = false; continue; }
       // The run may be the modifier of a following forum head word ("Judge Small Causes Court"): together they
-      // are the court, not a person's name.
+      // are the court, not a person's name. Only after a judicial title, never after Dr/Mr or a private role.
       const after = text.slice((match.index ?? 0) + match[0].length);
       const next = /^[ \t]+(\p{Lu}[\p{L}\p{M}]*)/u.exec(after);
-      if (next !== null && isForumPhraseWords([...runKeys, normalWord(next[1] ?? '')])) return false;
-      return true;
-    });
+      if (next !== null && isForumPhraseWords([...runKeys, normalWord(next[1] ?? '')])) return null;
+    }
+    if (found.length === 0) return null;
+    return allJudicial ? 'judicial' : 'other';
   };
   for (const suggested of runs) {
     // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
     const run = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
     if (run === '') continue;
-    // Title or role evidence wins over any alias, except when the words after it are a known forum phrase: then
-    // the forum stays readable (and a name before the forum, as in "Justice Puri High Court", is still hidden).
-    if (titleBefore(run)) {
+    // Title or role evidence wins over any alias, except when the words after a judicial title are a known forum
+    // phrase: then the forum stays readable (and a name before the forum, as in "Justice Puri High Court", is still
+    // hidden). Dr/Mr/Smt and private roles (widow of, son of) never get the forum exception.
+    const beforeKind = titleBeforeKind(run);
+    if (beforeKind !== null) {
       const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
       const runKeys = runTokens.map(normalWord).filter((key) => key !== '');
-      if (isForumPhraseWords(runKeys)) continue;
-      let forumStart = -1;
-      for (let start = 1; start < runKeys.length; start += 1) {
-        if (isForumPhraseWords(runKeys.slice(start))) { forumStart = start; break; }
+      if (beforeKind === 'judicial') {
+        if (isForumPhraseWords(runKeys)) continue;
+        let forumStart = -1;
+        for (let start = 1; start < runKeys.length; start += 1) {
+          if (isForumPhraseWords(runKeys.slice(start))) { forumStart = start; break; }
+        }
+        if (forumStart > 0) { outcomes.push(runTokens.slice(0, forumStart).join(' ')); continue; }
       }
-      if (forumStart > 0) { outcomes.push(runTokens.slice(0, forumStart).join(' ')); continue; }
       outcomes.push(run);
       continue;
     }
