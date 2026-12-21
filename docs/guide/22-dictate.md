@@ -2,7 +2,7 @@
 
 Arzi can turn speech into text. The button appears only when the office has switched dictation on. Until then there is no "Dictate" button on the screen.
 
-There is one "Dictate" button for the whole draft: in the workspace header on a laptop, and at the bottom of the screen on a phone or a touch tablet. Click or tap the box you want to write in first. Dictation works in the section instruction, the paragraph editor, each fact, each chronology event and each question answer. It also works in the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do, and the description of an annexure or a party.
+There is one "Dictate" button for the whole draft: in the workspace header on a laptop and at the bottom of the screen on a phone or a touch tablet. Click or tap the box you want to write in first. Dictation works in the section instruction, the paragraph editor, each fact, each chronology event and each question answer. It also works in the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do and the description of an annexure or a party.
 
 ## How to use it
 

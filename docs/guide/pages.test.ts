@@ -545,12 +545,12 @@ describe('the dictate page', () => {
   it('names the one Dictate button, where it sits, and lists the boxes that take dictation, and only those', () => {
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain('one "Dictate" button for the whole draft');
-    expect(flat).toContain('in the workspace header on a laptop, and at the bottom of the screen on a phone or a touch tablet');
+    expect(flat).toContain('in the workspace header on a laptop and at the bottom of the screen on a phone or a touch tablet');
     expect(flat).toContain(
       'the section instruction, the paragraph editor, each fact, each chronology event and each question answer',
     );
     expect(flat).toContain(
-      "the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do, and the description of an annexure or a party",
+      "the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do and the description of an annexure or a party",
     );
     expect(flat).not.toContain('court or judge');
   });
