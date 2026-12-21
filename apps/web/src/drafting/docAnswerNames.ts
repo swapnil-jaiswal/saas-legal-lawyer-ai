@@ -20,8 +20,8 @@ const LEGAL_WORDS: ReadonlySet<string> = new Set([
   'high', 'supreme', 'district', 'sessions', 'sanhita', 'adhiniyam', 'sahita',
 ]);
 // Subject words that belong to a statute or a forum's name ("Negotiable Instruments", "Hindu Succession",
-// "Bharatiya Nyaya Sanhita"). None of them is a common Indian first name or surname: "Sale", "Wills", "Raj",
-// "Bharat" and "Christian" are left out on purpose.
+// "Bharatiya Nyaya Sanhita"). None of them is a common Indian first name or surname: "Sale", "Wills", "Raj"
+// and "Bharat" are left out on purpose.
 const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
   negotiable instruments instrument succession hindu marriage marriages evidence contract contracts transfer
   property properties arbitration conciliation reconciliation mediation arbitral appellate
@@ -55,6 +55,23 @@ const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
   telegraph wireless broadcasting cable
   company law corporate affairs shareholders share shares capital prospectus
   possession forfeiture partition inheritance probate testamentary
+  foreign exchange management minimum technology information security secrets sales wealth gift expenditure
+  tariff duty duties cess excises food adulteration standards metrology plantations plantation equal remuneration
+  relations unorganised social conservation efficiency biological diversity coastal tobacco cigarettes
+  whistle blowers benami transactions transaction fugitive economic offenders offences offence merchant inland vessels
+  presidency provincial small cause causes manual apartment ownership town amusements entertainments entertainment betting
+  gambling canals flood wild life slaughter medicine medical homoeopathic ayurvedic healthcare mental married
+  evacuee enemy explosive explosives dangerous immoral untouchability disabilities removal validation validating
+  street vendors estate estates real contribution restraint dissolution divorce muslim mussalman parsi bonded abolition
+  migrant workmen construction journalists newspaper employees agricultural laws lands encroachment moneylenders
+  pawnbrokers improvement restriction preservation rural guarantee stock exchanges port ports dock labourers tramways
+  irrigation embankment fisheries treasure trove inquiry elections election apprentices boilers factory
+  sexual benefit benefits workers worker atomic energy zone zoning coast guard force electronic radio telegraphy backward
+  classes presidential area development zila parishad cooperative operative sugar minor flood plain tree pure
+  constabulary intermediate unani practitioners womens air army territorial border caste persons transgender
+  seditious meetings habitual promotion working journalists wild birds hotel receipts scheduled districts colonisation
+  forward regulation cadet corps building inquiry sea customs spices fund community stations city local trusts
+  compulsory education amendment repeal repealing emblems improper defacement damage gangsters goondas
   valuation armed forces agency organisation resource victim scheme right rights atrocities emergency
 `.trim().split(/\s+/u));
 // Words that name a public body or an office. A run holding one of these stays in clear only when every word of the
@@ -76,13 +93,14 @@ const normalWord = (word: string): string => word.toLowerCase().match(/[\p{L}\p{
 const knownRunWordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? '';
   return word === '' || LEGAL_WORDS.has(word) || PAPER_WORDS.has(word) || ORGANISATION_WORDS.has(word)
-    || STATUTE_FORUM_WORDS.has(word) || publicBodyWordAt(words, index);
+    || STATUTE_FORUM_WORDS.has(word) || ALSO_NAMES.has(word) || publicBodyWordAt(words, index);
 };
 // Known words that are also everyday first names or surnames. Being on a list is not enough for these: "Justice
 // Vikas Puri" is a person, while "Puri District Court" and "Bharatiya Nyaya Sanhita" are not.
-const ALSO_NAMES: ReadonlySet<string> = PUBLIC_BODY_ALSO_NAMES;
-const STATUTE_NAME_WORDS: ReadonlySet<string> = new Set(['sanhita', 'suraksha', 'sakshya']);
-const STATUTE_COMPANIONS: ReadonlySet<string> = new Set(['bharatiya', 'nyaya', 'nagarik', 'adhiniyam']);
+// "Christian" and "Shiksha" are added here only: the register mask reads the shared list.
+const ALSO_NAMES: ReadonlySet<string> = new Set([...PUBLIC_BODY_ALSO_NAMES, 'christian', 'shiksha']);
+const STATUTE_NAME_WORDS: ReadonlySet<string> = new Set(['sanhita', 'suraksha', 'sakshya', 'christian']);
+const STATUTE_COMPANIONS: ReadonlySet<string> = new Set(['bharatiya', 'nyaya', 'nagarik', 'adhiniyam', 'marriage']);
 const JUDGE_TITLES: ReadonlySet<string> = new Set(['justice', 'judge']);
 /** True when the word at `index` may be a person's name: it is on no list, or it is on one but is a name as well and
  *  the words around it do not settle that it is a statute or a place. When in doubt it is a name. */

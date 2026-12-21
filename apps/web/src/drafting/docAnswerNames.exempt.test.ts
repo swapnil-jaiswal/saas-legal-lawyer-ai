@@ -194,6 +194,9 @@ describe('a listed word that is also an everyday name does not keep a person in 
     ['Mathura Kelvar Court', /Mathura|Kelvar/iu],
     ['Bharat Kelvar acts as agent', /Bharat|Kelvar/iu],
     ['Kelvar Trust Act', /Kelvar/iu],
+    ['Christian Kelvar Court', /Christian|Kelvar/iu],
+    ['Shiksha Dorawat Order', /Shiksha|Dorawat/iu],
+    ['Sunita Shiksha Tribunal', /Sunita|Shiksha/iu],
     ['heard by Justice Puri today', /Puri/iu],
     ['examined by Dr Vikas today', /Vikas/iu],
   ])('hides the whole name in "%s"', (text, pattern) => {
@@ -204,6 +207,13 @@ describe('a listed word that is also an everyday name does not keep a person in 
     'Bharatiya Nagarik Suraksha Sanhita', 'Bharatiya Sakshya Adhiniyam', 'Kotak Mahindra Bank Limited',
     'Bharat Sanchar Nigam Limited', 'State of Uttar Pradesh', 'Union of India',
     'Consumer Disputes Redressal Commission', 'National Company Law Tribunal', 'the late January rains',
+    'Minimum Wages Act', 'Information Technology Act', 'Foreign Exchange Management Act', 'National Security Act',
+    'Official Secrets Act', 'Christian Marriage Act', 'Indian Christian Marriage Act', 'Mental Healthcare Act',
+    'Uttar Pradesh Sales Tax Act', 'Central Sales Tax Act', 'Provincial Small Cause Courts Act', 'Legal Metrology Act',
+    'Prohibition of Benami Property Transactions Act', 'Real Estate Regulation Act', 'Enemy Property Act',
+    'Bonded Labour Abolition Act', 'Street Vendors Act', 'Uttar Pradesh Apartment Ownership Act',
+    'Protection of Children from Sexual Offences Act', 'Dissolution of Muslim Marriages Act', 'Child Marriage Restraint Act',
+    'Uttar Pradesh Town Planning Act', 'Uttar Pradesh Revenue Courts Manual', 'National Food Security Act',
   ])('keeps "%s" readable', (text) => {
     expect(sentText(text)).toBe(text);
     expect(sentText(`It was sent to ${text} and noted.`)).toBe(`It was sent to ${text} and noted.`);
