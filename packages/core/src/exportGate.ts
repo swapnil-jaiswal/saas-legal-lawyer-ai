@@ -23,7 +23,7 @@ import type { PrintedText } from './printedTexts';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
-import { asksFiledUnder, filedUnderAnswer, FILED_UNDER_DETAIL } from './filedUnder';
+import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 
@@ -522,7 +522,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   const unknownType = definition === null;
   // An application, appeal or notice must say which provision it is filed under: the builder prints the same answer
   // as a centred UNDER line, and an empty one leaves a blank line in the filed document. Petitions do not ask it.
-  const filedUnderMissing = definition !== null && asksFiledUnder(definition)
+  const filedUnderMissing = definition !== null && filedUnderRequired(definition)
     && filedUnderAnswer(input.matter, definition) === '';
   // A nonempty affidavit that prints no closing verification is held with the sworn texts: the file would swear to it unsigned.
   const sworn = [...new Set([...swornWithoutBasis(input.matter, document),
