@@ -1079,14 +1079,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // change it.
       const replay = navHandleRef.current?.returnToShown() ?? null;
       if (!frontNowRef.current) setDraftInFront(true);
-      handle.guard(() => {
-        // The move runs only once the browser is back on the very entry the question held (review 25): when it went
-        // anywhere else, or never moved, nothing runs and the place still shown stays, as Keep editing leaves it.
-        void (navHandleRef.current?.goAgain(replay) ?? Promise.resolve(true)).then((arrived) => {
-          if (arrived) proceed();
-          else endHold(true);
-        });
-      }, () => { endHold(true); });
+      const ask = (): void => {
+        handle.guard(() => {
+          // The move runs only once the browser is back on the very entry the question held (review 25): when it went
+          // anywhere else, or never moved, nothing runs and the place still shown stays, as Keep editing leaves it.
+          void (navHandleRef.current?.goAgain(replay) ?? Promise.resolve(true)).then((arrived) => {
+            if (arrived) proceed();
+            else endHold(true);
+          });
+        }, () => { endHold(true); });
+      };
+      // The question opens once the browser is back on the entry shown, so its address and the answer's replay agree.
+      const nav = navHandleRef.current;
+      if (nav !== null) nav.whenSettled(ask);
+      else ask();
       return true;
     }
     if (!frontNowRef.current) setDraftInFront(true);

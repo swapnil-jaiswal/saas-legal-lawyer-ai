@@ -75,6 +75,12 @@ export interface NavHistoryHandle {
    * browser went anywhere else or did not move in time: the caller then leaves the move undone.
    */
   goAgain(target?: ReplayTarget | null): Promise<boolean>;
+  /**
+   * Runs `run` once a move returnToShown started has landed (or its wait has lapsed), at once when none is under way.
+   * A question about a refused move opens through this, so the address and the browser's entry agree with the place
+   * shown before the advocate can answer.
+   */
+  whenSettled(run: () => void): void;
 }
 
 /**
@@ -363,6 +369,11 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
           });
         }
         return run();
+      },
+      whenSettled: (run) => {
+        const inFlight = ignorePopRef.current;
+        if (inFlight === null || inFlight === currentPos()) run();
+        else expectWaitersRef.current.push(run);
       },
     };
   }
