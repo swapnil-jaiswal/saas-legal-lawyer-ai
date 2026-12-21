@@ -4,12 +4,12 @@ import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { toPromptMatter } from '@arzi/core/sections';
+import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import { translate } from '@arzi/core/i18n';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
-import { withDocAnswerHidden } from './docAnswerNames';
+import { withOutgoingHidden } from './docAnswerNames';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Facts and dates, not an Entry tab.
@@ -32,14 +32,7 @@ export const advocateTextsOf = (m: M.MatterBodyV1, instruction: string | null = 
   definition: DocTypeDefinition | null = null): string[] => {
   const view = toPromptMatter(m);
   return [
-    ...view.facts.map((fact) => fact.text),
-    ...view.chronology.flatMap((entry) => [entry.dateText, entry.event]),
-    ...view.annexures.map((entry) => entry.description),
-    ...view.interview.map((entry) => entry.answer),
-    ...(view.impugnedOrder === null ? [] : [view.impugnedOrder.text]),
-    view.reliefSought,
-    view.stay.sought ? view.stay.interimRelief : '',
-    ...view.answers.map((entry) => entry.answer),
+    ...promptMatterFreeTexts(view),
     // The document-type answers are part of the request's answers, through the same projection the request uses.
     ...(definition === null ? [] : docAnswerLines(definition, m.docAnswers).map((line) => line.answer)),
     ...(instruction === null ? [] : [instruction]),
@@ -75,7 +68,7 @@ export const runSection: RunSection = async (input, deps) => {
   const definition = definitionFor(draftType);
   // One mask map for the request and the reply: the register's entries plus the hidden document-answer names and
   // numbers the body builder masks on the wire, so every token sent can be read back and unmasked here.
-  const map = withDocAnswerHidden(registerMap, definition, matter.docAnswers, matter.facts, matter.interview);
+  const map = withOutgoingHidden(registerMap, definition, matter, instruction);
   // A section its definition marks as needing a fact is refused before anything is sent when the matter holds no
   // confirmed fact (a date the advocate typed in this type's date fields stands as one). A section that needs none
   // is still drafted.
