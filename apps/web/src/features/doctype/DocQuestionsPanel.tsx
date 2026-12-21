@@ -1,0 +1,132 @@
+// The questions one document type asks on the "Questions about the case" step. A yes/no question is two radio
+// options; any other question is a text box. The questions that reuse a version 1 interview topic (interviewKey) are
+// asked by the interview itself and are not repeated here. Answers and their saving belong to the workspace.
+import { useId } from 'react';
+import type { CSSProperties, ChangeEvent } from 'react';
+import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
+import { useT } from '../../i18n/language';
+import { docQuestionName } from './docTypeName';
+
+export interface DocQuestionsPanelProps {
+  definition: DocTypeDefinition;
+  answers: Readonly<Record<string, string | boolean>>;
+  onChange(key: string, value: string | boolean): void;
+}
+
+const panelStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  padding: 16,
+  marginTop: 12,
+};
+
+const fieldStyle: CSSProperties = { margin: '0 0 12px', padding: 0, border: 'none', minWidth: 0 };
+
+const legendStyle: CSSProperties = {
+  padding: '0 4px',
+  fontSize: 15,
+  fontWeight: 600,
+  overflowWrap: 'anywhere',
+  wordBreak: 'break-word',
+};
+
+const labelStyle: CSSProperties = {
+  display: 'block',
+  fontSize: 'var(--small-text, 13px)',
+  fontWeight: 600,
+  marginBottom: 4,
+  overflowWrap: 'anywhere',
+  wordBreak: 'break-word',
+};
+
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'block',
+  width: '100%',
+  minWidth: 0,
+  padding: '8px 10px',
+  fontSize: 16,
+  lineHeight: 1.4,
+  resize: 'vertical',
+  overflowWrap: 'anywhere',
+  wordBreak: 'break-word',
+};
+
+const radioRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 4 };
+
+const radioLabelStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  minHeight: 'var(--tap-min, 44px)',
+  fontSize: 16,
+  cursor: 'pointer',
+};
+
+const radioStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
+
+const isYesNo = (question: DocQuestion): boolean => question.kind === 'yes_no';
+
+export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestionsPanelProps) => {
+  const t = useT();
+  const prefix = useId();
+  const questions = definition.questions.filter((question) => question.interviewKey === null);
+  if (questions.length === 0) return null;
+
+  return (
+    <section className="card" style={panelStyle} aria-labelledby={`${prefix}-heading`}>
+      <h2 id={`${prefix}-heading`} className="section-title" style={{ fontSize: 16, margin: '0 0 12px' }}>
+        {t('doctype.questions_heading')}
+      </h2>
+      {questions.map((question) => {
+        const label = docQuestionName(definition.id, question, t);
+        const held = answers[question.key];
+        if (isYesNo(question)) {
+          const name = `${prefix}-${question.key}`;
+          return (
+            <fieldset key={question.key} style={fieldStyle}>
+              <legend style={legendStyle}>{label}</legend>
+              <div style={radioRowStyle}>
+                <label style={radioLabelStyle}>
+                  <input
+                    type="radio"
+                    name={name}
+                    style={radioStyle}
+                    checked={held === true}
+                    onChange={() => onChange(question.key, true)}
+                  />
+                  {t('doctype.answer.yes')}
+                </label>
+                <label style={radioLabelStyle}>
+                  <input
+                    type="radio"
+                    name={name}
+                    style={radioStyle}
+                    checked={held === false}
+                    onChange={() => onChange(question.key, false)}
+                  />
+                  {t('doctype.answer.no')}
+                </label>
+              </div>
+            </fieldset>
+          );
+        }
+        const boxId = `${prefix}-${question.key}`;
+        return (
+          <div key={question.key} style={fieldStyle}>
+            <label style={labelStyle} htmlFor={boxId}>
+              {label}
+            </label>
+            <textarea
+              id={boxId}
+              style={controlStyle}
+              rows={3}
+              value={typeof held === 'string' ? held : ''}
+              onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(question.key, event.target.value)}
+            />
+          </div>
+        );
+      })}
+    </section>
+  );
+};

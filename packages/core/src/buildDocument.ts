@@ -6,18 +6,22 @@
 import type { BuildCaseDocumentFn } from './signatures45';
 import type { DocBlock, DocCell, DocParagraph, DocRun, DocSection, DocTable, ExportWarning } from './document';
 import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } from './courtFormat';
-import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevision } from './matter';
+import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionId, SectionRevision } from './matter';
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
-import { revisionInForce } from './sections';
+import { affidavitVerificationClauseOf, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
+import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
+import { BLANK_DETAIL } from './parts';
+import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
+import { documentTitleFor, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -115,6 +119,71 @@ export const printedVerification = (m: MatterBodyV1, document: DocumentId): Sect
   return null;
 };
 
+// The one verification rule the builder and the download gate both read. A verification slot prints when its own
+// section is a model section holding text (petition-style), or, for a closing slot, when the sworn affidavit it closes
+// holds text and its clause can be written: the revision in force has a paragraph with a basis, and every paragraph
+// printed has its label (labelOf). Nothing sworn is printed that the advocate did not draft.
+// The sworn model sections a closing verification swears to: every sworn section the definition lays out as a model
+// section, in the definition's own order (the order the paragraph labels are numbered in). The evidence affidavit
+// has four, all numbered in one continuous run, so its clause covers the whole sworn statement and "paragraphs 1 to
+// N" names every paragraph once. For the stay, an application and the rejoinder this is the one sworn affidavit
+// section the slot closes. The closing key is always in scope, even for a definition that lays it out elsewhere.
+export const swornVerificationScope = (definition: DocTypeDefinition, closesKey: SectionKey): SectionKey[] => {
+  const laidOut = new Set(resolveSlots(definition).flatMap((slot) => (slot.kind === 'model' ? [slot.section] : [])));
+  const scope = definition.sections
+    .filter((section) => laidOut.has(section.key) && section.source === 'model' && section.sworn)
+    .map((section) => section.key);
+  return scope.includes(closesKey) ? scope : [closesKey];
+};
+
+// Whether every printed paragraph in the scope has a label and no two share one. A clause naming "paragraph 1" for
+// two different paragraphs, or a paragraph it cannot name, is a wrong verification reference: it must not print or
+// pass the gate.
+export const verificationScopeLabelsOk = (m: MatterBodyV1, definition: DocTypeDefinition, closesKey: SectionKey,
+  labelOf: (paragraph: Paragraph, position: number) => string | null): boolean => {
+  const seen = new Set<string>();
+  for (const key of swornVerificationScope(definition, closesKey)) {
+    const revision = revisionInForce(m.sections[key]);
+    if (revision === null) continue;
+    for (let at = 0; at < revision.paragraphs.length; at += 1) {
+      const paragraph = revision.paragraphs[at]!;
+      if (paragraph.text.trim() === '') continue;
+      const label = labelOf(paragraph, at);
+      if (label === null || seen.has(label)) return false;
+      seen.add(label);
+    }
+  }
+  return true;
+};
+
+// The clause of a closing verification, over the whole scope. Null when nothing in the scope can be sworn or a label
+// is missing, as the single-section clause was.
+export const closingVerificationClause = (m: MatterBodyV1, definition: DocTypeDefinition, closesKey: SectionKey,
+  labelOf: (paragraph: Paragraph, position: number) => string | null): string | null => {
+  const parts = swornVerificationScope(definition, closesKey).flatMap((key) => {
+    const revision = revisionInForce(m.sections[key]);
+    return revision === null ? [] : [{ paragraphs: revision.paragraphs, labelOf }];
+  });
+  return parts.length === 0 ? null : affidavitVerificationClauseOf(parts);
+};
+
+export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinition,
+  slot: { sectionId: SectionId | null; closes: SectionKey | undefined },
+  labelOf: (paragraph: Paragraph, position: number) => string | null): boolean => {
+  if (slot.sectionId !== null) {
+    const section = definition.sections.find((one) => one.key === slot.sectionId);
+    return section?.source === 'model' && sectionHasText(m, slot.sectionId);
+  }
+  const key = slot.closes;
+  if (key === undefined) return false;
+  const section = definition.sections.find((one) => one.key === key);
+  if (section === undefined || section.source !== 'model' || !section.sworn) return false;
+  if (!resolveSlots(definition).some((slot) => slot.kind === 'model' && slot.section === key)) return false;
+  if (!sectionHasText(m, key)) return false;
+  if (!verificationScopeLabelsOk(m, definition, key, labelOf)) return false;
+  return closingVerificationClause(m, definition, key, labelOf) !== null;
+};
+
 // A section has text when the revision in force prints at least one paragraph. The rule for which revision that is
 // lives in sections.ts, so this answer and the exported file always agree.
 export const sectionHasText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
@@ -170,6 +239,9 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
   prayer: { lead: 'prayer_lead' },
   affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
   stay_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  application_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  rejoinder_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  deponent_particulars: { lead: 'affidavit_opening' },
   verification: { close: 'deponent_signature' },
 };
 
@@ -237,6 +309,21 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   if (definition === null) throw new Error(`unknown document type: ${i.document}`);
   const slots: readonly ResolvedSlot[] = resolveSlots(definition);
   const sectionDefs = new Map(definition.sections.map((section) => [section.key, section]));
+  const titleVariant = matchingTitleVariant(definition, m.docAnswers);
+
+  // Applications, appeals and notices print the provision they are filed under as a centred line UNDER <answer>.
+  // The answer is the advocate's own: when it is empty the line prints the app's blank and warns, and no provision
+  // is ever invented here. The gate reads the same answer and blocks until it is filled in.
+  const filedUnderAsked = asksFiledUnder(definition);
+  const filedUnderMust = filedUnderRequired(definition);
+  const filedUnder = filedUnderAnswer(m, definition);
+  // A required answer left empty still prints the app's blank and warns (the gate blocks it); a stay application's
+  // optional answer left empty prints no UNDER line at all (lawyer, 21 Dec).
+  if (filedUnderAsked && filedUnder === '' && filedUnderMust) {
+    warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
+  }
+  const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
+    ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
 
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
   // prints its paragraph numbers in Devanagari, an English draft and every version 1 matter keep the digits the labels
@@ -331,7 +418,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text, with every warning the part raised kept. One route for every part, so the lines set inside a drafted section
   // cannot be printed by a looser rule than the parts that stand alone.
   const partBlocks = (part: StandardPartId): DocBlock[] => {
-    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
+    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine }, i.newId);
     warnings.push(...out.warnings);
     return out.blocks.map(blockReferenced);
   };
@@ -411,6 +498,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text never arrives with no heading above it. A section that is meant to have no heading says so in data: an empty
   // title in the template.
   const headingTitle = (sectionId: SectionId): string | null => {
+    // The application's own heading carries the variant an answer selects: the same resolver the title and the index read.
+    const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
+    if (fromVariant !== null) return fromVariant;
     const fromTemplate = t.sectionTitles[sectionId];
     if (fromTemplate !== undefined) return fromTemplate.trim() === '' ? null : fromTemplate;
     const fromDefinition = sectionDefs.get(sectionId)?.title;
@@ -471,9 +561,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     // The verification's own lines end the block: the signature follows the paragraphs, as it does in the affidavit.
     // A block that prints no paragraph keeps nothing but what the template holds.
-    // A pleading is verified by the party and holds no affidavit, so nobody signs it as a deponent.
-    const close = sectionId === null || (sectionId === 'verification' && !sectionDefs.has('affidavit')) ? undefined
-      : SECTION_LINES[sectionId]?.close;
+    // Any document type whose verification is sworn closes it with the deponent's signature line; an unsworn
+    // verification is the party's own and nobody signs it as a deponent.
+    const close = sectionId === null || (sectionId === 'verification' && sectionDefs.get(sectionId)?.sworn !== true)
+      ? undefined : SECTION_LINES[sectionId]?.close;
     if (draftedCount > 0 && close !== undefined) {
       blocks.push(...partBlocks(close));
       keepSignatureTogether(blocks, lastDrafted);
@@ -594,13 +685,45 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId: null, part: 'earlier_proceedings', startOnNewPage: false, blocks };
   };
 
+  // The closing verification of an affidavit that holds no drafted verification section of its own (stay, the
+  // applications, the rejoinder): the sworn model affidavit section this document lays out. The clause is built from
+  // that affidavit's own paragraphs and the basis the advocate chose for each, and printed through the same
+  // verification block as the petition's: heading, clause, Place, Date, DEPONENT.
+  // The slot names the section it verifies (`closes`), never a key suffix: the evidence affidavit's closing key
+  // does not end in `_affidavit`. The named section must be a sworn model section of this definition that prints.
+  const affidavitVerificationSection = (affidavitKey: SectionKey): DocSection | null => {
+    const clause = closingVerificationClause(m, definition, affidavitKey, (paragraph) => labels.get(paragraph.id) ?? null);
+    if (clause === null) return null;
+    const blocks: DocBlock[] = partBlocks('verification_block');
+    const drafted: DocParagraph = {
+      kind: 'paragraph', id: i.newId(), label: null,
+      runs: [runFor(clause, null, 'verification')], align: t.body.alignment, keepWithNext: false,
+      bookmark: claimBookmark('verification_clause'),
+    };
+    const at = blocks.findIndex((block) => block.kind === 'heading');
+    if (at >= 0) blocks.splice(at + 1, 0, drafted);
+    else {
+      const title = headingTitle('verification');
+      const head = title === null ? [] : [heading(title, 'verification', 'verification_heading')];
+      blocks.splice(0, 0, ...head, drafted);
+    }
+    // The signature follows the clause and the template's own lines, as it does in the petition's verification.
+    blocks.push(...partBlocks('deponent_signature'));
+    keepSignatureTogether(blocks, drafted);
+    return { id: i.newId(), sectionId: null, part: 'verification_block', startOnNewPage: false, blocks };
+  };
+
   // Nothing is sworn that the advocate did not draft: the verification prints only where the matter holds written text
-  // for the verification of this document. The stay file's slot names no such section, so it never prints one.
-  const verificationSection = (sectionId: SectionId | null): DocSection | null => {
-    if (sectionId === null || !carriesModelText(sectionId) || !sectionHasText(m, sectionId)) {
+  // for the verification of this document. A closing block with no section of its own swears to the section its slot
+  // names in `closes` and prints only when that section states a basis for at least one of its paragraphs.
+  // The same rule the download gate reads (verificationPrints), so a verification is printed exactly where the gate
+  // does not stop the file for it.
+  const verificationSection = (sectionId: SectionId | null, closes: SectionKey | undefined): DocSection | null => {
+    if (!verificationPrints(m, definition, { sectionId, closes }, (paragraph) => labels.get(paragraph.id) ?? null)) {
       warnings.push({ code: 'verification_empty', detail: null });
       return null;
     }
+    if (sectionId === null) return closes === undefined ? null : affidavitVerificationSection(closes);
     return partSection('verification_block', sectionId);
   };
 
@@ -609,7 +732,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       case 'part':
         if (slot.component === 'index') return null;
         if (slot.component === 'memoOfParties' && !t.components.memoOfParties) return null;
-        if (slot.part === 'verification_block') return verificationSection(slot.sectionId);
+        if (slot.part === 'verification_block') return verificationSection(slot.sectionId, slot.closes);
         return partSection(slot.part, slot.sectionId);
       case 'model':
         return modelSection(slot.section, slot.required);
@@ -662,13 +785,52 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     warnings.push({ code: 'annexures_not_listed', detail: null });
   }
 
+  // The typed particulars of an appeal print under the memo of parties, label and value as the advocate typed them.
+  // A blank optional field prints nothing; a field type with no particulars has none.
+  const appealParticularsSection = (): DocSection | null => {
+    const view = appealParticularsView(definition.id, m.fieldValues)
+    if (view.lines.length === 0) return null
+    const blocks: DocBlock[] = view.lines.map((line) => ({
+      kind: 'paragraph',
+      id: i.newId(),
+      label: null,
+      runs: [runFor(referencesOf(line.text).text, null, null)],
+      align: t.body.alignment,
+      keepWithNext: false,
+      bookmark: null,
+    }))
+    return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks }
+  };
+
   const body: DocSection[] = [];
   for (const slot of slots) {
     const section = slotSection(slot);
     if (section !== null) body.push(section);
+    if (slot.kind === 'part' && slot.part === 'memo_of_parties' && section !== null) {
+      const particulars = appealParticularsSection();
+      if (particulars !== null) body.push(particulars);
+    }
   }
 
-  const placedBody = body.map(withStartBookmark);
+  // A cause-title type prints its UNDER line inside the cause title (parts.ts, after the built court and case-number
+  // lines). A type with no cause title (a notice) prints the line under its opening heading: the document's title.
+  const filedUnderSection = (sections: readonly DocSection[]): DocSection[] => {
+    if (!filedUnderAsked || underLine === undefined) return [...sections];
+    if (sections.some((section) => section.part === 'cause_title')) return [...sections];
+    const first = sections[0];
+    if (first === undefined) return [...sections];
+    const line: DocParagraph = {
+      kind: 'paragraph', id: i.newId(), label: null,
+      runs: [runFor(underLine, null, null)],
+      align: 'center', keepWithNext: false, bookmark: null,
+    };
+    const blocks = [...first.blocks];
+    const headingAt = blocks.findIndex((block) => block.kind === 'heading');
+    blocks.splice(headingAt < 0 ? 0 : headingAt + 1, 0, line);
+    return sections.map((section, index) => (index === 0 ? { ...first, blocks } : section));
+  };
+
+  const placedBody = filedUnderSection(body).map(withStartBookmark);
   const index = indexSection(placedBody);
   const inFile: readonly DocSection[] = index === null ? placedBody : [index, ...placedBody];
   // The order of the index, the memo of parties and the cause title is the draft's choice; the three keep the places
@@ -682,6 +844,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     version: 1,
     document: i.document,
     title: i.title,
+    ...(titleVariant === null ? {} : { documentTitle: documentTitleFor(definition, m.docAnswers, m.draftLanguage) }),
     templateId: t.id,
     templateRevision: t.revision,
     paperSize: i.paperSize,
@@ -689,6 +852,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     bookmarks,
     warnings,
     builtAt: i.now,
+    // Absent when the advocate set no margin override, so the document has the same shape as before.
+    ...(i.margins === undefined ? {} : { margins: i.margins }),
     // Absent when nothing is confirmed, so a document that carries no confirmation is shaped exactly as before.
     ...(confirmedCitations.length === 0 ? {} : { confirmedCitations }),
   };

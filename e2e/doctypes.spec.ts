@@ -30,6 +30,7 @@ const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | '
 const NOTICE = 'notice_tpa_106';
 const NOTICE_TITLE = 'Notice under section 106 of the Transfer of Property Act';
 const NOTICE_DATE = '2026-03-03';
+const FILED_UNDER_ANSWER = 'Section 106 of the Transfer of Property Act, 1882';
 
 /** Starts a draft as the given type: the picker the new-draft form shows, then the draft opened. */
 const openDraftOfType = async (page: Page, title: string, docType: string): Promise<void> => {
@@ -115,6 +116,12 @@ for (const width of [375, 1280]) {
     await expect(exportPanel.getByText(/Not yet confirmed/)).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Export');
     const download = page.getByRole('button', { name: 'Download Word file' });
+    // A notice is filed under a provision: the download stays disabled until Filed under is filled on Brief.
+    await expect(download).toBeDisabled();
+    await openTab(page, 'Brief');
+    await openStep(page, 'Questions about the case');
+    await page.getByLabel('Filed under (section, order or rule, and the Act)').fill(FILED_UNDER_ANSWER);
+    await openTab(page, 'Export');
     await expect(download).toBeEnabled();
     const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
     expect(file.suggestedFilename()).toMatch(/\.docx$/);

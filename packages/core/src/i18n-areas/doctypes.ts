@@ -5,6 +5,10 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const doctypeWords: UiCatalogue = {
+  // Suggested follow-up documents and annexure for a draft (appeals: condonation when late, the impugned order).
+  'doctype.suggestions.heading': { en: 'Suggested for this draft', hi: 'इस मसौदे के लिए सुझाव' },
+  'doctype.suggestions.follow_up': { en: 'Follow-up document: {title}', hi: 'अनुवर्ती दस्तावेज़: {title}' },
+  'doctype.suggestions.annexure': { en: 'Suggested annexure: {description}', hi: 'सुझाया गया अनुलग्नक: {description}' },
   // The names of the document types, one per definition in packages/core/src/doctypes/.
   'doctype.title.petition': { en: 'Writ petition', hi: 'रिट याचिका (Writ petition)' },
   'doctype.title.stay': { en: 'Stay application', hi: 'स्थगन आवेदन (Stay application)' },
@@ -21,6 +25,10 @@ export const doctypeWords: UiCatalogue = {
   'doctype.title.substitution_application': {
     en: 'Substitution application',
     hi: 'प्रतिस्थापन आवेदन (Substitution application)',
+  },
+  'doctype.title.interim_relief_application': {
+    en: 'Interim relief application',
+    hi: 'अंतरिम राहत आवेदन (Interim relief application)',
   },
   'doctype.title.notice_tpa_106': {
     en: 'Notice under section 106 of the Transfer of Property Act',
@@ -43,6 +51,7 @@ export const doctypeWords: UiCatalogue = {
   'doctype.title.second_appeal': { en: 'Second appeal', hi: 'द्वितीय अपील (Second appeal)' },
   'doctype.title.fafo': { en: 'First appeal from order', hi: 'आदेश के विरुद्ध प्रथम अपील (First appeal from order)' },
   'doctype.title.special_appeal': { en: 'Special appeal', hi: 'विशेष अपील (Special appeal)' },
+  'doctype.title.counter_affidavit': { en: 'Counter affidavit', hi: 'प्रति शपथपत्र (Counter affidavit)' },
 
   // The short labels a draft row shows beside its title.
   'doctype.short.petition': { en: 'Writ', hi: 'रिट (Writ)' },
@@ -52,6 +61,10 @@ export const doctypeWords: UiCatalogue = {
   'doctype.short.early_hearing_application': { en: 'Early hearing', hi: 'शीघ्र सुनवाई (Early hearing)' },
   'doctype.short.amendment_application': { en: 'Amendment', hi: 'संशोधन (Amendment)' },
   'doctype.short.substitution_application': { en: 'Substitution', hi: 'प्रतिस्थापन (Substitution)' },
+  'doctype.short.interim_relief_application': {
+    en: 'Interim relief',
+    hi: 'अंतरिम राहत (Interim relief)',
+  },
   'doctype.short.notice_tpa_106': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
   'doctype.short.notice_ni_138': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
   'doctype.short.replication': { en: 'Replication', hi: 'प्रत्युत्तर (Replication)' },
@@ -61,6 +74,7 @@ export const doctypeWords: UiCatalogue = {
   'doctype.short.second_appeal': { en: 'Second appeal', hi: 'द्वितीय अपील (Second appeal)' },
   'doctype.short.fafo': { en: 'FAFO', hi: 'आदेश अपील (FAFO)' },
   'doctype.short.special_appeal': { en: 'Special appeal', hi: 'विशेष अपील (Special appeal)' },
+  'doctype.short.counter_affidavit': { en: 'Counter', hi: 'प्रति शपथपत्र (Counter)' },
 
   // The dates a document type asks for, by the field's own key (definition.dateFields[].label is the English one).
   'doctype.date.cheque_date': { en: 'Date on the cheque', hi: 'चेक की तिथि (Date on the cheque)' },
@@ -94,4 +108,158 @@ export const doctypeWords: UiCatalogue = {
     en: 'Date the tenancy began',
     hi: 'किरायेदारी शुरू होने की तिथि (Date the tenancy began)',
   },
+
+  // The typed particulars of an appeal (definition.fields[].label is the English one) and the panel that asks for them.
+  'doctype.appeal_particulars.heading': { en: 'Appeal particulars', hi: 'अपील के विवरण (Appeal particulars)' },
+  'doctype.appeal_particulars.required': { en: 'Required', hi: 'आवश्यक' },
+
+  // The questions a document type asks, by the question's own key and by the type and key where two types share a key
+  // with different words. The English is the definition's own label.
+  'doctype.questions_heading': { en: 'Questions this document type asks', hi: 'इस दस्तावेज़ के प्रकार के प्रश्न' },
+  'doctype.answer.yes': { en: 'Yes', hi: 'हाँ' },
+  'doctype.answer.no': { en: 'No', hi: 'नहीं' },
+  'doctype.question.territorial_jurisdiction': {
+    en: 'Territorial jurisdiction',
+    hi: 'क्षेत्रीय अधिकारिता (Territorial jurisdiction)',
+  },
+  'doctype.question.maintainability_alternative_remedy': {
+    en: 'Maintainability and alternative remedy',
+    hi: 'ग्राह्यता और वैकल्पिक उपचार (Maintainability and alternative remedy)',
+  },
+  'doctype.question.delay': { en: 'Delay', hi: 'देरी (Delay)' },
+  'doctype.question.earlier_proceedings': {
+    en: 'Earlier proceedings',
+    hi: 'पूर्व कार्यवाहियाँ (Earlier proceedings)',
+  },
+  'doctype.question.necessary_parties': { en: 'Necessary parties', hi: 'आवश्यक पक्षकार (Necessary parties)' },
+  'doctype.question.urgency': { en: 'Urgency', hi: 'तात्कालिकता (Urgency)' },
+  'doctype.question.deponent_authority': { en: "Deponent's authority", hi: 'शपथकर्ता का अधिकार (Deponent\'s authority)' },
+  'doctype.question.proposed_amendment': {
+    en: 'What change is proposed to the filing?',
+    hi: 'दाख़िले में क्या बदलाव प्रस्तावित है? (What change is proposed to the filing?)',
+  },
+  'doctype.question.deceased_party': {
+    en: 'Which party has died?',
+    hi: 'कौन सा पक्षकार मृत्यु को प्राप्त हुआ है? (Which party has died?)',
+  },
+  'doctype.question.legal_representatives': {
+    en: 'Who should take the place of that party?',
+    hi: 'उस पक्षकार का स्थान कौन लेगा? (Who should take the place of that party?)',
+  },
+  'doctype.question.setting_aside_abatement': {
+    en: 'Is setting aside of abatement also sought?',
+    hi: 'क्या अभिहिति (abatement) को अपास्त करना भी माँगा गया है? (Is setting aside of abatement also sought?)',
+  },
+  'doctype.question.decree_under_appeal': {
+    en: 'Which decree is under appeal?',
+    hi: 'किस डिक्री (decree) के विरुद्ध अपील है? (Which decree is under appeal?)',
+  },
+  'doctype.question.order_under_appeal': {
+    en: 'Which order is under appeal?',
+    hi: 'किस आदेश के विरुद्ध अपील है? (Which order is under appeal?)',
+  },
+  'doctype.question.questions_of_law': {
+    en: 'Which questions of law arise for decision?',
+    hi: 'निर्णय के लिए कौन से विधि-प्रश्न उठते हैं? (Which questions of law arise for decision?)',
+  },
+  'doctype.question.notice_mode': {
+    en: 'How the notice is sent',
+    hi: 'नोटिस कैसे भेजा गया (How the notice is sent)',
+  },
+  'doctype.question.notice_address': {
+    en: 'The address the notice goes to',
+    hi: 'जिस पते पर नोटिस भेजा गया (The address the notice goes to)',
+  },
+  'doctype.question.cheque_particulars': {
+    en: 'The particulars of the cheque',
+    hi: 'चेक का विवरण (The particulars of the cheque)',
+  },
+  'doctype.question.deponent_knowledge': {
+    en: 'How the deponent knows the facts',
+    hi: 'शपथकर्ता को तथ्यों का ज्ञान कैसे है (How the deponent knows the facts)',
+  },
+  'doctype.question.reply_being_answered': {
+    en: 'Which reply this answers',
+    hi: 'यह किस उत्तर का जवाब है (Which reply this answers)',
+  },
+  'doctype.question.main_case': {
+    en: 'In which pending case is this application filed?',
+    hi: 'यह आवेदन किस लंबित वाद में दायर है? (In which pending case is this application filed?)',
+  },
+  'doctype.question.interim_relief': {
+    en: 'What interim relief is sought?',
+    hi: 'कौन सी अंतरिम राहत माँगी गई है? (What interim relief is sought?)',
+  },
+  // Questions whose label differs from another type sharing the same key.
+  'doctype.question.first_appeal.earlier_proceedings': {
+    en: 'Are there earlier proceedings between the parties?',
+    hi: 'क्या पक्षकारों के बीच पूर्व कार्यवाही हुई है? (Are there earlier proceedings between the parties?)',
+  },
+  'doctype.question.second_appeal.earlier_proceedings': {
+    en: 'Are there earlier proceedings between the parties?',
+    hi: 'क्या पक्षकारों के बीच पूर्व कार्यवाही हुई है? (Are there earlier proceedings between the parties?)',
+  },
+  'doctype.question.fafo.earlier_proceedings': {
+    en: 'Are there earlier proceedings between the parties?',
+    hi: 'क्या पक्षकारों के बीच पूर्व कार्यवाही हुई है? (Are there earlier proceedings between the parties?)',
+  },
+  'doctype.question.special_appeal.earlier_proceedings': {
+    en: 'Are there earlier proceedings between the parties?',
+    hi: 'क्या पक्षकारों के बीच पूर्व कार्यवाही हुई है? (Are there earlier proceedings between the parties?)',
+  },
+  'doctype.question.condonation_application.delay': {
+    en: 'What has held up the filing?',
+    hi: 'दाख़िला किस कारण से रुका रहा? (What has held up the filing?)',
+  },
+  'doctype.question.early_hearing_application.urgency': {
+    en: 'Why should the hearing be brought forward?',
+    hi: 'सुनवाई पहले क्यों मँगाई जानी चाहिए? (Why should the hearing be brought forward?)',
+  },
+  'doctype.question.interim_relief_application.urgency': {
+    en: 'Why is the interim relief urgent?',
+    hi: 'अंतरिम राहत क्यों तात्कालिक है? (Why is the interim relief urgent?)',
+  },
+  'doctype.question.counter_affidavit.reply_being_answered': {
+    en: 'Which writ petition this answers',
+    hi: 'यह किस रिट याचिका का जवाब है (Which writ petition this answers)',
+  },
+  'doctype.question.counter_affidavit.deponent_authority': {
+    en: 'Whether the deponent is the respondent or an officer authorised by the respondent',
+    hi: 'क्या शपथकर्ता प्रतिवादी है या प्रतिवादी द्वारा अधिकृत अधिकारी है (Whether the deponent is the respondent or an officer authorised by the respondent)',
+  },
+
+  // A title the document takes when a yes/no answer selects it.
+  'doctype.title_variant.substitution_application.setting_aside_abatement.yes': {
+    en: 'Application for substitution and for setting aside abatement',
+    hi: 'प्रतिस्थापन और अभिहिति (abatement) को अपास्त करने का आवेदन (Application for substitution and for setting aside abatement)',
+  },
+  // The questions and typed particulars added with the December lawyer changes. The definition keeps the English
+  // label for the draft and the register; the screen reads these lines in the reader's language.
+  'doctype.question.filed_under': {
+    en: 'Filed under (section, order or rule, and the Act)',
+    hi: 'किस धारा, आदेश या नियम और अधिनियम के अंतर्गत दायर',
+  },
+  'doctype.question.appeal_late': {
+    en: 'Is the appeal filed after the limitation period?',
+    hi: 'क्या अपील परिसीमा अवधि के बाद दायर की गई है?',
+  },
+  'doctype.field.court_fee': {
+    en: 'Court fee paid on the memo of appeal',
+    hi: 'अपील के ज्ञापन पर दिया गया न्यायालय शुल्क',
+  },
+  'doctype.field.valuation': {
+    en: 'Valuation of the appeal',
+    hi: 'अपील का मूल्यांकन',
+  },
+  'doctype.field.other_proceedings': {
+    en: 'Declaration about other proceedings',
+    hi: 'अन्य कार्यवाहियों के बारे में घोषणा',
+  },
+  'doctype.field.maintainability': {
+    en: 'Maintainability of the appeal',
+    hi: 'अपील की पोषणीयता',
+  },
+  // The one annexure an appeal suggests for its impugned decree or order.
+  'doctype.annexure.impugned_decree': { en: 'Impugned decree', hi: 'आक्षेपित डिक्री' },
+  'doctype.annexure.impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' },
 }

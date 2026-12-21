@@ -1,0 +1,38 @@
+# Page margins
+
+You can set the four margins of a document in inches. The app checks each value and keeps the margins with the draft.
+
+## Where the fields are
+
+1. Open the draft and go to the "Check and download" stage.
+2. Find the panel headed "Export".
+3. Below "Paper size" is the group headed "Margins (inches)".
+4. The four fields are "Top", "Bottom", "Left" and "Right".
+
+Each field starts on the value the court format uses. That value is the default for the document.
+
+## The range and the decimal mark
+
+Type a value from 0.25 to 3 inches, both ends included. A comma can be used as the decimal mark, so 1,5 means 1.5. Use one decimal mark at most and no sign or unit.
+
+If a value is not a number or falls outside the range, the message "Enter 0.25 to 3 inches." appears beside the field. The value is not kept. Put a value in the range and the field is saved again.
+
+## Saving and resetting
+
+A change is saved with the draft for that document. Each document of the draft has its own margins. A change to the petition margins does not move the stay application margins.
+
+Press "Reset to court default" to remove your values for that document. The fields then show the court format's own values again.
+
+If the app cannot save a change, it says "Your margin change was not saved. The draft still prints with the last margins saved.".
+
+## When the margins leave too little room
+
+The page must keep enough room for the text. If your four margins leave too little room, the file prints with the margins from the page settings instead. The stage says "The margins you entered leave too little room for the text, so the file prints with the margins from the page settings.".
+
+A margin saved by an older draft outside the 0.25 to 3 inch range is named beside the fields. The court default is used for that side.
+
+## Before you download
+
+The margins are apart from the paper size. Check the paper size too and read [the Word file and what to check in Word](10-the-word-file.md) for the last look at the file.
+
+Next: [Legal (F.S.) paper](27-legal-paper.md).

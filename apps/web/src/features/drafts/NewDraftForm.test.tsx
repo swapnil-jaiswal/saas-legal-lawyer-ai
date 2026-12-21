@@ -26,16 +26,31 @@ describe('NewDraftForm', () => {
     render(<NewDraftForm onCreate={onCreate} />);
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented petition');
     await openMore();
-    await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     // The paper the advocate picks travels as their own paper as well: it is what wins over a set's paper.
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'legal', draftLanguage: 'en', ownPaper: 'legal' });
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'A4', draftLanguage: 'en', ownPaper: 'A4' });
   });
 
-  it('checks A4 by default', async () => {
+  // Decision: the Lucknow Bench default is legal paper; A4 stays selectable for a single new draft.
+  it('checks legal by default', async () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
     await openMore();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
+  });
+
+  it('still lets the advocate choose A4 for a new document', async () => {
+    const onCreate = vi.fn();
+    render(<NewDraftForm onCreate={onCreate} />);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented A4 petition');
+    await openMore();
+    await userEvent.click(screen.getByRole('radio', { name: 'A4' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
+    expect(onCreate).toHaveBeenCalledWith({
+      title: 'Invented A4 petition', paperSize: 'A4', draftLanguage: 'en', ownPaper: 'A4',
+    });
   });
 
   // Item 12 of the phone review: "More choices" starts closed with a one-line summary of what the draft will be.
@@ -43,14 +58,14 @@ describe('NewDraftForm', () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
     const more = screen.getByRole('button', { name: 'More choices' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByText('A4 · English')).toBeInTheDocument();
+    expect(screen.getByText('Legal (F.S.) · English')).toBeInTheDocument();
     // Closed, the body is hidden; opened, the picks are there and the summary follows them.
-    expect(screen.queryByRole('radio', { name: 'Legal' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Legal (F.S.)' })).toBeNull();
     await openMore();
     expect(more).toHaveAttribute('aria-expanded', 'true');
-    await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Legal (F.S.)' }));
     await userEvent.click(screen.getByRole('radio', { name: 'हिन्दी' }));
-    expect(screen.getByText('Legal · हिन्दी')).toBeInTheDocument();
+    expect(screen.getByText('Legal (F.S.) · हिन्दी')).toBeInTheDocument();
   });
 
   // Version 1.5: the view switch that follows the form sits against Create and open draft, so the form keeps room below it.

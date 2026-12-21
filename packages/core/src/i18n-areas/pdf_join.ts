@@ -37,6 +37,17 @@ export const pdfJoinWords: UiCatalogue = {
     hi: '{refused} फ़ाइल स्वीकार नहीं हुई क्योंकि चुनी गई फ़ाइलें मिलकर {mb} एमबी से अधिक हो जातीं, इसलिए यह डिवाइस उन्हें स्मृति में नहीं रख सकता। {kept} ही अब भी उपयोग में है। इसी फ़ाइल के साथ आगे बढ़ने के लिए यही फ़ाइल रखने का बटन दबाएँ, या दूसरी फ़ाइल चुनें।',
   },
 
+  // The application each filing part belongs to (Q15).
+  'pdf_join.filed_with': { en: 'Filed with', hi: 'किसके साथ दायर' },
+  'pdf_join.main_petition': { en: 'Main petition', hi: 'मुख्य याचिका' },
+  'pdf_join.application.stay': { en: 'Stay application', hi: 'स्थगन आवेदन' },
+  'pdf_join.application.misc_application': { en: 'Miscellaneous application', hi: 'विविध आवेदन' },
+  'pdf_join.application.condonation_application': { en: 'Condonation of delay', hi: 'विलंब की क्षमा' },
+  'pdf_join.application.early_hearing_application': { en: 'Early hearing application', hi: 'शीघ्र सुनवाई आवेदन' },
+  'pdf_join.application.amendment_application': { en: 'Amendment application', hi: 'संशोधन आवेदन' },
+  'pdf_join.application.substitution_application': { en: 'Substitution application', hi: 'प्रतिस्थापन आवेदन' },
+  'pdf_join.application.interim_relief_application': { en: 'Interim relief application', hi: 'अंतरिम राहत आवेदन' },
+
   // The order, by drag or by the keyboard, and the two ways it can be wrong.
   'pdf_join.order': { en: 'Order in the joined file', hi: 'जुड़ी फ़ाइल में क्रम' },
   'pdf_join.order_note': {
@@ -45,6 +56,12 @@ export const pdfJoinWords: UiCatalogue = {
   },
   'pdf_join.move_up': { en: 'Move up', hi: 'ऊपर ले जाएँ' },
   'pdf_join.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
+  'pdf_join.impugned_first': { en: 'Impugned order or decree: filed first.', hi: 'आक्षेपित आदेश या डिक्री: सबसे पहले दायर।' },
+  'pdf_join.impugned_missing': { en: 'No annexure is ticked as the impugned order or decree. Tick it in the annexure list; the appeal cannot be exported until you do.', hi: 'किसी अनुलग्नक पर आक्षेपित आदेश या डिक्री का टिक नहीं है। उसे अनुलग्नक सूची में टिक करें; जब तक आप ऐसा नहीं करते, अपील निर्यात नहीं होगी।' },
+  'pdf_join.impugned_elsewhere': {
+    en: 'The impugned order or decree {list} is filed with another application. In one PDF per application, change Filed with for it to the application of the appeal\'s main paper.',
+    hi: 'आक्षेपित आदेश या डिक्री {list} किसी दूसरे आवेदन के साथ दायर है। हर आवेदन के लिए एक पीडीएफ़ में, उसका किसके साथ दायर विकल्प अपील के मुख्य काग़ज़ वाले आवेदन पर बदलें।',
+  },
   'pdf_join.missing': { en: 'No file is added for {label}.', hi: '{label} के लिए कोई फ़ाइल नहीं जोड़ी गई।' },
   'pdf_join.unmatched': {
     en: 'A file was added for an annexure this draft no longer has, so it is left out.',
@@ -54,6 +71,38 @@ export const pdfJoinWords: UiCatalogue = {
   // The settings for one court's filing.
   'pdf_join.settings': { en: 'Settings for this filing', hi: 'इस फाइलिंग की सेटिंग' },
   'pdf_join.one_file': { en: 'One file for the whole filing', hi: 'पूरी फाइलिंग के लिए एक ही फ़ाइल' },
+  'pdf_join.one_per_application': { en: 'One PDF per application', hi: 'हर आवेदन के लिए एक पीडीएफ' },
+  'pdf_join.principal_file': {
+    en: 'The principal paper of the {application}, saved as PDF',
+    hi: '{application} का मुख्य काग़ज़, पीडीएफ में सहेजा हुआ',
+  },
+  'pdf_join.add_application_paper': { en: 'Add an application paper', hi: 'आवेदन का काग़ज़ जोड़ें' },
+  'pdf_join.add_application_placeholder': { en: 'Choose an application', hi: 'आवेदन चुनें' },
+  'pdf_join.remove_paper': { en: 'Remove the {application} paper', hi: '{application} का काग़ज़ हटाएँ' },
+  'pdf_join.without_paper': {
+    en: 'The {list} has annexures filed with it but no principal paper, so those annexures go with the main petition PDF. Add its principal paper to make its own PDF.',
+    hi: '{list} के साथ अनुलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए वे अनुलग्नक मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। उसकी अपनी पीडीएफ़ के लिए उसका मुख्य काग़ज़ जोड़ें।',
+  },
+  'pdf_join.make_missing': {
+    en: 'The PDF is not made yet: choose the file of every annexure and of the main paper first.',
+    hi: 'पीडीएफ़ अभी नहीं बनी: पहले हर अनुलग्नक और मुख्य काग़ज़ की फ़ाइल चुनें।',
+  },
+  'pdf_join.make_reading': {
+    en: 'The PDF is not made yet: a file is still being read.',
+    hi: 'पीडीएफ़ अभी नहीं बनी: एक फ़ाइल अभी पढ़ी जा रही है।',
+  },
+  'pdf_join.make_refused': {
+    en: 'The PDF is not made yet: a file was refused. Keep the old file or choose another.',
+    hi: 'पीडीएफ़ अभी नहीं बनी: एक फ़ाइल अस्वीकार हुई। पुरानी फ़ाइल रखें या दूसरी चुनें।',
+  },
+  'pdf_join.unassigned_warning': {
+    en: 'These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application: {list}',
+    hi: 'इन अनुलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
+  },
+  'pdf_join.no_principal_paper': {
+    en: 'This filing would make a PDF with annexures and no principal paper: {list}. Assign each one to an application that has a paper, or open the petition and make its PDF there, or turn off One PDF per application.',
+    hi: 'इस फ़ाइलिंग से अनुलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा: {list}। हर एक को ऐसे आवेदन को सौंपें जिसका काग़ज़ मौजूद है, या याचिका खोलें और वहाँ उसकी पीडीएफ़ बनाएँ, या हर आवेदन के लिए एक पीडीएफ़ बंद करें।',
+  },
   'pdf_join.bookmarks': { en: 'Add a bookmark for each paper', hi: 'हर काग़ज़ के लिए बुकमार्क जोड़ें' },
   'pdf_join.page_numbers': { en: 'Print a page number on every page', hi: 'हर पृष्ठ पर पृष्ठ संख्या छापें' },
   'pdf_join.number_place': { en: 'Place of the page number', hi: 'पृष्ठ संख्या का स्थान' },
@@ -104,6 +153,10 @@ export const pdfJoinWords: UiCatalogue = {
   },
   'pdf_join.whole_filing': { en: 'the whole filing', hi: 'पूरी फाइलिंग' },
   'pdf_join.saved': { en: 'Files made: {count}', hi: 'बनी फ़ाइलें: {count}' },
+  'pdf_join.sign_notice': {
+    en: 'Sign each PDF with your own digital signature before e-filing. Arzi does not sign files.',
+    hi: 'ई-फाइलिंग से पहले हर पीडीएफ पर अपने डिजिटल हस्ताक्षर लगाएँ। आरज़ी फ़ाइलों पर हस्ताक्षर नहीं करता है।',
+  },
   // Said plainly, in both languages, before the file is made: the finished PDF is the advocate's own to look through.
   'pdf_join.read_before': {
     en: 'Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you.',
@@ -145,6 +198,14 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.check.unmatched_file': {
     en: 'A file names an annexure this draft does not have.',
     hi: 'एक फ़ाइल ऐसे अनुलग्नक का नाम लेती है जो इस मसौदे में नहीं है।',
+  },
+  'pdf_join.check.no_principal_paper': {
+    en: 'An application has annexures but no principal paper, so its PDF would hold annexures alone.',
+    hi: 'एक आवेदन के साथ अनुलग्नक हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए उसकी पीडीएफ़ में अकेले अनुलग्नक होंगे।',
+  },
+  'pdf_join.check.impugned_elsewhere': {
+    en: 'The ticked impugned order or decree is filed with another application, not with the appeal.',
+    hi: 'आक्षेपित आदेश या डिक्री को टिक किया गया है और वह अपील के साथ नहीं, किसी दूसरे आवेदन के साथ दायर है।',
   },
   'pdf_join.check.encrypted': {
     en: 'A file needs a password, so it cannot be read.',
@@ -191,6 +252,14 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.check_ok.unmatched_file': {
     en: 'Every file names an annexure of this draft.',
     hi: 'हर फ़ाइल इस मसौदे के किसी अनुलग्नक का नाम लेती है।',
+  },
+  'pdf_join.check_ok.no_principal_paper': {
+    en: 'Every application PDF has its principal paper.',
+    hi: 'हर आवेदन की पीडीएफ़ में उसका मुख्य काग़ज़ है।',
+  },
+  'pdf_join.check_ok.impugned_elsewhere': {
+    en: 'The ticked impugned order or decree is filed with the appeal.',
+    hi: 'आक्षेपित आदेश या डिक्री अपील के साथ दायर है।',
   },
   'pdf_join.check_ok.encrypted': { en: 'No file needs a password.', hi: 'किसी फ़ाइल को पासवर्ड नहीं चाहिए।' },
   'pdf_join.check_ok.damaged': { en: 'No file is damaged.', hi: 'कोई फ़ाइल ख़राब नहीं है।' },

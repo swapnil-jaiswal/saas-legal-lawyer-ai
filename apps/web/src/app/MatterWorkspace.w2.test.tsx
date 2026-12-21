@@ -216,8 +216,11 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     expect(before(checks, checklist)).toBe(true);
     expect((download as HTMLButtonElement).disabled).toBe(true);
 
-    const sectionsRepair = screen.getByRole('button', { name: 'Fix this in Draft' });
-    fireEvent.click(sectionsRepair);
+    // The unsworn affidavit blocks twice (sworn_basis and verification_missing) and both name the Draft screen as
+    // their repair, so one link stands on each of those two rows.
+    const sectionsRepairs = screen.getAllByRole('button', { name: 'Fix this in Draft' });
+    expect(sectionsRepairs.length).toBeGreaterThan(0);
+    fireEvent.click(sectionsRepairs[0]!);
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
   });
 
@@ -226,7 +229,7 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     await tick(20);
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Fix this in Draft' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Fix this in Draft' }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
     cleanup();
 
@@ -248,7 +251,7 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(20);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fix this in Draft' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fix this in Draft' })[0]!);
     await tick(20);
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
     const back = screen.getByRole('button', { name: 'Return to checks' });
@@ -287,10 +290,10 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     const download = screen.getByRole('button', { name: 'Download Word file' });
     expect((checks.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
     expect((checklist.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
-    expect(screen.getByRole('button', { name: 'Fix this in Draft' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Fix this in Draft' }).length).toBeGreaterThan(0);
     // No way back on Export; it appears on the tab the repair link opens, here Sections.
     expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Fix this in Draft' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fix this in Draft' })[0]!);
     await tick(20);
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
     const back = screen.getByRole('button', { name: 'Return to checks' });

@@ -29,7 +29,7 @@ const MAX_POINTS = 200
 /** Results kept per document: the summary or review plus its follow-ups, with room to spare. */
 const MAX_RESULTS = 200
 
-const SUMMARY_HEADINGS: readonly PointHeading[] = ['facts', 'issues', 'findings', 'order']
+const SUMMARY_HEADINGS: readonly PointHeading[] = ['ratio', 'facts', 'issues', 'findings', 'order']
 const REVIEW_HEADINGS: readonly PointHeading[] = ['admitted', 'denied', 'unanswered', 'contradiction',
   'missing_document', 'citation_to_check']
 const HEADINGS: Readonly<Record<ReadingTask, readonly PointHeading[]>> = {
@@ -92,11 +92,10 @@ const readPlace = (raw: unknown): PlaceRef | null => {
   return null
 }
 
-/** A token the model wrote where a name stood: its original is not known until the unmask. */
-const HAS_TOKEN = /\[\[PARTY_\d+\]\]/
-/** A masked quote on the wire is bounded by a generous cap of its own, not by the MIN..MAX rule: a token (11
- *  characters) may stand for a name of any length, shorter or longer, so the length rule is measured once, on the
- *  unmasked original, at the live check and again on save. */
+/** A quote on the wire (masked) is bounded only by a generous raw cap of its own, not by the MIN..MAX rule: a token
+ *  (11 characters) may stand for a name of any length and white space may pad a quote, so the length rule is measured
+ *  once, on the normalised unmasked original, at the live check and again on save. Cutting a raw quote at MAX would
+ *  drop valid evidence or split a token. */
 const MAX_WIRE_QUOTE_CHARS = MAX_QUOTE_CHARS * 5
 /** The raw cap on an unmasked stored quote that meets the rule; one checked live is never altered by the save. */
 const MAX_STORED_QUOTE_CHARS = MAX_WIRE_QUOTE_CHARS
@@ -126,20 +125,16 @@ const quoteLine = (quote: string): string =>
 const tidyLong = (value: string): string =>
   value.length <= MAX_WIRE_QUOTE_CHARS ? value : collapse(value)
 
-/** A quote in the second paper on the wire (masked): not blank. A quote holding a token is bounded only by the
- *  wire cap; one without a token keeps the MIN..MAX rule at once, on its normalised text. */
+/** A quote in the second paper on the wire (masked): not blank and inside the raw cap once tidied. The length rule comes
+ *  later, on the unmasked original. */
 const readWireRefQuote = (value: unknown): string | null => {
-  if (typeof value !== 'string') return null
-  if (value.trim() === '') return null
+  if (typeof value !== 'string' || value.trim() === '') return null
   const tidy = tidyLong(value)
-  if (tidy.length > MAX_WIRE_QUOTE_CHARS) return null
-  return HAS_TOKEN.test(tidy) || quoteLengthFits(tidy) ? tidy : null
+  return tidy.length <= MAX_WIRE_QUOTE_CHARS ? tidy : null
 }
 
-/** The main quote on the wire (masked). One holding a token is judged after its unmask, so the cut never falls inside
- *  a token; one without a token follows the stored rule at once. */
-const readWireQuote = (value: string): string =>
-  HAS_TOKEN.test(value) ? cut(tidyLong(value), MAX_WIRE_QUOTE_CHARS) : storedQuote(value)
+/** The main quote on the wire (masked), inside the raw cap. All of it is checked after the unmask (wholeQuotes). */
+const readWireQuote = (value: string): string => cut(tidyLong(value), MAX_WIRE_QUOTE_CHARS)
 
 /** A quote as it is stored (unmasked original): the one agreed rule, the normalised length the live check measured,
  *  so a quote that passed live still passes on reopen. */
@@ -333,9 +328,9 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
     if (rawAt === undefined && rawQuote === undefined) return { point: base, whole, refFailed: false }
     const refAt = readRef(rawAt)
     const refWords = typeof rawQuote === 'string' ? unmaskOrNull(rawQuote, map) : null
-    // The very text that is stored is the one checked; one outside the length rule goes on as it is and fails there.
-    const refQuote = refWords === null ? null
-      : readStoredRefQuote(refWords) ?? (quoteLengthFits(refWords) ? null : refWords)
+    // The very text that is stored is the one checked. One the store would not keep fails here, without its reference,
+    // so a failed point reads the same live and after a reopen.
+    const refQuote = refWords === null ? null : readStoredRefQuote(refWords)
     if (refAt === null || refQuote === null) return { point: base, whole, refFailed: true }
     return { point: { ...base, refAt, refQuote }, whole, refFailed: false }
   } catch {

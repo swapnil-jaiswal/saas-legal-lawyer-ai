@@ -51,10 +51,16 @@ describe('case 1: a short name-only reference quote is judged on the original', 
     expect(result.points[0]?.refQuote).toBe(NAME)
   })
 
-  it('still drops a plain short quote with no token on the wire, and a plain one over the limit', () => {
-    expect(parseReadingOutput('review', wirePoint({ refPara: 1, refQuote: 'served' }))?.[0]?.refQuote).toBeUndefined()
-    expect(parseReadingOutput('review', wirePoint({ refPara: 1, refQuote: 'x'.repeat(MAX_QUOTE_CHARS + 1) }))?.[0]?.refQuote)
-      .toBeUndefined()
+  // Decision (Sol #14): the wire keeps only a raw cap; a short or over-long plain quote is judged on the normalised
+  // original in checkPoints and goes to notFound there.
+  it('sends a plain short quote with no token, and a plain one over the limit, to notFound at the check', () => {
+    for (const refQuote of ['served', 'x'.repeat(MAX_QUOTE_CHARS + 1)]) {
+      const parsed = parseReadingOutput('review', wirePoint({ refPara: 1, refQuote })) ?? []
+      expect(parsed[0]?.refQuote).toBe(refQuote)
+      const result = check(parsed, refDoc)
+      expect(result.points).toEqual([])
+      expect(result.notFound).toHaveLength(1)
+    }
   })
 })
 
@@ -217,5 +223,11 @@ describe('the main quote and a plain reference quote follow the same rule on the
       const result = run({ quote }, onPage(`It was ${quote}.`))
       expect(result.points).toHaveLength(1)
       expect(readingNoteText('reply.pdf', result)).toContain(printed)
+    })
+
+  it.each([['served'], ['x'.repeat(MAX_QUOTE_CHARS + 1)], [Array(25).fill(TOKEN).join(' ')]])(
+    'shows a failed second-paper quote outside the length rule the same way live and after a reopen: %j', (refQuote) => {
+      const failed = run({ refPage: 1, refQuote }, onPage(PAPER_QUOTE)).notFound[0] as ReadingPoint
+      expect(sanitizeReadings(stored(failed))[0]?.results[0]?.points[0]).toEqual(failed)
     })
 })

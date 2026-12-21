@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
+import type { StayTitleOverride, StayTitlePlaceholder } from '@arzi/core/stayTitle';
 import type { SectionsScreenProps } from '../../contract';
 import { tabIndexOf, tabStop } from '../../app/tabKeys';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SectionCard } from './SectionCard';
+import { StayTitleEditor } from './StayTitleEditor';
 
 /** How much of a draft the check for contradictions reads. */
 export type ContradictionCoverage = 'full' | 'partial' | 'none';
@@ -100,6 +102,17 @@ export interface SectionsScreenEditorProps {
   onEditorOpen?(sectionId: string, paragraphId: string, open: boolean): void;
 }
 
+/**
+ * The stay application's title lines, edited beside the stay application section (piece p6-stay-title). Both
+ * optional: a screen without them draws no editor, exactly as before.
+ */
+export interface SectionsScreenStayTitleProps {
+  stayTitleDefault?: readonly string[];
+  stayTitlePlaceholders?: readonly StayTitlePlaceholder[];
+  stayTitleOverride?: StayTitleOverride | null;
+  onStayTitleOverride?(lines: readonly string[] | null): void;
+}
+
 // The sections of one document. State and persistence belong to the workspace: this screen only
 // shows what it is given and reports every action through a prop.
 // baseParagraphs (the paragraphs a citation sits in) is served by the workspace, which holds the
@@ -135,8 +148,12 @@ export const SectionsScreen = ({
   onFocusUsed,
   openEditors,
   onEditorOpen,
+  stayTitleDefault,
+  stayTitlePlaceholders,
+  stayTitleOverride = null,
+  onStayTitleOverride,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
-  & SectionsScreenFocusProps & SectionsScreenEditorProps
+  & SectionsScreenFocusProps & SectionsScreenEditorProps & SectionsScreenStayTitleProps
   & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
   const t = useT();
   // A document choice the workspace sends carries its own label, which is data and is never translated.
@@ -293,8 +310,16 @@ export const SectionsScreen = ({
           hidden={document !== entry.id}
         >
           {document !== entry.id ? null : shown.map((spec) => (
-            <SectionCard
-              key={spec.id}
+            <Fragment key={spec.id}>
+              {spec.id === 'stay_application' && stayTitleDefault !== undefined && onStayTitleOverride !== undefined ? (
+                <StayTitleEditor
+                  defaultLines={stayTitleDefault}
+                  placeholders={stayTitlePlaceholders}
+                  override={stayTitleOverride}
+                  onChange={onStayTitleOverride}
+                />
+              ) : null}
+              <SectionCard
               spec={spec}
               draft={sections[spec.id]}
               labels={labels}
@@ -325,7 +350,8 @@ export const SectionsScreen = ({
                 openParagraphs: openEditors.filter((open) => open.sectionId === spec.id).map((open) => open.paragraphId),
                 onParagraphOpen: (paragraphId: string, open: boolean) => onEditorOpen(spec.id, paragraphId, open),
               })}
-            />
+              />
+            </Fragment>
           ))}
         </div>
       ))}

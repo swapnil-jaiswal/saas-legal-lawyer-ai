@@ -4,7 +4,7 @@
 import type { InterviewKey, PartyRole } from './matter'
 import type { StandardPartId } from './export'
 import type {
-  BuildRegistryFn, CatalogueOfFn, DefinitionByIdFn, DocFamily, DocSectionDef, DocSectionSpec, DocSlot,
+  BuildRegistryFn, CatalogueOfFn, DefinitionByIdFn, DocFamily, DocQuestionKind, DocSectionDef, DocSectionSpec, DocSlot,
   DocTypeDefinition, DocTypeId, DocTypeRegistry, ForumKind, RequiredSectionsOfFn, ResolvedSlot,
   ResolveSlotsFn, SectionKey, StandardPartsOfFn, SwornSectionsOfFn, ValidateDefinitionFn,
 } from './doctype'
@@ -22,8 +22,10 @@ const FORUM_KINDS: readonly ForumKind[] = ['high_court', 'district_court', 'trib
 const DOC_FAMILIES: readonly DocFamily[] = ['petition', 'application', 'notice', 'pleading', 'affidavit', 'appeal']
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const SOURCES: readonly Source[] = ['code', 'model']
+// The kinds of answer a question takes; an omitted kind means 'text'.
+const QUESTION_KINDS: readonly DocQuestionKind[] = ['text', 'yes_no']
 const INTERVIEW_KEYS: readonly InterviewKey[] = ['territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay',
-  'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority']
+  'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority', 'filed_under', 'appeal_late']
 // Ranges from export.ts, written out here because only types cross the contract boundary.
 const STANDARD_PART_IDS: readonly StandardPartId[] = ['index', 'cause_title', 'memo_of_parties', 'earlier_proceedings',
   'alternative_remedy', 'advocate_block', 'verification_block', 'stay_title']
@@ -127,6 +129,16 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
           out.push(fault(at(p, 'sectionId'), 'unknown section'))
         }
         if (slot.component !== undefined) oneOf(out, at(p, 'component'), slot.component, COMPONENTS)
+        if (slot.closes !== undefined) {
+          const named = keyField(out, at(p, 'closes'), slot.closes)
+          const key = slot.closes as SectionKey
+          if (named) {
+            if (!hasSection(key)) out.push(fault(at(p, 'closes'), 'unknown section'))
+            else if (sourceOf(key) !== undefined && sourceOf(key) !== 'model') {
+              out.push(fault(at(p, 'closes'), 'not a model section'))
+            }
+          }
+        }
       } else if (slot.kind === 'model') {
         const named = keyField(out, at(p, 'section'), slot.section)
         const key = slot.section as SectionKey
@@ -155,22 +167,47 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
   }
 
   const questions = raw.questions
+  const questionKeys = new Set<string>()
+  // The kind each question takes, by key: a title variant may only be selected by a yes/no question of this definition.
+  const questionKinds = new Map<string, DocQuestionKind>()
   if (!Array.isArray(questions)) out.push(fault('questions', 'not a list'))
   else {
-    const keys = new Set<string>()
     questions.forEach((question, i) => {
       const p = at('questions', i)
       if (!isObj(question)) { out.push(fault(p, 'not a question')); return }
       if (keyField(out, at(p, 'key'), question.key)) {
         const key = question.key as string
-        if (keys.has(key)) out.push(fault(at(p, 'key'), 'repeated key'))
-        else keys.add(key)
+        if (questionKeys.has(key)) out.push(fault(at(p, 'key'), 'repeated key'))
+        else questionKeys.add(key)
       }
       strField(out, at(p, 'label'), question.label)
       if (question.interviewKey !== null) {
         oneOf<InterviewKey>(out, at(p, 'interviewKey'), question.interviewKey, INTERVIEW_KEYS)
       }
+      if (question.kind !== undefined) oneOf<DocQuestionKind>(out, at(p, 'kind'), question.kind, QUESTION_KINDS)
+      if (isStr(question.key) && !questionKinds.has(question.key)) {
+        questionKinds.set(question.key, question.kind === 'yes_no' ? 'yes_no' : 'text')
+      }
     })
+  }
+
+  // A title variant is taken when one of this definition's yes/no questions is answered with its boolean answer.
+  if (raw.titleVariants !== undefined) {
+    if (!Array.isArray(raw.titleVariants)) out.push(fault('titleVariants', 'not a list'))
+    else {
+      raw.titleVariants.forEach((variant, i) => {
+        const p = at('titleVariants', i)
+        if (!isObj(variant)) { out.push(fault(p, 'not a title variant')); return }
+        if (keyField(out, at(p, 'question'), variant.question)) {
+          const kind = questionKinds.get(variant.question as string)
+          if (kind === undefined) out.push(fault(at(p, 'question'), 'unknown question'))
+          else if (kind !== 'yes_no') out.push(fault(at(p, 'question'), 'not a yes/no question'))
+        }
+        boolField(out, at(p, 'answer'), variant.answer)
+        if (!isStr(variant.title)) out.push(fault(at(p, 'title'), 'not a string'))
+        else if (variant.title.trim() === '') out.push(fault(at(p, 'title'), 'empty'))
+      })
+    }
   }
 
   const dateFields = raw.dateFields
@@ -291,11 +328,13 @@ export const resolveSlots: ResolveSlotsFn = (definition: DocTypeDefinition): Res
   const required = new Map<SectionKey, boolean>(definition.sections.map((s: DocSectionDef) => [s.key, s.required]))
   return definition.layout.map((slot: DocSlot): ResolvedSlot => {
     switch (slot.kind) {
-      case 'part':
-        // Never `component: undefined`: the v1 shapes have no such key and toEqual compares it.
-        return slot.component === undefined
+      case 'part': {
+        // Never `component: undefined` or `closes: undefined`: the v1 shapes have no such key and toEqual compares it.
+        const base: ResolvedSlot = slot.component === undefined
           ? { kind: 'part', part: slot.part, sectionId: slot.sectionId }
           : { kind: 'part', part: slot.part, sectionId: slot.sectionId, component: slot.component }
+        return slot.closes === undefined ? base : { ...base, closes: slot.closes }
+      }
       case 'model':
         return { kind: 'model', section: slot.section, required: required.get(slot.section) ?? false }
       case 'list_of_dates':

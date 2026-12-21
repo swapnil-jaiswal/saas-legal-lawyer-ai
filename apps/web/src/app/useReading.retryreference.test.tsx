@@ -130,6 +130,31 @@ describe('Try again after a failed two-paper review', () => {
     expect(parsed.reference?.[0]?.text).toContain('[[PARTY_2]]')
   })
 
+  it('sends nothing when a selected second paper failed to read (Sol #8)', async () => {
+    const bad = { ...answer('reading_review', []), output: { points: 'not a list' } }
+    const relay = fakeRelay([{ json: bad }])
+    render(<Host maskMap={MAP} relay={relay} />)
+    await userEvent.click(screen.getByRole('button', { name: 'reading.open' }))
+    await userEvent.upload(screen.getByLabelText('reading.file'), new File(['x'], 'statement.pdf', { type: 'application/pdf' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'reading.task.review' }))
+    // A one-paper review that fails, as the release allowed.
+    await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }))
+    const tick = screen.queryByRole('checkbox', { name: 'masking.checked' })
+    if (tick !== null) await userEvent.click(tick)
+    await userEvent.click(screen.getByRole('button', { name: 'reading.confirm' }))
+    await waitFor(() => expect(relay.readingPosts()).toHaveLength(1))
+    await screen.findByRole('button', { name: 'try-again' })
+
+    // Now the advocate picks an unreadable second paper: Try again must not send the one-paper review again.
+    await userEvent.upload(screen.getByLabelText('reading.reference_label'),
+      new File(['z'], 'locked.pdf', { type: 'application/pdf' }))
+    await screen.findByText('reading.error.password')
+    expect(screen.getByText('reading.reference_failed_block')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'try-again' }))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(relay.readingPosts()).toHaveLength(1)
+  })
+
   it('sends nothing after Cancel removed the papers', async () => {
     const bad = { ...answer('reading_review', []), output: { points: 'not a list' } }
     const relay = fakeRelay([{ json: bad }])

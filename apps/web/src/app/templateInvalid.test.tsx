@@ -49,6 +49,7 @@ describe('a broken shipped template', () => {
     expect(DEFAULT_TEMPLATE.numbering).toEqual({});
     expect(DEFAULT_TEMPLATE.layout).toBeUndefined();
     expect(DEFAULT_TEMPLATE.annexure.pattern).toBe('{n}');
+    expect(DEFAULT_TEMPLATE.defaultPaperSize).toBe('legal');
   });
 
   it('opens the workspace, keeps the typed facts and blocks Download with the template message', async () => {

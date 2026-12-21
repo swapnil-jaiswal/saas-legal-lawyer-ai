@@ -83,6 +83,16 @@ const BASE_WORDS: UiCatalogue = {
     hi: 'Shusha जैसे पुराने फ़ॉन्ट समर्थित नहीं हैं। मसौदे Unicode में लिखे जाते हैं, जिन्हें Word और ई-फाइलिंग पोर्टल पढ़ते हैं।',
   },
 
+  // Order of law reports: the advocate's preferred order for a judgment with more than one citation.
+  'settings.report_order': { en: 'Order of law reports', hi: 'विधि रिपोर्टों का क्रम' },
+  'settings.report_order.note': {
+    en: 'When a judgment has more than one citation, Arzi shows and prints them in this order.',
+    hi: 'जब किसी निर्णय के एक से अधिक हवाले हों, तो अरज़ी उन्हें इसी क्रम में दिखाता है और छापता है।',
+  },
+  'settings.report_order.move_up': { en: 'Move {report} up', hi: '{report} को ऊपर ले जाएँ' },
+  'settings.report_order.move_down': { en: 'Move {report} down', hi: '{report} को नीचे ले जाएँ' },
+  'settings.report_order.neutral': { en: 'Neutral citation', hi: 'न्यूट्रल हवाला' },
+
   // The tab bar.
   'nav.drafts': { en: 'Drafts', hi: 'मसौदे' },
   'nav.due': { en: 'Due', hi: 'देय' },

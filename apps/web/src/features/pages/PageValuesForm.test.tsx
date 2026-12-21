@@ -121,6 +121,6 @@ describe('PageValuesForm', () => {
     const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params)
     const { container } = renderHindi(<PageValuesForm {...base} t={hi} legend="Invented set" />)
     fireEvent.change(screen.getByLabelText(translate('hi', 'pages_form.font_size')), { target: { value: '40' } })
-    expect(englishLeft(container, ['Invented set', 'A4', 'Legal', 'mm', 'pt', ...SAFE_FONTS])).toEqual([])
+    expect(englishLeft(container, ['Invented set', 'A4', 'Legal (F.S.)', 'mm', 'pt', ...SAFE_FONTS])).toEqual([])
   })
 })

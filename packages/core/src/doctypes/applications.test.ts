@@ -1,7 +1,10 @@
 // Piece N-3-doctype-applications. Fails today: APPLICATION_DEFINITIONS is empty.
 import { describe, expect, it } from 'vitest'
 import type { DocTypeDefinition } from '../doctype'
+import { translate } from '../i18n'
 import { APPLICATION_DEFINITIONS } from './applications'
+import { paragraphLabels } from '../paragraphLabels'
+import { emptyMatter } from '../matterOps'
 
 const KEY = /^[a-z][a-z0-9_]{0,39}$/
 // The structural rules every definition keeps, checked here without the registry so this file stands alone.
@@ -48,9 +51,10 @@ const byId = (id: string): DocTypeDefinition => {
 }
 
 describe('application definitions', () => {
-  it('are the five applications, in this order', () => {
+  it('are the six applications, in this order', () => {
     expect(APPLICATION_DEFINITIONS.map((d) => d.id)).toEqual(['misc_application', 'condonation_application',
-      'early_hearing_application', 'amendment_application', 'substitution_application'])
+      'early_hearing_application', 'amendment_application', 'substitution_application',
+      'interim_relief_application'])
   })
 
   it('are well formed, unconfirmed neutral placeholders in a court', () => {
@@ -96,13 +100,83 @@ describe('application definitions', () => {
     const d = byId('substitution_application')
     expect(d.limitationCheck).toBe(true)
     expect(d.dateFields.map((f) => f.key)).toEqual(['death_date', 'knowledge_date'])
-    expect(d.questions.map((q) => q.key)).toEqual(['deceased_party', 'legal_representatives'])
+    // Decision (p2-filed-under): every application asks the provision it is filed under first.
+    expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'deceased_party', 'legal_representatives',
+      'setting_aside_abatement'])
     for (const q of d.questions) expect(q.interviewKey).toBeNull()
   })
 
+  it('substitution asks a yes/no question about setting aside abatement and changes its title when yes', () => {
+    const d = byId('substitution_application')
+    const q = d.questions.find((x) => x.key === 'setting_aside_abatement')
+    expect(q?.label).toBe('Is setting aside of abatement also sought?')
+    expect(q?.kind).toBe('yes_no')
+    expect(d.titleVariants).toEqual([{
+      question: 'setting_aside_abatement',
+      answer: true,
+      title: 'Application for substitution and for setting aside abatement',
+    }])
+  })
+
+  it('numbers the interim relief prayer 1, 2, 3 rather than the petition prayer rule', () => {
+    const d = byId('interim_relief_application')
+    const prayer = d.sections.find((s) => s.title === 'Prayer')!
+    const matter = {
+      ...emptyMatter(),
+      sections: {
+        [prayer.key]: {
+          sectionId: prayer.key, status: 'approved' as const, currentRev: 1, staleBecause: null,
+          revisions: [{ rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null,
+            promptVersion: null, paragraphs: [
+              { id: 'ip1', text: 'Invented first prayer.', factIds: [], basis: 'records' as const },
+              { id: 'ip2', text: 'Invented second prayer.', factIds: [], basis: 'records' as const },
+            ] }],
+        },
+      },
+    }
+    const labels = paragraphLabels(matter, 'interim_relief_application', {
+      prayer: { group: 'prayer', style: 'lower_alpha' },
+    })
+    expect([...labels.entries()]).toEqual([['ip1', '1'], ['ip2', '2']])
+  })
+
+  it('interim relief applies in a pending case and prays in a numbered paragraph', () => {
+    const d = byId('interim_relief_application')
+    expect(d.title).toBe('Interim relief application')
+    expect(d.limitationCheck).toBe(false)
+    expect(d.dateFields).toEqual([])
+    // Decision (p2-filed-under): every application asks the provision it is filed under first.
+    expect(d.questions).toEqual([
+      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null },
+      { key: 'main_case', label: 'In which pending case is this application filed?', interviewKey: null },
+      { key: 'interim_relief', label: 'What interim relief is sought?', interviewKey: null },
+      { key: 'urgency', label: 'Why is the interim relief urgent?', interviewKey: 'urgency' },
+    ])
+    expect(d.sections.map((s) => s.key)).toEqual(['application', 'interim_prayer', 'application_affidavit'])
+    const prayer = d.sections.find((s) => s.key === 'interim_prayer')!
+    expect(prayer.source).toBe('model')
+    expect(prayer.sworn).toBe(false)
+    expect(prayer.required).toBe(true)
+    expect(d.layout.flatMap((slot) => (slot.kind === 'model' ? [slot.section] : [])))
+      .toEqual(['application', 'interim_prayer', 'application_affidavit'])
+    expect(d.numbering.interim_prayer).toEqual({ group: 'interim_prayer', style: 'arabic' })
+  })
+
+  it('interim relief asks for the pending case, the relief and its urgency in English and in Hindi', () => {
+    const d = byId('interim_relief_application')
+    for (const q of d.questions) {
+      const generic = `doctype.question.${q.key}`
+      const typed = `doctype.question.${d.id}.${q.key}`
+      const key = translate('en', typed) !== typed ? typed : generic
+      expect(translate('en', key), q.key).toBe(q.label)
+      expect(translate('hi', key), q.key).toMatch(/[\u0900-\u097F]/)
+      expect(translate('hi', key), q.key).not.toBe(q.label)
+    }
+  })
+
   it('amendment asks for the proposed amendment; early hearing asks why it is urgent', () => {
-    expect(byId('amendment_application').questions.map((q) => q.key)).toEqual(['proposed_amendment'])
-    expect(byId('early_hearing_application').questions.map((q) => [q.key, q.interviewKey])).toEqual([['urgency', 'urgency']])
+    expect(byId('amendment_application').questions.map((q) => q.key)).toEqual(['filed_under', 'proposed_amendment'])
+    expect(byId('early_hearing_application').questions.map((q) => [q.key, q.interviewKey])).toEqual([['filed_under', null], ['urgency', 'urgency']])
   })
 
   it('only condonation and substitution show the limitation notice', () => {

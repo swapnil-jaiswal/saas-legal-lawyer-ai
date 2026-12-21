@@ -1,6 +1,6 @@
 # Signing in and the approved list
 
-The app opens on a sign-in screen. It works for the accounts the office has approved, and for no others.
+The app opens on a sign-in screen. It works for the accounts the office has approved and for no others.
 
 ## The screen you see first
 
@@ -20,7 +20,7 @@ Two ways out:
 1. Press the account that is on the list.
 2. Press "Sign out", then sign in again with the right account.
 
-There is no other way in. The office adds the address, and the app only reads that list. Nothing you type in the app changes it.
+There is no other way in. The office adds the address and the app only reads that list. Nothing you type in the app changes it.
 
 ## While the office is asked
 
@@ -29,7 +29,7 @@ After you choose an account, the app asks the office about it. The line you see 
 - If the answer is yes, the drafts open.
 - If the office cannot be reached, you see "Your account could not be checked with the office. Check the connection, then retry." and a "Try again" button.
 
-An account that was approved on this device once opens at once, even without a connection. The app still asks again when it can, and closes the drafts if the answer is no.
+An account that was approved on this device once opens at once, even without a connection. The app still asks again when it can. If the answer is no, it closes the drafts.
 
 ## When the sign-in itself fails
 
@@ -51,7 +51,7 @@ The views are "Due", "Drafts", "Backup" and "Settings". They stand in a column o
 
 Use one account for your work. The drafts of an account are kept apart from the drafts of every other account, on the device and in Drive.
 
-If the office has approved a shared address such as advocate@example.com, use that one everywhere. Two accounts mean two separate lists of drafts, and no way to see one from the other.
+If the office has approved a shared address such as advocate@example.com, use that one everywhere. Two accounts mean two separate lists of drafts and no way to see one from the other.
 
 ## What the office controls
 

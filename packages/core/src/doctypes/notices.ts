@@ -1,7 +1,10 @@
 // Notices under section 106 of the Transfer of Property Act and section 138 of the Negotiable Instruments Act
 // (piece N-4-doctype-notices-pleadings). Data only: nothing is filed, nothing is sworn and nothing is computed.
 // Titles name the Act and its section as plain titles and stop there; every other label is a plain description.
-import type { DocTypeDefinition } from '../doctype'
+import type { DocQuestion, DocTypeDefinition } from '../doctype'
+
+// The provision each notice is issued under, asked on every notice and printed under the opening heading.
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
 
 // A notice leaves the sender and reaches the addressee, so it has no court but keeps the advocate's block. The
 // sections are model written, the dates are typed by the advocate and no period is worked out from them.
@@ -24,6 +27,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
+      FILED_UNDER,
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'notice_address', label: 'The address the notice goes to', interviewKey: null },
     ],
@@ -55,6 +59,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
+      FILED_UNDER,
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
     ],

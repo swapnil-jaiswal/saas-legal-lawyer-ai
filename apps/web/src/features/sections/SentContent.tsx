@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useT } from '../../i18n/language';
 import { Fold } from '../../ui/Fold';
 import { readableNodes, tokenLabels } from '../matter/MaskPreview';
+import { sectionName } from '../questions/questionGroups';
 import type { NamedParty } from '../matter/MaskPreview';
 
 export interface SentContentProps {
@@ -183,18 +184,11 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
 
 export function SentContent({ json, parties = NO_PARTIES }: SentContentProps) {
   const t = useT();
-  // The section's own name in the interface language, from the catalogue key that names it; a key the catalogue does
-  // not know is shown as the body holds it.
-  const sectionName = (id: string): string => {
-    const key = `sections.title.${id}`;
-    const word = t(key);
-    return word === key ? id : word;
-  };
+  // The section's own name in the interface language: the definition title looked up under its catalogue slug, so a
+  // section key added by a later definition still reads its English or Hindi title rather than its raw id.
   // The words change with the language, so the parts are read again when it changes.
-  const parts = useMemo(() => parseOutgoing(json, (id) => {
-    const word = t(`sections.title.${id}`);
-    return word === `sections.title.${id}` ? id : word;
-  }, (key) => t(`stagesix_sheet.${key}`)), [json, t]);
+  const parts = useMemo(() => parseOutgoing(json, (id) => sectionName(t, id),
+    (key) => t(`stagesix_sheet.${key}`)), [json, t]);
   // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
   // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
   const labels = useMemo(() => tokenLabels(parties, t), [parties, t]);
@@ -214,7 +208,7 @@ export function SentContent({ json, parties = NO_PARTIES }: SentContentProps) {
       {parts.sectionId === null ? null : (
         <section className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{t('stagesix_sheet.section')}</h3>
-          <p style={textStyle}>{sectionName(parts.sectionId)}</p>
+          <p style={textStyle}>{sectionName(t, parts.sectionId)}</p>
         </section>
       )}
       {parts.facts.length === 0 ? null : (

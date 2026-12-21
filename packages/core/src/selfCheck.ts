@@ -43,7 +43,7 @@
 // 9. The free text "page or paragraph" is at most 80 characters after trimming, one line; the date is an ISO date not
 //    after today. Nothing is computed from the date.
 import type { IsoDate, IsoDateTime } from './types'
-import { normalizeCitation, stripUnlisted } from './citations'
+import { legacyNormalizeCitation, normalizeCitation, stripUnlisted } from './citations'
 import type { CitationCheck, ConfirmationState, DownloadGate } from './citations'
 import { contextText, sha256Hex } from './checks'
 
@@ -56,7 +56,10 @@ export interface SelfCheckEntry { where: SelfCheckSource; reference: string; che
 
 /** What decides whether a record is still current. Same rule as ConfirmationFingerprint. */
 export interface SelfCheckFingerprint { key: string; paragraphId: string; citationHash: string; paragraphHash: string;
-  propositionHash: string }
+  propositionHash: string;
+  // The hash of the citation under the older spelling rule, given only when it differs. A record saved before the
+  // rule changed holds that hash, and it still reads as current. Never stored: a new record keeps citationHash.
+  legacyCitationHash?: string }
 
 /** One stored record. */
 export interface SelfCheckRecord extends SelfCheckFingerprint, SelfCheckEntry { recordedAt: IsoDateTime }
@@ -303,16 +306,19 @@ export const selfCheckFingerprint = async (o: { key: string; paragraphId: string
   const citation = typeof o.citation === 'string' ? o.citation : ''
   const start = Number.isInteger(o.start) ? o.start : 0
   const end = Number.isInteger(o.end) ? o.end : start
+  const citationHash = await sha256Hex(normalizeCitation(citation))
+  const legacyCitationHash = await sha256Hex(legacyNormalizeCitation(citation))
   return {
     key: o.key,
     paragraphId: o.paragraphId,
-    citationHash: await sha256Hex(normalizeCitation(citation)),
+    citationHash,
     paragraphHash: await sha256Hex(contextText(text)),
     propositionHash: await sha256Hex(selfCheckProposition(text, start, end)),
+    ...(legacyCitationHash === citationHash ? {} : { legacyCitationHash }),
   }
 }
 
-const STATE_FIELDS = ['key', 'paragraphId', 'citationHash', 'paragraphHash', 'propositionHash'] as const
+const STATE_FIELDS = ['key', 'paragraphId', 'paragraphHash', 'propositionHash'] as const
 
 /** missing / lapsed / current, the same rule as confirmationState. */
 export const selfCheckState = (record: SelfCheckRecord | undefined, current: SelfCheckFingerprint): ConfirmationState => {
@@ -320,6 +326,10 @@ export const selfCheckState = (record: SelfCheckRecord | undefined, current: Sel
   for (const field of STATE_FIELDS) {
     if (record[field] !== current[field]) return 'lapsed'
   }
+  // The citation matches under the present spelling rule or the older one a saved record may hold.
+  const sameCitation = record.citationHash === current.citationHash
+    || (current.legacyCitationHash !== undefined && record.citationHash === current.legacyCitationHash)
+  if (!sameCitation) return 'lapsed'
   return 'current'
 }
 

@@ -22,6 +22,8 @@ export interface ReadingTransport { post(body: ReadingRequest): Promise<{ ok: tr
 export interface RunReadingArgs {
   task: 'summary' | 'review' | 'followup'; docId: string; doc: ReadDocument; map: MaskMap; docHidden: string[]
   question?: string; language?: 'hi'; newRequestId(): string
+  // The advocate's optional focus for a summary: masked with the same register map, at most MAX_FOCUS_CHARS.
+  focus?: string
   // Decision 10 (core reading/contract.ts): the optional second paper, Review only; ignored by summary and follow-up.
   refDoc?: ReadDocument
 }
@@ -48,7 +50,9 @@ export interface ReadingPanelProps { t: T; open: boolean; onToggle(): void; maxP
   readFile(file: File): Promise<ReadOutcome>
   preview(doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[] }
   // Decision 10: refDoc only under Review and only when a second file was chosen; otherwise the key is absent.
-  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument }): void
+  // focus only under Summary and only when typed; otherwise the key is absent.
+  onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument;
+    focus?: string }): void
   busy: boolean }
 
 // ---- S1-10 RESULT VIEW (apps/web/src/features/reading/ReadingResultView.tsx) ----

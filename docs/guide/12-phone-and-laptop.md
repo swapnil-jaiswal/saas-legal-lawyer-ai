@@ -12,7 +12,7 @@ Do this once on each device, with the same Google account.
 
 ## What sync does
 
-Every draft is copied to your Drive as it changes, and the copies from your other devices come back the same way.
+Every draft is copied to your Drive as it changes and the copies from your other devices come back the same way.
 
 The line under the top bar says where the work has got to.
 
@@ -36,9 +36,9 @@ Close a draft on one device before you open it on the other. That is enough to k
 
 ## Two Google accounts
 
-Use one account. A second account has its own drafts and its own Drive folder, and the two never meet.
+Use one account. A second account has its own drafts and its own Drive folder and the two never meet.
 
-If a device is signed in to the wrong account, Drive says "Google Drive is signed in with a different account.". Sign out and sign in with the right one.
+If a device is signed in to the wrong account, Drive says "Google Drive is signed in with a different account.". "Sign out" and sign in with the right one.
 
 Two other Drive messages are worth knowing: "Google Drive could not be checked for this account. Try connecting again." and "Google Drive could not be reached. Nothing on this device was changed.".
 
@@ -52,7 +52,7 @@ Three habits that save trouble on a phone.
 
 - Keep the app open while a long step runs, such as reading the order.
 - Do not clear the browser's data for the site. That removes the drafts on the device.
-- Take a backup before a long journey, and keep the password where you can reach it.
+- Take a backup before a long journey and keep the password where you can reach it.
 
 ## The same file on both
 

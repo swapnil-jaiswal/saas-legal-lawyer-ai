@@ -7,6 +7,18 @@ export const annexuresWords: UiCatalogue = {
   // The annexure list: what each row says.
   'annexures.list.empty': { en: 'No annexures yet', hi: 'अभी कोई अनुलग्नक नहीं है' },
   'annexures.list.description': { en: 'Description', hi: 'विवरण' },
+  // Q15: which application an annexure is filed with. The labels are the application names in both languages.
+  'annexures.list.filed_with': { en: 'Filed with', hi: 'किसके साथ दायर' },
+  'annexures.list.main_petition': { en: 'Main petition', hi: 'मुख्य याचिका' },
+  'annexures.list.application.stay': { en: 'Stay application', hi: 'स्थगन आवेदन' },
+  'annexures.list.application.misc_application': { en: 'Miscellaneous application', hi: 'विविध आवेदन' },
+  'annexures.list.application.condonation_application': { en: 'Condonation of delay', hi: 'विलंब की क्षमा' },
+  'annexures.list.application.early_hearing_application': { en: 'Early hearing application', hi: 'शीघ्र सुनवाई आवेदन' },
+  'annexures.list.application.amendment_application': { en: 'Amendment application', hi: 'संशोधन आवेदन' },
+  'annexures.list.application.substitution_application': { en: 'Substitution application', hi: 'प्रतिस्थापन आवेदन' },
+  'annexures.list.application.interim_relief_application': { en: 'Interim relief application', hi: 'अंतरिम राहत आवेदन' },
+  // The advocate's tick naming the impugned order or decree of an appeal (shown on appeals only).
+  'annexures.list.impugned': { en: 'This is the impugned order or decree', hi: 'यह आक्षेपित आदेश या डिक्री है' },
   'annexures.list.date': { en: 'Date', hi: 'दिनांक' },
   'annexures.list.attached': { en: 'Attached', hi: 'संलग्न' },
   'annexures.list.scanned': { en: 'Scanned', hi: 'स्कैन किया गया' },

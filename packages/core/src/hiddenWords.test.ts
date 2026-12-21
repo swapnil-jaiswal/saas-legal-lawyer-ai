@@ -328,7 +328,9 @@ describe('no hidden word changes anything', () => {
   // The document hash was re-taken after 582ebb0 changed the paper on purpose: the three opening parts now print in
   // the order the choices name (index, memo of parties, cause title) and the index title reads one heading flag.
   // The request body above is unchanged, so the hidden-words rule still gives byte-identical output for the same paper.
-  const V15_DOC_SHA = 'b12dc42dd76f96503e1fb7c454b90b5386b56deeac9f1cb1093e24362711d63b'
+  // Re-taken after 0b5baa52 gave the stay application its own verification clause (intended): the stay part now prints
+  // that clause. The request body above did not change; the counter-affidavit words (457ef58b) are not in the document.
+  const V15_DOC_SHA = '09f9e19fb5002f340344761ba8149e2dad1c484f015d200a44e9dee9104006dd'
 
   it('gives the byte-identical request body of a matter without hidden words', () => {
     const m = oldMatter()

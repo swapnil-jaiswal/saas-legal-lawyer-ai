@@ -36,6 +36,7 @@ const matter = (questions: readonly Question[]): MatterBodyV1 => ({
     synopsis: section('synopsis', [para('sy-1', null)]), facts: section('facts', [para('f-1', 'records' as BasisT)]),
     grounds: section('grounds', [para('g-1', null)]), prayer: section('prayer', [para('pr-1', null)]),
     affidavit: section('affidavit', [para('a-1', 'personal_knowledge' as BasisT)]),
+    verification: section('verification', [para('v-1', 'personal_knowledge' as BasisT)]),
   },
 });
 const input = (questions: readonly Question[]): ExportGateInput => ({

@@ -22,9 +22,11 @@ import type { ExportGate, ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { Basis, DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter'
 import type { DraftMeta, DraftRecord } from './types'
+import { requiresImpugnedAnnexure } from './indexPlan'
 
 const AT = '2099-01-01T00:00:00Z'
-const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
+const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3,
+  numbering: { stay_affidavit: { group: 'stay_affidavit', style: 'arabic' } } } as unknown as CourtTemplateV1
 const DETAILS = { court: 'Zq Invented Court', bench: 'Zq Invented Bench', caseNumber: 'Zq No. 42',
   advocateName: 'Zq Invented Advocate', advocateEnrolment: 'ENR-9-9', counselFor: 'Zq Invented Side',
   deponent: 'Zorvan Quillfeather', place: 'Zq Invented Town', date: 'Zq 1 of Month, 2030' }
@@ -77,8 +79,12 @@ const petition = (): MatterBodyV1 => {
   return approve(m, 'verification')
 }
 
+// An appeal must tick its impugned order (n21 review, Opus #4 / Sol #4): the fixture ticks one so the gate reaches the
+// sworn_basis item under test; no other item is changed.
+const IMPUGNED_ORDER = { id: 'imp', label: 'A-imp', description: 'Impugned order dated 1 January', date: null,
+  attached: true, scanned: false, impugned: true }
 const gateOf = (m: MatterBodyV1, documentId: DocumentId = 'petition'): ExportGate => exportGate({
-  matter: m, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+  matter: requiresImpugnedAnnexure(documentId) ? { ...m, annexures: [IMPUGNED_ORDER] } : m, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
   annexures: { items: [], complete: true }, importPending: false, defects: [], documentId } as ExportGateInput)
 const itemOf = (g: ExportGate) => g.items.find((i) => i.id === 'sworn_basis')
 const printsVerification = (m: MatterBodyV1, documentId: DocumentId = 'petition'): boolean =>
@@ -132,6 +138,7 @@ describe('baseline', () => {
     let m = base()
     m = draft(m, 'facts', [para('f-1', 'records'), { id: 'f-blank', text: '   ', factIds: [], basis: null }])
     m = draft(m, 'affidavit', [para('a-1', 'records')])
+    m = draft(m, 'verification', [para('v-1', 'personal_knowledge', 'I verify.')])
     expect(itemOf(gateOf(m))?.status).toBe('pass')
     expectAllowed(m)
     const bad = draft(m, 'facts', [para('f-1', null), { id: 'f-blank', text: '  ', factIds: [], basis: null }])
@@ -153,6 +160,7 @@ describe('baseline', () => {
     let m = base()
     m = draft(m, 'facts', [para('f-1', 'records')])
     m = draft(m, 'affidavit', [para('a-1', 'records'), { id: 'a-blank', text: '   ', factIds: [], basis: null }])
+    m = draft(m, 'verification', [para('v-1', 'personal_knowledge', 'I verify.')])
     expectAllowed(m)
   })
   it('the screen asks for a basis on Facts of a petition (so a block there can be fixed on the card)', () => {
@@ -334,7 +342,12 @@ describe('9 every document type: what a printed sworn text reads, and what its c
     const swornModels = definition.sections.filter((s) => s.source === 'model' && s.sworn)
     it(`${document}: every section whose card asks a basis blocks when its paragraph has none`, () => {
       const allWithBasis = (over: Record<string, Basis | null> = {}): MatterBodyV1 => {
-        let m = base()
+        // Decision (review r21): an appeal states its court fee before export, so a clean appeal here carries one.
+        // Decision (p2-filed-under): every application, appeal and notice asks the provision it is filed under, so a
+        // clean matter of those kinds carries that answer as well as the court fee of an appeal.
+        let m = base({ interview: [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act',
+          notApplicable: false, answeredAt: AT }],
+          ...(definition.family === 'appeal' ? { fieldValues: { court_fee: 'Rs 5,000' } } : {}) })
         for (const s of definition.sections) {
           if (s.source !== 'model') continue
           const basis = Object.hasOwn(over, s.key) ? over[s.key] ?? null : 'records'
@@ -379,7 +392,7 @@ describe('9 every document type: what a printed sworn text reads, and what its c
   })
   it('every application type asks a basis on its application section, and its affidavit reads it', () => {
     for (const id of ['misc_application', 'condonation_application', 'early_hearing_application',
-      'amendment_application', 'substitution_application'] as const) {
+      'amendment_application', 'substitution_application', 'interim_relief_application'] as const) {
       expect(sectionAsksBasis(id, 'application'), id).toBe(true)
     }
     let m = base()

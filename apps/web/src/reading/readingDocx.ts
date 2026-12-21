@@ -133,7 +133,9 @@ export const buildReadingDocx = async (name: string, result: Parameters<BuildRea
     title: typeof name === 'string' && name.trim() !== '' ? name : NOTE_TITLE_FALLBACK,
     templateId: template.id,
     templateRevision: template.revision,
-    paperSize: template.paper.defaultSize,
+    // This note is not a filing and prints no page size of its own. Leaving it unset keeps docxXml's A4 fallback
+    // rather than taking the template default that is meant for new drafts.
+    paperSize: undefined as unknown as CaseDocument['paperSize'],
     sections: [{
       id: 'reading-note',
       sectionId: null,

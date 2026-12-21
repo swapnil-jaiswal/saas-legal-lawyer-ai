@@ -27,6 +27,8 @@ import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
+import { docAnswerLines } from '@arzi/core/docAnswers';
+import { withDocAnswerHidden } from '../drafting/docAnswerNames';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -374,8 +376,11 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   if (adopted.length + own.length > 0) {
     throw new Error(`a sworn section needs a basis for every paragraph: ${[...adopted, ...own].join(', ')}`);
   }
+  const prompt = toPromptMatter(withDateFacts(i.matter, definition));
+  // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
+  const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)];
   const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    docType: i.docType, sectionId: i.sectionId, matter: toPromptMatter(withDateFacts(i.matter, definition)), context,
+    docType: i.docType, sectionId: i.sectionId, context, matter: { ...prompt, answers },
     authorities: authoritiesFor(i.matter, i.passageText) }
   // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
   if (i.matter.draftLanguage === 'hi') base.language = 'hi';
@@ -527,6 +532,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(NO_REGISTER));
       return;
     }
+    const mapForType = chosenDocType ?? basedOn.docTypeId;
+    const personalMap = mapForType !== undefined && !V1_DOC_TYPES.includes(mapForType)
+      ? withDocAnswerHidden(map, definition, basedOn.docAnswers, basedOn.facts) : map;
     let request: ReturnType<typeof requestOf>;
     try {
       request = requestOf(basedOn, sectionId, instruction);
@@ -538,7 +546,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
-    const built = deps.build('model', request, map);
+    const built = deps.build('model', request, personalMap);
     if (!built.ok) {
       setError(built.message === '' ? t(SECTION_FAILED) : built.message);
       return;
@@ -601,6 +609,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(NO_REGISTER));
       return;
     }
+    const sendType = chosenDocType ?? currentMatter.docTypeId;
+    const personalMap = sendType !== undefined && !V1_DOC_TYPES.includes(sendType)
+      ? withDocAnswerHidden(map, definitionFor(sendType), currentMatter.docAnswers, currentMatter.facts) : map;
     let request;
     try {
       request = requestOf(currentMatter, sending.sectionId, sending.instruction);
@@ -609,7 +620,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
-    const rebuilt = deps.build('model', request, map);
+    const rebuilt = deps.build('model', request, personalMap);
     if (!rebuilt.ok) {
       setError(rebuilt.message === '' ? t(SECTION_FAILED) : rebuilt.message);
       return;

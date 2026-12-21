@@ -167,6 +167,30 @@ function signatureBlocks(of: CaseDocument): DocParagraph[][] {
   return out;
 }
 
+// ---- the closing verification of an affidavit, found the same way ------------------------------------------------
+// A stay, an application and a rejoinder close with a verification of their own (0b5baa52): a part of the document
+// with no drafted verification section of the matter's (sectionId null). Its clause is the paragraph the builder wrote
+// from the affidavit the matter holds — it opens "I, the deponent above named" — and the template lines after it
+// (Place, Date and the line the deponent signs) are the block kept whole with that clause. They are named here beside
+// the signature block so that keepLines on them is counted for what it is, not merely absorbed into a wider number:
+// keepLines anywhere else still fails the count below. A petition's verification is the matter's own section, so its
+// closing lines are already found by signatureBlocks above and are not counted twice.
+function closingVerificationBlocks(of: CaseDocument): DocParagraph[][] {
+  const out: DocParagraph[][] = [];
+  for (const section of of.sections) {
+    if (section.part !== 'verification_block' || section.sectionId !== null) continue;
+    const at = section.blocks.findIndex((block) => block.kind === 'paragraph'
+      && block.runs.map((run) => run.text).join('').startsWith('I, the deponent above named'));
+    if (at < 0) continue;
+    const after = section.blocks.slice(at + 1);
+    if (after.length === 0) continue;
+    if (!after.every((block) => (block.kind === 'paragraph' || block.kind === 'heading')
+      && block.bookmark === null)) continue;
+    out.push(after as DocParagraph[]);
+  }
+  return out;
+}
+
 // Every printed paragraph of the model, in the order the file writes them.
 const printedParagraphs = (of: CaseDocument): DocParagraph[] => of.sections.flatMap((section) =>
   section.blocks.flatMap((block) => (block.kind === 'paragraph' || block.kind === 'heading' ? [block] : [])));
@@ -630,19 +654,25 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
       `${where}: the paragraph before it keeps two lines with it`).toBe(true);
   }
   // Nothing else carries these flags, so a block cannot be half-flagged and the check cannot pass on an empty find.
-  // A heading that is a line of a block is counted with the block, not with the section headings.
+  // A heading that is a line of a block is counted with the block, not with the section headings. The closing
+  // verification of an affidavit is counted beside the signature block, by the name closingVerificationBlocks gives
+  // its lines: the drafted clause keeps with the run and every line of the run keeps its own lines together.
   const inBlock = new Set<DocParagraph>(blocks.flat());
   const headings = model.filter((paragraph) => paragraph.kind === 'heading' && !inBlock.has(paragraph)).length;
-  expect(els(doc, 'w:keepLines').length, `${tag}: keepLines on the signature block and nowhere else`)
-    .toBe(blocks.reduce((sum, block) => sum + block.length, 0));
+  const closing = closingVerificationBlocks(built.doc);
+  const closingLines = closing.reduce((sum, block) => sum + block.length, 0);
+  expect(els(doc, 'w:keepLines').length,
+    `${tag}: keepLines on the signature block and on the verification block's closing lines (Place, Date and the deponent's line), and nowhere else`)
+    .toBe(blocks.reduce((sum, block) => sum + block.length, 0) + closingLines);
   expect(els(doc, 'w:widowControl').length, `${tag}: widowControl before a block and nowhere else`)
-    .toBe(blocks.length);
+    .toBe(blocks.length + closing.length);
   expect(els(doc, 'w:keepNext').length, `${tag}: keepNext on headings, inside the block and on the paragraph kept with it`)
     .toBe(headings + blocks.reduce((sum, block) => sum + Math.max(0, block.length - 1), 0)
       + blocks.filter((block) => {
         const at = model.indexOf(block[0] as DocParagraph);
         return at > 0 && model[at - 1]?.keepWithNext === true;
-      }).length);
+      }).length
+      + closingLines);
 
   // Every table starts at the margin and stays inside the text width.
   for (const table of els(doc, 'w:tbl')) {
