@@ -16,7 +16,7 @@ import type { MaskedPage, PlaceRef, ReadDocument, ReadingPoint, ReadingResult } 
 import { MAX_FOCUS_CHARS, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import { maskDocument, maskQuestion, pickPartForQuestion, planParts } from '@arzi/core/reading/docMask'
 import { checkPoints, parseReadingOutput, readingOutputState } from '@arzi/core/reading/readingResult'
-import type { RunReadingArgs, RunReadingOutcome } from '../contractReading'
+import type { ReadingTransport, RunReadingArgs, RunReadingOutcome } from '../contractReading'
 import { maskFocus } from './focusMask'
 
 // The wire name of each task. A follow-up has its own task, and a join is never a task of its own from the caller.

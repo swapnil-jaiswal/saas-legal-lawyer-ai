@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { buildMaskMap } from '@arzi/core/masking'
 import type { ReadDocument, ReadingRecord } from '@arzi/core/reading/contract'
 import type { MeResponse } from '@arzi/core/api'
+import type { ReadingRequest } from '@arzi/core/apiReading'
 import { CostNotice } from './CostNotice'
 import { ESTIMATE_TIMEOUT_MS, readingShared, useReading } from './useReading'
 
@@ -207,5 +208,256 @@ describe('useReading cost notice', () => {
     await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('limit_reached'))
     expect(h.result.current.reading.fault).toBeNull()
     expect(h.result.current.readings).toEqual([])
+  })
+})
+
+// PLAN3 3b review fixes: Go on keeps the docId and only missing parts, one request replaces a cost question, a real
+// limit on the only part is a refusal, an estimate without a dollar limit is worded, the timeout covers the body and
+// the page count is the number of pages that will really be sent. Invented text only.
+describe('useReading stopped-reading and cost review cases', () => {
+  const UNTIL = 1_893_456_000_000
+  const LONG_SENTENCE = 'the tenant denied the claim and the landlord proved the rent. '
+  const longPage = (n: number): string => {
+    let text = `Page ${n}. ${LONG_SENTENCE}`
+    while (text.length < 65_000) text += LONG_SENTENCE
+    return text.slice(0, 65_000)
+  }
+  const longDoc = (pages: number): ReadDocument => ({
+    name: 'long-document.pdf', source: 'pdf',
+    pages: Array.from({ length: pages }, (_, i) => ({ ref: { kind: 'page' as const, n: i + 1 },
+      status: 'read' as const, text: longPage(i + 1) })),
+  })
+  const okBody = (b: ReadingRequest) => ({
+    task: b.task, requestId: b.requestId, truncated: false,
+    summaryReview: { used: 1, limit: 15, remaining: 14 }, followUps: { used: 0, limit: 15, remaining: 15 },
+    output: { points: [{ heading: 'facts', text: 'A point.', page: 1, quote: 'the tenant denied the claim' }] },
+  })
+  const uuidSeq = () => {
+    let n = 0
+    return () => { n += 1; return `0b6f8c2e-5d1a-4c3b-9e7f-${String(n).padStart(12, '0')}` }
+  }
+  const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status })
+  const setupWith = (fetchImpl: typeof fetch) => renderHook(() => {
+    const [readings, setReadings] = useState<ReadingRecord[]>([])
+    const reading = useReading({
+      relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl,
+      maskMap: buildMaskMap([NAME]), readings, onReadings: setReadings, now: () => NOW, newUuid: uuidSeq(),
+    })
+    return { reading, readings }
+  })
+
+  it('Go on after a stopped 5-part reading keeps its docId and sends only parts 3-5', async () => {
+    const sent: ReadingRequest[] = []
+    const state = { phase: 'stop' }
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+      if (url.endsWith('/v1/reading')) {
+        sent.push(body)
+        if (state.phase === 'stop' && body.task === 'reading_summary' && body.part.index === 2) {
+          return json({ error: { code: 'limit_reached', message: 'A limit stopped this call.' },
+            limit: 'day_drafts', untilMs: UNTIL }, 429)
+        }
+        return json(okBody(body))
+      }
+      return json({}, 404)
+    }) as typeof fetch
+    const h = setupWith(fetchImpl)
+    const doc = longDoc(5)
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    const first = h.result.current.readings[0]
+    expect(first?.results[0]?.stopped).toEqual({ limit: 'day_drafts', untilMs: UNTIL, partsDone: 2, of: 5 })
+    const firstCount = sent.length
+    expect(sent.map((b) => b.part.index)).toEqual([0, 1, 2])
+
+    state.phase = 'goon'
+    act(() => h.result.current.reading.retryNotice())
+    await waitFor(() => expect(h.result.current.readings[0]?.results[0]?.stopped).toBeUndefined())
+    const second = sent.slice(firstCount)
+    const secondParts = second.filter((b) => b.task === 'reading_summary').map((b) => b.part.index)
+    expect(secondParts).toEqual([2, 3, 4])
+    expect(second.every((b) => b.docId === first?.id)).toBe(true)
+    expect(h.result.current.readings.map((r) => r.id)).toEqual([first?.id])
+  })
+
+  it('Go on after a stop at the join keeps its docId and sends only the join', async () => {
+    const sent: ReadingRequest[] = []
+    const state = { phase: 'join' }
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+      if (url.endsWith('/v1/reading')) {
+        sent.push(body)
+        if (state.phase === 'join' && body.task === 'reading_join') {
+          return json({ error: { code: 'limit_reached', message: 'A limit stopped this call.' },
+            limit: 'day_drafts', untilMs: UNTIL }, 429)
+        }
+        return json(okBody(body))
+      }
+      return json({}, 404)
+    }) as typeof fetch
+    const h = setupWith(fetchImpl)
+    const doc = longDoc(3)
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    const first = h.result.current.readings[0]
+    expect(first?.results[0]?.stopped).toEqual({ limit: 'day_drafts', untilMs: UNTIL, partsDone: 3, of: 3 })
+    const firstCount = sent.length
+
+    state.phase = 'goon'
+    act(() => h.result.current.reading.retryNotice())
+    await waitFor(() => expect(h.result.current.readings[0]?.results[0]?.stopped).toBeUndefined())
+    const second = sent.slice(firstCount)
+    expect(second.map((b) => b.task)).toEqual(['reading_join'])
+    expect(second.every((b) => b.docId === first?.id)).toBe(true)
+  })
+
+  it('a cost notice pending for one document does not swallow a later reading request', async () => {
+    const estimateBodies: unknown[] = []
+    const readingBodies: ReadingRequest[] = []
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+      if (url.endsWith('/v1/reading/estimate')) {
+        estimateBodies.push(body)
+        return json({ aboutMicroUsd: 2_500_000, leftMicroUsd: 9_000_000 })
+      }
+      if (url.endsWith('/v1/reading')) {
+        readingBodies.push(body)
+        return json(okBody(body))
+      }
+      return json({}, 404)
+    }) as typeof fetch
+    const h = setupWith(fetchImpl)
+    const docA: ReadDocument = { name: 'first-document.pdf', source: 'pdf',
+      pages: Array.from({ length: 51 }, (_, i) => ({ ref: { kind: 'page' as const, n: i + 1 },
+        status: 'read' as const, text: `Page ${i + 1}. ${LONG_SENTENCE}` })) }
+    const docB: ReadDocument = { name: 'second-document.pdf', source: 'pdf',
+      pages: [{ ref: { kind: 'page' as const, n: 1 }, status: 'read' as const, text: `Page 1. ${LONG_SENTENCE}` }] }
+    act(() => h.result.current.reading.onRun({ doc: docA, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
+
+    act(() => h.result.current.reading.onRun({ doc: docB, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    // Decision: the old notice for A is replaced; 1-page B needs no estimate and is read straight away.
+    expect(estimateBodies).toHaveLength(1)
+    expect(readingBodies.some((b) => b.pages.length === 1)).toBe(true)
+    expect(h.result.current.reading.costNotice).toBeNull()
+  })
+
+  it('closing the panel clears an unanswered cost question', async () => {
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+      if (url.endsWith('/v1/reading/estimate')) return json({ aboutMicroUsd: 2_500_000, leftMicroUsd: 9_000_000 })
+      if (url.endsWith('/v1/reading')) return json(okBody(body))
+      return json({}, 404)
+    }) as typeof fetch
+    const h = setupWith(fetchImpl)
+    act(() => h.result.current.reading.onToggle())
+    act(() => h.result.current.reading.onRun({ doc: longDoc(51), docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
+    act(() => h.result.current.reading.onToggle())
+    await waitFor(() => expect(h.result.current.reading.costNotice).toBeNull())
+  })
+
+  it('a full 429 limit refusal on the only part shows the limit message and saves no empty reading', async () => {
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      void init
+      if (url.endsWith('/v1/reading')) {
+        return json({ error: { code: 'limit_reached', message: 'A limit stopped this call.' },
+          limit: 'day_drafts', untilMs: UNTIL }, 429)
+      }
+      return json({}, 404)
+    }) as typeof fetch
+    const h = setupWith(fetchImpl)
+    const doc: ReadDocument = { name: 'one-page.pdf', source: 'pdf',
+      pages: [{ ref: { kind: 'page' as const, n: 1 }, status: 'read' as const, text: `Page 1. ${LONG_SENTENCE}` }] }
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    expect(h.result.current.reading.noticeKey).toBe('limit_reached')
+    expect(h.result.current.readings).toHaveLength(0)
+  })
+
+  it('an estimate with no dollar limit says a larger part of the allowance, never a dash', async () => {
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+      if (url.endsWith('/v1/reading/estimate')) return json({ aboutMicroUsd: 2_500_000, leftMicroUsd: null })
+      if (url.endsWith('/v1/reading')) return json(okBody(body))
+      return json({}, 404)
+    }) as typeof fetch
+    const h = setupWith(fetchImpl)
+    act(() => h.result.current.reading.onRun({ doc: longDoc(51), docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
+    const notice = h.result.current.reading.costNotice
+    if (notice === null) return
+    render(<CostNotice {...notice} />)
+    // Decision: with leftMicroUsd null the notice shows the allowance sentence instead of a dash in the money line.
+    expect(screen.getByText('Reading it will use a larger part of your allowance.')).toBeInTheDocument()
+    expect(screen.getByRole('dialog').textContent).not.toContain('of your — left')
+  })
+
+  it('the estimate timeout covers reading the answer body', async () => {
+    vi.useFakeTimers()
+    try {
+      const readingBodies: ReadingRequest[] = []
+      const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/v1/me')) return json(me)
+        const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+        if (url.endsWith('/v1/reading/estimate')) {
+          return new Response(new ReadableStream({ start() {} }), { status: 200 })
+        }
+        if (url.endsWith('/v1/reading')) {
+          readingBodies.push(body)
+          return json(okBody(body))
+        }
+        return json({}, 404)
+      }) as typeof fetch
+      const h = setupWith(fetchImpl)
+      act(() => h.result.current.reading.onRun({ doc: docOf(51), docHidden: [], task: 'summary' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ESTIMATE_TIMEOUT_MS)
+        for (let i = 0; i < 20; i += 1) await Promise.resolve()
+      })
+      expect(readingBodies).toHaveLength(1)
+      expect(h.result.current.reading.costNotice).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the page count and the estimate use only the pages that will really be sent', async () => {
+    const estimateBodies: { pages: number; purpose: string }[] = []
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+      if (url.endsWith('/v1/reading/estimate')) {
+        estimateBodies.push(body as unknown as { pages: number; purpose: string })
+        return json({ aboutMicroUsd: 2_500_000, leftMicroUsd: 9_000_000 })
+      }
+      if (url.endsWith('/v1/reading')) return json(okBody(body))
+      return json({}, 404)
+    }) as typeof fetch
+    const h = setupWith(fetchImpl)
+    // 71 entries, 20 never sent: 51 pages will really be sent, so the estimate asks for 51 and the notice says 51.
+    const doc: ReadDocument = { name: 'mixed-document.pdf', source: 'pdf',
+      pages: Array.from({ length: 71 }, (_, i) => ({ ref: { kind: 'page' as const, n: i + 1 },
+        status: (i < 20 ? 'scanned' : 'read') as 'scanned' | 'read',
+        text: i < 20 ? '' : `Page ${i + 1}. ${LONG_SENTENCE}` })) }
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
+    expect(estimateBodies).toEqual([{ pages: 51, purpose: 'summary' }])
+    expect(h.result.current.reading.costNotice?.pages).toBe(51)
   })
 })

@@ -7,7 +7,7 @@ import type { ReadDocument, ReadPage } from '@arzi/core/reading/contract'
 import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
 import type { ReadingTransport } from '../contractReading'
 import { maskDocument, planParts } from '@arzi/core/reading/docMask'
-import { runReading } from './readingClient'
+import { createReadingPendingStore, runReading } from './readingClient'
 
 const NAME = 'Harbans Tolwalkar'
 const DOC_ID = '0b6f8c2e-5d1a-4c3b-9e7f-1a2b3c4d5e61'
@@ -132,5 +132,99 @@ describe('runReading stopped by a limit on a part', () => {
       index === 2 ? damaged : { ok: true as const, body: reply(b, pointFor(index + 1)) })
     const out = await runReading({ ...base(DOC_ID_3), doc }, { transport: t, approve: async () => true })
     expect(out).toMatchObject({ ok: false, stage: 'refused', code: 'limit_reached' })
+  })
+})
+
+// PLAN3 3b review fixes: kept parts belong to one owner, are compared before reuse, a join stop keeps every part, and
+// two Go on calls send once. Invented text only.
+describe('runReading stopped-reading review cases', () => {
+  const labelledPage = (n: number, label: string): string => {
+    let text = `Page ${n} of ${label}. ${SENTENCE}`
+    while (text.length < PAGE_CHARS) text += SENTENCE
+    return text.slice(0, PAGE_CHARS)
+  }
+  const labelledDoc = (pages: number, label: string): ReadDocument => ({
+    name: `${label}-document.pdf`, source: 'pdf',
+    pages: Array.from({ length: pages }, (_, i): ReadPage =>
+      ({ ref: { kind: 'page', n: i + 1 }, status: 'read', text: labelledPage(i + 1, label) })),
+  })
+  const pointOf = (page: number, label = 'A') => ({
+    points: [{ heading: 'facts', text: `Point of part ${page} (${label}).`, page: 1, quote: QUOTE }],
+  })
+
+  it('join limit refusal keeps every part and Go on sends only the join', async () => {
+    const doc = docOf(5)
+    const store = createReadingPendingStore()
+    const first = scripted((b, index) =>
+      index === 5 ? limitRefusal : { ok: true as const, body: reply(b, pointOf(index + 1)) })
+    const out = await runReading({ ...base(), doc },
+      { transport: first.t, approve: async () => true, pending: store })
+    const result = out.ok ? out.result as typeof out.result & { stopped?: unknown } : null
+    expect(out.ok).toBe(true)
+    expect(result?.stopped).toEqual({ limit: 'day_drafts', untilMs: UNTIL, partsDone: 5, of: 5 })
+    const second = scripted((b) => ({ ok: true as const, body: reply(b, pointOf(1)) }))
+    await runReading({ ...base(), doc }, { transport: second.t, approve: async () => true, pending: store })
+    expect(second.sent.filter((b) => b.task === 'reading_summary')).toEqual([])
+    expect(second.sent.filter((b) => b.task === 'reading_join')).toHaveLength(1)
+  })
+
+  it('same docId, changed document (same part count): kept parts dropped, every part sent', async () => {
+    const docA = labelledDoc(5, 'A')
+    const docB = labelledDoc(5, 'B')
+    const store = createReadingPendingStore()
+    const first = scripted((b, index) =>
+      index === 2 ? limitRefusal : { ok: true as const, body: reply(b, pointOf(index + 1, 'A')) })
+    const stopped = await runReading({ ...base(), doc: docA },
+      { transport: first.t, approve: async () => true, pending: store })
+    expect(stopped).toMatchObject({ ok: true, result: { stopped: { partsDone: 2, of: 5 } } })
+    const second = scripted((b) => ({ ok: true as const, body: reply(b, pointOf(1, 'B')) }))
+    await runReading({ ...base(), doc: docB }, { transport: second.t, approve: async () => true, pending: store })
+    const parts = second.sent.filter((b) => b.task === 'reading_summary').map((b) => b.part.index)
+    const join = second.sent.find((b) => b.task === 'reading_join')
+    const firstJoined = JSON.stringify(join?.partResults?.[0] ?? null)
+    // The document changed, so the kept replies of A are dropped and never joined with B's parts.
+    expect(parts).toEqual([0, 1, 2, 3, 4])
+    expect(firstJoined).not.toContain('(A)')
+  })
+
+  it('same docId, changed document (different part count): kept parts dropped, its own parts sent', async () => {
+    const docA = labelledDoc(5, 'A')
+    const docC = labelledDoc(6, 'C')
+    const store = createReadingPendingStore()
+    const first = scripted((b, index) =>
+      index === 2 ? limitRefusal : { ok: true as const, body: reply(b, pointOf(index + 1, 'A')) })
+    await runReading({ ...base(), doc: docA }, { transport: first.t, approve: async () => true, pending: store })
+    const second = scripted((b) => ({ ok: true as const, body: reply(b, pointOf(1, 'C')) }))
+    await runReading({ ...base(), doc: docC }, { transport: second.t, approve: async () => true, pending: store })
+    const parts = second.sent.filter((b) => b.task === 'reading_summary').map((b) => b.part.index)
+    const joined = JSON.stringify(second.sent.find((b) => b.task === 'reading_join')?.partResults ?? null)
+    // Decision: kept parts are dropped when the document changes (not trusted by docId alone), so C's six parts are
+    // sent and A's replies are never reused or joined.
+    expect(parts).toEqual([0, 1, 2, 3, 4, 5])
+    expect(joined).not.toContain('(A)')
+  })
+
+  it('two Go on calls at the same time send parts 3-5 and the join once', async () => {
+    const doc = labelledDoc(5, 'A')
+    const store = createReadingPendingStore()
+    const first = scripted((b, index) =>
+      index === 2 ? limitRefusal : { ok: true as const, body: reply(b, pointOf(index + 1, 'A')) })
+    await runReading({ ...base(), doc }, { transport: first.t, approve: async () => true, pending: store })
+    const all: ReadingRequest[] = []
+    const transport: ReadingTransport = {
+      post: async (b) => {
+        await Promise.resolve()
+        all.push(b)
+        return { ok: true as const, body: reply(b, pointOf(1, 'A')) }
+      },
+    }
+    await Promise.all([
+      runReading({ ...base(), doc }, { transport, approve: async () => true, pending: store }),
+      runReading({ ...base(), doc }, { transport, approve: async () => true, pending: store }),
+    ])
+    const parts = all.filter((b) => b.task === 'reading_summary').map((b) => b.part.index)
+    const joins = all.filter((b) => b.task === 'reading_join')
+    expect(parts).toEqual([2, 3, 4])
+    expect(joins).toHaveLength(1)
   })
 })

@@ -74,9 +74,11 @@ describe('CostNotice', () => {
     expect(screen.queryByText(/Reading it will use about/)).toBeNull();
   });
 
-  it('without the amount left shows a dash and never NaN or a minus sign', () => {
+  it('without the amount left says a larger part of the allowance will be used, never a dash', () => {
     renderNotice({ leftMicroUsd: null, allowanceMicroUsd: 5_000_000 });
-    expect(screen.getByText('Reading it will use about $1.30 of your — left.')).toBeInTheDocument();
+    // Decision: with no dollar limit the sentence is the allowance sentence; a dash is never put inside the money line.
+    expect(screen.getByText('Reading it will use a larger part of your allowance.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('of your — left');
     // The whole allowance must not pass for what is left.
     expect(document.body.textContent).not.toContain('$5.00');
     expect(document.body.textContent).not.toContain('NaN');

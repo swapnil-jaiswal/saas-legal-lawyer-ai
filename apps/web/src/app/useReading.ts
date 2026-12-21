@@ -690,7 +690,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     lastRun.current = { doc: args.doc, id: docId, failed: false, stopped: false }
     const docHidden = [...args.docHidden]
     const map = maskMapRef.current
-    let token: string | null = null
+    let token: string | null
     try {
       token = getIdToken()
     } catch {
@@ -738,7 +738,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         id: docId, name: args.doc.name, createdAt: now(), docHidden,
         results: [outcome.result], followUps: outcome.followUps,
       }
-      onReadings((current) => current.some((entry) => entry.id === record.id) ? [...current] : [...current, record])
+      onReadings((current) => current.some((entry) => entry.id === record.id)
+        ? current.map((entry) => (entry.id === record.id ? record : entry))
+        : [...current, record])
       setOpen(false)
       onRelayCall?.()
     }).catch(() => {
@@ -750,7 +752,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [language, loadLimits, newUuid, now, onReadings, transportFor, onRelayCall, runSnapshot])
+  }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportFor, onRelayCall, runSnapshot])
 
   const onCostGoOn = useCallback((): void => {
     const pending = pendingCost.current
