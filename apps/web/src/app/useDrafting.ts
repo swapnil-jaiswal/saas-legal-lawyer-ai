@@ -273,6 +273,29 @@ export const subscribeLimitStops = (listener: LimitStopListener): (() => void) =
   };
 };
 
+/** Reports a LimitStop to the page, from a refused section or from a test of the page around it. */
+export const publishLimitStop = (stop: LimitStop): void => {
+  for (const listener of Array.from(limitStopListeners)) listener(stop);
+};
+
+// A section drafted or revised successfully is reported here so a stop shown for an earlier section of the same
+// open draft can go away. It carries only the draft id, never a word of the draft.
+type SectionSuccessListener = (matterId: string) => void;
+const sectionSuccessListeners = new Set<SectionSuccessListener>();
+
+/** Listens for a section drafted or revised successfully; the returned function stops listening. */
+export const subscribeSectionSuccess = (listener: SectionSuccessListener): (() => void) => {
+  sectionSuccessListeners.add(listener);
+  return () => {
+    sectionSuccessListeners.delete(listener);
+  };
+};
+
+/** Reports a successful section to the page, from useDrafting or from a test of the page around it. */
+export const publishSectionSuccess = (matterId: string): void => {
+  for (const listener of Array.from(sectionSuccessListeners)) listener(matterId);
+};
+
 /** The stop carried by a limit_reached result, or null when the fields are absent or damaged. */
 const stopOfRefusal = (result: unknown): LimitStop | null => {
   if (typeof result !== 'object' || result === null) return null;
@@ -710,6 +733,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         return;
       }
       if (stopped()) return;
+      if (where !== 'gone') publishSectionSuccess(matterId);
       const last = calls.at(-1) ?? null;
       const added = last?.added === true;
       const removedCitations = citationsTakenOut(sending.basedOn, answer);
@@ -756,7 +780,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         // generic refusal line.
         setError(null);
         setFault(null);
-        for (const listener of Array.from(limitStopListeners)) listener(stop);
+        publishLimitStop(stop);
       } else {
         // N5: the code decides the words, and the relay's own message is never shown. A section cut at the output limit
         // is told in its own words, with the Try again button.

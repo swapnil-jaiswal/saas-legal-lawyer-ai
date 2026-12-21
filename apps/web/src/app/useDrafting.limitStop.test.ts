@@ -7,7 +7,7 @@ import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { DraftingCore, DraftingResult, OutgoingBody } from '../contract';
 import { useDrafting } from './useDrafting';
 import type { DraftingOptions } from './useDrafting';
-import { subscribeLimitStops } from './useDrafting';
+import { subscribeLimitStops, subscribeSectionSuccess } from './useDrafting';
 
 const AT = '2026-12-13T10:00:00.000Z';
 const UNTIL = Date.parse('2026-12-22T18:30:00.000Z');
@@ -83,9 +83,12 @@ const setup = (result: DraftingResult) => {
 };
 
 let stopListener: ReturnType<typeof subscribeLimitStops> | null = null;
+let successListener: ReturnType<typeof subscribeSectionSuccess> | null = null;
 afterEach(() => {
   stopListener?.();
   stopListener = null;
+  successListener?.();
+  successListener = null;
 });
 
 describe('useDrafting: a section refused with limit_reached', () => {
@@ -115,5 +118,34 @@ describe('useDrafting: a section refused with limit_reached', () => {
     });
     expect(view.result.current.fault).not.toBeNull();
     expect(seen).toEqual([]);
+  });
+});
+
+describe('useDrafting: a section drafted successfully is reported for the page', () => {
+  it('reports the draft id of the open draft and not on a refused call', async () => {
+    const usage = { model: 'm-test', promptVersion: 'v-test', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 };
+    const answer = matterWithSection();
+    const first = answer.sections.facts?.revisions[0];
+    if (first === undefined) throw new Error('invented facts section missing');
+    first.paragraphs[0] = { ...first.paragraphs[0]!, text: 'A later finished paragraph for this draft.' };
+    const seen: string[] = [];
+    successListener = subscribeSectionSuccess((draftId) => seen.push(draftId));
+    const { view } = setup({ ok: true, matter: answer, usage, addedQuestions: 1 });
+    await act(async () => {
+      void view.result.current.confirmSend();
+    });
+    expect(view.result.current.fault).toBeNull();
+    expect(seen).toEqual(['d1']);
+
+    const refusedSeen: string[] = [];
+    successListener();
+    successListener = subscribeSectionSuccess((draftId) => refusedSeen.push(draftId));
+    const refused = { ok: false, code: 'limit_reached', retryable: false, message: 'limit reached',
+      limit: 'day_drafts', untilMs: UNTIL } as unknown as DraftingResult;
+    const second = setup(refused);
+    await act(async () => {
+      void second.view.result.current.confirmSend();
+    });
+    expect(refusedSeen).toEqual([]);
   });
 });
