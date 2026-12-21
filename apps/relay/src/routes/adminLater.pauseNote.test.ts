@@ -406,6 +406,22 @@ describe('set-note: body checks', () => {
     }
   })
 
+  it('an address not on the allow list may still have its note removed (empty text goes through)', async () => {
+    const mem = memoryKv(baseEntries())
+    const removed: AdminSetNoteResponse = { result: 'applied', before: { text: NOTE }, after: { text: '' } }
+    for (const raw of ['', '   ']) {
+      const ledger = fakeLaterLedger({ act: async () => ({ ok: true, value: removed, kvStep: null }) })
+      const res = await handleAdminRoute(
+        setNote({ email: STRANGER, text: raw, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'set-note',
+      )
+      expect(res.status, JSON.stringify(raw)).toBe(200)
+      expect(await res.json()).toEqual(removed)
+      expect(ledger.act).toHaveBeenCalledTimes(1)
+      const [, , , act] = ledger.act.mock.calls[0] as [AdminSessionClaim, number, string, AdminLaterAct, string]
+      expect(act).toEqual({ act: 'setNote', email: STRANGER, text: '' })
+    }
+  })
+
   it('a failed KV lookup for the email is 503 upstream_unavailable and writes nothing', async () => {
     const mem = memoryKv(baseEntries())
     // Only the allow: and bind: reads fail (the gate's admin:<email> read and the rest still work).

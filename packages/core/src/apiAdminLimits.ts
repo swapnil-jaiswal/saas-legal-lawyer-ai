@@ -38,7 +38,7 @@ export function sharedLimitMax(name: SharedLimitName, limits: Limits, dictation:
     return Math.max(base, limits.ikSpendCapMaxMicroUsdTotal
       ?? Math.max(IK_MAX_DEFAULT_FLOOR_MICRO_USD, base * SHARED_MAX_DEFAULT_FACTOR))
   }
-  return Math.max(base, dictation?.secondsPerDayTotalMax ?? Math.min(DAY_SECONDS, base * SHARED_MAX_DEFAULT_FACTOR))
+  return Math.max(base, dictation?.secondsPerDayTotalMax ?? base * SHARED_MAX_DEFAULT_FACTOR)
 }
 
 /** The micro-USD above which an Indian Kanoon limit needs the second confirmation: the owner's rupees at the rate in

@@ -29,6 +29,8 @@ import { isAmount, unreadable } from './ledger'
 import { PAUSE_KEY, bonusKey, dictationBonusKey, readBonus } from './ledgerBonus'
 import {
   DONE_BODY_HASH_UNKNOWN,
+  adminAllowBusyKey,
+  adminAllowLatestKey,
   adminDoneKey,
   adminHourOf,
   adminNonceKey,
@@ -410,7 +412,14 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
     else if (act.act === 'pauseAll') keys.push(PAUSE_KEY, PAUSE_BEFORE_KEY)
     else if (act.act === 'setNote') {
       // A malformed email is refused by the act (bad_request); the key list keeps its other keys and never throws.
-      if (typeof act.email === 'string' && act.email.length > 0) keys.push(noteKey(act.email))
+      if (typeof act.email === 'string' && act.email.length > 0) {
+        keys.push(noteKey(act.email))
+        // A note (not its removal) also reads the address's allow-list lock and latest completed change.
+        if (typeof act.text === 'string' && act.text !== '') {
+          const email = act.email.toLowerCase()
+          keys.push(adminAllowBusyKey(email), adminAllowLatestKey(email))
+        }
+      }
     }
     else keys.push(ANNOUNCEMENT_KEY)
     // A second pass, once auditSeq is known: the row this act may write (to never overwrite a damaged row).
