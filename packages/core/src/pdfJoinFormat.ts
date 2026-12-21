@@ -198,6 +198,11 @@ export interface FilingPlan {
   missing: readonly MissingPart[]
   /** Files whose annexureId names no annexure of this draft, in the order they were given. */
   unmatched: readonly string[]
+  /**
+   * Annexure ids filed in the main document's PDF although they name no application of their own: no stored
+   * application, or one that is not the main document's. Never a packet of annexures alone (pdfJoinPlan.ts).
+   */
+  unassigned: readonly string[]
   totalPages: number
   totalBytes: number
   settings: FilingSettings

@@ -55,6 +55,15 @@ export const effectiveApplication = (value: unknown, docTypeId?: string | null):
 }
 
 /**
+ * The application an annexure names for this draft, or nothing when it names none that this draft offers. An annexure
+ * with nothing here has no application of its own (pdfJoinPlan.ts files it with the main document).
+ */
+export const storedApplicationFor = (value: unknown, docTypeId?: string | null): string | undefined => {
+  const named = normalizeApplication(value)
+  return named !== undefined && applicationIdsFor(docTypeId).includes(named) ? named : undefined
+}
+
+/**
  * A copy of the annexure with the chosen application. A choice equal to the inherited default removes the field,
  * so an old draft and a default choice store exactly what they stored before.
  */

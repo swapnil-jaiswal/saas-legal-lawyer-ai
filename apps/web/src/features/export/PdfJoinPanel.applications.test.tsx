@@ -98,7 +98,8 @@ describe('PdfJoinPanel, one PDF per application', () => {
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     const input = join.mock.calls[0]![0] as JoinInput
     expect(input.settings.onePerApplication).toBe(false)
-    expect(input.parts.find((part) => part.key === 'a1')?.application).toBe('stay')
+    // An annexure named for an application with no document of its own is filed with the main document.
+    expect(input.parts.find((part) => part.key === 'a1')?.application).toBe('main')
     expect(input.parts.find((part) => part.key === 'main')?.application).toBe('main')
     cleanup()
   })
@@ -130,7 +131,6 @@ describe('PdfJoinPanel, one PDF per application', () => {
   it('names the over-limit application group, never an unrelated annexure, when a made file has no name', async () => {
     const split: FilingSettings = { ...DEFAULTS, onePerApplication: true, oneFile: false, sizeLimitMb: 1 }
     const outputs = [
-      { fileName: '', bytes: new Uint8Array([1, 2, 3]) },
       { fileName: '', bytes: new Uint8Array(1_000_001) },
     ]
     const { join, save } = setup(split, 'en', outputs)
@@ -144,9 +144,9 @@ describe('PdfJoinPanel, one PDF per application', () => {
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     await waitFor(() => {
       const alerts = screen.getAllByRole('alert').map((node) => node.textContent ?? '')
-      expect(alerts.some((text) => text.includes('Stay application'))).toBe(true)
+      expect(alerts.some((text) => text.includes('Petition, Zorvan'))).toBe(true)
     })
-    expect(screen.queryAllByRole('alert').some((node) => (node.textContent ?? '').includes('Annexure A-1'))).toBe(false)
+    expect(screen.queryAllByRole('alert').some((node) => (node.textContent ?? '').includes('Stay application'))).toBe(false)
     expect(save).not.toHaveBeenCalled()
     cleanup()
   })
@@ -166,6 +166,21 @@ describe('PdfJoinPanel, one PDF per application', () => {
     expect(pdfJoinWords['pdf_join.sign_notice']!.hi).toMatch(/डिजिटल/)
     expect(screen.getByText(pdfJoinWords['pdf_join.sign_notice']!.hi)).toBeTruthy()
     expect(screen.queryByText(NOTICE)).toBeNull()
+    cleanup()
+  })
+})
+
+describe('PdfJoinPanel, annexures with no application of their own', () => {
+  it('warns, naming the annexure, when it goes with the main PDF without an application of its own', async () => {
+    setup({ ...DEFAULTS, oneFile: false, onePerApplication: true })
+    await open()
+    await userEvent.upload(screen.getByLabelText('The finished Word file, saved as PDF'),
+      new File([new Uint8Array([37, 80, 68, 70])], 'matter.pdf', { type: 'application/pdf' }))
+    await userEvent.upload(screen.getByLabelText('The file of Annexure A-1'),
+      new File([new Uint8Array([37, 80, 68, 70])], 'annex.pdf', { type: 'application/pdf' }))
+    const warning = await screen.findByRole('alert', {}, { timeout: 3000 })
+    expect(warning.textContent).toContain('Annexure A-1')
+    expect(warning.textContent).toContain(pdfJoinWords['pdf_join.unassigned_warning']!.en.split('{list}')[0]!.trim())
     cleanup()
   })
 })

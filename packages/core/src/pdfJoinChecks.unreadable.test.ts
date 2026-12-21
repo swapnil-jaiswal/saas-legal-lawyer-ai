@@ -22,7 +22,7 @@ const plan = (rows: readonly FilingRowInput[], over: Partial<FilingPlan> = {}): 
     return at
   })
   return {
-    rows: placed, missing: [], unmatched: [], totalPages: page - 1,
+    rows: placed, missing: [], unmatched: [], unassigned: [], totalPages: page - 1,
     totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0), settings, ...over,
   }
 }

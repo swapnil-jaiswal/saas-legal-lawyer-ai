@@ -88,6 +88,8 @@ const chooseAll = async () => {
 describe('PdfJoinPanel, the real made bytes against the size limit', () => {
   // Input: a 1 MB limit and 999,687 bytes of input, which pass the pre-join check. The made PDF is 1,000,832 bytes.
   // Expected: the real output is checked before any save, nothing is saved, and the overrun is said in bytes.
+  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
+  // The over-limit line names the part by the draft's title when one file is made, not by the made file's name.
   it('saves nothing and says how far the made file is over the limit', async () => {
     const { save, join } = setup({
       settings: { ...DEFAULTS, sizeLimitMb: 1 },
@@ -99,13 +101,15 @@ describe('PdfJoinPanel, the real made bytes against the size limit', () => {
     fireEvent.click(make())
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     expect(await screen.findByText(fill('pdf_join.made_too_large', 'en',
-      { part: 'petition-zorvan-filing.pdf', over: 832, limit: 1 }))).toBeTruthy()
+      { part: 'Petition, Zorvan', over: 832, limit: 1 }))).toBeTruthy()
     expect(screen.getByText(pdfJoinWords['pdf_join.made_nothing_saved']!.en)).toBeTruthy()
     expect(save).not.toHaveBeenCalled()
   })
 
   // Input: separate files, both made outputs over the 1 MB limit.
   // Expected: neither is saved and each part is named with its own overrun.
+  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
+  // Separate files name each part by its plan row: the draft title for the paper, the annexure label and description for an annexure.
   it('names every part over the limit and saves none of them', async () => {
     const { save } = setup({
       settings: { ...DEFAULTS, oneFile: false, sizeLimitMb: 1 },
@@ -118,9 +122,9 @@ describe('PdfJoinPanel, the real made bytes against the size limit', () => {
     await chooseAll()
     fireEvent.click(make())
     expect(await screen.findByText(fill('pdf_join.made_too_large', 'en',
-      { part: 'petition-zorvan-1.pdf', over: 100, limit: 1 }))).toBeTruthy()
+      { part: 'Petition, Zorvan', over: 100, limit: 1 }))).toBeTruthy()
     expect(screen.getByText(fill('pdf_join.made_too_large', 'en',
-      { part: 'petition-zorvan-2.pdf', over: 500, limit: 1 }))).toBeTruthy()
+      { part: 'Annexure a1 Notice to Zorvan Quillfeather a1', over: 500, limit: 1 }))).toBeTruthy()
     expect(save).not.toHaveBeenCalled()
   })
 })
