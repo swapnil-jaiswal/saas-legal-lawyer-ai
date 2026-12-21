@@ -1,0 +1,88 @@
+// The unregistered names a document type's typed answers hold. The send preview offers them the way the masking preview
+// offers the names of the facts: the same two suggestion functions, read over the answers that are sent.
+import type { DocTypeDefinition } from '@arzi/core/doctype';
+import { docAnswerLines } from '@arzi/core/docAnswers';
+import type { DocAnswers } from '@arzi/core/docAnswers';
+import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import type { MaskEntry, MaskMap } from '@arzi/core/masking';
+import { suggestHindiNames } from '../features/hindi/hindiNames';
+
+// Words that name a statute, a forum or an institution, never a person. A capitalised run holding one of these stays
+// in clear: "Hindu Succession Act", "Negotiable Instruments Act", "Motor Accident Claims Tribunal", "State Bank of
+// India", "Punjab National Bank", "Life Insurance Corporation", court names. A person's name holds none of them.
+export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([
+  'act', 'acts', 'code', 'codes', 'rule', 'rules', 'order', 'orders', 'section', 'sections', 'regulation',
+  'regulations', 'schedule', 'article', 'tribunal', 'tribunals', 'court', 'courts', 'bench', 'bank', 'banks',
+  'corporation', 'authority', 'government', 'govt', 'state', 'states', 'union', 'india', 'indian', 'limited', 'ltd',
+  'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council', 'ministry',
+  'department', 'insurance', 'university', 'institute', 'institution', 'committee', 'society', 'trust', 'municipal',
+  'municipality', 'panchayat', 'police', 'judge', 'justice', 'high', 'supreme', 'district', 'sessions',
+]);
+const normalWord = (word: string): string => word.toLowerCase().replace(/[^a-z]/gu, '');
+/** True when a run names or contains a statute, forum or institution rather than a person. */
+export const isLegalOrInstitutionRun = (run: string): boolean =>
+  run.split(/\s+/u).map(normalWord).some((word) => word !== '' && LEGAL_OR_INSTITUTION_WORDS.has(word));
+/** The runs of person names, the legal and institutional phrases left in clear. A run followed by a legal word
+ *  ("Negotiable Instruments" before "Act") is part of the phrase, not a name. */
+const personNameRuns = (text: string): string[] => {
+  const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text)];
+  const followedByLegal = (run: string): boolean => {
+    const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const pattern = new RegExp(`${escaped}\\s+(\\p{L}+)`, 'gu');
+    for (const match of text.matchAll(pattern)) {
+      const next = normalWord(match[1] ?? '');
+      if (next !== '' && LEGAL_OR_INSTITUTION_WORDS.has(next)) return true;
+    }
+    return false;
+  };
+  return runs.filter((run) => !isLegalOrInstitutionRun(run) && !followedByLegal(run));
+};
+
+/** The names in the answers that the register does not hold, in the order found; none when the type has no definition. */
+export const docAnswerNamesNotInRegister = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined,
+  registerNames: readonly string[]): string[] => {
+  if (definition === null) return [];
+  // Each answer is read on its own: two answers side by side would read as one name ("Zorvan Quillfeather Ravi ...").
+  const texts = docAnswerLines(definition, answers).map((line) => line.answer);
+  if (texts.length === 0) return [];
+  const known = new Set(registerNames.map((name) => name.toLowerCase()));
+  const found = texts.flatMap(personNameRuns);
+  return [...new Set(found)].filter((name) => !known.has(name.toLowerCase()));
+};
+
+/**
+ * The register's map with the personal text of the document answers hidden the way the advocate's own hidden words
+ * are hidden: an unregistered name and a phone-like or Aadhaar-like number stand in the outgoing body as a token,
+ * never in clear text. The matter and its register are not changed; the entries live only on this request's map.
+ */
+export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition | null,
+  answers: DocAnswers | undefined, facts: readonly { text: string; status?: string }[] = []): MaskMap => {
+  // The same hiding covers the confirmed facts sent beside the answers: they travel in the same masked body.
+  const texts = [
+    ...(definition === null ? [] : docAnswerLines(definition, answers).map((line) => line.answer)),
+    ...facts.filter((fact) => fact.status === undefined || fact.status === 'confirmed').map((fact) => fact.text),
+  ];
+  if (texts.length === 0) return map;
+  const held = new Set(map.entries.map((entry) => entry.original.trim().toLowerCase()));
+  const add: string[] = [];
+  const remember = (text: string): void => {
+    const key = text.trim().toLowerCase();
+    if (key === '' || held.has(key) || add.some((one) => one.toLowerCase() === key)) return;
+    add.push(text.trim());
+  };
+  for (const text of texts) {
+    for (const name of personNameRuns(text)) remember(name);
+    for (const contact of personalContactRuns(text)) remember(contact);
+  }
+  if (add.length === 0) return map;
+  let next = 0;
+  for (const entry of map.entries) {
+    const match = /^\[\[PARTY_(\d+)\]\]$/.exec(entry.token);
+    if (match !== null) next = Math.max(next, Number(match[1]));
+  }
+  const extra: MaskEntry[] = add.map((original) => {
+    next += 1;
+    return { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
+  });
+  return { entries: [...map.entries, ...extra] };
+};

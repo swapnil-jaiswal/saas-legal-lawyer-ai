@@ -31,6 +31,9 @@ import { SaveBadge } from '../ui/SaveBadge';
 import type { SaveState } from '../ui/SaveBadge';
 import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
+import type { MarginOverride } from '@arzi/core/margins';
+import type { MarginStore } from '@arzi/core/margins';
+import { marginsForDocument, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -90,7 +93,11 @@ import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
-import { docTypeName } from '../features/doctype/docTypeName';
+import { DocTypeLabels } from '../features/doctype/DocTypeLabels';
+import { AppealParticularsPanel } from '../features/doctype/AppealParticularsPanel';
+import { docTypeName, docTypeDisplayTitle } from '../features/doctype/docTypeName';
+import { DocSuggestions } from '../features/doctype/DocSuggestions';
+import { DocQuestionsPanel } from '../features/doctype/DocQuestionsPanel';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { sectionName } from '../features/questions/questionGroups';
@@ -104,7 +111,7 @@ import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
-import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from '../features/export/ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
 import { NotesBeforeDownloadPanel, NotesFramingContext, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
@@ -139,6 +146,7 @@ import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
 import { useExport } from './useExport';
+import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
 import { useAnnexureWarnings } from './useAnnexureWarnings';
 import { useImport } from './useImport';
@@ -169,6 +177,7 @@ import { readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
 import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { docAnswerNamesNotInRegister } from '../drafting/docAnswerNames';
 import type { HindiSoundTyping } from './useHindiSound';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
@@ -179,6 +188,9 @@ import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA } from '@arzi/core/templ
 import {
   effectivePageValues, readDraftPageSettings, setOwnPageValue, withDraftPageSettings,
 } from '@arzi/core/pageSets';
+import {
+  defaultStayTitleLines, readStayTitleOverride, stayTitlePlaceholdersFor, withStayTitleOverride,
+} from '@arzi/core/stayTitle';
 import { DraftPagePanel } from '../features/pages/DraftPagePanel';
 import type { CaseDocument } from '@arzi/core/document';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
@@ -475,10 +487,11 @@ const V1_DOCUMENT_KEYS: readonly { id: DocumentId; labelKey: string }[] = [
 ];
 
 /** The document tabs of one draft: a petition keeps both version 1 documents, any other type has only itself. */
-const documentsFor = (docType: DocumentId, t: T): readonly DocumentChoice[] => {
+const documentsFor = (docType: DocumentId, t: T, answers?: Readonly<Record<string, string | boolean>>):
+  readonly DocumentChoice[] => {
   if (docType === 'petition') return V1_DOCUMENT_KEYS.map((entry) => ({ id: entry.id, label: t(entry.labelKey) }));
   const definition = definitionFor(docType);
-  return definition === null ? [] : [{ id: definition.id, label: docTypeName(definition.id, t) }];
+  return definition === null ? [] : [{ id: definition.id, label: docTypeDisplayTitle(definition, answers, t) }];
 };
 
 /** The stored interface language, read once when the workspace opens. A browser that refuses storage reads English. */
@@ -519,17 +532,19 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair }: { t: T;
-  definition: DocTypeDefinition; exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string): void }) {
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes }: { t: T;
+  definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
+  exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
+  onRepair?(target: string, fold?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
-        {t('doctype.label')}: <strong>{docTypeName(definition.id, t)}</strong>
+        {t('doctype.label')}: <strong>{docTypeDisplayTitle(definition, answers, t)}</strong>
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
+      <DocTypeLabels definition={definition} />
 
       <PaperField
         id="doctype-paper"
@@ -540,6 +555,16 @@ function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepa
         disabled={exporter.busy}
         onPaperSize={exporter.onPaperSize}
       />
+      {exporter.marginDefaults === null ? null : (
+        <MarginFields
+          value={exporter.margins}
+          defaults={exporter.marginDefaults}
+          outOfRange={marginNotes}
+          disabled={exporter.busy}
+          onMargins={exporter.onMargins}
+        />
+      )}
+      {marginError === true ? <p role="alert" style={noticeStyle}>{t('export_panel.margin_not_saved')}</p> : null}
 
       <section aria-labelledby="doctype-checks-heading" style={{ marginBottom: 20 }}>
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
@@ -1146,6 +1171,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       else if (fold === 'import') setStep('order');
       else if (fold === 'parties') setStep('parties');
       else if (fold === 'facts') setStep('facts');
+      else if (fold === 'annexures') setStep('annexures');
       else return;
       requestReveal();
     });
@@ -1222,13 +1248,62 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [document, guard, isAsking, setStage]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
-  const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
+  const documentChoices = useMemo(() => documentsFor(docType, t, matter.docAnswers),
+    [docType, t, matter.docAnswers]);
   // The stay application of a petition draft is the one other file of the same draft: it keeps its own before-filing
   // ticks. Any other type's one document, including a draft filed as a stay application, keeps them in filingChecks.
   const stayDocument = document === 'stay' && docType === 'petition';
   metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
-  // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
-  const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
+  // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change. A document
+  // stored before paper size was kept has no stored size: it stays on A4, never the new legal default.
+  const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize ?? 'A4');
+  // The margin overrides live in DraftMeta beside the paper, in inches, one per document (petition and stay each have
+  // their own); a draft saved with the one shared value reads it for both. No entry means the court default.
+  const [marginStore, setMarginStore] = useState<MarginStore>(() => ({
+    ...(initial.meta.margins === undefined ? {} : { margins: initial.meta.margins }),
+    ...(initial.meta.marginsByDoc === undefined ? {} : { marginsByDoc: initial.meta.marginsByDoc }),
+  }));
+  const marginOverride = useMemo(() => marginsForDocument(marginStore, document), [marginStore, document]);
+  // The local margin edits, serialized: each write takes a number, and a pending count says a write is in flight.
+  // A reload raced by a margin write (the write flushes the body first, and that save moves storedVersions) must not
+  // put the older stored margins back over the optimizer value the advocate just typed.
+  const marginWriteSeq = useRef(0);
+  const marginPending = useRef(0);
+  // Per-document write numbers: the newest write for a document alone decides its alert, and a success on one
+  // document never hides a real failure on the other.
+  const marginSeqByDoc = useRef<Record<string, number>>({});
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // A margin stored by another device (a sync) is taken up here, the same way the calendar reads the stored meta again.
+  useEffect(() => {
+    if (p.storedVersions === undefined) return undefined;
+    let cancelled = false;
+    const seqAtStart = marginWriteSeq.current;
+    void store.get(initial.meta.id).then((record) => {
+      if (cancelled || record === null || record.meta.deleted) return;
+      // A margin write started or is still running after this read began: that edit is newer than this record, so
+      // the write itself republishes the stored margins when it lands.
+      if (marginPending.current > 0 || marginWriteSeq.current !== seqAtStart) return;
+      setMarginStore({
+        ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
+        ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
+      });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [store, initial.meta.id, p.storedVersions]);
+  // Stored sides outside 0.25 to 3 inches: the settings name them, since the court default is used for them.
+  const marginNotes = useMemo(() => storedMarginsOutOfRange(marginStore, document).map((side) => side.inches),
+    [marginStore, document]);
+  // True for a document when its newest margin write could not be stored; the fields keep the typed value and the
+  // panel says so.
+  const [marginErrorByDoc, setMarginErrorByDoc] = useState<Partial<Record<string, boolean>>>({});
   const [backupNote, setBackupNote] = useState(false);
   const { unreadable } = autosave;
 
@@ -1379,6 +1454,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     [preview.masked, matter.parties]);
   const visibleInSend = useMemo(() => (drafting.preview === null ? []
     : visibleNameParts(textOfBody(drafting.preview.json), matter.parties)), [drafting.preview, matter.parties]);
+  // The names in the document-type answers that the register does not hold: the same suggestion the masking preview
+  // makes for the facts, read over the answers that are sent with the body.
+  const suggestedInSend = useMemo(() => docAnswerNamesNotInRegister(definition, matter.docAnswers, registerNames),
+    [definition, matter.docAnswers, registerNames]);
 
   // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
   // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.
@@ -1460,6 +1539,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
   }, [edit, matter]);
 
+  // The typed particulars of an appeal (the court fee and the optional ones), saved with the matter in fieldValues
+  // so the export gate sees them. A type that is not an appeal has no fields and shows no panel.
+  const onAppealFieldValue = useCallback((key: string, value: string): void => {
+    edit({ ...matter, fieldValues: { ...(matter.fieldValues ?? {}), [key]: value } });
+  }, [edit, matter]);
+
   // The paper the file is set on, kept in DraftMeta. A pending write is flushed first, so the paper change never races
   // the autosave for the same versions.
   const writePaperSize = useCallback((paper: PaperSize): void => {
@@ -1476,6 +1561,49 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       }
     })();
   }, [autosave, store, deviceId, now]);
+
+  // The per-document margins, kept in DraftMeta beside paperSize. Reset removes the key so the draft prints with the
+  // effective page-settings margins again. Writes are serialized, a refused replaceIf is retried on the newest
+  // record, and a write that cannot be stored shows a plain alert instead of losing the typed margins silently.
+  const marginWriter = useMemo(
+    () => createMarginWriter({ store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now }),
+    [store, autosave.recordId, autosave.flush, deviceId, now],
+  );
+  const writeMargins = useCallback((next: MarginOverride | null): void => {
+    // The document is read when the margins are typed, so a later switch of paper cannot move the write.
+    const target = document;
+    const seqByDoc = marginSeqByDoc.current;
+    const seq = (seqByDoc[target] ?? 0) + 1;
+    seqByDoc[target] = seq;
+    marginWriteSeq.current += 1;
+    const writeSeq = marginWriteSeq.current;
+    marginPending.current += 1;
+    setMarginStore((current) => withDocumentMargins(current, target, next));
+    setMarginErrorByDoc((current) => (current[target] === true ? { ...current, [target]: false } : current));
+    void marginWriter.write(target, next).then(({ saved, record }) => {
+      marginPending.current -= 1;
+      if (!mountedRef.current) return;
+      // An older write's late failure or success changes nothing; the newest write for this document decides its
+      // alert, and a success on the other document never hides a real failure here.
+      if (seq === marginSeqByDoc.current[target]) {
+        setMarginErrorByDoc((current) => {
+          if (saved) return current[target] === true ? { ...current, [target]: false } : current;
+          return current[target] === true ? current : { ...current, [target]: true };
+        });
+      }
+      if (!saved) return;
+      if (record === null) return;
+      // The latest edit wins: only the write that is still the newest one republishes what the store holds, and the
+      // drafts list is told, so its versions follow the stored record.
+      if (writeSeq === marginWriteSeq.current) {
+        setMarginStore({
+          ...(record.meta.margins === undefined ? {} : { margins: record.meta.margins }),
+          ...(record.meta.marginsByDoc === undefined ? {} : { marginsByDoc: record.meta.marginsByDoc }),
+        });
+      }
+      onStoredRef.current?.();
+    });
+  }, [marginWriter, document]);
 
   // With page settings, the paper select and the draft's own paper are kept in step (decision 8): a choice here is
   // written into the body as this draft's own paper too. Without page settings nothing of the body changes.
@@ -1497,6 +1625,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     setPaperSize(named.size);
     writePaperSize(named.size);
   }, [edit, matter, paperSize, writePaperSize]);
+
+  // The stay application's title lines are edited for this draft only and stored with the matter body, the same
+  // way page settings are; reset removes the key and the court default prints again.
+  const onStayTitleOverride = useCallback((lines: readonly string[] | null): void => {
+    edit(withStayTitleOverride(matter, lines));
+  }, [edit, matter]);
 
   // An imported text waits until the advocate keeps it: nothing enters the matter before that. Kept text joins the
   // impugned order, and an attached PDF joins the annexure list, labelled by the template like every other annexure.
@@ -1544,7 +1678,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
     // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
-    paperSize, onPaperSize, citationGate: authorities.gateFor(document), importPending: importer.open,
+    paperSize, onPaperSize, margins: marginOverride, onMargins: writeMargins,
+    citationGate: authorities.gateFor(document), importPending: importer.open,
     importWaiting: importer.pending,
     // The citations the advocate checked himself, so the download checks say who checked them and the court paper
     // still prints no note at all.
@@ -1983,7 +2118,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const target = order.find((el) => el !== null && el.isConnected && el.closest('[hidden]') === null);
     target?.focus();
   }, [autosave.notice, autosave.conflictCopyId]);
-  const headerType = docTypeName(docType, t);
+  const headerType = definition === null ? docTypeName(docType, t) : docTypeDisplayTitle(definition, matter.docAnswers, t);
   const headerCourt = (matter.caseDetails?.court ?? initial.meta.court ?? '').trim();
   const saveWhy = saveState === 'not_saved' ? focusSaveWhy : undefined;
   const viewerEntry = authorities.viewer.authorityId === null ? null
@@ -2272,17 +2407,29 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       id: 'questions' as const,
       status: stepStatusOf('questions', matter, extraStatus),
       content: (
-        <Interview
-          answers={matter.interview}
-          mode={matter.entryMode}
-          onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
-          onAnswer={(answer) => edit({
-            ...matter,
-            interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
-          })}
-          stay={matter.stay}
-          onStayChange={(stay) => edit({ ...matter, stay })}
-        />
+        <>
+          <Interview
+            answers={matter.interview}
+            mode={matter.entryMode}
+            onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
+            onAnswer={(answer) => edit({
+              ...matter,
+              interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
+            })}
+            stay={matter.stay}
+            onStayChange={(stay) => edit({ ...matter, stay })}
+          />
+          {(stayDocument ? definitionFor('stay') : definition) === null ? null : (
+            <DocQuestionsPanel
+              definition={(stayDocument ? definitionFor('stay') : definition)!}
+              answers={matter.docAnswers ?? {}}
+              onChange={(key, value) => edit({
+                ...matter,
+                docAnswers: { ...(matter.docAnswers ?? {}), [key]: value },
+              })}
+            />
+          )}
+        </>
       ),
     },
     {
@@ -2297,6 +2444,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               <DateFieldsPanel t={t} view={dateView} onChange={onDateValue} />
             </section>
           )}
+          {definition === null ? null : (
+            <AppealParticularsPanel
+              definitionId={definition.id}
+              values={matter.fieldValues}
+              onChange={onAppealFieldValue}
+            />
+          )}
         </div>
       ),
     },
@@ -2306,6 +2460,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: (
         <AnnexureList
           annexures={labelledAnnexures}
+          docType={docType}
           onChange={(annexures, numberedAgain) => {
             const next = numberAnnexures(annexures, annexureRefs, annexureLabelOf, annexureUsed).annexures;
             const inList = highestNumber(next, annexureLabelOf);
@@ -2469,6 +2624,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <PdfJoinPanel
         t={t}
         annexures={matter.annexures}
+        docType={docType}
+        document={document}
+        onAnnexureChange={(next) => edit({ ...matter, annexures: next })}
         settings={readFilingSettings(matter)}
         onChange={(next) => edit(withFilingSettings(matter, next))}
         draftTitle={initial.meta.title}
@@ -2610,6 +2768,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               busyReason={drafting.busyReason === null ? null : showInLang(t, drafting.busyReason)}
               omitted={drafting.preview.omitted}
               visibleParts={visibleInSend}
+              suggestedNotInRegister={suggestedInSend}
+              onAddName={onAddName}
               maskMap={maskMap}
               parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}
@@ -2659,6 +2819,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onFocusUsed={onCardsFocusUsed}
               openEditors={editorPlace === 'cards' ? openEditors : NO_OPEN_EDITORS}
               onEditorOpen={onEditorOpen}
+              stayTitleDefault={pageStandard === null ? undefined : defaultStayTitleLines(pageStandard)}
+              stayTitlePlaceholders={pageStandard === null ? undefined : stayTitlePlaceholdersFor(pageStandard)}
+              stayTitleOverride={readStayTitleOverride(matter)}
+              onStayTitleOverride={onStayTitleOverride}
             />
           </div>
           {draftView === 'sheet' ? (
@@ -2745,6 +2909,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onRemove={authorities.removeAuthority}
             onOpen={authorities.open}
             ikNotConnected={authorities.ikNotConnected}
+            onManualConfirm={authorities.confirmManually}
           />
           {viewerEntry !== null ? (
             <div ref={viewerRef}>
@@ -2811,6 +2976,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               paperSize={exporter.paperSize}
               customPaper={exporter.customPaper}
               onPaperSize={exporter.onPaperSize}
+              margins={exporter.margins}
+              marginDefaults={exporter.marginDefaults}
+              onMargins={exporter.onMargins}
+              marginError={marginErrorByDoc[document] === true}
+              marginNotes={marginNotes}
               gate={exporter.gate}
               gateText={exporter.gateText}
               unconfirmed={exporter.unconfirmed}
@@ -2833,7 +3003,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             />
           ) : (
             <>
-              <DocTypeExport t={t} definition={definition} exporter={exporter}
+              <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
+                marginError={marginErrorByDoc[document] === true}
+                marginNotes={marginNotes}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
@@ -2843,6 +3015,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               </NotesFramingContext.Provider>
             </>
           )}
+
+          <DocSuggestions docTypeId={docType} matter={matter} />
 
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
 

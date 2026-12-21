@@ -25,7 +25,7 @@ A signed-in advocate enters the facts of a matter and receives a formatted writ 
 | F15 | Backup file | Encrypted export and import, with the key derived from a password the advocate chooses. The app asks the browser for persistent storage |
 | F16 | Safe releases | Versioned releases, a rollback path and a fixed set of sample matters tested before each release. An update never discards a draft in progress |
 
-Not in version 1: Hindi, the Delhi High Court format, in-place editing of Word files, reading scanned pages, notifications outside the app, summaries and reviews of long documents (the meter and quota for them are built, the feature follows).
+Not in version 1: the Delhi High Court format, in-place editing of Word files, reading scanned pages and notifications outside the app.
 
 ## 2. Architecture
 
@@ -118,8 +118,29 @@ Stages 2 and 3 can run as parallel streams.
 
 The pilot is judged on completed matters: time to an advocate-approved draft, material corrections, unsupported statements, citation errors and formatting defects. The bar for expanding is a clear time saving after the advocate's review, with no fabricated authority and no invented fact.
 
-## 10. Open points that do not block stages 0 to 3
+## 10. Advocate's answers, December 2026
+
+These changes were agreed after the reviewing advocate's answers of December 2026.
+
+1. Every affidavit carries a verification clause.
+2. Every application, appeal and notice carries a required "Filed under" provision.
+3. An appeal states that the court fee is required, attaches only the impugned order and asks for condonation of delay only when the appeal is late.
+4. Margins are set for each document.
+5. The title of the stay application is editable.
+6. A certified-translator warning is shown where a translation is needed.
+7. The privacy note is optional.
+8. The judgment summary opens with the ratio for the advocate's point.
+9. Citations may come from SCC, SCC OnLine, LiveLaw, AIR, ADJ, ACJ, RD, ARC and neutral citations with advocate-confirmed citations for judgments not on Indian Kanoon.
+10. Each application is exported as one PDF with a digital-signature reminder.
+11. The app drafts a counter affidavit.
+12. The app drafts an interim relief application.
+13. The app handles abatement with substitution.
+14. The app keeps the advocate's own registry-defect list.
+15. Legal size is the default paper size for the Lucknow Bench.
+16. Shusha-key Hindi typing is supported.
+17. A setting lets the advocate choose the order of law reports.
+
+## 11. Open points that do not block stages 0 to 3
 
 - What is unclear to the pilot advocate in the entry form.
-- Margins, accepted paper size and common registry defects at the Lucknow Bench.
 - Whether e-filing needs a searchable, bookmarked PDF.

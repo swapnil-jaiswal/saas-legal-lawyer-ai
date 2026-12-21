@@ -9,8 +9,8 @@ import type { MaskMap } from '../masking'
 import { translate } from '../i18n'
 import type { UiLang } from '../signaturesNext'
 import { describeRefs, unreadRefs } from './pageText'
-import { quoteIsOnPage } from './quoteCheck'
-import { MAX_QUOTE_CHARS, MIN_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
+import { quoteIsOnPage, quoteLengthFits } from './quoteCheck'
+import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
 import type {
   CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
   ReadingResult, ReadingTask, SanitizeReadingsFn, ReadingRecord,
@@ -29,7 +29,7 @@ const MAX_POINTS = 200
 /** Results kept per document: the summary or review plus its follow-ups, with room to spare. */
 const MAX_RESULTS = 200
 
-const SUMMARY_HEADINGS: readonly PointHeading[] = ['facts', 'issues', 'findings', 'order']
+const SUMMARY_HEADINGS: readonly PointHeading[] = ['ratio', 'facts', 'issues', 'findings', 'order']
 const REVIEW_HEADINGS: readonly PointHeading[] = ['admitted', 'denied', 'unanswered', 'contradiction',
   'missing_document', 'citation_to_check']
 const HEADINGS: Readonly<Record<ReadingTask, readonly PointHeading[]>> = {
@@ -92,13 +92,33 @@ const readPlace = (raw: unknown): PlaceRef | null => {
   return null
 }
 
-/** A quote in the second paper: a string of MIN..MAX_QUOTE_CHARS that is not blank, kept whole. */
-const readRefQuote = (value: unknown): string | null => {
+/** A quote on the wire (masked) is bounded only by a generous raw cap of its own, not by the MIN..MAX rule: a token
+ *  (11 characters) may stand for a name of any length and white space may pad a quote, so the length rule is measured
+ *  once, on the normalised unmasked original, at the live check and again on save. Cutting a raw quote at MAX would
+ *  drop valid evidence or split a token. */
+const MAX_WIRE_QUOTE_CHARS = MAX_QUOTE_CHARS * 5
+/** The raw cap on an unmasked stored quote that meets the rule; one checked live is never altered by the save. */
+const MAX_STORED_QUOTE_CHARS = MAX_WIRE_QUOTE_CHARS
+
+/** A quote in the second paper on the wire (masked): not blank and inside the raw cap. The length rule comes later. */
+const readWireRefQuote = (value: unknown): string | null => {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
-  if (trimmed === '' || trimmed.length < MIN_QUOTE_CHARS || trimmed.length > MAX_QUOTE_CHARS) return null
-  return cut(value, MAX_QUOTE_CHARS)
+  if (trimmed === '' || trimmed.length > MAX_WIRE_QUOTE_CHARS) return null
+  return cut(value, MAX_WIRE_QUOTE_CHARS)
 }
+
+/** A quote as it is stored (unmasked original): the one agreed rule, the normalised length the live check measured,
+ *  so a quote that passed live still passes on reopen. */
+const readStoredRefQuote = (value: unknown): string | null => {
+  if (typeof value !== 'string' || value.trim() === '') return null
+  if (!quoteLengthFits(value)) return null
+  return cut(value, MAX_STORED_QUOTE_CHARS)
+}
+
+/** A stored main quote: kept whole when it meets the same rule as the live check, cut as before otherwise. */
+const storedQuote = (value: string): string =>
+  quoteLengthFits(value) ? cut(value, MAX_STORED_QUOTE_CHARS) : cut(value, MAX_QUOTE_CHARS)
 
 /** Points whose reference field was present but not a valid reference; they fail the check and go to notFound.
  *  Kept in a WeakSet so the point keeps its four keys: a damaged point is never mistaken for a plain one. */
@@ -116,7 +136,7 @@ const readReference = (raw: unknown): ReferenceRead => {
   if (page !== undefined && para !== undefined) return { state: 'damaged' }
   const refAt = page !== undefined ? placeFrom('page', page) : para !== undefined ? placeFrom('para', para) : null
   if (refAt === null) return { state: 'damaged' }
-  const refQuote = readRefQuote(rawQuote)
+  const refQuote = readWireRefQuote(rawQuote)
   if (refQuote === null) return { state: 'damaged' }
   return { state: 'good', refAt, refQuote }
 }
@@ -132,7 +152,7 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   const ref = readPlace(raw)
   if (ref === null) return null
   const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
-    quote: cut(quote, MAX_QUOTE_CHARS) }
+    quote: cut(quote, MAX_WIRE_QUOTE_CHARS) }
   if (task !== 'review') return base
   const reference = readReference(raw)
   if (reference.state === 'good') return { ...base, refAt: reference.refAt, refQuote: reference.refQuote }
@@ -342,10 +362,10 @@ const readStoredPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null =
   const ref = readRef(field(raw, 'ref'))
   if (ref === null) return null
   const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
-    quote: cut(quote, MAX_QUOTE_CHARS) }
+    quote: storedQuote(quote) }
   if (task !== 'review') return base
   const refAt = readRef(field(raw, 'refAt'))
-  const refQuote = refAt === null ? null : readRefQuote(field(raw, 'refQuote'))
+  const refQuote = refAt === null ? null : readStoredRefQuote(field(raw, 'refQuote'))
   return refAt === null || refQuote === null ? base : { ...base, refAt, refQuote }
 }
 
@@ -445,16 +465,39 @@ const noteLine = (language: UiLang, point: ReadingPoint): string[] => {
   return lines
 }
 
+/** A result cut off at the output limit (GX2): its answer did not reach the end. */
+const isIncomplete = (result: ReadingResult): boolean =>
+  (result as ReadingResult & { incomplete?: boolean }).incomplete === true
+
+/**
+ * Review headings a cut-off answer never reached: those after the last heading any point it holds names, in the fixed
+ * order of the task. A heading checked and found empty is not one of these, and a complete review has none; a cut-off
+ * review with no point reached none of its headings.
+ */
+export const notAssessedHeadings = (result: ReadingResult): PointHeading[] => {
+  if (result.task !== 'review' || !isIncomplete(result)) return []
+  const headings = HEADINGS[result.task]
+  let last = -1
+  for (const point of [...result.points, ...result.notFound]) {
+    const at = headings.indexOf(point.heading)
+    if (at > last) last = at
+  }
+  return headings.slice(last + 1)
+}
+
 /** The points of a result, heading by heading, in the fixed order of the task. */
-const noteSections = (language: UiLang, task: ReadingTask, points: readonly ReadingPoint[]): string[] => {
+const noteSections = (language: UiLang, result: ReadingResult): string[] => {
   const lines: string[] = []
-  for (const heading of HEADINGS[task]) {
-    const ofHeading = points.filter((point) => point.heading === heading)
+  const notAssessed = new Set(notAssessedHeadings(result))
+  for (const heading of HEADINGS[result.task]) {
+    const ofHeading = result.points.filter((point) => point.heading === heading)
     if (ofHeading.length === 0) {
       // A review names every heading, as the screen does, so a heading that was checked and found empty can never look
-      // like one that was left out (RV M1). Summaries and follow-ups keep only the headings that hold a point.
-      if (task === 'review') {
-        lines.push('', headingWord(language, heading), `  ${translate(language, 'reading_result.heading_empty')}`)
+      // like one that was left out (RV M1). A heading a cut-off answer never reached says it was not assessed, so it
+      // can never read as checked and empty either. Summaries and follow-ups keep only the headings that hold a point.
+      if (result.task === 'review') {
+        const key = notAssessed.has(heading) ? 'reading_result.heading_not_assessed' : 'reading_result.heading_empty'
+        lines.push('', headingWord(language, heading), `  ${translate(language, key)}`)
       }
       continue
     }
@@ -475,9 +518,14 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   if (result.task === 'followup' && result.question !== null) lines.push(`Question: ${oneLine(result.question)}`)
   if (result.unread.length > 0) lines.push(`Not read: ${noteRefs(result.unread)}`)
   if (result.lookedAt !== null && result.lookedAt.length > 0) lines.push(`Looked at: ${noteRefs(result.lookedAt)}`)
-  const sections = noteSections(language, result.task, result.points)
-  if (sections.length === 0) lines.push('', 'Nothing was found in the document.')
-  else lines.push(...sections)
+  // A cut-off result carries its warning into the note exactly as the screen shows it.
+  if (isIncomplete(result)) lines.push(translate(language, 'reading_result.incomplete'))
+  const sections = noteSections(language, result)
+  if (sections.length === 0) {
+    if (!isIncomplete(result)) lines.push('', 'Nothing was found in the document.')
+  } else {
+    lines.push(...sections)
+  }
   if (result.notFound.length > 0) {
     lines.push('', translate(language, 'reading_result.not_found'))
     for (const point of result.notFound) lines.push(...noteLine(language, point))

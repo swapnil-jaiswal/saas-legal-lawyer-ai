@@ -14,6 +14,26 @@ export const exportPanelWords: UiCatalogue = {
   // The paper the draft's own page values print on, shown first in the paper list. It is a size, not a choice of the
   // list: picking a named size below is what changes the file.
   'export_panel.own_paper': { en: 'Own size: {width} x {height} mm', hi: 'अपना आकार: {width} x {height} mm' },
+  // Per-document margins, entered in inches beside the paper size; the reset returns to the court template's own.
+  'export_panel.margins': { en: 'Margins (inches)', hi: 'हाशिए (इंच)' },
+  'export_panel.margin_top': { en: 'Top', hi: 'ऊपर' },
+  'export_panel.margin_bottom': { en: 'Bottom', hi: 'नीचे' },
+  'export_panel.margin_left': { en: 'Left', hi: 'बाएँ' },
+  'export_panel.margin_right': { en: 'Right', hi: 'दाएँ' },
+  'export_panel.margin_reset': { en: 'Reset to court default', hi: 'न्यायालय के मानक पर लौटें' },
+  'export_panel.margin_range': { en: 'Enter 0.25 to 3 inches.', hi: '0.25 से 3 इंच तक दर्ज करें।' },
+  'export_panel.margin_dropped': {
+    en: 'The margins you entered leave too little room for the text, so the file prints with the margins from the page settings.',
+    hi: 'आपके दर्ज किए हाशिए पाठ के लिए बहुत कम जगह छोड़ते हैं, इसलिए फ़ाइल पृष्ठ सेटिंग के हाशियों से छपेगी।',
+  },
+  'export_panel.margin_not_saved': {
+    en: 'Your margin change was not saved. The draft still prints with the last margins saved.',
+    hi: 'हाशिए का बदलाव सहेजा नहीं गया। मसौदा अभी भी पिछले सहेजे गए हाशियों से छपेगा।',
+  },
+  'export_panel.margin_outside_range': {
+    en: 'A saved margin of {value} in was outside 0.25 to 3 in, so the court default is used.',
+    hi: 'सहेजा गया हाशिया {value} इंच का था, जो 0.25 से 3 इंच के बाहर है, इसलिए न्यायालय का मानक हाशिया लिया जाता है।',
+  },
 
   // The checks before the file is written, and the word each check ends with.
   'export_panel.checks_heading': { en: 'Before the file is written', hi: 'फ़ाइल लिखने से पहले' },
@@ -26,11 +46,15 @@ export const exportPanelWords: UiCatalogue = {
   // the list is left without words. A name never repeats the id it is filed under.
   'export_panel.check.citations': { en: 'Citations', hi: 'हवाले' },
   'export_panel.check.sworn_basis': { en: 'Basis of sworn paragraphs', hi: 'शपथ वाले अनुच्छेदों का आधार' },
+  'export_panel.check.appeal_particulars': { en: 'Court fee and particulars', hi: 'न्यायालय शुल्क और विवरण' },
   'export_panel.check.revision_missing': { en: 'Approved text of each section', hi: 'हर खंड का स्वीकृत पाठ' },
+  'export_panel.check.impugned_order_missing': { en: 'Impugned order or decree', hi: 'आक्षेपित आदेश या डिक्री' },
   'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
+  'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
+  'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
   'export_panel.check.dates_unconfirmed': { en: 'Dates on the list', hi: 'सूची की तारीखें' },
   'export_panel.check.dates_not_printed': { en: 'Dates in the text', hi: 'पाठ में तारीखें' },
   'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },

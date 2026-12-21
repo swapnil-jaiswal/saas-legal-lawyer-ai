@@ -1,3 +1,5 @@
+import type { DefectSettings } from './defectSettings'
+
 export type IsoDate = string;      // YYYY-MM-DD
 export type IsoDateTime = string;  // ISO 8601, UTC, ends in Z
 export type MonthKey = string;     // YYYY-MM, UTC
@@ -13,6 +15,13 @@ export interface DraftMeta {
   dueDate: IsoDate | null; urgent: boolean; nextDate: IsoDate | null;
   orderNote: string;            // max 280 chars
   paperSize: PaperSize;
+  // Per-document margin override, entered in inches (0.25 to 3 each), stored beside paperSize with the draft.
+  // Absent means the court template's own margins and exports byte for byte as before.
+  // Written by builds from before each document had its own margins: one value for every document of the draft.
+  // It is still read, as the value of any document that has no entry in marginsByDoc, and is never rewritten.
+  margins?: import('./margins').MarginOverride;
+  // Margins by document id (petition, stay, ...), each 0.25 to 3 inches. null means that document uses the court default.
+  marginsByDoc?: Record<string, import('./margins').MarginOverride | null>;
   // The kind of filing this draft is, and the court it names. Both are optional: a record stored before document
   // types existed holds neither and is a version 1 petition, so it validates, merges, syncs and backs up as before.
   docType?: string;             // a DocTypeId; absent means the version 1 petition
@@ -57,7 +66,11 @@ export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number;
 // whatever `winner` says (winner only names whose edit won; 'none' means the two sides were already equal). conflictCopy: the losing
 // concurrent edit saved under a new id (null when there is none).
 export type MergeResult = { winner: 'local' | 'remote' | 'none'; record: DraftRecord | null; conflictCopy: DraftRecord | null };
-export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[] }
+export interface BackupSettings { reportOrder?: string[] }   // optional: an older file holds no settings
+export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[];
+  // The advocate's own defect checks and the built-in ones switched off. Absent in files made before they existed.
+  defectChecks?: DefectSettings
+  settings?: BackupSettings }
 export interface BackupFileV1 {
   format: 'arzi-backup'; version: 1;
   kdf: { name: 'PBKDF2'; hash: 'SHA-256'; iterations: number; salt: string };  // base64

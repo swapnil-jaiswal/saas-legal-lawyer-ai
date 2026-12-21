@@ -191,7 +191,8 @@ export async function buildParts(matter, templateRaw, fixtures) {
     let n = 0
     const document_ = buildCaseDocument({
       matter, document, template, usedFallback, unconfirmed,
-      paperSize: template.paper.defaultSize,
+      // A sample that stores no paper size keeps docxXml's A4 fallback, never the template's new-document default.
+      paperSize: matter.paperSize,
       title: 'Sample',
       labels,
       values: {

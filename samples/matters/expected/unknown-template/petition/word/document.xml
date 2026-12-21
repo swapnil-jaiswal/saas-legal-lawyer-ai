@@ -404,6 +404,75 @@
                 <w:b/>
               </w:rPr>
               <w:t>
+                VERIFICATION
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF verification_start \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                  ·
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                6
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
                 Made-up cancellation order
               </w:t>
             </w:r>
@@ -842,6 +911,83 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:keepLines/>
+        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+        <w:ind w:firstLine="0"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          DEPONENT
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:pageBreakBefore/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="9" w:name="verification_start"/>
+      <w:r>
+        <w:t>
+          VERIFICATION
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="9"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:keepNext/>
+        <w:widowControl/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="10" w:name="verification_vp_1"/>
+      <w:r>
+        <w:t>
+          The petitioner verifies that the contents of the petition are true to his personal knowledge.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="10"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:keepNext/>
+        <w:keepLines/>
+        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+        <w:ind w:firstLine="0"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Place: __________
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:keepNext/>
+        <w:keepLines/>
+        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+        <w:ind w:firstLine="0"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Date: __________
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:keepLines/>
         <w:widowControl/>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
         <w:ind w:firstLine="0"/>
@@ -862,13 +1008,13 @@
         <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>
       </w:pPr>
-      <w:bookmarkStart w:id="9" w:name="advocate_block_start"/>
+      <w:bookmarkStart w:id="11" w:name="advocate_block_start"/>
       <w:r>
         <w:t>
           __________
         </w:t>
       </w:r>
-      <w:bookmarkEnd w:id="9"/>
+      <w:bookmarkEnd w:id="11"/>
     </w:p>
     <w:p>
       <w:pPr>

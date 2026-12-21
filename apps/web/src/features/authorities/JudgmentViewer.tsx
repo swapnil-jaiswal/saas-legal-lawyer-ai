@@ -9,6 +9,8 @@ import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
 import { Icon } from '../../ui/Icon';
+import { orderCitationText } from '@arzi/core/reportOrder';
+import { useReportOrder } from '../settings/reportOrderStore';
 
 type Passages = JudgmentViewerProps['passages'];
 type ViewerStatus = JudgmentViewerProps['status'];
@@ -193,6 +195,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
   backTo,
 }: JudgmentViewerProps & { backTo?: JudgmentBack }) => {
   const t = useT();
+  const [reportOrder] = useReportOrder();
   const headingId = useId();
   const textRef = useRef<HTMLDivElement | null>(null);
   const showsText = status === 'ready' && text !== null;
@@ -239,7 +242,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
         {authority.title}
       </h2>
       <p className="muted figures" style={metaStyle}>
-        {[authority.citation, authority.court, authority.date].filter((part): part is string => Boolean(part)).join(' · ')}
+        {[orderCitationText(authority.citation, reportOrder), authority.court, authority.date].filter((part): part is string => Boolean(part)).join(' · ')}
       </p>
 
       {status === 'loading' ? <p role="status" style={noticeStyle}>{t('authorities.viewer.loading')}</p> : null}

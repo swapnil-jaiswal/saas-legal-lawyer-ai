@@ -333,7 +333,7 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '18-document-types.md',
     subject: 'the document types and their layout',
-    mustSay: ['sixteen', 'placeholder', 'lawyer', 'limitation'],
+    mustSay: ['eighteen', 'placeholder', 'lawyer', 'limitation'],
     mustQuote: [
       'Title',
       'Document type',
@@ -444,7 +444,7 @@ export const PAGES: readonly PageSpec[] = [
   },
   {
     file: '22-dictate.md',
-    subject: 'the Dictate button',
+    subject: 'the "Dictate" button',
     mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text to check', 'हिंदी में', 'Devanagari',
       'before you start', 'still uses its seconds'],
     mustQuote: [
@@ -470,6 +470,150 @@ export const PAGES: readonly PageSpec[] = [
       'Your time for dictation today is used up. Come back tomorrow.',
     ],
   },
+  {
+    file: '23-filed-under.md',
+    subject: 'the provision a document is filed under',
+    mustSay: ['applications', 'appeals', 'notices', 'stay application', 'advocate'],
+    mustQuote: [
+      'Brief',
+      'Questions about the case',
+      'Questions this document type asks',
+      'Filed under (section, order or rule, and the Act)',
+      'UNDER',
+      'Check and download',
+      'Filed under',
+      'Blocked',
+      'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
+    ],
+  },
+  {
+    file: '24-counter-affidavit.md',
+    subject: 'the counter affidavit',
+    mustSay: ['Counter affidavit', 'Preliminary submissions', 'Para-wise reply to the writ petition', 'Verification', 'deponent'],
+    mustQuote: [
+      'Create and open draft',
+      'Other document types',
+      'Document type',
+      'Title',
+      'Counter affidavit',
+      'Not yet confirmed',
+      'Petitioner',
+      'Respondent',
+      'Preliminary submissions',
+      'Para-wise reply to the writ petition',
+      'Verification',
+      'Brief',
+      'Questions about the case',
+      'Questions this document type asks',
+      'Which writ petition this answers',
+      'Whether the deponent is the respondent or an officer authorised by the respondent',
+      'Court and counsel',
+      'Dates this document type asks for',
+      'Date of filing',
+      'Draft',
+      'Draft this section',
+      'Basis',
+      'Personal knowledge',
+      'Records',
+      'Legal advice',
+      'Check and download',
+    ],
+  },
+  {
+    file: '25-interim-relief-application.md',
+    subject: 'the interim relief application',
+    mustSay: ['Interim relief application', 'Application', 'Prayer', 'Affidavit in support', 'Applicant', 'Opposite party', 'Urgency'],
+    mustQuote: [
+      'Create and open draft',
+      'Other document types',
+      'Document type',
+      'Title',
+      'Interim relief application',
+      'Not yet confirmed',
+      'Applicant',
+      'Opposite party',
+      'Application',
+      'Prayer',
+      'Affidavit in support',
+      'Brief',
+      'Questions about the case',
+      'Questions this document type asks',
+      'In which pending case is this application filed?',
+      'What interim relief is sought?',
+      'Filed under (section, order or rule, and the Act)',
+      'Urgency',
+      'Draft',
+      'Basis',
+      'Personal knowledge',
+      'Records',
+      'Legal advice',
+    ],
+  },
+  {
+    file: '26-page-margins.md',
+    subject: 'page margins',
+    mustSay: ['inches', '0.25', '3 inches', 'comma', 'court default'],
+    mustQuote: [
+      'Check and download',
+      'Export',
+      'Paper size',
+      'Margins (inches)',
+      'Top',
+      'Bottom',
+      'Left',
+      'Right',
+      'Enter 0.25 to 3 inches.',
+      'Reset to court default',
+      'Your margin change was not saved. The draft still prints with the last margins saved.',
+      'The margins you entered leave too little room for the text, so the file prints with the margins from the page settings.',
+    ],
+  },
+  {
+    file: '27-legal-paper.md',
+    subject: 'Legal (F.S.) paper',
+    mustSay: ['Legal (F.S.)', 'A4', 'Lucknow Bench', 'Delhi High Court', 'paper'],
+    mustQuote: [
+      'Create and open draft',
+      'More choices',
+      'Paper size',
+      'Legal (F.S.)',
+      'A4',
+      'Lucknow Bench (provisional)',
+      'Delhi High Court',
+      'Check and download',
+      'Export',
+    ],
+  },
+  {
+    file: '28-one-pdf-per-application.md',
+    subject: 'one PDF per application',
+    mustSay: ['One PDF per application', 'Filed with', 'Main petition', 'annexure', 'PDF', 'JPEG', 'PNG'],
+    mustQuote: [
+      'One PDF for e-filing',
+      'One PDF per application',
+      'One file for the whole filing',
+      'Settings for this filing',
+      'Main petition',
+      'The finished Word file, saved as PDF',
+      'Make the PDF',
+      'That file is not a PDF, a JPEG or a PNG. Save it in one of those kinds and add it again.',
+      'This joins the files here in this browser. Nothing is uploaded and nothing is sent to the service.',
+      'These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application:',
+      'Add its principal paper to make its own PDF.',
+      'Filed with',
+      'Checks before the file is made',
+      'Pass',
+      'Check this',
+      'Cannot file',
+      'Fix what is listed before making the file.',
+      'Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you.',
+      'Sign each PDF with your own digital signature before e-filing. Arzi does not sign files.',
+      'Stay application',
+      'Miscellaneous application',
+      'Interim relief application',
+      'Check and download',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -479,7 +623,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(22);
+    expect(PAGES).toHaveLength(28);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
@@ -545,12 +689,12 @@ describe('the dictate page', () => {
   it('names the one Dictate button, where it sits, and lists the boxes that take dictation, and only those', () => {
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain('one "Dictate" button for the whole draft');
-    expect(flat).toContain('in the workspace header on a laptop, and at the bottom of the screen on a phone or a touch tablet');
+    expect(flat).toContain('in the workspace header on a laptop and at the bottom of the screen on a phone or a touch tablet');
     expect(flat).toContain(
       'the section instruction, the paragraph editor, each fact, each chronology event and each question answer',
     );
     expect(flat).toContain(
-      "the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do, and the description of an annexure or a party",
+      "the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do and the description of an annexure or a party",
     );
     expect(flat).not.toContain('court or judge');
   });

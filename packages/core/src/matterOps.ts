@@ -14,6 +14,7 @@ import { revisionInForce } from './sections'
 import { annexureLabelMaker } from './annexures'
 import { DOC_KEY_PATTERN } from './doctype'
 import { filingChecklistFor } from './filingChecklist'
+import { isOwnDefectTickId } from './defectSettings'
 import { ALL_DEFINITIONS } from './doctypes'
 import { realParties } from './hiddenWords'
 import { readDiary } from './caseDiary'
@@ -23,7 +24,7 @@ const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
 const INTERVIEW_KEYS: readonly InterviewKey[] = [
   'territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay', 'earlier_proceedings',
-  'necessary_parties', 'urgency', 'deponent_authority',
+  'necessary_parties', 'urgency', 'deponent_authority', 'filed_under', 'appeal_late',
 ]
 const SECTION_IDS: readonly SectionId[] = [
   'cause_title', 'synopsis', 'list_of_dates', 'facts', 'grounds', 'prayer', 'affidavit', 'verification',
@@ -54,8 +55,8 @@ const GUARDED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', '
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
-  'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'draftLanguage', 'draftNumerals',
-  'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
+  'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'fieldValues', 'draftLanguage', 'draftNumerals',
+  'docAnswers', 'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -288,6 +289,7 @@ const parseAnnexures = (value: unknown, errors: string[]): Annexure[] => {
     }
     const id = readText(raw.id, `${at}.id`, errors)
     if (id === '') errors.push(`${at}.id is required`)
+    const application = typeof raw.application === 'string' ? raw.application.trim() : ''
     annexures.push({
       id,
       label: readText(raw.label, `${at}.label`, errors),
@@ -295,6 +297,8 @@ const parseAnnexures = (value: unknown, errors: string[]): Annexure[] => {
       date: readDate(raw.date, `${at}.date`, errors),
       attached: readBoolean(raw.attached, `${at}.attached`, errors, false),
       scanned: readBoolean(raw.scanned, `${at}.scanned`, errors, false),
+      ...(application === '' ? {} : { application }),
+      ...(raw.impugned === true ? { impugned: true } : {}),
     })
   })
   return annexures
@@ -464,6 +468,34 @@ const parseDateValues = (value: unknown): Record<string, string> | null => {
   return out
 }
 
+// The typed particulars of an appeal (fieldValues) are read entry by entry: a malformed entry is skipped on its own,
+// so one bad value never drops the others. A record whose every entry is malformed writes nothing, as before. A value
+// is kept exactly as typed, spaces included; trimming happens where the value is checked or printed, never here.
+const parseFieldValues = (value: unknown): Record<string, string> | null => {
+  if (!isRecord(value)) return null
+  const out: Record<string, string> = {}
+  const entries = Object.entries(value)
+  for (const [key, held] of entries) {
+    if (typeof held !== 'string' || GUARDED_KEYS.has(key)) continue
+    out[key] = held
+  }
+  return entries.length > 0 && Object.keys(out).length === 0 ? null : out
+}
+
+// Answers to a document type's questions (DocQuestion, doctype.ts). A value is text or true or false; a malformed
+// key or value is dropped on its own and never refuses the matter, so a draft saved in a later build still opens.
+// An absent field writes nothing, so a draft saved before it saves back exactly as it was.
+const parseDocAnswers = (value: unknown): Record<string, string | boolean> | null => {
+  if (!isRecord(value)) return null
+  const out: Record<string, string | boolean> = {}
+  for (const [key, held] of Object.entries(value)) {
+    if (GUARDED_KEYS.has(key)) continue
+    if (typeof held !== 'string' && typeof held !== 'boolean') continue
+    out[key] = held
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
+
 // The ticks of the "Before filing" checklist. A tick is kept only when the checklist of this matter's document type
 // names it, so a stored tick that names nothing is dropped here; a duplicate, a value that is not text and everything
 // past the cap are dropped too. The field is never refused: a body that opens is worth more than a tick of a list
@@ -475,8 +507,10 @@ const parseFilingChecks = (value: unknown, docTypeId: string): string[] | null =
   const known = new Set(filingChecklistFor(docTypeId).map((item) => item.id))
   const kept: string[] = []
   // The cap counts the entries the stored list holds, so an entry past it is dropped whatever it names.
+  // An own defect check tick (the advocate's own reminders, kept in settings) is also a valid tick id, so those
+  // ticks survive a save; an id the device no longer knows is harmless and simply shows no tick on any screen.
   for (const raw of value.slice(0, MAX_FILING_CHECKS)) {
-    if (typeof raw !== 'string' || !known.has(raw) || kept.includes(raw)) continue
+    if (typeof raw !== 'string' || (!known.has(raw) && !isOwnDefectTickId(raw)) || kept.includes(raw)) continue
     kept.push(raw)
   }
   return kept
@@ -528,8 +562,9 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   }
 
   if (body.templateId !== undefined) {
-    const templateId = readText(body.templateId, 'templateId', errors)
-    if (templateId !== '') matter.templateId = templateId
+    // A stored templateId written as anything but a non-empty string is damaged data: it is dropped so the draft
+    // still opens on the default court template and is never refused for a field that only picks a layout.
+    if (typeof body.templateId === 'string' && body.templateId !== '') matter.templateId = body.templateId
   }
   if (body.authorities !== undefined && !Array.isArray(body.authorities)) errors.push('authorities is not a list')
   if (body.confirmations !== undefined && !Array.isArray(body.confirmations)) errors.push('confirmations is not a list')
@@ -538,8 +573,24 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   // The same rule for the three fields of a later version: kept when they are well formed, dropped when they are not,
   // and never written when the body does not hold them.
   if (isDocTypeId(body.docTypeId)) matter.docTypeId = body.docTypeId
+  // The interim relief application stored its prayer under `prayer` before the key was renamed to `interim_prayer`
+  // so it could carry its own numbering rule. An old draft or backup is moved onto the new key when it is opened,
+  // with its paragraphs kept as they are. When both keys are stored the new one wins and the old text stays in the
+  // body, never dropped.
+  if (matter.docTypeId === 'interim_relief_application') {
+    const sections = matter.sections as Partial<Record<string, SectionDraft>>
+    const legacy = sections.prayer
+    if (legacy !== undefined && sections.interim_prayer === undefined) {
+      sections.interim_prayer = { ...legacy, sectionId: 'interim_prayer' }
+      delete sections.prayer
+    }
+  }
   const dateValues = parseDateValues(body.dateValues)
   if (dateValues !== null) matter.dateValues = dateValues
+  const fieldValues = parseFieldValues(body.fieldValues)
+  if (fieldValues !== null) matter.fieldValues = fieldValues
+  const docAnswers = parseDocAnswers(body.docAnswers)
+  if (docAnswers !== null) matter.docAnswers = docAnswers
   if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
   // The ticks are read against the type this matter is filed as, which the docTypeId check above has settled: a matter

@@ -50,6 +50,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'cause_title', sectionId: null },
       { kind: 'model', section: 'reply' },
       { kind: 'model', section: 'rejoinder_affidavit' },
+      { kind: 'part', part: 'verification_block', sectionId: null, closes: 'rejoinder_affidavit' },
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
@@ -87,6 +88,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'model', section: 'statement_of_facts' },
       { kind: 'model', section: 'documents_relied_on' },
       { kind: 'model', section: 'affidavit_closing' },
+      { kind: 'part', part: 'verification_block', sectionId: null, closes: 'affidavit_closing' },
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
@@ -95,10 +97,12 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
     dateFields: [],
     limitationCheck: false,
     numbering: {
-      deponent_particulars: { group: 'deponent_particulars', style: 'arabic' },
-      statement_of_facts: { group: 'statement_of_facts', style: 'arabic' },
-      documents_relied_on: { group: 'documents_relied_on', style: 'arabic' },
-      affidavit_closing: { group: 'affidavit_closing', style: 'arabic' },
+      // One continuous run for the whole sworn statement: the closing verification names "paragraphs 1 to N" and
+      // every sworn section shares the same sequence, so each paragraph has one unambiguous number across sections.
+      deponent_particulars: { group: 'affidavit', style: 'arabic' },
+      statement_of_facts: { group: 'affidavit', style: 'arabic' },
+      documents_relied_on: { group: 'affidavit', style: 'arabic' },
+      affidavit_closing: { group: 'affidavit', style: 'arabic' },
     },
   },
 ]

@@ -5,6 +5,9 @@
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import { FILING_HEADING_KEY, FILING_NOTICE_KEY, filingChecklistFor } from '@arzi/core/filingChecklist';
+import type { OwnDefectCheck } from '@arzi/core/defectSettings';
+import { enabledOwnChecks, ownDefectTickId } from '@arzi/core/defectSettings';
+import { useDefectSettings } from '../../lib/defectSettingsStore';
 import { useT } from '../../i18n/language';
 import { useS2T } from '../authorities/s2Words';
 
@@ -16,6 +19,8 @@ export interface FilingChecklistPanelProps {
   documentName?: string;
   /** How many citations the advocate checked himself, when the screen counts them; absent says nothing at all. */
   selfCheckedCount?: number;
+  /** The advocate's own checks, when the caller hands them over; the stored settings when absent. */
+  ownChecks?: readonly OwnDefectCheck[];
 }
 
 // Narrow screens first: nothing has a fixed width, text wraps anywhere and a row never grows past the screen.
@@ -42,13 +47,23 @@ const boxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', wid
 const labelStyle: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 auto', maxWidth: '100%', minWidth: 0,
   minHeight: 44, fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere' };
 
-export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfCheckedCount, documentName }: FilingChecklistPanelProps) => {
+// An own check has a title and a plain-text description under it: both inside the one label, so the whole row ticks.
+const ownLabelStyle: CSSProperties = { ...labelStyle, flexDirection: 'column', alignItems: 'flex-start',
+  justifyContent: 'center', gap: 2 };
+const ownDetailStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0,
+  fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
+const ownTagStyle: CSSProperties = { ...ownDetailStyle, fontSize: 'var(--small-text, 12px)' };
+
+export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfCheckedCount, documentName, ownChecks }: FilingChecklistPanelProps) => {
   const t = useT();
   const t2 = useS2T();
+  const settings = useDefectSettings();
   // One prefix per panel, so two panels on one page still give every box its own id.
   const prefix = useId();
   const headingId = `${prefix}-filing-heading`;
   const items = filingChecklistFor(docTypeId);
+  // Own checks come after every built-in point, never in the middle; a switched-off own check is left out.
+  const own = ownChecks === undefined ? enabledOwnChecks(settings) : ownChecks.filter((entry) => entry.enabled);
 
   // A tick is added at the end and removed wherever it was; the list the caller holds is never changed in place.
   const setTick = (id: string, on: boolean): void => {
@@ -74,7 +89,7 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
       {selfCheckedCount === undefined ? null : (
         <p style={selfCheckStyle}>{t2('s2cite.checklist.self_checked', { count: selfCheckedCount })}</p>
       )}
-      {items.length === 0 ? null : (
+      {items.length === 0 && own.length === 0 ? null : (
         <ul className="form-grid" style={listStyle}>
           {items.map((item, index) => {
             const boxId = `${prefix}-filing-${index}`;
@@ -89,6 +104,33 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
                 />
                 <label style={labelStyle} htmlFor={boxId}>
                   {t(item.labelKey)}
+                </label>
+              </li>
+            );
+          })}
+          {own.map((item, index) => {
+            const boxId = `${prefix}-own-${index}`;
+            const tickId = ownDefectTickId(item.id);
+            const descId = `${boxId}-desc`;
+            const tagId = `${boxId}-tag`;
+            const describedBy = item.description === '' ? tagId : `${descId} ${tagId}`;
+            return (
+              <li key={tickId} style={rowStyle}>
+                <input
+                  id={boxId}
+                  type="checkbox"
+                  style={boxStyle}
+                  aria-label={item.title}
+                  aria-describedby={describedBy}
+                  checked={checked.includes(tickId)}
+                  onChange={(event) => setTick(tickId, event.target.checked)}
+                />
+                <label style={ownLabelStyle} htmlFor={boxId}>
+                  <span>{item.title}</span>
+                  {item.description === '' ? null : (
+                    <span id={descId} className="muted" style={ownDetailStyle}>{item.description}</span>
+                  )}
+                  <span id={tagId} className="muted" style={ownTagStyle}>{t('filing.own_tag')}</span>
                 </label>
               </li>
             );

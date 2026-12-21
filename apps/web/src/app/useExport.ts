@@ -15,10 +15,15 @@ import { checkAnnexures } from '@arzi/core/annexures';
 import { definitionFor, printsIndex } from '@arzi/core/buildDocument';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { applyPageValues } from '@arzi/core/pageSettings';
+import { applyMarginOverride, defaultMarginInches, marginRoomProblem, readMarginOverride } from '@arzi/core/margins';
+import type { MarginOverride } from '@arzi/core/margins';
 import { paperChoicesOf, paperTemplate } from '@arzi/core/paperChoices';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import { effectivePageValues, readDraftPageSettings } from '@arzi/core/pageSets';
+import { applyStayTitleOverride, readStayTitleOverride } from '@arzi/core/stayTitle';
 import { parseDefectChecklist } from '@arzi/core/defects';
+import { activeBuiltInDefects } from '@arzi/core/defectSettings';
+import { useDefectSettings } from '../lib/defectSettingsStore';
 import { deponentOnRegister } from '@arzi/core/filingChoices';
 import { formatNumber } from '@arzi/core/numbering';
 import { messageFor } from '@arzi/core/messages';
@@ -42,6 +47,9 @@ export interface ExportOptions {
   onDocument(document: DocumentId): void;
   paperSize: PaperSize;
   onPaperSize(paper: PaperSize): void;
+  /** The draft's per-document margin override in inches, or null for the court template's own margins. */
+  margins?: MarginOverride | null;
+  onMargins?(next: MarginOverride | null): void;
   citationGate: DownloadGate;
   /** The citations the advocate checked himself: the core export gate never blocks on one of these. */
   selfCheckedCitations?: readonly string[];
@@ -62,6 +70,10 @@ export interface ExportState {
   paperSize: PaperSize;
   customPaper: { widthMm: number; heightMm: number } | null;
   onPaperSize(paper: PaperSize): void;
+  /** The draft's margin override in inches, the court defaults in inches, and the setter. */
+  margins: MarginOverride | null;
+  marginDefaults: MarginOverride | null;
+  onMargins(next: MarginOverride | null): void;
   gate: E.ExportGate;
   gateText(id: E.ExportGateItemId): string;
   unconfirmed: readonly string[];
@@ -159,21 +171,50 @@ export const useExport = (o: ExportOptions): ExportState => {
   // pageFormat.ts). A draft with no page settings lays nothing over it and prints exactly as before. Everything below
   // reads the laid-over template and the paper the file is set on, so the unconfirmed notes, the gate, the annexure
   // check and the build all see the same page.
+  const marginOverride = useMemo(() => readMarginOverride(o.margins ?? null), [o.margins]);
+  const onMarginsProp = o.onMargins;
+  const onMarginsCallback = useCallback((next: MarginOverride | null): void => { onMarginsProp?.(next); },
+    [onMarginsProp]);
   const pageValues = useMemo(() => effectivePageValues(readDraftPageSettings(matter)), [matter]);
+  // The page values laid over the template, before any per-document margin override: the effective layout every
+  // control and check below reads.
+  const laid = useMemo(
+    () => (template === null ? null : applyPageValues(template, pageValues, paperSize)),
+    [template, pageValues, paperSize],
+  );
+  // The defaults shown in the margin fields, the base of a one-side edit and what Reset prints are the margins of
+  // the effective template after the page settings, so the three never disagree.
+  const marginDefaults = useMemo(() => (laid === null ? null : defaultMarginInches(laid.template)), [laid]);
   const applied = useMemo(() => {
-    if (template === null) return null;
-    const laid = applyPageValues(template, pageValues, paperSize);
+    if (laid === null) return null;
+    // The per-document margin override is laid over the effective template, but only when the text still has room
+    // on the paper the file prints on; an override that leaves too little is dropped and named in the page notes.
+    const overrideDropped = marginOverride !== null
+      && marginRoomProblem(laid.template, marginOverride, laid.paperSize) !== null;
+    const effective = overrideDropped ? null : marginOverride;
+    const withMargins = applyMarginOverride(laid.template, effective, marginDefaults);
     // The draft's own choices on the parts of the paper: whether the index pages are numbered as pages 1, and one flag
     // for the bold of every heading. They are laid over the page values, never into the stored template.
-    return { ...laid, template: paperTemplate(laid.template, paperChoicesOf(matter)) };
-  }, [template, pageValues, paperSize, matter]);
+    const withPaper = paperTemplate(withMargins, paperChoicesOf(matter));
+    // The draft's own stay application title lines, laid over the copy last. With no override the template returned
+    // here is the one above unchanged, so the file prints byte-for-byte as before.
+    return { ...laid, overrideDropped, template: applyStayTitleOverride(withPaper, readStayTitleOverride(matter)) };
+  }, [laid, matter, marginOverride, marginDefaults]);
   const printed = applied?.template ?? null;
+  // The margins of the template the file prints with, in mm, for the build; null when there is no accepted override.
+  // Read from the effective template, so the sides that kept their exact millimetres are not re-converted from inches.
+  const effectiveMargins = useMemo(() => {
+    if (applied === null || marginOverride === null || applied.overrideDropped) return null;
+    const m = applied.template.margins;
+    return { topMm: m.topMm, bottomMm: m.bottomMm, leftMm: m.leftMm, rightMm: m.rightMm };
+  }, [applied, marginOverride]);
   const printedPaper = applied?.paperSize ?? paperSize;
   const dropped = applied?.dropped ?? [];
   const ownPaper = pageValues.paper;
   const hindi = languageSettingsFor(matter);
   const pageNotes: string[] = [];
   if (dropped.length > 0) pageNotes.push(t('pages_draft.values_dropped'));
+  if (applied?.overrideDropped === true) pageNotes.push(t('export_panel.margin_dropped'));
   if (ownPaper?.size === 'custom' && !dropped.includes('paper')) {
     pageNotes.push(t('pages_draft.custom_paper', { width: String(ownPaper.widthMm), height: String(ownPaper.heightMm) }));
   }
@@ -188,13 +229,15 @@ export const useExport = (o: ExportOptions): ExportState => {
     : null;
 
   // The registry-defect list ships empty; an unreadable one is reported as no checks rather than invented.
+  // A built-in check the advocate switched off in Settings is left out; the shipped entry itself is unchanged.
+  const defectSettings = useDefectSettings();
   const defects = useMemo<readonly DefectCheck[]>(() => {
     try {
-      return parseDefectChecklist(DEFECT_CHECKLIST_DATA).checks;
+      return activeBuiltInDefects(defectSettings, parseDefectChecklist(DEFECT_CHECKLIST_DATA).checks);
     } catch {
       return [];
     }
-  }, []);
+  }, [defectSettings]);
 
   const unconfirmed = useMemo(() => (printed === null ? [] : unconfirmedPaths(printed)), [printed]);
 
@@ -269,6 +312,10 @@ export const useExport = (o: ExportOptions): ExportState => {
         },
         now: at,
         newId,
+        // Present only when the advocate's override was accepted (not dropped for lack of room), and then exactly the
+        // margins of the effective template: the gate, the preview and the writer all read one accepted result. A file
+        // without an accepted override builds exactly as before.
+        ...(effectiveMargins === null ? {} : { margins: effectiveMargins }),
       },
       fileName: exportFileName(title, documentId, indiaDay(at)),
     };
@@ -290,7 +337,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       setBusy(false);
     });
   }, [steps, printed, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback,
-    printedPaper, title, labels, now, newId, message, buildFailed, selfCheckedCitations]);
+    printedPaper, title, labels, now, newId, message, buildFailed, selfCheckedCitations, effectiveMargins]);
 
   return {
     documentId,
@@ -299,6 +346,9 @@ export const useExport = (o: ExportOptions): ExportState => {
     paperSize,
     customPaper,
     onPaperSize: o.onPaperSize,
+    margins: marginOverride,
+    marginDefaults,
+    onMargins: onMarginsCallback,
     gate,
     gateText,
     unconfirmed,

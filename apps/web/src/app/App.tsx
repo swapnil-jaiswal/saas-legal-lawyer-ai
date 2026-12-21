@@ -49,6 +49,10 @@ import { WeekView } from '../features/drafts/WeekView';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import { calendarCasesOf, calendarItemsOf } from '../features/calendar/draftsCalendar';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { DefectChecksSettings } from '../features/settings/DefectChecksSettings';
+import { getDefectSettings, saveDefectSettings } from '../lib/defectSettingsStore';
+import { ReportOrderSettings } from '../features/settings/ReportOrderSettings';
+import { readReportOrder, writeReportOrder } from '../features/settings/reportOrderStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
@@ -887,7 +891,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
-      const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records }, password);
+      const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records,
+        defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } }, password);
       // The same check once more: the encryption takes long enough for the account to change.
       if (!isOpen(store)) throw new Error('The account changed');
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
@@ -903,7 +908,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
       // A bad password or a file that is not a backup throws before anything is written.
       const payload = await decryptBackup(JSON.parse(await file.text()), password);
-
+      // Decryption takes long enough for the account to change. No restore and no settings change for an account
+      // that was left.
+      if (!isOpen(store)) throw new Error('The account changed');
       const outcome = await restoreBackup(payload.drafts, {
         store,
         merge: mergeDrafts,
@@ -914,6 +921,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       });
 
       await reload();
+      // The settings in the file become this device's again only after every draft was restored for the account that
+      // is still open; a failed or partial restore changes no setting, so an older file cannot overwrite what this
+      // device wrote later. The defect checks come back when the file holds them, the report order cleaned on the way
+      // in; an older file leaves this device's as they are.
+      if (isOpen(store) && outcome.failed === 0) {
+        if (payload.defectChecks !== undefined) saveDefectSettings(payload.defectChecks);
+        if (payload.settings?.reportOrder !== undefined) writeReportOrder(payload.settings.reportOrder);
+      }
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
       if (isOpen(store) && outcome.failed > 0) setRestoreNotice(PART_OF_BACKUP_LOST);
@@ -2162,6 +2177,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           hindiSoundOn={hindiSoundOn}
           onHindiSound={setHindiSoundOn}
         />
+        <ReportOrderSettings t={t} />
         {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}
         {standardTemplate === null ? null : (
           <PageSetsSettings
@@ -2186,6 +2202,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             onReset={annexureRules.resetCourtRules}
           />
         )}
+        {/* The advocate's own registry-defect checks and the built-in ones switched off, kept on this device. */}
+        <DefectChecksSettings />
         {/* Disconnecting Google belongs in settings and is offered to every one sign-in session: signing out ends this
             browser's session, so this is the one control that withdraws the permission. A device-only session says
             "Disconnect Google" and its question does not speak of Drive. It stays on the page once shown, so the
@@ -2231,7 +2249,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               // starts with a copy of the default set of page values of its document type, when one is named.
               onCreate={(input) => {
                 const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
-                const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+                // A set saved as the default can only have been checked against the Lucknow standard, so it starts a
+                // draft of that court alone and never lays its margins, font or spacing over another court template.
+                const chosenCourt = input.templateId ?? DEFAULT_COURT_TEMPLATE_ID;
+                const set = docType === undefined || chosenCourt !== DEFAULT_COURT_TEMPLATE_ID
+                  ? null
+                  : defaultPageSetFor(pageLibrary, docType);
                 const copy = set === null ? undefined : draftSettingsFromSet(set);
                 // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
                 // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
@@ -2244,6 +2267,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
                   title: input.title,
                   paperSize: input.paperSize,
                   ...(input.docType === undefined ? {} : { docType: input.docType }),
+                  ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
                   draftLanguage: input.draftLanguage ?? draftLanguage,
                   draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
                   ...(settings === undefined ? {} : { pageSettings: settings }),
@@ -2251,8 +2275,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               }}
               // The paper control starts on the paper of the type's default set, and moves with the type until the
               // advocate picks one; a set that prints on its own size is named in the form, with that size.
-              setPaperFor={(docType) => {
-                const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+              setPaperFor={(docType, templateId) => {
+                const court = templateId ?? DEFAULT_COURT_TEMPLATE_ID;
+                const set = docType === undefined || court !== DEFAULT_COURT_TEMPLATE_ID
+                  ? null
+                  : defaultPageSetFor(pageLibrary, docType);
                 return set === null ? null : { paper: set.values.paper, setName: set.name };
               }}
               docTypeChoices={DOC_TYPE_CHOICES}

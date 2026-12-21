@@ -11,6 +11,10 @@ export const design6HWords: UiCatalogue = {
   'stagesix_home.type.stay': { en: 'Stay application only', hi: 'केवल स्थगन प्रार्थना-पत्र' },
   'stagesix_home.type.other': { en: 'Other document types', hi: 'अन्य दस्तावेज़' },
   'stagesix_home.form.create': { en: 'Create and open draft', hi: 'मसौदा बनाकर खोलें' },
+  // Court choice for a new writ petition; the default is the Lucknow Bench template.
+  'stagesix_home.court.label': { en: 'Court', hi: 'न्यायालय' },
+  'stagesix_home.court.lucknow': { en: 'Lucknow Bench (provisional)', hi: 'लखनऊ बेंच (अनंतिम)' },
+  'stagesix_home.court.delhi_hc': { en: 'Delhi High Court', hi: 'दिल्ली उच्च न्यायालय' },
   // Lists as a cause list (item 13): when a draft was last edited, in relative words.
   'stagesix_home.edited.today': { en: 'Edited today', hi: 'आज संपादित' },
   'stagesix_home.edited.yesterday': { en: 'Edited yesterday', hi: 'कल संपादित' },

@@ -27,7 +27,7 @@ const fill = (key: string, lang: 'en' | 'hi', params: Record<string, string | nu
 }
 
 const DEFAULTS: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 
@@ -88,6 +88,8 @@ const chooseAll = async () => {
 describe('PdfJoinPanel, the real made bytes against the size limit', () => {
   // Input: a 1 MB limit and 999,687 bytes of input, which pass the pre-join check. The made PDF is 1,000,832 bytes.
   // Expected: the real output is checked before any save, nothing is saved, and the overrun is said in bytes.
+  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
+  // The over-limit line names the part by the draft's title when one file is made, not by the made file's name.
   it('saves nothing and says how far the made file is over the limit', async () => {
     const { save, join } = setup({
       settings: { ...DEFAULTS, sizeLimitMb: 1 },
@@ -104,23 +106,18 @@ describe('PdfJoinPanel, the real made bytes against the size limit', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  // Input: separate files, both made outputs over the 1 MB limit.
-  // Expected: neither is saved and each part is named with its own overrun.
-  it('names every part over the limit and saves none of them', async () => {
+  // Input: old both-off settings, which are the single joined file, over the 1 MB limit.
+  // Expected: nothing is saved and the single made file is named by the draft title with its overrun.
+  it('treats old both-off settings as the single joined file when it is over the limit', async () => {
     const { save } = setup({
-      settings: { ...DEFAULTS, oneFile: false, sizeLimitMb: 1 },
-      outputs: [
-        { fileName: 'petition-zorvan-1.pdf', bytes: new Uint8Array(1_000_100) },
-        { fileName: 'petition-zorvan-2.pdf', bytes: new Uint8Array(1_000_500) },
-      ],
+      settings: { ...DEFAULTS, oneFile: false, onePerApplication: false, sizeLimitMb: 1 },
+      outputs: [{ fileName: 'petition-zorvan-filing.pdf', bytes: new Uint8Array(1_000_500) }],
     })
     await openPanel()
     await chooseAll()
     fireEvent.click(make())
     expect(await screen.findByText(fill('pdf_join.made_too_large', 'en',
-      { part: 'Petition, Zorvan', over: 100, limit: 1 }))).toBeTruthy()
-    expect(screen.getByText(fill('pdf_join.made_too_large', 'en',
-      { part: 'Annexure a1 Notice to Zorvan Quillfeather a1', over: 500, limit: 1 }))).toBeTruthy()
+      { part: 'Petition, Zorvan', over: 500, limit: 1 }))).toBeTruthy()
     expect(save).not.toHaveBeenCalled()
   })
 })

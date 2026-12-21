@@ -21,7 +21,7 @@ The line under the buttons says the one thing that matters: "Keep the password s
 
 Every draft of the account: the parties, the facts, the answers, the sections, the annexures and the metadata.
 
-It is not in the backup: the text of a judgment, the Word files you downloaded, and the password itself.
+It is not in the backup: the text of a judgment, the Word files you downloaded and the password itself.
 
 ## Opening a backup on another device
 
@@ -46,7 +46,7 @@ A restore that could not save every draft says "The backup was restored only in 
 
 ## Keeping the browser from clearing the drafts
 
-The last panel is headed "Storage". A browser under pressure may clear what a site has stored, and a backup is the answer either way.
+The last panel is headed "Storage". A browser under pressure may clear what a site has stored and a backup is the answer either way.
 
 Press "Request persistent storage" and the panel says where you stand.
 
@@ -59,6 +59,6 @@ Press "Request persistent storage" and the panel says where you stand.
 
 Take one backup a week and one before any step you would not want to repeat: clearing a browser, changing a machine, handing a device to someone else.
 
-A backup file with no password is not something the app can produce. That is the point of it, and it is also the reason to keep the password where two people you trust can find it.
+A backup file with no password is not something the app can produce. That is the point of it and it is also the reason to keep the password where two people you trust can find it.
 
 Next: [the monthly limits](14-monthly-limits.md).

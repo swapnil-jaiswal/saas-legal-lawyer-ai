@@ -1,0 +1,88 @@
+// The download gate blocks a document whose affidavit holds text while the verification it needs prints nothing. The
+// gate asks the builder's own verification rule (buildDocument.verificationPrints), so Word and the gate cannot disagree.
+import { describe, expect, it } from 'vitest'
+import { exportGate } from './exportGate'
+import { ALL_DEFINITIONS } from './doctypes'
+import type { ExportGateInput } from './export'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { MatterBodyV1, SectionDraft } from './matter'
+
+const AT = '2099-01-01T00:00:00Z'
+const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
+const draft = (sectionId: string, text: string): SectionDraft => ({ sectionId, status: 'approved', currentRev: 1,
+  staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: `${sectionId}-p`, text, factIds: [], basis: 'records' }] }] }) as SectionDraft
+const matter = (sections: Record<string, SectionDraft>): MatterBodyV1 => ({ kind: 'matter', version: 1, entryMode: 'full_form',
+  impugnedOrder: null, bareFacts: '', reliefSought: '', stay: { sought: false, interimRelief: '' }, parties: [], facts: [],
+  chronology: [], annexures: [], interview: [], sections, questions: [], earlierProceedingRefs: [], authorities: [],
+  confirmations: [] }) as MatterBodyV1
+const gate = (documentId: string, sections: Record<string, SectionDraft>, tmpl: CourtTemplateV1 = template) => exportGate({
+  matter: matter(sections), template: tmpl,
+  unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
+  importPending: false, defects: [], documentId } as ExportGateInput)
+const item = (g: ReturnType<typeof gate>) => g.items.find((one) => one.id === 'verification_missing')
+
+const title = (id: string): string => ALL_DEFINITIONS.find((one) => one.id === id)?.title ?? ''
+
+// Each case: the document, the section that holds the affidavit text, and the verification section (or closing) that
+// must hold text for the verification to print.
+const cases = [
+  { id: 'petition', text: 'affidavit', verify: 'verification' },
+  { id: 'evidence_affidavit', text: 'statement_of_facts', verify: 'affidavit_closing' },
+  { id: 'counter_affidavit', text: 'para_wise_reply', verify: 'verification' },
+  { id: 'replication', text: 'reply', verify: 'verification' },
+  { id: 'interim_relief_application', text: 'application_affidavit', verify: 'verification_block' },
+] as const
+
+describe('an affidavit with text and an empty verification blocks the download', () => {
+  it.each(cases.slice(0, 4))('$id: blocks, names the document and says Verification is empty', ({ id, text, verify }) => {
+    const g = gate(id, { [text]: draft(text, 'The deponent states the facts.') })
+    expect(item(g)).toMatchObject({ status: 'block', detail: [`${title(id)}: Verification is empty`] })
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toContain('verification_missing')
+    expect(verify).toBeTruthy()
+  })
+
+  it.each(cases.slice(0, 4))('$id: passes once the verification holds text', ({ id, text, verify }) => {
+    const sections: Record<string, SectionDraft> = { [text]: draft(text, 'The deponent states the facts.') }
+    if (verify !== 'verification_block') sections[verify] = draft(verify, 'I verify the contents of this affidavit.')
+    expect(item(gate(id, sections))?.status).toBe('pass')
+  })
+
+  it.each(cases.slice(0, 4))('$id: an empty document is not blocked by this check', ({ id }) => {
+    expect(item(gate(id, {}))?.status).toBe('pass')
+  })
+
+  it('blocks the evidence affidavit when its sections restart numbering and the clause cannot name them', () => {
+    // A template that numbers each sworn section in its own group labels every section's first paragraph 1. The
+    // verification then says "paragraph 1" for distinct paragraphs, so the gate must stop the file.
+    const split = { ...template, numbering: {
+      deponent_particulars: { group: 'dp', style: 'arabic', prefix: '', suffix: '' },
+      statement_of_facts: { group: 'sf', style: 'arabic', prefix: '', suffix: '' },
+      affidavit_closing: { group: 'ac', style: 'arabic', prefix: '', suffix: '' },
+    } } as CourtTemplateV1
+    const sections: Record<string, SectionDraft> = {
+      deponent_particulars: draft('deponent_particulars', 'The deponent states who he is.'),
+      statement_of_facts: draft('statement_of_facts', 'The deponent states the facts.'),
+      affidavit_closing: draft('affidavit_closing', 'The deponent closes his affidavit.'),
+    }
+    const g = gate('evidence_affidavit', sections, split)
+    expect(item(g)).toMatchObject({ status: 'block',
+      detail: [`${title('evidence_affidavit')}: Verification is empty`] })
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toContain('verification_missing')
+  })
+})
+
+describe('interim relief keeps passing when its affidavit and verification both hold text', () => {
+  it('passes when the affidavit holds text, since its closing verification prints', () => {
+    const interim = 'interim_relief_application'
+    expect(item(gate(interim, { application_affidavit: draft('application_affidavit', 'The applicant states the facts.') }))?.status)
+      .toBe('pass')
+  })
+
+  it('passes when only the application is drafted: an empty affidavit swears to nothing', () => {
+    const interim = 'interim_relief_application'
+    expect(item(gate(interim, { application: draft('application', 'The application is made.') }))?.status).toBe('pass')
+  })
+})

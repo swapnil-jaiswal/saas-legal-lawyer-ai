@@ -12,7 +12,7 @@ import { joinPdfs } from './pdfJoin'
 const A4: [number, number] = [595.28, 841.89]
 
 const settings = (over: Partial<FilingSettings> = {}): FilingSettings => ({
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
   ...over,
 })
@@ -180,13 +180,14 @@ describe('joinPdfs, names', () => {
     expect(name.startsWith('zorvan-zorvan')).toBe(true)
   })
 
-  it('numbers the separate files on even when the first number is not 1', async () => {
+  it('numbers the joined file on from a first number that is not 1, even with old both-off settings', async () => {
     const out = await joinPdfs({ parts: [await part('main', ['alphaone', 'alphatwo'], null),
       await part('a1', ['bravone'], 'Annexure A-1')],
-    settings: settings({ oneFile: false, numberStart: 0 }), mainTitle: 'Petition' })
-    expect(out.map((file) => file.fileName)).toEqual(['petition-1.pdf', 'petition-2.pdf'])
-    expect((await textOfPages(out[0]!.bytes))[0]).toMatch(/\b0$/)
-    expect((await textOfPages(out[1]!.bytes))[0]).toMatch(/\b2$/)
+    settings: settings({ oneFile: false, onePerApplication: false, numberStart: 0 }), mainTitle: 'Petition' })
+    expect(out.map((file) => file.fileName)).toEqual(['petition-filing.pdf'])
+    const pages = await textOfPages(out[0]!.bytes)
+    expect(pages[0]).toMatch(/\b0$/)
+    expect(pages[2]).toMatch(/\b2$/)
   })
 })
 

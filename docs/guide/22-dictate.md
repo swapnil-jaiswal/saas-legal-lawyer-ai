@@ -1,8 +1,8 @@
-# The Dictate button
+# The "Dictate" button
 
 Arzi can turn speech into text. The button appears only when the office has switched dictation on. Until then there is no "Dictate" button on the screen.
 
-There is one "Dictate" button for the whole draft: in the workspace header on a laptop, and at the bottom of the screen on a phone or a touch tablet. Click or tap the box you want to write in first. Dictation works in the section instruction, the paragraph editor, each fact, each chronology event and each question answer. It also works in the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do, and the description of an annexure or a party.
+There is one "Dictate" button for the whole draft: in the workspace header on a laptop and at the bottom of the screen on a phone or a touch tablet. Click or tap the box you want to write in first. Dictation works in the section instruction, the paragraph editor, each fact, each chronology event and each question answer. It also works in the box for the impugned order, the box for the bare facts, each interview answer, the interim relief, the diary's order note and to-do and the description of an annexure or a party.
 
 ## How to use it
 
@@ -16,7 +16,7 @@ Arzi records in short pieces. It cuts a piece at a pause after about fifteen sec
 
 The text arrives in the bar's box, "Dictated text to check". Read it there and correct it if you need to. Press "Insert" to put it into the box you are writing in, or "Discard" to throw it away. Nothing goes into the draft until you press "Insert". Right after inserting, "Undo insert" takes it out again.
 
-Check numbers, dates, sections and names: read every number, date, section and name in the dictated text before you insert it, and again before you download the file. A name you spoke is not hidden by the party list; what you speak is not masked.
+Check numbers, dates, sections and names: read every number, date, section and name in the dictated text before you insert it and again before you download the file. A name you spoke is not hidden by the party list; what you speak is not masked.
 
 If one part could not be written down, the bar shows which stretch of the recording is missing. Press "Retry (counts again)" to send it again, or "Type instead" to write it yourself. The rest of the text stays. A part that failed still uses its seconds from the day's time.
 

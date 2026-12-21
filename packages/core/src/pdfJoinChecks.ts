@@ -6,9 +6,11 @@
 // absent check cannot be read as a yes, and a passing check that never ran would be a lie. A page whose text was
 // never read is never named as a page without text, and a page the plan does not hold is never named at all.
 import type {
-  CheckFilingFn, CheckStatus, DeviceClass, FilingCheck, FilingPlan, PaperMm, SafeTotalMbFn, SourceFacts,
+  CheckFilingFn, CheckStatus, DeviceClass, FilingCheck, FilingPlan, ImpugnedPlacement, PaperMm, SafeTotalMbFn,
+  SourceFacts,
 } from './pdfJoinFormat'
-import { PAPER_TOLERANCE_MM, SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from './pdfJoinFormat'
+import { MAIN_PART_KEY, PAPER_TOLERANCE_MM, PRINCIPAL_PAPER_PREFIX, SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from './pdfJoinFormat'
+import { applicationOfPlanRow } from './pdfJoinPlan'
 
 /** Decimal MB: 1 MB is 1 000 000 bytes, and the words on the screen say MB (decision 10). */
 const BYTES_IN_MB = 1_000_000
@@ -35,13 +37,49 @@ const differsFrom = (paper: PaperMm, reference: PaperMm): boolean =>
 // The paper of the first page of the joined file: the page every other page is compared with (decision 12). It is
 // known only when the reader measured that page; when it was not measured the paper question has nothing to compare
 // against and is not answered at all, rather than answered as a pass.
-const referencePaper = (plan: FilingPlan, byKey: ReadonlyMap<string, SourceFacts>): PaperMm | null => {
-  for (const row of plan.rows) {
+const referencePaper = (rows: readonly FilingPlan['rows'][number][], byKey: ReadonlyMap<string, SourceFacts>):
+  PaperMm | null => {
+  for (const row of rows) {
     if (countOf(row.pages) === 0) continue
     const size = byKey.get(row.key)?.pageSizes[0]
     return isMeasured(size) ? size : null
   }
   return null
+}
+
+// One reference paper for each application file when the filing is split: a stay application on legal paper is
+// compared with its own first page, never with the petition's A4 page.
+const referenceByApplication = (
+  plan: FilingPlan,
+  byKey: ReadonlyMap<string, SourceFacts>,
+): ReadonlyMap<string, PaperMm | null> => {
+  const references = new Map<string, PaperMm | null>()
+  for (const row of plan.rows) {
+    const key = applicationOfPlanRow(row)
+    if (references.has(key) || countOf(row.pages) === 0) continue
+    const size = byKey.get(row.key)?.pageSizes[0]
+    references.set(key, isMeasured(size) ? size : null)
+  }
+  return references
+}
+
+/**
+ * The ticked impugned orders of an appeal that are not in the appeal's own packet. The rule is one place, read by the
+ * pure check and the panel: only in one-PDF-per-application mode, because in a single PDF every annexure is in the
+ * same file. The appeal's own packet is the packet of the main paper (MAIN_PART_KEY when it is absent).
+ */
+export const impugnedElsewhereOf = (
+  ticked: readonly ImpugnedPlacement[],
+  mainApplication: string,
+  onePerApplication: boolean,
+): readonly ImpugnedPlacement[] =>
+  (onePerApplication ? ticked.filter((one) => one.application !== mainApplication) : [])
+
+const mainApplicationOfPlan = (plan: FilingPlan): string => {
+  const rows = Array.isArray(plan.rows) ? plan.rows : []
+  const main = rows.find((row) => row.kind === 'main' && !row.key.startsWith(PRINCIPAL_PAPER_PREFIX))
+    ?? rows.find((row) => row.key === MAIN_PART_KEY)
+  return main === undefined ? MAIN_PART_KEY : applicationOfPlanRow(main)
 }
 
 // The total, in decimal MB, this feature agrees to read on that device (decision 11). An unknown device is read as
@@ -88,7 +126,12 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
   // used, so one input never answers differently from one run to the next.
   const byKey = new Map<string, SourceFacts>()
   for (const fact of facts) if (!byKey.has(fact.key)) byKey.set(fact.key, fact)
-  const reference = referencePaper(plan, byKey)
+  const splitByApplication = plan.settings.onePerApplication === true
+  const reference = splitByApplication ? null : referencePaper(plan.rows, byKey)
+  const referencesByApplication = splitByApplication ? referenceByApplication(plan, byKey) : new Map()
+  const paperReferenceKnown = splitByApplication
+    ? [...referencesByApplication.values()].some((value) => value !== null)
+    : reference !== null
 
   // One pass over the pages of the plan; each set holds joined page numbers (plan.rows[at].firstPage + n - 1).
   const encrypted = new Set<number>()
@@ -143,7 +186,10 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
       }
       const size = page <= sizes.length ? sizes[page - 1] : undefined
       if (isMeasured(size)) {
-        if (reference !== null && differsFrom(size, reference)) offPaper.add(joined)
+        const rowReference = splitByApplication
+          ? referencesByApplication.get(applicationOfPlanRow(row)) ?? null
+          : reference
+        if (rowReference !== null && differsFrom(size, rowReference)) offPaper.add(joined)
       } else {
         // Nothing was measured on this page: a picture has no layer to measure (decision 14), and a page the reader
         // never reported is just as unmeasured.
@@ -174,20 +220,53 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
   // answer is simply not pushed.
   // Nothing to join at all: asked only when the plan holds no part, because a plan with parts already answers it.
   if (plan.rows.length === 0) push('no_files', 'block')
-  push('missing_file', plan.missing.length > 0 ? 'block' : 'pass')
+  const tickedOrders = Array.isArray(plan.impugnedOrders) ? plan.impugnedOrders : []
+  const filedAnnexures = new Set(plan.rows.map((row) => row.annexureId).filter((id): id is string => typeof id === 'string'))
+  const impugnedUnfiled = tickedOrders.some((one) => !filedAnnexures.has(one.annexureId))
+  push('missing_file', plan.missing.length > 0 || impugnedUnfiled ? 'block' : 'pass')
   push('unmatched_file', plan.unmatched.length > 0 ? 'warn' : 'pass')
+  // One PDF per application: a packet with annexures and no principal paper would be a PDF of annexures alone, so it
+  // blocks. In single-PDF mode there is no packet of its own and the question is not asked.
+  if (splitByApplication) {
+    const withMain = new Set<string>()
+    for (const row of plan.rows) if (row.kind === 'main') withMain.add(applicationOfPlanRow(row))
+    const annexureOnly = plan.rows.some((row) => row.kind === 'annexure' && !withMain.has(applicationOfPlanRow(row)))
+    push('no_principal_paper', annexureOnly ? 'block' : 'pass')
+  }
+  // In one PDF per application the ticked impugned order or decree of an appeal must be in the appeal's own packet.
+  // The question is asked when the plan names a ticked order, and never in single-PDF mode.
+  const tickedImpugned = Array.isArray(plan.impugnedOrders) ? plan.impugnedOrders : []
+  if (splitByApplication && tickedImpugned.length > 0) {
+    const outside = impugnedElsewhereOf(tickedImpugned, mainApplicationOfPlan(plan), true)
+    push('impugned_elsewhere', outside.length > 0 ? 'block' : 'pass')
+  }
   // A part the reader could not open blocks its own check, even when the plan holds it with no page at all: a locked
   // or torn file has no joined page to name, so the pages are empty and the block speaks for the whole filing.
   push('encrypted', encrypted.size > 0 || lockedPart ? 'block' : 'pass', encrypted)
   push('damaged', damaged.size > 0 || tornPart ? 'block' : 'pass', damaged)
   // The limit belongs to the court's portal and is off by default (decision 10): with no limit there is no question.
+  // When the filing is split into one PDF per application, each output is filed on its own, so the limit is asked
+  // of each application's bytes (the same grouping the join uses), never of the whole filing's total.
   if (typeof limitMb === 'number' && Number.isFinite(limitMb) && limitMb > 0) {
-    push('over_limit', totalBytes > limitMb * BYTES_IN_MB ? 'block' : 'pass')
+    const limitBytes = limitMb * BYTES_IN_MB
+    let overLimit: boolean
+    if (plan.settings.onePerApplication === true) {
+      const groupBytes = new Map<string, number>()
+      for (const row of plan.rows) {
+        const name = applicationOfPlanRow(row)
+        const bytes = Number.isFinite(row.bytes) ? Math.max(0, row.bytes) : 0
+        groupBytes.set(name, (groupBytes.get(name) ?? 0) + bytes)
+      }
+      overLimit = [...groupBytes.values()].some((bytes) => bytes > limitBytes)
+    } else {
+      overLimit = totalBytes > limitBytes
+    }
+    push('over_limit', overLimit ? 'block' : 'pass')
   }
   push('too_large_for_device', totalBytes > safeBytes ? 'block' : 'pass')
   // The paper questions are asked only when the advocate left them on, and only about what was measured.
   if (checkPaper && unmeasured.size > 0) push('paper_unchecked', 'warn', unmeasured)
-  if (checkPaper && reference !== null) push('paper_differs', offPaper.size > 0 ? 'warn' : 'pass', offPaper)
+  if (checkPaper && paperReferenceKnown) push('paper_differs', offPaper.size > 0 ? 'warn' : 'pass', offPaper)
   if (answered > 0) push('no_text', withoutText.size > 0 ? 'warn' : 'pass', withoutText)
   push('text_unknown', unknownText.size > 0 ? 'warn' : 'pass', unknownText)
   push('rotated', rotated.size > 0 ? 'warn' : 'pass', rotated)

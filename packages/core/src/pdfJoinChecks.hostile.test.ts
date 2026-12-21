@@ -8,7 +8,7 @@ import type {
 import { checkFiling, safeTotalMb } from '@arzi/core/pdfJoinChecks'
 
 const settings: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 
@@ -27,7 +27,7 @@ const plan = (rows: readonly FilingRowInput[], over: Partial<FilingPlan> = {}): 
     return at
   })
   return {
-    rows: placed, missing: [], unmatched: [], totalPages: page - 1,
+    rows: placed, missing: [], unmatched: [], unassigned: [], withoutPaper: [], totalPages: page - 1,
     totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0), settings, ...over,
   }
 }

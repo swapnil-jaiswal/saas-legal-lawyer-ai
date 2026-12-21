@@ -24,10 +24,15 @@ export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: s
   // Set only on a row the model proposed whose words could not be placed in the source, so it has no quote to show.
   // Without it such a row would look like one the advocate typed, and would print before anyone confirmed it.
   proposedBy?: 'model' }
-export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean }
+export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean
+  /** The application this paper is filed with. Absent means the petition. */
+  application?: string
+  /** The advocate ticked this annexure as the impugned order or decree of an appeal. Absent means not ticked; an old
+   *  draft has none, and the export gate asks for it. */
+  impugned?: boolean }
 export type InterviewKey =
   | 'territorial_jurisdiction' | 'maintainability_alternative_remedy' | 'delay' | 'earlier_proceedings'
-  | 'necessary_parties' | 'urgency' | 'deponent_authority';
+  | 'necessary_parties' | 'urgency' | 'deponent_authority' | 'filed_under' | 'appeal_late';
 export interface InterviewAnswer { key: InterviewKey; answer: string; notApplicable: boolean; answeredAt: IsoDateTime }
 export interface ImpugnedOrder { text: string; date: IsoDate | null; authority: string; reference: string }
 // A document type is a definition id, so any id the registry holds is a DocumentId. The two version 1 ids stay named
@@ -97,7 +102,14 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // draftLanguage and draftNumerals are the draft's own: they are chosen when the draft is made and a later change of
   // the settings never reaches them, so an existing draft's file never changes under the advocate.
   docTypeId?: DocTypeId; dateValues?: Record<string, string>; draftLanguage?: 'en' | 'hi';
+  // The typed particulars of a document type that asks for them (appeals: court fee, valuation and the like). Absent
+  // when none are entered, so every matter saved before them opens and saves exactly as it was.
+  fieldValues?: Record<string, string>;
   draftNumerals?: 'latin' | 'devanagari';
+  // Answers to the questions the document type asks (doctype.ts DocQuestion), kept with the draft. A yes/no question
+  // holds true or false; a text question holds text. Absent on a draft whose type asks nothing or that predates the
+  // field, so an older draft opens and saves back exactly as it was.
+  docAnswers?: Record<string, string | boolean>;
   // The ids of the "Before filing" points this advocate has ticked (filingChecklist.ts). Ticks are a note to
   // themselves: they are never printed, never block a download and never leave the browser. Absent on a matter that
   // has none, so every matter saved before this field opens and saves exactly as it was.

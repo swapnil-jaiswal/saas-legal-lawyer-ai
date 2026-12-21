@@ -204,6 +204,10 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     fireEvent.change(screen.getByLabelText('Date the tenancy began'), { target: { value: '2024-01-01' } });
     expect(screen.getByText(/does not work out limitation/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Court'), { target: { value: 'Invented Court Line' } });
+    // A notice is filed under a provision: the Questions step asks it, and the download waits for the answer.
+    fireEvent.change(screen.getByLabelText('Filed under (section, order or rule, and the Act)'), {
+      target: { value: 'Section 106 of the Transfer of Property Act' },
+    });
     await flushEdits();
 
     // The chosen type is in the matter now, and the tracker's two fields are in the record.
@@ -268,6 +272,17 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     await opened();
 
     addParty(NAME_A, 'petitioner');
+    // The appeal cannot be downloaded without the three particulars its file requires: the provision it is filed
+    // under (the Questions step), the court fee on the memo of appeal (the Court step) and the annexure ticked as the
+    // impugned order or decree (the Annexures step).
+    fireEvent.change(screen.getByLabelText('Filed under (section, order or rule, and the Act)'), {
+      target: { value: 'Section 100 of the Code of Civil Procedure' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Court fee paid on the memo of appeal/), { target: { value: 'Rs 5,000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add annexure' }));
+    // A ticked impugned order must be an attached annexure: the gate blocks a ticked one with no copy attached.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Attached' }));
+    fireEvent.click(screen.getByLabelText('This is the impugned order or decree'));
     await flushEdits();
     await goTab('Draft');
     expect(screen.getByRole('tab', { name: APPEAL_TITLE }).getAttribute('aria-selected')).toBe('true');
@@ -339,6 +354,21 @@ describe('a version 1 draft', () => {
     await clickDownload();
     expect(saved).toHaveLength(1);
     expect(clicks[0]?.download).toBe(exportFileName('Invented writ', 'petition', NOW.slice(0, 10)));
+  });
+
+  it('offers the optional Filed under field on the companion stay application and saves it', async () => {
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented writ' })]);
+    mount({ store, fetchImpl: modelFetch('unused.').impl });
+    await opened();
+
+    await goTab('Draft');
+    fireEvent.click(screen.getByRole('tab', { name: 'Stay application' }));
+    await tick(20);
+    await goTab('Brief');
+    const field = screen.getByLabelText('Filed under (section, order or rule, and the Act)');
+    fireEvent.change(field, { target: { value: 'Section 22 of the Invented Act' } });
+    await flushEdits();
+    expect(bodyOf(rows)?.docAnswers).toEqual({ filed_under: 'Section 22 of the Invented Act' });
   });
 });
 

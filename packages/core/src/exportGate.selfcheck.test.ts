@@ -22,6 +22,7 @@ const sections = (grounds: Paragraph[]): MatterBodyV1['sections'] => ({
   grounds: section('grounds', grounds),
   prayer: section('prayer', [p('pr-1', 'Zq prayer.')]),
   affidavit: section('affidavit', [p('a-1', 'Zq sworn.', 'personal_knowledge')]),
+  verification: section('verification', [p('v-1', 'Zq sworn.', 'personal_knowledge')]),
 })
 const matter = (grounds: Paragraph[], over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: 'Zq bare facts',

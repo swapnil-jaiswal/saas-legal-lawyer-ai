@@ -66,4 +66,4 @@ Open "Backup". Type a password twice and press "Export backup", then "Download b
 
 ## After the first one
 
-Read [the list to read before you sign](17-before-you-sign.md) before your first filing. Every stage ends with the same line, "Every output is a first draft. Read it through and check it before you rely on it.", and the last read is yours.
+Read [the list to read before you sign](17-before-you-sign.md) before your first filing. Every stage ends with the same line, "Every output is a first draft. Read it through and check it before you rely on it." and the last read is yours.

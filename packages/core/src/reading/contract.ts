@@ -52,6 +52,8 @@ export const READING_PART_MAX_CHARS = 120_000 as const
 export const READING_MAX_PARTS = 8 as const
 /** Decision 10: the most masked text the second paper of a review may carry; it rides with every review part. */
 export const READING_REFERENCE_MAX_CHARS = 60_000 as const
+/** The most characters of the advocate's optional focus for a summary ("the nature of the suit or the point"). */
+export const MAX_FOCUS_CHARS = 300 as const
 
 /** Where a passage is: a page of a PDF or a paragraph of a Word or text file. Both are numbered from 1. */
 export interface PlaceRef { kind: 'page' | 'para'; n: number }
@@ -89,7 +91,7 @@ export type QuoteIsOnPageFn = (doc: ReadDocument, ref: PlaceRef, quote: string) 
 
 // ---- Results ----
 export type ReadingTask = 'summary' | 'review' | 'followup'
-export type SummaryHeading = 'facts' | 'issues' | 'findings' | 'order'
+export type SummaryHeading = 'ratio' | 'facts' | 'issues' | 'findings' | 'order'
 export type ReviewHeading = 'admitted' | 'denied' | 'unanswered' | 'contradiction' | 'missing_document' | 'citation_to_check'
 export type PointHeading = SummaryHeading | ReviewHeading | 'answer'
 export interface ReadingPoint { heading: PointHeading; text: string; ref: PlaceRef; quote: string

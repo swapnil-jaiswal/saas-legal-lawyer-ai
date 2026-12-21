@@ -44,6 +44,7 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.reference_place': { en: 'In the second paper: {places}', hi: 'दूसरे काग़ज़ में: {places}' },
 
   // Every heading a point can carry.
+  'reading_result.heading.ratio': { en: 'Ratio for your point', hi: 'आपके बिंदु का निर्णायक आधार' },
   'reading_result.heading.facts': { en: 'Facts', hi: 'तथ्य' },
   'reading_result.heading.issues': { en: 'Issues', hi: 'विवाद के बिंदु' },
   'reading_result.heading.findings': { en: 'Findings', hi: 'निष्कर्ष' },
@@ -58,6 +59,12 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.heading.other': { en: 'Other points', hi: 'दूसरे बिंदु' },
   // Under a review heading with no point: the heading still stands and says so in one muted line.
   'reading_result.heading_empty': { en: 'Nothing was found under this heading.', hi: 'इस शीर्षक के अंतर्गत कुछ नहीं मिला।' },
+  // Under a review heading a cut-off answer never reached: the heading was not checked, which is not the same as
+  // checked and found empty.
+  'reading_result.heading_not_assessed': {
+    en: 'This heading was not assessed because the answer was cut off before it.',
+    hi: 'जवाब इस शीर्षक से पहले काट दिया गया था, इसलिए इस शीर्षक की जाँच नहीं हुई।',
+  },
 
   // What a result is: the first one and the follow-up answers after it.
   'reading_result.kind.summary': { en: 'Summary', hi: 'सार' },

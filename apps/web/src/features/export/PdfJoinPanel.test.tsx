@@ -24,7 +24,7 @@ const makeT = (lang: 'en' | 'hi'): T => (key, params) => {
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in params ? String(params[name]) : whole))
 }
 const DEFAULTS: FilingSettings = {
-  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, onePerApplication: false, bookmarks: true, pageNumbers: true,
   numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
 }
 
@@ -158,11 +158,11 @@ describe('PdfJoinPanel, the order', () => {
 })
 
 describe('PdfJoinPanel, the settings', () => {
-  it('sends one file as the whole filing when the choice is turned off, and keeps everything else', async () => {
+  it('switches to one PDF per application when the whole-filing choice is turned off, and keeps everything else', async () => {
     const { onChange } = setup()
     await openPanel()
     await userEvent.click(screen.getByLabelText('One file for the whole filing'))
-    expect(onChange).toHaveBeenCalledWith({ ...DEFAULTS, oneFile: false })
+    expect(onChange).toHaveBeenCalledWith({ ...DEFAULTS, oneFile: false, onePerApplication: true })
     cleanup()
   })
 
