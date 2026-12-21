@@ -198,15 +198,79 @@ describe('fetchGoogleJwks', () => {
     expect(result).toEqual({ ok: false, reason: 'keys_unavailable' })
   })
 
-  it('a caller that arrives while a fetch is running shares that fetch', async () => {
-    const counter = stubCerts(() => certs('public, max-age=3600'))
+  it('a fetch that never ends holds up only the request that started it', async () => {
+    // A cancelled request leaves its fetch unfinished for good. Every later sign-in must still get the keys.
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', () => {
+      calls.count += 1
+      return calls.count === 1 ? new Promise<Response>(() => undefined) : Promise.resolve(certs())
+    })
     const fetchJwks = await freshSource()
-    const [first, second] = await Promise.all([fetchJwks(), fetchJwks()])
-    expect(second).toEqual(first)
-    expect(counter.calls).toBe(1)
+    void fetchJwks()
+    expect((await fetchJwks()).map((key) => key.kid)).toEqual(['k1'])
+    vi.setSystemTime(NOW_MS + 2 * HOUR)
+    expect((await fetchJwks()).map((key) => key.kid)).toEqual(['k1'])
+    expect(calls.count).toBe(3)
   })
 
-  it('a refresh caller arriving during a fetch waits for that fetch, with keys already in hand', async () => {
+  it('a refresh that never ends does not stop the next refresh', async () => {
+    const rotated: Jwk = { ...jwk, kid: 'k2' }
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', () => {
+      calls.count += 1
+      if (calls.count === 2) return new Promise<Response>(() => undefined)
+      return Promise.resolve(calls.count === 1 ? certs() : certs('public, max-age=3600', [rotated]))
+    })
+    const fetchJwks = await freshSource()
+    await fetchJwks()
+    vi.setSystemTime(NOW_MS + 2 * MINUTE)
+    void fetchJwks(true)
+    expect((await fetchJwks(true)).map((key) => key.kid)).toEqual(['k2'])
+  })
+
+  it('with no keys in hand a failure is tried again after five seconds, not sooner', async () => {
+    const counter = stubCerts((call) => {
+      if (call === 1) throw new Error('network down')
+      return certs()
+    })
+    const fetchJwks = await freshSource()
+    await expect(fetchJwks()).rejects.toThrow()
+    vi.setSystemTime(NOW_MS + 4_999)
+    await expect(fetchJwks()).rejects.toThrow('google_jwks_throttled')
+    expect(counter.calls).toBe(1)
+    vi.setSystemTime(NOW_MS + 5_000)
+    expect((await fetchJwks()).map((key) => key.kid)).toEqual(['k1'])
+    expect(counter.calls).toBe(2)
+  })
+
+  it('a failed fetch uses the keys another request brought in meanwhile', async () => {
+    let failFirst: (error: Error) => void = () => undefined
+    const calls = { count: 0 }
+    vi.stubGlobal('fetch', () => {
+      calls.count += 1
+      return calls.count === 1
+        ? new Promise<Response>((_resolve, reject) => { failFirst = reject })
+        : Promise.resolve(certs())
+    })
+    const fetchJwks = await freshSource()
+    const first = fetchJwks()
+    const second = await fetchJwks()
+    failFirst(new Error('network down'))
+    expect(await first).toBe(second)
+  })
+
+  it('the fetch carries a time limit', async () => {
+    const seen: (AbortSignal | null | undefined)[] = []
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      seen.push(init?.signal)
+      return certs()
+    })
+    const fetchJwks = await freshSource()
+    await fetchJwks()
+    expect(seen[0]).toBeInstanceOf(AbortSignal)
+  })
+
+  it('two callers with a just-rotated key id both get the new set, with keys already in hand', async () => {
     // Google has just published a new key id, so both callers hold the same valid token for it. The set in
     // hand is still inside its max-age, which must not be handed back to a caller that needs the new set.
     const rotated: Jwk = { ...jwk, kid: 'k2' }
@@ -236,7 +300,7 @@ describe('fetchGoogleJwks', () => {
     // because the admin gate needs the token's iat for the nonce's iat check.
     expect(first).toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234', iatSec: NOW_S - 60 } })
     expect(second).toEqual(first)
-    // One refresh fetch, shared: the warm fetch and the one that published the new key id.
-    expect(calls.count).toBe(2)
+    // The warm fetch, and one refresh for each caller: a running fetch is never shared between requests.
+    expect(calls.count).toBe(3)
   })
 })

@@ -15,6 +15,10 @@ const MIN_KEY_TTL_MS = 5 * 60_000
 const MAX_KEY_TTL_MS = 6 * 60 * 60_000
 /** A rotated key id asks for a new set at once, but a second fetch is never made within a minute. */
 const MIN_REFRESH_INTERVAL_MS = 60_000
+/** With no keys in hand every sign-in depends on the next answer, so a failure is only remembered this long. */
+const FAILURE_PAUSE_MS = 5_000
+/** Longest wait for Google's key set, its body included. */
+const JWKS_TIMEOUT_MS = 8_000
 /** 2048 bits is the smallest modulus Google signs with, so a shorter one cannot be a usable signing key. */
 const MIN_MODULUS_BYTES = 256
 
@@ -169,11 +173,15 @@ function parseJwks(body: unknown): Jwk[] {
 
 interface KeyCache { keys: Jwk[]; expiresAtMs: number }
 
-/** The last answer from Google, and when the last attempt was made, whichever way it went. */
+/**
+ * The last answer from Google, and when an attempt last ended, whichever way it went. Only finished attempts are
+ * written here. A fetch belongs to the request that started it: when that request is cancelled its fetch may never
+ * end, so a running fetch must never be kept for other requests. One that was kept (21 Dec 2026) refused every
+ * sign-in until the Worker was restarted.
+ */
 let keyCache: KeyCache | null = null
-let lastAttemptMs = 0
-/** The fetch running right now, so every caller that arrives meanwhile waits for that one answer. */
-let inFlight: Promise<KeyCache> | null = null
+let lastEndedMs = 0
+let lastFailedMs = 0
 
 /** The answer's Cache-Control max-age, kept between five minutes and six hours. */
 function keyTtlMs(headers: Headers): number {
@@ -186,7 +194,10 @@ function keyTtlMs(headers: Headers): number {
 }
 
 async function loadJwks(nowMs: number): Promise<KeyCache> {
-  const res = await fetch(GOOGLE_JWKS_URL, { headers: { accept: 'application/json' } })
+  const res = await fetch(GOOGLE_JWKS_URL, {
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(JWKS_TIMEOUT_MS),
+  })
   if (!res.ok) throw new Error('google_jwks_unavailable')
   const ttl = keyTtlMs(res.headers)
   let body: unknown
@@ -200,51 +211,36 @@ async function loadJwks(nowMs: number): Promise<KeyCache> {
 
 /**
  * Google's key set, kept in memory for the max-age of its answer (at least five minutes, at most six hours).
- * A refresh asks for a new set at once, because a rotated key id must work immediately, but no attempt is made
- * within a minute of the last one. A failed fetch is never a reason to drop keys that are still valid, and a
- * caller that arrives while a fetch is running waits for that fetch instead of starting a second one - including
- * a caller that needs a new set, whose key id the keys in hand have just been looked for and not found.
+ * A refresh asks for a new set at once, because a rotated key id must work immediately, but not within a minute of
+ * the last attempt that ended. A failed fetch is never a reason to drop keys that are still valid. Callers that
+ * arrive while a fetch is running each make their own: a few extra requests to Google's cached address, for the
+ * moment one takes, are the price of no request ever depending on another one.
  */
 export const fetchGoogleJwks: FetchGoogleJwks = async (refresh = false) => {
   const nowMs = Date.now()
-  const cached = keyCache
-  const stillValid = cached !== null && nowMs < cached.expiresAtMs
-  const tooSoon = lastAttemptMs !== 0 && nowMs - lastAttemptMs < MIN_REFRESH_INTERVAL_MS
-  // Handing the keys in hand to a refresh caller would tell it that no new set arrived, so one that arrives
-  // while a fetch runs waits for that fetch: it is the answer it is waiting for, and a second fetch is refused.
-  const waitsForRunningFetch = refresh && inFlight !== null
-  if (cached !== null && stillValid && !waitsForRunningFetch && (!refresh || tooSoon)) {
-    // The keys in hand answer this call: the same array, so the caller can tell no new set arrived.
-    return cached.keys
-  }
-  if (inFlight !== null) {
-    // One fetch, shared: starting a second would be refused by the minute limit, and refusing here would turn
-    // a healthy fetch into an outage for everybody who arrived while it ran.
-    try {
-      return (await inFlight).keys
-    } catch (error) {
-      if (cached !== null && stillValid) return cached.keys
-      throw error
-    }
-  }
-  if (tooSoon) {
-    // Too soon to ask again: the keys in hand if they are still valid, otherwise an upstream failure.
-    if (cached !== null && stillValid) return cached.keys
+  const validKeys = (): Jwk[] | null => (keyCache !== null && nowMs < keyCache.expiresAtMs ? keyCache.keys : null)
+  const held = validKeys()
+  if (held !== null) {
+    // The keys in hand answer this call. For a refresh it is the same array, so the caller can tell that no new
+    // set arrived, unless another request brought a new one in since the caller looked.
+    const tooSoon = lastEndedMs !== 0 && nowMs - lastEndedMs < MIN_REFRESH_INTERVAL_MS
+    if (!refresh || tooSoon) return held
+  } else if (lastFailedMs !== 0 && nowMs - lastFailedMs < FAILURE_PAUSE_MS) {
     throw new Error('google_jwks_throttled')
   }
-  lastAttemptMs = nowMs
-  const running = loadJwks(nowMs).then((next) => {
-    keyCache = next
-    return next
-  })
-  inFlight = running
   try {
-    return (await running).keys
+    const next = await loadJwks(nowMs)
+    keyCache = next
+    lastEndedMs = nowMs
+    lastFailedMs = 0
+    return next.keys
   } catch (error) {
-    if (cached !== null && stillValid) return cached.keys
+    lastEndedMs = nowMs
+    lastFailedMs = nowMs
+    // Another request may have brought keys in while this one was failing.
+    const usable = validKeys()
+    if (usable !== null) return usable
     throw error
-  } finally {
-    if (inFlight === running) inFlight = null
   }
 }
 
