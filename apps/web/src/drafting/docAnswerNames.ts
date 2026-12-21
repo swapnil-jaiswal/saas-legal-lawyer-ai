@@ -7,7 +7,7 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { compareForm, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
-import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, publicBodyWordAt, publicBodyAnchor } from '@arzi/core/publicBodies';
+import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, publicBodyWordAt, publicBodyAnchor } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
@@ -66,6 +66,7 @@ const ORGANISATION_WORDS: ReadonlySet<string> = new Set([
   'limited', 'ltd', 'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council',
   'ministry', 'department', 'directorate', 'bureau', 'insurance', 'assurance', 'insurer', 'university', 'institute',
   'institution', 'committee', 'society', 'trust', 'municipal', 'municipality', 'panchayat', 'police',
+  'pradhikaran', 'parishad',
 ]);
 export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([...LEGAL_WORDS, ...ORGANISATION_WORDS]);
 // The states, cities, office words, bank and insurer names a public body's name may hold live in one shared list
@@ -79,8 +80,7 @@ const knownRunWordAt = (words: readonly string[], index: number): boolean => {
 };
 // Known words that are also everyday first names or surnames. Being on a list is not enough for these: "Justice
 // Vikas Puri" is a person, while "Puri District Court" and "Bharatiya Nyaya Sanhita" are not.
-const ALSO_NAMES: ReadonlySet<string> = new Set(`vikas vijaya bharat puri kota mathura ayodhya salem tirupati durg
-  kotak mahindra bandhan vidyut sanhita suraksha sakshya`.trim().split(/\s+/u));
+const ALSO_NAMES: ReadonlySet<string> = PUBLIC_BODY_ALSO_NAMES;
 const STATUTE_NAME_WORDS: ReadonlySet<string> = new Set(['sanhita', 'suraksha', 'sakshya']);
 const STATUTE_COMPANIONS: ReadonlySet<string> = new Set(['bharatiya', 'nyaya', 'nagarik', 'adhiniyam']);
 const JUDGE_TITLES: ReadonlySet<string> = new Set(['justice', 'judge']);
@@ -178,24 +178,9 @@ const HINDI_BEFORE_OFFICE = new RegExp(
 const isHindiNameWord = (word: string): boolean =>
   HINDI_COMMON.has(compareForm(word)) === false
   && (isOrdinaryHindiWord(word) === false || isOrdinaryWordAndName(word));
-// The Latin words that follow the office word, as far as a public body's name runs ("Union of India", "Delhi Jal
-// Board", "State Bank of India").
-const latinPhraseAfter = (text: string, at: number): string => {
-  const words = /^\s*[A-Za-z][A-Za-z&.-]*(?:\s+[A-Za-z][A-Za-z&.-]*){0,7}/u.exec(text.slice(at))?.[0] ?? '';
-  return words;
-};
-const publicBodyAfter = (text: string, at: number): boolean => {
-  const words = latinPhraseAfter(text, at).split(/\s+/u).map(normalWord).filter((word) => word !== '');
-  for (let end = words.length; end >= 1; end -= 1) {
-    if (publicOrganisationWords(words.slice(0, end))) return true;
-  }
-  return false;
-};
 const hindiBeforeOffice = (text: string): string[] => {
   const names: string[] = [];
   for (const match of text.matchAll(HINDI_BEFORE_OFFICE)) {
-    const officeAt = (match.index ?? 0) + (match[1]?.length ?? 0);
-    if (publicBodyAfter(text, officeAt)) continue;
     const words = (match[1] ?? '').split(/\s+/u).filter((word) => word !== '');
     // A run ends at an ordinary word: only the pieces that are still plausible name words count.
     let run: string[] = [];
@@ -446,8 +431,8 @@ const ownCodeIds = (texts: readonly string[], request: unknown, matter: unknown)
 
 const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: string,
   ownIds: ReadonlySet<string> = new Set<string>()): MaskMap => {
-  const texts = sentTexts.map((text) => text.replace(APP_CODE,
-    (code) => (ownIds.has(code.toLowerCase()) ? ' ' : code)));
+  const texts = sentTexts.map((text) => text.replace(/\{\{[^{}]*\}\}/gu, (span) => span.replace(APP_CODE,
+    (code) => (ownIds.has(code.toLowerCase()) ? ' ' : code))));
   const held = new Set(map.entries.map((entry) => entry.original.trim()));
   const add: string[] = [];
   const remember = (text: string): void => {

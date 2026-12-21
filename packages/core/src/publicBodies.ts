@@ -48,9 +48,12 @@ export const PUBLIC_BODY_WORDS: ReadonlySet<string> = new Set([
   'baroda', 'canara', 'nainital', 'hdfc', 'icici', 'axis', 'kotak', 'idbi', 'uco', 'indusind', 'federal', 'karur',
   'dhanlaxmi', 'dhanalakshmi', 'bandhan', 'rbl', 'assurance', 'insurance', 'insurer', 'insurers', 'life',
   // Words of public undertakings, commissions and boards.
-  'sanchar', 'rajya', 'utpadan', 'mahanagar', 'telephone', 'parivahan', 'awas', 'vikas', 'pradhikaran', 'mahindra',
+  'sanchar', 'rajya', 'utpadan', 'mahanagar', 'telephone', 'parivahan', 'awas', 'evam', 'pradhikaran', 'bhawan',
   'securities', 'exchange', 'regulatory', 'telecom', 'vigilance', 'competition', 'disputes', 'redressal', 'pollution',
   'control', 'grants', 'employees', 'appellate', 'saurashtra', 'travancore', 'patiala', 'bikaner', 'indore', 'electricity',
+  'sbi', 'bsnl', 'uprvunl', 'lic', 'pnb', 'ongc', 'ntpc', 'bhel', 'iocl', 'gail', 'sail', 'bel', 'hal', 'epfo',
+  'lok', 'adalat', 'prasaran', 'dakshin', 'bijli', 'purvanchal', 'paschimanchal', 'madhyanchal', 'dakshinanchal',
+  'kendriya', 'vidyalaya', 'sangathan', 'provident', 'fund', 'organisation', 'prathama', 'gramin', 'up',
   'development', 'power', 'jal', 'vidyut', 'vitran', 'transmission', 'distribution', 'energy', 'oil', 'gas',
   'petroleum', 'petro', 'natural', 'thermal', 'hydro', 'nuclear', 'atomic', 'heavy', 'electricals', 'steel', 'coal',
   'mining', 'minerals', 'metals', 'aluminium', 'copper', 'cement', 'fertilizers', 'chemicals', 'textiles', 'food',
@@ -78,29 +81,40 @@ export const PUBLIC_BODY_WORDS: ReadonlySet<string> = new Set([
 const PUBLIC_BODY_ANCHORS: ReadonlySet<string> = new Set(`commission commissions commissioner council councils
   authority authorities corporation corporations ministry department deptt dept directorate bureau bureaus university
   college committee committees municipal municipality panchayat panchayati parishad sabha samiti court courts tribunal
-  tribunals railway railways force police nigam board boards`.split(/\s+/u));
+  tribunals railway railways force police nigam board boards pradhikaran sangathan organisation adalat
+  sbi bsnl uprvunl lic pnb ongc ntpc bhel iocl gail sail bel hal epfo`.split(/\s+/u));
 // Words that mark a bank or insurer as a public-sector name. A bare place beside "bank" or "trust" is not enough.
 const PUBLIC_BODY_QUALIFIERS: ReadonlySet<string> = new Set(`union india indian bharat hindustan state states government
-  govt national central municipal municipality panchayat public united reserve`.split(/\s+/u));
+  govt national central municipal municipality panchayat public united reserve cooperative co-operative gramin sahkari`.split(/\s+/u));
 // Public-sector banks, SBI associates and their brand words. "Kota Bank" is a private name, "Bank of Baroda" is not.
 const BANK_BRANDS: ReadonlySet<string> = new Set(`baroda canara nainital allahabad andhra vijaya dena syndicate
-  corporation oriental saurashtra travancore patiala bikaner jaipur indore mysore bhopal hdfc icici axis kotak idbi uco
-  indusind federal karur dhanlaxmi dhanalakshmi bandhan rbl sind mahindra`.split(/\s+/u));
+  corporation oriental overseas saurashtra travancore patiala bikaner jaipur indore mysore bhopal hdfc icici axis kotak idbi uco
+  indusind federal karur dhanlaxmi dhanalakshmi bandhan rbl sind`.split(/\s+/u));
 // Words that may stand before "nigam" ("Nagar Nigam", "Rajya Vidyut Utpadan Nigam", "Bharat Sanchar Nigam").
 const NIGAM_COMPANIONS: ReadonlySet<string> = new Set(`nagar vidyut sanchar telephone utpadan vitran jal parivahan
-  awas vikas roadways mahanagar`.split(/\s+/u));
+  awas vikas roadways mahanagar prasaran`.split(/\s+/u));
 
 /**
  * True when the word at `index` may stand in a public body's name. "Nigam" is a common surname, so it is accepted
  * only after "nagar", a place or a companion office word ("Nagar Nigam", "Bharat Sanchar Nigam"; "Power Nigam" stays
  * hidden).
  */
+export const PUBLIC_BODY_ALSO_NAMES: ReadonlySet<string> = new Set(`vikas vijaya bharat puri kota mathura ayodhya salem
+  tirupati durg kotak mahindra bandhan vidyut sanhita suraksha sakshya`.trim().split(/\s+/u));
+const VIKAS_NEIGHBOURS: ReadonlySet<string> = new Set(['awas', 'evam', 'pradhikaran', 'parishad', 'nigam', 'bhawan']);
 export const publicBodyWordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? '';
   if (word === 'nigam') {
     const before = words[index - 1];
     return before !== undefined && (NIGAM_COMPANIONS.has(before) || PUBLIC_PLACES.has(before));
   }
+  if (word === 'vikas') {
+    const before = words[index - 1];
+    const after = words[index + 1];
+    return (before !== undefined && VIKAS_NEIGHBOURS.has(before))
+      || (after !== undefined && VIKAS_NEIGHBOURS.has(after));
+  }
+  if (word === 'mahindra') return words[index - 1] === 'kotak';
   return PUBLIC_BODY_WORDS.has(word);
 };
 
@@ -123,8 +137,17 @@ export const publicBodyAnchor = (words: readonly string[]): boolean => {
     || word === 'corporation');
   // "Assurance Company Limited", "Insurance Company Limited": the insurer's own suffix, even when the name check
   // has already stripped the leading "New India" or "Oriental" as an ordinary word.
-  if (financial && corporate) return true;
+  if (financial && corporate && qualifier) return true;
   if (corporate && brand) return true;
+  // PSU names that carry no office word of their own ("Coal India Limited", "Bharat Heavy Electricals Limited").
+  if (words.some((word) => word === 'coal') && words.some((word) => word === 'india' || word === 'bharat')) return true;
+  if (words.some((word) => word === 'heavy') && words.some((word) => word === 'electricals')) return true;
+  // "Indian Institute of Technology": a national institute, not a private "Kota Institute".
+  if (words.some((word) => word === 'institute')
+    && words.some((word) => word === 'indian' || word === 'national' || word === 'technology')) return true;
+  // "Government of Rajasthan", "Government of Maharashtra": a state government.
+  if (words.some((word) => word === 'government' || word === 'govt')
+    && words.some((word) => PUBLIC_PLACES.has(word))) return true;
   // "Union of India", "Government of India": an organ of the Union with no office word of its own.
   return words.some((word) => word === 'india' || word === 'bharat')
     && words.some((word) => word === 'union' || word === 'government' || word === 'govt');

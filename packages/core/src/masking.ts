@@ -1,5 +1,5 @@
 import type { Party } from './matter';
-import { allPublicBodyWords, publicBodyAnchor } from './publicBodies';
+import { allPublicBodyWords, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap {
@@ -8,6 +8,13 @@ export interface MaskMap {
   keepIds?: string[];
 }
 
+const KEEP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const keepIdsOf = (map: MaskMap): string[] =>
+  (Array.isArray(map.keepIds) ? map.keepIds : []).filter((id) => typeof id === 'string' && KEEP_ID.test(id));
+const insideBraces = (text: string, at: number): boolean => {
+  const open = text.lastIndexOf('{{', at);
+  return open !== -1 && open > text.lastIndexOf('}}', at);
+};
 const TOKEN_PREFIX = '[[PARTY_';
 const TOKEN_SUFFIX = ']]';
 const TOKEN_EXACT = /^\[\[PARTY_\d+\]\]$/;
@@ -397,7 +404,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
-  const keep = (Array.isArray(map.keepIds) ? map.keepIds : []).filter((id) => typeof id === 'string' && id !== '');
+  const keep = keepIdsOf(map);
   return { keep, regex, byKey, hidden, hiddenKeys, alt, exact };
 };
 
@@ -594,11 +601,15 @@ const replaceNames = (text: string, matcher: Matcher,
   const insideToken = (from: number, to: number): boolean => tokens !== null && (tokens[from] === 1 || tokens[to - 1] === 1);
   const haystackLower = matcher.keep.length === 0 ? '' : shadow.text.toLowerCase();
   const keepRanges: [number, number][] = [];
+  const wholeLower = shadow.text.trim().toLowerCase();
   for (const id of matcher.keep) {
     const needle = id.toLowerCase();
     let at = haystackLower.indexOf(needle);
     while (at !== -1) {
-      keepRanges.push([at, at + needle.length]);
+      const end = at + needle.length;
+      const quoted = shadow.text[at - 1] === '"' && shadow.text[end] === '"';
+      // Only a verified location (the whole field, a quoted JSON id, or a citation/paragraph marker) keeps the id.
+      if (wholeLower === needle || quoted || insideBraces(shadow.text, at)) keepRanges.push([at, end]);
       at = haystackLower.indexOf(needle, at + 1);
     }
   }
@@ -708,11 +719,23 @@ export function findUnmasked(text: string, map: MaskMap): string[];
 export function findUnmasked(text: string, map: MaskMap): string[] {
   // The app's own verified ids (citation, passage and paragraph codes) are kept as maskDeep keeps them: a private
   // digit group that also stands inside such an id was masked in prose and must not refuse the send here.
-  const keep = (Array.isArray(map.keepIds) ? map.keepIds : []).filter((id) => typeof id === 'string' && id !== '');
+  const keep = keepIdsOf(map);
+  const blankIn = (chunk: string): string => {
+    let out = chunk;
+    for (const id of [...keep].sort((a, b) => b.length - a.length)) {
+      const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      out = out.replace(new RegExp(escaped, 'giu'), ' ');
+    }
+    return out;
+  };
   let readable = text;
-  for (const id of [...keep].sort((a, b) => b.length - a.length)) {
-    const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-    readable = readable.replace(new RegExp(escaped, 'giu'), ' ');
+  const trimmed = text.trim().toLowerCase();
+  if (keep.some((id) => id.toLowerCase() === trimmed)) readable = ' ';
+  else {
+    // Verified ids are kept only inside a marker or a quoted JSON field, never as free prose.
+    readable = text.replace(/(\{\{[^{}]*\}\}|"[^"\\]*")/gu,
+      (chunk) => (chunk.startsWith('{{') || [...keep].some((id) => chunk.toLowerCase() === `"${id.toLowerCase()}"`))
+        ? blankIn(chunk) : chunk);
   }
   return findIn(withPartyTokens(readable, map), map);
 }
@@ -991,6 +1014,8 @@ const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'dr
  */
 const isPublicBody = (name: string): boolean => {
   const words = name.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  if (words.some((word, at) => PUBLIC_BODY_ALSO_NAMES.has(word) && PUBLIC_BODY_ALSO_NAMES.has(words[at + 1] ?? '')
+    && !(word === 'kotak' && words[at + 1] === 'mahindra'))) return false;
   return allPublicBodyWords(words) && publicBodyAnchor(words);
 };
 /** Roles of a private person: a single word behind one of them is a name, not a place. */
@@ -1040,6 +1065,11 @@ const throughIn = (typed: string): string[] =>
         word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
       const all = [...words];
       const whole = plainName(all.join(' ')).replace(AND_OTHERS, '');
+      // "Power Company": every word of the phrase is a role or an office word, but the phrase as a whole is a
+      // private body, not a role, so it still hides.
+      const privateBody = /(?:^|\s)(?:company|trust|society|bank|limited|ltd|firm)$/iu.test(whole)
+        && whole.split(/\s+/u).length >= 2 && !isPublicBody(whole);
+      if (privateBody && longEnough(whole)) return [whole];
       while (titled === null && words.length > 0 && isRole(words[0] ?? '')) words.shift();
       const before = all[all.length - words.length - 1];
       if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);
@@ -1444,7 +1474,7 @@ export const NOT_A_NAME = new Set([
   'acts', 'rule', 'rules', 'article', 'articles', 'schedule', 'chapter', 'part', 'code', 'state', 'union', 'india',
   'indian', 'government', 'govt', 'police', 'station', 'thana', 'tehsil', 'pargana', 'village', 'nagar', 'road',
   'colony', 'house', 'bare', 'facts', 'synopsis', 'prayer', 'grounds', 'verification', 'interim', 'relief', 'stay',
-  'allahabad', 'lucknow', 'uttar', 'pradesh', 'delhi', 'kanpur', 'noida', 'gautam', 'buddh',
+  'allahabad', 'lucknow', 'uttar', 'pradesh', 'delhi', 'noida', 'gautam', 'buddh',
   'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november',
   'december', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
 ]);
