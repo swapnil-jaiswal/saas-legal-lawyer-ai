@@ -104,9 +104,9 @@ export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRe
     sendRef.current = false;
   }, [request]);
 
-  // A cancelled note box stays closed while the same answer stands; a new request opens the way back.
+  // A cancelled note box stays closed while the same answer stands; every new request opens the way back.
   useEffect(() => {
-    if (request === 'none') setDismissed(false);
+    if (request !== 'sent') setDismissed(false);
   }, [request]);
 
   // Once the request is sent the note box closes and the typed note is let go: there is nothing left to send.

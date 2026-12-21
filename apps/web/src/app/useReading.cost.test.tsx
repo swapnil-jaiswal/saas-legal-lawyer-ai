@@ -6,9 +6,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { buildMaskMap } from '@arzi/core/masking'
+import { translate } from '@arzi/core/i18n'
 import type { ReadDocument, ReadingRecord } from '@arzi/core/reading/contract'
 import type { MeResponse } from '@arzi/core/api'
 import type { ReadingRequest } from '@arzi/core/apiReading'
+import { UiLangProvider } from '../i18n/language'
 import { CostNotice } from './CostNotice'
 import { ESTIMATE_TIMEOUT_MS, readingShared, useReading } from './useReading'
 
@@ -420,7 +422,7 @@ describe('useReading stopped-reading and cost review cases', () => {
     await waitFor(() => expect(h.result.current.reading.costNotice).toBeNull())
   })
 
-  it('a full 429 limit refusal on the only part names the limit and its time in the notice', async () => {
+  it('a full 429 limit refusal on the only part names the limit and the date for a day limit', async () => {
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.endsWith('/v1/me')) return json(me)
@@ -436,11 +438,76 @@ describe('useReading stopped-reading and cost review cases', () => {
       pages: [{ ref: { kind: 'page' as const, n: 1 }, status: 'read' as const, text: `Page 1. ${LONG_SENTENCE}` }] }
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
-    expect(h.result.current.reading.noticeKey).toBe('reading.limit_stopped_until')
+    // Decision: a day limit names only the India date from which one can go on, as the drafting banner does.
+    expect(h.result.current.reading.noticeKey).toBe('reading.limit_stopped_from')
     expect(h.result.current.reading.noticeKey).not.toBe('limit_reached')
-    expect(h.result.current.reading.noticeParams).toMatchObject({ limit: 'You have reached the limit for one day.' })
-    expect(String(h.result.current.reading.noticeParams?.time ?? '')).not.toBe('')
+    expect(h.result.current.reading.noticeParams).toEqual({
+      limit: 'You have reached the limit for one day.', date: '1 January 2030' })
+    expect(translate('en', 'reading.limit_stopped_from', h.result.current.reading.noticeParams ?? {}))
+      .toBe('Stopped: You have reached the limit for one day. You can go on from 1 January 2030.')
     expect(h.result.current.readings).toHaveLength(0)
+  })
+
+  it('an hour limit refusal keeps its India time in the notice', async () => {
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      if (url.endsWith('/v1/reading')) {
+        return json({ error: { code: 'limit_reached', message: 'A limit stopped this call.' },
+          limit: 'hour_dollars', untilMs: UNTIL }, 429)
+      }
+      return json({}, 404)
+    }) as typeof fetch
+    const h = setupWith(fetchImpl)
+    const doc: ReadDocument = { name: 'one-page.pdf', source: 'pdf',
+      pages: [{ ref: { kind: 'page' as const, n: 1 }, status: 'read' as const, text: `Page 1. ${LONG_SENTENCE}` }] }
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    expect(h.result.current.reading.noticeKey).toBe('reading.limit_stopped_until')
+    expect(h.result.current.reading.noticeParams).toEqual({
+      limit: 'You have reached the limit for one hour.', time: '5:30 am' })
+    expect(h.result.current.readings).toHaveLength(0)
+  })
+
+  it('a day limit refusal names the date in Hindi and an hour limit at midnight reads आधी रात को (भारतीय समय)', async () => {
+    const midnight = Date.UTC(2030, 0, 1, 18, 30) // 2 January 2030, 12:00 am IST
+    const fetchFor = (limit: 'day_drafts' | 'hour_dollars', untilMs: number) => (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      if (url.endsWith('/v1/reading')) {
+        return json({ error: { code: 'limit_reached', message: 'A limit stopped this call.' }, limit, untilMs }, 429)
+      }
+      return json({}, 404)
+    }) as typeof fetch
+    const setupHindi = (fetchImpl: typeof fetch) => renderHook(() => {
+      const [readings, setReadings] = useState<ReadingRecord[]>([])
+      const reading = useReading({
+        relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl,
+        maskMap: buildMaskMap([NAME]), readings, onReadings: setReadings, now: () => NOW, newUuid: uuidSeq(),
+      })
+      return { reading, readings }
+    }, { wrapper: ({ children }) => <UiLangProvider value="hi">{children}</UiLangProvider> })
+    const doc: ReadDocument = { name: 'one-page.pdf', source: 'pdf',
+      pages: [{ ref: { kind: 'page' as const, n: 1 }, status: 'read' as const, text: `Page 1. ${LONG_SENTENCE}` }] }
+
+    const day = setupHindi(fetchFor('day_drafts', midnight))
+    act(() => day.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(day.result.current.reading.busy).toBe(false))
+    expect(day.result.current.reading.noticeKey).toBe('reading.limit_stopped_from')
+    expect(day.result.current.reading.noticeParams).toEqual({
+      limit: 'आप एक दिन की सीमा तक पहुँच गए हैं।', date: '2 जनवरी 2030' })
+    expect(translate('hi', 'reading.limit_stopped_from', day.result.current.reading.noticeParams ?? {}))
+      .toBe('रुक गया: आप एक दिन की सीमा तक पहुँच गए हैं। आप 2 जनवरी 2030 से आगे बढ़ सकते हैं।')
+
+    const hour = setupHindi(fetchFor('hour_dollars', midnight))
+    act(() => hour.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(hour.result.current.reading.busy).toBe(false))
+    expect(hour.result.current.reading.noticeKey).toBe('reading.limit_stopped_until')
+    expect(hour.result.current.reading.noticeParams).toEqual({
+      limit: 'आप एक घंटे की सीमा तक पहुँच गए हैं।', time: 'आधी रात को' })
+    // Decision: midnight reads आधी रात को (भारतीय समय), the wording of 1.16.0; other times carry no को.
+    expect(translate('hi', 'reading.limit_stopped_until', hour.result.current.reading.noticeParams ?? {}))
+      .toBe('रुक गया: आप एक घंटे की सीमा तक पहुँच गए हैं। आप आधी रात को (भारतीय समय) आगे बढ़ सकते हैं।')
   })
 
   it('a refused follow-up names the limit and its time in the notice', async () => {

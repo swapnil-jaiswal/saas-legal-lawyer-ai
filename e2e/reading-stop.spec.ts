@@ -167,7 +167,8 @@ test('a long reading asks first, stops at a limit, keeps its parts and goes on a
   await expect(stopped).toContainText('You have reached the limit for one day.');
   await expect(stopped).not.toContainText(/cut off|\$|dollar/i);
   await expect(page.getByText(/cut off before its end/)).toHaveCount(0);
-  await expect(stopped.getByText(/You can go on at .* India time/)).toBeVisible();
+  // A day limit names the date from which one can go on, as the drafting banner does.
+  await expect(stopped.getByText(/You can go on from \d{1,2} [A-Z][a-z]+ \d{4}\./)).toBeVisible();
   await expect(stopped.getByRole('button', { name: 'Go on' })).toHaveCount(0);
   await expect(stopped.getByRole('button', { name: 'Request more' })).toBeVisible();
 

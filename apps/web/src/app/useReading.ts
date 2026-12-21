@@ -37,6 +37,7 @@ import type { AskChoice, AskDecision } from '../features/reading/askFlow'
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults'
 import type { RelayFault } from '@arzi/core/relayFaults'
 import { browserDownload } from './exportDeps'
+import { indiaDateText as indiaDateOf } from '../i18n/indiaDate'
 import { indiaTimeText as indiaTimeOf } from '../i18n/indiaTimeText'
 import { needsCostNotice } from './CostNotice'
 import type { CostNoticeProps } from './CostNotice'
@@ -333,8 +334,11 @@ const stopOfOutcome = (outcome: Extract<RunReadingOutcome, { ok: false }>): Limi
   return { limit: raw['limit'], untilMs }
 }
 
-/** A time on the clock in India, or '' when the value cannot be read. */
-const indiaTimeText = (untilMs: number, lang: 'en' | 'hi'): string => indiaTimeOf(untilMs, lang) ?? '';
+/** A time on the clock in India (midnight in Hindi is आधी रात को, as in 1.16.0); '' when unreadable. */
+const indiaTimeText = (untilMs: number, lang: 'en' | 'hi'): string =>
+  indiaTimeOf(untilMs, lang) ?? '';
+/** A day on the clock in India, or '' when the value cannot be read. */
+const indiaDateText = (untilMs: number, lang: 'en' | 'hi'): string => indiaDateOf(untilMs, lang) ?? '';
 
 /** What the advocate asks for in one run. */
 interface RunAsk { doc: ReadDocument; task: 'summary' | 'review'; refDoc?: ReadDocument; focus?: string }
@@ -429,6 +433,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     if (stop === null) return { key: 'reading.limit_stopped_plain', params: null }
     const limit = translate(uiLang, `reading.limit.${stop.limit}`)
     if (stop.untilMs === null) return { key: 'reading.limit_stopped_admin', params: { limit } }
+    // A day limit names the date from which one can go on, as the drafting banner does; the hour keeps its time.
+    if (stop.limit === 'day_dollars' || stop.limit === 'day_drafts') {
+      return { key: 'reading.limit_stopped_from',
+        params: { limit, date: indiaDateText(stop.untilMs, uiLang) } }
+    }
     return { key: 'reading.limit_stopped_until', params: { limit, time: indiaTimeText(stop.untilMs, uiLang) } }
   }, [uiLang])
   // N5: the relay's refusal in the advocate's words, cleared by the next run or question.

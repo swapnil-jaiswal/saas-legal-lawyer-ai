@@ -26,6 +26,13 @@ export const capsDefaultsOf = (answer: AdminSpendResponse): CapsValues | null =>
   };
 };
 
+/** The largest reserve of one model call from the answer, or null when the relay did not send `largestCallMicroUsd`
+ *  (older relay) or the value is damaged. Pure. */
+export const largestCallOf = (answer: AdminSpendResponse): number | null => {
+  const value = answer.largestCallMicroUsd;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+};
+
 /** The advocate's own caps from the answer's `ownPlan` (the stored `advPlan` record), or null when the answer did
  *  not carry `ownPlan` (older relay, or a damaged `advPlan`). Pure. */
 export const capsOwnPlanOf = (entry: AdvocatePeriod | null): Partial<CapsValues> | null => {

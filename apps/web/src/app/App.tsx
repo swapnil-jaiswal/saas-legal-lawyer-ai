@@ -2633,7 +2633,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
         <ContinueCard
           last={continueLast}
-          plainStart={allowanceState !== null && allowanceState.kind !== 'near'}
+          plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
           onContinue={continueDraft}
           onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
         />

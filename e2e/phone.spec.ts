@@ -338,6 +338,8 @@ for (const size of SIZES) {
     for (const title of [`Invented phone writ ${size.width}`, `Invented urgent writ ${size.width}`]) {
       // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
       const titleBox = page.getByRole('textbox', { name: 'Case title' });
+      // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
+      await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
       if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
       await titleBox.fill(title);
       await page.getByRole('button', { name: 'Create and open draft' }).click();
@@ -358,6 +360,8 @@ for (const size of SIZES) {
     // After a draft is made the new-draft form folds behind "+ New draft" (design stage 3), so it is opened again
     // before its Title box is focused.
     const titleBoxAfter = page.getByRole('textbox', { name: 'Case title' });
+    // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
+    await expect(titleBoxAfter.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
     if (!(await titleBoxAfter.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await expectFocusReachable(page, titleBoxAfter, `Drafts ${size.label}`);
     // The panel is a true modal: the navigation bar is inert behind it, so it is closed (Escape) before a view is

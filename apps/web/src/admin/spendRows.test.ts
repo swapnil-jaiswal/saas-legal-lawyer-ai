@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
 import {
   advocatePeriodOf, unreadableText, paperName, periodReached, spendChartData, spendIsEmpty, spendTableData,
-  capsDefaultsOf, capsOwnPlanOf,
+  capsDefaultsOf, capsOwnPlanOf, largestCallOf,
 } from './spendRows';
 
 const EMAIL = 'advocate@example.com';
@@ -235,5 +235,16 @@ describe('capsDefaultsOf and capsOwnPlanOf', () => {
     expect(capsOwnPlanOf(periodEntry())).toBeNull();
     expect(capsOwnPlanOf(periodEntry({ ownPlan: { draftsPerDay: 7, microUsd: 1 } }))).toEqual({ draftsPerDay: 7 });
     expect(capsOwnPlanOf(periodEntry({ ownPlan: {} }))).toEqual({});
+  });
+});
+
+describe('largestCallOf', () => {
+  it('reads largestCallMicroUsd, and null from an old relay answer without it or a damaged value', () => {
+    expect(largestCallOf(answerOf({ largestCallMicroUsd: 2_500_000 }))).toBe(2_500_000);
+    // An old relay answer has no field: no warning is shown from a made-up value.
+    expect(largestCallOf(answerOf())).toBeNull();
+    expect(largestCallOf({ ...answerOf(), largestCallMicroUsd: 0 })).toBeNull();
+    expect(largestCallOf({ ...answerOf(), largestCallMicroUsd: -1 })).toBeNull();
+    expect(largestCallOf({ ...answerOf(), largestCallMicroUsd: Number.NaN })).toBeNull();
   });
 });

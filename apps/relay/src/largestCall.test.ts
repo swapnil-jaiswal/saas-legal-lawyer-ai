@@ -1,0 +1,133 @@
+// PLAN3 3b: the largestCallMicroUsdOf bound (largestCall.ts), built from configured prices, input ceiling, output
+// limit and the measured-request bound. Invented prices, ceilings and model ids only.
+import { describe, expect, it } from 'vitest'
+import { MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
+import { estimateMaxCost, parsePrices } from '@arzi/core/prices'
+import { reserveInputTokens } from '@arzi/core/reserve'
+import { parseModelConfig } from './config'
+import { largestCallMicroUsdOf } from './largestCall'
+import { parseModelsConfig } from './modelsConfig'
+
+const PRICES_JSON = JSON.stringify({
+  models: {
+    'model-a': { inputUsdPerMTok: 2, outputUsdPerMTok: 10 },
+    'model-b': { inputUsdPerMTok: 1, outputUsdPerMTok: 5 },
+  },
+  ik: { searchMicroUsd: 1, docMicroUsd: 2, fragmentMicroUsd: 3, metaMicroUsd: 4 },
+})
+const prices = parsePrices(PRICES_JSON)
+
+const configWith = (ceilings: Record<string, number>) =>
+  parseModelConfig(JSON.stringify({
+    drafting: 'model-a', light: 'model-b', anthropicVersion: 'v-1', timeoutMs: 120000,
+    messagesUrl: 'https://relay.invalid/v1/messages', maxInputTokens: ceilings, outputMode: 'json_schema',
+  }))
+const config = configWith({ 'model-a': 200_000, 'model-b': 100_000 })
+
+/** The same sum the reserve uses, written out independently: the test's own copy of the definition. */
+const boundOf = (model: string, ceiling: number, output: number): number =>
+  estimateMaxCost({
+    maxInputTokens: reserveInputTokens({ systemBytes: MAX_MODEL_BODY_BYTES, userBytes: 0, toolBytes: 0, ceiling }),
+    maxOutputTokens: output,
+    price: prices.models[model]!,
+  })
+
+describe('largestCallMicroUsdOf: legacy MODEL_CONFIG_JSON path', () => {
+  it('takes the largest reserve of the two configured models with the prompt output limit', () => {
+    const a = boundOf('model-a', 200_000, 4_000)
+    const b = boundOf('model-b', 100_000, 4_000)
+    expect(largestCallMicroUsdOf({ prices, config, models: null, promptOutputTokens: [4_000, 800] }))
+      .toBe(Math.max(a, b))
+    expect(largestCallMicroUsdOf({ prices, config, models: null, promptOutputTokens: [4_000, 800] })).toBe(a)
+  })
+
+  it('caps the measured request at the input ceiling, and lets the measured-request bound cap a larger ceiling', () => {
+    // Ceiling 200_000 below the 400_000-byte body cap: the bound reserves the ceiling itself.
+    expect(reserveInputTokens({ systemBytes: MAX_MODEL_BODY_BYTES, userBytes: 0, toolBytes: 0, ceiling: 200_000 }))
+      .toBe(200_000)
+    // Ceiling 1_000_000 above it: the bound reserves body cap + envelope (400_000 + 1_000), not the ceiling.
+    const big = configWith({ 'model-a': 1_000_000, 'model-b': 100_000 })!
+    expect(reserveInputTokens({ systemBytes: MAX_MODEL_BODY_BYTES, userBytes: 0, toolBytes: 0, ceiling: 1_000_000 }))
+      .toBe(401_000)
+    expect(largestCallMicroUsdOf({ prices, config: big, models: null, promptOutputTokens: [4_000] }))
+      .toBe(boundOf('model-a', 1_000_000, 4_000))
+  })
+
+  it('absent or damaged settings: null (the answer leaves the field out)', () => {
+    expect(largestCallMicroUsdOf({ prices: null, config, models: null, promptOutputTokens: [4_000] })).toBeNull()
+    expect(largestCallMicroUsdOf({ prices, config: null, models: null, promptOutputTokens: [4_000] })).toBeNull()
+    // No readable prompt output limit: the output limit is unknown, so nothing is claimed.
+    expect(largestCallMicroUsdOf({ prices, config, models: null, promptOutputTokens: [] })).toBeNull()
+    expect(largestCallMicroUsdOf({ prices, config, models: null, promptOutputTokens: [0, -1] })).toBeNull()
+    // A config with no ceilings for its models: nothing usable.
+    const unknown = configWith({ 'model-x': 200_000 })
+    expect(largestCallMicroUsdOf({ prices, config: unknown, models: null, promptOutputTokens: [4_000] })).toBeNull()
+  })
+})
+
+describe('largestCallMicroUsdOf: MODELS_JSON path', () => {
+  const modelsWith = (raw: Record<string, unknown>) => parseModelsConfig(JSON.stringify({
+    timeoutMs: 120000,
+    anthropic: { version: 'v-1', outputMode: 'json_schema' },
+    ...raw,
+  }))
+
+  it('takes the largest reserve across the uses and task overrides, with each output limit', () => {
+    const models = modelsWith({
+      drafting: { provider: 'anthropic', model: 'model-a', maxInputTokens: 300_000, thinking: false, maxOutputTokens: 16_000 },
+      light: { provider: 'anthropic', model: 'model-b', maxInputTokens: 100_000, thinking: false },
+      tasks: {
+        reading_summary: {
+          provider: 'anthropic', model: 'model-a', maxInputTokens: 250_000, thinking: false, maxOutputTokens: 4_000,
+        },
+      },
+    })
+    const drafting = boundOf('model-a', 300_000, 16_000)
+    // A use with no maxOutputTokens of its own uses the prompt record's limit (the largest readable one).
+    const light = boundOf('model-b', 100_000, 4_000)
+    const task = boundOf('model-a', 250_000, 4_000)
+    expect(largestCallMicroUsdOf({ prices, config: null, models, promptOutputTokens: [4_000, 800] }))
+      .toBe(Math.max(drafting, light, task))
+    expect(Math.max(drafting, light, task)).toBe(drafting)
+    // Without a readable prompt limit, a use that sets its own limit still bounds the answer.
+    expect(largestCallMicroUsdOf({
+      prices, config: null,
+      models: modelsWith({
+        drafting: { provider: 'anthropic', model: 'model-a', maxInputTokens: 300_000, thinking: false, maxOutputTokens: 16_000 },
+        light: { provider: 'anthropic', model: 'model-b', maxInputTokens: 100_000, thinking: false },
+      }),
+      promptOutputTokens: [],
+    })).toBe(drafting)
+  })
+
+  it('takes MODELS_JSON over MODEL_CONFIG_JSON, as the routes do', () => {
+    const models = modelsWith({
+      drafting: { provider: 'anthropic', model: 'model-b', maxInputTokens: 100_000, thinking: false, maxOutputTokens: 2_000 },
+      light: { provider: 'anthropic', model: 'model-b', maxInputTokens: 100_000, thinking: false, maxOutputTokens: 2_000 },
+    })
+    expect(largestCallMicroUsdOf({ prices, config, models, promptOutputTokens: [4_000] }))
+      .toBe(boundOf('model-b', 100_000, 2_000))
+  })
+
+  it('absent or damaged settings: null', () => {
+    // MODELS_JSON present but unreadable: the whole file is refused.
+    expect(largestCallMicroUsdOf({
+      prices, config, models: parseModelsConfig('{'), promptOutputTokens: [4_000],
+    })).toBeNull()
+    // A damaged tasks block refuses every task.
+    expect(largestCallMicroUsdOf({
+      prices, config, models: parseModelsConfig(JSON.stringify({
+        timeoutMs: 120000, drafting: { provider: 'anthropic', model: 'model-a', maxInputTokens: 100_000, thinking: false },
+        light: { provider: 'anthropic', model: 'model-b', maxInputTokens: 100_000, thinking: false }, tasks: 'nope',
+      })),
+      promptOutputTokens: [4_000],
+    })).toBeNull()
+    // A use with no price for its model is skipped; with no usable use the answer is null.
+    const models = modelsWith({
+      drafting: { provider: 'anthropic', model: 'model-x', maxInputTokens: 100_000, thinking: false, maxOutputTokens: 2_000 },
+      light: { provider: 'anthropic', model: 'model-y', maxInputTokens: 100_000, thinking: false, maxOutputTokens: 2_000 },
+    })
+    expect(largestCallMicroUsdOf({ prices, config: null, models, promptOutputTokens: [4_000] })).toBeNull()
+    expect(largestCallMicroUsdOf({ prices: null, config: null, models, promptOutputTokens: [] })).toBeNull()
+  })
+})

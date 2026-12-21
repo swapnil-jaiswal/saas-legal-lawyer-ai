@@ -98,13 +98,39 @@ describe('POST /v1/admin/spend', () => {
       [AdminSessionClaim, number, AdminLaterRead]
     expect(sentSession.email).toBe(ADMIN_EMAIL)
     expect(nowMs).toBe(NOW_MS)
+    // The decision behind largestCallMicroUsd: no configured settings in this env (no prices, no model config,
+    // no prompts), so the route sends null and the ledger leaves the field out of its answer.
     expect(read).toEqual({
       view: 'spend', month: MONTH,
       advocates: [
         { email: ADVOCATE, account: ADVOCATE_SUB, allowed: true, bound: true },
         { email: UNBOUND, account: null, allowed: true, bound: false },
       ],
+      largestCallMicroUsd: null,
     })
+  })
+
+  it('sends the largest call reserve computed from the configured prices, ceiling, output limit and body bound', async () => {
+    const { deps, laterLedger } = depsWith(async () => ({ ok: true, value: SPEND }))
+    const pricesJson = JSON.stringify({
+      models: { 'model-a': { inputUsdPerMTok: 2, outputUsdPerMTok: 10 } },
+      ik: { searchMicroUsd: 1, docMicroUsd: 2, fragmentMicroUsd: 3, metaMicroUsd: 4 },
+    })
+    const configJson = JSON.stringify({
+      drafting: 'model-a', light: 'model-a', anthropicVersion: 'v-1', timeoutMs: 120000,
+      messagesUrl: 'https://relay.invalid/v1/messages', maxInputTokens: { 'model-a': 200_000 },
+      outputMode: 'json_schema',
+    })
+    const prompts = memoryKv({
+      'prompt:extract': JSON.stringify({ version: 'v-1', text: 'invented', tier: 'light', toolDescription: 't', maxOutputTokens: 4000 }),
+      'prompt:damaged': '{',
+    })
+    const env = { LIMITS_JSON: JSON.stringify(BASE_LIMITS), PRICES_JSON: pricesJson, MODEL_CONFIG_JSON: configJson, ARZI_PROMPTS: prompts } as never
+    await handleAdminLater(req(), env, deps, 'spend', session, {})
+    const [, , read] = (laterLedger.read as ReturnType<typeof vi.fn>).mock.calls[0] as
+      [AdminSessionClaim, number, AdminLaterRead]
+    // Ceiling 200_000 x 2 + output 4_000 x 10 = 400_000 + 40_000 micro-USD.
+    expect(read).toMatchObject({ view: 'spend', largestCallMicroUsd: 440_000 })
   })
 
   it('carries LIMITS_JSON draftPeriod: absent when not set, the parsed setting when set (rule on)', async () => {

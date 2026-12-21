@@ -257,6 +257,11 @@ export const readingWords: UiCatalogue = {
     en: 'You can go on at {time} India time.',
     hi: 'आप {time} (भारतीय समय) आगे बढ़ सकते हैं।',
   },
+  // A day limit names the date from which one can go on, as the drafting banner does; the hour limit keeps its time.
+  'reading.stopped_from': {
+    en: 'You can go on from {date}.',
+    hi: 'आप {date} से आगे बढ़ सकते हैं।',
+  },
   'reading.stopped_ask_admin': {
     en: 'This stays so until your administrator renews it.',
     hi: 'यह तब तक रहेगा जब तक आपका व्यवस्थापक इसे नवीनीकृत न कर दे।',
@@ -284,6 +289,10 @@ export const readingWords: UiCatalogue = {
   'reading.limit_stopped_until': {
     en: 'Stopped: {limit} You can go on at {time} India time.',
     hi: 'रुक गया: {limit} आप {time} (भारतीय समय) आगे बढ़ सकते हैं।',
+  },
+  'reading.limit_stopped_from': {
+    en: 'Stopped: {limit} You can go on from {date}.',
+    hi: 'रुक गया: {limit} आप {date} से आगे बढ़ सकते हैं।',
   },
   'reading.limit_stopped_admin': {
     en: 'Stopped: {limit} This stays so until your administrator renews it.',

@@ -396,4 +396,20 @@ describe('the spend read through ledgerAdminLater', () => {
     const offSet = store(seed()).run(withSetting({ rule: 'off' }))
     expect((offSet as Extract<typeof offSet, { ok: true }>).value as AdminSpendResponse).toMatchObject({ ruleOn: false })
   })
+
+  it('the read carries largestCallMicroUsd when the route computed one, and leaves it out when absent or damaged', () => {
+    const withLargest = (largestCallMicroUsd?: number | null) => ({
+      op: 'adminLaterRead' as const, session, nowMs: NOW,
+      read: { view: 'spend' as const, month: MONTH, advocates: ADVOCATES,
+        ...(largestCallMicroUsd === undefined ? {} : { largestCallMicroUsd }) },
+    })
+    const valueOf = (res: unknown): AdminSpendResponse => (res as { ok: true; value: AdminSpendResponse }).value
+    expect(valueOf(store(seed()).run(withLargest(4_500_000))).largestCallMicroUsd).toBe(4_500_000)
+    // An old caller leaves the field out; a null or damaged value is not sent on either (field absent, no warning).
+    expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest()))).toBe(false)
+    expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest(null)))).toBe(false)
+    expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest(0)))).toBe(false)
+    expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest(-5)))).toBe(false)
+    expect('largestCallMicroUsd' in readSpend(new Map(), { month: MONTH, advocates: [], nowMs: NOW })).toBe(false)
+  })
 })

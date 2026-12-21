@@ -196,6 +196,28 @@ describe('AllowanceBanner: which states offer Request more', () => {
     expect(screen.getByLabelText('Note')).toHaveValue('Invented note');
     expect(onRequestMore).not.toHaveBeenCalled();
   });
+
+  it('resets the cancelled state on every new request, so sending and the failure are shown', async () => {
+    const onRequestMore = vi.fn();
+    const { rerender } = render(
+      <AllowanceBanner state={{ kind: 'ended' }} request="none" onRequestMore={onRequestMore} />,
+    );
+    const note = await openNoteBox();
+    await userEvent.type(note, 'Invented note');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Note')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Request more' })).toBeInTheDocument();
+
+    // A new request starts while the cancelled state still stood: the box comes back with the kept note.
+    rerender(<AllowanceBanner state={{ kind: 'ended' }} request="sending" onRequestMore={onRequestMore} />);
+    expect(screen.getByLabelText('Note')).toHaveValue('Invented note');
+    expect(screen.getByLabelText('Note')).toBeDisabled();
+
+    // A second new request (the failed answer) is shown as well, never hidden by the old Cancel.
+    rerender(<AllowanceBanner state={{ kind: 'ended' }} request="failed" onRequestMore={onRequestMore} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(FAILED);
+    expect(screen.getByRole('button', { name: 'Send request' })).toBeEnabled();
+  });
 });
 
 describe('AllowanceBanner: the note of 200 characters', () => {
@@ -481,7 +503,14 @@ describe('AllowanceBanner: the Hindi interface', () => {
     )).toBeInTheDocument();
   });
 
-  it('says midnight as आधी रात and never carries Latin am or pm in Hindi', () => {
+  it('says the one-hour limit at midnight as आप आधी रात को आगे बढ़ सकते हैं। in Hindi, with no Latin am or pm', () => {
+    drawHi({ kind: 'hour', againMs: MIDNIGHT_22 });
+    expect(screen.getByText(
+      'आप एक घंटे की सीमा तक पहुँच गए हैं। आप आधी रात को आगे बढ़ सकते हैं।',
+    )).toBeInTheDocument();
+  });
+
+  it('shows the day as an India date and never carries Latin am or pm in Hindi', () => {
     const { container, rerender } = drawHi({ kind: 'day', againMs: MIDNIGHT_22 });
     expect(screen.getByText(
       'आप आज की सीमा तक पहुँच गए हैं। आप 22 दिसंबर 2026 से आगे बढ़ सकते हैं।',

@@ -308,6 +308,8 @@ const seed = async (page: Page, size: { width: number; height: number }, drafts:
   for (const draft of drafts) {
     // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
     const titleBox = page.getByRole('textbox', { name: 'Case title' });
+    // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
+    await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
     await titleBox.fill(draft.title);
     // Design stage 6: the common types are radio rows; any other type opens the picker of all types.

@@ -38,6 +38,9 @@ export interface SpendRead {
   /** The request's LIMITS_JSON `draftPeriod` setting: with the built-in defaults it is the plan in force without any
    *  advocate's own value (the answer's `defaults`). Absent: the built-in defaults alone. */
   setting?: DraftPeriodSetting
+  /** The largest reserve of one model call, from the relay's configured prices, input ceiling, output limit and
+   *  measured-request bound (largestCall.ts). Absent or not a positive whole number: the answer leaves the field out. */
+  largestCallMicroUsd?: number | null
 }
 
 /** The keys readSpend needs: the month's own three keys and, for every advocate with a bound account, its spendBy,
@@ -159,6 +162,8 @@ export function readSpend(values: ReadonlyMap<string, unknown>, read: SpendRead)
     limitHits: limitHits.sort(limitHitsCompare),
     ruleOn: read.ruleOn === true,
     defaults: planOf(read.setting, undefined),
+    ...(typeof read.largestCallMicroUsd === 'number' && Number.isSafeInteger(read.largestCallMicroUsd)
+      && read.largestCallMicroUsd > 0 ? { largestCallMicroUsd: read.largestCallMicroUsd } : {}),
     unreadable,
   }
 }
