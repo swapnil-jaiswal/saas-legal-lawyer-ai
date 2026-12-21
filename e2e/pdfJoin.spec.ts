@@ -6,7 +6,7 @@
 // "One PDF for e-filing" and its box "The finished Word file, saved as PDF".
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { signedInReady } from './fixtures/flow';
+import { signedInReady, waitForPdfFilesRead } from './fixtures/flow';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const fakeGisScript = `
@@ -146,10 +146,13 @@ for (const width of [375, 1280]) {
     // The paper, then one file for each annexure of the draft, in the order the list holds them.
     const paper = panel.getByLabel('The finished Word file, saved as PDF');
     await paper.setInputFiles({ name: 'matter.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['alphaone', 'alphatwo']) });
+    await waitForPdfFilesRead(panel);
     const boxes = panel.getByLabel(/^The file of /);
     await expect(boxes).toHaveCount(2);
     await boxes.nth(0).setInputFiles({ name: 'one.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['bravone']) });
+    await waitForPdfFilesRead(panel);
     await boxes.nth(1).setInputFiles({ name: 'two.pdf', mimeType: 'application/pdf', buffer: await buildPdf(['chartwo']) });
+    await waitForPdfFilesRead(panel);
 
     // Every annexure has its file, so nothing blocks, and the one button is offered.
     const make = panel.getByRole('button', { name: 'Make the PDF' });

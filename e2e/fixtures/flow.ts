@@ -5,7 +5,7 @@
 // FactsAndDates, AuthoritiesPanel, JudgmentViewer, SectionCard, CitationCheckPanel, ExportPanel).
 // Every name here is made up; the only email is advocate@example.com, assembled from parts.
 import { inflateRawSync } from 'node:zlib';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { readZipEntry } from '../../apps/web/src/export/zip';
 
 export const EMAIL = ['advocate', 'example.com'].join('@');
@@ -314,6 +314,17 @@ export const selectInJudgment = async (page: Page, needle: string): Promise<void
     return false;
   })(${JSON.stringify(needle)})`);
   expect(found, 'passage text is in the judgment').toBe(true);
+};
+
+/**
+ * Waits until no PDF file chosen in the panel is still being read: the panel's reading reason is gone and no file
+ * row says it is reading (or waiting for a previous read). A check of the Make button after a file is chosen must
+ * not race the read.
+ */
+export const waitForPdfFilesRead = async (panel: Locator): Promise<void> => {
+  await expect(panel.getByText('The PDF is not made yet: a file is still being read.', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('The app is waiting for the previous read of this part to finish before it reads this file.', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('Making the file.', { exact: true })).toHaveCount(0);
 };
 
 export const expectNoHorizontalScroll = async (page: Page, width: number, view: string): Promise<void> => {
