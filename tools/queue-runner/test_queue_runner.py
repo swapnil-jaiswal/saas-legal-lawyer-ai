@@ -54,7 +54,7 @@ def make_seed_repo(root: Path, briefs: dict, claims=None):
     seed.mkdir(parents=True)
     git(seed, "init", "-q")
     git(seed, "config", "user.name", "seed")
-    git(seed, "config", "user.email", "seed@example.test")
+    git(seed, "config", "user.email", "advocate@example.com")
     (seed / "queue").mkdir()
     for name, text in briefs.items():
         (seed / "queue" / name).write_text(text, encoding="utf-8")
