@@ -135,12 +135,14 @@ const INJUNCTION_SECTIONS = [
     contextFrom: ['brief_facts', 'prima_facie_case', 'balance_of_convenience', 'irreparable_injury',
       'urgency_and_ex_parte_relief'] },
 ] as const
+// One numbering run across the five body headings; the prayer and the affidavit are numbered in their own groups, so
+// the verification clause names the affidavit's own paragraphs.
 const INJUNCTION_NUMBERING = {
-  brief_facts: { group: 'brief_facts', style: 'arabic' },
-  prima_facie_case: { group: 'prima_facie_case', style: 'arabic' },
-  balance_of_convenience: { group: 'balance_of_convenience', style: 'arabic' },
-  irreparable_injury: { group: 'irreparable_injury', style: 'arabic' },
-  urgency_and_ex_parte_relief: { group: 'urgency_and_ex_parte_relief', style: 'arabic' },
+  brief_facts: { group: 'application', style: 'arabic' },
+  prima_facie_case: { group: 'application', style: 'arabic' },
+  balance_of_convenience: { group: 'application', style: 'arabic' },
+  irreparable_injury: { group: 'application', style: 'arabic' },
+  urgency_and_ex_parte_relief: { group: 'application', style: 'arabic' },
   injunction_prayer: { group: 'injunction_prayer', style: 'arabic' },
   application_affidavit: { group: 'application_affidavit', style: 'arabic' },
 }

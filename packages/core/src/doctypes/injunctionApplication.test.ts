@@ -16,6 +16,7 @@ import { resolveExportRefs } from '../exportRefs'
 import { filingChecklistFor } from '../filingChecklist'
 import { translate } from '../i18n'
 import { messageIn } from '../messages'
+import { paragraphLabels } from '../paragraphLabels'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import type { DocTypeDefinition, DocTypeDefinition as Def } from '../doctype'
 import type { CourtTemplateV1 } from '../courtFormat'
@@ -69,7 +70,7 @@ const build = (m: MatterBodyV1, document: string = ID): CaseDocument => {
   let n = 0
   return buildCaseDocument({
     matter: m, document, template: tpl(), usedFallback: false, unconfirmed: [], paperSize: 'A4',
-    title: 'Invented filing', labels: new Map(fullSectionsKeys().map((key) => [`${key}-1`, '1'])),
+    title: 'Invented filing', labels: paragraphLabels(m, document, tpl().numbering),
     values: VALUES, now: NOW, newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
@@ -498,3 +499,27 @@ describe('Hindi labels for the injunction application', () => {
     expect(r.ok).toBe(true)
   })
 })
+
+describe('continuous numbering through all headings, and the verification reference', () => {
+  const BODY = ['brief_facts', 'prima_facie_case', 'balance_of_convenience', 'irreparable_injury',
+    'urgency_and_ex_parte_relief'] as const
+
+  it('numbers the five body sections in one run, keeping prayer and affidavit in their own groups', () => {
+    const labels = paragraphLabels(matter(), ID, tpl().numbering)
+    expect(BODY.map((key) => labels.get(`${key}-1`))).toEqual(['1', '2', '3', '4', '5'])
+    expect(labels.get('injunction_prayer-1')).toBe('1')
+    expect(labels.get('application_affidavit-1')).toBe('1')
+  })
+
+  it('prints the affidavit verification against the affidavit paragraphs, not the body numbers', () => {
+    const two = sec('application_affidavit', [
+      para('application_affidavit-1', 'Invented first affidavit paragraph.'),
+      para('application_affidavit-2', 'Invented second affidavit paragraph.'),
+    ])
+    const doc = build(matter({ sections: fullSections({ application_affidavit: two }) }))
+    expect(texts(doc).some((text) => text.includes('paragraphs 1 to 2'))).toBe(true)
+    expect(gateItem(gateOf(matter({ sections: fullSections({ application_affidavit: two }) })), 'verification_missing')
+      ?.status).toBe('pass')
+  })
+})
+

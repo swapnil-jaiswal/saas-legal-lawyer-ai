@@ -188,9 +188,15 @@ describe('application definitions', () => {
   })
 
   it('number every model section that is not sworn in arabic numerals, in a group of its own', () => {
+    const SHARED_INJUNCTION = ['brief_facts', 'prima_facie_case', 'balance_of_convenience', 'irreparable_injury',
+      'urgency_and_ex_parte_relief']
     for (const d of APPLICATION_DEFINITIONS) {
       for (const s of d.sections.filter((x) => x.source === 'model')) {
-        expect(d.numbering[s.key]).toEqual({ group: s.key, style: 'arabic' })
+        if (d.id === 'injunction_application' && SHARED_INJUNCTION.includes(s.key)) {
+          expect(d.numbering[s.key]).toEqual({ group: 'application', style: 'arabic' })
+        } else {
+          expect(d.numbering[s.key]).toEqual({ group: s.key, style: 'arabic' })
+        }
       }
     }
   })
