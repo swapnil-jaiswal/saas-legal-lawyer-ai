@@ -9,6 +9,8 @@ import { translate } from '@arzi/core/i18n';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
+import { V1_DOC_TYPES } from '@arzi/core/apiNext';
+import { withDocAnswerHidden } from './docAnswerNames';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Facts and dates, not an Entry tab.
@@ -69,8 +71,13 @@ export const runSection: RunSection = async (input, deps) => {
   const needsFacts = sectionRequiresFacts(draftType, sectionId);
 
   // An empty register means no name can be masked, so the call is refused before anything is built.
-  const map = core.buildMaskMapFromParties(matter.parties);
-  if (map.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
+  const registerMap = core.buildMaskMapFromParties(matter.parties);
+  if (registerMap.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
+  const definition = definitionFor(draftType);
+  // One mask map for the request and the reply: the register's entries plus the hidden document-answer names and
+  // numbers the body builder masks on the wire, so every token sent can be read back and unmasked here.
+  const map = !V1_DOC_TYPES.includes(draftType)
+    ? withDocAnswerHidden(registerMap, definition, matter.docAnswers) : registerMap;
   // A section its definition marks as needing a fact is refused before anything is sent when the matter holds no
   // confirmed fact (a date the advocate typed in this type's date fields stands as one). A section that needs none
   // is still drafted.
@@ -107,7 +114,6 @@ export const runSection: RunSection = async (input, deps) => {
   const at = deps.now();
   // A date the advocate typed in this type's date fields is a statement they made, so it stands behind a paragraph
   // the way a confirmed fact does. It is added here for this check only: the matter keeps exactly its own facts.
-  const definition = definitionFor(draftType);
   const facts = new Map<string, string>(
     withDateFacts(matter, definition).facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]),
   );

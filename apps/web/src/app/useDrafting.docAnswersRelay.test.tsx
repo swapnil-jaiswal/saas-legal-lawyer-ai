@@ -99,4 +99,47 @@ describe('a free-text document answer on the wire after the preview tick', () =>
     expect(json).not.toContain(PHONE);
     expect(json).not.toContain(PHONE.slice(0, 5));
   });
+
+  it('restores every kind of token the reply contains, registered name, unregistered name and phone', async () => {
+    const call = vi.fn(async (body: OutgoingBody<'model'>) => {
+      const req = JSON.parse(body.json) as ModelRequest;
+      return { ok: true as const, data: { task: req.task, requestId: req.requestId,
+        output: { paragraphs: [{ id: 'new-1', factIds: ['f1'],
+          text: '[[PARTY_1]] paid [[PARTY_2]] on phone [[PARTY_3]].' }], questions: [] },
+        truncated: false, usage: { model: 'm', promptVersion: 'p', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 },
+        drafts: { used: 1, limit: 10, remaining: 9 } } } satisfies CallResult<ModelResponse>;
+    });
+    let n = 0;
+    const deps: DraftingDeps = { client: { call }, build: buildOutgoing, core: realCore, now: () => AT,
+      newId: () => `id-${++n}` };
+    const m = matter();
+    let saved: MatterBodyV1 | null = null;
+    const view = renderHook(() => useDrafting({
+      matterId: 'd1', matter: m, docType: DOC, template: DEFAULT_TEMPLATE, runSectionFn: runSection,
+      runExtractFn: vi.fn(), core: realCore, client: { call }, deps, passageText: () => null,
+      currentLine: () => 'line-1', editLine: async (_line, change) => { saved = change(m); return 'here'; },
+    }));
+
+    act(() => view.result.current.generate('application' as ModelSectionId));
+    const preview = view.result.current.preview;
+    expect(preview).not.toBeNull();
+    if (preview === null) return;
+    render(<SendPreview json={preview.json} maskMap={realCore.buildMaskMapFromParties(m.parties)}
+      outOfDate={false} busy={false} busyReason={null} omitted={null}
+      suggestedNotInRegister={docAnswerNamesNotInRegister(definitionFor(DOC), m.docAnswers, [REGISTERED])}
+      onConfirm={() => { void act(async () => { await view.result.current.confirmSend(); }); }}
+      onCancel={vi.fn()} onRefresh={vi.fn()} />);
+    fireEvent.click(screen.getByRole('checkbox'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })); });
+    await waitFor(() => expect(saved).not.toBeNull());
+    cleanup();
+
+    const done = saved as unknown as MatterBodyV1;
+    const paragraphs = done.sections.application?.revisions.at(-1)?.paragraphs ?? [];
+    const text = paragraphs.map((p) => p.text).join(' ');
+    expect(text).toContain(REGISTERED);
+    expect(text).toContain(UNREGISTERED);
+    expect(text).toContain(PHONE);
+    expect(text).not.toMatch(/\[\[PARTY_\d+\]\]/);
+  });
 });
