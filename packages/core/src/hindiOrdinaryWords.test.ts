@@ -103,14 +103,28 @@ describe('ordinary Hindi words', () => {
   })
 
   it('reads a double-meaning word that is mostly a name as both ordinary and a name part', () => {
-    for (const word of ['गुरु', 'मंगल', 'भारत', 'चरण']) {
+    for (const word of ['गुरु', 'मंगल']) {
       expect(isOrdinaryHindiWord(word), word).toBe(true)
       expect(isOrdinaryWordAndName(word), word).toBe(true)
       expect(isMostlyName(word), word).toBe(true)
     }
+    // भारत and चरण head common legal phrases (भारत देश, प्रथम चरण): they stay ordinary-and-name only, never mostly a name.
+    for (const word of ['भारत', 'चरण']) {
+      expect(isOrdinaryHindiWord(word), word).toBe(true)
+      expect(isOrdinaryWordAndName(word), word).toBe(true)
+      expect(isMostlyName(word), word).toBe(false)
+    }
     // A word that is ordinary as well as a name but not mostly a name stays out of the mostly-name rule.
     for (const word of ['मूल', 'रूप', 'राशि']) {
       expect(isOrdinaryWordAndName(word), word).toBe(true)
+      expect(isMostlyName(word), word).toBe(false)
+    }
+  })
+
+  it('reads the words of a public body or a court caption as ordinary, never a name', () => {
+    for (const word of ['संघ', 'बनाम', 'गणराज्य', 'सरकार', 'राज्य', 'प्रदेश']) {
+      expect(isOrdinaryHindiWord(word), word).toBe(true)
+      expect(isOrdinaryWordAndName(word), word).toBe(false)
       expect(isMostlyName(word), word).toBe(false)
     }
   })

@@ -20,6 +20,26 @@ const matterOf = (answers: DocAnswers, interview: { key: string; answer: string 
 });
 
 
+describe('Hindi public bodies and ordinary phrases in document-type answers', () => {
+  const sentence = 'भारत संघ बनाम मंगल चरण के विरुद्ध याचिका दायर है।';
+  const answers = answersOf(sentence);
+  it('leaves भारत संघ बनाम in clear while hiding and offering the invented name मंगल चरण', () => {
+    const names = outgoingNamesNotInRegister(def, matterOf(answers), ['Zorvan Quillfeather']);
+    expect(names).toContain('मंगल चरण');
+    expect(names.join(' ')).not.toMatch(/भारत|संघ|बनाम/u);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answers));
+    const hidden = maskDeep({ text: sentence }, map) as { text: string };
+    expect(hidden.text).toContain('भारत संघ बनाम');
+    expect(hidden.text).not.toContain('मंगल चरण');
+  });
+  it('leaves प्रथम चरण, भारत माता and भारत देश in clear', () => {
+    const text = 'प्रथम चरण में भारत माता और भारत देश का उल्लेख है।';
+    expect(outgoingNamesNotInRegister(def, matterOf(answersOf(text)), ['Zorvan Quillfeather'])).toEqual([]);
+    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), def, matterOf(answersOf(text)));
+    expect(maskDeep({ text }, map)).toEqual({ text });
+  });
+});
+
 describe('legal and institutional phrases in document-type answers', () => {
   const legal = [
     'Hindu Succession Act',

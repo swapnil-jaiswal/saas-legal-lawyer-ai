@@ -182,8 +182,8 @@ describe('a name word is found beside another name word', () => {
       expect(suggestHindiNames(text), text).toEqual([])
     }
   })
-  it('finds an invented name made only of the double-meaning words गुरु, मंगल, भारत and चरण', () => {
-    for (const name of ['मंगल चरण', 'भारत गुरु', 'गुरु मंगल', 'चरण भारत']) {
+  it('finds an invented name that holds गुरु or मंगल beside another double-meaning word', () => {
+    for (const name of ['मंगल चरण', 'भारत गुरु', 'गुरु मंगल', 'गुरु चरण']) {
       expect(suggestHindiNames(`${name} ने कहा कि`), name).toEqual([name])
       expect(suggestHindiNames(`श्री ${name}`), name).toEqual([`श्री ${name}`])
     }
@@ -191,6 +191,19 @@ describe('a name word is found beside another name word', () => {
   it('offers nothing for one of those words alone in ordinary prose', () => {
     for (const text of ['मंगल को सुनवाई की तारीख दी गई', 'गुरु ने कहा कि',
       'भारत में यह प्रचलित है', 'इस चरण में साक्ष्य प्रस्तुत है']) {
+      expect(suggestHindiNames(text), text).toEqual([])
+    }
+  })
+  it('offers nothing for two ordinary words that are also names, भारत and चरण with another such word', () => {
+    for (const text of ['प्रथम चरण में साक्ष्य दर्ज हुआ', 'भारत देश में', 'भारत माता', 'भारत सेवा संस्थान',
+      'सेवा भारत', 'शिक्षा भारत', 'सुरक्षा चरण', 'भारत गणराज्य', 'गुरु पूर्णिमा पर']) {
+      expect(suggestHindiNames(text), text).toEqual([])
+    }
+  })
+  it('keeps a public body and बनाम in clear and still offers the invented name beside them', () => {
+    expect(suggestHindiNames('भारत संघ बनाम मंगल चरण')).toEqual(['मंगल चरण'])
+    for (const text of ['भारत संघ के विरुद्ध याचिका दायर है', 'भारत संघ बनाम उत्तर प्रदेश राज्य',
+      'भारत सरकार द्वारा', 'भारत संघ बनाम राज्य']) {
       expect(suggestHindiNames(text), text).toEqual([])
     }
   })
