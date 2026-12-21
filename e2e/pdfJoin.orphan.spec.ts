@@ -103,7 +103,7 @@ test('makes a paper-only application packet and blocks an appeal impugned order 
   await waitForPdfFilesRead(appealPanel);
   const blocked = appealPanel.getByRole('button', { name: 'Make the PDF' });
   await expect(blocked).toBeDisabled();
-  await expect(appealPanel.getByText(/is filed with another application/)).toBeVisible();
+  await expect(appealPanel.getByText(/is filed with another application/).first()).toBeVisible();
   await expect(appealPanel.getByText(/change Filed with for it to the application of the appeal's main paper/)).toBeVisible();
 
   expect(world.sent).toEqual([]);

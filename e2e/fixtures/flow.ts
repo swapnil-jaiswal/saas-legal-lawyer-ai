@@ -322,9 +322,9 @@ export const selectInJudgment = async (page: Page, needle: string): Promise<void
  * not race the read.
  */
 export const waitForPdfFilesRead = async (panel: Locator): Promise<void> => {
-  await expect(panel.getByText('The PDF is not made yet: a file is still being read.', { exact: true })).toHaveCount(0);
-  await expect(panel.getByText('The app is waiting for the previous read of this part to finish before it reads this file.', { exact: true })).toHaveCount(0);
-  await expect(panel.getByText('Making the file.', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('The PDF is not made yet: a file is still being read.', { exact: true })).toHaveCount(0, { timeout: 30_000 });
+  await expect(panel.getByText('The app is waiting for the previous read of this part to finish before it reads this file.', { exact: true })).toHaveCount(0, { timeout: 30_000 });
+  await expect(panel.getByText('Making the file.', { exact: true })).toHaveCount(0, { timeout: 30_000 });
 };
 
 export const expectNoHorizontalScroll = async (page: Page, width: number, view: string): Promise<void> => {

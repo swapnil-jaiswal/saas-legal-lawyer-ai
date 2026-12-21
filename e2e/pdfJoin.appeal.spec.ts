@@ -43,7 +43,7 @@ const readPdf = async (bytes: Uint8Array): Promise<PdfRead> => {
     outline.push({ title: entry.title, page: (await pdf.getPageIndex(named[0] as never)) + 1 });
   }
   const pageCount = pdf.numPages;
-  await pdf.destroy();
+  await pdf.cleanup();
   return { pageCount, pageTexts, outline };
 };
 
@@ -77,8 +77,7 @@ const addAnnexures = async (page: Page, annexures: readonly AnnexureInput[]): Pr
     await page.getByRole('button', { name: 'Add annexure' }).click();
     await page.getByLabel('Description', { exact: true }).last().fill(annexure.description);
     if (annexure.filedWith !== undefined) {
-      await page.getByRole('listitem').filter({ hasText: annexure.description })
-        .getByLabel('Filed with', { exact: true }).selectOption({ label: annexure.filedWith });
+      await page.getByLabel('Filed with', { exact: true }).last().selectOption({ label: annexure.filedWith });
     }
   }
   for (let at = 0; at < annexures.length; at += 1) {
@@ -171,7 +170,7 @@ const setStoredFiling = async (page: Page, title: string, filing: Record<string,
     });
     db.close();
     return true;
-  })(${JSON.stringify({ dbName: `arzi-${ACCOUNT_SUB}`, title, filing })}`);
+  })(${JSON.stringify({ dbName: `arzi-${ACCOUNT_SUB}`, title, filing })})`);
   expect(done, 'the stored draft was found').toBe(true);
 };
 
@@ -368,6 +367,38 @@ test('old stored filing with both checkboxes off still makes one joined PDF', as
   const files = await makeAndRead(page, panel, 1);
   expect(files).toHaveLength(1);
   expectPageWords(files[0]!.read, ['legacymain', 'legacyfirstone', 'legacyfirsttwo', 'legacyreply']);
+  expect(world.sent).toEqual([]);
+  expect(world.escaped).toEqual([]);
+});
+
+test('appeal: a changed Make reason is announced when the impugned order file is missing', async ({ page }) => {
+  // Product bug, not fixed here: the reason beside Make is a plain paragraph with no role or aria-live, so a changed
+  // reason is not announced to a screen reader (the same defect phonePaper.spec.ts marks at the panel's reason).
+  test.fail(true, 'PdfJoinPanel.tsx renders the Make reason as a plain paragraph with no role or aria-live');
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await createDraft(page, 'Invented appeal reason announced', true);
+  await addAnnexures(page, [{ description: D_UNDER }, { description: D_ORDER, impugned: true }]);
+  const panel = await openPanel(page);
+  await choose(panel, panel.getByLabel('The finished Word file, saved as PDF'), 'main.pdf', ['announcemain']);
+  await choose(panel, rowOf(panel, D_UNDER).getByLabel(/^The file of /), 'under.pdf', ['announceunder']);
+  const make = panel.getByRole('button', { name: 'Make the PDF' });
+  await expect(make).toBeDisabled();
+  await expect(panel.getByText(MISSING_REASON, { exact: true })).toBeVisible();
+  const announced: boolean = await panel.locator('[id$="-make-reason"]').evaluate(`((el) => {
+    let node = el;
+    while (node !== null) {
+      const role = node.getAttribute('role') ?? '';
+      const live = node.getAttribute('aria-live') ?? '';
+      if (role === 'alert' || role === 'status' || live === 'polite' || live === 'assertive') return true;
+      node = node.parentElement;
+    }
+    return false;
+  })`);
+  expect(announced, 'the Make reason is a live region or a status/alert').toBe(true);
   expect(world.sent).toEqual([]);
   expect(world.escaped).toEqual([]);
 });
