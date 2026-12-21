@@ -44,6 +44,17 @@ describe('document-type answers in the drafting request', () => {
     expect(build(matter({ docAnswers: { deceased_party: '   ' } })).matter.answers).toEqual([]);
   });
 
+  it('sends the notice sender label prefilled as Sender, the typed label, and omits it when cleared', () => {
+    const notice = (answers: Record<string, string> | undefined) => buildDocRequest({ matter: matter({
+      docTypeId: 'notice_tpa_106', docAnswers: answers,
+    }), matterId: 'd1', docType: 'notice_tpa_106', sectionId: 'notice_subject', instruction: null,
+    requestId: 'r-1', passageText: () => null });
+    const line = { question: "The sender's label", answer: 'Sender' };
+    expect(notice(undefined).matter.answers).toContainEqual(line);
+    expect(notice({ sender_label: 'Lessor' }).matter.answers).toContainEqual({ question: "The sender's label", answer: 'Lessor' });
+    expect(notice({ sender_label: '' }).matter.answers.some((one) => one.question === "The sender's label")).toBe(false);
+  });
+
   it('sends the pre-filled provision of the injunction application, unless the advocate cleared it', () => {
     const injunction = (over: Partial<MatterBodyV1> = {}) => (matter({ docTypeId: 'injunction_application', ...over }));
     const request = (m: MatterBodyV1) => buildDocRequest({ matter: m, matterId: 'd1',

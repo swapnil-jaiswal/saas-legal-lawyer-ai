@@ -119,10 +119,16 @@ describe('the injunction application definition', () => {
     expect(d.causeTitleQuestions).toEqual({ court: 'court', suitNumber: 'suit_number' })
     expect(d.questions.find((q) => q.key === 'ex_parte_ad_interim')?.kind).toBe('yes_no')
     expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBe('urgency')
-    // Only the injunction application carries a defaultAnswer.
+    // Only the injunction application's filed_under and the two notices' sender_label carry a defaultAnswer:
+    // the notices' optional sender label (decision notice-sender-label) defaults to Sender.
     for (const definition of ALL_DEFINITIONS) {
       for (const q of definition.questions) {
-        if (definition.id !== ID) expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBeUndefined()
+        if (definition.id === ID) continue
+        if (definition.family === 'notice' && q.key === 'sender_label') {
+          expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Sender')
+          continue
+        }
+        expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBeUndefined()
       }
     }
   })
@@ -630,7 +636,7 @@ describe('the forum and High Court leftovers', () => {
     expect(all).toContain('Original Suit No. 17 of 2031')
   })
 
-  it('leaves the other 18 definitions byte for byte as before', () => {
+  it('leaves every other definition as before except the notice sender label questions', () => {
     const expected: Record<string, string> = {
       petition: '5c3f3b7a2d6f7cd26748bb047f208ee8bc020ddac3000df95f5cd8dd9a7907c3',
       stay: '107cc2ae274a74a8b4c1959ae5fa546cc9f50cc4c668dd8ec1314709ffc8a88b',
@@ -640,8 +646,8 @@ describe('the forum and High Court leftovers', () => {
       amendment_application: '2b1d072e1c2d324eaf4db8ed795e19e63fc404d97c7d08c57bdd45e10ec8fd7a',
       substitution_application: '392e43346ffb9e614051274ea9199d03730037c54f7a3a7d8eb6e5c814834fea',
       interim_relief_application: '8b58cceceec57db33dc9cfd9b1fa30f6385cf4212c5789b5e39229bd47cfa230',
-      notice_tpa_106: '99576c83af1a886890d040609df44215920e606a256aa64db2078b55bd82b2a6',
-      notice_ni_138: 'efeea28839477d5a335d7dccb6c4c22102eb22bf7af6c0165489649872ba8d81',
+      notice_tpa_106: 'e9684af14b8ba2b4244fdb0bd696e953669577826650555e66cf921120ae6219',
+      notice_ni_138: '1379efb4fb1c381af91f4b0be8a65149fc22da3ebe02f7a879e0524b9af71e5a',
       replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
       rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
       evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
@@ -651,6 +657,8 @@ describe('the forum and High Court leftovers', () => {
       special_appeal: '7ceadd5e5188826a40f48972bf81ae8d73f3aaf81c8af64e1a61bd5ff69360c6',
       counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
     }
+    // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
+    // question (defaultAnswer Sender), the decision to let the advocate choose the sender's word.
     for (const d of ALL_DEFINITIONS) {
       if (d.id === ID) continue
       expect(createHash('sha256').update(JSON.stringify(d)).digest('hex'), d.id).toBe(expected[d.id])

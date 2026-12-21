@@ -14,6 +14,7 @@ import { affidavitVerificationClauseOf, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
+import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
 import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
@@ -334,8 +335,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const value = docAnswerOf(m.docAnswers, key);
     return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
   };
+  // A notice's own label for the side that sends it: the advocate's answer to the sender_label question, the
+  // question's default Sender when that answer is empty or cleared, else the definition's fixed label. The
+  // question is optional, so an empty answer never blocks the file and never adds a printed line of its own.
+  const answeredSenderLabel = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
+    (role === 'petitioner' && definition.questions.some((one) => one.key === SENDER_LABEL_KEY)
+      ? noticeSenderLabel(m.docAnswers) : undefined);
   const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
-    definition.parties.find((side) => side.role === role)?.label;
+    answeredSenderLabel(role) ?? definition.parties.find((side) => side.role === role)?.label;
   const hindiDraft = printLanguageOf(m) === 'hi';
   const definitionPartyLabels = {
     petitioner: labelForRole('petitioner') ?? '',

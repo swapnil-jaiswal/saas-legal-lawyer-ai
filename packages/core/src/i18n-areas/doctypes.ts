@@ -170,6 +170,18 @@ export const doctypeWords: UiCatalogue = {
     en: 'Which questions of law arise for decision?',
     hi: 'निर्णय के लिए कौन से विधि-प्रश्न उठते हैं? (Which questions of law arise for decision?)',
   },
+  'doctype.question.sender_label': {
+    en: "The sender's label",
+    hi: 'भेजने वाले का लेबल (The sender\'s label)',
+  },
+  'doctype.guidance.notice_tpa_106.sender_label': {
+    en: 'For example Landlord, Lessor, Payee or Holder in due course.',
+    hi: 'उदाहरण के लिए Landlord, Lessor, Payee या Holder in due course। (For example Landlord, Lessor, Payee or Holder in due course.)',
+  },
+  'doctype.guidance.notice_ni_138.sender_label': {
+    en: 'For example Landlord, Lessor, Payee or Holder in due course.',
+    hi: 'उदाहरण के लिए Landlord, Lessor, Payee या Holder in due course। (For example Landlord, Lessor, Payee or Holder in due course.)',
+  },
   'doctype.question.notice_mode': {
     en: 'How the notice is sent',
     hi: 'नोटिस कैसे भेजा गया (How the notice is sent)',
