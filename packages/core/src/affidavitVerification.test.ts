@@ -140,16 +140,24 @@ describe('affidavit verification clauses', () => {
     expect(blocksOf(petition).length).toBeGreaterThan(0)
   })
 
-  it('gives the evidence affidavit its own verification from the closing section its slot names', () => {
-    const doc = build('evidence_affidavit', matter({
+  it('verifies the whole sworn statement of the evidence affidavit, numbered continuously across sections', () => {
+    const m = matter({
       deponent_particulars: sec('deponent_particulars', [['dp1', 'Invented particulars.', 'personal_knowledge']]),
-      statement_of_facts: sec('statement_of_facts', [['sf1', 'Invented statement.', 'records']]),
+      statement_of_facts: sec('statement_of_facts', [
+        ['sf1', 'Invented first fact.', 'records'],
+        ['sf2', 'Invented second fact.', 'records'],
+      ]),
+      documents_relied_on: sec('documents_relied_on', [['dr1', 'Invented document paragraph.', 'records']]),
       affidavit_closing: sec('affidavit_closing', [['ac1', 'Invented closing paragraph.', 'personal_knowledge']]),
-    }), { dp1: '1', sf1: '1', ac1: '1' })
+    })
+    const labels = paragraphLabels(m, 'evidence_affidavit', tpl().numbering)
+    expect(['dp1', 'sf1', 'sf2', 'dr1', 'ac1'].map((id) => labels.get(id))).toEqual(['1', '2', '3', '4', '5'])
+    const doc = buildWithRealLabels('evidence_affidavit', m)
     const texts = verificationTexts(doc)
     expect(texts[0]).toBe('VERIFICATION')
-    expect(texts).toContain('I, the deponent above named, do hereby verify that the contents of paragraph 1 are true '
-      + 'to my personal knowledge.')
+    expect(texts).toContain('I, the deponent above named, do hereby verify that the contents of paragraph 1 and '
+      + 'paragraph 5 are true to my personal knowledge and that the contents of paragraphs 2 to 4 are true as per '
+      + 'records.')
     expect(texts.some((t) => t.startsWith('Place:'))).toBe(true)
     expect(texts.some((t) => t.startsWith('Date:'))).toBe(true)
     expect(texts[texts.length - 1]).toBe('DEPONENT')
@@ -158,7 +166,6 @@ describe('affidavit verification clauses', () => {
     expect(order.indexOf('verification_block')).toBeGreaterThan(order.indexOf('affidavit_closing'))
     expect(order.indexOf('verification_block')).toBeLessThan(order.indexOf('advocate_block'))
   })
-
 
   it('prints the deponent opening and signature for application and rejoinder affidavits', () => {
     const app = build('misc_application', matter({
