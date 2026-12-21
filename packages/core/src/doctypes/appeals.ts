@@ -21,7 +21,12 @@ const APPEAL_FIELDS: readonly AppealFieldDef[] = [
   { key: 'maintainability', label: 'Maintainability of the appeal', required: false },
 ]
 
-export interface AppealParticularsRow extends AppealFieldDef { value: string }
+export interface AppealParticularsRow extends AppealFieldDef {
+  /** The value as checked and printed: trimmed, so a blank box reads as no value. */
+  value: string
+  /** The value exactly as typed, spaces kept. The panel's controlled input shows this; trimming here would drop spaces mid-typing. */
+  typed: string
+}
 export interface AppealParticularsView {
   rows: readonly AppealParticularsRow[]
   missingRequired: readonly string[]
@@ -31,18 +36,24 @@ export interface AppealParticularsView {
 // A stored value that is not text, or is only whitespace, is no value: a damaged field never throws.
 const trimmedText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 // Read a field only when the record holds it as its own key, never a value inherited through its prototype.
-const ownText = (record: unknown, key: string): string =>
-  record !== null && typeof record === 'object' && Object.prototype.hasOwnProperty.call(record, key)
-    ? trimmedText((record as Record<string, unknown>)[key])
-    : ''
+const ownRaw = (record: unknown, key: string): string => {
+  if (record === null || typeof record !== 'object' || !Object.prototype.hasOwnProperty.call(record, key)) return ''
+  const held = (record as Record<string, unknown>)[key]
+  return typeof held === 'string' ? held : ''
+}
+// Read a field only when the record holds it as its own key, never a value inherited through its prototype.
+const ownText = (record: unknown, key: string): string => trimmedText(ownRaw(record, key))
 
-/** The typed particulars of an appeal, trimmed. Nothing is computed and a blank optional field prints nothing. */
+/** The typed particulars of an appeal. Checks and printing use the trimmed value; a blank optional field prints nothing. */
 export const appealParticularsView = (
   definitionId: string,
   values: Readonly<Record<string, string>> | undefined,
 ): AppealParticularsView => {
   const rows: AppealParticularsRow[] = appealFieldsOf(definitionId)
-    .map((field) => ({ ...field, value: ownText(values, field.key) }))
+    .map((field) => {
+      const typed = ownRaw(values, field.key)
+      return { ...field, value: trimmedText(typed), typed }
+    })
   return {
     rows,
     missingRequired: rows.filter((row) => row.required && row.value === '').map((row) => row.key),

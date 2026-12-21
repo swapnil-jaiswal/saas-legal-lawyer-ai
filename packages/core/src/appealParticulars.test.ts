@@ -3,12 +3,26 @@
 import { describe, expect, it } from 'vitest'
 import type { MatterBodyV1 } from './matter'
 import { emptyMatter, parseMatterBody } from './matterOps'
+import { appealParticularsView } from './doctypes/appeals'
 import { exportGate } from './exportGate'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { AnnexureReport } from './export'
 
 describe('appeal particulars saved with the matter', () => {
+  it('keeps the typed court fee with its spaces, trimmed only in the view that checks it', () => {
+    const body: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'first_appeal', fieldValues: { court_fee: 'Rs 500 paid ' } }
+    const read = parseMatterBody(body)
+    expect(read.ok).toBe(true)
+    if (!read.ok) return
+    expect(read.matter.fieldValues).toEqual({ court_fee: 'Rs 500 paid ' })
+    expect(appealParticularsView('first_appeal', read.matter.fieldValues).missingRequired).toEqual([])
+  })
+
+  it('shows the typed court fee with its spaces in the panel row', () => {
+    expect(appealParticularsView('first_appeal', { court_fee: 'Rs 500 paid ' }).rows[0]?.typed).toBe('Rs 500 paid ')
+  })
+
   it('keeps the typed particulars through a parse and a save', () => {
     const body: MatterBodyV1 = {
       ...emptyMatter(), docTypeId: 'first_appeal',

@@ -74,7 +74,7 @@ export const AppealParticularsPanel = ({ definitionId, values, onChange }: Appea
               style={controlStyle}
               rows={2}
               required={row.required}
-              value={row.value}
+              value={row.typed}
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(row.key, event.target.value)}
             />
           </div>
