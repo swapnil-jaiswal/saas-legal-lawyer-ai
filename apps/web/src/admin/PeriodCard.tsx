@@ -133,7 +133,10 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const hadSent = useRef(false);
   // Set when Cancel closes the question, so the effect focuses Renew once it is no longer disabled.
   const cancelFocus = useRef(false);
+  // Set when the answer to a renewal arrives, so focus returns once the buttons are enabled again.
+  const returnFocus = useRef(false);
 
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const renewRef = useRef<HTMLButtonElement>(null);
   const changesRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -150,9 +153,17 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     hadSent.current = false;
     // The renewal went through: the fields close. After a failure they stay, with what was typed.
     if (error === null) setChangesOpen(false);
-    if (renewRef.current !== null && !renewRef.current.disabled) renewRef.current.focus();
-    else changesRef.current?.focus();
+    // Focus cannot go to a button while it is still disabled: hand it to the effect below, which waits for `locked`.
+    returnFocus.current = true;
   }, [busy, error]);
+
+  useEffect(() => {
+    if (locked || !returnFocus.current) return;
+    returnFocus.current = false;
+    if (renewRef.current !== null && !renewRef.current.disabled) renewRef.current.focus();
+    else if (changesRef.current !== null && !changesRef.current.disabled) changesRef.current.focus();
+    else titleRef.current?.focus();
+  }, [locked]);
 
   useEffect(() => {
     if (asking) {
@@ -250,7 +261,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
 
   return (
     <section className="period-card" aria-labelledby={titleId} aria-busy={busy || sending}>
-      <h3 id={titleId} className="period-card__title">{TITLE}</h3>
+      <h3 id={titleId} ref={titleRef} tabIndex={-1} className="period-card__title">{TITLE}</h3>
       {period === null ? (
         <p className="period-card__empty">{NO_PERIOD}</p>
       ) : (
