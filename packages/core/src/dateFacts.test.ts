@@ -44,6 +44,15 @@ describe('withDateFacts', () => {
     expect(m.facts).toHaveLength(1)
   })
 
+  it('counts a typed date beside a proposed row that says the same, and adds none beside a confirmed one', () => {
+    const row = { id: 'f9', text: 'Date on the cheque: 13 October 2026.', source: 'extraction' as const, quote: null, createdAt: AT }
+    const proposed = matter({ dateValues: { cheque_date: '2026-10-13' }, facts: [{ ...row, status: 'proposed' }] })
+    expect(withDateFacts(proposed, notice()).facts.filter((f) => f.status === 'confirmed').map((f) => f.id))
+      .toEqual(['date:cheque_date'])
+    const confirmed = matter({ dateValues: { cheque_date: '2026-10-13' }, facts: [{ ...row, status: 'confirmed' }] })
+    expect(withDateFacts(confirmed, notice())).toBe(confirmed)
+  })
+
   it('adds nothing, and gives the same matter back, when no date is entered or a value is not a date', () => {
     const none = matter({ dateValues: {} })
     expect(withDateFacts(none, notice())).toBe(none)

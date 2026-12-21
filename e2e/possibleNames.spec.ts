@@ -81,5 +81,17 @@ test('a possible name in the send preview hides on a press and shows again', asy
   await expect(preview.getByRole('button', { name: `Hide ${POSSIBLE}` })).toBeVisible();
   await expect(preview.getByLabel('Body to be sent')).toContainText(POSSIBLE);
   await expect(preview.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+
+  // A single name typed only in the words of a revision is marked the same way, and hidden on a press.
+  await preview.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(preview).toBeHidden();
+  const words = page.getByLabel('Tell Arzi what to change').first();
+  await words.fill('Correct the name of the client to Suresh.');
+  await page.getByRole('button', { name: 'Redraft', exact: true }).first().click();
+  await expect(preview.getByRole('button', { name: 'Hide Suresh' })).toBeVisible();
+  await fold.click();
+  await expect(preview.getByLabel('Body to be sent')).toContainText('Suresh');
+  await preview.getByRole('button', { name: 'Hide Suresh' }).click();
+  await expect(preview.getByLabel('Body to be sent')).not.toContainText('Suresh');
   expect(world.escaped, 'no real network').toEqual([]);
 });

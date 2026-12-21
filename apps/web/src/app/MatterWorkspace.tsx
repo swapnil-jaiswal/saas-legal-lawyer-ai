@@ -178,7 +178,7 @@ import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
 import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
-import { outgoingFreeTexts, outgoingNamesNotInRegister, withOutgoingHidden } from '../drafting/docAnswerNames';
+import { outgoingFreeTexts, outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden } from '../drafting/docAnswerNames';
 import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import type { HindiSoundTyping } from './useHindiSound';
 import type { HindiShushaTyping } from './useHindiShusha';
@@ -1498,19 +1498,23 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Both lists show in the send preview alone, so they are read only while it is open, never on every key typed.
   const sendPreviewOpen = drafting.preview !== null;
   const suggestedInSend = useMemo(() => (sendPreviewOpen
-    ? outgoingNamesNotInRegister(definition, matter, registerNames) : []),
-  [sendPreviewOpen, definition, matter, registerNames]);
+    ? outgoingNamesNotInRegister(definition, matter, registerNames, drafting.preview?.instruction ?? null) : []),
+  [sendPreviewOpen, definition, matter, registerNames, drafting.preview]);
   // Possible names left in clear in the outgoing prompt text: single names and words the word list does
   // not hold. Read over those texts alone, and never over a word the register or the request's own map already hides.
   const possibleNamesInSend = useMemo(() => {
-    const texts = sendPreviewOpen ? outgoingFreeTexts(definition, matter) : [];
+    const request = drafting.preview?.request;
+    const texts = !sendPreviewOpen ? []
+      : request === undefined ? outgoingFreeTexts(definition, matter, drafting.preview?.instruction ?? null)
+        : requestFreeTexts(request);
     if (texts.length === 0) return { names: [] as string[], total: 0, more: 0 };
     const registerMap = buildMaskMapFromParties(matter.parties);
-    const requestMap = withOutgoingHidden(registerMap, definition, matter);
+    const requestMap = withOutgoingHidden(registerMap, definition, matter,
+      drafting.preview?.instruction ?? null, request);
     return findPossibleNamesIn(texts, {
       exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
     });
-  }, [sendPreviewOpen, definition, matter, registerNames]);
+  }, [sendPreviewOpen, definition, matter, registerNames, drafting.preview]);
 
   // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
   // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.

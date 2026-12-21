@@ -50,7 +50,10 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
   const values = matter.dateValues ?? {}
   const hindi = matter.draftLanguage === 'hi'
   const numerals = draftNumerals(matter)
-  const held = new Set(matter.facts.map((fact) => fact.id))
+  // Only a confirmed row stands in for the typed date: a proposed one with the same words is not yet a fact, and the
+  // date the advocate typed counts beside it.
+  const confirmed = matter.facts.filter((fact) => fact.status === 'confirmed')
+  const held = new Set(confirmed.map((fact) => fact.id))
   const added: Fact[] = []
   for (const field of definition.dateFields) {
     const written = (values[field.key] ?? '').trim()
@@ -62,7 +65,7 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       : englishText
     // A draft that already holds this date fact, by its id or by the English sentence an older draft stored,
     // keeps it as stored: a second one is never added.
-    if (held.has(id) || matter.facts.some((fact) => fact.text === text || fact.text === englishText)) continue
+    if (held.has(id) || confirmed.some((fact) => fact.text === text || fact.text === englishText)) continue
     added.push({
       id,
       text,

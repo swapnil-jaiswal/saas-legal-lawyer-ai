@@ -194,6 +194,8 @@ const omitKind = (state: string): OmitKind => {
 export interface SendPreview {
   sectionId: ModelSectionId;
   instruction: string | null;
+  /** The request the body was built from, before masking: the texts the possible-names list reads. */
+  request?: unknown;
   /** The exact bytes that go to the relay, masked and guarded. */
   json: string;
   body: OutgoingBody<'model'>;
@@ -550,7 +552,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     setError(null);
-    setPreview({ sectionId, instruction, json: built.body.json, body: built.body, basedOn,
+    setPreview({ sectionId, instruction, request, json: built.body.json, body: built.body, basedOn,
       omitted: omittedReasons(basedOn, passageText, passageState) });
   }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType]);
 

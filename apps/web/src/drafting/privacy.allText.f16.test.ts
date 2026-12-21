@@ -242,4 +242,10 @@ describe('the names the send preview asks about', () => {
     const m = matterOf({ docAnswers: { filed_under: ANSWER } }, 'interim_relief_application');
     expect(outgoingNamesNotInRegister(definitionFor('interim_relief_application'), m, [REGISTERED])).toContain(INVENTED_NAME);
   });
+  it('holds a name typed in the words of a revision', () => {
+    const m = matterOf({}, 'petition');
+    expect(outgoingNamesNotInRegister(definition, m, [REGISTERED], ANSWER)).toContain(INVENTED_NAME);
+    expect(outgoingNamesNotInRegister(null, m, [REGISTERED], ANSWER)).toContain(INVENTED_NAME);
+    expect(outgoingNamesNotInRegister(definition, m, [REGISTERED], 'Make this shorter.')).toEqual([]);
+  });
 });
