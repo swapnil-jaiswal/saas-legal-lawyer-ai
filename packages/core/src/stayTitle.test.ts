@@ -11,7 +11,8 @@ import type { MatterBodyV1 } from './matter'
 import type { PartContext, PartValues } from './export'
 import {
   applyStayTitleOverride, defaultStayTitleLines, parseStayTitleOverride, readStayTitleOverride, sameStayTitleLines,
-  STAY_TITLE_OVERRIDE_KEY, STAY_TITLE_PLACEHOLDERS, unknownStayTitlePlaceholders, withStayTitleOverride,
+  STAY_TITLE_OVERRIDE_KEY, STAY_TITLE_PLACEHOLDERS, stayTitlePlaceholdersFor, unknownStayTitlePlaceholders,
+  withStayTitleOverride,
 } from './stayTitle'
 
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
@@ -74,6 +75,46 @@ describe('stay title override: reading and storing one draft\'s lines', () => {
     expect(readStayTitleOverride(m)?.lines).toEqual([])
     expect(sameStayTitleLines([], ['a'])).toBe(false)
     expect(sameStayTitleLines(['a', 'b'], ['a', 'b'])).toBe(true)
+  })
+})
+
+describe('stay title helpers: only the placeholders the chosen court template uses', () => {
+  const lucknow = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+  const delhi = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1
+  const tokens = (list: readonly { token: string }[]): string[] => list.map((entry) => entry.token)
+
+  it('offers {{bench}} and {{court}} on the Lucknow template, which fills them', () => {
+    const offered = tokens(stayTitlePlaceholdersFor(lucknow()))
+    expect(offered).toContain('{{bench}}')
+    expect(offered).toContain('{{court}}')
+  })
+
+  it('offers no {{bench}} and no {{court}} on the Delhi template, which has neither', () => {
+    const offered = tokens(stayTitlePlaceholdersFor(delhi()))
+    expect(offered).not.toContain('{{bench}}')
+    expect(offered).not.toContain('{{court}}')
+    expect(offered).toEqual(['{{application_number}}', '{{case_number}}', '{{parties}}'])
+  })
+
+  it('offers only the placeholders the template text uses, in catalogue order', () => {
+    const offered = tokens(stayTitlePlaceholdersFor(lucknow()))
+    expect(offered).toEqual(['{{court}}', '{{bench}}', '{{application_number}}', '{{case_number}}', '{{parties}}'])
+  })
+
+  it('says an unfilled token prints as underscores, the same in English and Hindi', () => {
+    const en = translate('en', 'stay_title.unknown_placeholder', { token: '{{x}}' })
+    const hi = translate('hi', 'stay_title.unknown_placeholder', { token: '{{x}}' })
+    expect(en).not.toMatch(/blank line/)
+    expect(en).toMatch(/underscores/)
+    expect(hi).not.toMatch(/खाली पंक्ति/)
+    expect(hi).toContain('____')
+    expect(BLANK_DETAIL).toBe('__________')
+  })
+
+  it('leaves the Delhi stay title with no unfilled bench or court token', () => {
+    const lines = delhi().parts.stayTitle.lines.join('\n')
+    expect(lines).not.toMatch(/\{\{(bench|court)\}\}/)
+    expect(unknownStayTitlePlaceholders(delhi().parts.stayTitle.lines)).toEqual([])
   })
 })
 

@@ -95,6 +95,19 @@ describe('StayTitleEditor', () => {
     expect((screen.getByRole('button', { name: 'Add a line' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('explains only the placeholders the court template offers', () => {
+    const offered = STAY_TITLE_PLACEHOLDERS.filter((entry) => entry.token !== '{{bench}}' && entry.token !== '{{court}}')
+    setup({ placeholders: offered })
+    expect(screen.queryByText('{{bench}}')).toBeNull()
+    expect(screen.queryByText('{{court}}')).toBeNull()
+    for (const entry of offered) expect(screen.getByText(entry.token)).toBeInTheDocument()
+  })
+
+  it('shows every catalogue placeholder when no list is given', () => {
+    setup()
+    for (const entry of STAY_TITLE_PLACEHOLDERS) expect(screen.getByText(entry.token)).toBeInTheDocument()
+  })
+
   it('reads in Hindi without leaving English interface words on the screen', () => {
     const { container } = renderHindi(
       <StayTitleEditor defaultLines={DEFAULT_LINES} override={overrideOf(['{{court}}'])} onChange={() => undefined} />)

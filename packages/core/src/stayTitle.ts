@@ -117,6 +117,12 @@ export const applyStayTitleOverride = (template: CourtTemplateV1, override: Stay
 
 const KNOWN_TOKENS: ReadonlySet<string> = new Set<string>(TEMPLATE_PLACEHOLDERS)
 
+/** The catalogue placeholders the court template uses in its own text: the editor offers only these. */
+export const stayTitlePlaceholdersFor = (template: CourtTemplateV1): StayTitlePlaceholder[] => {
+  const text = JSON.stringify(template)
+  return STAY_TITLE_PLACEHOLDERS.filter((entry) => text.includes(entry.token))
+}
+
 /** Tokens in these lines that the stay title does not fill, in the order they first appear. */
 export const unknownStayTitlePlaceholders = (lines: readonly string[]): string[] => {
   const found: string[] = []

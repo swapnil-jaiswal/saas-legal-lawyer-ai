@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
-import type { StayTitleOverride } from '@arzi/core/stayTitle';
+import type { StayTitleOverride, StayTitlePlaceholder } from '@arzi/core/stayTitle';
 import type { SectionsScreenProps } from '../../contract';
 import { tabIndexOf, tabStop } from '../../app/tabKeys';
 import { useT } from '../../i18n/language';
@@ -108,6 +108,7 @@ export interface SectionsScreenEditorProps {
  */
 export interface SectionsScreenStayTitleProps {
   stayTitleDefault?: readonly string[];
+  stayTitlePlaceholders?: readonly StayTitlePlaceholder[];
   stayTitleOverride?: StayTitleOverride | null;
   onStayTitleOverride?(lines: readonly string[] | null): void;
 }
@@ -148,6 +149,7 @@ export const SectionsScreen = ({
   openEditors,
   onEditorOpen,
   stayTitleDefault,
+  stayTitlePlaceholders,
   stayTitleOverride = null,
   onStayTitleOverride,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
@@ -312,6 +314,7 @@ export const SectionsScreen = ({
               {spec.id === 'stay_application' && stayTitleDefault !== undefined && onStayTitleOverride !== undefined ? (
                 <StayTitleEditor
                   defaultLines={stayTitleDefault}
+                  placeholders={stayTitlePlaceholders}
                   override={stayTitleOverride}
                   onChange={onStayTitleOverride}
                 />

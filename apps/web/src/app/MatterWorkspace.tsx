@@ -188,7 +188,7 @@ import {
   effectivePageValues, readDraftPageSettings, setOwnPageValue, withDraftPageSettings,
 } from '@arzi/core/pageSets';
 import {
-  defaultStayTitleLines, readStayTitleOverride, withStayTitleOverride,
+  defaultStayTitleLines, readStayTitleOverride, stayTitlePlaceholdersFor, withStayTitleOverride,
 } from '@arzi/core/stayTitle';
 import { DraftPagePanel } from '../features/pages/DraftPagePanel';
 import type { CaseDocument } from '@arzi/core/document';
@@ -2746,6 +2746,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               openEditors={editorPlace === 'cards' ? openEditors : NO_OPEN_EDITORS}
               onEditorOpen={onEditorOpen}
               stayTitleDefault={pageStandard === null ? undefined : defaultStayTitleLines(pageStandard)}
+              stayTitlePlaceholders={pageStandard === null ? undefined : stayTitlePlaceholdersFor(pageStandard)}
               stayTitleOverride={readStayTitleOverride(matter)}
               onStayTitleOverride={onStayTitleOverride}
             />
