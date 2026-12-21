@@ -25,7 +25,7 @@
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode, Ref, RefObject } from 'react';
 import { SaveBadge } from '../ui/SaveBadge';
 import type { SaveState } from '../ui/SaveBadge';
@@ -512,6 +512,9 @@ const storedUiLang = (): UiLang => {
     return 'en';
   }
 };
+
+/** The empty preview a closed confirmation sheet carries; it is never shown, and the sheet is not mounted while closed. */
+const NO_PREVIEW = previewMask('', { entries: [] });
 
 /**
  * One tab's panel. While the tab is shown the panel holds that screen; while it is not, the panel is an empty hidden
@@ -1461,20 +1464,33 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const orderText = matter.impugnedOrder?.text ?? '';
   // The extraction's own text, put together by the very function the request uses, so the sheet's exact text is the
   // text that is sent (trimmed, an empty part left out).
-  const maskSource = useMemo(() => extractText(matter), [matter]);
-  const preview = useMemo(() => previewMask(maskSource, maskMap), [maskSource, maskMap]);
+  // The extraction reads only the pasted order and the bare facts, so a change anywhere else in the matter does not
+  // make its text again. The same function the request uses builds it, from those two fields.
+  const orderTextForExtract = matter.impugnedOrder?.text;
+  const bareFactsForExtract = matter.bareFacts;
+  const maskSource = useMemo(() => extractText({
+    impugnedOrder: orderTextForExtract === undefined ? null : { text: orderTextForExtract, date: null, authority: '', reference: '' },
+    bareFacts: bareFactsForExtract,
+  } as MatterBodyV1), [orderTextForExtract, bareFactsForExtract]);
+  // The masking preview is shown only in the sheet, which is not mounted while closed; it is made again from the
+  // current text and register whenever the sheet is open, and its marks are always computed again at the press.
+  const preview = useMemo(() => (previewOpen ? previewMask(maskSource, maskMap) : NO_PREVIEW),
+    [previewOpen, maskSource, maskMap]);
+  // The name suggestions are read from the deferred text, so a key is painted before they are worked out; when
+  // typing stops they catch up with the text. They are never used to hide a name or to send or save anything.
+  const suggestionSource = useDeferredValue(maskSource);
   const suggestedNotInRegister = useMemo(() => {
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
     // A capitalised run is the name check's own reading; a Devanagari run is read beside it, because a name typed with
     // the Hindi by sound switch has no capitals at all and the check would otherwise never see it.
-    const found = [...suggestNames(maskSource), ...suggestHindiNames(maskSource)];
+    const found = [...suggestNames(suggestionSource), ...suggestHindiNames(suggestionSource)];
     return [...new Set(found)].filter((name) => !known.has(name.toLowerCase()));
-  }, [maskSource, registerNames]);
+  }, [suggestionSource, registerNames]);
   // A place or an office the text names is offered for hiding until it is registered or hidden.
   const suggestedPlaces = useMemo(() => {
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
-    return suggestPlaces(maskSource).filter((place) => !known.has(place.toLowerCase()));
-  }, [maskSource, registerNames]);
+    return suggestPlaces(suggestionSource).filter((place) => !known.has(place.toLowerCase()));
+  }, [suggestionSource, registerNames]);
   // The words the advocate hid, as the preview's own list names them. They are never parties.
   const hiddenWords = useMemo(() => hiddenWordsOf(matter.parties).map((party) => ({ id: party.id, name: party.name })),
     [matter.parties]);
@@ -1486,11 +1502,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : visibleNameParts(textOfBody(drafting.preview.json), matter.parties)), [drafting.preview, matter.parties]);
   // The names in the document-type answers that the register does not hold: the same suggestion the masking preview
   // makes for the facts, read over the answers that are sent with the body.
-  const suggestedInSend = useMemo(() => docAnswerNamesNotInRegister(definition, matter.docAnswers, registerNames,
-    matter.interview), [definition, matter.docAnswers, matter.interview, registerNames]);
+  const suggestedInSend = useMemo(() => (drafting.preview === null ? []
+    : docAnswerNamesNotInRegister(definition, matter.docAnswers, registerNames, matter.interview)),
+    [drafting.preview, definition, matter.docAnswers, matter.interview, registerNames]);
   // Possible names left in clear in document answers and confirmed facts: single names and words the word list does
   // not hold. Read over those texts alone, and never over a word the register or the request's own map already hides.
   const possibleNamesInSend = useMemo(() => {
+    if (drafting.preview === null) return { names: [] as string[], total: 0, more: 0 };
     const texts = [
       ...(definition === null ? [] : docAnswerFreeTexts(definition, matter.docAnswers, matter.interview)),
       ...matter.facts.filter((fact) => fact.status === 'confirmed').map((fact) => fact.text),
@@ -1502,7 +1520,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     return findPossibleNamesIn(texts, {
       exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
     });
-  }, [definition, matter.docAnswers, matter.facts, matter.interview, matter.parties, registerNames]);
+  }, [drafting.preview, definition, matter.docAnswers, matter.facts, matter.interview, matter.parties, registerNames]);
 
   // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
   // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.
