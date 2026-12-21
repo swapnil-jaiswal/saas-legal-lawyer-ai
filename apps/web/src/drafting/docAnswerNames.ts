@@ -109,7 +109,12 @@ const nameWordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? '';
   if (!knownRunWordAt(words, index)) return true;
   if (!ALSO_NAMES.has(word)) return false;
-  if (STATUTE_NAME_WORDS.has(word)) return !words.some((other) => STATUTE_COMPANIONS.has(other));
+  if (STATUTE_NAME_WORDS.has(word)) {
+    // "Christian" is a surname too: only the bounded statute title "Christian Marriage Act" (with or without
+    // "Indian") clears it, never the two words on their own.
+    if (word === 'christian') return !(words.includes('marriage') && words.includes('act'));
+    return !words.some((other) => STATUTE_COMPANIONS.has(other));
+  }
   if (!PUBLIC_PLACES.has(word)) return true;
   // A place is read as one only beside a forum or paper word, with no other possible name next to it.
   const before = words[index - 1];
@@ -202,10 +207,16 @@ const isHindiNameWord = (word: string): boolean =>
 // between the name and the office, so the office word alone is not next to the name.
 const HINDI_BEFORE_EN_FORUM = new RegExp(
   `(\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*(?:\\s+\\p{Script=Devanagari}[\\p{Script=Devanagari}\\p{M}]*){0,3})`
-  + `\\s+((?:\\p{Lu}[\\p{L}\\p{M}.]*)(?:\\s+\\p{Lu}[\\p{L}\\p{M}.]*){0,5})`, 'gu');
+  + `\\s+((?:\\p{Lu}[\\p{L}\\p{M}.]*)(?:\\s+\\p{Lu}[\\p{L}\\p{M}.]*){0,5})`, 'giu');
+// Ordinary Hindi words of legal drafting that are also surnames or honorifics: they name no person before a forum.
+const HINDI_LEGAL_WORDS: ReadonlySet<string> = new Set(`
+  माननीय मान्यवर प्रकरण अधीन आदेश विद्वान सरकार न्यायालय न्यायमूर्ति न्यायाधीश अधिकारी अधिकार प्रधान महोदय महोदया
+  श्री श्रीमती कुमारी डॉ प्रोफेसर वकील अधिवक्ता प्रार्थना निवेदन याचिकाकर्ता प्रतिवादी उत्तरदाता बनाम धारा अधिनियम
+  नियम निर्णय जिला अदालत सुनवाई आवेदन अपील उक्त वादी प्रार्थी साक्षी स्वर्गीय साहब जी विधि नगर
+`.trim().split(/\s+/u).map(compareForm));
 const hindiBeforeOffice = (text: string): string[] => {
   const names: string[] = [];
-  const collect = (group: string): void => {
+  const collect = (group: string, legalGuard: ReadonlySet<string> | null = null): void => {
     const words = group.split(/\s+/u).filter((word) => word !== '');
     // A run ends at an ordinary word: only the pieces that are still plausible name words count.
     let run: string[] = [];
@@ -214,7 +225,7 @@ const hindiBeforeOffice = (text: string): string[] => {
       run = [];
     };
     for (const word of words) {
-      if (isHindiNameWord(word)) run.push(word);
+      if (isHindiNameWord(word) && (legalGuard === null || !legalGuard.has(compareForm(word)))) run.push(word);
       else flushRun();
     }
     flushRun();
@@ -226,7 +237,7 @@ const hindiBeforeOffice = (text: string): string[] => {
     const officeWord = englishWords.some((word) => LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word)
       || ORGANISATION_WORDS.has(word) || PAPER_WORDS.has(word));
     if (!officeWord || !(isLegalOrInstitutionRun(english) || isPlaceOrPaperRun(english))) continue;
-    collect(match[1] ?? '');
+    collect(match[1] ?? '', HINDI_LEGAL_WORDS);
   }
   return names;
 };
@@ -235,24 +246,42 @@ const hindiBeforeOffice = (text: string): string[] => {
 const TITLE_WORD = '(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Prof|Justice|Judge|Adv|Advocate|Late'
   + '|Kumari|Km|shri|smt|sri|mr|mrs|ms|dr|prof|justice|judge|adv|advocate|late|kumari|km)';
 const SINGLE_AFTER_TITLE = new RegExp(
-  `(?<![\\p{L}\\p{M}])${TITLE_WORD}\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)(?![\\p{L}\\p{M}])`, 'gu');
+  `(?<![\\p{L}\\p{M}])${TITLE_WORD}\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,3})`, 'gu');
+// A word standing before a run that names the run as a person: a title or a relation word is evidence even when the
+// name itself is also a public-body, statute or forum alias ("Mr Rera", "Judge Dehat", "Justice Nagar Nigam").
+const TITLE_BEFORE = new RegExp(
+  `(?<![\\p{L}\\p{M}])(?:${TITLE_WORD}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of|daughter\\s+of|wife\\s+of`
+  + '|husband\\s+of|widow\\s+of|s\\/o|w\\/o|d\\/o)\\.?[ \\t]+$', 'iu');
 // "the late January rains", "Late Monday": a month or a day after "late" is no name.
 const CALENDAR_WORDS: ReadonlySet<string> = new Set(`january february march april may june july august september october
   november december monday tuesday wednesday thursday friday saturday sunday`.trim().split(/\s+/u));
 const titleSingleNames = (text: string): string[] => {
   const found: string[] = [];
+  const notPersonWord = (key: string): boolean => CALENDAR_WORDS.has(key)
+    || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
+    || (ORGANISATION_WORDS.has(key) && !ALSO_NAMES.has(key));
   for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
-    const word = match[1] ?? '';
-    const after = text.slice((match.index ?? 0) + match[0].length);
-    // A longer run of capitalised words is offered by suggestNames and judged there; a title followed by a forum
-    // word ("Justice Puri High Court") is title evidence and wins, so the first word is still a name.
-    const nextWord = /^\s+(\p{Lu}[\p{L}\p{M}]*)/u.exec(after);
-    if (nextWord !== null) {
-      const nextKey = normalWord(nextWord[1] ?? '');
-      if (!(LEGAL_WORDS.has(nextKey) || STATUTE_FORUM_WORDS.has(nextKey) || PAPER_WORDS.has(nextKey))) continue;
+    let word = match[1] ?? '';
+    const rest = (match[2] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
+    // The capitalised words after the title are the person's name, even when they equal an alias ("Nagar Nigam").
+    // A legal or office word that is no alias ("High Court") ends the name.
+    const parts = [word];
+    for (const next of rest) {
+      const nextKey = normalWord(next);
+      if (notPersonWord(nextKey)) break;
+      parts.push(next);
     }
+    word = parts.join(' ');
     const key = normalWord(word);
-    if (key === '' || CALENDAR_WORDS.has(key) || (knownRunWordAt([key], 0) && !ALSO_NAMES.has(key))) continue;
+    if (key === '' || CALENDAR_WORDS.has(key)) continue;
+    const partsKeys = parts.map(normalWord);
+    // A title word that names an office or a paper word ("Justice Board" in "Juvenile Justice Board", "Judge CBI")
+    // is no person; an alias word ("Dehat", "Nagar Nigam") or a wholly unlisted name still is.
+    const aliasWord = partsKeys.some((partKey) => ALSO_NAMES.has(partKey)
+      || (STATUTE_FORUM_WORDS.has(partKey) && !LEGAL_WORDS.has(partKey) && !PAPER_WORDS.has(partKey)
+        && !ORGANISATION_WORDS.has(partKey)));
+    const allNew = partsKeys.every((partKey, index) => !knownRunWordAt(partsKeys, index));
+    if (!aliasWord && !allNew) continue;
     found.push(word);
   }
   return found;
@@ -300,10 +329,18 @@ const personNameRuns = (text: string): string[] => {
       return protectedSpans.some(([from, to]) => start >= from && end <= to);
     });
   };
+  const titleBefore = (run: string): boolean => {
+    const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+    return found.length > 0 && found.every((match) => TITLE_BEFORE.test(text.slice(0, match.index ?? 0)));
+  };
   for (const suggested of runs) {
     // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
     const run = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
-    if (run === '' || insideReadable(run)) continue;
+    if (run === '') continue;
+    // Title or role evidence wins over any alias: the run is the person's name whatever word list it matches.
+    if (titleBefore(run)) { outcomes.push(run); continue; }
+    if (insideReadable(run)) continue;
     if (isLegalOrInstitutionRun(run) || isPlaceOrPaperRun(run)) continue;
     const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
     const runWords = runTokens.map(normalWord);

@@ -1015,6 +1015,9 @@ const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'dr
  * "सरिता Trust" are not.
  */
 const isPublicBody = (name: string): boolean => {
+  // A numeric tail is private data beside the name: the candidate is never a public body, and the digits are
+  // never dropped to let the letters alone pass as one.
+  if (/\p{N}/u.test(name)) return false;
   const words = name.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
   if (isReadablePhrase(words)) return true;
   if (words.some((word, at) => PUBLIC_BODY_ALSO_NAMES.has(word) && PUBLIC_BODY_ALSO_NAMES.has(words[at + 1] ?? '')
@@ -1023,6 +1026,8 @@ const isPublicBody = (name: string): boolean => {
 };
 /** Roles of a private person: a single word behind one of them is a name, not a place. */
 const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;
+// "through its Rera": a possessive before a capitalised word is role evidence too.
+const THROUGH_POSSESSIVE = /^(?:its|his|her|their)\s+(?=\p{Lu})/u;
 const TITLE_INSIDE = new RegExp(`(?<![\\p{L}\\p{M}.])(?!the\\s)${TITLE}(?:\\.\\s*|\\s+)(?=\\p{L})`, 'iu');
 const AND_OTHERS = /\s+(?:and|&)\s+(?:another|anr|others|ors)\.?$/iu;
 
@@ -1060,15 +1065,22 @@ const relativesIn = (typed: string): string[] =>
 const throughIn = (typed: string): string[] =>
   collapse(typed).split(THROUGH).slice(1).flatMap((part) => {
     const whole = part.split(RELATION_JOINT)[0] ?? '';
-    if (isPublicBody(whole)) return [];
-    const isPrivate = PRIVATE_ROLE.test(whole);
-    return whole.split(/\s*[,;()]\s*/u).flatMap((piece, index) => {
+    // A comma or semicolon separates independent names and offices ("through Salem, District Court"): each segment
+    // is decided on its own, so a whole-tail exemption never crosses a comma.
+    return whole.split(/\s*[,;]\s*/u).flatMap((segment, segIndex) => {
+      if (segment === '') return [];
+      // A private role in the tail before the comma ("his father, Jagat") keeps a bare word after it a person.
+      const partPrivate = PRIVATE_ROLE.test(whole) || THROUGH_POSSESSIVE.test(whole);
+      const segPrivate = PRIVATE_ROLE.test(segment) || THROUGH_POSSESSIVE.test(segment);
+      const segTitled = TITLE_INSIDE.exec(segment);
+      // A complete public body or statute segment stays clear unless a title or private role names a person in it.
+      if (segTitled === null && !segPrivate && isPublicBody(segment)) return [];
+      return segment.split(/\s*[,;()]\s*/u).flatMap((piece, index) => {
       const titled = TITLE_INSIDE.exec(piece);
       const words = (titled === null ? piece : piece.slice(titled.index)).split(' ');
       const isRole = (word: string): boolean =>
         word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
       const all = [...words];
-      const whole = plainName(all.join(' ')).replace(AND_OTHERS, '');
       // Strip the leading role words before a private body's own name ("its proprietor Anita Bank" -> "Anita Bank"),
       // so a later bare repeat hides too. "Power Company" needs the whole-candidate fallback: stripping every role
       // word would leave only "Company", so keep at least two words there.
@@ -1089,10 +1101,16 @@ const throughIn = (typed: string): string[] =>
       if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
       // One bare word after a comma is a place or a department ("through Collector, Unnao").
-      const place = index > 0 && titled === null && !isPrivate && !/\s/u.test(name);
-      // The whole piece is checked too: role stripping takes "Bank of Baroda" down to "Baroda", which alone names no
-      // office.
-      return longEnough(name) && !place && (titled !== null || (!isPublicBody(name) && !isPublicBody(whole))) ? [name] : [];
+      const place = (segIndex > 0 || index > 0) && titled === null && !partPrivate && !segPrivate && !/\s/u.test(name);
+      // The whole segment is checked too: role stripping takes "Bank of Baroda" down to "Baroda", which alone names
+      // no office. Title or private-role evidence wins over any public alias ("its proprietor Rera", "Mr Rera").
+      const person = titled !== null || segPrivate || segTitled !== null;
+      if (!(longEnough(name) && !place && (person || (!isPublicBody(name) && !isPublicBody(segment))))) return [];
+      // A private numeric tail stays hidden with its name, and the letters-only name part is recorded too so a later
+      // bare repeat hides ("Rera 11223344556677" and "rera").
+      const tail = /^(.*\S)\s+\p{N}[\p{N}\s./-]*$/u.exec(name);
+      return tail !== null && longEnough(tail[1] ?? '') ? [name, tail[1] as string] : [name];
+    });
     });
   });
 

@@ -9,7 +9,9 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { withRequestHidden } from './docAnswerNames';
 import { buildOutgoing } from './outgoing';
 
-const def = definitionFor('substitution_application' as const);
+const substitutionDef = definitionFor('substitution_application' as const);
+if (substitutionDef === null) throw new Error('substitution_application definition is missing');
+const def = substitutionDef;
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
 const answersOf = (text: string): DocAnswers => ({ legal_representatives: text });
 const matterOf = (answers: DocAnswers) => ({

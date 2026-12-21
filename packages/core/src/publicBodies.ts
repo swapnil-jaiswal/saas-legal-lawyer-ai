@@ -167,6 +167,7 @@ export const publicBodyAnchor = (words: readonly string[]): boolean => {
 // Complete statute and forum names that must stay readable, matched whole so no single loose word clears a name.
 export const READABLE_STATUTE_PHRASES: readonly string[] = [
   'real estate regulation and development act',
+  'real estate (regulation and development) act',
   'real estate regulatory authority',
   'rera',
   'up rera',
@@ -177,7 +178,11 @@ export const READABLE_STATUTE_PHRASES: readonly string[] = [
   'hindu adoptions and maintenance act',
   'zila parishad',
   'posh act',
+  'christian marriage act',
+  'indian christian marriage act',
   'sexual harassment of women at workplace act',
+  'sexual harassment of women at workplace (prevention, prohibition and redressal) act',
+  'sexual harassment of women at workplace (prevention prohibition and redressal) act',
   'pocso act',
   'protection of children from sexual offences act',
   'mgnrega',
@@ -211,7 +216,10 @@ export const isReadablePhrase = (words: readonly string[]): boolean => READABLE_
 const READABLE_PATTERNS: readonly RegExp[] = READABLE_STATUTE_PHRASES
   .slice().sort((a, b) => b.length - a.length)
   .map((phrase) => {
-    const body = phrase.split(' ').map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('[\\s,()&/\\-]+');
+    // Punctuation (a comma, semicolon or bracket) never bridges two separate words of a title, so an appositive
+    // beside a statute title is not swallowed into its span. Bracketed forms of a title carry their brackets in
+    // the phrase itself.
+    const body = phrase.split(' ').map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('[\\s&\\-]+');
     return new RegExp(`(?<![\\p{L}\\p{M}])${body}(?![\\p{L}\\p{M}])`, 'giu');
   });
 /** Character spans of the complete statute and forum names in a text, so a run inside one is never offered. */
