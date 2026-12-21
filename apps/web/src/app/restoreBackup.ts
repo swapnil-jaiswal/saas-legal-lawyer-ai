@@ -8,7 +8,7 @@
 // second draft would otherwise be read as an older save of the first and its text would never be written. Restoring
 // a later save of the same draft listed twice is not that case: the merge brings the draft up to date.
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
-import { duplicateDraftRefusal, duplicateDraftTitles } from '@arzi/core/backup';
+import { duplicateDraftRefusal, duplicateDraftTitles, normalizeDraftForRestore, wasRestoredWithDefaultPaper } from '@arzi/core/backup';
 import { bumpVersion } from '@arzi/core/drafts';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import type { DraftStore } from '../contract';
@@ -21,6 +21,8 @@ export interface RestoreOutcome {
   conflictCopies: number;
   /** Drafts left untouched because a write was refused or failed. */
   failed: number;
+  /** Titles of the drafts written with the A4 default because the file had no paperSize for them. */
+  defaultPaperTitles?: string[];
 }
 
 export interface RestoreDeps {
@@ -121,19 +123,28 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
 
 export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Promise<RestoreOutcome> => {
   const outcome: RestoreOutcome = { imported: 0, conflictCopies: 0, failed: 0 };
+  // A draft saved before paperSize was kept is restored on the workspace's A4 default. Copies are made before
+  // validation and merging, so the records the caller handed in are never changed.
+  const records = drafts.map((draft) => normalizeDraftForRestore(draft));
 
   // The file is checked for a repeated id on the way in, and a caller that hands records over already read gets the
   // same refusal here: nothing is written before it, so no half restore is left on the device.
-  const duplicated = duplicateDraftTitles(drafts);
+  const duplicated = duplicateDraftTitles(records);
   if (duplicated !== null) throw duplicateDraftRefusal(duplicated);
 
-  for (const remote of drafts) {
+  const defaultPaperTitles: string[] = [];
+  for (const remote of records) {
     if (!d.isCurrent()) break;
+    const gotDefaultPaper = wasRestoredWithDefaultPaper(remote);
     const one = await restoreOne(remote, d);
     outcome.imported += one.written;
     outcome.conflictCopies += one.copies;
     if (one.failed) outcome.failed += 1;
+    if (gotDefaultPaper && one.written > 0 && !defaultPaperTitles.includes(remote.meta.title)) {
+      defaultPaperTitles.push(remote.meta.title);
+    }
   }
+  if (defaultPaperTitles.length > 0) outcome.defaultPaperTitles = defaultPaperTitles;
 
   return outcome;
 };
