@@ -520,8 +520,9 @@ export interface DownloadGate { allowed: boolean; blocking: { key: string; reaso
 
 const REMOVED = '[citation removed]'
 
-// One canonical spelling, so that a citation written in two ways compares equal.
-export const normalizeCitation = (c: string): string => {
+// One canonical spelling, so that a citation written in two ways compares equal. `rewriteReports` is off only for the
+// older rule (legacyNormalizeCitation), kept so that a self-check saved under it still reads as current.
+const normalizeWith = (c: string, rewriteReports: boolean): string => {
   if (typeof c !== 'string') return ''
   let text = c.normalize('NFC')
   text = foldHindiReporters(text)
@@ -529,8 +530,8 @@ export const normalizeCitation = (c: string): string => {
   text = text.replace(/[\u2010-\u2015\u2212\u2043]/g, '-')
   text = text.replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D]/g, '"')
   text = text.replace(/\s+/g, ' ').trim()
-  text = text.replace(/\blivelaw\b/gi, 'LiveLaw')
-  text = text.replace(NEUTRAL_CANONICAL, (_all, year: string, court: string, _sep1: string | undefined,
+  if (rewriteReports) text = text.replace(/\blivelaw\b/gi, 'LiveLaw')
+  if (rewriteReports) text = text.replace(NEUTRAL_CANONICAL, (_all, year: string, court: string, _sep1: string | undefined,
     bench1: string | undefined, number: string, _sep2: string | undefined, bench2: string | undefined) =>
     `${year}:${court.toUpperCase()}${bench1 === undefined ? '' : `-${bench1.toUpperCase()}`}:${number}`
     + `${bench2 === undefined ? '' : `-${bench2.toUpperCase()}`}`)
@@ -546,6 +547,11 @@ export const normalizeCitation = (c: string): string => {
   text = text.replace(/(^|[\s(])([a-z]{2,6})(?=$|[\s),;:])/g, (_all, before: string, word: string) => `${before}${word.toUpperCase()}`)
   return text
 }
+
+export const normalizeCitation = (c: string): string => normalizeWith(c, true)
+
+/** The spelling rule before lower-case LiveLaw and spaced or lower-case neutral citations were rewritten. */
+export const legacyNormalizeCitation = (c: string): string => normalizeWith(c, false)
 
 // For comparing only: neither capitals nor the dots of an abbreviation make another citation, so SCC OnLine and SCC
 // ONLINE are one reporter and so are A.I.R., A. I. R. and AIR, or All. and All. Letters are joined across a space only
