@@ -238,8 +238,9 @@ export const repairOf = (id: ExportGateItemId): Repair | undefined => {
  * The questions of a document type live on the Questions about the case step of Brief. A repair pass names the field
  * that needs typing to the workspace (`onRepair(target, fold, fieldId)`), so EntrySteps opens the step and puts the
  * keyboard on that field after its own reveal, on a laptop and a phone. When the pane is already shown and no
- * workspace step is in front (a standalone checks screen), the field itself takes the focus here.
+ * workspace step is in front (a standalone checks screen), the field itself takes the focus here (runRepair).
  */
+
 /** The box a label of this step names, or null when the label names none. */
 const fieldOfLabel = (label: HTMLLabelElement | null | undefined): HTMLElement | null =>
   label === null || label === undefined || label.htmlFor === ''
@@ -254,7 +255,9 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[]): HTMLElem
   const labels = Array.from(pane.querySelectorAll<HTMLLabelElement>('label[for]'));
   for (const word of words) {
     const field = fieldOfLabel(labels.find((one) => (one.textContent ?? '').trim() === word));
-    if (field === null || field.closest('[hidden]') !== null) continue;
+    // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
+    const hidden = field?.closest('[hidden]') ?? null;
+    if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
     if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value.trim() !== '') continue;
     return field;
   }
@@ -272,7 +275,9 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: stri
   const field = pane === null || find === null ? null : find(pane);
   const fieldId = field !== null && field.id !== '' ? field.id : undefined;
   if (repair.fold === undefined) {
-    if (fieldId === undefined) onRepair(repair.target);
+    // An answer whose box cannot be found still opens its step.
+    if (fieldId === undefined && find !== null) onRepair(repair.target, 'questions');
+    else if (fieldId === undefined) onRepair(repair.target);
     else onRepair(repair.target, undefined, fieldId);
   } else onRepair(repair.target, repair.fold);
   if (pane !== null && pane.closest('[hidden]') === null && field !== null) {

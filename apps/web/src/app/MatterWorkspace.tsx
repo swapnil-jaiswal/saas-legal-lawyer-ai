@@ -1183,6 +1183,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       else if (fold === 'parties') setStep('parties');
       else if (fold === 'facts') setStep('facts');
       else if (fold === 'annexures') setStep('annexures');
+      else if (fold === 'questions') setStep('questions');
       else if (fieldId !== undefined) {
         // A repair to an empty answer names its own field on the Questions step (finding 3, review 2).
         setStep('questions');
@@ -1628,7 +1629,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const rawOnExportByDocRef = useRef<Partial<Record<DocumentId, () => void>>>({});
   const documentNowRef = useRef(document);
   documentNowRef.current = document;
-  const exportWaitingRef = useRef(false);
+  // The documents whose Download waits for their own margin save: a wait on one paper never holds another's.
+  const exportWaitingRef = useRef(new Set<DocumentId>());
   const exportWakeRef = useRef(false);
   const exportWakeDocRef = useRef<DocumentId | null>(null);
   const [marginExportTick, setMarginExportTick] = useState(0);
@@ -1686,13 +1688,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const requestExport = useCallback((): void => {
     const documentId = document;
     const run = async (): Promise<void> => {
-      if (exportWaitingRef.current) return;
+      if (exportWaitingRef.current.has(documentId)) return;
       const first = pendingMarginByDoc.current[documentId];
       if (first === undefined) {
         rawOnExportByDocRef.current[documentId]?.();
         return;
       }
-      exportWaitingRef.current = true;
+      exportWaitingRef.current.add(documentId);
       try {
         let pending: Promise<void> | undefined = first;
         while (pending !== undefined) {
@@ -1702,7 +1704,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           pending = next;
         }
       } finally {
-        exportWaitingRef.current = false;
+        exportWaitingRef.current.delete(documentId);
       }
       if (!mountedRef.current) return;
       // The document changed while the save ran: drop the request rather than download another document's file

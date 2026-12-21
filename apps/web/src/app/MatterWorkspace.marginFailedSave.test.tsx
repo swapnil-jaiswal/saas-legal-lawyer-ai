@@ -304,6 +304,18 @@ describe('MatterWorkspace: a failed margin save', () => {
     expect(saved).toHaveLength(0);
   });
 
+  it('a Download pressed on the stay is not lost while a margin save of the petition still runs', async () => {
+    mount({ petition: SAVED_P, stay: SAVED_STAY });
+    await openExport();
+    fireEvent.change(topField(), { target: { value: '2' } });
+    await clickDownload(false);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Document' }), { target: { value: 'stay' } });
+    await tick(20);
+    await clickDownload(false);
+    await tick(100);
+    expect(saved).toHaveLength(1);
+  });
+
   it('a double press of Download while a save runs gives one file', async () => {
     const { rows } = mount({ petition: SAVED_P });
     await openExport();

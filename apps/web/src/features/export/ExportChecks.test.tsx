@@ -176,6 +176,23 @@ describe('the repair link of a blocked check', () => {
     pane.remove()
   })
 
+  it('finds the empty answer while the whole Brief stage is hidden, and opens the step when no box is found', async () => {
+    const onRepair = vi.fn()
+    const stage = document.createElement('div')
+    stage.hidden = true
+    stage.innerHTML = '<div id="step-questions" hidden><label for="q-suit">Suit number and date of filing</label>'
+      + '<textarea id="q-suit"></textarea></div>'
+    document.body.appendChild(stage)
+    const view = render(<ExportChecks gate={gateOf([item('required_answer_missing', 'block',
+      ['Suit number and date of filing'])])} gateText={gateText} onRepair={onRepair} />)
+    const press = () => userEvent.click(within(rowOf('required_answer_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    await press()
+    stage.remove()
+    await press()
+    expect(onRepair.mock.calls).toEqual([['entry', undefined, 'q-suit'], ['entry', 'questions']])
+    view.unmount()
+  })
+
   it('shows no repair link on a warning, a passed check or a block with no known screen', async () => {
     render(<ExportChecks gate={gateOf([
       item('details_missing', 'warn', ['court']),

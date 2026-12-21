@@ -198,6 +198,9 @@ test('an injunction application walks from a new draft to a downloaded Word file
   await expect(missingAnswers.getByRole('listitem')).toHaveCount(1);
   await expect(missingAnswers).toContainText('Suit number and date of filing');
   await expect(missingAnswers).not.toContainText('Court');
+  // The repair button leads from the blocked row to the one box that is still empty.
+  await required.getByRole('button', { name: 'Fix this in Brief' }).click();
+  await expect(page.getByLabel('Suit number and date of filing', { exact: true })).toBeFocused();
 
   // With the suit number typed too, every answer and section is filled: the download is allowed.
   await answerQuestions(page, { suitNumber: SUIT_NUMBER });
