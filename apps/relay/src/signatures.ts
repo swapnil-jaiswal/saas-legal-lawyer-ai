@@ -13,7 +13,7 @@ export interface VerifiedIdentity { email: string; sub: string;   // email lower
   // Optional so every existing identity still reads; only the admin gate looks at them.
   nonce?: string; iatSec?: number }
 // keys_unavailable: Google's keys could not be fetched, or a key id could not be looked for because no new set
-// could be fetched (a failed fetch, the minute limit, or a fetch already in flight). The router answers 503
+// could be fetched (a failed fetch, the minute limit, or too many fetches running). The router answers 503
 // upstream_unavailable, never 401, and the site must not sign the user out on it. unknown_kid is only for a key
 // id that is missing from a set that WAS fetched: any other failure is 401 unauthenticated.
 export type VerifyFailure = 'missing' | 'malformed' | 'bad_signature' | 'unknown_kid' | 'expired' | 'wrong_audience' | 'wrong_issuer'
@@ -24,8 +24,8 @@ export type VerifyGoogleIdToken = (token: string | null, deps: VerifyDeps) => Pr
 // refresh: ask for a new key set now, as a rotated key id needs it. The source keeps Google's answer for its
 // max-age (at least five minutes, at most six hours) and may answer a refresh from the keys it already holds.
 // It answers with the VERY SAME ARRAY it holds when no new set arrived (the minute limit, a failed fetch), and
-// with a new array only when it really fetched, so a caller can tell the two apart. Callers that arrive while a
-// fetch is running share that fetch rather than starting a second one.
+// with a new array only when a newer set arrived, so a caller can tell the two apart. A caller never waits on a fetch
+// that another request started (that request may be cancelled): a few may fetch at once, the rest look for the result.
 export type FetchGoogleJwks = (refresh?: boolean) => Promise<Jwk[]>;                                // auth.ts: fetchGoogleJwks
 // Approved emails only (Workers KV, ARZI_KV). Compared lowercased. One Google account per approved email, kept
 // in TWO keys, both under the lowercased address: `allow:` is the owner's approval (a short word, or JSON, and a
