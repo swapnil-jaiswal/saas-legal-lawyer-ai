@@ -88,6 +88,28 @@ describe('document-type answers in the send preview', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the pre-filled provision of the injunction application unless the advocate cleared it', () => {
+    const m = matter({ docTypeId: 'injunction_application' });
+    const map = buildMaskMapFromParties(m.parties);
+    const request = buildDocRequest({ matter: m, matterId: 'd1', docType: 'injunction_application',
+      sectionId: 'brief_facts', instruction: null, requestId: 'r-1', passageText: () => null });
+    const built = buildOutgoing('model', request as never, map);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    renderPreview(built.body.json);
+    expect(screen.getAllByText(/Order XXXIX Rules 1 and 2 read with Section 151/).length).toBeGreaterThan(0);
+    cleanup();
+    const cleared = { ...m, docAnswers: { filed_under: '' } };
+    const clearedRequest = buildDocRequest({ matter: cleared, matterId: 'd1', docType: 'injunction_application',
+      sectionId: 'brief_facts', instruction: null, requestId: 'r-1', passageText: () => null });
+    const clearedBuilt = buildOutgoing('model', clearedRequest as never, map);
+    expect(clearedBuilt.ok).toBe(true);
+    if (!clearedBuilt.ok) return;
+    renderPreview(clearedBuilt.body.json);
+    expect(screen.queryAllByText(/Order XXXIX Rules 1 and 2 read with Section 151/)).toHaveLength(0);
+    cleanup();
+  });
+
   it('the relay body carries the registered name only as its token, never in the clear', () => {
     const m = matter({ docAnswers: { deceased_party: 'Zorvan Quillfeather' } });
     const { built } = sentBody(m);
