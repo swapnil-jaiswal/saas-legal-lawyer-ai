@@ -4,7 +4,11 @@
 // exact body stays behind a fold as a cross-check; a body that cannot be read shows only that fold, open.
 import { useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { useT } from '../../i18n/language';
+import { useT, useUiLang } from '../../i18n/language';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { docAnswerScreenLine } from '@arzi/core/docAnswers';
+import type { ScreenLanguage } from '@arzi/core/docAnswers';
+import type { DocumentId } from '@arzi/core/matter';
 import { Fold } from '../../ui/Fold';
 import { readableNodes, tokenLabels } from '../matter/MaskPreview';
 import { sectionName } from '../questions/questionGroups';
@@ -83,6 +87,7 @@ const stringsIn = (value: unknown, path: string, key: string, out: { path: strin
 };
 
 const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string,
+  language: ScreenLanguage,
 ): OutgoingParts | null => {
   let parsed: unknown;
   try {
@@ -106,6 +111,8 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   };
   const joined = (...parts: string[]): string => parts.filter((part) => part !== '').join(' — ');
 
+  const docType = textIn(parsed.docType);
+  const definition = docType === '' ? null : definitionFor(docType as DocumentId);
   const sectionId = textIn(parsed.sectionId);
   const facts: string[] = [];
   if (isRec(parsed.matter)) {
@@ -127,9 +134,13 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
       : '')));
     addGroup(label('interview'), listIn(m.interview).map((item, index) => (isRec(item)
       ? take(item.answer, `/matter/interview/${index}/answer`) : '')));
-    addGroup(label('answers'), listIn(m.answers).map((item, index) => (isRec(item)
-      ? joined(take(item.question, `/matter/answers/${index}/question`), take(item.answer, `/matter/answers/${index}/answer`))
-      : '')));
+    addGroup(label('answers'), listIn(m.answers).map((item, index) => {
+      if (!isRec(item)) return '';
+      const question = take(item.question, `/matter/answers/${index}/question`);
+      const answer = take(item.answer, `/matter/answers/${index}/answer`);
+      const shown = docAnswerScreenLine(definition, { question, answer }, language);
+      return joined(shown.question, shown.answer);
+    }));
     if (isRec(m.impugnedOrder)) {
       const order = m.impugnedOrder;
       addGroup(label('order'), [
@@ -184,11 +195,12 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
 
 export function SentContent({ json, parties = NO_PARTIES }: SentContentProps) {
   const t = useT();
+  const language = useUiLang();
   // The section's own name in the interface language: the definition title looked up under its catalogue slug, so a
   // section key added by a later definition still reads its English or Hindi title rather than its raw id.
   // The words change with the language, so the parts are read again when it changes.
   const parts = useMemo(() => parseOutgoing(json, (id) => sectionName(t, id),
-    (key) => t(`stagesix_sheet.${key}`)), [json, t]);
+    (key) => t(`stagesix_sheet.${key}`), language), [json, t, language]);
   // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
   // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
   const labels = useMemo(() => tokenLabels(parties, t), [parties, t]);
