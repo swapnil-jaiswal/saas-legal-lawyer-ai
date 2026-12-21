@@ -48,15 +48,15 @@ describe('NewDraftForm and the paper of the default set', () => {
     );
 
     await openMore();
-    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
 
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Legal' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).not.toBeChecked();
 
     await userEvent.click(screen.getByRole('radio', { name: 'Writ petition' }));
-    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
   });
 
   it('takes the paper of the set when the advocate picks none', async () => {
@@ -112,7 +112,7 @@ describe('NewDraftForm and the paper of the default set', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
 
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Legal' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).not.toBeChecked();
   });
 
   it('names a set that prints on its own size in words, with the size, beside the list', async () => {
@@ -129,7 +129,7 @@ describe('NewDraftForm and the paper of the default set', () => {
     // No paper of the list is what the set prints on, so none of them is shown as chosen.
     await openMore();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Legal' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).not.toBeChecked();
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented custom writ');
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -150,7 +150,7 @@ describe('NewDraftForm and the paper of the default set', () => {
     );
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented custom writ on legal');
     await openMore();
-    await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Legal (F.S.)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
 
     expect(onCreate).toHaveBeenCalledWith({
@@ -178,7 +178,7 @@ describe('NewDraftForm and the paper of the default set', () => {
   it('keeps the standard paper when the type has no default set', async () => {
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} setPaperFor={papersByType({})} />);
     await openMore();
-    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
   });
 });

@@ -36,7 +36,7 @@ describe('NewDraftForm', () => {
   it('checks legal by default', async () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
     await openMore();
-    expect(screen.getByRole('radio', { name: 'Legal' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'A4' })).not.toBeChecked();
   });
 
@@ -58,14 +58,14 @@ describe('NewDraftForm', () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
     const more = screen.getByRole('button', { name: 'More choices' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByText('Legal · English')).toBeInTheDocument();
+    expect(screen.getByText('Legal (F.S.) · English')).toBeInTheDocument();
     // Closed, the body is hidden; opened, the picks are there and the summary follows them.
-    expect(screen.queryByRole('radio', { name: 'Legal' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Legal (F.S.)' })).toBeNull();
     await openMore();
     expect(more).toHaveAttribute('aria-expanded', 'true');
-    await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Legal (F.S.)' }));
     await userEvent.click(screen.getByRole('radio', { name: 'हिन्दी' }));
-    expect(screen.getByText('Legal · हिन्दी')).toBeInTheDocument();
+    expect(screen.getByText('Legal (F.S.) · हिन्दी')).toBeInTheDocument();
   });
 
   // Version 1.5: the view switch that follows the form sits against Create and open draft, so the form keeps room below it.
