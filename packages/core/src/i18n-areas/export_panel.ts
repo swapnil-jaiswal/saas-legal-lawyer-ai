@@ -52,6 +52,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
+  'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
   'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
@@ -97,6 +98,11 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.places.sworn_basis': {
     en: 'Sections to open and choose a basis in',
     hi: 'जिन खंडों को खोलकर आधार चुनना है',
+  },
+  'export_panel.places.sections_missing': { en: 'Sections still to write', hi: 'जिन खंडों को अभी लिखना है' },
+  'export_panel.places.required_answer_missing': {
+    en: 'Questions still to answer',
+    hi: 'जिन प्रश्नों के उत्तर अभी देने हैं',
   },
   // A case detail the check reports as still blank is shown in the words of the field the advocate fills in on the
   // Brief (parties.case.*), so a Hindi screen never lists English field names. The one detail that is not a field

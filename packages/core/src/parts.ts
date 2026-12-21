@@ -189,13 +189,15 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     };
     const petitioned = which === 'respondents' ? [] : register.petitioners;
     const answered = which === 'petitioners' ? [] : onTheOtherSide(register);
-    const last = side(petitioned, layout.petitionerSide, 0);
+    const label = (role: 'petitioner' | 'respondent' | 'proforma', fallback: string): string =>
+      ctx.partyLabels?.[role] ?? fallback;
+    const last = side(petitioned, label('petitioner', layout.petitionerSide), 0);
     const other = answered.filter((p) => p.name.trim() !== '');
     if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
       out.push(paragraph(t.causeTitle.versus, t.causeTitle.align));
     }
-    const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, layout.respondentSide, 0);
-    side(which === 'petitioners' ? [] : register.proforma, layout.proformaSide, lastRespondent);
+    const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, label('respondent', layout.respondentSide), 0);
+    side(which === 'petitioners' ? [] : register.proforma, label('proforma', layout.proformaSide), lastRespondent);
     return out;
   };
 
@@ -266,28 +268,35 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const c = t.causeTitle;
       const blocks: DocBlock[] = [];
       // The court name is a heading of the paper like MEMO OF PARTIES, INDEX and FACTS: it reads the same flag for
-      // bold, so the four can never drift apart again.
-      for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
-      if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+      // bold, so the four can never drift apart again. A type whose court line and suit number are typed in its own
+      // questions prints those in place of the template's court heading and case-number line.
+      if (ctx.causeTitleLines !== undefined) {
+        blocks.push(paragraph(ctx.causeTitleLines.court, c.align, 'heading'));
+        blocks.push(paragraph(ctx.causeTitleLines.suitNumber, c.align));
+      } else {
+        for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
+        if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+      }
       // The provision the document is filed under, directly below the built case-number line and above the parties.
       if (ctx.underLine !== undefined) blocks.push(paragraph(ctx.underLine, 'center'));
       if (c.partyLayout !== undefined) {
         blocks.push(...partyBlock('both'));
         return done(blocks);
       }
-      const group = (parties: readonly Party[], rawLabel: string): void => {
+      const group = (parties: readonly Party[], rawLabel: string, role: 'petitioner' | 'respondent' | 'proforma'): void => {
         const named = parties.filter((p) => p.name.trim() !== '').length;
-        const label = byCount ? partyLabel(rawLabel, named) : rawLabel;
+        const chosen = ctx.partyLabels?.[role] ?? rawLabel;
+        const label = byCount ? partyLabel(chosen, named) : chosen;
         for (const p of parties) {
           if (p.name.trim() === '') continue;
           blocks.push(paragraph(label.trim() === '' ? p.name : `${label}: ${p.name}`, c.align));
         }
       };
       const both = register.petitioners.length > 0 && onTheOtherSide(register).length > 0;
-      group(register.petitioners, c.petitionerLabel);
+      group(register.petitioners, c.petitionerLabel, 'petitioner');
       if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
-      group(register.respondents, c.respondentLabel);
-      group(register.proforma, c.proformaLabel);
+      group(register.respondents, c.respondentLabel, 'respondent');
+      group(register.proforma, c.proformaLabel, 'proforma');
       return done(blocks);
     }
 

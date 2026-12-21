@@ -16,7 +16,12 @@ export interface PartValues { advocateName: string | null; advocateEnrolment: st
 export interface PartContext { matter: M.MatterBodyV1; template: CourtTemplateV1; labels: ReadonlyMap<string, string>; values: PartValues;
   // The centred UNDER line an application, appeal or notice prints in its cause title, built by buildDocument from
   // the advocate's own answer. Absent for every other part and for the writ petition and stay.
-  underLine?: string }
+  underLine?: string
+  // A type that prints the court line and suit number from its own answers instead of the template's High Court
+  // heading and case-number line. Absent for every type but the injunction application.
+  causeTitleLines?: { court: string; suitNumber: string }
+  // The party role labels of the document type; absent means the template's own side labels.
+  partyLabels?: { petitioner: string; respondent: string; proforma?: string } }
 
 export type AnnexureStatus = 'attached' | 'not_attached' | 'scanned_not_read' | 'referenced_not_listed' | 'listed_not_referenced';
 export interface AnnexureReportItem { annexureId: string | null; label: string; status: AnnexureStatus;
@@ -40,7 +45,7 @@ export interface ImportResult { kind: ImportKind; text: string; paragraphCount: 
 export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Array | null>;
 
 export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'impugned_order_missing' | 'appeal_particulars' | 'details_missing'
-  | 'filed_under_missing' | 'party_role_missing'
+  | 'filed_under_missing' | 'required_answer_missing' | 'party_role_missing'
   | 'sections_missing' | 'verification_missing' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'
   | 'refs_missing' | 'token_unknown' | 'placeholder_left';

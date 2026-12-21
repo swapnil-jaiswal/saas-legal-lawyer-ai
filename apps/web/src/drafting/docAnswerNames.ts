@@ -1,7 +1,7 @@
 // The unregistered names a document type's typed answers hold. The send preview offers them the way the masking preview
 // offers the names of the facts: the same two suggestion functions, read over the answers that are sent.
 import type { DocTypeDefinition } from '@arzi/core/doctype';
-import { docAnswerLines } from '@arzi/core/docAnswers';
+import { docAnswerLines, docAnswerOf } from '@arzi/core/docAnswers';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
@@ -74,6 +74,11 @@ export const withDocAnswerHidden = (map: MaskMap, definition: DocTypeDefinition 
     for (const name of personNameRuns(text)) remember(name);
     for (const contact of personalContactRuns(text)) remember(contact);
   }
+  // The suit number is a case identifier: it is hidden whole, the same way the mask map hides a case number, while the
+  // court name beside it may stay in clear.
+  const suitKey = definition.causeTitleQuestions?.suitNumber;
+  const suitNumber = suitKey === undefined ? undefined : docAnswerOf(answers, suitKey);
+  if (typeof suitNumber === 'string' && suitNumber.trim() !== '') remember(suitNumber);
   if (add.length === 0) return map;
   let next = 0;
   for (const entry of map.entries) {
