@@ -204,11 +204,11 @@ export const doctypeWords: UiCatalogue = {
   },
   'doctype.question.injunction_application.suit_number': {
     en: 'Suit number and date of filing',
-    hi: 'वाद संख्या और दाख़िला तिथि (Suit number and date of filing)',
+    hi: 'वाद संख्या और दाख़िले की तिथि (Suit number and date of filing)',
   },
   'doctype.guidance.injunction_application.filed_under': {
     en: 'Section 151 is optional; it asks the court to use its inherent power.',
-    hi: 'धारा 151 वैकल्पिक है; यह न्यायालय से उसकी अंतर्निहित शक्ति का प्रयोग करने को कहती है। (Section 151 is optional; it asks the court to use its inherent power.)',
+    hi: 'धारा 151 वैकल्पिक है; यह न्यायालय से अपनी अंतर्निहित शक्ति का प्रयोग करने को कहती है। (Section 151 is optional; it asks the court to use its inherent power.)',
   },
   'doctype.question.subject_matter': {
     en: 'What is the property or subject matter?',
@@ -216,7 +216,7 @@ export const doctypeWords: UiCatalogue = {
   },
   'doctype.question.act_restrained': {
     en: 'What act is to be restrained?',
-    hi: 'किस कार्य से रोक माँगी गई है? (What act is to be restrained?)',
+    hi: 'किस कार्य पर रोक माँगी गई है? (What act is to be restrained?)',
   },
   'doctype.question.ex_parte_ad_interim': {
     en: 'Is an ex parte ad interim order sought?',
