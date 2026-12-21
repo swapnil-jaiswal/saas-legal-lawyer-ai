@@ -65,12 +65,16 @@ export const orderCitationText = (text: string,
   order: readonly CitationReport[] = REPORT_ORDER_DEFAULT): string => {
   if (typeof text !== 'string' || text === '') return typeof text === 'string' ? text : ''
   const found = findCitations(text)
-  if (found.length < 2) return text
-  if (!RUN_EDGE.test(text.slice(0, found[0].start)) || !RUN_EDGE.test(text.slice(found[found.length - 1].end))) return text
+  const first = found[0]
+  const last = found[found.length - 1]
+  if (found.length < 2 || first === undefined || last === undefined) return text
+  if (!RUN_EDGE.test(text.slice(0, first.start)) || !RUN_EDGE.test(text.slice(last.end))) return text
   const seen = new Set<CitationReport>()
-  for (let index = 0; index < found.length; index += 1) {
-    if (index > 0 && !PARALLEL_GAP.test(text.slice(found[index - 1].end, found[index].start))) return text
-    const report = citationReport(found[index].text)
+  let previous: typeof first | null = null
+  for (const span of found) {
+    if (previous !== null && !PARALLEL_GAP.test(text.slice(previous.end, span.start))) return text
+    previous = span
+    const report = citationReport(span.text)
     if (report !== null) {
       if (seen.has(report)) return text
       seen.add(report)
