@@ -1,5 +1,6 @@
 // Answers to a document type's questions, and the title variant they select. Pure: no I/O, no clock.
 import type { DocTitleVariant, DocTypeDefinition } from './doctype';
+import { translate } from './i18n';
 
 export type DocAnswer = string | boolean;
 export type DocAnswers = Readonly<Record<string, DocAnswer>>;
@@ -38,8 +39,33 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   return lines;
 };
 
-/** The title the document carries: the matching variant when an answer selects one, else its definition title. */
-export const documentTitleFor = (definition: DocTypeDefinition, answers: DocAnswers | undefined): string => {
+/** The language a draft is written in: Hindi drafts print the Hindi catalogue word of a variant, all others English. */
+export type TitleLanguage = 'en' | 'hi';
+
+/** One variant's title in the draft's language: its Hindi catalogue word for a Hindi draft, else the variant's own title. */
+export const titleVariantTextFor = (definition: DocTypeDefinition, variant: DocTitleVariant,
+  language: TitleLanguage = 'en'): string => {
+  if (language !== 'hi') return variant.title;
+  const key = `doctype.title_variant.${definition.id}.${variant.question}.${variant.answer ? 'yes' : 'no'}`;
+  const word = translate('hi', key);
+  return word === key || word.trim() === '' ? variant.title : word;
+};
+
+/**
+ * The one resolver the title, the heading and the index read: the text of the application's own heading when an answer
+ * selects a variant, else null. The variant replaces the heading of the definition's first section (the application
+ * itself); every other heading is left as it is.
+ */
+export const variantHeadingFor = (definition: DocTypeDefinition, answers: DocAnswers | undefined,
+  sectionId: string, language: TitleLanguage = 'en'): string | null => {
+  if (definition.sections[0]?.key !== sectionId) return null;
   const variant = matchingTitleVariant(definition, answers);
-  return variant === null ? definition.title : variant.title;
+  return variant === null ? null : titleVariantTextFor(definition, variant, language);
+};
+
+/** The title the document carries: the matching variant when an answer selects one, else its definition title. */
+export const documentTitleFor = (definition: DocTypeDefinition, answers: DocAnswers | undefined,
+  language: TitleLanguage = 'en'): string => {
+  const variant = matchingTitleVariant(definition, answers);
+  return variant === null ? definition.title : titleVariantTextFor(definition, variant, language);
 };

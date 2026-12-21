@@ -21,7 +21,7 @@ import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
-import { matchingTitleVariant } from './docAnswers';
+import { documentTitleFor, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -427,6 +427,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text never arrives with no heading above it. A section that is meant to have no heading says so in data: an empty
   // title in the template.
   const headingTitle = (sectionId: SectionId): string | null => {
+    // The application's own heading carries the variant an answer selects: the same resolver the title and the index read.
+    const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
+    if (fromVariant !== null) return fromVariant;
     const fromTemplate = t.sectionTitles[sectionId];
     if (fromTemplate !== undefined) return fromTemplate.trim() === '' ? null : fromTemplate;
     const fromDefinition = sectionDefs.get(sectionId)?.title;
@@ -783,7 +786,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     version: 1,
     document: i.document,
     title: i.title,
-    ...(titleVariant === null ? {} : { documentTitle: titleVariant.title }),
+    ...(titleVariant === null ? {} : { documentTitle: documentTitleFor(definition, m.docAnswers, m.draftLanguage) }),
     templateId: t.id,
     templateRevision: t.revision,
     paperSize: i.paperSize,
