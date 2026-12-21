@@ -660,27 +660,32 @@ export const shushaTypedRun = (text: string, base: string, caret: number): Shush
   const rawCaret = typeof caret === 'number' && Number.isFinite(caret) ? Math.trunc(caret) : field.length
   const place = rawCaret < 0 ? 0 : rawCaret > field.length ? field.length : rawCaret
   if (field === beforeText) return { ok: false, start: place, end: place }
+  // The run ends at the caret, so everything after the caret must be the unchanged suffix of base.
+  const suffixLen = field.length - place
+  if (suffixLen > beforeText.length) return { ok: false, start: place, end: place }
+  if (field.slice(place) !== beforeText.slice(beforeText.length - suffixLen)) {
+    return { ok: false, start: place, end: place }
+  }
+  const baseSuffixStart = beforeText.length - suffixLen
+  // Common prefix of field and base, never running past the base suffix or the caret. Capping at
+  // baseSuffixStart keeps a typed key that matches the next existing character from being read as
+  // part of the old text (typing `B` before `Beta` is a run of `B`, not an unchanged `B`).
   let start = 0
-  const limit = Math.min(field.length, beforeText.length)
+  const limit = Math.min(place, baseSuffixStart)
   while (start < limit && field.charAt(start) === beforeText.charAt(start)) start += 1
-  let suffix = 0
-  while (
-    suffix < field.length - start &&
-    suffix < beforeText.length - start &&
-    field.charAt(field.length - 1 - suffix) === beforeText.charAt(beforeText.length - 1 - suffix)
-  ) suffix += 1
-  const end = field.length - suffix
+  const end = place
   const typed = field.slice(start, end)
-  const removed = beforeText.slice(start, beforeText.length - suffix)
+  const removed = beforeText.slice(start, baseSuffixStart)
   if (typed.length === 0) return { ok: false, start, end: start }
-  if (place !== end) return { ok: false, start, end }
   // A whole-field replacement is the app changing the text, not keys typed over a selection.
-  if (removed.length > 0 && start === 0 && suffix === 0) return { ok: false, start, end }
+  if (removed.length > 0 && start === 0 && suffixLen === 0) return { ok: false, start, end }
   return { ok: true, start, end }
 }
 
 // Converts the finished words inside one typed run; a trailing unfinished word stays as typed.
-const convertRun = (run: string, final: boolean, tailEnded: boolean): string => {
+// A word inside the run is finished by its own space or line break; the trailing word is
+// finished only when the edit itself is final.
+const convertRun = (run: string, final: boolean): string => {
   const cps = Array.from(run)
   const out: string[] = []
   let index = 0
@@ -694,7 +699,7 @@ const convertRun = (run: string, final: boolean, tailEnded: boolean): string => 
     let wordEnd = index + 1
     while (wordEnd < cps.length && isSpace(cps[wordEnd] ?? '') === false) wordEnd += 1
     const word = cps.slice(index, wordEnd).join('')
-    const ended = wordEnd === cps.length ? final || tailEnded : true
+    const ended = wordEnd === cps.length ? final : true
     out.push(ended ? shushaToUnicode(word) : word)
     index = wordEnd
   }
@@ -721,20 +726,7 @@ export const shushaCommit = (
   const run = shushaTypedRun(field, base, caret)
   if (run.ok === false) return { text: field, caret: place, changed: false }
   const typed = field.slice(run.start, run.end)
-  const tailEnded = /[ \t\n\r]/.test(field.slice(run.end))
-  let converted = convertRun(typed, final, tailEnded)
-  // Drop a single typed matra or nasal that duplicates an existing one just beside the run.
-  const convertedCps = Array.from(converted)
-  if (convertedCps.length === 1 && VOWEL_SIGNS.has(convertedCps[0] ?? '')) {
-    const before = Array.from(field.slice(0, run.start)).pop()
-    const after = Array.from(field.slice(run.end))[0]
-    if (
-      (before !== undefined && MATRA_OR_NASAL.has(before)) ||
-      (after !== undefined && MATRA_OR_NASAL.has(after))
-    ) {
-      converted = ''
-    }
-  }
+  const converted = convertRun(typed, final)
   if (converted === typed) return { text: field, caret: place, changed: false }
   const result = field.slice(0, run.start) + converted + field.slice(run.end)
   return { text: result, caret: run.start + converted.length, changed: result !== field }
