@@ -666,6 +666,60 @@ export const PAGES: readonly PageSpec[] = [
       'Close the Shusha key chart',
     ],
   },
+  {
+    file: '31-admin-page.md',
+    subject: 'the admin page',
+    mustSay: ['shared limits', 'alert', 'Pause all AI', 'Resume as before', 'advocate note', 'action log'],
+    mustQuote: [
+      'Arzi Admin',
+      'Change limit',
+      'Drafting limit for everyone together, per month',
+      'Indian Kanoon limit for everyone together, per month',
+      'Dictation limit for everyone together, per day',
+      'New limit in dollars',
+      'New limit in minutes',
+      'Enter whole minutes.',
+      'Back to the default',
+      'Limit changed.',
+      'This is the default.',
+      'Set here on the admin page.',
+      'Lowest allowed:',
+      'Highest allowed:',
+      'The highest is a server setting.',
+      'It starts again every day at 05:30 IST (midnight UTC).',
+      'per day, starts again at 5:30 AM IST',
+      'of this month\'s limit',
+      'has reached this month\'s limit',
+      'of today\'s limit',
+      'has reached today\'s limit',
+      'Pause all AI',
+      'Resume as before',
+      'Pause drafting, Indian Kanoon and dictation for everyone now?',
+      'Yes, pause all AI',
+      'Put the three switches back as they were before the pause?',
+      'Yes, resume as before',
+      'paused all AI',
+      'put the switches back as before the pause',
+      'Advocate note',
+      'Save note',
+      'Remove note',
+      'Note saved.',
+      'Note removed.',
+      'Plain text on one line, no links, at most 120 characters.',
+      'Do not enter client names or case details.',
+      'Last actions',
+      'Show all',
+      'Older',
+      'No actions yet.',
+      'changed the note of',
+    ],
+    examples: [
+      {
+        quote: 'Drafting has used 76% of this month\'s limit',
+        why: 'a filled-in example of the start of the alert line the banner builds for one service',
+      },
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -675,7 +729,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(30);
+    expect(PAGES).toHaveLength(31);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
@@ -834,7 +888,7 @@ describe('the quote check, attacked', () => {
 
   it('holds the example budget, so no page can excuse its way out', () => {
     const excused = PAGES.reduce((total, page) => total + (page.examples?.length ?? 0), 0);
-    expect(excused).toBeLessThanOrEqual(4);
+    expect(excused).toBeLessThanOrEqual(5);
   });
 });
 

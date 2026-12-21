@@ -78,16 +78,20 @@ export interface AdvocateCounts { drafts: CountWithBonus; summaryReview: CountWi
   dictationSeconds: CountWithBonus }
 export type AdvocateRefusals = Readonly<Record<AdminService, RefusedBy>>
 /** bound: a Google account is bound to this email (KV `bind:` or a sub in `allow:`). */
-export interface AdvocateRow { email: string; bound: boolean; counts: AdvocateCounts; refusedBy: AdvocateRefusals }
+/** note: the admin's own short note about this advocate (adminNote.ts); absent when none. It is sent to the admin page
+ *  only, never in /v1/me and never in an audit row. */
+export interface AdvocateRow { email: string; bound: boolean; counts: AdvocateCounts; refusedBy: AdvocateRefusals; note?: string }
 
 /** set-override and announce: the LATER items (apiAdminLater.ts); an announce row never copies the text. */
 export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove' | 'set-override' | 'announce' | 'set-limit'
+  | 'pause-all' | 'set-note'
 /** applied: one step that changed the DO. started / ok / kv_failed: the three rows of an allow-list change. */
 export type AuditOutcome = 'applied' | 'started' | 'ok' | 'kv_failed'
 /** One audit row. id is `<month>:<seq>`. by is the admin's email. Only the fields of its action are non-null.
  *  amount is the bonus amount for give-bonus, and for an announce row it is epoch ms: the end instant of the
  *  announcement when one was set, else null (the text itself is never copied into a row). set-limit: service names the
- *  limit, amount is the limit that rules afterwards (micro-USD, or seconds for dictation) and email is null. */
+ *  limit, amount is the limit that rules afterwards (micro-USD, or seconds for dictation) and email is null. pause-all:
+ *  only paused is set (true: everything paused, false: put back as before). set-note: only email is set, never the text. */
 export interface AuditRow {
   id: string; atMs: number; by: string; action: AuditAction; outcome: AuditOutcome
   email: string | null; service: AdminService | null; kind: BonusKind | null; amount: number | null; paused: boolean | null
@@ -96,6 +100,8 @@ export interface AuditRow {
 export type AdminOverviewRequest = Record<string, never>
 export interface AdminOverviewResponse {
   refreshedAtMs: number; meters: AdminMeters; paused: PauseFlags; audit: AuditRow[]; advocates: AdvocateRow[]
+  /** True while "Pause all AI" is on and "Resume as before" can put the three switches back. Absent reads as false. */
+  pausedAll?: boolean
 }
 
 // ---- /preview-bonus and /give-bonus ---------------------------------------------------------------------------

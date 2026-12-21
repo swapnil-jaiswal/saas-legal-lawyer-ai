@@ -1,6 +1,6 @@
 // W2: one pause switch per service. Pausing or resuming asks to confirm first; the caller's answer is shown, and on
 // failure a Retry button sends the very same action again (the caller keeps the idempotency id of a retry).
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { AdminService, PauseFlags } from '@arzi/core/apiAdmin';
 
@@ -12,7 +12,8 @@ const LABEL: Readonly<Record<AdminService, string>> = {
   dictation: 'Dictation',
 };
 
-export type PauseResult = { ok: true } | { ok: false; message: string };
+/** retry true only while the caller still keeps an idempotency id for this change. */
+export type PauseResult = { ok: true } | { ok: false; message: string; retry: boolean };
 
 export interface PauseSwitchesProps {
   paused: PauseFlags;
@@ -21,11 +22,16 @@ export interface PauseSwitchesProps {
   onPause(service: AdminService, paused: boolean, retry?: boolean): Promise<PauseResult>;
 }
 
-export const PauseSwitches: FC<PauseSwitchesProps> = ({ paused, onPause }) => {
+export const PauseSwitches: FC<PauseSwitchesProps & { reloadKey?: number }> = ({ paused, onPause, reloadKey }) => {
   const [asking, setAsking] = useState<{ service: AdminService; pause: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const [failure, setFailure] = useState<{ service: AdminService; pause: boolean; message: string } | null>(null);
+  const [failure, setFailure] = useState<{ service: AdminService; pause: boolean; message: string; retry: boolean } | null>(null);
+
+  // A successful overview read clears an old failure box (and its Retry), except the failure of a send in flight.
+  useEffect(() => {
+    if (!busyRef.current) setFailure(null);
+  }, [reloadKey]);
 
   const send = async (service: AdminService, pause: boolean, retry: boolean): Promise<void> => {
     // Decision (AF3, Fable L5): a ref guard stops a second request however fast the button is clicked.
@@ -36,7 +42,7 @@ export const PauseSwitches: FC<PauseSwitchesProps> = ({ paused, onPause }) => {
     try {
       const result = retry ? await onPause(service, pause, true) : await onPause(service, pause);
       setAsking(null);
-      if (!result.ok) setFailure({ service, pause, message: result.message });
+      if (!result.ok) setFailure({ service, pause, message: result.message, retry: result.retry });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -83,14 +89,16 @@ export const PauseSwitches: FC<PauseSwitchesProps> = ({ paused, onPause }) => {
       {failure !== null ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{failure.message}</p>
-          <button
-            type="button"
-            className="admin-btn"
-            onClick={() => { void send(failure.service, failure.pause, true); }}
-            disabled={busy}
-          >
-            Retry
-          </button>
+          {failure.retry ? (
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => { void send(failure.service, failure.pause, true); }}
+              disabled={busy}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

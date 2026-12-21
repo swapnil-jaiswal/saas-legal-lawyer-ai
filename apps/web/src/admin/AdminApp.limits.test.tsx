@@ -15,6 +15,7 @@ const captured = vi.hoisted(() => ({
   props: null as null | {
     name: string;
     meter: { limit?: SharedLimitInfo };
+    reloadKey?: number;
     onSave(value: number | null, aboveOwnerAmount: boolean, retry?: boolean): Promise<unknown>;
     onClose(): void;
   },
@@ -197,12 +198,12 @@ describe('AdminApp: shared limits on the meter cards', () => {
     await userEvent.click(within(screen.getByTestId('meter-drafting')).getByRole('button', { name: 'Change limit' }));
     await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
     await waitFor(() => expect(captured.results).toHaveLength(1));
-    expect(captured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.' });
+    expect(captured.results[0]).toEqual({ ok: false, message: 'Could not reach the relay. Try again.', retry: true });
     const first = vi.mocked(setLimit).mock.calls[0]![0] as AdminSetLimitRequest;
     // A second plain tap while that answer is unknown sends nothing.
     await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
     await waitFor(() => expect(captured.results).toHaveLength(2));
-    expect(captured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT });
+    expect(captured.results[1]).toEqual({ ok: false, message: PENDING_CHANGE_TEXT, retry: true });
     expect(setLimit).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'fake retry' }));
     await waitFor(() => expect(setLimit).toHaveBeenCalledTimes(2));
@@ -221,11 +222,15 @@ describe('AdminApp: shared limits on the meter cards', () => {
     await userEvent.click(within(screen.getByTestId('meter-drafting')).getByRole('button', { name: 'Change limit' }));
     await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
     await waitFor(() => expect(captured.results).toHaveLength(1));
-    expect(captured.results[0]).toEqual({ ok: false, message: 'That is less than what is already used ($12.01). Choose at least that.' });
+    expect(captured.results[0]).toEqual({
+      ok: false, message: 'That is less than what is already used ($12.01). Choose at least that.', retry: false,
+    });
     vi.mocked(c.overview).mockImplementation(() => ok(overview()));
     await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
     await waitFor(() => expect(captured.results).toHaveLength(2));
-    expect(captured.results[1]).toEqual({ ok: false, message: 'The amount used has just changed. Check the numbers and try again.' });
+    expect(captured.results[1]).toEqual({
+      ok: false, message: 'The amount used has just changed. Check the numbers and try again.', retry: false,
+    });
     vi.mocked(c.overview).mockImplementation(() => Promise.resolve({ ok: false as const, kind: 'network' as const }));
     await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
     await waitFor(() => expect(captured.results).toHaveLength(3));
@@ -245,13 +250,13 @@ describe('AdminApp: shared limits on the meter cards', () => {
     await userEvent.click(screen.getByRole('button', { name: 'fake over max' }));
     await waitFor(() => expect(captured.results).toHaveLength(1));
     expect(captured.results[0]).toEqual({
-      ok: false, message: 'That is above the highest allowed ($100.00). The highest is a server setting.',
+      ok: false, message: 'That is above the highest allowed ($100.00). The highest is a server setting.', retry: false,
     });
     expect(JSON.stringify(captured.results[0])).not.toContain('LIMITS_JSON');
     // A definite refusal settles the id: the next change mints a fresh one.
     await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
     await waitFor(() => expect(setLimit).toHaveBeenCalledTimes(2));
-    expect(captured.results[1]).toEqual({ ok: false, message: 'The change did not finish. Try again.' });
+    expect(captured.results[1]).toEqual({ ok: false, message: 'The change did not finish. Try again.', retry: true });
     // The 503 answer keeps its id: Retry of that change repeats it.
     await userEvent.click(screen.getByRole('button', { name: 'fake retry' }));
     await waitFor(() => expect(setLimit).toHaveBeenCalledTimes(3));
@@ -351,5 +356,22 @@ describe('AdminApp: shared limits on the meter cards', () => {
     await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId('limit-form')).toBeNull());
+  });
+
+  it('bumps reloadKey only for Refresh, never for a reload after a change', async () => {
+    const c = makeClient();
+    const setLimit = vi.fn((_req: AdminSetLimitRequest) => ok(APPLIED));
+    const l = makeLater({ setLimit });
+    renderApp(c, l);
+    await screen.findByText('$3.00 of $20.00 this month');
+    await userEvent.click(within(screen.getByTestId('meter-drafting')).getByRole('button', { name: 'Change limit' }));
+    expect(captured.props?.reloadKey).toBe(0);
+    await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
+    await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
+    // The overview read after the change does not clear a form's failure box and its Retry.
+    expect(captured.props?.reloadKey).toBe(0);
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(captured.props?.reloadKey).toBe(1));
   });
 });

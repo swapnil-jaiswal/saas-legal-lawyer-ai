@@ -256,7 +256,7 @@ describe('LimitForm', () => {
 
   it('a failure shows its message and Retry sends the same change with retry true', async () => {
     const onSave = vi.fn()
-      .mockResolvedValueOnce({ ok: false, message: 'That is less than what is already used ($2.00). Choose at least that.' })
+      .mockResolvedValueOnce({ ok: false, message: 'That is less than what is already used ($2.00). Choose at least that.', retry: true })
       .mockResolvedValueOnce({ ok: true });
     renderForm({ onSave });
     typeInto('3.00');
@@ -268,6 +268,19 @@ describe('LimitForm', () => {
     await screen.findByText('Limit changed.');
     expect(onSave).toHaveBeenNthCalledWith(1, 3_000_000, false, false);
     expect(onSave).toHaveBeenNthCalledWith(2, 3_000_000, false, true);
+  });
+
+  it('a definite refusal keeps its message and shows no Retry', async () => {
+    const onSave = vi.fn().mockResolvedValue({
+      ok: false, message: 'That is less than what is already used ($2.00). Choose at least that.', retry: false,
+    });
+    renderForm({ onSave });
+    typeInto('3.00');
+    fireEvent.click(screen.getByRole('button', { name: 'Change limit' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change limit' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('That is less than what is already used ($2.00). Choose at least that.');
+    expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('is busy while saving: buttons disabled, a second click sends nothing', async () => {
@@ -340,7 +353,7 @@ describe('LimitForm', () => {
   });
 
   it('puts the keyboard on Retry after a failure and on Change limit after a success', async () => {
-    renderForm({ onSave: (_value, _above, retry) => Promise.resolve(retry === true ? { ok: true } : { ok: false, message: 'Try again.' }) });
+    renderForm({ onSave: (_value, _above, retry) => Promise.resolve(retry === true ? { ok: true } : { ok: false, message: 'Try again.', retry: true }) });
     typeInto('6');
     fireEvent.click(within(openConfirm()).getByRole('button', { name: 'Change limit' }));
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus(); });

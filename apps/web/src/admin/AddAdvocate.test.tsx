@@ -180,4 +180,29 @@ describe('AddAdvocate', () => {
     await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(2));
     expect(allowAdd).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-2' });
   });
+
+  // Item 3: Refresh drops the kept ids; the form's own ref must be dropped too, so a later add is a new change.
+  it('drops its kept id after a Refresh so the same email is added again with a new id', async () => {
+    const pending = createPendingStore();
+    const { client, allowAdd } = makeClient();
+    allowAdd
+      .mockResolvedValueOnce({ ok: false, kind: 'network' })
+      .mockResolvedValueOnce(applied);
+    const newId = makeIds();
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={newId} pending={pending} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      pending.settleAll();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(2));
+    expect(allowAdd).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-2' });
+    expect(newId).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('status')).toHaveTextContent('Added advocate@example.com.');
+  });
 });

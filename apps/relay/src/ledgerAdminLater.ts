@@ -10,7 +10,7 @@
 // appendAudit writes (same auditSeq, audit:<month>:<seq> key and fields) and reads its own done records, while
 // ledgerAdmin's reader accepts the rows once its ACTIONS list names the two actions.
 import type { MonthKey } from '@arzi/core/types'
-import type { AdminActResponse } from '@arzi/core/apiAdmin'
+import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
 import {
   OVERRIDE_ACCOUNTS_MAX,
   OVERRIDE_FIELDS,
@@ -18,6 +18,7 @@ import {
   announcementUntilAllowed,
   type AdminErrorsResponse,
   type AdminRefusalsResponse,
+  type AdvocateNote,
   type LimitOverride,
   type OverrideField,
 } from '@arzi/core/apiAdminLater'
@@ -25,9 +26,11 @@ import { announcementId } from '@arzi/core/announcement'
 import type { SharedLimitState } from '@arzi/core/apiAdminLimits'
 import { monthKey } from '@arzi/core/quota'
 import { isAmount, unreadable } from './ledger'
-import { bonusKey, dictationBonusKey, readBonus } from './ledgerBonus'
+import { PAUSE_KEY, bonusKey, dictationBonusKey, readBonus } from './ledgerBonus'
 import {
   DONE_BODY_HASH_UNKNOWN,
+  adminAllowBusyKey,
+  adminAllowLatestKey,
   adminDoneKey,
   adminHourOf,
   adminNonceKey,
@@ -39,6 +42,8 @@ import {
   AUDIT_SEQ,
 } from './ledgerAdminGate'
 import { applySetSharedLimit, appendLaterAudit, sharedLimitActKeys } from './ledgerAdminLimits'
+import { PAUSE_BEFORE_KEY, applyPauseAll } from './ledgerAdminPauseAll'
+import { applySetNote, noteKey } from './ledgerAdminNote'
 import { OVERRIDE_ACCOUNTS, checkOverride, overrideKey, readOverride, readOverrideAccounts } from './ledgerOverride'
 import { SHARED_LIMITS_KEY, readSharedLimits } from './ledgerShared'
 import { applyTally, errorDayKeys, readErrorDays, readRefusalDays, refusalDayKeys, tallyKeys } from './admin/tally'
@@ -99,13 +104,14 @@ function storedAnnouncement(values: ReadonlyMap<string, unknown>): { text: strin
 
 /** The acts whose done records carry `op`, so a record of the other family (v1) or of another later act is
  *  never read as this act's first answer (fix round AF-3, Opus L3 / DeepSeek LOW 2). */
-type LaterActName = 'setOverride' | 'announce' | 'setSharedLimit'
+type LaterActName = 'setOverride' | 'announce' | 'setSharedLimit' | 'pauseAll' | 'setNote'
 
 /** What `adminDone:<idempotencyId>` holds for these acts: same fields as v1's done record, plus the act name; the
- *  before/after are the stored override (object), the text (string) or the shared limit state ({value, stored}). */
+ *  before/after are the stored override (object), the text (string), the shared limit state ({value, stored}) or the
+ *  pause flags (object) or the empty note ({ text: '' }): the note's own text is never kept in a done record. */
 interface LaterDone {
   op: LaterActName
-  response: AdminActResponse<LimitOverride | string | SharedLimitState>
+  response: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote>
   kvStep: KvStep
   outcome: 'applied'
   atMs: number
@@ -126,7 +132,9 @@ function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: stri
   if (raw === undefined) return null
   if (!isRecord(raw)) throw unreadable(key)
   const { op, response, kvStep, outcome, atMs, bodyHash } = raw
-  if (op !== 'setOverride' && op !== 'announce' && op !== 'setSharedLimit') throw unreadable(key)
+  if (op !== 'setOverride' && op !== 'announce' && op !== 'setSharedLimit' && op !== 'pauseAll' && op !== 'setNote') {
+    throw unreadable(key)
+  }
   if (op !== expected) throw unreadable(key)
   if (atMs !== undefined && !isAmount(atMs)) throw unreadable(key)
   if (bodyHash !== undefined && (typeof bodyHash !== 'string' || bodyHash.length === 0)) throw unreadable(key)
@@ -140,7 +148,8 @@ function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: stri
   if (op === 'announce' ? !bothStrings : !bothRecords) throw unreadable(key)
   return {
     op,
-    response: { result: response.result, before, after } as AdminActResponse<LimitOverride | string | SharedLimitState>,
+    response: { result: response.result, before, after } as
+    AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote>,
     kvStep: kvStep as KvStep,
     outcome: outcome as 'applied',
     atMs: atMs === undefined ? 0 : (atMs as number),
@@ -292,7 +301,7 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
   const done = findLaterDone(values, op.idempotencyId, op.act.act)
   if (done !== null) {
     if (done.bodyHash !== DONE_BODY_HASH_UNKNOWN && done.bodyHash !== op.bodyHash) return refused('bad_request')
-    const value: AdminActResponse<LimitOverride | string | SharedLimitState> = { ...done.response, result: 'repeat' }
+    const value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote> = { ...done.response, result: 'repeat' }
     return stampPinned(
       { result: { ok: true, value, kvStep: done.kvStep }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
@@ -317,6 +326,12 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
   }
   if (op.act.act === 'setSharedLimit') {
     return stampPinned(applySetSharedLimit(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  if (op.act.act === 'pauseAll') {
+    return stampPinned(applyPauseAll(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  if (op.act.act === 'setNote') {
+    return stampPinned(applySetNote(values, op.act, op, writes), gate.writes, op.session.email)
   }
   throw new RangeError('bad admin later act')
 }
@@ -394,6 +409,18 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
     const act = op.act
     if (act.act === 'setOverride') keys.push(overrideKey(act.advocate.account), OVERRIDE_ACCOUNTS)
     else if (act.act === 'setSharedLimit') keys.push(...sharedLimitActKeys(act, op.nowMs))
+    else if (act.act === 'pauseAll') keys.push(PAUSE_KEY, PAUSE_BEFORE_KEY)
+    else if (act.act === 'setNote') {
+      // A malformed email is refused by the act (bad_request); the key list keeps its other keys and never throws.
+      if (typeof act.email === 'string' && act.email.length > 0) {
+        keys.push(noteKey(act.email))
+        // A note (not its removal) also reads the address's allow-list lock and latest completed change.
+        if (typeof act.text === 'string' && act.text !== '') {
+          const email = act.email.toLowerCase()
+          keys.push(adminAllowBusyKey(email), adminAllowLatestKey(email))
+        }
+      }
+    }
     else keys.push(ANNOUNCEMENT_KEY)
     // A second pass, once auditSeq is known: the row this act may write (to never overwrite a damaged row).
     if (first !== undefined) {

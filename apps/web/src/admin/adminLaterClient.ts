@@ -5,8 +5,9 @@ import { ERROR_STATUS } from '@arzi/core/api';
 import type { ErrorCode } from '@arzi/core/api';
 import { ADMIN_PREFIX } from '@arzi/core/apiAdmin';
 import type {
-  AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminRefusalsRequest,
-  AdminRefusalsResponse, AdminSetOverrideRequest, AdminSetOverrideResponse,
+  AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminPauseAllRequest,
+  AdminPauseAllResponse, AdminRefusalsRequest, AdminRefusalsResponse, AdminSetNoteRequest, AdminSetNoteResponse,
+  AdminSetOverrideRequest, AdminSetOverrideResponse,
 } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
 import type { AdminCall, AdminClientDeps } from '../contractAdmin';
@@ -91,5 +92,7 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     setOverride: (req: AdminSetOverrideRequest) => call<AdminSetOverrideResponse>('set-override', req),
     announce: (req: AdminAnnounceRequest) => call<AdminAnnounceResponse>('announce', req),
     setLimit: (req: AdminSetLimitRequest) => call<AdminSetLimitResponse>('set-limit', req),
+    pauseAll: (req: AdminPauseAllRequest) => call<AdminPauseAllResponse>('pause-all', req),
+    setNote: (req: AdminSetNoteRequest) => call<AdminSetNoteResponse>('set-note', req),
   };
 };

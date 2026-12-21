@@ -38,6 +38,11 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
       return;
     }
     const storeKey = addKey(clean);
+    // Refresh drops the kept ids in the shared store: a local ref whose id is no longer there is stale and is
+    // dropped too, so a later add for the same email starts a new change.
+    if (pendingRef.current !== null && pending.get(addKey(pendingRef.current.email)) !== pendingRef.current.id) {
+      pendingRef.current = null;
+    }
     const local = pendingRef.current;
     if ((local === null || local.email !== clean) && pending.get(storeKey) !== null) {
       // Decision (SF3, SOLC PR 46): this email has an id whose answer was lost; ask for a Refresh before a new one.

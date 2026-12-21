@@ -76,7 +76,9 @@ const ADMIN_PATHS: readonly AdminPath[] = [
   'nonce', 'overview', 'preview-bonus', 'give-bonus', 'pause', 'allow-add', 'allow-remove', 'audit', 'sign-out',
 ]
 /** The LATER paths (apiAdminLater.ts): v1's gate first, then routes/adminLater.ts. */
-export const LATER_PATHS: readonly AdminLaterPath[] = ['refusals', 'errors', 'set-override', 'announce', 'set-limit']
+export const LATER_PATHS: readonly AdminLaterPath[] = [
+  'refusals', 'errors', 'set-override', 'announce', 'set-limit', 'pause-all', 'set-note',
+]
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
