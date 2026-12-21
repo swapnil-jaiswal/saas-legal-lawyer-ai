@@ -105,6 +105,8 @@ export interface FilingSettings {
   onePerApplication: boolean
   /** The application the main document is filed with; absent means the draft default (Q15). */
   mainApplication?: string
+  /** Applications whose principal paper was added without any annexure naming them (paper-only packets). */
+  paperApplications?: readonly string[]
   bookmarks: boolean
   pageNumbers: boolean
   numberPlace: NumberPlace
@@ -198,6 +200,9 @@ export interface PlanRow {
 
 export interface MissingPart { annexureId: string; label: string; description: string }
 
+/** One ticked impugned order or decree of an appeal, with the application it is assigned to (MAIN_PART_KEY for the appeal). */
+export interface ImpugnedPlacement { annexureId: string; name: string; application: string }
+
 export interface FilingPlan {
   rows: readonly PlanRow[]
   /** Annexures of the matter that have no file, in list order. */
@@ -214,6 +219,8 @@ export interface FilingPlan {
    * are in unassigned), and the screen says why.
    */
   withoutPaper: readonly string[]
+  /** Ticked impugned orders of an appeal with the application each is assigned to; filled by planFiling for appeals. */
+  impugnedOrders?: readonly ImpugnedPlacement[]
   totalPages: number
   totalBytes: number
   settings: FilingSettings
@@ -223,7 +230,8 @@ export interface Bookmark { title: string; page: number }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The checks (pdfJoinChecks.ts). One entry per question asked, with the pages it is about, in joined page numbers.
-export type FilingCheckId = 'no_files' | 'missing_file' | 'unmatched_file' | 'no_principal_paper' | 'encrypted' | 'damaged'
+export type FilingCheckId = 'no_files' | 'missing_file' | 'unmatched_file' | 'no_principal_paper' | 'impugned_elsewhere'
+  | 'encrypted' | 'damaged'
   | 'over_limit' | 'too_large_for_device' | 'paper_unchecked' | 'paper_differs' | 'no_text' | 'text_unknown'
   | 'rotated' | 'signature_lost' | 'form_fields_lost'
 export type CheckStatus = 'pass' | 'warn' | 'block'

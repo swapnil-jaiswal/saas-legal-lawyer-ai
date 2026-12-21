@@ -6,9 +6,10 @@
 // absent check cannot be read as a yes, and a passing check that never ran would be a lie. A page whose text was
 // never read is never named as a page without text, and a page the plan does not hold is never named at all.
 import type {
-  CheckFilingFn, CheckStatus, DeviceClass, FilingCheck, FilingPlan, PaperMm, SafeTotalMbFn, SourceFacts,
+  CheckFilingFn, CheckStatus, DeviceClass, FilingCheck, FilingPlan, ImpugnedPlacement, PaperMm, SafeTotalMbFn,
+  SourceFacts,
 } from './pdfJoinFormat'
-import { PAPER_TOLERANCE_MM, SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from './pdfJoinFormat'
+import { MAIN_PART_KEY, PAPER_TOLERANCE_MM, PRINCIPAL_PAPER_PREFIX, SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from './pdfJoinFormat'
 import { applicationOfPlanRow } from './pdfJoinPlan'
 
 /** Decimal MB: 1 MB is 1 000 000 bytes, and the words on the screen say MB (decision 10). */
@@ -60,6 +61,25 @@ const referenceByApplication = (
     references.set(key, isMeasured(size) ? size : null)
   }
   return references
+}
+
+/**
+ * The ticked impugned orders of an appeal that are not in the appeal's own packet. The rule is one place, read by the
+ * pure check and the panel: only in one-PDF-per-application mode, because in a single PDF every annexure is in the
+ * same file. The appeal's own packet is the packet of the main paper (MAIN_PART_KEY when it is absent).
+ */
+export const impugnedElsewhereOf = (
+  ticked: readonly ImpugnedPlacement[],
+  mainApplication: string,
+  onePerApplication: boolean,
+): readonly ImpugnedPlacement[] =>
+  (onePerApplication ? ticked.filter((one) => one.application !== mainApplication) : [])
+
+const mainApplicationOfPlan = (plan: FilingPlan): string => {
+  const rows = Array.isArray(plan.rows) ? plan.rows : []
+  const main = rows.find((row) => row.kind === 'main' && !row.key.startsWith(PRINCIPAL_PAPER_PREFIX))
+    ?? rows.find((row) => row.key === MAIN_PART_KEY)
+  return main === undefined ? MAIN_PART_KEY : applicationOfPlanRow(main)
 }
 
 // The total, in decimal MB, this feature agrees to read on that device (decision 11). An unknown device is read as
@@ -209,6 +229,13 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
     for (const row of plan.rows) if (row.kind === 'main') withMain.add(applicationOfPlanRow(row))
     const annexureOnly = plan.rows.some((row) => row.kind === 'annexure' && !withMain.has(applicationOfPlanRow(row)))
     push('no_principal_paper', annexureOnly ? 'block' : 'pass')
+  }
+  // In one PDF per application the ticked impugned order or decree of an appeal must be in the appeal's own packet.
+  // The question is asked when the plan names a ticked order, and never in single-PDF mode.
+  const tickedImpugned = Array.isArray(plan.impugnedOrders) ? plan.impugnedOrders : []
+  if (splitByApplication && tickedImpugned.length > 0) {
+    const outside = impugnedElsewhereOf(tickedImpugned, mainApplicationOfPlan(plan), true)
+    push('impugned_elsewhere', outside.length > 0 ? 'block' : 'pass')
   }
   // A part the reader could not open blocks its own check, even when the plan holds it with no page at all: a locked
   // or torn file has no joined page to name, so the pages are empty and the block speaks for the whole filing.
