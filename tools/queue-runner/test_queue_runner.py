@@ -22,22 +22,28 @@ sys.path.insert(0, str(HERE))
 import queue_runner as qr  # noqa: E402
 
 IST = ZoneInfo("Asia/Kolkata")
-BRANCH = "l2/queue-state"
+BRANCH = "test/queue-state"
 
 
-def brief_text(piece, cwd, laptop=None, branch=None):
-    lines = [
-        "---",
-        f"piece: {piece}",
-        f"branch: {branch or ('l2/' + piece)}",
-        "provider: deepseek",
-        "model: deepseek-flash",
-        f"cwd: {cwd}",
-    ]
+def brief_text(piece, *args, laptop=None, branch=None, **overrides):
+    fields = {
+        "type": "implement",
+        "piece": piece,
+        "branch": branch or piece,
+        "base": "l2/next",
+        "workspace": "work",
+        "files": "src/a.ts",
+        "port": "4310",
+    }
     if laptop:
-        lines.append(f"laptop: {laptop}")
-    lines += ["---", "", f"Prompt for {piece}.", ""]
-    return "\n".join(lines)
+        fields["laptop"] = laptop
+    fields.update(overrides)
+    lines = ["---"]
+    for key, value in fields.items():
+        if value is not None:
+            lines.append(f"{key}: {value}")
+    lines.append("---")
+    return "\n".join(lines) + "\n"
 
 
 def git(cwd, *args, check=True):
@@ -132,6 +138,16 @@ class BaseCase(unittest.TestCase):
         )
         self.hermes.chmod(0o755)
         os.environ["FAKE_HERMES_LOG"] = str(self.hermes_log)
+        self.config_path = self.tmp / "runner-config.json"
+        self.config_path.write_text(json.dumps({
+            "provider": "deepseek",
+            "model": "deepseek-flash",
+            "yolo": False,
+            "allowed_roots": [str(self.tmp)],
+            "workspaces": {"work": str(self.tmp / "work")},
+            "port_min": 4000,
+            "port_max": 4999,
+        }), encoding="utf-8")
 
     def tearDown(self):
         qr.now_epoch, qr.cpu_percent, qr.mem_percent = self.orig
@@ -162,6 +178,7 @@ class BaseCase(unittest.TestCase):
             "--queue", str(base / "queue"),
             "--parallel", str(parallel),
             "--hermes-bin", str(self.hermes),
+            "--config", str(self.config_path),
             *extra,
         ]
         args = qr.parse_args(argv)
@@ -505,6 +522,7 @@ class RuleTests(BaseCase):
              "--queue", str(base / "queue"),
              "--laptop", "L1", "--shared-repo", str(bare),
              "--shared-branch", BRANCH,
+             "--config", str(self.config_path),
              "--parallel", "2", "--dry-run", "--once"],
             capture_output=True, text=True, env=env, timeout=30,
         )

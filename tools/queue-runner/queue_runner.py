@@ -74,6 +74,32 @@ POLL_S = 5.0
 STOP_TZ = "Asia/Kolkata"
 META_SUFFIX = ".meta.json"
 SHARED_CLONE_DIRNAME = ".queue-state"
+DEFAULT_CONFIG_NAME = "queue-runner.config.json"
+TEMPLATE_DIRNAME = "briefs"
+
+MAX_PIECE_LEN = 60
+MAX_BRANCH_LEN = 60
+MAX_BASE_LEN = 64
+MAX_FILE_PATH_LEN = 200
+MAX_FILES = 50
+MAX_ENTRY_BYTES = 16384
+MAX_REASON_FIELD_LEN = 32
+
+PIECE_TYPES = ("implement", "fix", "review", "test")
+ALLOWED_ENTRY_FIELDS = {
+    "type", "piece", "branch", "base", "workspace", "files", "port", "laptop",
+}
+FORBIDDEN_ENTRY_FIELDS = {
+    "provider", "model", "yolo", "prompt", "cwd", "env", "flags", "flag",
+    "args", "command", "cmd", "shell", "permissions", "approval",
+    "approval_mode", "dangerously_skip_permissions",
+}
+DEFAULT_BASE_PATTERN = r"^(main|l2/next|l2/[a-z0-9][a-z0-9-]{0,47})$"
+NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$")
+WORKSPACE_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,32}$")
+LAPTOP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+FILE_RE = re.compile(r"^[A-Za-z0-9._/@-]+$")
+SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.md$")
 
 
 # --------------------------------------------------------------------------- #
@@ -110,7 +136,7 @@ def read_json(path: Path, default):
 
 
 def parse_front_matter(text: str):
-    """Return (meta dict, body str). Minimal `key: value` YAML subset."""
+    """Permissive front matter reader for status files written by the runner."""
     meta = {}
     body = text
     lines = text.splitlines()
@@ -143,22 +169,357 @@ def load_brief(path: Path):
     return meta, body, text
 
 
-def valid_brief(meta: dict) -> str | None:
-    for key in ("piece", "branch", "provider", "model"):
-        if not str(meta.get(key, "")).strip():
-            return f"missing front-matter field: {key}"
-    return None
+def _safe_key(key: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "?", str(key))
+    return (cleaned or "field")[:MAX_REASON_FIELD_LEN]
+
+
+def _safe_name(name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", str(name))
+    return (cleaned or "entry")[:80]
+
+
+def _has_control(value: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+class ConfigError(Exception):
+    pass
+
+
+class Config:
+    """Local runner configuration. Queue entries never supply these values."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.error = None
+        self.provider = None
+        self.model = None
+        self.yolo = False
+        self.base_pattern = DEFAULT_BASE_PATTERN
+        self.port_min = 1024
+        self.port_max = 65535
+        self.allowed_roots = []
+        self.workspaces = {}
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            raw_text = self.path.read_text(encoding="utf-8")
+            if len(raw_text.encode("utf-8")) > MAX_ENTRY_BYTES:
+                raise ConfigError("config too large")
+            data = json.loads(raw_text)
+        except FileNotFoundError:
+            self.error = "config file not found"
+            return
+        except ConfigError as exc:
+            self.error = str(exc)
+            return
+        except Exception:
+            self.error = "config unreadable or invalid JSON"
+            return
+        if not isinstance(data, dict):
+            self.error = "config must be a JSON object"
+            return
+        try:
+            provider = data.get("provider")
+            model = data.get("model")
+            if not isinstance(provider, str) or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._/-]{0,63}", provider or ""
+            ):
+                raise ConfigError("invalid provider in config")
+            if not isinstance(model, str) or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._/-]{0,63}", model or ""
+            ):
+                raise ConfigError("invalid model in config")
+            self.provider = provider
+            self.model = model
+            yolo = data.get("yolo", False)
+            if not isinstance(yolo, bool):
+                raise ConfigError("yolo must be true or false")
+            self.yolo = yolo  # defaults to false; approvals stay on
+            pattern = data.get("base_pattern", DEFAULT_BASE_PATTERN)
+            if not isinstance(pattern, str) or len(pattern) > 200:
+                raise ConfigError("invalid base_pattern in config")
+            try:
+                re.compile(pattern)
+            except re.error:
+                raise ConfigError("invalid base_pattern in config")
+            self.base_pattern = pattern
+            pmin = data.get("port_min", 1024)
+            pmax = data.get("port_max", 65535)
+            if (not isinstance(pmin, int) or isinstance(pmin, bool)
+                    or not isinstance(pmax, int) or isinstance(pmax, bool)
+                    or not (1 <= pmin <= pmax <= 65535)):
+                raise ConfigError("invalid port range in config")
+            self.port_min, self.port_max = pmin, pmax
+        except ConfigError as exc:
+            self.error = str(exc)
+            return
+        cfg_dir = self.path.resolve().parent
+        roots = data.get("allowed_roots", [])
+        if not isinstance(roots, list):
+            roots = []
+        root_paths = []
+        for root in roots:
+            if not isinstance(root, str) or not root or _has_control(root):
+                continue
+            try:
+                p = Path(root).expanduser()
+                if not p.is_absolute():
+                    p = cfg_dir / p
+                real = p.resolve(strict=True)
+                if real.is_dir():
+                    root_paths.append(real)
+            except Exception:
+                continue
+        self.allowed_roots = root_paths
+        ws = data.get("workspaces", {})
+        if not isinstance(ws, dict):
+            ws = {}
+        for key, value in ws.items():
+            if not isinstance(key, str) or not WORKSPACE_KEY_RE.fullmatch(key):
+                continue
+            if not isinstance(value, str) or not value or _has_control(value):
+                self.workspaces[key] = {"valid": False, "error": "invalid path"}
+                continue
+            try:
+                p = Path(value).expanduser()
+                if not p.is_absolute():
+                    p = cfg_dir / p
+                if not p.exists():
+                    self.workspaces[key] = {
+                        "valid": False, "error": "folder does not exist"}
+                    continue
+                real = p.resolve(strict=True)
+                if not real.is_dir():
+                    self.workspaces[key] = {
+                        "valid": False, "error": "not a directory"}
+                    continue
+                if not any(real == r or r in real.parents for r in root_paths):
+                    self.workspaces[key] = {
+                        "valid": False, "error": "outside allow-list"}
+                    continue
+                self.workspaces[key] = {"valid": True, "path": str(real)}
+            except Exception:
+                self.workspaces[key] = {
+                    "valid": False, "error": "folder refused"}
+        return
+
+    def workspace(self, key: str):
+        return self.workspaces.get(key)
+
+
+def parse_entry_text(text: str):
+    """Strictly parse an untrusted queue entry. Returns (meta, reason)."""
+    if len(text.encode("utf-8", errors="replace")) > MAX_ENTRY_BYTES:
+        return None, "entry too large"
+    if _has_control(text.replace("\n", "").replace("\t", "")):
+        # Control characters in values are checked per field too; keep parser simple.
+        pass
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None, "missing front matter start"
+    end = None
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            end = i
+            break
+    if end is None:
+        return None, "missing front matter end"
+    meta = {}
+    for raw_line in lines[1:end]:
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if ":" not in line:
+            return None, "malformed front matter line"
+        key, val = line.split(":", 1)
+        key = key.strip()
+        val = val.strip()
+        if not key or _has_control(key) or len(key) > MAX_REASON_FIELD_LEN:
+            return None, "invalid field name"
+        if key in meta:
+            return None, f"duplicate field {_safe_key(key)}"
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        meta[key] = val
+    body = "\n".join(lines[end + 1:]).strip()
+    if body:
+        return None, "free-form body not allowed"
+    return meta, None
+
+
+def _valid_file_path(value: str) -> bool:
+    if not value or len(value) > MAX_FILE_PATH_LEN:
+        return False
+    if _has_control(value) or "\n" in value or "\r" in value:
+        return False
+    if value.startswith(("/", "-", "~", "\\")):
+        return False
+    if "\\" in value or ".." in value:
+        return False
+    if not FILE_RE.fullmatch(value):
+        return False
+    parts = value.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    return True
+
+
+def validate_entry(meta: dict, config: Config | None) -> tuple[dict | None, str | None]:
+    if config is None or config.error:
+        return None, "config unavailable"
+    for key in meta:
+        if key in ALLOWED_ENTRY_FIELDS:
+            continue
+        low = key.lower()
+        if low in FORBIDDEN_ENTRY_FIELDS or low.startswith("--") or low.startswith("-"):
+            return None, f"forbidden field {_safe_key(key)}"
+        return None, f"unknown field {_safe_key(key)}"
+    for key in ("type", "piece", "branch", "base", "workspace"):
+        if key not in meta or not str(meta.get(key, "")).strip():
+            return None, f"missing field {key}"
+    etype = str(meta["type"])
+    if len(etype) > 32:
+        return None, "field too long: type"
+    if etype not in PIECE_TYPES:
+        return None, "unknown piece type"
+    tpath = Path(__file__).resolve().parent / TEMPLATE_DIRNAME / f"{etype}.md"
+    try:
+        template = tpath.read_text(encoding="utf-8")
+    except Exception:
+        return None, "brief template missing"
+    if not template.strip():
+        return None, "brief template empty"
+
+    piece = str(meta["piece"])
+    if len(piece) > MAX_PIECE_LEN:
+        return None, "field too long: piece"
+    if not NAME_RE.fullmatch(piece):
+        return None, "invalid piece"
+    branch_name = str(meta["branch"])
+    if len(branch_name) > MAX_BRANCH_LEN:
+        return None, "field too long: branch"
+    if not NAME_RE.fullmatch(branch_name):
+        return None, "invalid branch"
+    branch = f"l2/{branch_name}"
+
+    base = str(meta["base"])
+    if len(base) > MAX_BASE_LEN:
+        return None, "field too long: base"
+    if _has_control(base) or not re.fullmatch(config.base_pattern, base):
+        return None, "base not allowed"
+    if base.startswith("-") or ".." in base:
+        return None, "base not allowed"
+
+    workspace = str(meta["workspace"])
+    if len(workspace) > 33:
+        return None, "field too long: workspace"
+    if not WORKSPACE_KEY_RE.fullmatch(workspace):
+        return None, "invalid workspace"
+    ws = config.workspace(workspace)
+    if ws is None:
+        return None, "unknown workspace"
+    if not ws.get("valid"):
+        return None, f"workspace refused: {ws.get('error', 'invalid')}"
+
+    files = []
+    if "files" in meta:
+        raw_files = str(meta["files"])
+        if len(raw_files) > MAX_FILE_PATH_LEN * MAX_FILES:
+            return None, "field too long: files"
+        if raw_files.strip():
+            for item in raw_files.split(","):
+                path = item.strip()
+                if len(path) > MAX_FILE_PATH_LEN:
+                    return None, "field too long: files"
+                if not _valid_file_path(path):
+                    return None, "invalid file path"
+                files.append(path)
+        if len(files) > MAX_FILES:
+            return None, "too many files"
+
+    port = None
+    if "port" in meta:
+        raw_port = str(meta["port"])
+        if len(raw_port) > 5:
+            return None, "field too long: port"
+        if not re.fullmatch(r"[0-9]{1,5}", raw_port):
+            return None, "invalid port"
+        port = int(raw_port)
+        if port < config.port_min or port > config.port_max:
+            return None, "port out of range"
+
+    laptop = ""
+    if "laptop" in meta:
+        laptop = str(meta["laptop"])
+        if len(laptop) > 32:
+            return None, "field too long: laptop"
+        if not LAPTOP_RE.fullmatch(laptop):
+            return None, "invalid laptop"
+
+    validated = {
+        "type": etype,
+        "piece": piece,
+        "branch": branch,
+        "base": base,
+        "workspace": workspace,
+        "workspace_path": ws["path"],
+        "files": files,
+        "port": port,
+        "laptop": laptop,
+        "template": template,
+    }
+    return validated, None
+
+
+def parse_and_validate(text: str, config: Config | None) -> dict:
+    meta, err = parse_entry_text(text)
+    if err:
+        return {"meta": {}, "validated": None, "invalid": err, "raw": text}
+    validated, err = validate_entry(meta, config)
+    if err:
+        return {"meta": {}, "validated": None, "invalid": err, "raw": text}
+    clean_meta = {
+        "type": validated["type"],
+        "piece": validated["piece"],
+        "branch": validated["branch"],
+        "base": validated["base"],
+        "workspace": validated["workspace"],
+        "files": ", ".join(validated["files"]),
+        "port": "" if validated["port"] is None else str(validated["port"]),
+        "laptop": validated["laptop"],
+    }
+    return {"meta": clean_meta, "validated": validated, "invalid": None,
+            "raw": text}
 
 
 def piece_slug(piece: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", piece.strip()).strip("-") or "piece"
 
 
-def brief_prompt(meta: dict, body: str, raw: str) -> str:
-    text = body.strip() if body.strip() else raw.strip()
-    return (
-        f"PIECE={meta.get('piece')} BRANCH={meta.get('branch')}\n\n{text}"
-    )
+def render_brief_prompt(validated: dict) -> str:
+    fields = {
+        "piece": validated["piece"],
+        "branch": validated["branch"],
+        "base": validated["base"],
+        "workspace": validated["workspace"],
+        "workspace_path": validated["workspace_path"],
+        "files": ", ".join(validated["files"]),
+        "port": "" if validated["port"] is None else str(validated["port"]),
+        "laptop": validated.get("laptop", ""),
+        "type": validated["type"],
+    }
+
+    def sub(match):
+        key = match.group(1)
+        if key not in fields:
+            return match.group(0)
+        return json.dumps(fields[key])
+
+    return re.sub(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}", sub,
+                  validated["template"])
 
 
 # --------------------------------------------------------------------------- #
@@ -326,19 +687,27 @@ def parse_stop_at(value: str | None):
     return dtime(hh, mm)
 
 
-def now_in_stop_tz():
+def stop_zone():
     if ZoneInfo is not None:
         try:
-            return datetime.fromtimestamp(now_epoch(), ZoneInfo(STOP_TZ))
+            return ZoneInfo(STOP_TZ)
         except Exception:
             pass
-    return datetime.fromtimestamp(now_epoch(), timezone.utc)
+    return timezone.utc
+
+
+def now_in_stop_tz():
+    return datetime.fromtimestamp(now_epoch(), stop_zone())
 
 
 def in_allowed_window(start_after, stop_at, now: datetime) -> bool:
     """True when `now` is inside the daily HH:MM window in Asia/Kolkata."""
     if start_after is None and stop_at is None:
         return True
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=stop_zone())
+    else:
+        now = now.astimezone(stop_zone())
     cur = (now.hour, now.minute)
     sa = (start_after.hour, start_after.minute) if start_after else None
     st = (stop_at.hour, stop_at.minute) if stop_at else None
@@ -381,9 +750,16 @@ def normalize_repo_path(repo: str) -> str:
 class SharedRepo:
     """Git-backed shared queue list + claims. Never force-pushes."""
 
-    def __init__(self, repo: str, branch: str, clone_dir: Path | None = None):
+    def __init__(self, repo: str, branch: str, clone_dir: Path | None = None,
+                 config: Config | None = None):
+        self._arg_error = None
+        if str(repo).startswith("-"):
+            self._arg_error = "refusing repo starting with '-'"
+        elif str(branch).startswith("-"):
+            self._arg_error = "refusing branch starting with '-'"
         self.repo = normalize_repo_path(repo)
         self.branch = branch
+        self.config = config
         self._temporary = clone_dir is None
         if clone_dir is None:
             self._temp_root = Path(tempfile.mkdtemp(prefix="qr-shared-"))
@@ -392,6 +768,11 @@ class SharedRepo:
             self._temp_root = None
             self.clone_dir = Path(clone_dir)
         self.last_error = ""
+
+    @staticmethod
+    def _refuse_dash(value: str, what: str) -> None:
+        if str(value).startswith("-"):
+            raise SharedError(f"refusing {what} starting with '-'")
 
     def cleanup(self) -> None:
         if self._temporary:
@@ -407,9 +788,11 @@ class SharedRepo:
         env["GIT_COMMITTER_EMAIL"] = "queue-runner@localhost"
         run_cwd = str(cwd) if cwd is not None and Path(cwd).exists() else None
         try:
+            if " -- " not in f" {' '.join(str(a) for a in args)} ":
+                raise SharedError("internal error: git call without --")
             proc = subprocess.run(
                 ["git", *args], cwd=run_cwd, capture_output=True, text=True,
-                env=env, timeout=timeout,
+                env=env, timeout=timeout, shell=False,
             )
         except Exception as exc:
             self.last_error = str(exc)
@@ -424,8 +807,18 @@ class SharedRepo:
 
     def reachable(self) -> bool:
         parent = self.clone_dir.parent
+        if self._arg_error:
+            self.last_error = self._arg_error
+            return False
+        try:
+            self._refuse_dash(self.repo, "repo")
+            self._refuse_dash(self.branch, "branch")
+        except SharedError as exc:
+            self.last_error = str(exc)
+            return False
         p = self._git(
-            ["ls-remote", "--heads", self.repo, f"refs/heads/{self.branch}"],
+            ["ls-remote", "--heads", "--", self.repo,
+             f"refs/heads/{self.branch}"],
             cwd=parent if parent.exists() else None,
         )
         if p.returncode != 0:
@@ -439,33 +832,39 @@ class SharedRepo:
     def sync(self) -> bool:
         """Fetch the shared branch into the local clone. False if unreachable."""
         try:
+            if self._arg_error:
+                self.last_error = self._arg_error
+                return False
+            self._refuse_dash(self.repo, "repo")
+            self._refuse_dash(self.branch, "branch")
             if not (self.clone_dir / ".git").exists():
                 if not self.reachable():
                     return False
                 self.clone_dir.mkdir(parents=True, exist_ok=True)
-                self._git(["init", "-q"], cwd=self.clone_dir, check=True)
+                self._git(["init", "-q", "--"], cwd=self.clone_dir, check=True)
                 self._git(
-                    ["remote", "add", "origin", self.repo],
+                    ["remote", "add", "--", "origin", self.repo],
                     cwd=self.clone_dir, check=True,
                 )
             p = self._git(
-                ["fetch", "-q", "origin", f"refs/heads/{self.branch}"],
+                ["fetch", "-q", "--", "origin", f"refs/heads/{self.branch}"],
                 cwd=self.clone_dir,
             )
             if p.returncode != 0:
                 self.last_error = (p.stderr or p.stdout or "fetch failed").strip()
                 return False
             self._git(
-                ["checkout", "-q", "-B", self.branch, "FETCH_HEAD"],
+                ["checkout", "-q", "-B", self.branch, "FETCH_HEAD", "--"],
                 cwd=self.clone_dir, check=True,
             )
             self._git(
-                ["reset", "-q", "--hard", "FETCH_HEAD"],
+                ["reset", "-q", "--hard", "FETCH_HEAD", "--"],
                 cwd=self.clone_dir, check=True,
             )
-            self._git(["clean", "-fdq"], cwd=self.clone_dir)
-            self._git(["config", "user.name", "queue-runner"], cwd=self.clone_dir)
-            self._git(["config", "user.email", "queue-runner@localhost"],
+            self._git(["clean", "-fdq", "--"], cwd=self.clone_dir)
+            self._git(["config", "--", "user.name", "queue-runner"],
+                      cwd=self.clone_dir)
+            self._git(["config", "--", "user.email", "queue-runner@localhost"],
                       cwd=self.clone_dir)
             return True
         except Exception as exc:
@@ -489,25 +888,35 @@ class SharedRepo:
         briefs = []
         qdir = self.clone_dir / "queue"
         for path in sorted(qdir.glob("*.md")):
-            try:
-                meta, body, raw = load_brief(path)
-            except Exception as exc:
+            name = path.name
+            if not SAFE_NAME_RE.fullmatch(name):
                 briefs.append({
-                    "path": path, "name": path.name, "meta": {}, "body": "",
-                    "raw": "", "invalid": f"unreadable: {exc}", "shared": True,
+                    "path": path, "name": _safe_name(name), "meta": {},
+                    "validated": None, "raw": "", "shared": True,
+                    "invalid": "invalid entry filename",
                 })
                 continue
-            err = valid_brief(meta)
+            try:
+                text = path.read_text(encoding="utf-8")
+            except Exception:
+                briefs.append({
+                    "path": path, "name": name, "meta": {},
+                    "validated": None, "raw": "", "shared": True,
+                    "invalid": "unreadable entry",
+                })
+                continue
+            parsed = parse_and_validate(text, self.config)
             briefs.append({
-                "path": path, "name": path.name, "meta": meta, "body": body,
-                "raw": raw, "invalid": err, "shared": True,
+                "path": path, "name": name, "meta": parsed["meta"],
+                "validated": parsed["validated"], "raw": parsed["raw"],
+                "invalid": parsed["invalid"], "shared": True,
             })
         return {"claims": claims, "briefs": briefs}, None
 
     def _push(self) -> subprocess.CompletedProcess:
         # No '+' and no --force: a rejected push is handled by refetch/retry.
         return self._git(
-            ["push", "-q", "origin", f"HEAD:refs/heads/{self.branch}"],
+            ["push", "-q", "--", "origin", f"HEAD:refs/heads/{self.branch}"],
             cwd=self.clone_dir,
         )
 
@@ -530,9 +939,9 @@ class SharedRepo:
                 "brief": brief_name,
             }
             self._write_claims(claims)
-            self._git(["add", "claims.json"], cwd=self.clone_dir, check=True)
+            self._git(["add", "--", "claims.json"], cwd=self.clone_dir, check=True)
             c = self._git(
-                ["commit", "-q", "-m", f"claim {piece} by {laptop}"],
+                ["commit", "-q", "-m", f"claim {piece} by {laptop}", "--"],
                 cwd=self.clone_dir,
             )
             if c.returncode != 0:
@@ -545,6 +954,32 @@ class SharedRepo:
             if attempt < attempts - 1:
                 time.sleep(random.uniform(0.15, 0.45))
         return False, f"push rejected: {last_reason}"
+
+    def release_piece(self, piece: str, laptop: str, attempts: int = 5) -> bool:
+        """Release our claim with a normal non-force commit and push."""
+        for attempt in range(attempts):
+            if not self.sync():
+                return False
+            claims = self._load_claims()
+            entry = claims.get(piece)
+            if entry is None:
+                return True
+            if isinstance(entry, dict) and entry.get("laptop") not in (None, laptop):
+                return False
+            claims.pop(piece, None)
+            self._write_claims(claims)
+            self._git(["add", "--", "claims.json"], cwd=self.clone_dir, check=True)
+            c = self._git(
+                ["commit", "-q", "-m", f"release {piece} by {laptop}", "--"],
+                cwd=self.clone_dir,
+            )
+            if c.returncode == 0:
+                p = self._push()
+                if p.returncode == 0:
+                    return True
+            if attempt < attempts - 1:
+                time.sleep(random.uniform(0.15, 0.45))
+        return False
 
     def finish_piece(self, piece: str, laptop: str, status: str, returncode,
                      attempts: int = 5) -> bool:
@@ -563,9 +998,9 @@ class SharedRepo:
             entry["finished_at"] = now_iso()
             entry["returncode"] = returncode
             self._write_claims(claims)
-            self._git(["add", "claims.json"], cwd=self.clone_dir, check=True)
+            self._git(["add", "--", "claims.json"], cwd=self.clone_dir, check=True)
             c = self._git(
-                ["commit", "-q", "-m", f"{status} {piece} by {laptop}"],
+                ["commit", "-q", "-m", f"{status} {piece} by {laptop}", "--"],
                 cwd=self.clone_dir,
             )
             if c.returncode == 0:
@@ -606,10 +1041,18 @@ class Runner:
             or DEFAULT_SHARED_BRANCH
         )
         self.shared = None
+        config_path = (
+            getattr(args, "config", None)
+            or os.environ.get("QUEUE_RUNNER_CONFIG")
+            or str(Path(__file__).resolve().parent / DEFAULT_CONFIG_NAME)
+        )
+        self.config = Config(Path(config_path))
+        self.config_error = self.config.error
         if self.shared_repo_arg:
             clone_dir = None if self.dry_run else self.base / SHARED_CLONE_DIRNAME
             self.shared = SharedRepo(
-                self.shared_repo_arg, self.shared_branch, clone_dir=clone_dir
+                self.shared_repo_arg, self.shared_branch, clone_dir=clone_dir,
+                config=self.config,
             )
         if not self.dry_run:
             self.queue_dir.mkdir(parents=True, exist_ok=True)
@@ -631,6 +1074,9 @@ class Runner:
         self._shared_briefs = []
         self._shared_claims = {}
         self.shared_error = None
+        self.stop_requested = False
+        self._rejected_logged = set()
+        self.rejected_state_file = self.base / "rejected.json"
         self._last_backlog_state = None
         self._backlog_status = {
             "backlog_short": False,
@@ -647,20 +1093,57 @@ class Runner:
             return list(self._shared_briefs)
         briefs = []
         for path in sorted(self.queue_dir.glob("*.md")):
-            try:
-                meta, body, raw = load_brief(path)
-            except Exception as exc:
+            name = path.name
+            if not SAFE_NAME_RE.fullmatch(name):
                 briefs.append({
-                    "path": path, "name": path.name, "meta": {}, "body": "",
-                    "raw": "", "invalid": f"unreadable: {exc}",
+                    "path": path, "name": _safe_name(name), "meta": {},
+                    "validated": None, "raw": "", "invalid": "invalid entry filename",
                 })
                 continue
-            err = valid_brief(meta)
+            try:
+                text = path.read_text(encoding="utf-8")
+            except Exception:
+                briefs.append({
+                    "path": path, "name": name, "meta": {},
+                    "validated": None, "raw": "", "invalid": "unreadable entry",
+                })
+                continue
+            parsed = parse_and_validate(text, self.config)
             briefs.append({
-                "path": path, "name": path.name, "meta": meta, "body": body,
-                "raw": raw, "invalid": err,
+                "path": path, "name": name, "meta": parsed["meta"],
+                "validated": parsed["validated"], "raw": parsed["raw"],
+                "invalid": parsed["invalid"],
             })
         return briefs
+
+    def log_rejections(self, briefs):
+        if self.config_error:
+            marker = f"config:{self.config_error}"
+            if marker not in self._rejected_logged:
+                self._rejected_logged.add(marker)
+                print(f"[queue-runner] config error: {self.config_error}; "
+                      "no entries accepted")
+            return
+        if not self.dry_run:
+            doc = read_json(self.rejected_state_file, {})
+            if isinstance(doc, dict) and isinstance(doc.get("seen"), dict):
+                self._rejected_logged.update(doc["seen"].keys())
+        changed = False
+        for b in briefs:
+            if not b.get("invalid"):
+                continue
+            key = _safe_name(b.get("name") or Path(b["path"]).name)
+            reason = str(b["invalid"])
+            marker = f"{key}:{reason}"
+            if marker in self._rejected_logged:
+                continue
+            self._rejected_logged.add(marker)
+            changed = True
+            print(f"[queue-runner] rejected {key}: {reason}")
+        if changed and not self.dry_run:
+            seen = {k: True for k in sorted(self._rejected_logged)
+                    if not k.startswith("config:")}
+            atomic_write_json(self.rejected_state_file, {"seen": seen})
 
     def refresh_shared(self):
         if self.shared is None:
@@ -781,22 +1264,75 @@ class Runner:
 
     # ---- spawn / reap --------------------------------------------------- #
 
+    def launch_guard(self):
+        if self.stop_requested:
+            return False, "stop requested"
+        if not window_allows_now(self.start_after, self.stop_at):
+            return False, "outside start/stop window"
+        cpu, mem = self.sample_resources()
+        if not (cpu < CPU_MAX_PCT and mem < MEM_MAX_PCT):
+            return False, "resource limits exceeded"
+        return True, None
+
+    def _release_after_abort(self, piece: str):
+        if self.shared is not None:
+            self.shared.release_piece(piece, self.laptop)
+            self._shared_claims.pop(piece, None)
+        release_claim(self.base, piece)
+
+    def _fresh_shared_brief(self, brief_name: str):
+        if not SAFE_NAME_RE.fullmatch(brief_name):
+            return {"name": _safe_name(brief_name), "invalid": "invalid entry filename",
+                    "validated": None, "raw": ""}
+        path = self.shared.clone_dir / "queue" / brief_name
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception:
+            return {"name": brief_name, "path": path,
+                    "invalid": "entry missing after claim",
+                    "validated": None, "raw": ""}
+        parsed = parse_and_validate(text, self.config)
+        return {"name": brief_name, "path": path, "meta": parsed["meta"],
+                "validated": parsed["validated"], "raw": parsed["raw"],
+                "invalid": parsed["invalid"], "shared": True}
+
+    def _fresh_local_brief(self, path: Path):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception:
+            return {"name": path.name, "path": path,
+                    "invalid": "entry unreadable after claim",
+                    "validated": None, "raw": ""}
+        parsed = parse_and_validate(text, self.config)
+        return {"name": path.name, "path": path, "meta": parsed["meta"],
+                "validated": parsed["validated"], "raw": parsed["raw"],
+                "invalid": parsed["invalid"]}
+
     def make_cmd(self, brief):
-        meta = brief["meta"]
-        cwd = str(Path(meta.get("cwd") or os.getcwd()).expanduser())
-        prompt = brief_prompt(meta, brief["body"], brief["raw"])
+        validated = brief.get("validated")
+        if not validated or self.config.error:
+            raise ValueError("brief has not been validated")
+        cwd = validated["workspace_path"]
+        prompt = render_brief_prompt(validated)
         cmd = [self.hermes_bin, "--in", cwd]
-        cmd += ["-m", meta["model"]]
-        cmd += ["--provider", meta["provider"]]
-        cmd += ["--yolo"]
+        cmd += ["-m", self.config.model]
+        cmd += ["--provider", self.config.provider]
+        if self.config.yolo:
+            cmd += ["--yolo"]
         cmd += ["-z", prompt]
         return cmd, cwd, prompt
 
     def start_brief(self, brief):
-        meta = brief["meta"]
-        piece = str(meta["piece"]).strip()
+        if not brief.get("validated"):
+            return None
+        validated0 = brief["validated"]
+        piece = validated0["piece"]
         path: Path = brief["path"]
         slug = piece_slug(piece)
+        ok, why = self.launch_guard()
+        if not ok:
+            print(f"[queue-runner] not claiming {piece}: {why}")
+            return None
         if self.shared is not None:
             ok, reason = self.shared.claim_piece(
                 piece, path.name, self.laptop, self.host
@@ -814,11 +1350,33 @@ class Runner:
                     "piece": piece, "laptop": self.laptop, "status": "claimed",
                     "claimed_at": now_iso(),
                 }
+            fresh = self._fresh_shared_brief(path.name)
         else:
             if not try_claim(
                 self.base, piece, path.name, self.laptop, self.host
             ):
                 return None
+            fresh = self._fresh_local_brief(path)
+
+        # Validate again after claim: the branch may have changed since scan.
+        if not fresh.get("validated") or fresh.get("invalid"):
+            reason = fresh.get("invalid") or "entry changed after claim"
+            print(f"[queue-runner] rejected {_safe_name(path.name)} after claim: "
+                  f"{reason}; releasing claim")
+            self._release_after_abort(piece)
+            return None
+        if fresh["validated"]["piece"] != piece:
+            print(f"[queue-runner] rejected {_safe_name(path.name)} after claim: "
+                  "entry changed piece; releasing claim")
+            self._release_after_abort(piece)
+            return None
+        validated = fresh["validated"]
+        raw = fresh["raw"]
+        ok, why = self.launch_guard()
+        if not ok:
+            print(f"[queue-runner] not launching {piece}: {why}; releasing claim")
+            self._release_after_abort(piece)
+            return None
 
         # Never overwrite an existing running brief name.
         running_brief = self.running_dir / path.name
@@ -827,11 +1385,13 @@ class Runner:
         log_path = self.running_dir / (running_brief.stem + ".log")
         meta_path = self.running_dir / (running_brief.stem + META_SUFFIX)
         try:
-            if brief.get("shared"):
-                running_brief.parent.mkdir(parents=True, exist_ok=True)
-                running_brief.write_text(brief["raw"], encoding="utf-8")
-            else:
-                os.replace(path, running_brief)
+            running_brief.parent.mkdir(parents=True, exist_ok=True)
+            running_brief.write_text(raw, encoding="utf-8")
+            if not brief.get("shared"):
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
         except Exception as exc:
             if self.shared is not None:
                 self.shared.finish_piece(piece, self.laptop, "failed", None)
@@ -840,7 +1400,22 @@ class Runner:
             print(f"[queue-runner] could not move {path}: {exc}", file=sys.stderr)
             return None
 
-        cmd, cwd, prompt = self.make_cmd(brief)
+        cmd, cwd, prompt = self.make_cmd({"validated": validated, "raw": raw})
+        # Final guard immediately before launch, after every slow step.
+        ok, why = self.launch_guard()
+        if not ok:
+            print(f"[queue-runner] not launching {piece}: {why}; releasing claim")
+            try:
+                running_brief.unlink()
+            except Exception:
+                pass
+            if not brief.get("shared"):
+                try:
+                    path.write_text(raw, encoding="utf-8")
+                except Exception:
+                    pass
+            self._release_after_abort(piece)
+            return None
         env = os.environ.copy()
         env["PWD"] = cwd
         env["TERMINAL_CWD"] = cwd
@@ -860,6 +1435,7 @@ class Runner:
                 stdout=log_fh,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
+                shell=False,
             )
         except Exception as exc:
             log_fh.write(f"failed to start hermes: {exc}\n".encode())
@@ -885,7 +1461,8 @@ class Runner:
         started_at = now_iso()
         rec = {
             "piece": piece,
-            "branch": meta.get("branch"),
+            "branch": validated["branch"],
+            "type": validated["type"],
             "file": running_brief.name,
             "log": log_path.name,
             "pid": proc.pid,
@@ -1081,8 +1658,11 @@ class Runner:
         if shared_ok:
             briefs = self.scan_queue()
             claims = self.current_claims()
+            self.log_rejections(briefs)
         else:
             briefs, claims = [], {}
+        # The clock may have crossed STOP_AT/START_AFTER during the slow fetch.
+        window_ok = window_allows_now(self.start_after, self.stop_at)
 
         self.update_backlog(briefs, claims)
         candidates = self.eligible_candidates(briefs, claims) if shared_ok else []
@@ -1109,14 +1689,15 @@ class Runner:
                 )
                 print(
                     f"[dry-run] would start piece={piece} branch={meta.get('branch')} "
-                    f"brief={b.get('name', b['path'].name)} provider={meta.get('provider')} "
-                    f"model={meta.get('model')} cwd={cwd}"
+                    f"brief={b.get('name', b['path'].name)} "
+                    f"provider={self.config.provider} "
+                    f"model={self.config.model} cwd={cwd}"
                 )
-                print(f"[dry-run]   cmd: {' '.join(cmd[:8])} -z <prompt>")
+                print(f"[dry-run]   cmd: {' '.join(cmd[:-2])} -z <prompt>")
                 started.append({
                     "piece": piece,
                     "file": b.get("name", b["path"].name),
-                    "cmd": cmd[:8] + ["-z", "<prompt>"],
+                    "cmd": cmd[:-2] + ["-z", "<prompt>"],
                 })
             if not picks:
                 print("[dry-run] would start nothing")
@@ -1128,6 +1709,8 @@ class Runner:
 
         if not shared_ok:
             pass
+        elif self.stop_requested:
+            print("[queue-runner] stop requested; not starting new tasks")
         elif not window_ok:
             if self.start_after is not None:
                 sa = self.start_after.strftime("%H:%M")
@@ -1192,6 +1775,7 @@ class Runner:
 
             def handle_signal(signum, frame):
                 stopping["flag"] = True
+                self.stop_requested = True
                 print(f"[queue-runner] signal {signum}; finishing tracked tasks then exiting")
 
             signal.signal(signal.SIGINT, handle_signal)
@@ -1281,6 +1865,12 @@ def parse_args(argv=None):
         "--hermes-bin",
         default=os.environ.get("HERMES_BIN"),
         help="path to hermes CLI (default: which hermes)",
+    )
+    p.add_argument(
+        "--config",
+        default=os.environ.get("QUEUE_RUNNER_CONFIG"),
+        help=("local runner config JSON "
+              f"(default: {DEFAULT_CONFIG_NAME} beside queue_runner.py)"),
     )
     return p.parse_args(argv)
 

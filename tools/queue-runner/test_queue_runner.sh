@@ -10,24 +10,33 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/queue" "$TMP/work"
+cat > "$TMP/runner-config.json" <<EOF
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "yolo": false,
+  "allowed_roots": ["$TMP"],
+  "workspaces": {"work": "$TMP/work"},
+  "port_min": 4000,
+  "port_max": 4999
+}
+EOF
 for i in 1 2 3; do
   cat > "$TMP/queue/dummy-$i.md" <<EOF
 ---
+type: implement
 piece: dummy-piece-$i
-branch: l2/dummy-$i
-provider: deepseek
-model: deepseek-flash
-cwd: $TMP/work
+branch: dummy-$i
+base: l2/next
+workspace: work
+files: src/a.ts
+port: 4310
 ---
-
-# Dummy brief $i
-
-Do nothing; this is a dry-run test brief.
 EOF
 done
 
 echo "=== dry-run output ==="
-OUT="$(python3 "$RUNNER" --queue "$TMP/queue" --parallel 3 --dry-run --once)"
+OUT="$(python3 "$RUNNER" --queue "$TMP/queue" --config "$TMP/runner-config.json" --parallel 3 --dry-run --once)"
 echo "$OUT"
 
 # Output must list all 3 briefs as would-start.
@@ -76,3 +85,4 @@ echo "PASS: dry-run --once on 3 dummy briefs"
 
 echo "=== python unittest suite ==="
 python3 "$HERE/test_queue_runner.py"
+python3 "$HERE/test_queue_runner_safety.py"

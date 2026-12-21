@@ -1,0 +1,14 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "yolo": false,
+  "allowed_roots": [
+    "~/projects"
+  ],
+  "workspaces": {
+    "arzi": "~/projects/arzi"
+  },
+  "base_pattern": "^(main|l2/next|l2/[a-z0-9][a-z0-9-]{0,47})$",
+  "port_min": 4000,
+  "port_max": 4999
+}
