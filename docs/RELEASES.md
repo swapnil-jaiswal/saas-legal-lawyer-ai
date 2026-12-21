@@ -212,9 +212,9 @@ an issue for the cause.
   - New documents for the Lucknow Bench default to Legal-size paper. Existing drafts keep the size they already have. Delhi drafts stay on A4.
   - A warning is shown where a translation is needed, naming a certified translator in English and Hindi.
   - The privacy note is optional and no longer holds up any work.
-  - The judgment summary opens with the ratio for the advocate's point, and the advocate can give the case focus.
+  - The judgment summary opens with the ratio for the advocate's point. The advocate can give the case focus.
   - The selected title is printed as the application heading and in its index entry.
-  - The advocate's own registry-defect list can be edited in Settings, and it is kept in backups.
+  - The advocate's own registry-defect list can be edited in Settings. It is kept in backups.
   - The order of law reports can be chosen in Settings.
 
   Citations
