@@ -8,6 +8,7 @@ import type { CourtTemplateV1 } from './courtFormat';
 import { paragraphLabels } from './paragraphLabels';
 import { revisionInForce } from './sections';
 import { asRead, asciiDigits } from './printedTexts';
+import { hasVisibleText } from './visibleText';
 
 const PRELIMINARY = 'preliminary_submissions';
 const PARA_WISE = 'para_wise_reply';
@@ -18,10 +19,11 @@ const PARA_WISE_TITLE = 'Para-wise reply to the writ petition';
 const KEYWORD = /(?:paragraphs?|paras?\.?|पैराग्राफ|पैरा(?:-?वार)?|अनुच्छेद)(?![a-z])/gi;
 const NUMBER_AT = /^(\d{1,9})(?!\d)/;
 const RANGE_SEP = /^\s*(?:to|से|–|—|-)\s*/i;
-const LIST_SEP = /^\s*(?:,|;|and|&|और)\s*/i;
+const LIST_SEP = /^\s*(?:,\s*(?:(?:and|&|और)\s+)?|;|and|&|और)\s*/i;
 const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक)?\s*/i;
-// A number of an Act, rule, order, section or annexure is not a paragraph number of this document.
-const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}\b)?(?:act|code|rules?|orders?|sections?|articles?|schedule|annexures?)\b/i;
+// A number of an Act, rule, order, section, annexure or another pleading is not a paragraph number of this document.
+const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}?\s+)?(?:act|code|rules?|orders?|sections?|articles?|schedule|annexures?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|judgments?|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय)(?![a-z])/i;
+const OTHER_DOCUMENT_BEFORE = /(?:\b(?:writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|orders?|judgments?)\b|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
 const DATE_THING = /^\s*(?:dated|on|w\.e\.f\.?|अंकित|दिनांक)\b/i;
 const PRELIMINARY_AFTER = /^\s*(?:of|in|from)\s+(?:the\s+)?(?:preliminary\s+submissions?|प्रारंभिक\s+(?:बातें|प्रस्तुतियाँ|प्रस्तुति))\b/i;
 const PARAWISE_AFTER = /^\s*(?:of|in|from)\s+(?:the\s+)?(?:para[\s-]?wise(?:\s+reply)?|parawise\s+reply|reply|पैरा[\s-]?वार\s+(?:उत्तर|जवाब))\b/i;
@@ -36,7 +38,7 @@ const printedNumbers = (m: MatterBodyV1, key: string, labels: ReadonlyMap<string
   if (revision === null) return [];
   const out: number[] = [];
   for (const paragraph of revision.paragraphs) {
-    if (paragraph.text.trim() === '') continue;
+    if (!hasVisibleText(paragraph.text)) continue;
     const label = labels.get(paragraph.id);
     if (label === undefined) continue;
     const value = Number(asciiDigits(label));
@@ -103,7 +105,7 @@ const parseAfter = (rest: string, before: string): Mention | null => {
   }
   if (spans.length === 0) return null;
   const after = rest.slice(cursor, cursor + 120);
-  if (OTHER_THING.test(after) || DATE_THING.test(after)) return null;
+  if (OTHER_THING.test(after) || OTHER_DOCUMENT_BEFORE.test(before) || DATE_THING.test(after)) return null;
   if (PARAWISE_AFTER.test(after) || PARAWISE_BEFORE.test(before)) part = PARA_WISE;
   else if (PRELIMINARY_AFTER.test(after) || PRELIMINARY_BEFORE.test(before)) part = PRELIMINARY;
   return { spans, part };
@@ -122,7 +124,7 @@ export const counterAffidavitVerificationWarnings = (
   if (document !== 'counter_affidavit') return [];
   const verification = revisionInForce(m.sections[VERIFICATION]);
   if (verification === null) return [];
-  const text = verification.paragraphs.map((paragraph) => paragraph.text).filter((one) => one.trim() !== '').join('\n');
+  const text = verification.paragraphs.map((paragraph) => paragraph.text).filter(hasVisibleText).join('\n');
   if (text === '') return [];
   const labels = paragraphLabels(m, 'counter_affidavit', template?.numbering);
   const preliminary = printedNumbers(m, PRELIMINARY, labels);

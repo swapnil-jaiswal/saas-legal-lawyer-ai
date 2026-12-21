@@ -96,6 +96,49 @@ describe('counter affidavit verification paragraph numbers', () => {
     for (const text of fine) expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('pass')
   })
 
+  it('counts only paragraphs that print, so an invisible paragraph takes no number', () => {
+    const m = matter('I verify paragraph 1 of the preliminary submissions is true.', {
+      sections: {
+        preliminary_submissions: sec('preliminary_submissions', ['\u200D', 'Invented preliminary two.']),
+        para_wise_reply: sec('para_wise_reply', ['Invented reply one.', 'Invented reply two.']),
+        verification: sec('verification', ['I verify paragraph 1 of the preliminary submissions is true.']),
+      },
+    });
+    expect(item(gate(m), 'verification_numbers')?.status).toBe('warn');
+  });
+
+  it('reads an Oxford-comma list and its Hindi equivalent, naming the stale number', () => {
+    for (const text of ['The contents of paragraphs 1, 2, and 5 are true.',
+      'पैरा 1, 2, और 5 सही हैं।']) {
+      const g = gate(matter(text));
+      expect(item(g, 'verification_numbers')?.status, text).toBe('warn');
+      expect(item(g, 'verification_numbers')?.detail, text).toEqual([
+        'Preliminary submissions: 1-2', 'Para-wise reply to the writ petition: 3-4']);
+    }
+  });
+
+  it('does not warn for a paragraph of another pleading or order, in English and Hindi, but still checks this one', () => {
+    for (const text of [
+      'The contents of paragraph 5 of the writ petition are denied.',
+      'The contents of paragraph 5 of the plaint are denied.',
+      'The contents of paragraph 5 of the complaint are denied.',
+      'The contents of paragraph 5 of the suit are denied.',
+      'The contents of paragraph 5 of the written statement are denied.',
+      'The contents of paragraph 5 of the order are denied.',
+      'The contents of paragraph 5 of the judgment are denied.',
+      'रिट याचिका के अनुच्छेद 5 का खंडन किया गया है।',
+      'याचिका के पैराग्राफ 5 का खंडन किया गया है।',
+      'वाद पत्र के अनुच्छेद 5 का खंडन किया गया है।',
+      'परिवाद के पैराग्राफ 5 का खंडन किया गया है।',
+      'आदेश के अनुच्छेद 5 का खंडन किया गया है।',
+      'निर्णय के पैराग्राफ 5 का खंडन किया गया है।',
+    ]) expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('pass');
+    for (const text of [
+      'The contents of paragraph 5 of the writ petition and paragraph 9 of this affidavit are denied.',
+      'रिट याचिका के अनुच्छेद 5 और इस शपथपत्र के अनुच्छेद 9 का खंडन किया गया है।',
+    ]) expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('warn');
+  });
+
   it('does not warn for a number of an Act, a date or an annexure', () => {
     for (const text of ['Section 138 of the Act and Act No. 5 of 2020.',
       'The notice is dated 13.10.2026 and Annexure No. 5 is filed.',

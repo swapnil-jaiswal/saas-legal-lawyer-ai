@@ -199,7 +199,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   dates_unconfirmed: 'entry',
   annexures: 'export',
   impugned_order_missing: 'entry',
-  required_answer_missing: 'sections',
+  required_answer_missing: 'entry',
   party_role_missing: 'entry',
   filed_under_missing: 'entry',
 };
@@ -234,22 +234,21 @@ export const repairOf = (id: ExportGateItemId): Repair | undefined => {
 };
 
 /**
- * The Filed under question lives on the Questions about the case step of Brief. Opening Brief shows that step (or
- * its fold on a phone), scrolls to its box and puts the keyboard there, so the repair press always lands on it.
+ * The questions of a document type live on the Questions about the case step of Brief. Opening Brief shows that step
+ * (or its fold on a phone), scrolls to the box `find` names and puts the keyboard there, so a repair press always
+ * lands on the answer that still needs typing.
  */
-const focusFiledUnder = (t: T): void => {
+const focusQuestion = (t: T, find: (pane: HTMLElement) => HTMLElement | null): void => {
   const tryFocus = (attempt: number): void => {
     const pane = globalThis.document.getElementById('step-questions');
     if (pane !== null) {
-      const label = pane.querySelector<HTMLLabelElement>('label[for$="-filed_under"]');
-      const byLabel = label === null || label.htmlFor === '' ? null : globalThis.document.getElementById(label.htmlFor);
-      const field = byLabel instanceof HTMLElement
-        ? byLabel
-        : pane.querySelector<HTMLElement>('textarea[id$="-filed_under"], input[id$="-filed_under"]');
-      if (field !== null && pane.closest('[hidden]') === null) {
-        if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
-        field.focus();
-        return;
+      if (pane.closest('[hidden]') === null) {
+        const field = find(pane);
+        if (field !== null) {
+          if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
+          field.focus();
+          return;
+        }
       }
       const foldButton = globalThis.document.getElementById('step-questions-fold-button');
       if (foldButton instanceof HTMLElement && foldButton.getAttribute('aria-expanded') === 'false') {
@@ -268,11 +267,36 @@ const focusFiledUnder = (t: T): void => {
   globalThis.setTimeout(() => { tryFocus(10); }, 0);
 };
 
-const runRepair = (itemId: ExportGateItemId, repair: Repair,
-  onRepair: (target: string, fold?: string) => void, t: T): void => {
+/** The box a label of this step names, or null when the label names none. */
+const fieldOfLabel = (label: HTMLLabelElement | null | undefined): HTMLElement | null =>
+  label === null || label === undefined || label.htmlFor === ''
+    ? null : globalThis.document.getElementById(label.htmlFor);
+
+const filedUnderField = (pane: HTMLElement): HTMLElement | null =>
+  fieldOfLabel(pane.querySelector<HTMLLabelElement>('label[for$="-filed_under"]'))
+  ?? pane.querySelector<HTMLElement>('textarea[id$="-filed_under"], input[id$="-filed_under"]');
+
+/** The first of the named required answers whose box is still empty. */
+const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[]): HTMLElement | null => {
+  const labels = Array.from(pane.querySelectorAll<HTMLLabelElement>('label[for]'));
+  for (const word of words) {
+    const field = fieldOfLabel(labels.find((one) => (one.textContent ?? '').trim() === word));
+    if (field === null || field.closest('[hidden]') !== null) continue;
+    if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value.trim() !== '') continue;
+    return field;
+  }
+  return null;
+};
+
+const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string) => void,
+  t: T, lang: UiLang): void => {
   if (repair.fold === undefined) onRepair(repair.target);
   else onRepair(repair.target, repair.fold);
-  if (itemId === 'filed_under_missing') focusFiledUnder(t);
+  if (item.id === 'filed_under_missing') focusQuestion(t, filedUnderField);
+  if (item.id === 'required_answer_missing') {
+    const words = item.detail.map((label) => shownLabel(lang, t, label));
+    focusQuestion(t, (pane) => firstEmptyAnswer(pane, words));
+  }
 };
 
 const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
@@ -364,7 +388,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
         <button
           type="button"
           style={linkButtonStyle}
-          onClick={() => { runRepair(item.id, repair, onRepair, t); }}
+          onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
         >
           {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
         </button>
@@ -419,6 +443,7 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
   onRepair?(target: string, fold?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
   const t = useT();
+  const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
   const verdict = ready
@@ -463,7 +488,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
                 <button
                   type="button"
                   style={repairButtonStyle}
-                  onClick={() => { runRepair(item.id, repair, onRepair, t); }}
+                  onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
                 >
                   {t('design_m.repair_in', { tab: t(`workspace.tab.${repair.target}`) })}
                 </button>

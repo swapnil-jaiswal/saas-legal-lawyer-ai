@@ -504,10 +504,12 @@ describe('Hindi dates the app writes itself', () => {
     expect(fact?.text).toBe('दाख़िले की तिथि (Date of filing): १ फरवरी १९९९।');
   });
 
-  // Decision: the words style takes the draft language, so a Hindi draft prints the Hindi month on the Date line.
-  it('prints a Hindi month on the Date line of a Hindi draft that asked for dates in words', () => {
+  // Decision: the words style takes the draft language and the numerals the draft chose, so a Hindi draft that asked
+  // for Devanagari numerals prints the Hindi month with Devanagari digits on the Date line. The old expectation here
+  // locked in Latin digits and was wrong; the release note promises the numerals the draft asks for.
+  it('prints a Hindi month and the draft numerals on the Date line of a Hindi draft that asked for dates in words', () => {
     const m = { ...matterFor(COUNTER, 'hi', 'devanagari'), paperChoices: { dateStyle: 'dmy_words' } } as MatterBodyV1;
     const line = build(COUNTER, m).lines.find((entry) => entry.startsWith('Date:'));
-    expect(line).toBe('Date: 10 जनवरी 2030');
+    expect(line).toBe('Date: १० जनवरी २०३०');
   });
 });

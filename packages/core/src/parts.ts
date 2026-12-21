@@ -12,12 +12,13 @@ import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
 import { deponentEntry, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
+import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
-const LIST_LINE = /^\{\{(parties|petitioners|respondents)\}\}$/;
+const LIST_LINE = /^\{\{\s*(parties|petitioners|respondents)\s*\}\}$/;
 // The number the data's pattern carries for the place of a party's number: the first, second, third party of a side.
 const PARTY_NUMBER = /\{n\}/g;
 // A template placeholder, with or without spaces inside the braces: the builder and the printed-text checks read
@@ -124,7 +125,8 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     place: or(d.place, v.place),
     // The date the app writes itself takes the one form the draft asks for; a date the advocate typed into a sentence
     // is never rewritten.
-    date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle, c.matter.draftLanguage),
+    date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle, c.matter.draftLanguage,
+      draftNumerals(c.matter)),
     petitioners: names(r.petitioners),
     respondents: names(onTheOtherSide(r)),
     parties: all,

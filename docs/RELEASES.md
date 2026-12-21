@@ -198,7 +198,7 @@ an issue for the cause.
 - Next version, unreleased. New documents, Hindi typing and dates change as set out below. The app still marks these document types "Not yet confirmed".
 
   New documents
-  - An application for a temporary injunction in a suit can be drafted. The advocate types the court and the suit number. The provision is prefilled as Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908. The advocate can edit it. Section 151 is optional. The three conditions are prima facie case, balance of convenience and irreparable injury. Each needs text before the application can be downloaded.
+  - An application for a temporary injunction in a suit can be drafted. The advocate types the court and the suit number. The provision is prefilled as Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908. The advocate can edit it. Section 151 is optional. The three conditions are prima facie case, balance of convenience and irreparable injury. The prayer and the affidavit in support also need text before the application can be downloaded. When an ex parte order is sought, the urgency and ex parte relief section needs text too.
 
   Drafting and printing
   - A counter affidavit whose typed verification names paragraph numbers that no longer match shows a warning before download. The app does not change the typed text.
