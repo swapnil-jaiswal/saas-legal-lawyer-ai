@@ -114,6 +114,46 @@ The note is for the admin page only. An advocate never sees it. The action log n
 
 A failed save keeps your text in the field and shows the reason.
 
+## Spending
+
+The page has a section headed "Spending". It is closed at first. Press "Show" to read the figures, and "Hide" to close it.
+
+The section only counts. It stops nothing. No claim is refused, priced or answered differently because of a figure shown here.
+
+Press "Refresh" to read the figures again while the section is open.
+
+### The table by advocate
+
+The first table is named "By advocate". Each row is one advocate. The columns are "Advocate", "Spent this month", "Calls", "Drafts", "Average per draft", "Drafts per" the current allowance, "Days" and "Limit reached". The last row, "All advocates", adds the rows up.
+
+Press a column head to sort the table by that column. Press it again to reverse the order. The sorted head shows an arrow. A cell with no figure shows a dash.
+
+"Spent this month" is all the money counted for the advocate this month. "Calls" is how many paid calls were made. "Drafts" is how many drafts are counted in the advocate's current allowance. A month is counted on the UTC clock and a day is an India day, so the first hours of the 1st, India time, can show in the month before.
+
+An allowance, called a period, starts at the advocate's first use. Before that the advocate has no period: "Drafts" shows 0, "Days" says "No allowance started yet.", and the other period figures show a dash. On the first day "Days" says that the period began today and whether it has been used. Otherwise it gives the days since the period began and the days used.
+
+"Average per draft" is the server's own average for drafting papers only. It leaves out reading, summaries, reviews and follow-up work. "Drafts per allowance" shows how many drafts the current allowance would buy at the advocate's average rate: the drafts counted in the current allowance times the allowance, divided by all the money settled in that allowance. It prints that number of drafts per the allowance, based on the drafts counted so far. It counts everything the advocate used, also reading, summaries and reviews. Under five drafts "Drafts per allowance" says "Too early to say" and gives the count so far.
+
+"Limit reached" names "Dollars", "Drafts" or "Days" when the current allowance has reached that end. Otherwise it shows a dash.
+
+Money from calls made while no allowance was running is outside the period. Money of an earlier allowance is not part of that figure. Both still count in "Spent this month". In the side panel for an advocate, the Spending lines give the days, when counting began with "Counting since", what would end the allowance, and the money "Outside the current allowance:". When there is no spending to show there, it says "No spending recorded for this advocate this month.".
+
+### The table by paper and the day chart
+
+The second table is named "By paper". It lists each kind of paper with its calls, its money and its "Per draft" money. The largest spend comes first. "Per draft" shows a dash for summary, review, reading and follow-up papers. When an allowance ends in the middle of a paper, that paper can count in both allowances.
+
+Money is counted by month on the UTC clock, so the month starts at half past five in the morning India time, while a day is an India day. The first hours of the 1st, India time, can therefore show in the month before.
+
+The chart is headed "Spent per day (India time)". Each bar is one India day, which starts at midnight India time. A day with no spend between the first and last day is drawn as zero. The line at the top marks the highest day. Press "Show as a table" for the same figures as a table, and "Show as a chart" to go back. Money that belongs to no day is shown on its own line, "Not counted by day:".
+
+### When the figures cannot be read
+
+If the figures cannot be read, the section says "The spending figures could not be read. Try again." with a "Try again" button. The rest of the page keeps working.
+
+A stored counter for one advocate, or the split by paper and day, may be damaged. A damaged counter stops nothing: no claim is refused because of it. That part is counted as zero, and the page says "Could not be read and shown as zero:" followed by the advocate's email or "the split by paper and day".
+
+When there is nothing to show, the page says "No spending recorded this month.".
+
 ## The action log
 
 The top of the overview shows "Last actions": the last five actions, newest first. Press "Show all", or "Audit" in the top bar, to open the full list headed "Audit". Press "Older" for the next page of rows. Press "Back" to return to the overview.

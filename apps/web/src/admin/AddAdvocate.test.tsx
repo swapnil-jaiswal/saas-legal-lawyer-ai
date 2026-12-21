@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { AdminAllowResponse } from '@arzi/core/apiAdmin';
 import type { AdminCall, AdminClient } from '../contractAdmin';
-import { createPendingStore, PENDING_CHANGE_TEXT } from './adminPending';
-import { AddAdvocate } from './AddAdvocate';
+import { createPendingStore, PENDING_CHANGE_TEXT, RETRY_GONE_TEXT } from './adminPending';
+import { AddAdvocate, AdminReloadContext } from './AddAdvocate';
 
 const applied: AdminCall<AdminAllowResponse> = { ok: true, value: { result: 'applied', before: false, after: true } };
 
@@ -204,5 +204,41 @@ describe('AddAdvocate', () => {
     expect(allowAdd).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-2' });
     expect(newId).toHaveBeenCalledTimes(2);
     expect(await screen.findByRole('status')).toHaveTextContent('Added advocate@example.com.');
+  });
+
+  it('clears its failure box after a Refresh (reloadKey changes)', async () => {
+    const pending = createPendingStore();
+    const { client, allowAdd } = makeClient();
+    allowAdd.mockResolvedValueOnce({ ok: false, kind: 'network' });
+    const view = (reloadKey: number) => (
+      <AdminReloadContext.Provider value={reloadKey}>
+        <AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} pending={pending} />
+      </AdminReloadContext.Provider>
+    );
+    const { rerender } = render(view(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry');
+    rerender(view(1));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('a Retry without a kept id says to Refresh and sends nothing', async () => {
+    const pending = createPendingStore();
+    const { client, allowAdd } = makeClient();
+    allowAdd.mockResolvedValueOnce({ ok: false, kind: 'network' });
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} pending={pending} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Retry');
+    act(() => {
+      pending.settleAll();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(RETRY_GONE_TEXT));
+    expect(allowAdd).toHaveBeenCalledTimes(1);
   });
 });

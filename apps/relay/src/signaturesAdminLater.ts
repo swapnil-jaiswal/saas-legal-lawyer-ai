@@ -18,6 +18,7 @@
 // tally op instead overwrites an unreadable counter with a fresh one (a lost count never blocks a request).
 import type { Limits, MonthKey } from '@arzi/core/types'
 import type { ErrorCode } from '@arzi/core/api'
+import type { AdminSpendResponse } from '@arzi/core/period'
 import type { DictationLimits } from '@arzi/core/apiDictation'
 import type { AdminRefusalsResponse, AdvocateNote, ErrorDay, LimitOverride, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
 import type { SharedLimitName, SharedLimitState, StoredSharedLimits } from '@arzi/core/apiAdminLimits'
@@ -85,6 +86,8 @@ export type IsRefusalCode = (code: ErrorCode) => code is RefusalCode
 export type AdminLaterRead =
   | ({ view: 'refusals'; advocate: AdvocateRef } & AdminLimits)
   | { view: 'errors' }
+  /** PLAN3 3a spend read (ledgerAdminSpend.ts): the month's counts and dollars for every advocate on the list. */
+  | { view: 'spend'; month: MonthKey; advocates: AdvocateRef[] }
 export type AdminLaterAct =
   | ({ act: 'setOverride'; advocate: AdvocateRef & { account: AccountId }; override: LimitOverride } & AdminLimits)
   /** until: the end instant of the announcement (epoch ms, 23:59:59.999 IST of an allowed day); absent: until removed. */
@@ -128,7 +131,7 @@ export type AdminLaterOp =
 export interface AdminLaterResults {
   /** pinnedNow (fix round AF-3, DeepSeek LOW 1): true only on the ok answer of the call where the DO itself wrote
    *  adminOwner:<email> (same rule as v1's stampPinned); absent on every other answer. */
-  adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] }; pinnedNow?: boolean } | AdminRefused
+  adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] } | AdminSpendResponse; pinnedNow?: boolean } | AdminRefused
   /** value: for set-limit, the SharedLimitState objects { value, stored } (never a bare number, risk R1). */
   adminLaterAct: {
     ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote>; kvStep: KvStep; pinnedNow?: boolean

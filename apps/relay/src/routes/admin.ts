@@ -78,6 +78,7 @@ const ADMIN_PATHS: readonly AdminPath[] = [
 /** The LATER paths (apiAdminLater.ts): v1's gate first, then routes/adminLater.ts. */
 export const LATER_PATHS: readonly AdminLaterPath[] = [
   'refusals', 'errors', 'set-override', 'announce', 'set-limit', 'pause-all', 'set-note',
+  'spend',
 ]
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']

@@ -9,6 +9,7 @@ import type {
 } from './signatures'
 import type { Limits, UsageCounter } from './types'
 import { OVERRIDE_ACCOUNTS_MAX, OVERRIDE_MAX_FACTOR } from './apiAdminLater'
+import { parseDraftPeriod } from './period'
 
 const pad2 = (value: number): string => String(value).padStart(2, '0')
 
@@ -80,6 +81,7 @@ export const parseLimits: ParseLimitsFn = (raw) => {
     throw new Error('invalid limits: not an object')
   }
   const source = value as Record<string, unknown>
+  const draftPeriod = parseDraftPeriod(source.draftPeriod)
   return {
     draftsPerMonth: readLimit(source, 'draftsPerMonth'),
     summaryReviewPerMonth: readLimit(source, 'summaryReviewPerMonth'),
@@ -94,6 +96,7 @@ export const parseLimits: ParseLimitsFn = (raw) => {
     ...readOptional(source, 0, 'modelSpendCeilingMaxMicroUsd'),
     ...readOptional(source, 0, 'ikSpendCapMaxMicroUsdTotal'),
     ...readOptional(source, 1, 'microUsdPerRupee'),
+    ...(draftPeriod === undefined ? {} : { draftPeriod }),
   }
 }
 

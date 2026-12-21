@@ -6,10 +6,11 @@ import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
 import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
+import type { AdvocatePeriod } from '@arzi/core/period';
 import { noteText } from '@arzi/core/adminNote';
 import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
-import type { AdvocateDrawerLaterProps } from '../contractAdminLater';
+import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
   giveKey, PENDING_CHANGE_TEXT, removeKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
 } from './adminPending';
@@ -19,6 +20,14 @@ import {
 import { OverrideForm } from './OverrideForm';
 import { NoteField } from './NoteField';
 import { RefusalHistory } from './RefusalHistory';
+import { advocatePeriodOf } from './spendRows';
+import { outsideText, periodDaysText, windowText } from './spendText';
+
+type SpendRead = NonNullable<AdminLaterClient['spend']>;
+const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | undefined => {
+  const spend = laterClient?.spend;
+  return spend === undefined ? undefined : () => spend.call(laterClient);
+};
 
 /** A short fingerprint of the note text (FNV-1a over whole code points), so a pending key never holds the text. */
 const noteDigest = (text: string): string => {
@@ -80,8 +89,17 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
   // LATER items (15) refusals and (3) override: read when the drawer opens for an advocate, again after a save.
   const [later, setLater] = useState<{ email: string; view: AdminRefusalsResponse } | null>(null);
-  const [laterError, setLaterError] = useState<string | null>(null);
+  const [laterError, setLaterError] = useState<{ email: string; text: string } | null>(null);
   const laterSeq = useRef(0);
+  // PLAN3 A9: this advocate's own spending line (period days, the counting window, money outside a period), read
+  // when the drawer opens. A failed read stays in this block and never closes the drawer or the page. A relay
+  // without the spend path answers 404: the block is simply not shown, with no alert.
+  const [spend, setSpend] = useState<{ email: string; entry: AdvocatePeriod | null } | null>(null);
+  const [spendError, setSpendError] = useState<{ email: string; text: string } | null>(null);
+  const [spendUnavailable, setSpendUnavailable] = useState(false);
+  const [spendLoading, setSpendLoading] = useState(false);
+  const spendSeq = useRef(0);
+  const hasSpend = spendReadOf(laterClient) !== undefined;
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -139,17 +157,20 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const seq = laterSeq.current;
     setLaterError(null);
     const answer = await laterClient.refusals({ email: target });
-    if (seq !== laterSeq.current) return;
+    if (seq !== laterSeq.current || target !== shownEmail.current) return;
     if (answer.ok) {
       setLater({ email: target, view: answer.value });
       return;
     }
     setLater(null);
     if (answer.kind === 'gone') {
-      setLaterError('This page is not available.');
+      setLaterError({ email: target, text: 'This page is not available.' });
       return;
     }
-    setLaterError(answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.');
+    setLaterError({
+      email: target,
+      text: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
+    });
   }, [laterClient]);
 
   useEffect(() => {
@@ -159,8 +180,49 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       setLaterError(null);
       return;
     }
+    setLaterError(null);
     void loadLater(email);
   }, [email, laterClient, loadLater]);
+
+  const loadSpend = useCallback(async (target: string): Promise<void> => {
+    const read = spendReadOf(laterClient);
+    // An answer that comes after another advocate was opened must not touch this advocate's part here.
+    if (read === undefined || target !== shownEmail.current) return;
+    spendSeq.current += 1;
+    const seq = spendSeq.current;
+    setSpendLoading(true);
+    setSpendError(null);
+    setSpendUnavailable(false);
+    const answer = await read();
+    if (seq !== spendSeq.current || target !== shownEmail.current) return;
+    setSpendLoading(false);
+    if (answer.ok) {
+      setSpend({ email: target, entry: advocatePeriodOf(answer.value, target) });
+      return;
+    }
+    setSpend(null);
+    if (answer.kind === 'gone') {
+      // A relay without the spend path: the drawer shows no Spending part and no alert.
+      setSpendUnavailable(true);
+      return;
+    }
+    setSpendError({
+      email: target,
+      text: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
+    });
+  }, [laterClient]);
+
+  useEffect(() => {
+    if (email === '' || !hasSpend) {
+      spendSeq.current += 1;
+      setSpend(null);
+      setSpendError(null);
+      setSpendUnavailable(false);
+      setSpendLoading(false);
+      return;
+    }
+    void loadSpend(email);
+  }, [email, hasSpend, loadSpend]);
 
   const reloadLater = useCallback((): void => {
     if (email !== '') void loadLater(email);
@@ -190,22 +252,24 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     }
     const answer = await laterClient.setNote({ email, text: clean, idempotencyId: id });
     if (answer.ok) {
-      pending.settle(key);
+      if (pending.get(key) === id) pending.settle(key);
       reloadLater();
       return { ok: true };
     }
     if (answer.kind === 'gone') {
-      pending.settle(key);
-      setLaterError('This page is not available.');
+      if (pending.get(key) === id) pending.settle(key);
+      // Only the advocate still shown gets the message; a late answer never shows in another advocate's drawer.
+      if (email === shownEmail.current) setLaterError({ email, text: 'This page is not available.' });
       return { ok: false, message: 'This page is not available.', retry: false };
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
-    if (!keep) pending.settle(key);
+    if (!keep && pending.get(key) === id) pending.settle(key);
     return {
       ok: false,
       message: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
-      retry: keep,
+      // S-LOW (3): Retry is offered only while the store still holds the id at the moment the answer comes.
+      retry: keep && pending.get(key) !== null,
     };
   }, [email, laterClient, newId, pending, reloadLater]);
 
@@ -320,7 +384,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       const failure = actFailure(res);
       // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Retry repeats the same change. Retry is
       // offered only while an id is kept; a definite refusal keeps none.
-      const retry = keepsId(res);
+      const retry = keepsId(res) && pending.get(storeKey) !== null;
       if (!retry) {
         pendingGrantRef.current = null;
         pending.settle(storeKey);
@@ -373,7 +437,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       const failure = actFailure(res);
       // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Retry repeats the same change. Retry is
       // offered only while an id is kept; a definite refusal keeps none.
-      const retry = keepsId(res);
+      const retry = keepsId(res) && pending.get(storeKey) !== null;
       if (!retry) {
         pendingRemoveRef.current = null;
         pending.settle(storeKey);
@@ -422,6 +486,49 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
             ))}
           </dl>
         </section>
+
+        {hasSpend && !spendUnavailable ? (
+          <section aria-labelledby="admin-drawer-spend-title" className="admin-drawer__spend">
+            <h3 id="admin-drawer-spend-title">Spending</h3>
+            {spendError !== null && spendError.email === email ? (
+              <div className="admin-failure" role="alert">
+                <p className="admin-failure__text">{spendError.text}</p>
+                <button
+                  type="button"
+                  className="admin-btn"
+                  onClick={() => { if (email !== '') void loadSpend(email); }}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : spend !== null && spend.email === email ? (
+              spend.entry !== null && (spend.entry.period !== null || spend.entry.outsideMicroUsd > 0) ? (
+                <div className="admin-drawer__spend-lines">
+                  {spend.entry.period !== null ? (
+                    <>
+                      <p className="admin-quiet">
+                        {periodDaysText(spend.entry.daysSince, spend.entry.period.usedDays)}
+                      </p>
+                      {spend.entry.period.endedMs === null && spend.entry.period.endedBy === null ? (
+                        <p className="admin-quiet">
+                          {windowText(spend.entry.period.startMs, spend.entry.period.endsMs,
+                            spend.entry.period.plan.microUsd, spend.entry.period.plan.drafts)}
+                        </p>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {spend.entry.outsideMicroUsd > 0 ? (
+                    <p className="admin-quiet">{outsideText(spend.entry.outsideMicroUsd)}</p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="admin-quiet">No spending recorded for this advocate this month.</p>
+              )
+            ) : spendLoading ? (
+              <p className="admin-quiet" role="status">Loading…</p>
+            ) : null}
+          </section>
+        ) : null}
 
         {laterClient?.setNote !== undefined ? (
           <section aria-labelledby="admin-note-title" className="admin-note-field">
@@ -532,9 +639,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
         {laterClient !== undefined ? (
           <div className="admin-drawer__later">
-            {laterError !== null ? (
+            {laterError !== null && laterError.email === email ? (
               <div className="admin-failure" role="alert">
-                <p className="admin-failure__text">{laterError}</p>
+                <p className="admin-failure__text">{laterError.text}</p>
                 <button
                   type="button"
                   className="admin-btn"

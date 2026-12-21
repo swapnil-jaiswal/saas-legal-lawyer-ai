@@ -10,6 +10,7 @@ import type {
   AdminSetOverrideRequest, AdminSetOverrideResponse,
 } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
+import type { AdminSpendResponse } from '@arzi/core/period';
 import type { AdminCall, AdminClientDeps } from '../contractAdmin';
 import type { AdminLaterClient, CreateAdminLaterClient } from '../contractAdminLater';
 
@@ -51,7 +52,9 @@ const readAnswer = async <T>(response: Response): Promise<AdminCall<T>> => {
 export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDeps): AdminLaterClient => {
   const root = d.relayUrl.replace(/\/+$/, '');
 
-  const call = async <T>(path: AdminLaterPath, body: unknown): Promise<AdminCall<T>> => {
+  // goneCallsOnGone is false for the 'spend' read (PLAN3 A9): a relay without that path answers 404, and that must
+  // fail the reading only, never end the admin's session or close the page.
+  const call = async <T>(path: AdminLaterPath, body: unknown, goneCallsOnGone = true): Promise<AdminCall<T>> => {
     let token: string | null;
     try {
       token = d.getToken();
@@ -80,13 +83,15 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     }
 
     if (response.status === 404) {
-      d.onGone();
+      if (goneCallsOnGone) d.onGone();
       return { ok: false, kind: 'gone' };
     }
     return readAnswer<T>(response);
   };
 
-  return {
+  // The 'spend' read is declared optionally on the later client by its contract owner; built here as a plain
+  // property so this module typechecks until that declaration lands.
+  const built = {
     refusals: (req: AdminRefusalsRequest) => call<AdminRefusalsResponse>('refusals', req),
     errors: () => call<AdminErrorsResponse>('errors', {}),
     setOverride: (req: AdminSetOverrideRequest) => call<AdminSetOverrideResponse>('set-override', req),
@@ -94,5 +99,7 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     setLimit: (req: AdminSetLimitRequest) => call<AdminSetLimitResponse>('set-limit', req),
     pauseAll: (req: AdminPauseAllRequest) => call<AdminPauseAllResponse>('pause-all', req),
     setNote: (req: AdminSetNoteRequest) => call<AdminSetNoteResponse>('set-note', req),
+    spend: () => call<AdminSpendResponse>('spend', {}, false),
   };
+  return built;
 };

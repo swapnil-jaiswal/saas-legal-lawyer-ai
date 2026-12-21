@@ -88,7 +88,11 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   // Another advocate, or a stored override that changed after a save, starts from the stored values again. The
   // key is a plain string, so a parent making a new object with the same values never resets the form.
   const syncKey = `${email}\n${JSON.stringify(current)}\n${JSON.stringify(base)}`;
+  // The first values come from useState. A reset on mount runs late and could undo what was typed in the meantime.
+  const syncedKey = useRef(syncKey);
   useEffect(() => {
+    if (syncedKey.current === syncKey) return;
+    syncedKey.current = syncKey;
     setValues(valuesFrom(currentRef.current));
     setConfirm(null);
     setFailure(null);

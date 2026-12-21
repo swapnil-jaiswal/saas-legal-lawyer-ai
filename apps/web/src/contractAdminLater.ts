@@ -1,6 +1,7 @@
 // Admin page LATER items, site side: exact props and the client (contract AL-0). Wire shapes:
 // packages/core/src/apiAdminLater.ts. Nothing here renders or calls while the admin is off: admin.html is 404 on the
 // relay and /v1/me carries no announcement.
+import type { AdminSpendResponse } from '@arzi/core/period';
 import type { AdminMeter, AdminMeters, PauseFlags } from '@arzi/core/apiAdmin';
 import type {
   AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminPauseAllRequest, AdminPauseAllResponse,
@@ -27,6 +28,8 @@ export interface AdminLaterClient {
   /** POST /v1/admin/pause-all and /v1/admin/set-note. Optional as setLimit: without them the controls do not show. */
   pauseAll?(req: AdminPauseAllRequest): Promise<AdminCall<AdminPauseAllResponse>>;
   setNote?(req: AdminSetNoteRequest): Promise<AdminCall<AdminSetNoteResponse>>;
+  /** POST /v1/admin/spend: counts and money only. Optional: without it the Spending part does not show. */
+  spend?(): Promise<AdminCall<AdminSpendResponse>>;
 }
 export type CreateAdminLaterClient = (d: AdminClientDeps) => AdminLaterClient;
 
