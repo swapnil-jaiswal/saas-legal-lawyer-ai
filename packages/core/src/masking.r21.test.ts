@@ -88,3 +88,68 @@ describe('the final guard reads only verified id spans', () => {
     expect(masked.current.paragraphs[0]?.text).not.toContain(typed)
   })
 })
+
+describe('R21 re-review: shared public-body anchors, vikas/mahindra, Power Company and verified id spans', () => {
+  const EXTRA_PUBLIC = [
+    'Indian Overseas Bank', 'Uttar Pradesh Cooperative Bank', 'Prathama UP Gramin Bank',
+    'Bharat Heavy Electricals Limited', 'Coal India Limited', 'Government of Rajasthan', 'Government of Maharashtra',
+    'Indian Institute of Technology', 'BSNL', 'SBI', 'UPRVUNL', 'Lok Adalat', 'District Lok Adalat',
+    'NTPC Limited', 'Employees Provident Fund Organisation', 'Haryana Vidyut Prasaran Nigam Limited',
+    'Dakshin Haryana Bijli Vitran Nigam', 'Kendriya Vidyalaya Sangathan', 'Awas Evam Vikas Parishad',
+    'Ghaziabad Vikas Pradhikaran', 'Kotak Mahindra Bank', 'Uttar Pradesh Awas Evam Vikas Parishad',
+  ]
+  it.each(EXTRA_PUBLIC)('keeps %s clear', (office) => {
+    const map = buildMaskMapFromParties(register(`M/s Zorvan Traders through ${office}`))
+    expect(mask(`${office} replied.`, map)).toBe(`${office} replied.`)
+  })
+
+  const EXTRA_PRIVATE = ['Vikas Board', 'Vikas Authority', 'Vikas National Bank', 'Vikas Mahindra Bank',
+    'Vijaya Puri Telecom Board', 'Vijaya Puri Grants Commission', 'Kota Assurance Company', 'Power Company']
+  it.each(EXTRA_PRIVATE)('hides %s', (org) => {
+    const map = buildMaskMapFromParties(register(`M/s Zorvan Traders through ${org}`))
+    const text = `${org} replied.`
+    const masked = mask(text, map)
+    expect(masked, masked).not.toBe(text)
+    expect(masked).toMatch(/\[\[PARTY_\d+\]\]/)
+    expect(unmask(masked, map)).toBe(text)
+  })
+
+  it('keeps ids only in verified spans, not free prose', () => {
+    const authority = 'bd69b140-1a23-4905-a601-573551ef369d'
+    const passage = '4db0648b-aaff-4812-945a-307239908558'
+    const digits = '307239908558'
+    const map = {
+      entries: [{ original: digits, token: '[[PARTY_1]]' as const }],
+      keepIds: [authority, passage],
+    }
+    const marker = `{{cite:${authority}#${passage}}}`
+    const sent = `Call ${digits}. ${marker}`
+    const masked = mask(sent, map)
+    expect(masked).toContain(marker)
+    expect(masked).toContain('[[PARTY_1]]')
+    expect(findUnmasked(masked, map)).toEqual([])
+    const prose = `See ${passage} now. ${marker}`
+    const maskedProse = mask(prose, map)
+    expect(maskedProse).toContain(marker)
+    expect(maskedProse).toContain('See 4db0648b-aaff-4812-945a-[[PARTY_1]] now.')
+  })
+
+  it('refuses a free-text value equal to a kept id in the guard', () => {
+    const passage = '4db0648b-aaff-4812-945a-307239908558'
+    const digits = '307239908558'
+    const map = {
+      entries: [{ original: digits, token: '[[PARTY_1]]' as const }],
+      keepIds: [passage],
+    }
+    expect(findUnmasked(`See ${passage} now.`, map)).toContain(digits)
+    expect(findUnmasked(`See [[PARTY_1]] now. {{cite:x#${passage}}}`, map)).toEqual([])
+  })
+
+  it('does not trust a non-UUID string in keepIds', () => {
+    const map = {
+      entries: [{ original: '307239908558', token: '[[PARTY_1]]' as const }],
+      keepIds: ['307239908558'],
+    }
+    expect(findUnmasked('Call 307239908558 now', map)).toContain('307239908558')
+  })
+})

@@ -120,3 +120,47 @@ describe('the festival phrase beside a name still hides the name in the request'
     expect(masked).not.toContain('रमेश वर्मा');
   });
 });
+
+describe('R21 re-review: single Hindi name before a public body, gated vikas/mahindra, more public bodies', () => {
+  it.each(['सरिता Commission', 'सरिता Board ने', 'रमेश Commission के सामने', 'सरिता Union of India',
+    'सरिता Bank of Baroda में खाता है।', 'सरिता State Bank of India में', 'सरिता Board of Revenue'])(
+    'still hides and offers the one-word Hindi name in %s', (text) => {
+      const names = outgoingNamesNotInRegister(def, matterOf(answersOf(text)), ['Zorvan Quillfeather']);
+      expect(names.some((found) => /सरिता|रमेश/u.test(found)), names.join('|')).toBe(true);
+      const map = withRequestHidden({ entries: [] }, null, matterOf(answersOf(text)), { task: 'extract', maskedText: text });
+      const masked = (maskDeep({ text }, map) as { text: string }).text;
+      expect(masked).toMatch(/\[\[PARTY_\d+\]\]/);
+      expect(masked).toMatch(/Commission|Board|Union of India|Bank of Baroda|State Bank of India/u);
+    });
+
+  it.each(['Vikas Board replied.', 'Vikas Authority', 'Vikas National Bank', 'Vikas Mahindra Bank',
+    'Vikas Patiala Corporation', 'Vikas Electricity Board', 'Vikas United Insurance'])(
+    'hides the name built on vikas/mahindra in %s', (text) => {
+      const names = outgoingNamesNotInRegister(def, matterOf(answersOf(text)), ['Zorvan Quillfeather']);
+      expect(names.some((found) => found.includes('Vikas')), names.join('|')).toBe(true);
+      const map = withRequestHidden({ entries: [] }, null, matterOf(answersOf(text)), { task: 'extract', maskedText: text });
+      expect((maskDeep({ text }, map) as { text: string }).text).toMatch(/\[\[PARTY_\d+\]\]/);
+    });
+
+  it.each(['Kotak Mahindra Bank', 'Ghaziabad Vikas Pradhikaran', 'Uttar Pradesh Awas Evam Vikas Parishad',
+    'Indian Overseas Bank', 'Uttar Pradesh Cooperative Bank', 'Prathama UP Gramin Bank',
+    'Bharat Heavy Electricals Limited', 'Coal India Limited', 'Government of Rajasthan', 'Government of Maharashtra',
+    'Indian Institute of Technology', 'BSNL', 'SBI', 'UPRVUNL', 'Lok Adalat', 'District Lok Adalat',
+    'NTPC Limited', 'Employees Provident Fund Organisation', 'Haryana Vidyut Prasaran Nigam Limited',
+    'Dakshin Haryana Bijli Vitran Nigam', 'Kendriya Vidyalaya Sangathan'])(
+    'keeps the public body %s in clear', (phrase) => {
+      const text = `${phrase} replied.`;
+      expect(outgoingNamesNotInRegister(def, matterOf(answersOf(text)), ['Zorvan Quillfeather']).join('|')).not.toContain(phrase);
+      const map = withRequestHidden({ entries: [] }, null, matterOf(answersOf(text)), { task: 'extract', maskedText: text });
+      expect(maskDeep({ text }, map)).toEqual({ text });
+    });
+
+  it.each(['Kanpur Bank', 'Kanpur Trust', 'Vijaya Puri Telecom Board', 'Vijaya Puri Grants Commission',
+    'Kota Assurance Company'])('hides the private name %s', (phrase) => {
+      const text = `${phrase} replied.`;
+      const names = outgoingNamesNotInRegister(def, matterOf(answersOf(text)), ['Zorvan Quillfeather']);
+      expect(names.some((found) => found.includes(phrase.split(' ')[0] ?? '')), names.join('|')).toBe(true);
+      const map = withRequestHidden({ entries: [] }, null, matterOf(answersOf(text)), { task: 'extract', maskedText: text });
+      expect((maskDeep({ text }, map) as { text: string }).text).toMatch(/\[\[PARTY_\d+\]\]/);
+    });
+});

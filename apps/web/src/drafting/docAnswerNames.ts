@@ -66,7 +66,7 @@ const ORGANISATION_WORDS: ReadonlySet<string> = new Set([
   'limited', 'ltd', 'liability', 'llp', 'company', 'co', 'pvt', 'commission', 'commissioner', 'board', 'council',
   'ministry', 'department', 'directorate', 'bureau', 'insurance', 'assurance', 'insurer', 'university', 'institute',
   'institution', 'committee', 'society', 'trust', 'municipal', 'municipality', 'panchayat', 'police',
-  'pradhikaran', 'parishad',
+  'pradhikaran', 'parishad', 'nigam', 'sangathan',
 ]);
 export const LEGAL_OR_INSTITUTION_WORDS: ReadonlySet<string> = new Set([...LEGAL_WORDS, ...ORGANISATION_WORDS]);
 // The states, cities, office words, bank and insurer names a public body's name may hold live in one shared list
@@ -431,8 +431,8 @@ const ownCodeIds = (texts: readonly string[], request: unknown, matter: unknown)
 
 const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: string,
   ownIds: ReadonlySet<string> = new Set<string>()): MaskMap => {
-  const texts = sentTexts.map((text) => text.replace(/\{\{[^{}]*\}\}/gu, (span) => span.replace(APP_CODE,
-    (code) => (ownIds.has(code.toLowerCase()) ? ' ' : code))));
+  const texts = sentTexts.map((text) => text.replace(APP_CODE,
+    (code) => (ownIds.has(code.toLowerCase()) ? ' ' : code)));
   const held = new Set(map.entries.map((entry) => entry.original.trim()));
   const add: string[] = [];
   const remember = (text: string): void => {

@@ -137,7 +137,8 @@ export const publicBodyAnchor = (words: readonly string[]): boolean => {
     || word === 'corporation');
   // "Assurance Company Limited", "Insurance Company Limited": the insurer's own suffix, even when the name check
   // has already stripped the leading "New India" or "Oriental" as an ordinary word.
-  if (financial && corporate && qualifier) return true;
+  // The insurer's own suffix ("Assurance Company Limited") without a private place before it.
+  if (financial && corporate && (qualifier || !words.some((word) => PUBLIC_PLACES.has(word)))) return true;
   if (corporate && brand) return true;
   // PSU names that carry no office word of their own ("Coal India Limited", "Bharat Heavy Electricals Limited").
   if (words.some((word) => word === 'coal') && words.some((word) => word === 'india' || word === 'bharat')) return true;

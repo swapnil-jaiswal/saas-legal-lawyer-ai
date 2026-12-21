@@ -733,9 +733,11 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
   if (keep.some((id) => id.toLowerCase() === trimmed)) readable = ' ';
   else {
     // Verified ids are kept only inside a marker or a quoted JSON field, never as free prose.
-    readable = text.replace(/(\{\{[^{}]*\}\}|"[^"\\]*")/gu,
-      (chunk) => (chunk.startsWith('{{') || [...keep].some((id) => chunk.toLowerCase() === `"${id.toLowerCase()}"`))
-        ? blankIn(chunk) : chunk);
+    readable = text.replace(/\{\{[^{}]*\}\}/gu, blankIn);
+    for (const id of [...keep].sort((a, b) => b.length - a.length)) {
+      const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      readable = readable.replace(new RegExp(`"${escaped}"`, 'giu'), ' ');
+    }
   }
   return findIn(withPartyTokens(readable, map), map);
 }
