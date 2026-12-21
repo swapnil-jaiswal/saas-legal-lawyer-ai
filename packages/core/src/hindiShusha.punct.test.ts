@@ -19,6 +19,11 @@ describe('Shusha comma rule', () => {
     expect(shushaToUnicode('t,')).toBe('त,')
     expect(shushaToUnicode('rama,')).toBe('राम,')
     expect(shushaToUnicode('1,')).toBe('1,')
+    expect(shushaToUnicode('nyaayaalaya,')).toBe('न्यायालय,')
+    expect(shushaToUnicode('ya,')).toBe('य,')
+    // The same comma after Devanagari that is already in the field stays a plain comma.
+    expect(shushaToUnicode('न्यायालय,')).toBe('न्यायालय,')
+    expect(shushaToUnicode('य,')).toBe('य,')
   })
 
   it('removes the nukta and types a plain comma on a second comma', () => {

@@ -201,7 +201,6 @@ const NUKTA_PRECOMPOSED_BY_BASE: Readonly<Record<string, string>> = {
   'ड': '\u095C',
   'ढ': '\u095D',
   'फ': '\u095E',
-  'य': '\u095F',
 }
 const NUKTA_BASE_BY_PRECOMPOSED: Readonly<Record<string, string>> = {
   '\u0958': 'क',
