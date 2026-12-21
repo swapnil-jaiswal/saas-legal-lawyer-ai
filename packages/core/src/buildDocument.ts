@@ -20,7 +20,7 @@ import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
-import { hindiDocumentTitle, hindiHeading, hindiRoleLabel, printLanguageOf } from './hindiPrint';
+import { hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
@@ -337,20 +337,18 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
     definition.parties.find((side) => side.role === role)?.label;
   const hindiDraft = printLanguageOf(m) === 'hi';
-  const hindiPartyLabels = hindiDraft
-    ? {
-      petitioner: hindiRoleLabel('petitioner') ?? labelForRole('petitioner') ?? '',
-      respondent: hindiRoleLabel('respondent') ?? labelForRole('respondent') ?? '',
-      ...((hindiRoleLabel('proforma_respondent') ?? labelForRole('proforma_respondent')) === undefined
-        ? {} : { proforma: (hindiRoleLabel('proforma_respondent') ?? labelForRole('proforma_respondent')) as string }),
-    }
-    : undefined;
-  const partyLabels = hindiPartyLabels ?? (causeTitleQuestions === undefined ? undefined : {
+  const definitionPartyLabels = {
     petitioner: labelForRole('petitioner') ?? '',
     respondent: labelForRole('respondent') ?? '',
     ...(labelForRole('proforma_respondent') === undefined
       ? {} : { proforma: labelForRole('proforma_respondent') as string }),
-  });
+  };
+  // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
+  // when the English label is exactly a catalogue word. Every other draft keeps its old path: the template wording
+  // unless the type asks for its own cause-title questions.
+  const partyLabels = hindiDraft
+    ? (definition.parties.length > 0 ? definitionPartyLabels : undefined)
+    : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
   const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
     ...(causeTitleQuestions === undefined ? {} : {
       causeTitleLines: {
@@ -544,7 +542,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       ? (fromTemplate.trim() === '' ? null : fromTemplate)
       : (definitionTitle === undefined || definitionTitle.trim() === '' ? null : definitionTitle);
     if (english === null || !hindiDraft) return english;
-    return hindiHeading(english, sectionId, definitionTitle) ?? english;
+    return hindiHeading(english, sectionId) ?? english;
   };
 
   const modelSection = (sectionId: SectionId, required: boolean): DocSection | null => {
@@ -640,7 +638,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (entries.length === 0) return null;
     const rawTitle = t.sectionTitles.list_of_dates ?? t.listOfDates.title;
     const title = hindiDraft
-      ? (hindiHeading(rawTitle, 'list_of_dates', sectionDefs.get('list_of_dates')?.title) ?? rawTitle)
+      ? (hindiHeading(rawTitle, 'list_of_dates') ?? rawTitle)
       : rawTitle;
     const columns = t.listOfDates.columns;
     const rows = entries.map((entry, at) => ({

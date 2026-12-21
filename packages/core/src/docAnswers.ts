@@ -1,6 +1,6 @@
 // Answers to a document type's questions, and the title variant they select. Pure: no I/O, no clock.
 import type { DocTitleVariant, DocTypeDefinition } from './doctype';
-import { translate } from './i18n';
+import { catalogueHindi } from './hindiPrint';
 
 export type DocAnswer = string | boolean;
 export type DocAnswers = Readonly<Record<string, DocAnswer>>;
@@ -42,13 +42,12 @@ export const docAnswerLines = (definition: DocTypeDefinition,
 /** The language a draft is written in: Hindi drafts print the Hindi catalogue word of a variant, all others English. */
 export type TitleLanguage = 'en' | 'hi';
 
-/** One variant's title in the draft's language: its Hindi catalogue word for a Hindi draft, else the variant's own title. */
+/** One variant's title in the draft's language: a printable Hindi catalogue word for a Hindi draft, else its title. */
 export const titleVariantTextFor = (definition: DocTypeDefinition, variant: DocTitleVariant,
   language: TitleLanguage = 'en'): string => {
   if (language !== 'hi') return variant.title;
   const key = `doctype.title_variant.${definition.id}.${variant.question}.${variant.answer ? 'yes' : 'no'}`;
-  const word = translate('hi', key);
-  return word === key || word.trim() === '' ? variant.title : word;
+  return catalogueHindi(key) ?? variant.title;
 };
 
 /**

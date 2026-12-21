@@ -368,10 +368,7 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
   const headings = ['Brief facts', 'Prima facie case', 'Balance of convenience', 'Irreparable injury',
     'Prayer', 'Affidavit in support', 'Verification'];
   const expectedHindi = [
-    hi(`doctype.title.${DOCTYPE}`),
     ...headings.map((title) => sectionHi(title)),
-    hi('parties.role.petitioner'),
-    hi('parties.role.respondent'),
     hi('parties.role.deponent'),
   ];
   const englishForbidden = [
@@ -380,13 +377,11 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
       const english = en(key);
       return english !== hi(key) && /[\u0900-\u097F]/.test(hi(key)) ? [english] : [];
     }),
-    hi('doctype.title.injunction_application') === en(`doctype.title.${DOCTYPE}`)
-      ? en(`doctype.title.${DOCTYPE}`) : '',
-    ...INJUNCTION.parties.map((side) => side.label),
     en('parties.role.deponent'),
   ].filter((word) => word !== '');
-  // Exact English left in a Hindi injunction Word file: template lines and the bracketed English of the title,
-  // kept until the translator answers (docs/hindi-translator-questions.md).
+  // Exact English left in a Hindi injunction Word file: template lines, the document type's own side words
+  // (Plaintiff and Defendant have no Hindi catalogue key) and the English document title (its screen Hindi carries
+  // English in brackets, so it stays English until the translator answers).
   const STILL_ENGLISH = [
     'VERSUS',
     'UNDER',
@@ -394,7 +389,8 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
     'Date:',
     'I, the deponent above named, do hereby verify',
     'the deponent, do hereby solemnly affirm and state as under:',
-    `(${en(`doctype.title.${DOCTYPE}`)})`,
+    en(`doctype.title.${DOCTYPE}`),
+    ...INJUNCTION.parties.map((side) => side.label),
   ];
   const missingHindi = expectedHindi.filter((label) => !text.includes(label));
   // The exact English phrases still printed are left out before looking for English labels that should be gone.

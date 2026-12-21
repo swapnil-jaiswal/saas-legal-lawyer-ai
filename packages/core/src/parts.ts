@@ -14,7 +14,7 @@ import { deponentEntry, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
-import { hindiHeading, hindiRoleLabel, printLanguageOf } from './hindiPrint';
+import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
@@ -135,14 +135,49 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const t: CourtTemplateV1 = ctx.template;
   const hindiDraft = printLanguageOf(ctx.matter) === 'hi';
-  const roleWord = (role: 'petitioner' | 'respondent' | 'proforma'): string | null =>
-    hindiDraft ? hindiRoleLabel(role === 'proforma' ? 'proforma_respondent' : role) : null;
   // The choice of the draft on whether a side's label follows the number of parties. Default: the bracketed label the
   // court format prints today.
   const byCount = labelsByCount(paperChoicesOf(ctx.matter));
   const register = registerOrder(ctx.matter);
   const values = placeholderValues(ctx, register);
   const missing: string[] = [];
+
+  // The English side label this part would print: the document type's own label when it supplies one that means a
+  // different word from the template's side, else the template's side wording with its ellipsis and plural bracket.
+  const templateSide = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+    const c = t.causeTitle;
+    if (c.partyLayout !== undefined) {
+      return role === 'petitioner' ? c.partyLayout.petitionerSide
+        : role === 'respondent' ? c.partyLayout.respondentSide : c.partyLayout.proformaSide;
+    }
+    return role === 'petitioner' ? c.petitionerLabel : role === 'respondent' ? c.respondentLabel : c.proformaLabel;
+  };
+  const englishSide = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+    const fallback = templateSide(role);
+    const given = ctx.partyLabels?.[role];
+    if (given === undefined) return fallback;
+    return sameEnglishLabel(given, fallback) ? fallback : given;
+  };
+  const namedParties = (parties: readonly Party[]): boolean => parties.some((p) => p.name.trim() !== '');
+  const presentRoles = ([
+    namedParties(register.petitioners) ? 'petitioner' : null,
+    namedParties(register.respondents) ? 'respondent' : null,
+    namedParties(register.proforma) ? 'proforma' : null,
+  ].filter((role) => role !== null)) as ('petitioner' | 'respondent' | 'proforma')[];
+  // A pair never prints half in Hindi and half in English: every present side must have its exact Hindi word, else
+  // all sides print their English label.
+  const hindiSides = new Map<string, string | null>();
+  if (hindiDraft) {
+    for (const role of presentRoles) hindiSides.set(role, hindiPartyLabel(englishSide(role)));
+  }
+  const sidesHindi = hindiDraft && presentRoles.length > 0
+    && presentRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
+  const sideLabel = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+    if (sidesHindi) return hindiSides.get(role) as string;
+    // A pair with no Hindi word stays wholly in the document type's own English side labels.
+    if (hindiDraft && ctx.partyLabels?.[role] !== undefined) return ctx.partyLabels[role] as string;
+    return englishSide(role);
+  };
 
   // Emphasis is a template permission: a run is bold or italic only where the template allows that use.
   const run = (text: string, use: EmphasisUse | null): DocRun => ({
@@ -196,15 +231,14 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     };
     const petitioned = which === 'respondents' ? [] : register.petitioners;
     const answered = which === 'petitioners' ? [] : onTheOtherSide(register);
-    const label = (role: 'petitioner' | 'respondent' | 'proforma', fallback: string): string =>
-      ctx.partyLabels?.[role] ?? roleWord(role) ?? fallback;
-    const last = side(petitioned, label('petitioner', layout.petitionerSide), 0);
+    const label = (role: 'petitioner' | 'respondent' | 'proforma'): string => sideLabel(role);
+    const last = side(petitioned, label('petitioner'), 0);
     const other = answered.filter((p) => p.name.trim() !== '');
     if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
       out.push(paragraph(t.causeTitle.versus, t.causeTitle.align));
     }
-    const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, label('respondent', layout.respondentSide), 0);
-    side(which === 'petitioners' ? [] : register.proforma, label('proforma', layout.proformaSide), lastRespondent);
+    const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, label('respondent'), 0);
+    side(which === 'petitioners' ? [] : register.proforma, label('proforma'), lastRespondent);
     return out;
   };
 
@@ -293,9 +327,9 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         blocks.push(...partyBlock('both'));
         return done(blocks);
       }
-      const group = (parties: readonly Party[], rawLabel: string, role: 'petitioner' | 'respondent' | 'proforma'): void => {
+      const group = (parties: readonly Party[], role: 'petitioner' | 'respondent' | 'proforma'): void => {
         const named = parties.filter((p) => p.name.trim() !== '').length;
-        const chosen = ctx.partyLabels?.[role] ?? roleWord(role) ?? rawLabel;
+        const chosen = ctx.partyLabels?.[role] !== undefined && !hindiDraft ? ctx.partyLabels[role] : sideLabel(role);
         const label = byCount ? partyLabel(chosen, named) : chosen;
         for (const p of parties) {
           if (p.name.trim() === '') continue;
@@ -303,10 +337,10 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         }
       };
       const both = register.petitioners.length > 0 && onTheOtherSide(register).length > 0;
-      group(register.petitioners, c.petitionerLabel, 'petitioner');
+      group(register.petitioners, 'petitioner');
       if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
-      group(register.respondents, c.respondentLabel, 'respondent');
-      group(register.proforma, c.proformaLabel, 'proforma');
+      group(register.respondents, 'respondent');
+      group(register.proforma, 'proforma');
       return done(blocks);
     }
 
@@ -323,7 +357,9 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         body.push(...partyBlock(which, true));
       }
       if (body.length === 0) return done([]);
-      const head = spec.heading === null || spec.heading.trim() === '' ? [] : [heading(spec.heading, 'heading')];
+      const memoTitle = spec.heading === null ? null
+        : (hindiDraft ? (hindiHeading(spec.heading) ?? spec.heading) : spec.heading);
+      const head = memoTitle === null || memoTitle.trim() === '' ? [] : [heading(memoTitle, 'heading')];
       return done([...head, ...body]);
     }
 
