@@ -100,6 +100,48 @@ describe('a free-text document answer on the wire after the preview tick', () =>
     expect(json).not.toContain(PHONE.slice(0, 5));
   });
 
+  it('keeps emails, +91 and landline numbers and a lower-case name out of the relay body', async () => {
+    const sent: string[] = [];
+    const call = vi.fn(async (body: OutgoingBody<'model'>) => {
+      sent.push(body.json);
+      const req = JSON.parse(body.json) as ModelRequest;
+      return { ok: true as const, data: { task: req.task, requestId: req.requestId,
+        output: { paragraphs: [{ id: 'new-1', text: 'The application is allowed.', factIds: ['f1'] }], questions: [] },
+        truncated: false, usage: { model: 'm', promptVersion: 'p', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 },
+        drafts: { used: 1, limit: 10, remaining: 9 } } } satisfies CallResult<ModelResponse>;
+    });
+    let n = 0;
+    const deps: DraftingDeps = { client: { call }, build: buildOutgoing, core: realCore, now: () => AT,
+      newId: () => `id-${++n}` };
+    const m = matter();
+    m.docAnswers = { legal_representatives:
+      'signed by ravi shankar pillai, email ravi.pillai@example.com, phone +91-98765-43210, office 011 2345 6789' };
+    const view = renderHook(() => useDrafting({
+      matterId: 'd1', matter: m, docType: DOC, template: DEFAULT_TEMPLATE, runSectionFn: runSection,
+      runExtractFn: vi.fn(), core: realCore, client: { call }, deps, passageText: () => null,
+      currentLine: () => 'line-1', editLine: async () => 'here',
+    }));
+    act(() => view.result.current.generate('application' as ModelSectionId));
+    const preview = view.result.current.preview;
+    expect(preview).not.toBeNull();
+    if (preview === null) return;
+    render(<SendPreview json={preview.json} maskMap={realCore.buildMaskMapFromParties(m.parties)}
+      outOfDate={false} busy={false} busyReason={null} omitted={null}
+      suggestedNotInRegister={docAnswerNamesNotInRegister(definitionFor(DOC), m.docAnswers, [REGISTERED])}
+      onConfirm={() => { void act(async () => { await view.result.current.confirmSend(); }); }}
+      onCancel={vi.fn()} onRefresh={vi.fn()} />);
+    fireEvent.click(screen.getByRole('checkbox'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })); });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    cleanup();
+    const json = sent[0] ?? '';
+    for (const raw of ['ravi.pillai@example.com', 'ravi shankar pillai', '98765-43210', '9876543210',
+      '011 2345 6789', '01123456789', '23456789']) {
+      expect(json).not.toContain(raw);
+    }
+    expect(json).toContain('[[PARTY_2]]');
+  });
+
   it('restores every kind of token the reply contains, registered name, unregistered name and phone', async () => {
     const call = vi.fn(async (body: OutgoingBody<'model'>) => {
       const req = JSON.parse(body.json) as ModelRequest;
