@@ -1,4 +1,4 @@
-// review-3b probe tests (untracked, kept in the clone). Invented names and numbers only.
+// Faults an independent review found on the allowance page, each kept as a test. Invented names and numbers only.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -9,7 +9,7 @@ import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdminLaterClient } from '../contractAdminLater';
 import { AdvocateDrawer } from './AdvocateDrawer';
 import { AdminApp } from './AdminApp';
-import { PENDING_CHANGE_TEXT } from './adminPending';
+import { PENDING_CHANGE_TEXT, RENEWAL_CHECK_TEXT } from './adminPending';
 
 const A = 'advocate@example.com';
 const NOW = Date.UTC(2030, 0, 15, 10, 0);
@@ -104,7 +104,7 @@ const cardOf = async (): Promise<HTMLElement> =>
 type Arg = { idempotencyId: string; seenN?: number };
 
 describe('review-3b: a renewal can still be applied twice after the advised Refresh', () => {
-  it('H1: a lost Renew with changes in the drawer, then Refresh, then Renew in the list sends a second renewal that applies', async () => {
+  it('H1: a lost Renew with changes in the drawer, then Renew in the list sends nothing until the figures were read again', async () => {
     let renews = 0;
     const { later, renewPeriod } = makeLater({
       moreRequests: undefined as never,
@@ -134,17 +134,14 @@ describe('review-3b: a renewal can still be applied twice after the advised Refr
     expect(renewPeriod).toHaveBeenCalledTimes(1);
     const first = renewPeriod.mock.calls[0]?.[0] as Arg;
 
-    // 2. The list blocks and asks for Refresh; the admin follows the advice.
+    // 2. A press in the list sends nothing on top of it: the figures are read again and the check text is shown.
     await userEvent.click(await screen.findByRole('button', { name: `Renew for ${A}` }));
     await userEvent.click(within(screen.getByRole('dialog', { name: `Confirm renew for ${A}` }))
       .getByRole('button', { name: 'Yes, renew' }));
-    expect(await screen.findByText(PENDING_CHANGE_TEXT)).toBeInTheDocument();
+    expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
     expect(renewPeriod).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
-    await waitFor(() => expect(screen.getByText(/2 of 100 drafts/)).toBeInTheDocument());
 
-    // 3. Now Renew again: it must be the same renewal (same id), or nothing is sent.
+    // 3. Only a press made after that is a new wish: a new id, with the number of the allowance now shown.
     if (screen.queryByRole('dialog', { name: `Confirm renew for ${A}` }) === null) {
       await userEvent.click(screen.getByRole('button', { name: `Renew for ${A}` }));
     }
@@ -152,8 +149,38 @@ describe('review-3b: a renewal can still be applied twice after the advised Refr
       .getByRole('button', { name: 'Yes, renew' }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
     const second = renewPeriod.mock.calls[1]?.[0] as Arg;
-    // A retry under the same id must carry the seenN of the first try (1). The test asserts the safe shape.
-    expect({ id: second.idempotencyId, seenN: second.seenN }).toEqual({ id: first.idempotencyId, seenN: first.seenN });
+    expect(first.seenN).toBe(1);
+    expect(second.seenN).toBe(2);
+    expect(second.idempotencyId).not.toBe(first.idempotencyId);
+  });
+
+  it('H1b: a lost Renew with changes, then the page Refresh, then Renew in the list still sends nothing at first', async () => {
+    let renews = 0;
+    const { later, renewPeriod } = makeLater({
+      spend: () => ok(spendOf(renews === 0 ? 1 : 2)),
+      renewPeriod: () => { renews += 1; return Promise.resolve({ ok: false as const, kind: 'network' as const }); },
+    });
+    (later as unknown as { moreRequests: unknown }).moreRequests =
+      () => ok({ rows: [{ email: A, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts' }] });
+    render(
+      <AdminApp client={v1Client()} now={NOW_FN} onSignOut={vi.fn()} laterClient={later}
+        renderAdvocates={({ rows }) => (
+          <AdvocateDrawer row={rows[0] ?? null} client={v1Client()} onClose={vi.fn()} onChanged={vi.fn()}
+            laterClient={later} />
+        )}
+      />,
+    );
+    const card = await cardOf();
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew with changes' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew with these values' }));
+    expect(await within(card).findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    await userEvent.click(await screen.findByRole('button', { name: `Renew for ${A}` }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: `Confirm renew for ${A}` }))
+      .getByRole('button', { name: 'Yes, renew' }));
+    expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
+    expect(renewPeriod).toHaveBeenCalledTimes(1);
   });
 });
 
