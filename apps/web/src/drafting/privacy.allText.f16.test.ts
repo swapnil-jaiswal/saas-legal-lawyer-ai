@@ -17,7 +17,7 @@ import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../co
 import { buildDocRequest } from '../app/useDrafting';
 import { buildOutgoing } from './outgoing';
 import { runSection } from './runSection';
-import { withOutgoingHidden } from './docAnswerNames';
+import { outgoingNamesNotInRegister, withOutgoingHidden } from './docAnswerNames';
 import type { DocTypeId, SectionKey } from '@arzi/core/doctype';
 
 const AT = '2026-12-21T10:00:00.000Z';
@@ -225,5 +225,21 @@ describe('a cited judgment', () => {
     expect(sent.authorities[0]?.title).toBe('Bhola Nath Tiwari v. State');
     expect(sent.authorities[0]?.passages[0]?.text).toMatch(
       /^In Bhola Nath Tiwari v\. State the court relied on Kamla Devi Sharma\. \[\[PARTY_\d+\]\] appeared in person\.$/);
+  });
+});
+
+describe('the names the send preview asks about', () => {
+  const definition = definitionFor('petition');
+  it('leaves out a name of the facts, which is hidden without a question', () => {
+    const m = matterOf({ facts: [{ id: 'f1', text: ANSWER, source: 'advocate', status: 'confirmed', quote: null,
+      createdAt: AT }] }, 'petition');
+    expect(outgoingNamesNotInRegister(definition, m, [REGISTERED])).toEqual([]);
+    const { body } = buildBodyFor(m, 'petition');
+    if (!body.ok) throw new Error(body.code);
+    expect(body.body.json).not.toContain(INVENTED_NAME);
+  });
+  it('holds a name of a document-type answer', () => {
+    const m = matterOf({ docAnswers: { filed_under: ANSWER } }, 'interim_relief_application');
+    expect(outgoingNamesNotInRegister(definitionFor('interim_relief_application'), m, [REGISTERED])).toContain(INVENTED_NAME);
   });
 });

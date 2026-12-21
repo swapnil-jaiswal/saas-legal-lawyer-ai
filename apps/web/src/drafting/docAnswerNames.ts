@@ -55,10 +55,19 @@ export const outgoingFreeTexts = (definition: DocTypeDefinition | null, matter: 
   ...(instruction === null ? [] : [instruction]),
 ].filter((text) => text.trim() !== '');
 
-/** The names in every text the outgoing prompt body carries that the register does not hold. */
+/**
+ * The names the send preview offers for the register, each asking for a look before the send: those in the answers
+ * to the document type's own questions, with the interview answer that stands in for one. A name in any other text
+ * is hidden all the same (withRequestHidden) and the facts step offers it for the register, so it does not stop
+ * every send of every section again.
+ */
 export const outgoingNamesNotInRegister = (definition: DocTypeDefinition | null, matter: MatterBodyV1,
-  registerNames: readonly string[], instruction: string | null = null): string[] =>
-  namesNotKnown(outgoingFreeTexts(definition, matter, instruction), registerNames);
+  registerNames: readonly string[]): string[] => {
+  if (definition === null) return [];
+  const topics = new Set(definition.questions.map((question) => question.interviewKey ?? question.key));
+  return namesNotKnown(docAnswerFreeTexts(definition, matter.docAnswers,
+    matter.interview.filter((entry) => topics.has(entry.key))), registerNames);
+};
 
 // Fixed app-generated request fields and enum values: never free text the advocate typed.
 const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
