@@ -298,12 +298,13 @@ export function ReadingPanel({
   // The hook's Try again rebuilds a failed run from the papers, task and hidden words held here now, never from the
   // stale request it kept. Published on every change of the selection and cleared when this panel goes away.
   useEffect(() => {
-    const selection = { doc, docHidden, task, refDoc, refBlocked }
+    // A paper still being read counts as blocked too: its pick has already replaced what was confirmed.
+    const selection = { doc, docHidden, task, refDoc, refBlocked: refBlocked || reading || refReading }
     readingPanelSelection.show(selection)
     return () => {
       readingPanelSelection.clear(selection)
     }
-  }, [doc, docHidden, task, refDoc, refBlocked])
+  }, [doc, docHidden, task, refDoc, refBlocked, reading, refReading])
 
   // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
   useEffect(() => {

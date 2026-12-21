@@ -90,7 +90,7 @@ export interface ReadingSelection {
   docHidden: readonly string[]
   task: 'summary' | 'review'
   refDoc: ReadDocument | null
-  /** True while a chosen second paper could not be read: a retry then goes back to the panel (EA L1). */
+  /** True while a chosen paper is still being read or the second could not be read: a retry then goes back to the panel (EA L1). */
   refBlocked?: boolean
 }
 

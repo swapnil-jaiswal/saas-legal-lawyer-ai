@@ -125,4 +125,23 @@ describe('the main quote and a plain reference quote follow the same rule on the
     expect(spaced.length).toBeGreaterThan(MAX_QUOTE_CHARS)
     expect(parseReadingOutput('review', wirePoint({ refPage: 1, refQuote: spaced }))?.[0]?.refQuote).toBe(spaced)
   })
+
+  const served = 'A notice was served by hand on the first of March.'
+  const plaint: ReadDocument = { name: 'plaint.pdf', source: 'pdf', pages: [
+    { ref: { kind: 'page', n: 1 }, status: 'read', text: `${served} ${NAME} received the notice.` }] }
+
+  it('never drops invented words off the end of a reference quote to make it pass', () => {
+    const invented = `${' '.repeat(2000 - served.length)}${served} It was signed by the registrar.`
+    const result = check(parseReadingOutput('review', wirePoint({ refPage: 1, refQuote: invented })) ?? [], plaint)
+    expect(result.points).toEqual([])
+    expect(result.notFound).toHaveLength(1)
+  })
+
+  it('keeps every word of a checked reference quote on save and reopen', () => {
+    const wide = `${TOKEN} received${' '.repeat(1968)}the notice.`
+    const result = check(parseReadingOutput('review', wirePoint({ refPage: 1, refQuote: wide })) ?? [], plaint)
+    const live = result.points[0] as ReadingPoint
+    expect(live.refQuote).toBe(`${NAME} received the notice.`)
+    expect(sanitizeReadings(stored(live))[0]?.results[0]?.points[0]?.refQuote).toBe(live.refQuote)
+  })
 })

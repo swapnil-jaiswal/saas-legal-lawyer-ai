@@ -147,7 +147,7 @@ describe('CalendarFilePanel reminder', () => {
     const [, text] = save.mock.calls[0] as [string, string];
     const alarms = alarmsOf(text);
     expect(alarms).toHaveLength(2);
-    expect(alarms[0]).toContain('DESCRIPTION:next date');
-    expect(alarms[1]).toContain('DESCRIPTION:hearing');
+    expect(alarms[0]).toContain('DESCRIPTION:Next date');
+    expect(alarms[1]).toContain('DESCRIPTION:Hearing');
   });
 });

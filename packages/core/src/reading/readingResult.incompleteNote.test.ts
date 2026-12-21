@@ -62,10 +62,10 @@ describe('readingNoteText: a cut-off review carries the incomplete warning', () 
     expect(note.split(notAssessed)).toHaveLength(REVIEW.length + 1)
   })
 
-  it('a point that failed its quote check still counts as a heading the answer reached', () => {
+  it('a heading whose only point failed its quote check never reads as checked and empty', () => {
     const result = cutOff({ notFound: [{ ...deniedPoint, heading: 'contradiction', text: 'A failed point.' }] })
     const lines = readingNoteText('reply.pdf', result).split('\n')
-    for (const heading of ['missing_document', 'citation_to_check'] as const)
+    for (const heading of ['contradiction', 'missing_document', 'citation_to_check'] as const)
       expect(lineAfter(lines, heading, 'en')).toBe(`  ${word('reading_result.heading_not_assessed', 'en')}`)
   })
 

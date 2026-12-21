@@ -101,35 +101,39 @@ const MAX_WIRE_QUOTE_CHARS = MAX_QUOTE_CHARS * 5
 /** The raw cap on an unmasked stored quote that meets the rule; one checked live is never altered by the save. */
 const MAX_STORED_QUOTE_CHARS = MAX_WIRE_QUOTE_CHARS
 
+/** A quote over the raw cap, with each run of spaces as one: the page check reads it the same way, so nothing is cut
+ *  off before the check or after it (EB M2, M3). A quote inside the cap is left exactly as it is. */
+const tidyLong = (value: string): string =>
+  value.length <= MAX_WIRE_QUOTE_CHARS ? value : value.trim().replace(/\s+/g, ' ')
+
 /** A quote in the second paper on the wire (masked): not blank. A quote holding a token is bounded only by the
  *  wire cap; one without a token keeps the MIN..MAX rule at once, on its normalised text. */
 const readWireRefQuote = (value: unknown): string | null => {
   if (typeof value !== 'string') return null
-  const trimmed = value.trim()
-  if (trimmed === '') return null
-  if (HAS_TOKEN.test(trimmed)) {
-    return trimmed.length <= MAX_WIRE_QUOTE_CHARS ? cut(value, MAX_WIRE_QUOTE_CHARS) : null
-  }
-  if (trimmed.length > MAX_WIRE_QUOTE_CHARS || !quoteLengthFits(value)) return null
-  return cut(value, MAX_WIRE_QUOTE_CHARS)
+  if (value.trim() === '') return null
+  const tidy = tidyLong(value)
+  if (tidy.length > MAX_WIRE_QUOTE_CHARS) return null
+  return HAS_TOKEN.test(tidy) || quoteLengthFits(tidy) ? tidy : null
 }
 
 /** The main quote on the wire (masked). One holding a token is judged after its unmask, so the cut never falls inside
  *  a token; one without a token follows the stored rule at once. */
 const readWireQuote = (value: string): string =>
-  HAS_TOKEN.test(value) ? cut(value, MAX_WIRE_QUOTE_CHARS) : storedQuote(value)
+  HAS_TOKEN.test(value) ? cut(tidyLong(value), MAX_WIRE_QUOTE_CHARS) : storedQuote(value)
 
 /** A quote as it is stored (unmasked original): the one agreed rule, the normalised length the live check measured,
  *  so a quote that passed live still passes on reopen. */
 const readStoredRefQuote = (value: unknown): string | null => {
   if (typeof value !== 'string' || value.trim() === '') return null
-  if (!quoteLengthFits(value)) return null
-  return cut(value, MAX_STORED_QUOTE_CHARS)
+  const tidy = tidyLong(value)
+  return quoteLengthFits(tidy) && tidy.length <= MAX_STORED_QUOTE_CHARS ? tidy : null
 }
 
 /** A stored main quote: kept whole when it meets the same rule as the live check, cut as before otherwise. */
-const storedQuote = (value: string): string =>
-  quoteLengthFits(value) ? cut(value, MAX_STORED_QUOTE_CHARS) : cut(value, MAX_QUOTE_CHARS)
+const storedQuote = (value: string): string => {
+  const tidy = tidyLong(value)
+  return quoteLengthFits(tidy) && tidy.length <= MAX_STORED_QUOTE_CHARS ? tidy : cut(value, MAX_QUOTE_CHARS)
+}
 
 /** Points whose reference field was present but not a valid reference; they fail the check and go to notFound.
  *  Kept in a WeakSet so the point keeps its four keys: a damaged point is never mistaken for a plain one. */
@@ -296,7 +300,10 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
     const rawQuote = point.refQuote
     if (rawAt === undefined && rawQuote === undefined) return { point: base, refFailed: false }
     const refAt = readRef(rawAt)
-    const refQuote = typeof rawQuote === 'string' ? unmaskOrNull(rawQuote, map) : null
+    const refWords = typeof rawQuote === 'string' ? unmaskOrNull(rawQuote, map) : null
+    // The very text that is stored is the one checked; one outside the length rule goes on as it is and fails there.
+    const refQuote = refWords === null ? null
+      : readStoredRefQuote(refWords) ?? (quoteLengthFits(refWords) ? null : refWords)
     if (refAt === null || refQuote === null) return { point: base, refFailed: true }
     return { point: { ...base, refAt, refQuote }, refFailed: false }
   } catch {
@@ -481,13 +488,13 @@ const isIncomplete = (result: ReadingResult): boolean =>
   (result as ReadingResult & { incomplete?: boolean }).incomplete === true
 
 /**
- * Review headings a cut-off answer may never have reached: every one that no point names, in the fixed order of the
+ * Review headings a cut-off answer may never have reached: every one without a checked point, in the fixed order of the
  * task. The model need not write its points in that order, so a point under a late heading proves nothing about the
  * ones before it. A complete review has none.
  */
 export const notAssessedHeadings = (result: ReadingResult): PointHeading[] => {
   if (result.task !== 'review' || !isIncomplete(result)) return []
-  const named = new Set([...result.points, ...result.notFound].map((point) => point.heading))
+  const named = new Set(result.points.map((point) => point.heading))
   return HEADINGS[result.task].filter((heading) => !named.has(heading))
 }
 
