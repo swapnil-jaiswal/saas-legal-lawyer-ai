@@ -1481,7 +1481,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     return findPossibleNamesIn(texts, {
       exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
     });
-  }, [definition, matter.docAnswers, matter.facts, matter.parties, registerNames]);
+  }, [definition, matter.docAnswers, matter.facts, matter.interview, matter.parties, registerNames]);
 
   // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
   // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.
