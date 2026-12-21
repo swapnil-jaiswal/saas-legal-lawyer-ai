@@ -1,1 +1,1 @@
-started, L2 runs the full browser files on ba16bdbd, plus new rule-off tests and a second review (00:11 IST, L2)
+done, l2/caps-e2e 0e93ec03; full run 341 pass, 2 stale tests fixed; review in l2/review-3b-tests 299f3393 (00:38 IST, L2)
