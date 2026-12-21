@@ -138,4 +138,35 @@ describe('AdminApp: requests for more', () => {
     expect(screen.getByRole('dialog', { name: `Confirm renew for ${ASKER}` })).toBeInTheDocument();
     expect(screen.getByText(ASKER)).toBeInTheDocument();
   });
+
+  it('a refused re-read keeps the rows and shows the error', async () => {
+    const row = { email: ASKER, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts' };
+    let open = [row];
+    const { later } = makeLater(open);
+    later.moreRequests = vi.fn(async (): Promise<AdminCall<{ rows: typeof open }>> => (
+      open.length > 0
+        ? { ok: true, value: { rows: open } }
+        : { ok: false, kind: 'refused', status: 500, code: 'internal' }
+    ));
+    renderApp(later);
+    expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+
+    open = [];
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(later.moreRequests).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('The change did not go through. Try again.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+  });
+
+  it('a failed spend read shows a dash, never 0 drafts and $0.00, for the requester', async () => {
+    const later: AdminLaterClient = {
+      refusals: vi.fn(), errors: vi.fn(() => ok(ERRORS)), setOverride: vi.fn(), announce: vi.fn(),
+      spend: vi.fn(async (): Promise<AdminCall<AdminSpendResponse>> => ({ ok: false, kind: 'refused', status: 500, code: 'internal' })),
+      moreRequests: vi.fn(() => ok({ rows: [{ email: ASKER, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts' }] })),
+    };
+    renderApp(later);
+    expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+    expect(screen.queryByText('0 drafts, $0.00')).toBeNull();
+    expect(screen.getByText('— drafts, —')).toBeInTheDocument();
+  });
 });

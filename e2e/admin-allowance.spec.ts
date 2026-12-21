@@ -240,14 +240,14 @@ test.describe('admin page: drafting allowance wiring', () => {
       email: ADVOCATE, change: { draftsPerDay: 7 }, idempotencyId: expect.stringMatching(UUID),
     });
 
-    // The day cap is this advocate's own (9 dollars against the default 6), so Back to the default shows and sends null.
-    const back = caps.locator('.caps-field').filter({ hasText: 'Dollars in one day (India time)' })
+    // The saved cap is this advocate's own (its `after` names draftsPerDay), so Back to the default shows on it.
+    const back = caps.locator('.caps-field').filter({ hasText: 'Drafts in one day (India time)' })
       .getByRole('button', { name: 'Back to the default' });
     await expect(back).toBeVisible();
     await back.click();
     await expect.poll(() => fake.callsOf('set-advocate-plan').length).toBe(2);
     expect(fake.callsOf('set-advocate-plan')[1]).toEqual({
-      email: ADVOCATE, change: { perDayMicroUsd: null }, idempotencyId: expect.stringMatching(UUID),
+      email: ADVOCATE, change: { draftsPerDay: null }, idempotencyId: expect.stringMatching(UUID),
     });
 
     const reset = page.locator('.reset-counter');
@@ -274,11 +274,12 @@ test.describe('admin page: drafting allowance wiring', () => {
 
     await expect.poll(() => fake.callsOf('renew-period').length).toBe(1);
     const body = fake.callsOf('renew-period')[0] as Record<string, unknown>;
+    // Plain Renew sends no explicit plan, so the relay keeps the advocate's own saved caps.
     expect(body).toEqual({
       email: ADVOCATE,
       idempotencyId: expect.stringMatching(UUID),
-      plan: { microUsd: 25_000_000, drafts: 100, days: 30 },
     });
+    expect(body).not.toHaveProperty('plan');
     expect(body).not.toHaveProperty('save');
   });
 

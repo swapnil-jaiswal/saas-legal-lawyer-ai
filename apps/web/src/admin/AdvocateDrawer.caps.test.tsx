@@ -10,8 +10,10 @@ import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from 
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdminLaterClient } from '../contractAdminLater';
 import { AdvocateDrawer } from './AdvocateDrawer';
+import { createPendingStore } from './adminPending';
 
 const EMAIL = 'advocate@example.com';
+const OTHER = ['second', 'advocate'].join('-') + '@' + 'example.com';
 const UUID = /^[0-9a-f-]{36}$/;
 
 const ok = <T,>(value: T): Promise<{ ok: true; value: T }> => Promise.resolve({ ok: true as const, value });
@@ -55,29 +57,42 @@ const SPEND: AdminSpendResponse = {
 
 const HISTORY = { email: EMAIL, periods: [{ ...PERIOD, n: 1, endedMs: Date.UTC(2030, 0, 31), endedBy: 'renewed' as const }] };
 
-const makeLater = () => {
-  const renewPeriod = vi.fn((_req: Record<string, unknown>) => ok({ result: 'applied', before: null, after: PERIOD }));
-  const setAdvocatePlan = vi.fn((_req: Record<string, unknown>) => ok({ result: 'applied', before: {}, after: { perDayMicroUsd: 6_000_000 } }));
+const periodOf = (plan: PeriodPlan, n = 1): PeriodView => ({ ...PERIOD, n, plan });
+
+const entryOf = (email: string, plan: PeriodPlan | null, n = 1): AdvocatePeriod => ({
+  ...ENTRY, email, period: plan === null ? null : periodOf(plan, n),
+});
+
+interface LaterOptions {
+  spend?: () => Promise<{ ok: true; value: AdminSpendResponse }>;
+  renewPeriod?: (req: unknown) => Promise<AdminCall<unknown>>;
+  setAdvocatePlan?: (req: unknown) => Promise<AdminCall<unknown>>;
+}
+
+const makeLater = (o: LaterOptions = {}) => {
+  const renewPeriod = vi.fn(o.renewPeriod ?? ((_req: Record<string, unknown>) => ok({ result: 'applied', before: null, after: PERIOD })));
+  const setAdvocatePlan = vi.fn(o.setAdvocatePlan ?? ((_req: Record<string, unknown>) => ok({ result: 'applied', before: {}, after: { perDayMicroUsd: 6_000_000 } })));
   const periodHistory = vi.fn((_req: Record<string, unknown>) => ok(HISTORY));
   const resetCounter = vi.fn((_req: Record<string, unknown>) => ok({ result: 'applied', before: 3, after: 0 }));
+  const spend = vi.fn(o.spend ?? (() => ok(SPEND)));
   const later: AdminLaterClient = {
     refusals: vi.fn(() => ok(REFUSALS)),
     errors: vi.fn(),
     setOverride: vi.fn(),
     announce: vi.fn(),
-    spend: vi.fn(() => ok(SPEND)),
+    spend,
     renewPeriod: renewPeriod as never,
     setAdvocatePlan: setAdvocatePlan as never,
     periodHistory: periodHistory as never,
     resetCounter: resetCounter as never,
   };
-  return { later, renewPeriod, setAdvocatePlan, periodHistory, resetCounter };
+  return { later, spend, renewPeriod, setAdvocatePlan, periodHistory, resetCounter };
 };
 
-const renderDrawer = (later: AdminLaterClient) => {
+const renderDrawer = (later: AdminLaterClient, row: AdvocateRow = ROW, extra: Record<string, unknown> = {}) => {
   const client = {} as unknown as AdminClient;
   return render(
-    <AdvocateDrawer row={ROW} client={client} onClose={vi.fn()} onChanged={vi.fn()} laterClient={later} />,
+    <AdvocateDrawer row={row} client={client} onClose={vi.fn()} onChanged={vi.fn()} laterClient={later} {...extra} />,
   );
 };
 
@@ -134,6 +149,7 @@ describe('AdvocateDrawer: allowance wiring', () => {
     const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
     const input = within(form).getByLabelText('Drafts in one day (India time)');
     await userEvent.clear(input);
+    await waitFor(() => expect(input).toHaveValue(''));
     await userEvent.type(input, '7');
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
     const dialog = screen.getByRole('dialog', { name: 'Confirm safety limits' });
@@ -180,5 +196,114 @@ describe('AdvocateDrawer: allowance wiring', () => {
     await waitFor(() => expect(later.periodHistory).toHaveBeenCalled());
     expect(screen.queryByRole('heading', { name: 'Past allowances' })).toBeNull();
     expect(screen.getByRole('dialog', { name: `Advocate ${EMAIL}` })).toBeInTheDocument();
+  });
+
+  it('a renewal answered after the drawer moved to another advocate keeps the second card and its figures', async () => {
+    let finishRenew: (v: AdminCall<unknown>) => void = () => undefined;
+    const pendingRenew = new Promise<AdminCall<unknown>>((res) => { finishRenew = res; });
+    const both: AdminSpendResponse = { ...SPEND, periods: [entryOf(EMAIL, PLAN), entryOf(OTHER, { ...PLAN, drafts: 40 })] };
+    const { later, spend } = makeLater({ spend: () => ok(both), renewPeriod: () => pendingRenew });
+    const view = renderDrawer(later);
+    const cardA = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+    await userEvent.click(within(cardA).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    await waitFor(() => expect(later.renewPeriod).toHaveBeenCalledTimes(1));
+
+    view.rerender(
+      <AdvocateDrawer row={{ ...ROW, email: OTHER }} client={{} as unknown as AdminClient} onClose={vi.fn()}
+        onChanged={vi.fn()} laterClient={later} />,
+    );
+    await waitFor(() => expect(spend).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('heading', { name: 'Drafting allowance' })).toBeInTheDocument();
+
+    finishRenew({ ok: true, value: { result: 'applied', before: null, after: PERIOD } });
+    await waitFor(() => expect(spend).toHaveBeenCalledTimes(3));
+    expect(screen.getByRole('heading', { name: 'Drafting allowance' })).toBeInTheDocument();
+  });
+
+  it('after a Refresh drops the kept id, Renew retries the same renewal under the same id', async () => {
+    const pendingStore = createPendingStore();
+    let calls = 0;
+    const { later, spend, renewPeriod } = makeLater({
+      renewPeriod: () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.resolve<AdminCall<unknown>>({ ok: false, kind: 'network' })
+          : ok({ result: 'applied', before: null, after: periodOf(PLAN, 2) });
+      },
+    });
+    renderDrawer(later, ROW, { pending: pendingStore });
+    const card = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    expect(await within(card).findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    expect(renewPeriod).toHaveBeenCalledTimes(1);
+    const firstId = (renewPeriod.mock.calls[0]?.[0] as { idempotencyId: string }).idempotencyId;
+    expect(firstId).toMatch(UUID);
+
+    pendingStore.settleAll();
+    const spendsBefore = spend.mock.calls.length;
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
+    expect(spend.mock.calls.length).toBe(spendsBefore);
+    expect((renewPeriod.mock.calls[1]?.[0] as { idempotencyId: string }).idempotencyId).toBe(firstId);
+  });
+
+  it('the cap just saved shows as this advocate\'s own, not "This is the default."', async () => {
+    const { later, spend, setAdvocatePlan } = makeLater({
+      setAdvocatePlan: () => ok({ result: 'applied', before: {}, after: { draftsPerDay: 7 } }),
+    });
+    renderDrawer(later);
+    const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
+    const input = within(form).getByLabelText('Drafts in one day (India time)');
+    await userEvent.clear(input);
+    await waitFor(() => expect(input).toHaveValue(''));
+    await userEvent.type(input, '7');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm safety limits' }))
+      .getByRole('button', { name: 'Yes, save these changes' }));
+    await waitFor(() => expect(setAdvocatePlan).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(spend).toHaveBeenCalledTimes(2));
+    const field = within(form).getByLabelText('Drafts in one day (India time)').closest('.caps-field') as HTMLElement;
+    expect(within(field).getByText('Set for this advocate. The default is 10.')).toBeInTheDocument();
+  });
+
+  it('a cap stored as 0 (no limit) does not show a bad-amount error and does not lock Save', async () => {
+    const plan0: PeriodPlan = { ...PLAN, perDocumentMicroUsd: 0 };
+    const spend0: AdminSpendResponse = { ...SPEND, periods: [entryOf(EMAIL, plan0), entryOf(OTHER, PLAN)] };
+    const { later } = makeLater({ spend: () => ok(spend0) });
+    renderDrawer(later);
+    const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
+    expect(within(form).queryByText('Enter an amount above 0 with at most two decimals, for example 12.50.')).toBeNull();
+    const drafts = within(form).getByLabelText('Drafts in one day (India time)');
+    await userEvent.clear(drafts);
+    await waitFor(() => expect(drafts).toHaveValue(''));
+    await userEvent.type(drafts, '7');
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('the reset-counter question closes when the drawer moves to another advocate', async () => {
+    const { later, resetCounter } = makeLater();
+    const view = renderDrawer(later);
+    await userEvent.click(await screen.findByRole('radio', { name: 'Drafts in one day, used —' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Reset counter' }));
+    expect(screen.getByRole('dialog', { name: 'Confirm reset counter' })).toBeInTheDocument();
+
+    view.rerender(
+      <AdvocateDrawer row={{ ...ROW, email: OTHER }} client={{} as unknown as AdminClient} onClose={vi.fn()}
+        onChanged={vi.fn()} laterClient={later} />,
+    );
+    expect(screen.queryByRole('dialog', { name: 'Confirm reset counter' })).toBeNull();
+    expect(resetCounter).not.toHaveBeenCalled();
+  });
+
+  it('uses the PLAN3 limit name "Dollars on one document"', async () => {
+    const { later } = makeLater();
+    renderDrawer(later);
+    expect(await screen.findByText('Dollars on one document')).toBeInTheDocument();
   });
 });

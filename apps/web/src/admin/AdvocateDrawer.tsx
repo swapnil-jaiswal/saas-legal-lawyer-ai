@@ -834,7 +834,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         {laterClient?.renewPeriod !== undefined && !periodGone && spendReady ? (
           <div className="admin-drawer__period">
             <PeriodCard
-              key={email}
+              key={`period-${email}`}
               email={email}
               period={periodInfoOf(spendEntry)}
               plan={cardPlan}
@@ -847,12 +847,12 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         ) : null}
 
         {laterClient?.periodHistory !== undefined && !historyGone ? (
-          <PeriodHistory key={email} rows={historyRows ?? []} busy={historyBusy} error={historyError} onRetry={retryHistory} />
+          <PeriodHistory key={`history-${email}`} rows={historyRows ?? []} busy={historyBusy} error={historyError} onRetry={retryHistory} />
         ) : null}
 
         {laterClient?.setAdvocatePlan !== undefined && !capsGone && spendReady ? (
           <CapsForm
-            key={email}
+            key={`caps-${email}`}
             who={email}
             values={capsValues}
             defaults={PERIOD_CAPS_DEFAULTS}
@@ -866,7 +866,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
         {laterClient?.resetCounter !== undefined && !resetGone ? (
           <ResetCounter
-            key={email}
+            key={`reset-${email}`}
             email={email}
             counters={RESET_ITEMS}
             busy={resetBusy}
