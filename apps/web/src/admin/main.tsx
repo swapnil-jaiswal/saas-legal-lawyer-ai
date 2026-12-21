@@ -2,7 +2,7 @@
 // It reads the build settings, turns a return from Google into a token in memory, creates the client and mounts the
 // admin app (AdminApp.tsx, piece W2), wiring the advocates section (W3's table, drawer and add form) through the
 // renderAdvocates slot. Any 404 from the relay shows "This page is not available." and clears the token.
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AdvocateRow } from '@arzi/core/apiAdmin';
@@ -216,7 +216,20 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
   const [query, setQuery] = useState('');
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
+  // The row button the drawer was opened from, so closing the drawer returns the focus there.
+  const openerRef = useRef<HTMLElement | null>(null);
   const selected = selectedEmail === null ? null : rows.find((row) => row.email === selectedEmail) ?? null;
+  const select = (email: string): void => {
+    const active = document.activeElement;
+    openerRef.current = active instanceof HTMLElement ? active : null;
+    setSelectedEmail(email);
+  };
+  const close = (): void => {
+    const opener = openerRef.current;
+    openerRef.current = null;
+    setSelectedEmail(null);
+    if (opener !== null && opener.isConnected) opener.focus();
+  };
   return (
     <div className="admin-advocates-panel">
       <div className="admin-advocates__tools">
@@ -249,14 +262,12 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
         query={query}
         blockedOnly={blockedOnly}
         selectedEmail={selectedEmail}
-        onSelect={setSelectedEmail}
+        onSelect={select}
       />
       <AdvocateDrawer
         row={selected}
         client={client}
-        onClose={() => {
-          setSelectedEmail(null);
-        }}
+        onClose={close}
         onChanged={reload}
         laterClient={laterClient}
       />
