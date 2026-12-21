@@ -199,8 +199,7 @@ describe('private roles before Board and Council', () => {
     }
   });
 
-  // Fault: "its proprietor Dravell, Board" sends Dravell in clear; a one-word name after a private role is never suggested (docAnswerNames.ts:261, 373).
-  it.fails('hides a one-word name after a private role before Board with a comma', () => {
+  it('hides a one-word name after a private role before Board with a comma', () => {
     const text = 'The Board record names its proprietor Dravell, Board.';
     const sent = send(text);
     expect(sent.jsonR).not.toMatch(LATIN_NAME_WORDS);
@@ -239,8 +238,7 @@ describe('round 7 behaviour holds in the final outgoing JSON', () => {
     }
   });
 
-  // Fault: a three-word surname before Family Court after Judge/Justice hides "Family"; SINGLE_AFTER_TITLE takes only four words (docAnswerNames.ts:261, 341).
-  it.fails('keeps Family Court after a judicial title and a three-word surname', () => {
+  it('keeps Family Court after a judicial title and a three-word surname', () => {
     const text = 'Justice Zendrik Vexmoor Dravell Family Court heard the matter.';
     const sent = send(text);
     expect(sent.jsonR).not.toMatch(LATIN_NAME_WORDS);
