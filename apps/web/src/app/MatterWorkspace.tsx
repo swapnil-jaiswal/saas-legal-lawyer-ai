@@ -544,7 +544,7 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
 function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
+  onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -743,8 +743,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Only Overview's Continue names no target of its own: on a phone its reveal puts the focus on the fold head so the
   // keyboard stays down. Every other reveal (a repair, the party register's Add button) keeps the focus on its target.
   const [revealFocus, setRevealFocus] = useState<'head' | 'target'>('target');
-  const requestReveal = useCallback((focus: 'head' | 'target' = 'target'): void => {
+  // The exact field a repair asked for, handed to EntrySteps with the nonce so it focuses that box after its reveal.
+  const [revealField, setRevealField] = useState<string | null>(null);
+  const requestReveal = useCallback((focus: 'head' | 'target' = 'target', field: string | null = null): void => {
     setRevealFocus(focus);
+    setRevealField(field);
     setRevealNonce((nonce) => nonce + 1);
   }, []);
   // A draft opened again from a list or Continue starts on its Overview, even when its workspace never unmounted.
@@ -1169,7 +1172,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A-33: an Export repair link followed leaves a quiet way back on the stage it opened, until it is used or the
   // Check stage is shown again.
   const [repairFrom, setRepairFrom] = useState(false);
-  const onExportRepair = useCallback((target: string, fold?: string): void => {
+  const onExportRepair = useCallback((target: string, fold?: string, fieldId?: string): void => {
     const next = stageOfTab(target);
     if (next === null) return;
     guard(() => {
@@ -1181,6 +1184,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       else if (fold === 'parties') setStep('parties');
       else if (fold === 'facts') setStep('facts');
       else if (fold === 'annexures') setStep('annexures');
+      else if (fieldId !== undefined) {
+        // A repair to an empty answer names its own field on the Questions step (finding 3, review 2).
+        setStep('questions');
+        requestReveal('target', fieldId);
+        return;
+      }
       else return;
       requestReveal();
     });
@@ -1616,14 +1625,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   );
   // Download waits for a margin save that is still running, then uses what really landed. rawOnExport ref always
   // holds the newest export action, whose margins come from the render after the saved store was updated.
-  const rawOnExportRef = useRef<(() => void) | null>(null);
+  // Each document's newest export action is kept under its own id: a press captures the id shown then, and the
+  // wake after a margin save runs that document's action only while it is still the document shown.
+  const rawOnExportByDocRef = useRef<Partial<Record<DocumentId, () => void>>>({});
+  const documentNowRef = useRef(document);
+  documentNowRef.current = document;
   const exportWaitingRef = useRef(false);
   const exportWakeRef = useRef(false);
+  const exportWakeDocRef = useRef<DocumentId | null>(null);
   const [marginExportTick, setMarginExportTick] = useState(0);
   useEffect(() => {
     if (!exportWakeRef.current) return;
     exportWakeRef.current = false;
-    rawOnExportRef.current?.();
+    const target = exportWakeDocRef.current;
+    exportWakeDocRef.current = null;
+    if (target === null || documentNowRef.current !== target) return;
+    rawOnExportByDocRef.current[target]?.();
   }, [marginExportTick]);
   const writeMargins = useCallback((next: MarginOverride | null): void => {
     // The document is read when the margins are typed, so a later switch of paper cannot move the write.
@@ -1674,7 +1691,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       if (exportWaitingRef.current) return;
       const first = pendingMarginByDoc.current[documentId];
       if (first === undefined) {
-        rawOnExportRef.current?.();
+        rawOnExportByDocRef.current[documentId]?.();
         return;
       }
       exportWaitingRef.current = true;
@@ -1690,6 +1707,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         exportWaitingRef.current = false;
       }
       if (!mountedRef.current) return;
+      // The document changed while the save ran: drop the request rather than download another document's file
+      // (finding 1, review 2). A closed draft downloads nothing as well.
+      if (documentNowRef.current !== documentId) return;
+      exportWakeDocRef.current = documentId;
       exportWakeRef.current = true;
       setMarginExportTick((count) => count + 1);
     };
@@ -1779,7 +1800,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   });
   // The fields and the alert follow the typed store; the download and its PDF page read the saved store inside
   // useExport, and Download waits for any margin save still running before it starts.
-  rawOnExportRef.current = rawExporter.onExport;
+  rawOnExportByDocRef.current[document] = rawExporter.onExport;
   const exporter: ExportState = { ...rawExporter, margins: marginOverride, onExport: requestExport };
 
   // The annexure warnings of this draft, and the details the advocate records: the rules are the ones this device
@@ -2836,7 +2857,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
       <StagePanel id="brief" shown={stage === 'brief'}>
         <EntrySteps steps={stepPanes} step={step} onStep={setStep} wide={wide} revealNonce={revealNonce}
-          revealFocus={revealFocus}
+          revealFocus={revealFocus} revealField={revealField}
           onFinish={() => goStage('draft')}
           finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />
         <FirstDraftNote />

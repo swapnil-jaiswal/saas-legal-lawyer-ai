@@ -286,6 +286,76 @@ describe('MatterWorkspace: a failed margin save', () => {
     errorSpy.mockRestore();
   });
 
+  it('drops a Download pressed on the petition when the document switches while the margin save runs', async () => {
+    const { rows } = mount({ petition: SAVED_P, stay: SAVED_STAY });
+    await openExport();
+    fireEvent.change(topField(), { target: { value: '2' } });
+    await clickDownload(false);
+    expect(saved).toHaveLength(0);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Document' }), { target: { value: 'stay' } });
+    await tick(20);
+    const next: MarginOverride = { ...SAVED_P, topIn: 2 };
+    const nextRecord = storedOverride(rows.get('d1')!, 'petition', next);
+    rows.set('d1', nextRecord);
+    await settle(0, true, nextRecord);
+    await tick(100);
+    // The request belonged to the petition and the petition is not the document shown: nothing is downloaded, and
+    // never the stay's file in its place.
+    expect(saved).toHaveLength(0);
+  });
+
+  it('a double press of Download while a save runs gives one file', async () => {
+    const { rows } = mount({ petition: SAVED_P });
+    await openExport();
+    fireEvent.change(topField(), { target: { value: '2' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
+    });
+    expect(saved).toHaveLength(0);
+    const next: MarginOverride = { ...SAVED_P, topIn: 2 };
+    const nextRecord = storedOverride(rows.get('d1')!, 'petition', next);
+    rows.set('d1', nextRecord);
+    await settle(0, true, nextRecord);
+    await tick(100);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('closing the draft while Download waits gives no file', async () => {
+    const { view } = mount({ petition: SAVED_P });
+    await openExport();
+    fireEvent.change(topField(), { target: { value: '2' } });
+    await clickDownload(false);
+    expect(saved).toHaveLength(0);
+    view.unmount();
+    await act(async () => {
+      marginWrites.writes[0]!.resolve({ saved: false, record: null });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await tick(100);
+    expect(saved).toHaveLength(0);
+  });
+
+  it('uses a paper size chosen while Download waits', async () => {
+    const { rows } = mount({ petition: SAVED_P });
+    await openExport();
+    fireEvent.change(topField(), { target: { value: '2' } });
+    await clickDownload(false);
+    fireEvent.change(screen.getByLabelText('Paper size'), { target: { value: 'legal' } });
+    await tick(20);
+    const next: MarginOverride = { ...SAVED_P, topIn: 2 };
+    const nextRecord = storedOverride(rows.get('d1')!, 'petition', next);
+    rows.set('d1', nextRecord);
+    await settle(0, true, nextRecord);
+    await tick(100);
+    expect(saved).toHaveLength(1);
+    const xml = await documentXml(saved[0]!.blob);
+    // Legal (F.S.) is 215.9 mm by 355.6 mm in the default court template's paper list.
+    expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:w="${tw(215.9 / 25.4)}"`));
+    expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:h="${tw(355.6 / 25.4)}"`));
+  });
+
   it('keeps petition failure and typed text apart from a stay success', async () => {
     const { rows } = mount({ petition: SAVED_P, stay: SAVED_STAY });
     await openExport();

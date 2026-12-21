@@ -297,3 +297,32 @@ describe('CaseDetails: case details by document type', () => {
     }
   });
 });
+
+// Finding 4 (review 2): clearing a stored optional cause-title detail while it is open for change must not remove
+// the box under the keyboard; the advocate can type a replacement at once.
+describe('CaseDetails: an open optional field survives being cleared', () => {
+  const CASES: readonly (readonly [keyof CaseDetailsValue, string, string])[] = [
+    ['court', 'Court', 'Invented Court of Qorvath'],
+    ['bench', 'Bench', 'Invented Bench at Qorvath'],
+    ['caseNumber', 'Case number', 'Invented Suit No. 17 of 2031'],
+  ];
+  for (const [field, label, value] of CASES) {
+    it(`keeps the ${label} box while it is cleared and typed into again`, async () => {
+      const Harness = () => {
+        const [details, setDetails] = useState<CaseDetailsValue>({ [field]: value });
+        return <CaseDetails docType="injunction_application" details={details} onChange={setDetails} />;
+      };
+      render(<Harness />);
+      const line = screen.getByText(`${label}: ${value}`).closest('div') as HTMLElement;
+      await userEvent.click(within(line).getByRole('button', { name: 'Change' }));
+      const box = screen.getByRole('textbox', { name: label }) as HTMLInputElement;
+      box.focus();
+      fireEvent.change(box, { target: { value: '' } });
+      expect(screen.getByRole('textbox', { name: label })).toBe(box);
+      expect(document.activeElement).toBe(box);
+      fireEvent.change(box, { target: { value: 'Invented Replacement Court' } });
+      expect(screen.getByRole('textbox', { name: label })).toBe(box);
+      expect(box).toHaveValue('Invented Replacement Court');
+    });
+  }
+});

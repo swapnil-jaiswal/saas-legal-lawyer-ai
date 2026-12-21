@@ -159,7 +159,10 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   // text stays visible and editable as an optional detail so that nothing the advocate typed is hidden.
   const needed = new Set(neededCaseDetailsFor(docType).map(({ field }) => field));
   const fields = FIELDS.filter(({ field }) =>
-    !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || !isBlank(field));
+    !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || !isBlank(field)
+    // Finding 4 (review 2): the field open for change stays while it is cleared, so the box under the keyboard
+    // is never unmounted as its text goes blank.
+    || editing?.field === field);
 
   // A chosen answer is stored exactly as chosen; 'Not answered yet' removes the key, so the matter carries no answer at
   // all and nothing is sworn about an earlier petition that the advocate did not say.

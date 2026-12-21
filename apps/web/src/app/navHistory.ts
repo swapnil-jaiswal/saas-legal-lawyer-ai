@@ -290,12 +290,14 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   const settleRef = useRef<{ resolve: (arrived: boolean) => void; pos: number; hash: string; sheet: boolean } | null>(null);
   // Callers waiting for a pop the hook caused itself (returnToShown) to land before it can know where the browser is:
   // run once that move has landed or its wait has lapsed.
-  const expectWaitersRef = useRef<Array<() => void>>([]);
+  // A waiter runs once the hook's own move has landed (or lapsed); `cancel` settles a waiting promise with false when
+  // the hook goes away before that.
+  const expectWaitersRef = useRef<Array<{ run: () => void; cancel?: () => void }>>([]);
   const endExpect = (): void => {
     ignorePopRef.current = null;
     if (ignoreTimerRef.current !== null) clearTimeout(ignoreTimerRef.current);
     ignoreTimerRef.current = null;
-    for (const run of expectWaitersRef.current.splice(0)) run();
+    for (const waiter of expectWaitersRef.current.splice(0)) waiter.run();
   };
   const currentPos = (): number => {
     if (posRef.current === null) posRef.current = posOf(window.history.state);
@@ -385,7 +387,10 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
         const inFlight = ignorePopRef.current;
         if (inFlight !== null && inFlight !== currentPos()) {
           return new Promise<boolean>((resolve) => {
-            expectWaitersRef.current.push(() => { void run().then(resolve); });
+            expectWaitersRef.current.push({
+              run: () => { void run().then(resolve); },
+              cancel: () => { resolve(false); },
+            });
           });
         }
         return run();
@@ -393,7 +398,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       whenSettled: (run) => {
         const inFlight = ignorePopRef.current;
         if (inFlight === null || inFlight === currentPos()) run();
-        else expectWaitersRef.current.push(run);
+        else expectWaitersRef.current.push({ run });
       },
     };
   }
@@ -526,9 +531,14 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('popstate', onPop);
-      if (ignoreTimerRef.current !== null) clearTimeout(ignoreTimerRef.current);
+      if (ignoreTimerRef.current !== null) {
+        clearTimeout(ignoreTimerRef.current);
+        ignoreTimerRef.current = null;
+      }
       ignorePopRef.current = null;
-      expectWaitersRef.current = [];
+      // Every waiter is settled when the hook goes: a waiting move answers false, a queued question is dropped.
+      settle(false);
+      for (const waiter of expectWaitersRef.current.splice(0)) waiter.cancel?.();
     };
   }, []);
 
