@@ -88,6 +88,26 @@ describe('document-type answers in the send preview', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the notice sender label in the preview, as Sender or as edited', () => {
+    const preview = (answers: Record<string, string> | undefined) => {
+      const m = matter({ docTypeId: 'notice_tpa_106', docAnswers: answers });
+      const map = buildMaskMapFromParties(m.parties);
+      const request = buildDocRequest({ matter: m, matterId: 'd1', docType: 'notice_tpa_106',
+        sectionId: 'notice_subject', instruction: null, requestId: 'r-1', passageText: () => null });
+      const built = buildOutgoing('model', request as never, map);
+      expect(built.ok).toBe(true);
+      if (!built.ok) return;
+      renderPreview(built.body.json);
+      expect(screen.getAllByText(/The sender's label/).length).toBeGreaterThan(0);
+    };
+    preview(undefined);
+    expect(screen.getAllByText(/Sender/).length).toBeGreaterThan(0);
+    cleanup();
+    preview({ sender_label: 'Landlord' });
+    expect(screen.getAllByText(/Landlord/).length).toBeGreaterThan(0);
+    cleanup();
+  });
+
   it('shows the pre-filled provision of the injunction application unless the advocate cleared it', () => {
     const m = matter({ docTypeId: 'injunction_application' });
     const map = buildMaskMapFromParties(m.parties);

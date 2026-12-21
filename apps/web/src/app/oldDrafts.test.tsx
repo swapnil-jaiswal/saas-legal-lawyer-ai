@@ -395,6 +395,16 @@ describe('the document built from an old draft prints what origin/main printed, 
     expect(doc.warnings).toContainEqual({ code: 'placeholder_missing', detail: 'filed_under' });
   });
 
+  it('notice: a cleared sender label falls back to Sender and prints the same text', () => {
+    const record = byId('old-notice');
+    const body = record.body as Record<string, unknown>;
+    const cleared = structuredClone(record);
+    (cleared.body as Record<string, unknown>).docAnswers = { sender_label: '' };
+    expect(printedLines(buildOld(cleared, 'notice_tpa_106'))).toEqual(printedLines(buildOld(record, 'notice_tpa_106')));
+    // The fixture itself has no docAnswers, so an old draft opens unchanged.
+    expect(Object.hasOwn(body, 'docAnswers')).toBe(false);
+  });
+
   it('evidence affidavit: continuous numbering and a closing verification added in d29c978b and 3d89076b', () => {
     const doc = buildOld(byId('old-evidence'), 'evidence_affidavit');
     const lines = printedLines(doc);
