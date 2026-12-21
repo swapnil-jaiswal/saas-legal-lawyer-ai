@@ -5,6 +5,7 @@
 import type { CourtTemplateV1 } from './courtFormat';
 import type { DocSection } from './document';
 import type { MatterBodyV1 } from './matter';
+import { dateInWords } from './dateWords';
 
 /** The three forms of a date the app writes itself. A date inside the advocate's or the model's text is never touched. */
 export type PaperDateStyle = 'dmy_dot' | 'dmy_words' | 'dmy_slash';   // 31.01.2026, 31 January 2026, 31/01/2026
@@ -155,7 +156,8 @@ const daysInMonth = (year: number, month: number): number =>
  * A date the app writes itself, in the one form the draft asks for. Text that is not a plain stored date is returned
  * as it stands: a date the advocate typed into a sentence stays exactly as written.
  */
-export const formatPaperDate = (text: string, style: PaperDateStyle | undefined): string => {
+export const formatPaperDate = (text: string, style: PaperDateStyle | undefined,
+  lang: 'en' | 'hi' = 'en'): string => {
   if (style === undefined) return text;
   const found = ISO_DATE.exec(text.trim());
   if (found === null) return text;
@@ -168,7 +170,15 @@ export const formatPaperDate = (text: string, style: PaperDateStyle | undefined)
   switch (style) {
     case 'dmy_dot': return `${dd}.${mm}.${year}`;
     case 'dmy_slash': return `${dd}/${mm}/${year}`;
-    case 'dmy_words': return `${day} ${MONTHS[month - 1] as string} ${year}`;
+    case 'dmy_words': {
+      // A Hindi draft writes the month with the Hindi name the catalogue already holds. The default lang keeps the
+      // English words for every existing caller.
+      if (lang === 'hi') {
+        const words = dateInWords(`${String(year).padStart(4, '0')}-${mm}-${dd}`, 'hi');
+        if (words !== null) return words;
+      }
+      return `${day} ${MONTHS[month - 1] as string} ${year}`;
+    }
   }
 };
 

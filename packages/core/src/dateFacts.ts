@@ -7,6 +7,10 @@
 import type { DocTypeDefinition } from './doctype'
 import type { Fact, MatterBodyV1 } from './matter'
 import { isIsoDate } from './drafts'
+import { dateInWords } from './dateWords'
+import { applyNumeralScript } from './devanagari'
+import { draftNumerals } from './draftLanguage'
+import { translate } from './i18n'
 
 // The id of the fact that stands for one date field. The prefix keeps it apart from every id a stored fact has, and
 // the key is the definition's own, so the model is shown the same name the screen uses.
@@ -19,6 +23,22 @@ const MONTHS: readonly string[] = ['January', 'February', 'March', 'April', 'May
 const spokenDate = (date: string): string =>
   `${String(Number(date.slice(8, 10)))} ${MONTHS[Number(date.slice(5, 7)) - 1] ?? ''} ${date.slice(0, 4)}`.replace(/\s+/g, ' ')
 
+// The same date in Hindi, with the month names the catalogue already holds (through dateInWords) and the numerals
+// the draft itself asked for. A date the catalogue refuses (a year below 1000) keeps its Hindi month and day.
+const hindiSpokenDate = (date: string, numerals: 'latin' | 'devanagari'): string => {
+  const words = dateInWords(date, 'hi') ?? (dateInWords(`2000-${date.slice(5)}`, 'hi') ?? '').replace(/2000$/, date.slice(0, 4))
+  return applyNumeralScript(words === '' ? spokenDate(date) : words, numerals)
+}
+
+// The label a date field already has in the catalogue, or the definition's own label when the catalogue holds none
+// for this field's key.
+const dateFieldLabel = (field: { key: string; label: string }, hindi: boolean): string => {
+  if (!hindi) return field.label
+  const key = `doctype.date.${field.key}`
+  const word = translate('hi', key)
+  return word === key ? field.label : word
+}
+
 /**
  * The matter with one more confirmed fact for each date the advocate entered, at the end of `facts` and in the order
  * the definition lists its date fields. A field left blank, or holding anything that is not a real calendar date, adds
@@ -28,13 +48,24 @@ const spokenDate = (date: string): string =>
 export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinition | null): MatterBodyV1 => {
   if (definition === null || definition.dateFields.length === 0) return matter
   const values = matter.dateValues ?? {}
+  const hindi = matter.draftLanguage === 'hi'
+  const numerals = draftNumerals(matter)
+  const held = new Set(matter.facts.map((fact) => fact.id))
   const added: Fact[] = []
   for (const field of definition.dateFields) {
     const written = (values[field.key] ?? '').trim()
     if (!isIsoDate(written)) continue
+    const id = dateFactId(field.key)
+    const englishText = `${field.label}: ${spokenDate(written)}.`
+    const text = hindi
+      ? `${dateFieldLabel(field, true)}: ${hindiSpokenDate(written, numerals)}।`
+      : englishText
+    // A draft that already holds this date fact, by its id or by the English sentence an older draft stored,
+    // keeps it as stored: a second one is never added.
+    if (held.has(id) || matter.facts.some((fact) => fact.text === text || fact.text === englishText)) continue
     added.push({
-      id: dateFactId(field.key),
-      text: `${field.label}: ${spokenDate(written)}.`,
+      id,
+      text,
       source: 'advocate',
       status: 'confirmed',
       quote: null,

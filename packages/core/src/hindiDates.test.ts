@@ -494,20 +494,20 @@ describe('what the existing Hindi petition and stay print, so the new types foll
   });
 });
 
-// ---- two faults found while writing the checks above: reported, not fixed ------------------------------------
+// ---- the two faults found while writing the checks above, now fixed -------------------------------------------
 describe('Hindi dates the app writes itself', () => {
-  it.fails('writes the counter affidavit Date of filing fact in Hindi for a Hindi draft', () => {
-    // BUG: dateFacts.ts:36-37 writes the English label and month ("Date of filing: 1 February 1999.") for a Hindi draft.
+  // Decision: a date fact in a Hindi draft uses the date field's catalogue label, the catalogue's Hindi month, the
+  // numerals the draft asked for, and a danda, as the other Hindi fact lines do.
+  it('writes the counter affidavit Date of filing fact in Hindi for a Hindi draft', () => {
     const fact = withDateFacts(matterFor(COUNTER, 'hi', 'devanagari'), definitionFor(COUNTER)).facts
       .find((entry) => entry.id === 'date:filing_date');
-    expect(fact?.text).toMatch(/फ़?रवरी/);
+    expect(fact?.text).toBe('दाख़िले की तिथि (Date of filing): १ फरवरी १९९९।');
   });
 
-  it.fails('prints a Hindi month on the Date line of a Hindi draft that asked for dates in words', () => {
-    // BUG: paperChoices.ts:171 formatPaperDate knows no language, so parts.ts:124 prints "Date: 10 January 2030"
-    // in a Hindi verification block when the draft chose the words style.
+  // Decision: the words style takes the draft language, so a Hindi draft prints the Hindi month on the Date line.
+  it('prints a Hindi month on the Date line of a Hindi draft that asked for dates in words', () => {
     const m = { ...matterFor(COUNTER, 'hi', 'devanagari'), paperChoices: { dateStyle: 'dmy_words' } } as MatterBodyV1;
     const line = build(COUNTER, m).lines.find((entry) => entry.startsWith('Date:'));
-    expect(line).toMatch(/जनवरी/);
+    expect(line).toBe('Date: 10 जनवरी 2030');
   });
 });

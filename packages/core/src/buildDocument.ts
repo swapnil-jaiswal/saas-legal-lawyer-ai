@@ -281,11 +281,11 @@ function dropIndexColumn(columns: readonly TableColumnSpec[], drop: IndexColumnK
 }
 
 function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pageSource'], bold: boolean,
-  dateStyle: PaperChoices['dateStyle']): DocCell {
+  dateStyle: PaperChoices['dateStyle'], lang: 'en' | 'hi'): DocCell {
   switch (key) {
     case 'serial': return { value: { text: String(row.serial) }, bold };
     case 'description': return { value: { text: row.description }, bold };
-    case 'date': return { value: { text: formatPaperDate(row.dateText, dateStyle) }, bold };
+    case 'date': return { value: { text: formatPaperDate(row.dateText, dateStyle, lang) }, bold };
     case 'annexure': return { value: { text: row.annexureLabel ?? '' }, bold };
     // A field only where the file really places a bookmark: Word prints an error over a name it cannot find.
     case 'page': return { value: pageSource === 'field' && row.targetBookmark !== null
@@ -638,7 +638,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         // prints the paragraph number, with the same resolver and the same label map as the body, and one that
         // resolves to nothing is reported before the file is written.
         cells: columns.map((c) => {
-          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle);
+          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle, m.draftLanguage ?? 'en');
           return 'text' in cell.value ? { ...cell, value: { text: referencesOf(cell.value.text).text } } : cell;
         }),
       })),
