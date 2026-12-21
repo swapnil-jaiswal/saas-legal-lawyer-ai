@@ -254,3 +254,24 @@ export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => v is T)
 export const isPeriodViewOrNull = (v: unknown): v is PeriodView | null => v === null || parsePeriodView(v) !== null
 export const isPlanPart = (v: unknown): v is Partial<PeriodPlan> => parsePlanPart(v) !== null
 export const isRequestState = (v: unknown): v is 'open' | 'done' | null => v === null || v === 'open' || v === 'done'
+
+// ---- reading estimate (3b) -------------------------------------------------------------------------------------
+
+/** POST /v1/reading/estimate: what reading a document of `pages` pages is expected to cost. */
+export interface ReadingEstimateRequest { pages: number; purpose: 'summary' | 'review' }
+/** Its answer: the estimate and what is left of the allowance (null when no dollar limit applies). */
+export interface ReadingEstimateResponse { aboutMicroUsd: number; leftMicroUsd: number | null }
+
+export function parseReadingEstimateRequest(raw: unknown): ReadingEstimateRequest | null {
+  if (!isObj(raw) || !onlyKeys(raw, ['pages', 'purpose'])) return null
+  if (!isWhole(raw.pages) || raw.pages < 1) return null
+  if (raw.purpose !== 'summary' && raw.purpose !== 'review') return null
+  return { pages: raw.pages, purpose: raw.purpose }
+}
+
+export function parseReadingEstimateResponse(raw: unknown): ReadingEstimateResponse | null {
+  if (!isObj(raw) || !onlyKeys(raw, ['aboutMicroUsd', 'leftMicroUsd'])) return null
+  if (!isWhole(raw.aboutMicroUsd)) return null
+  if (raw.leftMicroUsd !== null && !isWhole(raw.leftMicroUsd)) return null
+  return { aboutMicroUsd: raw.aboutMicroUsd, leftMicroUsd: raw.leftMicroUsd }
+}
