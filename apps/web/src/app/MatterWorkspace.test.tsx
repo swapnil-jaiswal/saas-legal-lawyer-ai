@@ -18,6 +18,7 @@
 // (Close or unmount). Search errors and fetch failures of a judgment show "Lookup failed".
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { DraftStore } from '../contract';
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { buildMaskMapFromParties } from '@arzi/core/masking';
@@ -81,11 +82,14 @@ const errorBody = (code: string) => ({ error: { code, message: 'generic', retrya
 
 let idn = 0;
 const mount = (o: { store: ReturnType<typeof fakeStore>['store']; fetchImpl?: typeof fetch; templates?: CourtTemplate[];
-  onRelayCall?: () => void; onClose?: () => void; token?: string | null; accountKey?: string }) =>
+  onRelayCall?: () => void; onClose?: () => void; token?: string | null; accountKey?: string;
+  storedVersions?: string; onStored?: () => void }) =>
   render(
     <MatterWorkspace
       draftId="d1"
       store={o.store}
+      {...(o.storedVersions === undefined ? {} : { storedVersions: o.storedVersions })}
+      {...(o.onStored === undefined ? {} : { onStored: o.onStored })}
       deviceId={DEVICE}
       templates={o.templates ?? [DEFAULT_TEMPLATE]}
       relayBaseUrl="https://relay.example.com"
@@ -1096,6 +1100,51 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     const xml = await documentXml(saved[0]!.blob);
     expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:w="${twips(ZETA_PAPER.legal.widthMm)}"`));
     expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:h="${twips(ZETA_PAPER.legal.heightMm)}"`));
+  });
+
+  // Review n21 (M2): the margin write flushes the pending body edit first, and that save moves storedVersions; the
+  // reload it starts must not put the older stored margins back over the ones just typed, and the stored record is
+  // republished to the screen and the drafts list.
+  it('keeps the margins typed here when the flush sets off a reload, and republishes the stored record', async () => {
+    const fake = fakeStore([record({ id: 'd1', title: 'Invented writ' }, exportable())]);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => { release = done; });
+    let hold = true;
+    const store: DraftStore = {
+      ...fake.store,
+      replaceIf: vi.fn(async (id, expected, next) => {
+        if (hold && next.meta.marginsByDoc !== undefined) { hold = false; await held; }
+        return fake.store.replaceIf(id, expected, next);
+      }),
+    };
+    const versions = (): string => JSON.stringify(fake.rows.get('d1')?.meta.versions ?? {});
+    const onStored = vi.fn();
+    const view = (v: string) => (
+      <MatterWorkspace draftId="d1" store={store} storedVersions={v} onStored={onStored} deviceId={DEVICE}
+        templates={[DEFAULT_TEMPLATE, ZETA_STAGE2]} relayBaseUrl="https://relay.example.com"
+        getIdToken={() => 'fake-id-token'} accountKey="sub-0001" fetchImpl={relay().impl}
+        now={() => NOW} newId={() => 'id-x'} onRelayCall={() => undefined} onClose={() => undefined} />
+    );
+    const { rerender } = render(view(versions()));
+    await tick(20);
+    await goTab('Check and download');
+    const top = (): HTMLInputElement => {
+      const el = screen.getAllByLabelText('Top').find((node) => node.tagName === 'INPUT');
+      if (el === undefined) throw new Error('no Top margin field');
+      return el as HTMLInputElement;
+    };
+    fireEvent.change(top(), { target: { value: '1.2' } });
+    // The margin write is held in the store while the drafts list reports the save the flush just made.
+    await tick(20);
+    rerender(view('{"device-test-1":2}'));
+    await tick(20);
+    // The typed margin is still on the screen, not the older stored value the reload read.
+    expect(top().value).toBe('1.2');
+    release();
+    await tick(50);
+    expect(fake.rows.get('d1')?.meta.marginsByDoc?.petition?.topIn).toBe(1.2);
+    expect(top().value).toBe('1.2');
+    expect(onStored).toHaveBeenCalled();
   });
 
   it('a stored legacy document with paperSize A4 stays on A4 through the shipped template and export', async () => {
