@@ -1,0 +1,13 @@
+# n-admin-phone
+
+Base: branch `admin-caps`, commit `7187327b004a6cb1b9237dbaf0f806ef10928c98` (fetch it by name). Result: branch `l2/n-admin-phone`. DeepSeek only.
+
+Rules
+- The repository is PUBLIC: invented data only. The only sample address is advocate@example.com (assemble further ones from parts, as other tests do). No real names, amounts, prices, keys, or model and company names.
+- Only new test files. Never touch .github/, templates/, docs/BUILD_PLAN.md or docs/WORKER_RULES.md. Never change product code: a real fault is written as it.fails with a one-line note, and in the commit message.
+
+Acceptance: typecheck, eslint on your files, your tests and `npm run -s privacy` pass. One commit, ending with the line: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+What to build
+
+e2e/admin-phone.spec.ts: the admin page at 375, 390 and 768 wide: no sideways scroll, no text cut or overlapping, every press target at least 40 px high, in the drawer, past allowances, safety limits, requests for more and Spending, with long addresses and large figures.
