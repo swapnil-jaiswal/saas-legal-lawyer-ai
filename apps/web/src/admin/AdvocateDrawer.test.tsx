@@ -704,3 +704,55 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
     expect(setNote).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('an answer that comes after another advocate was opened', () => {
+  const OTHER: AdvocateRow = { ...ROW, email: 'another advocate' };
+  const askPreview = async (previewBonus: ReturnType<typeof vi.fn>): Promise<void> => {
+    previewBonus.mockResolvedValue(preview());
+    fireEvent.change(screen.getByLabelText(/amount/i), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled(); });
+  };
+
+  it('keeps a late give-extra answer out of the other drawer and frees its Confirm at once', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, onChanged, rerender } = setup({ pending });
+    const late = deferred<AdminCall<AdminGiveBonusResponse>>();
+    giveBonus.mockReturnValue(late.promise);
+    await askPreview(previewBonus);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    rerender(OTHER);
+    await askPreview(previewBonus);
+    await act(async () => { late.resolve(acted('applied', 5, 8)); await late.promise; });
+    expect(screen.queryByText(/the limit with extra is now/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(pending.get(giveKey(ROW.email, 'drafts', 3))).toBeNull();
+  });
+
+  it('keeps the id of a late lost answer, and shows no failure in the other drawer', async () => {
+    const pending = createPendingStore();
+    const { previewBonus, giveBonus, rerender } = setup({ pending });
+    const late = deferred<AdminCall<AdminGiveBonusResponse>>();
+    giveBonus.mockReturnValue(late.promise);
+    await askPreview(previewBonus);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    rerender(OTHER);
+    await act(async () => { late.resolve({ ok: false, kind: 'network' }); await late.promise; });
+    expect(screen.queryByText(/The connection failed/)).toBeNull();
+    expect(pending.get(giveKey(ROW.email, 'drafts', 3))).toBe('id-1');
+  });
+
+  it('keeps a late removal out of the other drawer', async () => {
+    const { allowRemove, onChanged, rerender } = setup();
+    const late = deferred<AdminCall<AdminAllowResponse>>();
+    allowRemove.mockReturnValue(late.promise);
+    fireEvent.change(screen.getByLabelText(/type .*email/i), { target: { value: ROW.email } });
+    fireEvent.click(screen.getByRole('button', { name: /^Remove/ }));
+    expect(allowRemove).toHaveBeenCalledTimes(1);
+    rerender(OTHER);
+    await act(async () => { late.resolve(allow('applied', true, false)); await late.promise; });
+    expect(screen.queryByText(/^Removed /)).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+});

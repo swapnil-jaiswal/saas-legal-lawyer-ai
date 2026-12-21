@@ -90,7 +90,7 @@ If all three services were paused one by one, there is no button. The page says 
 
 If the remembered state has gone by the time Resume is sent, nothing is changed. The page says there is nothing to put back and asks you to use the three switches one by one.
 
-If the answer was lost or the relay could not finish the change, the page shows "Retry". Retry sends the same request again. The change is not applied twice. After a plain refusal the page shows the reason and no Retry. After Refresh a change is made afresh.
+If the answer was lost or the relay could not finish the change, the page shows "Retry". Retry sends the same request again. The change is not applied twice. After a plain refusal the page shows the reason and no Retry, unless it asks you to wait a little first. After Refresh a change is made afresh.
 
 The action log records "paused all AI" and "put the switches back as before the pause".
 
@@ -112,7 +112,7 @@ The note shows under the advocate's email in the list. The box labelled "Find by
 
 The note is for the admin page only. An advocate never sees it. The action log never shows the note's text. Its row says "changed the note of" and then gives the email.
 
-A failed save keeps your text in the field and shows "Retry".
+A failed save keeps your text in the field and shows the reason.
 
 ## The action log
 

@@ -36,6 +36,10 @@ interface DrawerFailure {
   retry: boolean;
 }
 
+/** True while a failed change's id is kept, so a repeat stays the same change (a lost answer, a 503 or a 429). */
+const keepsId = (res: Exclude<AdminCall<unknown>, { ok: true }>): boolean =>
+  actFailure(res).retryable || (res.kind === 'refused' && res.status === 429);
+
 export interface AdvocateDrawerProps {
   /** The advocate shown; null keeps the drawer shut. */
   row: AdvocateRow | null;
@@ -103,7 +107,16 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // Another advocate (or a closed drawer) starts clean: no local pending id, preview, failure or typed email carries
   // over. An id whose answer was lost stays in the pending store (AdminApp's memory), so reopening the drawer for the
   // same advocate and values asks for Refresh instead of minting a new id.
+  // A request still under way for the advocate shown before must not write its answer, or its busy state, here.
+  const openSeq = useRef(0);
   useEffect(() => {
+    openSeq.current += 1;
+    previewBusyRef.current = false;
+    setPreviewBusy(false);
+    grantBusyRef.current = false;
+    setGrantBusy(false);
+    removeBusyRef.current = false;
+    setRemoveBusy(false);
     setKind('drafts');
     setAmountText('');
     setPreview(null);
@@ -244,7 +257,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setPreviewError(null);
     setPreview(null);
     const askedKey = key;
+    const opened = openSeq.current;
     const res = await client.previewBonus({ email: row.email, kind, amount });
+    if (opened !== openSeq.current) return;
     previewBusyRef.current = false;
     setPreviewBusy(false);
     if (res.ok) {
@@ -282,9 +297,20 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const id = pendingNow !== null && pendingNow.key === key ? pendingNow.id : newId();
     pendingGrantRef.current = { key, id };
     pending.keep(storeKey, id);
+    const opened = openSeq.current;
     const res: AdminCall<AdminGiveBonusResponse> = await client.giveBonus({
       email: row.email, kind, amount, idempotencyId: id,
     });
+    if (opened !== openSeq.current) {
+      // Another advocate is open now: only the kept id and the overview are brought up to date.
+      if (res.ok) {
+        pending.settle(storeKey);
+        onChanged();
+      } else if (!keepsId(res)) {
+        pending.settle(storeKey);
+      }
+      return;
+    }
     grantBusyRef.current = false;
     setGrantBusy(false);
     if (res.ok) {
@@ -297,7 +323,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       const failure = actFailure(res);
       // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Retry repeats the same change. Retry is
       // offered only while an id is kept; a definite refusal keeps none.
-      const retry = failure.retryable || (res.kind === 'refused' && res.status === 429);
+      const retry = keepsId(res);
       if (!retry) {
         pendingGrantRef.current = null;
         pending.settle(storeKey);
@@ -329,7 +355,18 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const id = pendingNow !== null && pendingNow.email === row.email ? pendingNow.id : newId();
     pendingRemoveRef.current = { email: row.email, id };
     pending.keep(storeKey, id);
+    const opened = openSeq.current;
     const res = await client.allowRemove({ email: row.email, idempotencyId: id });
+    if (opened !== openSeq.current) {
+      // Another advocate is open now: only the kept id and the overview are brought up to date.
+      if (res.ok) {
+        pending.settle(storeKey);
+        onChanged();
+      } else if (!keepsId(res)) {
+        pending.settle(storeKey);
+      }
+      return;
+    }
     removeBusyRef.current = false;
     setRemoveBusy(false);
     if (res.ok) {
@@ -342,7 +379,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       const failure = actFailure(res);
       // Decision (AF3, Opus M6): keep the id on a 429 too, so a later Retry repeats the same change. Retry is
       // offered only while an id is kept; a definite refusal keeps none.
-      const retry = failure.retryable || (res.kind === 'refused' && res.status === 429);
+      const retry = keepsId(res);
       if (!retry) {
         pendingRemoveRef.current = null;
         pending.settle(storeKey);
