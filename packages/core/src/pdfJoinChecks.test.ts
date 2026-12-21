@@ -191,6 +191,21 @@ describe('checkFiling blocks what cannot be filed', () => {
     expect(pass.blocked).toBe(false)
   })
 
+  it('blocks an appeal whose ticked impugned order has no file in either mode', () => {
+    const annexures = [{ id: 'a1', label: 'Annexure a1', description: 'Impugned order', date: null,
+      attached: true, scanned: false, impugned: true }]
+    const single = planFiling([mainRow], annexures, DEFAULTS, 'first_appeal')
+    const split = planFiling([mainRow], annexures, { ...DEFAULTS, onePerApplication: true, oneFile: false }, 'first_appeal')
+    for (const plan of [single, split]) {
+      // Even a plan whose missing list was lost still blocks while the ticked order has no filed row.
+      const report = checkFiling({ ...plan, missing: [] }, [pdf('main', 3)], 'laptop')
+      expect(item(report, 'missing_file')).toEqual({ id: 'missing_file', status: 'block', pages: [] })
+      expect(report.blocked).toBe(true)
+    }
+    const filed = planFiling([mainRow, annexureRow('a1', 1, 100)], annexures, DEFAULTS, 'first_appeal')
+    expect(item(checkFiling(filed, [pdf('main', 3), pdf('a1', 1)], 'laptop'), 'missing_file')?.status).toBe('pass')
+  })
+
   it('blocks a password protected file and a damaged file, naming the pages they would have taken', () => {
     const rows = [mainRow, annexureRow('a1', 2, 900)]
     const encrypted = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 2, { encrypted: true })], 'laptop')

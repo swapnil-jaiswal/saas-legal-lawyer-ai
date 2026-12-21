@@ -47,6 +47,21 @@ describe('the one PDF per application setting', () => {
     expect(bad.dropped).toBe(1)
   })
 
+  it('reads an old both-off record as the single joined PDF, never a third mode', () => {
+    const parsed = parseFilingSettings({ ...DEFAULTS, oneFile: false, onePerApplication: false })
+    expect(parsed.settings.oneFile).toBe(true)
+    expect(parsed.settings.onePerApplication).toBe(false)
+  })
+
+  it('keeps an explicit application assignment in split mode when its principal paper is missing', () => {
+    const annexures = [annexure('a1', 'Annexure A-1', 'Notice', 'stay')]
+    const plan = planFiling([main(2, 10), file('a1', 1, 10, 'stay')], annexures,
+      { ...DEFAULTS, oneFile: false, onePerApplication: true })
+    expect(plan.rows.map((row) => [row.key, row.application])).toEqual([['main', 'main'], ['a1', 'stay']])
+    expect(plan.withoutPaper).toEqual(['stay'])
+    expect(plan.unassigned).toEqual([])
+  })
+
   it('is stored on the draft and read back, and stays out of a record of the defaults', () => {
     const written = withFilingSettings(body(), { ...DEFAULTS, onePerApplication: true })
     const record = (written as unknown as Record<string, unknown>)[DRAFT_FILING_KEY] as Record<string, unknown>
