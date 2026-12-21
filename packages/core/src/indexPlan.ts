@@ -6,6 +6,7 @@ import type { CourtTemplateV1 } from './courtFormat';
 import type { DocSection } from './document';
 import type { IndexPlan, IndexRow } from './export';
 import { suggestedAnnexuresFor } from './doctypes/appeals';
+import { readFilingSettings } from './pdfJoinPlan';
 
 /** True when the index of this paper lists the annexures. They belong to the writ: the stay's own index lists none. The
  *  download gate asks the same question, so it reads exactly the rows the file prints. */
@@ -26,6 +27,22 @@ export const listedAnnexures = <A extends { id: string; impugned?: boolean }>(do
   const ticked = impugnedAnnexuresOf(document, annexures);
   if (ticked.length === 0) return annexures;
   return [...ticked, ...annexures.filter((annexure) => annexure.impugned !== true)];
+};
+
+/** The annexures in the order the PDF panel files them: the saved order first (an id it does not hold, or one named
+ *  twice, is skipped), then every annexure the saved order does not name, in list order. The appeals' rule then moves
+ *  the ticked impugned order or decree first, exactly as listedAnnexures does. The index and the PDF both call this. */
+export const orderedAnnexures = <A extends { id: string; impugned?: boolean }>(document: string, annexures: readonly A[], savedOrder: readonly string[]): readonly A[] => {
+  const byId = new Map(annexures.map((annexure) => [annexure.id, annexure] as const));
+  const named: A[] = [];
+  const namedIds = new Set<string>();
+  for (const id of savedOrder) {
+    const annexure = byId.get(id);
+    if (annexure === undefined || namedIds.has(id)) continue;
+    namedIds.add(id);
+    named.push(annexure);
+  }
+  return listedAnnexures(document, [...named, ...annexures.filter((annexure) => !namedIds.has(annexure.id))]);
 };
 
 const MAX_NAME = 40;
@@ -103,7 +120,7 @@ export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t, document = 'pet
   // target and its page cell stays empty. Inventing a name here is what printed the error in the Page column.
   // Only the petition file carries the matter's annexures; the stay application is filed without an index of them.
   if (listsAnnexures(document)) {
-    for (const a of listedAnnexures(document, m.annexures)) {
+    for (const a of orderedAnnexures(document, m.annexures, readFilingSettings(m)?.order ?? [])) {
       rows.push({ serial: rows.length + 1, description: a.description, dateText: a.date ?? '',
         annexureLabel: a.label, targetBookmark: null });
     }
