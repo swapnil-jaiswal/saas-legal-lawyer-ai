@@ -122,7 +122,9 @@ describe('the main filing part keeps its application in the filing settings', ()
         pages: 1, bytes: 10 },
     ]
     const plan = planFiling(rows, [annexure()], defaults)
-    // n21 review (Opus #9): an annexure with no application of its own inherits the main part's application, here stay.
-    expect(plan.rows.map((row) => row.application)).toEqual(['stay', 'stay'])
+    // Review deepseek M1: an annexure with no application of its own is the main petition, never the application
+    // the main part is filed with (stay), so the select's default and the plan agree.
+    expect(plan.rows.map((row) => [row.key, row.application])).toEqual([['main', 'stay'], ['a1', 'main']])
+    expect(plan.unassigned).toEqual(['a1'])
   })
 })

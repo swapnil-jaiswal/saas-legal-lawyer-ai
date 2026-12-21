@@ -343,16 +343,22 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
 
   const principalKey = (application: string): string => `${PRINCIPAL_PAPER_PREFIX}${application}`;
 
-  // Each application with annexures filed with it has its own principal-paper slot. An annexure with no application of
-  // its own is filed with the main petition, as planFiling files it; the slots are the applications that get a packet.
+  // Each application with annexures filed with it has its own principal-paper slot, and a principal paper already
+  // chosen keeps its slot even when no annexure names that application any more: an application with its own paper
+  // but no annexures still gets its own packet. An annexure with no application of its own is filed with the main
+  // petition (the select shows Main petition for it), so it never opens a slot.
   const paperApplications: readonly string[] = useMemo(() => {
     const named: string[] = [];
-    for (const annexure of ordered) {
-      const application = storedApplicationFor(annexure.application, docType) ?? mainApplication;
-      if (application !== mainApplication && !named.includes(application)) named.push(application);
+    const add = (application: string): void => {
+      if (application === '' || application === MAIN_PART_KEY || application === mainApplication) return;
+      if (!named.includes(application)) named.push(application);
+    };
+    for (const annexure of ordered) add(effectiveApplication(annexure.application, docType));
+    for (const key of Object.keys(chosen)) {
+      if (key.startsWith(PRINCIPAL_PAPER_PREFIX)) add(key.slice(PRINCIPAL_PAPER_PREFIX.length));
     }
     return named;
-  }, [ordered, docType, mainApplication]);
+  }, [ordered, docType, mainApplication, chosen]);
 
   // Only a part whose file has been read can be planned, so a part with no file is named by the plan as missing.
   const rowInputs: readonly FilingRowInput[] = useMemo(() => {
@@ -377,7 +383,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       if (fileFacts === undefined) continue;
       rows.push({
         key: annexure.id, kind: 'annexure', label: annexure.label, title: annexure.description,
-        annexureId: annexure.id, application: storedApplicationFor(annexure.application, docType),
+        // The select shows Main petition for an annexure with no application of its own; keeping it unnamed there lets
+        // the plan file it in the main petition and list it as unassigned, exactly as the warning says.
+        annexureId: annexure.id,
+        application: storedApplicationFor(annexure.application, docType)
+          ?? (effectiveApplication(annexure.application, docType) === MAIN_PART_KEY
+            ? undefined : effectiveApplication(annexure.application, docType)),
         pages: fileFacts.pages, bytes: fileFacts.bytes,
       });
     }

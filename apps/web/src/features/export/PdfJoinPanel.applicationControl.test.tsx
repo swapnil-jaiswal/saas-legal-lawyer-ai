@@ -98,8 +98,8 @@ describe('PdfJoinPanel, filed with', () => {
     cleanup()
   })
 
-  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
-  it('shows an annexure without a field on the draft default, and files it with the main part when the main part is filed elsewhere', async () => {
+  // Review finding Sol #12 / deepseek M1: the select shows the shared annexure default and the plan follows it.
+  it('shows an annexure without a field on the draft default, and files it with the main petition when the main part is filed elsewhere', async () => {
     const { join } = setup({
       annexures: [a1],
       docType: 'petition',
@@ -116,7 +116,8 @@ describe('PdfJoinPanel, filed with', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     const input = join.mock.calls[0]![0] as JoinInput
-    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'stay']])
+    // The select says Main petition, and the part is filed in the main petition (never in the stay application).
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'main']])
     cleanup()
   })
 
@@ -154,9 +155,8 @@ describe('PdfJoinPanel, filed with', () => {
   })
 
   it('defaults the main document to stay but an unset annexure to the main petition when switched to the stay document', async () => {
-  // Review finding Opus #9 / Sol #12: an annexure with no application of its own goes with the main document, never alone.
-    // Decision: the stay document is the stay application's own document; an annexure with no application goes with it
-    // (the main document). The select still shows the draft default, the same default AnnexureList uses.
+    // The stay document is the stay application's own document. An annexure with no application of its own is the
+    // main petition: the select shows Main petition and the plan files the part with the main petition, not stay.
     const { join } = setup({
       annexures: [a1],
       docType: 'petition',
@@ -176,7 +176,7 @@ describe('PdfJoinPanel, filed with', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Make the PDF' }))
     await waitFor(() => expect(join).toHaveBeenCalledTimes(1))
     const input = join.mock.calls[0]![0] as JoinInput
-    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'stay']])
+    expect(input.parts.map((part) => [part.key, part.application])).toEqual([['main', 'stay'], ['a1', 'main']])
     cleanup()
   })
 

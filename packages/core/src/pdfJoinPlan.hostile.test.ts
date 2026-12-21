@@ -401,6 +401,9 @@ describe('bookmarksOf on a plan whose parts hold no page or no words', () => {
 describe('planApplicationOutputs on one PDF per application', () => {
   const split = (over: Partial<FilingSettings> = {}): FilingSettings =>
     ({ ...DEFAULTS, oneFile: false, onePerApplication: true, ...over })
+  const paper = (application: string, pages: number, bytes: number): FilingRowInput =>
+    ({ key: `principal:${application}`, kind: 'main', label: null, title: `${application} paper`, annexureId: null,
+      pages, bytes, application })
   const withApp = (row: FilingRowInput, application: unknown): FilingRowInput =>
     ({ ...row, application } as unknown as FilingRowInput)
   // n21 review (Opus #9 / Sol #12): planFiling holds one principal paper, so it never makes a packet of annexures alone;
