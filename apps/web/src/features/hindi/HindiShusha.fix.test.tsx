@@ -1,6 +1,6 @@
 // Shusha review fixes for the hook: backspace typing, undo, caret edits and the convert button.
 // All strings here are invented.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, renderHook } from '@testing-library/react'
 import { createHindiShushaStore } from '../../lib/hindiShushaStore'
 import { useHindiShusha } from '../../app/useHindiShusha'
@@ -133,6 +133,34 @@ describe('Shusha fix: typing, undo and the convert button', () => {
       fireEvent.keyDown(el, { key: 'z', ctrlKey: true })
     })
     expect(el.value).toBe('iktaba')
+  })
+
+  it('falls back to the value setter when execCommand insertText is refused, keeping caret and one undo', () => {
+    const original = Object.getOwnPropertyDescriptor(Document.prototype, 'execCommand')
+    const refused = vi.fn(() => false)
+    Object.defineProperty(document, 'execCommand', { value: refused, configurable: true, writable: true })
+    const inputs: Event[] = []
+    const watch = (event: Event): void => { inputs.push(event) }
+    document.addEventListener('input', watch)
+    try {
+      const { el } = setup('')
+      act(() => {
+        type(el, 'iktaba ')
+      })
+      expect(el.value).toBe('किताब ')
+      expect(refused).toHaveBeenCalledWith('insertText', false, 'किताब')
+      expect(inputs.length).toBeGreaterThan(0)
+      expect(el.selectionStart).toBe(6)
+      expect(el.selectionEnd).toBe(6)
+      act(() => {
+        fireEvent.keyDown(el, { key: 'z', ctrlKey: true })
+      })
+      expect(el.value).toBe('iktaba ')
+    } finally {
+      document.removeEventListener('input', watch)
+      if (original === undefined) delete (document as unknown as Record<string, unknown>).execCommand
+      else Object.defineProperty(document, 'execCommand', original)
+    }
   })
 
   it('leaves IME composition Devanagari alone after compositionend and a space', () => {

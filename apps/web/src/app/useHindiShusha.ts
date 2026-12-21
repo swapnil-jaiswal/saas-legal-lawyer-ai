@@ -25,6 +25,8 @@ interface Undoable {
   afterCaret: number
   baseBefore: string
   restored?: boolean
+  /** Written through the browser's own insertText, so Ctrl+Z is left to the browser's undo stack. */
+  native?: boolean
 }
 
 const isPlainTextarea = (field: unknown): field is HTMLTextAreaElement => {
@@ -112,8 +114,41 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
 
   const mayConvert = useCallback((): boolean => onRef.current === true && composingRef.current === false, [])
 
-  const writeField = useCallback((field: HTMLTextAreaElement, text: string, caret: number, focus: boolean) => {
-    writeValue(field, text)
+  /**
+   * Replaces only the changed span through the browser's own insertText, so the conversion lands on the
+   * native undo stack. Returns true only when the field now holds exactly `text`.
+   */
+  const insertNative = (field: HTMLTextAreaElement, text: string, caret: number): boolean => {
+    if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return false
+    if (document.activeElement !== field) return false
+    const old = field.value
+    if (old === text) return false
+    let start = 0
+    const limit = Math.min(old.length, text.length)
+    while (start < limit && old.charAt(start) === text.charAt(start)) start += 1
+    let endOld = old.length
+    let endNew = text.length
+    while (endOld > start && endNew > start && old.charAt(endOld - 1) === text.charAt(endNew - 1)) {
+      endOld -= 1
+      endNew -= 1
+    }
+    const replacement = text.slice(start, endNew)
+    try {
+      field.setSelectionRange(start, endOld)
+      if (document.execCommand('insertText', false, replacement) !== true) return false
+      if (field.value !== text) return false
+      try {
+        field.setSelectionRange(caret, caret)
+      } catch {
+        // A field that refuses a selection keeps the browser's caret.
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const writeField = useCallback((field: HTMLTextAreaElement, text: string, caret: number, focus: boolean): boolean => {
     if (focus) {
       try {
         if (typeof document !== 'undefined' && document.activeElement !== field) field.focus({ preventScroll: true })
@@ -121,17 +156,30 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         // A field from another document cannot be focused here; the text is still converted.
       }
     }
-    try {
-      field.setSelectionRange(caret, caret)
-    } catch {
-      // A field that refuses a selection keeps the browser's caret.
+    let native = false
+    if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+      writingRef.current = true
+      try {
+        native = insertNative(field, text, caret)
+      } finally {
+        writingRef.current = false
+      }
+    }
+    if (native === false) {
+      writeValue(field, text)
+      try {
+        field.setSelectionRange(caret, caret)
+      } catch {
+        // A field that refuses a selection keeps the browser's caret.
+      }
     }
     writingRef.current = true
     try {
-      field.dispatchEvent(new Event('input', { bubbles: true }))
+      field.dispatchEvent(new Event('input', { bubbles: true, inputType: 'insertText' } as InputEventInit))
     } finally {
       writingRef.current = false
     }
+    return native
   }, [])
 
   const commit = useCallback(
@@ -184,8 +232,10 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           }
         }
         baseOf.current.set(field, newBase)
-        undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, afterCaret: place, baseBefore: base })
-        writeField(field, step.text, place, final === false)
+        const record: Undoable = { before: text, caretBefore: caret, after: step.text, afterCaret: place, baseBefore: base }
+        undoOf.current.set(field, record)
+        const native = writeField(field, step.text, place, final === false)
+        if (native === true) undoOf.current.set(field, { ...record, native: true })
       } catch {
         // A hostile field keeps its text.
       }
@@ -205,8 +255,10 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         const afterCaret = Math.min(Math.max(Number.isFinite(edit.caret) ? Math.trunc(edit.caret) : before.length, 0), edit.text.length)
         const baseBefore = baseOf.current.get(field) ?? beforeCaretWord(before, caretBefore)
         baseOf.current.set(field, edit.text)
-        undoOf.current.set(field, { before, caretBefore, after: edit.text, afterCaret, baseBefore })
-        writeField(field, edit.text, afterCaret, true)
+        const record: Undoable = { before, caretBefore, after: edit.text, afterCaret, baseBefore }
+        undoOf.current.set(field, record)
+        const native = writeField(field, edit.text, afterCaret, true)
+        if (native === true) undoOf.current.set(field, { ...record, native: true })
       } catch {
         // A hostile field keeps its text.
       }
@@ -278,6 +330,11 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         // Another key in between ends the one-step undo; a bare modifier does not.
         const modifier = event.key === 'Control' || event.key === 'Shift' || event.key === 'Alt' || event.key === 'Meta'
         if (modifier === false) undoOf.current.delete(field)
+        return
+      }
+      if (undo === true && record.native === true) {
+        // The conversion is on the browser's own undo stack: let the browser's Ctrl+Z (or Cmd+Z) walk it.
+        undoOf.current.delete(field)
         return
       }
       if (field.value !== record.after && field.value !== record.before) {
