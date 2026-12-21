@@ -6,7 +6,7 @@
 // of the wrong type is dropped on its own and the rest of the record is kept, so a damaged filing never blocks a draft
 // from opening or from its Word download.
 import {
-  DRAFT_FILING_KEY, FILING_KIND, FILING_LIMITS, FILING_VERSION, MAIN_PART_KEY, NUMBER_PLACES,
+  DRAFT_FILING_KEY, FILING_KIND, FILING_LIMITS, FILING_VERSION, MAIN_PART_KEY, NUMBER_PLACES, PRINCIPAL_PAPER_PREFIX,
 } from './pdfJoinFormat'
 import type {
   Bookmark, BookmarksOfFn, DefaultFilingSettingsFn, FilingPlan, FilingRowInput, FilingSettings,
@@ -199,6 +199,10 @@ const wholeOrNothing = (value: number): number =>
 
 const isMainRow = (row: FilingRowInput): boolean => row.kind === 'main' || row.key === MAIN_PART_KEY
 
+/** A principal paper: the application document of one application other than the main petition, keyed by its prefix. */
+const isPrincipalRow = (row: FilingRowInput): boolean =>
+  row.kind === 'main' && typeof row.key === 'string' && row.key.startsWith(PRINCIPAL_PAPER_PREFIX)
+
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 /** The application a row names, or the one it inherits when the name is missing, blank or not text. */
@@ -229,7 +233,7 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
 
   // The main part is the document and is never reordered; an order entry for it is ignored, and a second file given
   // for the main part is not filed, because a filing holds one document.
-  const mainRow = givenRows.find((row) => isRecord(row) && isMainRow(row))
+  const mainRow = givenRows.find((row) => isRecord(row) && isMainRow(row) && !isPrincipalRow(row))
 
   // One file per annexure: the first file given for an id is the one filed, and a file that names no annexure of
   // this draft is reported and never filed under a name the advocate did not choose.
@@ -265,31 +269,59 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
   let page = 1
   const planned: PlanRow[] = []
   const mainApplication = mainRow === undefined ? MAIN_PART_KEY : applicationOf(mainRow.application, MAIN_PART_KEY)
-  // An application packet needs its application document. The main document is the only one a filing holds, so every
-  // annexure is filed with it: one with no stored application of its own, and one named for an application other
-  // than the main document's. Each of those is listed, so the screen can say which ones the advocate must assign.
+
+  // Each other application's principal paper: its own file, the first one given per application. A paper for the main
+  // application, or one with no application, is not a packet and is ignored.
+  const paperOf = new Map<string, FilingRowInput>()
+  for (const row of givenRows) {
+    if (!isRecord(row) || !isPrincipalRow(row)) continue
+    const application = applicationOf(row.application, '')
+    if (application === '' || application === mainApplication || paperOf.has(application)) continue
+    paperOf.set(application, row)
+  }
+
+  // An annexure keeps the application it names. It is filed in that application's packet only when the application
+  // has its principal paper; otherwise it goes to the main packet, so no packet ever holds annexures alone. An annexure
+  // with no stored application of its own inherits the main application. Each one filed in the main packet although
+  // it named another application is listed as unassigned, and an application with annexures but no paper is listed.
   const unassigned: string[] = []
-  if (mainRow !== undefined) {
-    const pages = wholeOrNothing(mainRow.pages)
+  const withoutPaper: string[] = []
+  const mainGroup: { id: string; row: FilingRowInput }[] = []
+  const groupOf = new Map<string, { id: string; row: FilingRowInput }[]>()
+  for (const id of order) {
+    const row = fileOf.get(id)
+    if (row === undefined || !byId.has(id)) continue
+    const application = applicationOf(row.application, mainApplication)
+    if (application !== mainApplication && paperOf.has(application)) {
+      const group = groupOf.get(application)
+      if (group === undefined) groupOf.set(application, [{ id, row }])
+      else group.push({ id, row })
+      continue
+    }
+    if (applicationOf(row.application, '') !== mainApplication) unassigned.push(id)
+    if (application !== mainApplication && !withoutPaper.includes(application)) withoutPaper.push(application)
+    mainGroup.push({ id, row })
+  }
+
+  // The flat order: the main petition, the main packet's annexures, then each application's principal paper and its
+  // annexures, applications in the order their papers were given. An output per application is then contiguous.
+  const place = (row: FilingRowInput, label: string | null, annexureId: string | null, application: string): void => {
+    const pages = wholeOrNothing(row.pages)
     planned.push({
-      key: textOf(mainRow.key), kind: 'main', label: null, title: textOf(mainRow.title), annexureId: null,
-      application: mainApplication, firstPage: page, pages, bytes: wholeOrNothing(mainRow.bytes),
+      key: textOf(row.key), kind: annexureId === null ? 'main' : 'annexure', label, title: textOf(row.title),
+      annexureId, application, firstPage: page, pages, bytes: wholeOrNothing(row.bytes),
     })
     page += pages
   }
-  for (const id of order) {
-    const row = fileOf.get(id)
+  const labelOf = (id: string, row: FilingRowInput): string | null => {
     const annexure = byId.get(id)
-    if (row === undefined || annexure === undefined) continue
-    const pages = wholeOrNothing(row.pages)
-    const label = typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
-    if (applicationOf(row.application, '') !== mainApplication) unassigned.push(id)
-    planned.push({
-      key: textOf(row.key), kind: 'annexure', label, title: textOf(row.title), annexureId: id,
-      application: mainApplication,
-      firstPage: page, pages, bytes: wholeOrNothing(row.bytes),
-    })
-    page += pages
+    return annexure !== undefined && typeof annexure.label === 'string' ? annexure.label : textOf(row.label) || null
+  }
+  if (mainRow !== undefined) place(mainRow, null, null, mainApplication)
+  for (const { id, row } of mainGroup) place(row, labelOf(id, row), id, mainApplication)
+  for (const [application, paper] of paperOf) {
+    place(paper, null, null, application)
+    for (const { id, row } of groupOf.get(application) ?? []) place(row, labelOf(id, row), id, application)
   }
 
   const missing: MissingPart[] = []
@@ -309,6 +341,7 @@ export const planFiling: PlanFilingFn = (rows, annexures, settings) => {
     missing,
     unmatched,
     unassigned,
+    withoutPaper,
     totalPages: page - 1,
     totalBytes: planned.reduce((sum, row) => sum + row.bytes, 0),
     settings: planSettings,
@@ -366,6 +399,7 @@ export const planApplicationOutputs = (plan: FilingPlan): readonly FilingPlan[] 
       unmatched: [],
       // Each output is one application's file; the unassigned list belongs to the whole filing plan (planFiling).
       unassigned: [],
+      withoutPaper: [],
       totalPages: page - 1,
       totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0),
       settings: parseFilingSettings({ ...settings, kind: FILING_KIND, version: FILING_VERSION }).settings,

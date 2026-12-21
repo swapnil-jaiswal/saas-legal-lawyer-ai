@@ -5,7 +5,8 @@ import type { Annexure, MatterBodyV1 } from '@arzi/core/matter'
 import type { FilingRowInput, FilingSettings } from '@arzi/core/pdfJoinFormat'
 import { DRAFT_FILING_KEY, MAIN_PART_KEY } from '@arzi/core/pdfJoinFormat'
 import {
-  bookmarksOf, defaultFilingSettings, parseFilingSettings, planFiling, readFilingSettings, withFilingSettings,
+  bookmarksOf, defaultFilingSettings, parseFilingSettings, planApplicationOutputs, planFiling, readFilingSettings,
+  withFilingSettings,
 } from '@arzi/core/pdfJoinPlan'
 
 const DEFAULTS: FilingSettings = {
@@ -106,5 +107,58 @@ describe('planFiling, annexures with no application of their own', () => {
   it('does not list an annexure whose application is the main document\'s own', () => {
     const plan = planFiling([main(2, 10, 'stay'), file('a1', 1, 10, 'stay'), file('a2', 1, 10, 'stay')], annexures, DEFAULTS)
     expect(plan.unassigned).toEqual([])
+  })
+})
+
+// Option (a): each application packet is that application's own principal paper plus the annexures filed with it.
+// An annexure goes to the main packet when it names no application, or when its application has no paper.
+const paper = (application: string, pages: number, bytes: number): FilingRowInput =>
+  ({ key: `principal:${application}`, kind: 'main', label: null, title: `${application} paper`, annexureId: null,
+    pages, bytes, application })
+
+describe('planFiling, principal papers and the packet of each application', () => {
+  const annexures = [annexure('a1', 'Annexure A-1', 'Notice'), annexure('a2', 'Annexure A-2', 'Reply')]
+
+  it('keeps each annexure in its own application packet, after that application paper', () => {
+    const plan = planFiling([main(2, 10), paper('stay', 1, 10), file('a1', 1, 10, 'stay'), file('a2', 1, 10)],
+      annexures, DEFAULTS)
+    expect(plan.rows.map((row) => [row.key, row.application, row.firstPage]))
+      .toEqual([['main', 'main', 1], ['a2', 'main', 3], ['principal:stay', 'stay', 4], ['a1', 'stay', 5]])
+    expect(plan.unassigned).toEqual(['a2'])
+    expect(plan.withoutPaper).toEqual([])
+    const outputs = planApplicationOutputs(plan)
+    expect(outputs.map((output) => [output.rows[0]!.application, output.totalPages, output.rows.map((row) => row.key)]))
+      .toEqual([[MAIN_PART_KEY, 3, ['main', 'a2']], ['stay', 2, ['principal:stay', 'a1']]])
+  })
+
+  it('files an annexure named for an application with no paper in the main packet and says why', () => {
+    const plan = planFiling([main(2, 10), file('a1', 1, 10, 'stay'), file('a2', 1, 10)], annexures, DEFAULTS)
+    expect(plan.rows.map((row) => row.application)).toEqual([MAIN_PART_KEY, MAIN_PART_KEY, MAIN_PART_KEY])
+    expect(plan.unassigned).toEqual(['a1', 'a2'])
+    expect(plan.withoutPaper).toEqual(['stay'])
+    expect(planApplicationOutputs(plan)).toHaveLength(1)
+  })
+
+  it('makes no annexure-only packet when the application paper is the only row given for it', () => {
+    const plan = planFiling([main(2, 10), paper('stay', 1, 10), file('a1', 1, 10)], annexures, DEFAULTS)
+    const outputs = planApplicationOutputs(plan)
+    // A paper with no annexures is its own application packet; an annexure is never filed without its paper.
+    expect(outputs.map((output) => output.rows.map((row) => row.key))).toEqual([['main', 'a1'], ['principal:stay']])
+    expect(plan.withoutPaper).toEqual([])
+  })
+
+  it('reads an old draft with no assignments as one petition PDF, every annexure listed as unassigned', () => {
+    const plan = planFiling([main(2, 10), file('a1', 1, 10), file('a2', 1, 10)], annexures, DEFAULTS)
+    expect(plan.rows.map((row) => row.key)).toEqual(['main', 'a1', 'a2'])
+    expect(plan.unassigned).toEqual(['a1', 'a2'])
+    expect(plan.withoutPaper).toEqual([])
+    expect(planApplicationOutputs(plan).map((output) => output.totalPages)).toEqual([4])
+  })
+
+  it('never takes a principal paper for the main document, and the main row stays the petition', () => {
+    const plan = planFiling([paper('stay', 1, 10), main(2, 10), paper('main', 5, 10), file('a1', 1, 10, 'stay')],
+      annexures, DEFAULTS)
+    expect(plan.rows.map((row) => [row.key, row.application])).toEqual([['main', 'main'], ['principal:stay', 'stay'], ['a1', 'stay']])
+    expect(plan.totalPages).toBe(4)
   })
 })
