@@ -185,7 +185,7 @@
                   "factIds": [
                     "f-1"
                   ],
-                  "basis": null
+                  "basis": "personal_knowledge"
                 },
                 {
                   "id": "p-f2",
@@ -193,7 +193,363 @@
                   "factIds": [
                     "f-2"
                   ],
+                  "basis": "personal_knowledge"
+                }
+              ],
+              "instruction": "Invented revision instruction",
+              "model": "m-invented",
+              "promptVersion": "v-invented"
+            }
+          ],
+          "staleBecause": null
+        },
+        "grounds": {
+          "sectionId": "grounds",
+          "status": "drafted",
+          "currentRev": 1,
+          "revisions": [
+            {
+              "rev": 1,
+              "createdAt": "2026-12-18T10:00:00.000Z",
+              "paragraphs": [
+                {
+                  "id": "p-g1",
+                  "text": "The invented order is without jurisdiction.",
+                  "factIds": [
+                    "f-2"
+                  ],
                   "basis": null
+                }
+              ],
+              "instruction": null,
+              "model": null,
+              "promptVersion": null
+            }
+          ],
+          "staleBecause": null
+        },
+        "prayer": {
+          "sectionId": "prayer",
+          "status": "drafted",
+          "currentRev": 1,
+          "revisions": [
+            {
+              "rev": 1,
+              "createdAt": "2026-12-18T10:00:00.000Z",
+              "paragraphs": [
+                {
+                  "id": "p-pr1",
+                  "text": "Set aside the invented order.",
+                  "factIds": [],
+                  "basis": null
+                }
+              ],
+              "instruction": null,
+              "model": null,
+              "promptVersion": null
+            }
+          ],
+          "staleBecause": null
+        },
+        "affidavit": {
+          "sectionId": "affidavit",
+          "status": "approved",
+          "currentRev": 1,
+          "revisions": [
+            {
+              "rev": 1,
+              "createdAt": "2026-12-18T10:00:00.000Z",
+              "paragraphs": [
+                {
+                  "id": "p-a1",
+                  "text": "I know the invented facts of my own knowledge.",
+                  "factIds": [
+                    "f-1"
+                  ],
+                  "basis": "personal_knowledge"
+                },
+                {
+                  "id": "p-a2",
+                  "text": "The invented inspection note is true as per records.",
+                  "factIds": [
+                    "f-2"
+                  ],
+                  "basis": "records"
+                }
+              ],
+              "instruction": null,
+              "model": null,
+              "promptVersion": null
+            }
+          ],
+          "staleBecause": null
+        },
+        "verification": {
+          "sectionId": "verification",
+          "status": "drafted",
+          "currentRev": 1,
+          "revisions": [
+            {
+              "rev": 1,
+              "createdAt": "2026-12-18T10:00:00.000Z",
+              "paragraphs": [
+                {
+                  "id": "p-v1",
+                  "text": "The contents above are true to my knowledge.",
+                  "factIds": [],
+                  "basis": "personal_knowledge"
+                }
+              ],
+              "instruction": null,
+              "model": null,
+              "promptVersion": null
+            }
+          ],
+          "staleBecause": null
+        }
+      },
+      "questions": [
+        {
+          "id": "q-1",
+          "origin": "model",
+          "sectionId": "facts",
+          "text": "What happened next?",
+          "factKey": null,
+          "status": "answered",
+          "answer": "An invented answer.",
+          "createdAt": "2026-12-18T10:00:00.000Z",
+          "answeredAt": "2026-12-18T10:00:00.000Z"
+        },
+        {
+          "id": "q-2",
+          "origin": "model",
+          "sectionId": "grounds",
+          "text": "Why is the order wrong?",
+          "factKey": null,
+          "status": "open",
+          "answer": null,
+          "createdAt": "2026-12-18T10:00:00.000Z",
+          "answeredAt": null
+        }
+      ],
+      "earlierProceedingRefs": [],
+      "authorities": [],
+      "confirmations": [],
+      "caseDetails": {
+        "court": "Invented Court",
+        "bench": "Invented Bench",
+        "caseNumber": "W.P. 41 of 2099",
+        "advocateName": "Adv. Quillfeather",
+        "advocateEnrolment": "ENR-41",
+        "counselFor": "Petitioner",
+        "deponent": "Rovan Selk",
+        "place": "Invented Town",
+        "date": "5 January 2099"
+      }
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "meta": {
+      "id": "old-petition-old-margins",
+      "title": "Invented old petition with old margins",
+      "status": "in_progress",
+      "dueDate": null,
+      "urgent": false,
+      "nextDate": null,
+      "orderNote": "",
+      "paperSize": "A4",
+      "createdAt": "2026-12-18T10:00:00.000Z",
+      "updatedAt": "2026-12-18T10:00:00.000Z",
+      "versions": {
+        "dev-old": 1
+      },
+      "revision": 1,
+      "deleted": false,
+      "margins": {
+        "topIn": 0,
+        "bottomIn": 3.15,
+        "leftIn": 0.1,
+        "rightIn": 3.1
+      }
+    },
+    "body": {
+      "kind": "matter",
+      "version": 1,
+      "entryMode": "full_form",
+      "impugnedOrder": {
+        "text": "A made-up order stopping a made-up licence for six months.",
+        "date": "2099-01-04",
+        "authority": "Made-up licensing authority",
+        "reference": "Made-up order 8"
+      },
+      "bareFacts": "Zorvan Quillfeather runs an invented seed shop. Mirel Tandakar inspected it.",
+      "reliefSought": "Set aside the invented order.",
+      "stay": {
+        "sought": true,
+        "interimRelief": "Stay the invented order until the petition is decided."
+      },
+      "parties": [
+        {
+          "id": "p-1",
+          "role": "petitioner",
+          "order": 1,
+          "name": "Zorvan Quillfeather",
+          "aliases": [],
+          "description": "Invented petitioner"
+        },
+        {
+          "id": "p-2",
+          "role": "respondent",
+          "order": 1,
+          "name": "Mirel Tandakar",
+          "aliases": [],
+          "description": "Invented respondent"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-1",
+          "text": "On 2 January 2099 Zorvan Quillfeather ran an invented seed shop.",
+          "source": "advocate",
+          "status": "confirmed",
+          "quote": null,
+          "createdAt": "2026-12-18T10:00:00.000Z"
+        },
+        {
+          "id": "f-2",
+          "text": "On 3 January 2099 Mirel Tandakar inspected the invented shop.",
+          "source": "impugned_order",
+          "status": "confirmed",
+          "quote": null,
+          "createdAt": "2026-12-18T10:00:00.000Z"
+        }
+      ],
+      "chronology": [
+        {
+          "id": "c-1",
+          "date": "2099-01-02",
+          "dateText": "2 January 2099",
+          "event": "Zorvan Quillfeather ran an invented seed shop.",
+          "factIds": [
+            "f-1"
+          ],
+          "annexureId": "an-1",
+          "quote": null,
+          "status": "confirmed"
+        },
+        {
+          "id": "c-2",
+          "date": "2099-01-03",
+          "dateText": "3 January 2099",
+          "event": "Mirel Tandakar inspected the invented shop.",
+          "factIds": [
+            "f-2"
+          ],
+          "annexureId": "an-2",
+          "quote": null,
+          "status": "confirmed"
+        }
+      ],
+      "annexures": [
+        {
+          "id": "an-1",
+          "label": "Annexure A-1",
+          "description": "Invented sale deed dated 2 January 2099",
+          "date": "2099-01-02",
+          "attached": true,
+          "scanned": false
+        },
+        {
+          "id": "an-2",
+          "label": "Annexure A-2",
+          "description": "Invented inspection note",
+          "date": "2099-01-03",
+          "attached": true,
+          "scanned": false
+        },
+        {
+          "id": "an-3",
+          "label": "Annexure A-3",
+          "description": "Invented receipt book",
+          "date": null,
+          "attached": false,
+          "scanned": false
+        }
+      ],
+      "interview": [
+        {
+          "key": "urgency",
+          "answer": "Invented urgency for the petition.",
+          "notApplicable": false,
+          "answeredAt": "2026-12-18T10:00:00.000Z"
+        }
+      ],
+      "sections": {
+        "synopsis": {
+          "sectionId": "synopsis",
+          "status": "drafted",
+          "currentRev": 1,
+          "revisions": [
+            {
+              "rev": 1,
+              "createdAt": "2026-12-18T10:00:00.000Z",
+              "paragraphs": [
+                {
+                  "id": "p-syn",
+                  "text": "The petitioner seeks to set aside the invented order.",
+                  "factIds": [],
+                  "basis": null
+                }
+              ],
+              "instruction": null,
+              "model": null,
+              "promptVersion": null
+            }
+          ],
+          "staleBecause": null
+        },
+        "facts": {
+          "sectionId": "facts",
+          "status": "approved",
+          "currentRev": 2,
+          "revisions": [
+            {
+              "rev": 1,
+              "createdAt": "2026-12-18T10:00:00.000Z",
+              "paragraphs": [
+                {
+                  "id": "p-old",
+                  "text": "Invented old fact paragraph.",
+                  "factIds": [
+                    "f-1"
+                  ],
+                  "basis": null
+                }
+              ],
+              "instruction": null,
+              "model": null,
+              "promptVersion": null
+            },
+            {
+              "rev": 2,
+              "createdAt": "2026-12-18T10:00:00.000Z",
+              "paragraphs": [
+                {
+                  "id": "p-f1",
+                  "text": "On 2 January 2099 Zorvan Quillfeather ran an invented seed shop.",
+                  "factIds": [
+                    "f-1"
+                  ],
+                  "basis": "personal_knowledge"
+                },
+                {
+                  "id": "p-f2",
+                  "text": "On 3 January 2099 Mirel Tandakar inspected the invented shop.",
+                  "factIds": [
+                    "f-2"
+                  ],
+                  "basis": "personal_knowledge"
                 }
               ],
               "instruction": "Invented revision instruction",
@@ -519,7 +875,7 @@
                   "factIds": [
                     "f-1"
                   ],
-                  "basis": null
+                  "basis": "personal_knowledge"
                 },
                 {
                   "id": "p-f2",
@@ -527,7 +883,7 @@
                   "factIds": [
                     "f-2"
                   ],
-                  "basis": null
+                  "basis": "personal_knowledge"
                 }
               ],
               "instruction": "Invented revision instruction",
@@ -577,7 +933,7 @@
                   "factIds": [
                     "f-1"
                   ],
-                  "basis": null
+                  "basis": "records"
                 }
               ],
               "instruction": null,
@@ -842,7 +1198,7 @@
                   "factIds": [
                     "f-1"
                   ],
-                  "basis": null
+                  "basis": "personal_knowledge"
                 },
                 {
                   "id": "p-f2",
@@ -850,7 +1206,7 @@
                   "factIds": [
                     "f-2"
                   ],
-                  "basis": null
+                  "basis": "personal_knowledge"
                 }
               ],
               "instruction": "Invented revision instruction",
@@ -1109,7 +1465,7 @@
                   "factIds": [
                     "f-1"
                   ],
-                  "basis": null
+                  "basis": "personal_knowledge"
                 },
                 {
                   "id": "p-f2",
@@ -1117,7 +1473,7 @@
                   "factIds": [
                     "f-2"
                   ],
-                  "basis": null
+                  "basis": "personal_knowledge"
                 }
               ],
               "instruction": "Invented revision instruction",
