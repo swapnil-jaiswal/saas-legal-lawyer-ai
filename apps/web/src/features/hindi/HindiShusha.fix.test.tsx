@@ -81,19 +81,25 @@ describe('Shusha fix: typing, undo and the convert button', () => {
       type(el, 'rama ')
     })
     expect(el.value).toBe('राम ')
-    // Caret after र, then type a.
+    // Caret after र, then type a. The typed key stays as typed beside the existing matra; the
+    // earlier expectation of 'राम ' had locked in silently dropping the advocate's key.
     act(() => {
       el.value = 'रaाम '
       el.setSelectionRange(2, 2)
       el.dispatchEvent(new Event('input', { bubbles: true, inputType: 'insertText' } as InputEventInit))
     })
-    expect(el.value).toBe('राम ')
+    expect(el.value).toBe('रaाम ')
 
-    // Select म in राम and type k over it.
+    // Select म in राम and type k over it. The caret is before an existing space, so the word
+    // stays as typed until it ends or the field loses focus, and the key is never lost.
     act(() => {
       el.value = 'राk '
       el.setSelectionRange(3, 3)
       el.dispatchEvent(new Event('input', { bubbles: true, inputType: 'insertText' } as InputEventInit))
+    })
+    expect(el.value).toBe('राk ')
+    act(() => {
+      fireEvent.focusOut(el)
     })
     expect(el.value).toBe('राक ')
   })
