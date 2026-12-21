@@ -20,7 +20,8 @@ export const DocSuggestions = ({ docTypeId, matter }: DocSuggestionsProps) => {
   const t = useT();
   const applications = suggestedApplicationsFor(docTypeId, matter);
   const annexures = suggestedAnnexuresFor(docTypeId).filter((one) =>
-    !matter.annexures.some((annexure) => isImpugnedAnnexure(docTypeId, annexure, matter.impugnedOrder)
+    !matter.annexures.some((annexure) => annexure.impugned === true
+      || isImpugnedAnnexure(docTypeId, annexure, matter.impugnedOrder)
       || annexure.description.trim().toLowerCase() === one.description.toLowerCase()));
   if (applications.length === 0 && annexures.length === 0) return null;
   return (

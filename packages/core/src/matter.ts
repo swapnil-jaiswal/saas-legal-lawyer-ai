@@ -26,7 +26,10 @@ export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: s
   proposedBy?: 'model' }
 export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean
   /** The application this paper is filed with. Absent means the petition. */
-  application?: string }
+  application?: string
+  /** The advocate ticked this annexure as the impugned order or decree of an appeal. Absent means not ticked; an old
+   *  draft has none, and the export gate asks for it. */
+  impugned?: boolean }
 export type InterviewKey =
   | 'territorial_jurisdiction' | 'maintainability_alternative_remedy' | 'delay' | 'earlier_proceedings'
   | 'necessary_parties' | 'urgency' | 'deponent_authority' | 'filed_under' | 'appeal_late';

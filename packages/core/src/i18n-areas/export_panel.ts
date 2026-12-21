@@ -44,6 +44,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.sworn_basis': { en: 'Basis of sworn paragraphs', hi: 'शपथ वाले अनुच्छेदों का आधार' },
   'export_panel.check.appeal_particulars': { en: 'Court fee and particulars', hi: 'न्यायालय शुल्क और विवरण' },
   'export_panel.check.revision_missing': { en: 'Approved text of each section', hi: 'हर खंड का स्वीकृत पाठ' },
+  'export_panel.check.impugned_order_missing': { en: 'Impugned order or decree', hi: 'आक्षेपित आदेश या डिक्री' },
   'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'दाख़िल अंतर्गत' },

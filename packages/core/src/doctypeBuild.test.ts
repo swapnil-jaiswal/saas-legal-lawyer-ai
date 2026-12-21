@@ -154,12 +154,15 @@ describe('the export gate of another document type', () => {
   // Decision (review r21): a memo of appeal states its court fee before it can be exported, so a matter of an appeal
   // that has no court fee typed is refused by the appeal_particulars item. The other kinds need no such field.
   // Decision (p2-filed-under): every application, appeal and notice asks the provision it is filed under; the gate
-  // blocks until it is answered, so a clean matter for these kinds carries one.
+  // blocks until it is answered, so a clean matter for these kinds carries one. Decision (n21 review, Opus #4 /
+  // Sol #4): an appeal also blocks until the advocate ticks its impugned order or decree, so a clean one has it.
   const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
     const filedUnder: Pick<MatterBodyV1, 'interview'> = { interview: [{ key: 'filed_under',
       answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }] }
     return suggestedAnnexuresFor(definition.id).length === 0 ? { ...emptyMatter(), ...filedUnder }
-      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...filedUnder }
+      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...filedUnder,
+        annexures: [{ id: 'made-up-1', label: 'A-1', description: 'Invented copy of the decision', date: null,
+          attached: true, scanned: false, impugned: true }] }
   }
 
   for (const id of AFTER_V1) {

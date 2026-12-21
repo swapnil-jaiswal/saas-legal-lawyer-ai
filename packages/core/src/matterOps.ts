@@ -298,6 +298,7 @@ const parseAnnexures = (value: unknown, errors: string[]): Annexure[] => {
       attached: readBoolean(raw.attached, `${at}.attached`, errors, false),
       scanned: readBoolean(raw.scanned, `${at}.scanned`, errors, false),
       ...(application === '' ? {} : { application }),
+      ...(raw.impugned === true ? { impugned: true } : {}),
     })
   })
   return annexures

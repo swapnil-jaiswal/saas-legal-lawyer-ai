@@ -22,8 +22,9 @@ export const applicationIdsFor = (docTypeId?: string | null): readonly string[] 
     if (definition.family !== 'application') continue
     // Every application that can be filed with a petition: the ones that name it as parent and the general
     // applications that name no parent at all (miscellaneous, condonation, early hearing, amendment, substitution).
+    // An appeal takes the general applications too, so a late one can be filed with its condonation of delay.
     const filedWithBase = definition.parent === base.id
-      || (base.family === 'petition' && definition.parent === null)
+      || ((base.family === 'petition' || base.family === 'appeal') && definition.parent === null)
     if (!filedWithBase) continue
     if (!ids.includes(definition.id)) ids.push(definition.id)
   }

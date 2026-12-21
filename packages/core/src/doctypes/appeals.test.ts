@@ -258,7 +258,7 @@ describe('appeal definitions', () => {
     expect(filled.blockedBy).not.toContain('appeal_particulars')
   })
 
-  it('prints the court fee where the appeal particulars print, and lists only the impugned annexure', () => {
+  it('prints the court fee where the appeal particulars print, and lists every annexure', () => {
     const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
       kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
       stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [],
@@ -280,12 +280,11 @@ describe('appeal definitions', () => {
     const ann = (id: string, description: string) => ({ id, label: `Annexure ${id}`, description, date: null,
       attached: true, scanned: false })
     const list = [ann('a', 'Made-up receipt'), ann('b', 'Impugned decree dated 1 January 2099'), ann('c', 'Impugned order')]
-    expect(listedAnnexures('first_appeal', list).map((a) => a.id)).toEqual(['b'])
-    expect(listedAnnexures('fafo', list).map((a) => a.id)).toEqual(['c'])
+    // Decision (n21 review, Opus #4 / Sol #4): every annexure is listed. The advocate's tick, not the description,
+    // names the impugned one, and it comes first; with no tick the list stays as entered.
+    expect(listedAnnexures('first_appeal', list).map((a) => a.id)).toEqual(['a', 'b', 'c'])
+    expect(listedAnnexures('fafo', [list[0]!, list[1]!, { ...list[2]!, impugned: true }]).map((a) => a.id)).toEqual(['c', 'a', 'b'])
     expect(listedAnnexures('petition', list).map((a) => a.id)).toEqual(['a', 'b', 'c'])
-    // The reference typed in the impugned order identifies the annexure too.
-    expect(listedAnnexures('first_appeal', list, { impugnedOrder: { text: 'x', date: null, authority: '',
-      reference: 'Made-up receipt' } }).map((a) => a.id)).toEqual(['a', 'b'])
     expect(doc.warnings.some((w) => w.code === 'section_not_printed')).toBe(false)
   })
 })
