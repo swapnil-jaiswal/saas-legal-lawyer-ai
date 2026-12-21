@@ -56,10 +56,10 @@ const SPEND: AdminSpendResponse = {
 const HISTORY = { email: EMAIL, periods: [{ ...PERIOD, n: 1, endedMs: Date.UTC(2030, 0, 31), endedBy: 'renewed' as const }] };
 
 const makeLater = () => {
-  const renewPeriod = vi.fn(() => ok({ result: 'applied', before: null, after: PERIOD }));
-  const setAdvocatePlan = vi.fn(() => ok({ result: 'applied', before: {}, after: { perDayMicroUsd: 6_000_000 } }));
-  const periodHistory = vi.fn(() => ok(HISTORY));
-  const resetCounter = vi.fn(() => ok({ result: 'applied', before: 3, after: 0 }));
+  const renewPeriod = vi.fn((_req: Record<string, unknown>) => ok({ result: 'applied', before: null, after: PERIOD }));
+  const setAdvocatePlan = vi.fn((_req: Record<string, unknown>) => ok({ result: 'applied', before: {}, after: { perDayMicroUsd: 6_000_000 } }));
+  const periodHistory = vi.fn((_req: Record<string, unknown>) => ok(HISTORY));
+  const resetCounter = vi.fn((_req: Record<string, unknown>) => ok({ result: 'applied', before: 3, after: 0 }));
   const later: AdminLaterClient = {
     refusals: vi.fn(() => ok(REFUSALS)),
     errors: vi.fn(),

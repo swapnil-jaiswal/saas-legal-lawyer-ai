@@ -13,7 +13,6 @@ import { AdminApp } from './AdminApp';
 
 const NOW = Date.UTC(2030, 0, 15, 10, 0);
 const NOW_FN = (): number => NOW;
-const REVIEWER = 'owner@example.com';
 const ASKER = ['asker', 'advocate'].join('-') + '@' + 'example.com';
 const UUID = /^[0-9a-f-]{36}$/;
 
