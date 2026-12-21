@@ -12,7 +12,7 @@ import type { AdvocateDrawerLaterProps } from '../contractAdminLater';
 import {
   giveKey, PENDING_CHANGE_TEXT, removeKey, usePendingStore, type PendingStore,
 } from './adminPending';
-import { actFailure, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, type ActFailure } from './adminAct';
+import { actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, type ActFailure } from './adminAct';
 import { OverrideForm } from './OverrideForm';
 import { RefusalHistory } from './RefusalHistory';
 
@@ -261,6 +261,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
   if (row === null) return null;
 
+  const hint = amountHint(kind);
   const refusedAfter = previewCurrent === null ? null : previewCurrent.refusedByAfter;
   const previewText = previewCurrent === null
     ? ''
@@ -327,8 +328,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
                 inputMode="numeric"
                 autoComplete="off"
                 value={amountText}
+                aria-describedby={hint === null ? undefined : 'admin-bonus-hint'}
                 onChange={(event) => edit(() => setAmountText(event.target.value))}
               />
+              {hint !== null && <p id="admin-bonus-hint" className="admin-quiet">{hint}</p>}
             </div>
           </div>
           <div className="admin-drawer__actions">

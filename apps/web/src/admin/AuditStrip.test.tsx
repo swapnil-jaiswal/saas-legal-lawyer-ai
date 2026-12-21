@@ -36,4 +36,16 @@ describe('AuditStrip', () => {
     await userEvent.click(screen.getByRole('button', { name: /show all/i }));
     expect(onShowAll).toHaveBeenCalledOnce();
   });
+
+  it('says every extra in its own unit', () => {
+    render(<AuditStrip rows={[
+      row('2026-12:4', { kind: 'ikMicroUsd', amount: 1_000_000 }),
+      row('2026-12:3', { kind: 'dictationSeconds', amount: 600 }),
+      row('2026-12:2', { kind: 'summaryReview', amount: 4 }),
+    ]} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('gave $1.00 of Indian Kanoon spend to advocate@example.com');
+    expect(items[1]).toHaveTextContent('gave 600 seconds of dictation to advocate@example.com');
+    expect(items[2]).toHaveTextContent('gave 4 summary reviews to advocate@example.com');
+  });
 });

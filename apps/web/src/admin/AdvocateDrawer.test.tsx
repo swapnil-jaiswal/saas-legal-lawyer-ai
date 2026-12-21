@@ -459,4 +459,14 @@ describe('formatIst', () => {
   it('shows a UTC month end on the Indian clock', () => {
     expect(formatIst(ENDS_AT)).toBe('01-01-2027 05:30 IST');
   });
+
+  it('names the unit of the extra amount where a bare number would mislead', () => {
+    setup();
+    const amount = screen.getByLabelText('Extra amount');
+    expect(amount).not.toHaveAttribute('aria-describedby');
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'ikMicroUsd' } });
+    expect(amount).toHaveAccessibleDescription('In micro-USD: 1000000 is $1.00.');
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'dictationSeconds' } });
+    expect(amount).toHaveAccessibleDescription('In seconds: 60 is one minute.');
+  });
 });

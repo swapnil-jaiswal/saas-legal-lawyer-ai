@@ -1,5 +1,6 @@
 // W2: the three global meters of the admin page. Each shows what is used against the ceiling of the period (the
-// UTC month for drafts and Indian Kanoon, the UTC day for dictation seconds). Counts only.
+// UTC month for drafting and Indian Kanoon, the UTC day for dictation seconds). Drafting and Indian Kanoon are money in
+// micro-USD (the relay sends the month's model spend, not a number of drafts), shown in dollars. Counts only.
 import type { FC } from 'react';
 import type { AdminMeter, AdminMeters, AdminService } from '@arzi/core/apiAdmin';
 
@@ -14,9 +15,8 @@ const LABEL: Readonly<Record<AdminService, string>> = {
 
 const line = (service: AdminService, meter: AdminMeter): string => {
   const { used, ceiling } = meter;
-  if (service === 'drafting') return `${count(used)} of ${count(ceiling)} drafts this month`;
-  if (service === 'ik') return `${usd(used)} of ${usd(ceiling)} this month`;
-  return `${count(used)} of ${count(ceiling)} seconds today`;
+  if (service === 'dictation') return `${count(used)} of ${count(ceiling)} seconds today`;
+  return `${usd(used)} of ${usd(ceiling)} this month`;
 };
 
 const MeterCard: FC<{ service: AdminService; meter: AdminMeter }> = ({ service, meter }) => {
@@ -38,6 +38,7 @@ const MeterCard: FC<{ service: AdminService; meter: AdminMeter }> = ({ service, 
         aria-valuemin={0}
         aria-valuemax={ceiling}
         aria-valuenow={shown}
+        aria-valuetext={line(service, meter)}
       >
         <span className="admin-meter__fill" style={{ width: `${percent}%` }} />
       </div>

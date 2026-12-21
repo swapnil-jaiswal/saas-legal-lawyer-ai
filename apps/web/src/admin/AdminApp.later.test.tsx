@@ -23,7 +23,7 @@ const CONFIG = { relayUrl: 'https://relay.example', clientId: 'admin-client.apps
 const OVERVIEW: AdminOverviewResponse = {
   refreshedAtMs: NOW,
   meters: {
-    drafting: { used: 3, ceiling: 20 },
+    drafting: { used: 3_000_000, ceiling: 20_000_000 },
     ik: { used: 1_500_000, ceiling: 20_000_000 },
     dictation: { used: 300, ceiling: 12_000 },
   },
@@ -205,7 +205,7 @@ describe('AdminApp: later sections', () => {
   it('without the later client renders no Errors section, no Announcement form and asks for nothing', async () => {
     const c = makeClient();
     render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} />);
-    expect(await screen.findByText('3 of 20 drafts this month')).toBeInTheDocument();
+    expect(await screen.findByText('$3.00 of $20.00 this month')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Errors' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Announcement' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Announcement' })).toBeNull();

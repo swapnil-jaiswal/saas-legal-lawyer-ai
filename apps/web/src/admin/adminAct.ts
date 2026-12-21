@@ -29,6 +29,27 @@ export const kindLabel = (kind: BonusKind): string => KIND_LABEL[kind];
 export const formatCount = (kind: BonusKind, value: number): string =>
   kind === 'ikMicroUsd' ? `$${(value / 1_000_000).toFixed(2)}` : String(value);
 
+/** An extra as the change log says it: `5 drafts`, `$1.00 of Indian Kanoon spend`. */
+export const extraText = (kind: BonusKind, amount: number): string => {
+  switch (kind) {
+    case 'drafts':
+      return `${amount} drafts`;
+    case 'summaryReview':
+      return `${amount} summary reviews`;
+    case 'ikMicroUsd':
+      return `${formatCount(kind, amount)} of Indian Kanoon spend`;
+    case 'dictationSeconds':
+      return `${amount} seconds of dictation`;
+  }
+};
+
+/** The unit of the extra amount typed in the drawer, for the kinds where a bare number would mislead. */
+export const amountHint = (kind: BonusKind): string | null => {
+  if (kind === 'ikMicroUsd') return 'In micro-USD: 1000000 is $1.00.';
+  if (kind === 'dictationSeconds') return 'In seconds: 60 is one minute.';
+  return null;
+};
+
 const REFUSAL_LABEL: Record<NonNullable<RefusedBy>, string> = {
   paused: 'Paused',
   not_allowed: 'Not allowed',

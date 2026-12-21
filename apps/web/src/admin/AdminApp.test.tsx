@@ -13,7 +13,7 @@ const NOW = Date.UTC(2026, 11, 19, 10, 15);
 const overview: AdminOverviewResponse = {
   refreshedAtMs: NOW,
   meters: {
-    drafting: { used: 3, ceiling: 20 },
+    drafting: { used: 3_000_000, ceiling: 20_000_000 },
     ik: { used: 1_500_000, ceiling: 20_000_000 },
     dictation: { used: 300, ceiling: 12_000 },
   },
@@ -45,14 +45,14 @@ describe('AdminApp', () => {
     render(<AdminApp client={client()} now={() => NOW} onSignOut={vi.fn()} />);
     expect(await screen.findByText('Arzi Admin')).toBeInTheDocument();
     expect(screen.getByText(/refreshed 3:45 pm/)).toBeInTheDocument();
-    expect(screen.getByText('3 of 20 drafts this month')).toBeInTheDocument();
+    expect(screen.getByText('$3.00 of $20.00 this month')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /pause drafting/i })).toBeInTheDocument();
   });
 
   it('refreshes the overview on Refresh', async () => {
     const c = client();
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
     await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
   });
@@ -69,7 +69,7 @@ describe('AdminApp', () => {
   it('signs out on the Sign out button', async () => {
     const onSignOut = vi.fn();
     render(<AdminApp client={client()} now={() => NOW} onSignOut={onSignOut} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: /sign out/i }));
     expect(onSignOut).toHaveBeenCalled();
   });
@@ -77,7 +77,7 @@ describe('AdminApp', () => {
   it('pauses after confirm, with an idempotency id, then refreshes', async () => {
     const c = client();
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
     await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
     await waitFor(() => expect(c.pause).toHaveBeenCalledOnce());
@@ -93,7 +93,7 @@ describe('AdminApp', () => {
       outcome: 'applied' as const, email: null, service: 'ik' as const, kind: null, amount: null, paused: true }];
     const c = client({ audit: vi.fn(() => ok({ rows: auditRows, next: 'c1' })) });
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: /^audit$/i }));
     expect(await screen.findByRole('heading', { name: 'Audit' })).toBeInTheDocument();
     await waitFor(() => expect(c.audit).toHaveBeenCalledWith({}));
@@ -112,7 +112,7 @@ describe('AdminApp', () => {
       .mockResolvedValueOnce(pauseApplied());
     c.pause = pause;
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
     await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the relay. Try again.');
@@ -138,7 +138,7 @@ describe('AdminApp', () => {
       .mockResolvedValueOnce(pauseApplied());
     c.pause = pause;
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
     await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
     await screen.findByRole('alert');
@@ -161,7 +161,7 @@ describe('AdminApp', () => {
       .mockResolvedValue({ ok: true as const, value: overview });
     const c = client({ overview: overviewFn, pause });
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
     await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the relay. Try again.');
@@ -192,7 +192,7 @@ describe('AdminApp', () => {
       .mockResolvedValueOnce(pauseApplied());
     c.pause = pause;
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
     await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
     await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many changes in a short time');
@@ -207,7 +207,7 @@ describe('AdminApp', () => {
     vi.stubGlobal('crypto', {});
     try {
       render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);
-      await screen.findByText('3 of 20 drafts this month');
+      await screen.findByText('$3.00 of $20.00 this month');
       await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
       await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
       expect(await screen.findByRole('alert')).toHaveTextContent('cannot generate a safe request id');
@@ -270,7 +270,7 @@ describe('AdminApp', () => {
     };
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()}
       renderAdvocates={({ rows }) => <Advocates rows={rows} />} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
 
     await userEvent.type(screen.getByLabelText('Extra amount'), '3');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
@@ -353,7 +353,7 @@ describe('AdminApp', () => {
     };
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()}
       renderAdvocates={({ rows: given, reload }) => <Advocates rows={given} reload={reload} />} />);
-    await screen.findByText('3 of 20 drafts this month');
+    await screen.findByText('$3.00 of $20.00 this month');
 
     // P: the answer is lost and its id is kept.
     await userEvent.type(screen.getByLabelText('Extra amount'), '3');
