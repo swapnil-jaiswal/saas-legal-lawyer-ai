@@ -20,9 +20,10 @@ import {
 const REPLY_BEING_ANSWERED = 'Writ Petition No. 7 of 2031 between the petitioner and the respondent';
 const DEPONENT_AUTHORITY_ANSWER = 'The deponent is the respondent and knows the facts from the record.';
 // A verification drafted by the advocate's own hand: it names the deponent and the paragraph of each narrative
-// section the verification reads, the numbers the file prints beside those paragraphs.
+// section the verification reads, the numbers the file prints beside those paragraphs. The two narrative sections
+// share one continuous run, so preliminary submissions is 1 and the para-wise reply follows at 2.
 const VERIFICATION_TEXT = `I, ${NAME_B}, the respondent above named, do hereby verify that the contents of paragraph 1 `
-  + 'of the preliminary submissions and paragraph 1 of the para-wise reply are true to my personal knowledge and belief.';
+  + 'of the preliminary submissions and paragraph 2 of the para-wise reply are true to my personal knowledge and belief.';
 
 const modelCalls = (world: World, task: string): number =>
   world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
@@ -185,6 +186,7 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   await verification.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(verification).toContainText(NAME_B);
   await expect(verification).toContainText('paragraph 1 of the preliminary submissions');
+  await expect(verification).toContainText('paragraph 2 of the para-wise reply');
   await setBasis(verification, 'Personal knowledge');
 
   // The block is cleared: the checks have no blocked row and the download is allowed.
@@ -210,15 +212,17 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   expect(text).toContain('Para-wise reply to the writ petition');
   expect(text).toContain('VERIFICATION');
   expect(text).toContain('DEPONENT');
-  // Both narrative sections print their one paragraph as 1, the numbers the verification cites.
+  // The two narrative sections print their paragraphs in one continuous run: preliminary submissions 1, the
+  // para-wise reply 2, the numbers the verification cites.
   expect(text).toContain(`Preliminary submissions1 ${NAME_A}`);
-  expect(text).toContain(`Para-wise reply to the writ petition1 ${NAME_A}`);
+  expect(text).toContain(`Para-wise reply to the writ petition2 ${NAME_A}`);
   // The verification clause typed by the advocate sits between the VERIFICATION heading and the DEPONENT line.
   const verificationText = text.slice(text.lastIndexOf('VERIFICATION'), text.lastIndexOf('DEPONENT'));
   expect(verificationText).toContain(`I, ${NAME_B}, the respondent above named`);
   expect(verificationText).toContain(
-    'paragraph 1 of the preliminary submissions and paragraph 1 of the para-wise reply are true to my personal knowledge and belief.',
+    'paragraph 1 of the preliminary submissions and paragraph 2 of the para-wise reply are true to my personal knowledge and belief.',
   );
+  expect(verificationText).not.toContain('paragraph 1 of the para-wise reply');
   // No marker, placeholder or masked token survives into the file.
   expect(text).not.toContain('{{');
   expect(text).not.toMatch(/\[\[PARTY_\d+\]\]/);

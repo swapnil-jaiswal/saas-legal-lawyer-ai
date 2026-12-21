@@ -79,8 +79,11 @@ describe('counter affidavit definition', () => {
     const verification = d.sections.find((s) => s.key === 'verification')
     expect(verification?.contextFrom).toEqual(['preliminary_submissions', 'para_wise_reply'])
     expect(d.numbering).toEqual({
-      preliminary_submissions: { group: 'preliminary_submissions', style: 'arabic' },
-      para_wise_reply: { group: 'para_wise_reply', style: 'arabic' },
+      // Decision (counter-numbering): one continuous run through the two narrative sections, as the evidence
+      // affidavit numbers its sworn sections, so "paragraph 1" in the verification names one paragraph. The
+      // verification is a separate sworn model section and keeps its own run.
+      preliminary_submissions: { group: 'counter_affidavit', style: 'arabic' },
+      para_wise_reply: { group: 'counter_affidavit', style: 'arabic' },
       verification: { group: 'verification', style: 'arabic' },
     })
   })

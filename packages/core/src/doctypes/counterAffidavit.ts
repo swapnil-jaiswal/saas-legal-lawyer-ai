@@ -35,8 +35,10 @@ export const COUNTER_AFFIDAVIT_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     limitationCheck: false,
     numbering: {
-      preliminary_submissions: { group: 'preliminary_submissions', style: 'arabic' },
-      para_wise_reply: { group: 'para_wise_reply', style: 'arabic' },
+      // One continuous run through the two narrative sections: the verification speaks of "paragraph 1" and must
+      // name one paragraph, not the first paragraph of each section. The verification keeps its own run.
+      preliminary_submissions: { group: 'counter_affidavit', style: 'arabic' },
+      para_wise_reply: { group: 'counter_affidavit', style: 'arabic' },
       verification: { group: 'verification', style: 'arabic' },
     },
   },
