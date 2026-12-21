@@ -7,7 +7,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 
 ## Words for the translator
 
-| English term | Where it prints | Hindi the app already has on screen | Confirmed Hindi word |
+| English term | Where it prints | Hindi the app already has for it on screen (if any) | Confirmed Hindi word |
 | --- | --- | --- | --- |
 | INDEX | Index page heading | none | |
 | Sl. No. | Index table, first column heading | none | |

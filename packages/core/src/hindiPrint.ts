@@ -10,7 +10,8 @@ export type PrintLanguage = 'en' | 'hi';
 
 const DEVANAGARI = /[\u0900-\u097F]/;
 // English text inside brackets, as in the screen titles 'प्रति शपथपत्र (Counter affidavit)'.
-const BRACKETED_ENGLISH = /[\(\[][^()\[\]]*[A-Za-z][^()\[\]]*[\)\]]/;
+const bracketedEnglish = (text: string): boolean =>
+  (text.match(/\([^)]*\)|\[[^]]*\]/g) ?? []).some((part) => /[A-Za-z]/.test(part));
 
 /** The language the paper prints in: only a draft that chose Hindi is Hindi; every other draft is English. */
 export const printLanguageOf = (matter: { draftLanguage?: 'en' | 'hi' }): PrintLanguage =>
@@ -22,7 +23,7 @@ export const catalogueHindi = (key: string): string | null => {
   const hi = UI_CATALOGUE[key]?.hi;
   if (typeof hi !== 'string' || hi.trim() === '' || !DEVANAGARI.test(hi)) return null;
   // A bracketed English gloss is screen wording, not a court word: the title stays English until a translator confirms it.
-  if (BRACKETED_ENGLISH.test(hi)) return null;
+  if (bracketedEnglish(hi)) return null;
   return hi;
 };
 
@@ -45,7 +46,7 @@ const wordFor = (keys: readonly string[]): string | null => {
 };
 
 /** The Hindi word for a printed heading, or null when the heading has no single catalogue candidate. */
-export const hindiHeading = (heading: string, sectionId?: string): string | null =>
+export const hindiHeading = (heading: string, sectionId?: string, _definitionTitle?: string): string | null =>
   wordFor(keysFor(heading, sectionId));
 
 /** The Hindi catalogue title of a document type, or null when the catalogue holds none for print. */
