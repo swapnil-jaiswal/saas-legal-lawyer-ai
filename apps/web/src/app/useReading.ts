@@ -798,8 +798,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setNoticeKey(RUN_MONTH_USED_UP)
       return
     }
+    // Going on with a stopped reading was agreed to when it began, and only what is missing is sent: no second question.
+    const agreed = again && lastRun.current?.stopped === true
     const pages = sendablePages(args.doc)
-    if (!needsCostNotice(pages)) {
+    if (agreed || !needsCostNotice(pages)) {
       sendRun(args)
       return
     }

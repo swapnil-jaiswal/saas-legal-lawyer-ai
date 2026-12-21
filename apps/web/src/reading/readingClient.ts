@@ -121,13 +121,14 @@ const docFingerprint = (doc: ReadDocument | null | undefined): string => {
   }).join(',')
 }
 const runFingerprint = (task: string, doc: ReadDocument, refDoc: ReadDocument | null | undefined, map: MaskMap,
-  docHidden: readonly string[], maskedFocus: string | null, account: string, referencePages: readonly MaskedPage[]):
+  docHidden: readonly string[], maskedFocus: string | null, account: string, referencePages: readonly MaskedPage[],
+  language: string):
   string => {
   const mapSig = map.entries.map((entry) => `${hashText(String(entry.original))}:${entry.token}:${entry.hidden === true}`)
     .join(',')
   const refSig = referencePages.map((page) => `${page.ref.kind}:${page.ref.n}:${hashText(page.text)}`).join(',')
   return hashText(JSON.stringify([task, docFingerprint(doc), docFingerprint(refDoc), mapSig,
-    docHidden.map(hashText).join(','), maskedFocus === null ? null : hashText(maskedFocus), hashText(account), refSig]))
+    docHidden.map(hashText).join(','), maskedFocus === null ? null : hashText(maskedFocus), hashText(account), refSig, language]))
 }
 
 // The refusal body that may hold a limit_reached answer: a transport may carry it beside the failure, or the failure
@@ -329,7 +330,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
     }
     const reference = hasReference ? { reference: referencePages.map(wirePage) } : {}
     const signature = runFingerprint(task, doc, refArg, masked.map, docHidden, maskedFocus,
-      extra.account ?? '', referencePages)
+      extra.account ?? '', referencePages, args.language ?? 'en')
     // Go on: a stopped reading keeps its part replies under the same docId, so only the missing parts go out. The kept
     // parts are used only when the document, masking, purpose, reference, focus and account are the very same ones.
     const savedEntry = store.pending.get(docId)
