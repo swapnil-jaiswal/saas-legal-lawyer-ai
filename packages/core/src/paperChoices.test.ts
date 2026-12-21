@@ -62,6 +62,13 @@ describe('one form of the dates the app writes itself', () => {
     expect(formatPaperDate('2026-13-40', 'dmy_dot')).toBe('2026-13-40');
   });
 
+  it('prints a Hindi word date in the numerals the draft chose', () => {
+    expect(formatPaperDate('2030-01-10', 'dmy_words', 'hi')).toBe('10 जनवरी 2030');
+    expect(formatPaperDate('2030-01-10', 'dmy_words', 'hi', 'latin')).toBe('10 जनवरी 2030');
+    expect(formatPaperDate('2030-01-10', 'dmy_words', 'hi', 'devanagari')).toBe('१० जनवरी २०३०');
+    expect(formatPaperDate('2030-01-10', 'dmy_words', 'en', 'devanagari')).toBe('10 January 2030');
+  });
+
   it('keeps the date as it stands when the draft asks for no style', () => {
     expect(formatPaperDate('2026-01-31', undefined)).toBe('2026-01-31');
   });
