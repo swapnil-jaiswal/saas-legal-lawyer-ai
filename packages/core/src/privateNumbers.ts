@@ -289,7 +289,7 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
     let previousReadable = false;
     for (const occurrence of scanText(text, keepRanges)) {
       const listGap = previousEnd >= 0 && /^[\s,;]*$/u.test(text.slice(previousEnd, occurrence.start));
-      const readable = readableShape(occurrence.groups, text) || beforeCue(text, occurrence.start)
+      const readable: boolean = readableShape(occurrence.groups, text) || beforeCue(text, occurrence.start)
         || afterCue(text, occurrence.end) || (listGap && previousReadable);
       if (readable) {
         readableKeys.add(occurrence.key);

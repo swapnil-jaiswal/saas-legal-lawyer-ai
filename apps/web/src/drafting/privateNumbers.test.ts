@@ -124,7 +124,7 @@ describe('long private numbers on the request map', () => {
   it('previews, sends through runSection and restores the typed number in the saved paragraph', async () => {
     const m = matter();
     const def = definitionFor('petition');
-    const request = S.buildSectionRequest({ m, matterId: MATTER_ID, sectionId: 'facts' as M.SectionId,
+    const request = S.buildSectionRequest({ m, matterId: MATTER_ID, sectionId: 'facts',
       instruction: null, requestId: 'id-preview', passageText: () => null });
     const previewMap = withRequestHidden(buildMaskMapFromParties(m.parties), def, m, request);
     const preview = buildOutgoing('model', request, previewMap);
@@ -201,6 +201,7 @@ describe('long private numbers on the request map', () => {
     const block = 'The applicant deposited 123456789012 with the registry and the receipt was signed by the clerk. ';
     const text = block.repeat(Math.ceil(32000 / block.length)).slice(0, 32000);
     const definition = definitionFor('substitution_application');
+    if (definition === null) throw new Error('substitution_application definition is missing');
     const answers: DocAnswers = { legal_representatives: text };
     const request = {
       task: 'draft_section', matterId: 'm-1', requestId: 'r-1', sectionId: 'facts',
