@@ -228,8 +228,9 @@ const shadowOf = (text: string): Shadow => {
 };
 
 interface HiddenPattern {
-  regex: RegExp; token: string; key: string; common: boolean; forum: boolean; place: boolean;
+  regex: RegExp | null; token: string; key: string; common: boolean; forum: boolean; place: boolean;
   party: boolean;   // a spelling of a registered party's own name ("WILL" for the party Will)
+  numericDigits?: string;   // a simple hidden number matched through the numeric map, never a large pattern
 }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
@@ -240,6 +241,8 @@ interface Matcher {
   exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
   forumHeads: ReadonlySet<string>;   // forum vocabulary, for hidden single words that are forum words
   forumDesignations: ReadonlySet<string>;
+  numericHidden: Map<string, HiddenPattern[]> | null;   // simple hidden numbers by their digits
+  numericLengths: number[];          // the digit lengths to look up in a numeric run
 }
 
 // A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
@@ -348,6 +351,77 @@ const numericPattern = (digits: string, original: string = digits): string => {
     body = locals.length === 0 ? full : `(?:${full})|(?:${locals.join('|')})`;
   }
   return `(?<![\\p{Nd}])(?:${body})(?![\\p{Nd}])`;
+};
+// A hidden number written as digits alone or as comma-separated digits (round 5: 1,600 different nine-digit numbers
+// and a long comma-grouped run). Its digits are looked up in one map over one generic numeric scan instead of
+// building a regex for each entry.
+const SIMPLE_HIDDEN_NUMBER = /^(?:[0-9\u0966-\u096f]+|[0-9\u0966-\u096f]+(?:,[0-9\u0966-\u096f]+)+)$/u;
+const simpleHiddenDigits = (original: string, digits: string | null): string | null =>
+  digits !== null && phoneShapeOf(original, digits) === null && SIMPLE_HIDDEN_NUMBER.test(original) ? digits : null;
+const SCAN_DIGIT = '[0-9\\u0966-\\u096f]';
+const HIDDEN_NUMERIC_RUN = new RegExp(
+  `(?<![\\p{Nd}])${SCAN_DIGIT}(?:[\\s\\u2010-\\u2015\\u2212\\-./,()\\u200c-\\u200d\\u2060\\u00ad]{0,5}${SCAN_DIGIT}){5,}(?![\\p{Nd}])`, 'gu');
+const isScanDigit = (char: string): boolean => {
+  const at = char.charCodeAt(0);
+  return (at >= 0x30 && at <= 0x39) || (at >= 0x966 && at <= 0x96f);
+};
+// One generic scan of the text: every run of digits joined by the usual separators is read once, and each cluster
+// boundary span whose digits are one of the wanted lengths is offered to the caller. No pattern is built from the
+// number of hidden entries, so a text with thousands of different numbers stays linear and quick.
+const scanNumericMatches = (text: string, lengths: readonly number[],
+  onMatch: (digits: string, from: number, to: number) => void): void => {
+  if (lengths.length === 0) return;
+  for (const match of text.matchAll(HIDDEN_NUMERIC_RUN)) {
+    const raw = match[0] ?? '';
+    const base = match.index ?? 0;
+    const clusterStart: number[] = [];
+    const clusterEnd: number[] = [];
+    const digitStart: number[] = [];
+    let digits = '';
+    let at = 0;
+    while (at < raw.length) {
+      if (!isScanDigit(raw.charAt(at))) { at += 1; continue; }
+      const start = at;
+      digitStart.push(digits.length);
+      while (at < raw.length && isScanDigit(raw.charAt(at))) {
+        digits += asciiDigit(raw.charAt(at)) ?? '';
+        at += 1;
+      }
+      clusterStart.push(start);
+      clusterEnd.push(at);
+    }
+    if (clusterStart.length === 0) continue;
+    const endingAt = new Map<number, number>();
+    for (let index = 0; index < clusterStart.length; index += 1) {
+      const endOffset = index + 1 < clusterStart.length ? (digitStart[index + 1] as number) : digits.length;
+      endingAt.set(endOffset, index);
+    }
+    for (let index = 0; index < clusterStart.length; index += 1) {
+      const fromDigits = digitStart[index] as number;
+      for (const length of lengths) {
+        const toDigits = fromDigits + length;
+        const endIndex = endingAt.get(toDigits);
+        if (endIndex === undefined) continue;
+        onMatch(digits.slice(fromDigits, toDigits), base + (clusterStart[index] as number),
+          base + (clusterEnd[endIndex] as number));
+      }
+    }
+  }
+};
+const numericSpansOf = (text: string, matcher: Matcher): Map<HiddenPattern, { from: number; to: number }[]> => {
+  const spans = new Map<HiddenPattern, { from: number; to: number }[]>();
+  if (matcher.numericHidden === null) return spans;
+  const byDigits = matcher.numericHidden;
+  scanNumericMatches(text, matcher.numericLengths, (digits, from, to) => {
+    const entries = byDigits.get(digits);
+    if (entries === undefined) return;
+    for (const entry of entries) {
+      const list = spans.get(entry);
+      if (list === undefined) spans.set(entry, [{ from, to }]);
+      else list.push({ from, to });
+    }
+  });
+  return spans;
 };
 // A case number with a year ("123456789/2026") is a reference, not a telephone or an account.
 const CASE_NUMBER_LIKE = /^\p{Nd}[\p{Nd}\s.,-]*\/\s*\p{Nd}{2,4}$/u;
@@ -825,12 +899,18 @@ const buildMatcher = (map: MaskMap): Matcher => {
     const weight = words.length * 100_000 + key.length;
     if (entry.hidden === true) {
       const digits = numericDigitsOf(original);
+      const simpleDigits = simpleHiddenDigits(original, digits);
       const common = digits === null && isCommonNameKey(key);
       const forum = digits === null && !key.includes(' ') && entry.forumWord === true;
       const place = digits === null && isPublicPhraseKey(key);
+      hiddenKeys.set(key, entry.token);
+      if (simpleDigits !== null) {
+        hidden.push({ key, regex: null, token: entry.token, weight, common, forum, place,
+          party: partyKeys.has(key), numericDigits: simpleDigits });
+        continue;
+      }
       const source = forum || common ? commonNamePattern(key)
         : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
-      hiddenKeys.set(key, entry.token);
       hidden.push({ key, regex: new RegExp(source, forum && !common ? 'gu' : 'giu'), token: entry.token, weight, common, forum, place,
         party: partyKeys.has(key) });
     } else if (isCommonNameKey(key)) {
@@ -857,10 +937,20 @@ const buildMatcher = (map: MaskMap): Matcher => {
   patterns.sort(longestFirst);
   titled.sort((x, y) => y.weight - x.weight);
   hidden.sort(longestFirst);
+  const numericHidden = new Map<string, HiddenPattern[]>();
+  const numericLengthSet = new Set<number>();
+  for (const item of hidden) {
+    if (item.numericDigits === undefined) continue;
+    const list = numericHidden.get(item.numericDigits);
+    if (list === undefined) numericHidden.set(item.numericDigits, [item]);
+    else list.push(item);
+    numericLengthSet.add(item.numericDigits.length);
+  }
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
   const keep = keepIdsOf(map);
-  return { keep, regex, titled, byKey, hidden, hiddenKeys, alt, exact, forumHeads, forumDesignations };
+  return { keep, regex, titled, byKey, hidden, hiddenKeys, alt, exact, forumHeads, forumDesignations,
+    numericHidden: numericHidden.size === 0 ? null : numericHidden, numericLengths: [...numericLengthSet] };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -1120,7 +1210,21 @@ const replaceNames = (text: string, matcher: Matcher,
       }
       return false;
     };
-    for (const { regex, token, key, common, forum, place, party } of matcher.hidden) {
+    const numericSpans = numericSpansOf(shadow.text, matcher);
+    for (const entry of matcher.hidden) {
+      const { regex, token, key, common, forum, place, party, numericDigits } = entry;
+      if (numericDigits !== undefined) {
+        for (const { from, to } of numericSpans.get(entry) ?? []) {
+          if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
+          if (party ? isModalWillOrMay(shadow.text, from, to, key) : hiddenWordIsClear(shadow.text, from, to, key,
+            { common, forum, place }, matcher.forumHeads, matcher.forumDesignations)) continue;
+          taken.fill(1, from, to);
+          const raw = shadow.text.slice(from, to);
+          laid.push({ from, to, token: matcher.exact.get(collapse(raw)) ?? matcher.hiddenKeys.get(keyOf(raw)) ?? token });
+        }
+        continue;
+      }
+      if (regex === null) continue;
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
@@ -1252,12 +1356,48 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   const partyKeys = registeredPartyKeys(map);
   const forumHeads: ReadonlySet<string> = new Set((map.forumWords?.heads ?? []).map(keyOf));
   const forumDesignations: ReadonlySet<string> = new Set((map.forumWords?.designations ?? []).map(keyOf));
+  // Simple hidden numbers are checked through one generic numeric scan and a set, never a regex per entry.
+  const simpleNumericKeys = new Set<string>();
+  const simpleByKey = new Map<string, string>();
+  for (const entry of map.entries) {
+    if (entry.hidden !== true) continue;
+    const original = collapse(entry.original);
+    if (original === '') continue;
+    const simple = simpleHiddenDigits(original, numericDigitsOf(original));
+    if (simple !== null) {
+      simpleNumericKeys.add(simple);
+      simpleByKey.set(keyOf(original), simple);
+    }
+  }
+  let simpleNumericFound: Set<string> | null = null;
+  const simpleNumericPresent = (digits: string): boolean => {
+    if (simpleNumericFound === null) {
+      const foundSet = new Set<string>();
+      if (simpleNumericKeys.size > 0) {
+        const lengths = [...new Set([...simpleNumericKeys].map((key) => key.length))];
+        for (const reading of readings) {
+          scanNumericMatches(reading, lengths, (found) => {
+            if (simpleNumericKeys.has(found)) foundSet.add(found);
+          });
+        }
+      }
+      simpleNumericFound = foundSet;
+    }
+    return simpleNumericFound.has(digits);
+  };
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '') continue;
     const key = keyOf(original);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
+    if (entry.hidden === true) {
+      const simple = simpleByKey.get(key);
+      if (simple !== undefined) {
+        if (simpleNumericPresent(simple)) hits.push(entry.original);
+        continue;
+      }
+    }
     const isCommonEntry = isCommonNameKey(key);
     const isForumEntry = entry.hidden === true && entry.forumWord === true && !key.includes(' ');
     if (entry.hidden === true && numericDigitsOf(original) === null && !/\p{N}/u.test(original)) {
@@ -1366,13 +1506,15 @@ const partlyRead = (name: string, text: string, hidden: ReadonlySet<string>): bo
  */
 const besideHidden = (text: string, map: MaskMap): string[] => {
   const names: MaskMap = { entries: map.entries.filter((entry) => entry.hidden !== true) };
+  if (names.entries.length === 0) return [];
+  const namesMatcher = buildMatcher(names);
   const phrases = new Map<string, string>();
   for (const entry of map.entries) {
     if (entry.hidden !== true || !TOKEN_EXACT.test(entry.token) || !text.includes(entry.token)) continue;
     // A name the phrase holds whole stays a token in it; any other part of the phrase is read again.
-    phrases.set(entry.token, mask(entry.original, names));
+    phrases.set(entry.token, replaceNames(entry.original, namesMatcher).masked);
   }
-  if (phrases.size === 0 || names.entries.length === 0) return [];
+  if (phrases.size === 0) return [];
   const restore = (masked: string): string => masked.replace(TOKEN_REFERENCE, (token) => phrases.get(token) ?? token);
   const suspects = namesIn(restore(text), names);
   if (suspects.length === 0) return [];
@@ -2045,6 +2187,8 @@ const personalRunsOf = (source: string): PersonalRun[] => {
   const plain = plainNumbers(source);
   const spans: { start: number; end: number }[] = [];
   const found: PersonalRun[] = [];
+  const seenRuns = new Set<string>();
+  const runKey = (raw: string, start: number): string => `${String(start)}\u0000${raw}`;
   // The advocate's own spelling is cut from the text when the normalised copy has the same length, so a Devanagari
   // digit or a special dash is hidden and restored exactly as typed.
   const typedAt = (at: number, length: number, fallback: string): string =>
@@ -2053,10 +2197,10 @@ const personalRunsOf = (source: string): PersonalRun[] => {
     const text = raw.trim();
     const typed = typedAt(at, raw.length, text);
     const digits = asciiDigitsText(text).replace(/\D/gu, '');
-    if (typed === '' || digits.length < LONG_NUMBER_DIGITS
-      || found.some((run) => run.raw === typed && run.start === at)) return;
+    if (typed === '' || digits.length < LONG_NUMBER_DIGITS || seenRuns.has(runKey(typed, at))) return;
     const after = plain.slice(at + raw.length, at + raw.length + 40);
     if (legal && legalNumberAt(plain, at, text, after)) return;
+    seenRuns.add(runKey(typed, at));
     found.push({ raw: typed, digits, start: at });
   };
   for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
@@ -2080,23 +2224,37 @@ const personalRunsOf = (source: string): PersonalRun[] => {
     if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, at + match[0].length)) continue;
     add(match[0] ?? '', at);
   }
+  const earlierCount = found.length;
+  let lastLongEnd = -1;
   for (const match of source.matchAll(LONG_NUMBER_RUN)) {
     const rawMatch = match[0] ?? '';
     const at = match.index ?? 0;
     if (rawMatch === '' || !isLongNumber(rawMatch)) continue;
-    const before = plainNumbers(source.slice(0, at));
+    // legalNumberAt reads at most forty characters before the number; do not copy the whole text before it for every
+    // number of a long list (a text with thousands of numbers stays linear).
+    const from = Math.max(0, at - 40);
+    const before = plain.length === source.length ? plain.slice(from, at) : plainNumbers(source.slice(from, at));
     // A number followed by a year stays one run: behind a case cue it is a reference, otherwise the whole
     // "number/year" is private and is hidden whole rather than leaving the year in clear.
     const yearTail = /^\s*\/\s*\p{Nd}{2,4}(?![\p{Nd}/])/u.exec(source.slice(at + rawMatch.length, at + rawMatch.length + 20));
     const raw = yearTail === null ? rawMatch : rawMatch + yearTail[0];
     const end = at + raw.length;
-    if (found.some((run) => at < run.start + run.raw.length && run.start < end)) continue;
+    let overlaps = at < lastLongEnd;
+    if (!overlaps) {
+      for (let index = 0; index < earlierCount; index += 1) {
+        const run = found[index] as PersonalRun;
+        if (at < run.start + run.raw.length && run.start < end) { overlaps = true; break; }
+      }
+    }
+    if (overlaps) continue;
     const numeric = asciiDigitsText(raw);
-    const after = plainNumbers(source.slice(end, end + 40));
+    const after = plain.length === source.length ? plain.slice(end, end + 40) : plainNumbers(source.slice(end, end + 40));
     if (legalNumberAt(before + numeric, before.length, numeric, after)) continue;
     const digits = numeric.replace(/\D/gu, '');
-    if (digits.length < LONG_NUMBER_DIGITS || found.some((run) => run.raw === raw && run.start === at)) continue;
+    if (digits.length < LONG_NUMBER_DIGITS || seenRuns.has(runKey(raw, at))) continue;
+    seenRuns.add(runKey(raw, at));
     found.push({ raw, digits, start: at });
+    lastLongEnd = end;
   }
   for (const match of plain.matchAll(new RegExp(PAN_LIKE.source, 'gu'))) {
     const at = match.index ?? 0;
@@ -2410,7 +2568,9 @@ export function suggestNames(text: string): string[] {
       continue;
     }
     const gap = text.slice(runEnd, at);
-    const joined = /^\s+$/u.test(gap) || (run.length > 0 && /^\s+&\s+$/u.test(gap));
+    // A name run ends at a line break: two names on two lines are two names, never one run across the break.
+    const joined = !/[\r\n\u2028\u2029]/u.test(gap)
+      && (/^\s+$/u.test(gap) || (run.length > 0 && /^\s+&\s+$/u.test(gap)));
     if (run.length === 0) {
       run = [{ word, at }];
     } else if (!joined) {
