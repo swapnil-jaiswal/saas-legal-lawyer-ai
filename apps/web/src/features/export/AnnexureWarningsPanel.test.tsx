@@ -140,8 +140,18 @@ describe('AnnexureWarningsPanel', () => {
     expect(all.onRecord).toHaveBeenCalledWith('a1', { illegiblePages: [3, 5] })
   })
 
-  it('reads a blank page box as nothing recorded, and a damaged one as nothing recorded too', async () => {
-    const all = await open({ records: new Map([['a1', record({ pages: { from: 3, to: 4 } })], ['a2', record()]]) })
+  it('clears the stored pages for a blank box, and keeps them and the typed text for a damaged one', async () => {
+    const start = new Map([['a1', record({ pages: { from: 3, to: 4 } })], ['a2', record()]])
+    const all = props({ records: start })
+    let stored = start
+    const view = render(<AnnexureWarningsPanel {...all} />)
+    ;(all.onRecord as ReturnType<typeof vi.fn>).mockImplementation((id: string, patch: Partial<AnnexureRecord>) => {
+      const next = new Map(stored)
+      next.set(id, { ...(next.get(id) ?? record()), ...patch })
+      stored = next
+      view.rerender(<AnnexureWarningsPanel {...all} records={stored} />)
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Show annexure warnings' }))
     await userEvent.click(screen.getByText('Annexure details'))
     const group = within(screen.getByRole('group', { name: 'Annexure details' }))
     const first = group.getAllByRole('row')[1] as HTMLElement
@@ -149,10 +159,15 @@ describe('AnnexureWarningsPanel', () => {
     expect(pages).toHaveValue('3 to 4')
     await userEvent.clear(pages)
     await userEvent.tab()
-    expect(all.onRecord).toHaveBeenCalledWith('a1', { pages: null })
+    expect(all.onRecord).toHaveBeenCalledTimes(1)
+    expect(all.onRecord).toHaveBeenNthCalledWith(1, 'a1', { pages: null })
+    expect(stored.get('a1')?.pages).toBeNull()
     await userEvent.type(pages, 'blah')
     await userEvent.tab()
-    expect(all.onRecord).toHaveBeenLastCalledWith('a1', { pages: null })
+    // A damaged value is not written: no second call, the stored pages stay as they were and the box keeps 'blah'.
+    expect(all.onRecord).toHaveBeenCalledTimes(1)
+    expect(stored.get('a1')?.pages).toBeNull()
+    expect(pages).toHaveValue('blah')
   })
 
   it('keeps the recorded pages when the box is left without typing', async () => {
@@ -188,11 +203,13 @@ describe('AnnexureWarningsPanel', () => {
     await userEvent.clear(illegible)
     await userEvent.type(illegible, '३, ५')
     await userEvent.tab()
-    expect(all.onRecord).toHaveBeenCalledWith('a1', { illegiblePages: [3, 5] })
+    expect(all.onRecord).toHaveBeenCalledTimes(1)
+    expect(all.onRecord).toHaveBeenNthCalledWith(1, 'a1', { illegiblePages: [3, 5] })
     await userEvent.clear(illegible)
     await userEvent.type(illegible, '3, ५')
     await userEvent.tab()
-    expect(all.onRecord).toHaveBeenLastCalledWith('a1', { illegiblePages: [3, 5] })
+    expect(all.onRecord).toHaveBeenCalledTimes(2)
+    expect(all.onRecord).toHaveBeenNthCalledWith(2, 'a1', { illegiblePages: [3, 5] })
   })
 
   it('keeps the stored pages and the box text for a reversed range', async () => {
