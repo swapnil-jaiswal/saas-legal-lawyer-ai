@@ -91,8 +91,9 @@ describe('layout fixes (items 2, 3, 4 and 6)', () => {
 
   it('lets the header, rail and scroll padding go static when the header is tall', () => {
     const theme = read('ui/theme.css');
-    const screen = mediaBodyOf(theme, '@media screen', theme.indexOf('data-draft-header-tall') - 120 < 0
-      ? 0 : theme.lastIndexOf('@media screen', theme.indexOf('data-draft-header-tall')));
+    // The tall-header rule sits in the @media screen block after its comment (earlier screen blocks were added by the
+    // print scoping in round 2 fix B).
+    const screen = mediaBodyOf(theme, '@media screen', theme.indexOf('/* A header too tall to pin'));
     expect(screen).toMatch(/html\[data-draft-header-tall\] \.draft-header\s*\{[^}]*position:\s*static;/);
     const entry = read('features/entry/entry.css');
     expect(entry).toMatch(/html\[data-draft-header-tall\] \.entry-steps__rail\s*\{[^}]*position:\s*static;[^}]*max-height:\s*none;/);
@@ -111,8 +112,8 @@ describe('layout fixes (items 2, 3, 4 and 6)', () => {
   it('gives the header More button the shared phone target', () => {
     const css = read('app/workspace/draftHeader.css');
     const more = ruleOf(css, '.draft-header .draft-header__more > button');
-    expect(more).toMatch(/min-height:\s*var\(--tap-min, 44px\);/);
-    expect(more).toMatch(/min-width:\s*var\(--tap-min, 44px\);/);
+    expect(more).toMatch(/min-height:\s*var\(--tap-target, 44px\);/);
+    expect(more).toMatch(/min-width:\s*var\(--tap-target, 44px\);/);
   });
 });
 

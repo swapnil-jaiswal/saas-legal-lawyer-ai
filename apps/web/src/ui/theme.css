@@ -39,6 +39,29 @@
     U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* The Devanagari serif face for headings only, on screen only. It has its own family name so 'Arzi Serif' stays the
+   Latin face the paper and the printed draft already use; the screen heading token names both faces in order. The
+   file is fetched only when a heading holds a Devanagari letter. */
+@media screen {
+  @font-face {
+    font-family: 'Arzi Serif Devanagari';
+    src: url('/fonts/noto-serif-devanagari.woff2') format('woff2');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: optional;
+    size-adjust: 108%;
+    /* No U+20B9: an English heading with a rupee sign keeps the old face (Arzi Sans Devanagari). */
+    unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+  }
+
+  /* The draft's paper and the paper-style paragraph keep the old serif stack: source serif for Latin and the sans
+     Devanagari face for Hindi, exactly as before. */
+  .paper-sheet,
+  .sheet-text {
+    --font-serif: var(--font-paper);
+  }
+}
+
 /* 28px on a 16px body: the marks above and below a Hindi line keep their room, on a whole pixel. */
 html:lang(hi) body,
 [lang='hi'] {
@@ -272,7 +295,7 @@ a {
 }
 
 /* An empty list: an icon, the sentence that was always there and its one action. A solid edge like a card, with the
-   icon beside the words (design round 2, item 10). */
+   icon beside the words on screen only (design round 2, item 10); print keeps the dashed frame and stacked icon. */
 .empty-state {
   max-width: 100%;
   display: flex;
@@ -282,17 +305,24 @@ a {
   padding: 1.25rem 1rem;
   color: var(--ink-soft);
   background: var(--card);
-  border: 1px solid var(--line);
+  border: 1px dashed var(--field-line);
   border-radius: var(--radius-card);
   margin-block: 1rem;
 }
 
-.empty-state__row {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  min-width: 0;
-  max-width: 100%;
+@media screen {
+  .empty-state {
+    border-color: var(--line);
+    border-style: solid;
+  }
+
+  .empty-state__row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 
 /* Tables */
@@ -335,26 +365,29 @@ a {
 }
 
 /* One frame per panel (design round 2, item 2): the resting fold head is plain text on the card, not a field drawn
-   inside it. The pointer still tints the head, and the focus ring sits inside so the card edge cannot clip it. */
-.card.fold .fold__button {
-  padding: 12px 16px;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  border-radius: calc(var(--radius-card) - 1px);
-}
+   inside it. The pointer still tints the head, and the focus ring sits inside so the card edge cannot clip it.
+   Screen only: print keeps the fold head as the bordered button it was, and its 10 px vertical padding. */
+@media screen {
+  .card.fold .fold__button {
+    padding: 12px 16px;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    border-radius: calc(var(--radius-card) - 1px);
+  }
 
-.card.fold .fold__button:hover:not(:disabled) {
-  background: var(--tint);
-}
+  .card.fold .fold__button:hover:not(:disabled) {
+    background: var(--tint);
+  }
 
-.card.fold .fold__button:focus-visible {
-  outline-offset: -3px;
-}
+  .card.fold .fold__button:focus-visible {
+    outline-offset: -3px;
+  }
 
-/* A hairline above the body only while it is open. */
-.card.fold .fold__body:not([hidden]) {
-  border-top: 1px solid var(--line);
+  /* A hairline above the body only while it is open. */
+  .card.fold .fold__body:not([hidden]) {
+    border-top: 1px solid var(--line);
+  }
 }
 
 .fold__summary {
@@ -611,8 +644,9 @@ a {
 }
 
 /* On a phone (design round 2, item 10): no orphan dot; the storage words take their own line and Connect Google Drive
-   and Back up stand together on one 12px gap under them. The error line keeps its own shape (SyncStatus's block). */
-@media (max-width: 639.98px) {
+   and Back up stand together on one 12px gap under them. The error line keeps its own shape (SyncStatus's block).
+   Screen only, so a printed phone page keeps the old row. */
+@media screen and (max-width: 639.98px) {
   .status-row__dot {
     display: none;
   }
@@ -738,6 +772,11 @@ button.btn-quiet:hover:not(:disabled) {
   .card .sheet {
     padding: 0;
     border: 0;
+  }
+
+  /* Round 2 changed the fold head's inline padding to 12 px; a printed fold keeps the 10 px it had. */
+  .card.fold .fold__button {
+    padding: 10px 16px !important;
   }
 
   .draft-header {

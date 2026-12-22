@@ -87,11 +87,9 @@
   cursor: pointer;
 }
 
-/* A linked citation in the running text: its underline sits 2 px below on screen and in print; the Hindi rule in
-   theme.css (screen only) raises it to 0.25em, and @media screen below aligns its wrapped lines to the paragraph. */
-.paper-sheet__cite {
-  text-underline-offset: 2px;
-}
+/* A linked citation in the running text: its underline sits 2 px below the words on screen (the @media screen block
+   below; the Hindi rule in theme.css, screen only, raises it to 0.25em) and in print (1.16.0 set 2 px inline on the
+   button, so the @media print block keeps that value). */
 
 /* Basis of verification below a paragraph that needs one; approve and redraft at the end of a section.
    Its 12 px top margin is set on screen only in the @media screen block below, so print keeps its spacing. */
@@ -218,7 +216,7 @@
 .paper-sheet__edit {
   flex: 0 0 auto;
   align-self: flex-start;
-  min-height: 44px;
+  min-height: var(--tap-target, 44px);
   white-space: nowrap;
 }
 
@@ -331,11 +329,14 @@
   font-size: 12px;
 }
 
-/* The citation key under the box: its own ground, inset so a long list reads apart from the notes. */
-.paragraph-editor__cites {
-  margin-top: 8px;
-  padding: 12px;
-  background: var(--paper);
+/* The citation key under the box: its own ground, inset so a long list reads apart from the notes. Screen only,
+   so a printed editor keeps the plain notes it had. */
+@media screen {
+  .paragraph-editor__cites {
+    margin-top: 8px;
+    padding: 12px;
+    background: var(--paper);
+  }
 }
 
 .paper-sheet__outline-title {
@@ -344,16 +345,21 @@
 }
 
 .paper-sheet__outline-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   font-size: var(--small-text, 13px);
   color: var(--ink-soft);
 }
 
-/* A drafted or approved row: the tick and the words carry the done state, as on the Brief rail. */
-.paper-sheet__outline-status--done {
-  color: var(--ok);
+@media screen {
+  .paper-sheet__outline-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* A drafted or approved row: the tick and the words carry the done state, as on the Brief rail. */
+  .paper-sheet__outline-status--done {
+    color: var(--ok);
+  }
 }
 
 /* The one 48 px row above the paper on a phone: the two-part "Reading | Edit" switch and the Outline button. */
@@ -491,9 +497,11 @@
     line-height: 21px;
   }
 
-  /* A linked citation's wrapped lines start at the left edge like the paragraph; print keeps its centre. */
+  /* A linked citation's wrapped lines start at the left edge like the paragraph and its underline sits 2 px below
+     (screen only; print keeps the offset in the @media print block below). */
   .paper-sheet__cite {
     text-align: start;
+    text-underline-offset: 2px;
   }
 
   /* Every field is 16 px so a phone never zooms on focus; 8 px 12 px inside, 44 px (48 on a phone inline).
@@ -537,5 +545,11 @@
     padding: 0;
     border: 0;
     box-shadow: none;
+  }
+
+  /* 1.16.0 set the citation's underline offset inline (paperCitation.ts), so print always had 2 px; the screen
+     block above now holds the round-2 rule and print keeps the old value. */
+  .paper-sheet__cite {
+    text-underline-offset: 2px;
   }
 }
